@@ -1,19 +1,3 @@
-// serve.ts -- the rig's busy account as a process of its own on the Mac, answering the simulator's app over 127.0.0.1 (`-busyAccountOrigin`), so the work of answering lands on none of the app's threads the rig measures.
-//
-// Usage: pnpm --filter @repo/busy-account serve --answers <seed's busy-account folder> --ready <file>
-//
-// It stands the same answers the app stands in itself without
-// `-busyAccountOrigin` (`apps/mobile/src/host/busy-account-answers.ts`), at
-// the same waits, over the seed's folder on the Mac, and keeps the writes it
-// takes in that folder. It listens on a free port of 127.0.0.1 alone, and
-// writes that port to the `--ready` file once it listens, for
-// `scripts/busy-account.sh` to name to the app. A request the busy account
-// has no answer for, the stub's sign-in among them, is answered not found
-// with `x-busy-account-unanswered`, so the app's stub answers it. On SIGTERM
-// or SIGINT it closes and writes the CPU time it spent since it listened, in
-// milliseconds, beside the port (`<ready>.cpu`), so a timing run can say how busy it kept
-// the Mac.
-
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -22,20 +6,16 @@ import { parseArgs } from "node:util";
 import { Predicate } from "effect";
 import { busyAccountAnswers } from "../../apps/mobile/src/host/busy-account-answers.js";
 
-/** The header a request the busy account has no answer for is answered with (`busy-account-server.ts`'s `UNANSWERED_HEADER`). */
 const UNANSWERED_HEADER = "x-busy-account-unanswered";
 
-/** The loopback address the server listens on, which the simulator reaches as the Mac's own. */
 const LOOPBACK = "127.0.0.1";
 
-/** The file `name` under the answers' folder, or none for a name that reaches past it. */
 function within(answers: string, name: string): string | undefined {
   const file = path.resolve(answers, name);
 
   return file.startsWith(`${path.resolve(answers)}${path.sep}`) ? file : undefined;
 }
 
-/** The request `incoming` asked, as the Fetch API's, its body read whole. */
 async function requestOf(incoming: IncomingMessage, origin: string): Promise<Request> {
   const chunks: Buffer[] = [];
 
@@ -56,7 +36,6 @@ async function requestOf(incoming: IncomingMessage, origin: string): Promise<Req
   });
 }
 
-/** Answers `incoming` on `outgoing` from `answer`, or not found, marked unanswered, where it has none. */
 async function serveOne(
   answer: (request: Request) => Promise<Response> | undefined,
   origin: string,
@@ -76,7 +55,6 @@ async function serveOne(
   outgoing.end(Buffer.from(await response.arrayBuffer()));
 }
 
-/** Stands the server over `--answers` until a signal stops it. */
 function main(): void {
   const { values } = parseArgs({
     options: { answers: { type: "string" }, ready: { type: "string" } },
@@ -107,7 +85,6 @@ function main(): void {
   });
 
   let origin = "";
-  // Note that the CPU time is counted from when the server listens, so the run's figure leaves out the process's own start.
   let listening = process.cpuUsage();
 
   const server = createServer((incoming, outgoing) => {

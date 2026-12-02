@@ -1,11 +1,3 @@
-/**
- * host-keep-awake.test.ts -- a Mac's host holding the Mac awake by the choice its app handed it: `caffeinate -i` running while a runner runs and ended once none does, and the plugged-in choice holding it on a power adapter alone.
- *
- * The hold runs over a real state folder of its own, the choice written as
- * the app writes it, and a scripted `caffeinate` and `pmset`, on the test's
- * clock.
- */
-
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -24,7 +16,6 @@ const POWER = {
   BATTERY: "Now drawing from 'Battery Power'\n -InternalBattery-0\t80%; discharging\n",
 } as const;
 
-/** The hold run over a state folder of its own, with the choice and power source given; whether `caffeinate` runs, the runners' switch, and the power source's change. */
 const keptAwake = (choice: KeepAwake | undefined, power: string) =>
   Effect.gen(function* () {
     const stateRoot = yield* temporaryDirectoryScoped("keep-awake-");
@@ -55,7 +46,6 @@ const keptAwake = (choice: KeepAwake | undefined, power: string) =>
     return { holding, working, powered };
   });
 
-/** The clock nudged, and the state folder's reads let land, for a while. */
 const settled = Effect.gen(function* () {
   for (let round = 0; round < 30; round += 1) {
     yield* TestClock.adjust(Duration.millis(100));
@@ -63,7 +53,6 @@ const settled = Effect.gen(function* () {
   }
 });
 
-/** The clock nudged, and the state folder's reads let land, until the condition holds. */
 const until = (holds: () => boolean) =>
   Effect.gen(function* () {
     for (let round = 0; round < 20_000 && !holds(); round += 1) {

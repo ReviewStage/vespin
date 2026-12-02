@@ -22,20 +22,9 @@ import {
   workspaceProcedures,
 } from "./workspace-procedures.js";
 
-/**
- * The workspace acts, through the act port as a window calls them, over the
- * host that answers them: only a panel of this build's own renderer asks,
- * and any other window, and a frame this build does not trust, are refused
- * in each act's own words before the service is asked; a refusal the service
- * names is refused in words that say why, and anything else in the act's
- * own; and an address the service named for a connection opens only where
- * it stands on that connection's own origin.
- */
-
 const PANEL: ActSender = { sender: Symbol("panel"), panel: true };
 const OTHER_WINDOW: ActSender = { sender: Symbol("takeover"), panel: false };
 
-/** The account the host stands signed in to, so an act reaches the service. */
 const SIGNED_IN = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: "user-dana",
@@ -49,16 +38,12 @@ const SENTRY_INSTALL_URL = "https://sentry.io/sentry-apps/luke/external-install/
 const BILLING_SETUP_URL = "https://checkout.stripe.com/c/pay/cs_test_fixture";
 const SLACK_INSTALL_URL = "https://slack.com/oauth/v2/authorize?client_id=fixture&state=fixture";
 
-/** What a declared act's refusal row holds: a payload its schema takes, and the sentence it is refused in. */
 interface RefusalRow {
   readonly payload: WireBoundaryInput;
-  /** Its refusal, as the window drew it before the act was declared. */
   readonly refusal: string;
-  /** Whether its procedure is written by hand, which the host's relayed port does not serve. */
   readonly byHand?: true;
 }
 
-/** Every declared act's row, keyed by its name, so an act declared with no row here does not compile. */
 const REFUSAL_ROWS: Readonly<Record<keyof typeof WORKSPACE_ACTS, RefusalRow>> = {
   WORKSPACE_CREATE: {
     refusal: "Could not make that workspace on this system.",
@@ -223,13 +208,11 @@ const REFUSAL_ROWS: Readonly<Record<keyof typeof WORKSPACE_ACTS, RefusalRow>> = 
   },
 };
 
-/** Each declared act, with its kind and its row. */
 const ACTS = Object.values(WORKSPACE_ACTS).map((act) => ({
   kind: act.kind,
   ...REFUSAL_ROWS[act.name],
 }));
 
-/** What the host sent the service on an act's behalf: every request but the reads it opens on its own, which only read. */
 function asksSent<Request extends { readonly method: string }>(requests: readonly Request[]) {
   return requests.filter((request) => request.method !== HTTP_METHOD.GET);
 }
@@ -240,18 +223,11 @@ afterEach(() => {
   for (const port of ports.splice(0)) port.close();
 });
 
-/**
- * A panel's port over the connections' procedures alone, each handler
- * answering the address `answers` names for it or the refusal it fails
- * with, every address opened kept in `opened` and the page each was to
- * land on in `landings`, a client naming GitHub's as `githubLanding`.
- */
 function connectPort(
   answers: {
     readonly github: Effect.Effect<string, ActRefused>;
     readonly sentry: Effect.Effect<string, ActRefused>;
     readonly slack: Effect.Effect<string, ActRefused>;
-    /** What Stripe's setup and portal answer; a Checkout address where none is named. */
     readonly billing?: Effect.Effect<string, ActRefused>;
   },
   githubLanding?: string,
@@ -290,7 +266,6 @@ it.effect.each(ACTS)(
   "$kind is refused a window that is not a panel, and a frame this build does not trust, in its own words, and nothing is asked or opened",
   (act) =>
     Effect.gen(function* () {
-      // Note that a connection is served by its own procedure, over handlers that would open an address on its own origin.
       const { port, done } = yield* act.byHand
         ? Effect.sync(() => {
             const connect = connectPort({
@@ -344,7 +319,6 @@ it.effect(
       refusal = undefined;
       const unanswered = yield* port.perform(invite, PANEL);
 
-      // Note that the window reports a read's failure by the facts its refusal carries, so a read the service did not answer is never reported as a bare unread.
       const sizeRead = port.as(PANEL)[WORKSPACE_ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ](WORKSPACE);
 
       const sizeRefusal = yield* Effect.promise(() =>

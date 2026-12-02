@@ -1,5 +1,5 @@
 /**
- * use-new-task.ts -- New task's flow: its dialog, Home's own composer's asks, a start and the page it draws while under way, and a group's quick add.
+ * use-new-task.ts -- New task's flow: its dialog, a start and the page it draws while under way, and a group's quick add.
  *
  * The flow owns its state and its starts, and reads the workspaces, the
  * account, the run, and Settings' Open a task once it starts from app state;
@@ -8,7 +8,6 @@
  * add needs none of that, so a surface calls `useQuickAddStart` itself.
  */
 
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { localAgentRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentAgentAnswer } from "@repo/features/agent-view";
@@ -47,12 +46,7 @@ import {
 import { sendMutation } from "../act-mutations.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
-import {
-  appStateQuery,
-  selectAppSettingsView,
-  selectFixtureStaged,
-  selectListedTasks,
-} from "../use-app-state.js";
+import { appStateQuery, selectAppSettingsView, selectListedTasks } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
 import { startFailureNote as agentStartFailureNote } from "./agent-model.js";
 import { NEW_TASK_PURPOSE, type NewTaskPurpose } from "./new-task-purpose.js";
@@ -73,19 +67,9 @@ const TASK_STARTED_AGENT_REFUSED_NOTE = "Task started, but its agent did not";
 /** That toast's action, which opens the task. */
 const OPEN_STARTED_TASK = "Open";
 
-/** What New task stands as a page of its own: an agent's start under way, or a start Home's own composer refused. */
-const NEW_TASK_PAGE = {
-  STARTING: "starting",
-  HOME_REFUSED: "home-refused",
-} as const;
-
 /** Whether a task New task starts opens, as Settings › Profile › Tasks says; until the first document arrives it does. */
 const selectOpensNewTask = (state: AppStateSnapshot): boolean =>
   selectAppSettingsView(state)?.openNewTask ?? APP_SETTING_DEFAULTS.openNewTask;
-
-/** Whether a task may be started: an account signed in, or a fixture's tasks standing in for one. */
-const selectMayStart = (state: AppStateSnapshot): boolean =>
-  selectFixtureStaged(state) || state.account.status === ACCOUNT_STATUS.SIGNED_IN;
 
 /** The workspaces the window lists, a fixture's standing in for the account's. */
 const selectListedWorkspaces = (state: AppStateSnapshot): readonly Workspace[] =>
@@ -185,12 +169,6 @@ export interface NewTaskRefusal {
   readonly note: Failure;
 }
 
-/** A start pressed on Home's own composer and refused, which that composer opens again on: each refusal a new opening, so the composer draws it afresh. */
-interface HomeRefusal {
-  readonly opening: number;
-  readonly refused: NewTaskRefusal;
-}
-
 /**
  * What New task's card held as it pressed Start, which it hands its start
  * so a card opened again on a refusal starts where it was left: the
@@ -212,35 +190,15 @@ interface NewTaskCardKept {
   readonly words: string;
 }
 
-/** A start Home's own composer refused, with the arrivals counted as it was refused, past which it gives way. */
-interface HomeRefusedPage {
-  readonly kind: typeof NEW_TASK_PAGE.HOME_REFUSED;
-  readonly refused: NewTaskRefusal;
-  readonly arrivals: number;
-}
-
 /**
- * New task's own page, standing until the developer arrives anywhere past
- * the arrivals it counts: an agent's start under way, with the arrivals
- * counted once the window stood where it was pressed into, or Home's
- * refused start. A start keeps the refusal it stood over (`over`), as the
- * window stands Home again on it where the start is let go with the
- * developer gone nowhere since. The dialog is no page: it stands over
- * either.
+ * New task's own page: an agent's start under way, standing until the
+ * developer arrives anywhere past the arrivals it counts, once the window
+ * stood where it was pressed into. The dialog is no page: it stands over it.
  */
-type NewTaskPage =
-  | {
-      readonly kind: typeof NEW_TASK_PAGE.STARTING;
-      /** The key the start's agent carries, which tells this start's page from another's. */
-      readonly key: string;
-      readonly arrivals: number;
-      readonly over: HomeRefusedPage | undefined;
-    }
-  | HomeRefusedPage;
-
-/** The refusal Home's composer stands on under `page`, if any. */
-function homeRefusedUnder(page: NewTaskPage | undefined): HomeRefusedPage | undefined {
-  return page?.kind === NEW_TASK_PAGE.STARTING ? page.over : page;
+interface NewTaskPage {
+  /** The key the start's agent carries, which tells this start's page from another's. */
+  readonly key: string;
+  readonly arrivals: number;
 }
 
 /**
@@ -271,7 +229,7 @@ export type QuickAddStart = (name: string, into: QuickAddInto) => Promise<Failur
 
 /**
  * What of New task moves as the developer presses it: whether the dialog
- * stands and what opened it, Home's composer's asks, a start under way, and
+ * stands and what opened it, a start under way, and
  * the models' newest read. Note that it reaches its readers through a context
  * of its own (`useNewTaskShown`), never the Tasks tab, because the tab is
  * handed to most of the window and a dialog opening drew all of it again.
@@ -287,10 +245,6 @@ export interface NewTaskShown {
   readonly open: boolean;
   /** What the press that opened the dialog chose: a repository, where it chose one. */
   readonly preset: NewTaskPreset | undefined;
-  /** How many times New task was pressed on Home, whose composer takes the caret at each press rather than a dialog opening over it. */
-  readonly homeAsks: number;
-  /** A start pressed on Home's own composer and refused while Home stood, which that composer opens again on rather than a dialog over it; none once the developer went elsewhere. */
-  readonly homeRefused: HomeRefusal | undefined;
   /** Where the newest read of the models stands, at the generation it took, so the card can wait on a read made since it opened. */
   readonly modelsRead: ModelsRead;
 }
@@ -300,8 +254,6 @@ export const NEW_TASK_UNSHOWN: NewTaskShown = {
   starting: false,
   open: false,
   preset: undefined,
-  homeAsks: 0,
-  homeRefused: undefined,
   modelsRead: { state: MODELS_READ.UNREAD, generation: 0 },
 };
 
@@ -315,7 +267,7 @@ export function useNewTaskShown(): NewTaskShown {
 
 /** New task as the window presses it: the presses that open it and its dialog's doors, and what the dialog lists; what moves as it is pressed is `NewTaskShown`'s. */
 export interface NewTask {
-  /** Opens the New task dialog over whatever stands open, which it leaves standing; on Home, hands Home's own composer the caret instead (`homeAsks`). */
+  /** Opens the New task dialog over whatever stands open, which it leaves standing. */
   onOpen: () => void;
   /** New task with a repository already chosen in the dialog: what a repository group's + asks. */
   onOpenIn: (repository: string) => void;
@@ -367,15 +319,13 @@ export interface NewTask {
  * the window stands at the call.
  */
 interface NewTaskPlaceDoors {
-  /** Whether Home's own route stands with no task bound, the one place that draws Home's composer. */
-  readonly atHome: () => boolean;
   /** How many times the developer arrived on another page of the window. */
   readonly arrivals: () => number;
   /** Keeps what stood where New task was pressed, `moved` saying whether the press moved the window itself, and answers the door that stands it again where the developer went nowhere since. */
   readonly keepPressedOver: (moved: boolean) => () => void;
-  /** Stands the start's page: the bound task's own place, or Home, as a step the task it starts takes in place; answers whether the window moved. */
+  /** Stands the start's page: the bound task's own place, or the workspace's root, as a step the task it starts takes in place; answers whether the window moved. */
   readonly standStartPage: () => boolean;
-  /** Stands the bound task's own place, or Home where none is bound. */
+  /** Stands the bound task's own place, or the workspace's root where none is bound. */
   readonly standBound: () => void;
   /** Opens a started task as the toast's Open opens it, asking first while a page stands unsaved work. */
   readonly openStarted: (taskId: string) => void;
@@ -459,8 +409,6 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
     useQuery({ ...appStateQuery, select: selectOpensNewTask }).data ??
     APP_SETTING_DEFAULTS.openNewTask;
 
-  const signedIn = useQuery({ ...appStateQuery, select: selectMayStart }).data === true;
-
   const workspaces =
     useQuery({ ...appStateQuery, select: selectListedWorkspaces }).data ?? NO_WORKSPACES;
 
@@ -471,14 +419,10 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
     { readonly preset: NewTaskPreset | undefined } | undefined
   >(undefined);
 
-  // How many times New task was pressed while Home stood, whose own composer takes the caret on each.
-  const [homeNewTasks, setHomeNewTasks] = useState(0);
   // A plain New task pressed while the tab was not shown, read once the window stands where the press brought the tab.
   const [newTaskAway, setNewTaskAway] = useState(false);
-  // New task's own page: an agent's start under way, or a start Home's own composer refused while Home stood.
+  // New task's own page: an agent's start under way.
   const [page, setPage] = useState<NewTaskPage | undefined>(undefined);
-  // How many starts Home's own composer had refused, each a new opening it draws afresh.
-  const [homeRefusals, setHomeRefusals] = useState(0);
   // The opener of the render a started task's toast is pressed in.
   const openStarted = useRef(place.openStarted);
   openStarted.current = place.openStarted;
@@ -516,11 +460,10 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
     const key = handed === undefined || stays ? undefined : handed.idempotencyKey;
 
     // Note that a start's page is let go only while it is still this start's, because another start may have replaced it.
-    const letGoOfPage = () =>
-      setPage((now) => (now?.kind === NEW_TASK_PAGE.STARTING && now.key === key ? now.over : now));
+    const letGoOfPage = () => setPage((now) => (now?.key === key ? undefined : now));
 
     // Staying, an agent's start puts the card away at once and opens nothing; an opening one stands the task bound's own
-    // place, or Home, where its page draws, in place of whatever stood in it, as a step the task it starts takes in place,
+    // place, or the workspace's root, where its page draws, in place of whatever stood in it, as a step the task it starts takes in place,
     // so Back from that task returns to where New task was pressed.
     // Note that what stood at the press is where its address stood, which a refusal opens again.
     let standBack = place.keepPressedOver(false);
@@ -530,22 +473,13 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
       const moved = place.standStartPage();
       standBack = place.keepPressedOver(moved);
       const arrivals = place.arrivals() + (moved ? 1 : 0);
-      setPage((now) => ({
-        kind: NEW_TASK_PAGE.STARTING,
-        key,
-        arrivals,
-        over: homeRefusedUnder(now),
-      }));
+      setPage({ key, arrivals });
       setNewTaskAsk(undefined);
     }
 
-    // Note that the host opens a start's task at once, so a bare one pressed on Home's own
-    // composer, whose page the task's took the place of, says its refusal in a toast, as no
-    // card stands to say it.
+    // Note that the host opens a start's task at once, so a bare one pressed with no card standing
+    // to say its refusal says it in a toast.
     const saidInToast = handed === undefined && !stays && newTaskAsk === undefined;
-    // Note that only Home's own route draws its composer, once no task is bound there, so a press
-    // with no dialog standing over Home was the composer's own.
-    const pressedOnHome = newTaskAsk === undefined && place.atHome();
 
     // Note that a refusal keeps what refused it, so the box that shows it reports that in its place.
     const refusedWith = (note: ComposerNote): ComposerNote => {
@@ -563,31 +497,16 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
         // Note that what stood before the press comes back only where the developer went nowhere since.
         standBack();
 
-        // A start pressed on Home's own composer opens it again where Home still stands, rather than a
-        // second composer in a dialog over it holding the same words; elsewhere the dialog says it.
-        if (card !== undefined && pressedOnHome && place.atHome()) {
-          const refusal: HomeRefusedPage = {
-            kind: NEW_TASK_PAGE.HOME_REFUSED,
-            refused: { card, note },
-            arrivals: place.arrivals(),
-          };
-
-          setHomeRefusals((was) => was + 1);
-          // Note that another start's page standing still stands, over the refusal.
-          setPage((now) =>
-            now?.kind === NEW_TASK_PAGE.STARTING ? { ...now, over: refusal } : refusal,
-          );
-        } else {
-          setNewTaskAsk({
-            preset:
-              card === undefined
-                ? undefined
-                : {
-                    ...(card.purpose === undefined ? undefined : { purpose: card.purpose }),
-                    refused: { card, note },
-                  },
-          });
-        }
+        // The dialog opens again on what it pressed, with why under it.
+        setNewTaskAsk({
+          preset:
+            card === undefined
+              ? undefined
+              : {
+                  ...(card.purpose === undefined ? undefined : { purpose: card.purpose }),
+                  refused: { card, note },
+                },
+        });
       }
 
       return note;
@@ -645,7 +564,6 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
 
         if (handed === undefined) {
           setNewTaskAsk(undefined);
-          setPage((now) => homeRefusedUnder(now));
           place.standBound();
 
           return undefined;
@@ -722,50 +640,30 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
   const newTaskWith = (preset: NewTaskPreset | undefined) =>
     setNewTaskAsk((standing) => standing ?? { preset });
 
-  // Home opens on New task's composer, so a plain New task there takes its
-  // caret rather than drawing the same card again in a dialog over it.
-  const newTaskHere = () => {
-    if (place.atHome() && signedIn && newTaskAsk === undefined) setHomeNewTasks((n) => n + 1);
-    else newTaskWith(undefined);
-  };
-
   // Note that a press while Settings holds the window brings the tab forward
-  // first, and the window stands Home only once that lands, so the press is
-  // read once the place it landed on is drawn rather than where it was made.
+  // first, and the card opens only once that lands, so the press is read once
+  // the place it landed on is drawn rather than where it was made.
   const newTask = () => {
-    if (shown) newTaskHere();
+    if (shown) newTaskWith(undefined);
     else setNewTaskAway(true);
   };
 
   // The dialog is the Tasks tab's, so Settings taking the window puts it
   // away rather than leaving it to stand again on the way back.
   if (!shown && newTaskAsk !== undefined) setNewTaskAsk(undefined);
-  // Note that a press from Settings is read only once Home's composer is drawn, because the composer takes no ask
-  // standing as it is first drawn, and a phone's first draw takes no caret of its own; and that a press whose move
-  // left the tab unshown, as one kept at a page's ask, opens nothing.
-  const newTaskHereNow = useRef(newTaskHere);
-  newTaskHereNow.current = newTaskHere;
+  // Note that a press from Settings is read only once the tab is drawn, because the card it opens is the tab's, and
+  // that a press whose move left the tab unshown, as one kept at a page's ask, opens nothing.
   useEffect(() => {
     if (!newTaskAway) return;
     setNewTaskAway(false);
 
-    if (shown) newTaskHereNow.current();
+    if (shown) setNewTaskAsk((standing) => standing ?? { preset: undefined });
   }, [newTaskAway, shown]);
 
   // Note that the start's page gives way for good to any place the developer went since, by any door, while it is out;
   // the start's own move there, counted once the window is drawn there, and the host's binding of its task are no such place.
   const arrived = place.arrivals();
-  const starting = page?.kind === NEW_TASK_PAGE.STARTING && arrived <= page.arrivals;
-  // Note that Home's refused start gives way the same, so Home opened again later opens on its draft alone.
-  const homeRefused = homeRefusedUnder(page);
-
-  const refusedStands = homeRefused !== undefined && arrived <= homeRefused.arrivals;
-  const refusedNow = refusedStands ? homeRefused.refused : undefined;
-
-  const homeRefusedNow = useMemo(
-    () => (refusedNow === undefined ? undefined : { opening: homeRefusals, refused: refusedNow }),
-    [refusedNow, homeRefusals],
-  );
+  const starting = page !== undefined && arrived <= page.arrivals;
 
   const newTaskDoors: NewTask = {
     onOpen: newTask,
@@ -801,11 +699,9 @@ export function useNewTask(doors: NewTaskDoors): NewTaskTab {
       starting,
       open,
       preset,
-      homeAsks: homeNewTasks,
-      homeRefused: homeRefusedNow,
       modelsRead,
     }),
-    [starting, open, preset, homeNewTasks, homeRefusedNow, modelsRead],
+    [starting, open, preset, modelsRead],
   );
 
   return { newTask: newTaskDoors, shown: newTaskShown };

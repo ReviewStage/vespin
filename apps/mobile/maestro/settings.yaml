@@ -179,6 +179,13 @@ env:
     element: "Agents"
 - tapOn: "Agents"
 - waitForAnimationToEnd
+# Note that Default permissions is scrolled to, because the page leads with
+# its Claude and Codex accounts and the voice, and on the folded Duo it
+# stands below the window's foot (run 46871980527, dark).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Default permissions"
 - assertVisible: "Default permissions"
 - takeScreenshot: settings-agents
 - scrollUntilVisible:

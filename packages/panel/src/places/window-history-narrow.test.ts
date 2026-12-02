@@ -442,30 +442,6 @@ function backAndForth<Shown>(
   assert.deepEqual(list(window.at()), expectedItem, "Forward stands the item again");
 }
 
-test("on a narrow stage the window has no Home: standing there, it stands on the Inbox's list instead, which takes Home's step, so Back has nothing to land on; a wide one stands on Home as ever", () => {
-  const phone = mount(SHELL_ROOM.NARROW, { ...ON_TASK, home: true });
-  assert.equal(phone.at().inbox.open, true, "the Inbox stands");
-  assert.deepEqual(phone.addresses(), ["/acme/inbox"]);
-  assert.equal(phone.history().canGoBack, false);
-  unmountAll();
-
-  const wide = mount(SHELL_ROOM.WIDE, { ...ON_TASK, home: true });
-  assert.equal(wide.at().inbox.open, false, "Home stands");
-});
-
-test("on a narrow stage an account that turned its Inbox off stands on Home, since the Inbox's route would only send it back", () => {
-  const settings = stateWith(NO_EXPERIMENTS, {}).settings;
-  const held = settings ?? assert.fail("the document holds settings");
-  const off = { settings: { ...held, stored: { ...held.stored, inbox: false } } };
-
-  handState({}, { access: { admin: true }, ...off });
-  documentPatch = off;
-
-  const phone = mount(SHELL_ROOM.NARROW, { ...ON_TASK, home: true });
-  assert.equal(phone.at().inbox.open, false, "Home stands");
-  assert.deepEqual(phone.addresses(), ["/app"]);
-});
-
 test("on a narrow stage the side panel opened over the plan is a step: Back shuts it, Forward opens it on its tab, and each step's address is its link", () => {
   const window = mount(SHELL_ROOM.NARROW, ON_TASK);
   assert.equal(window.standingAddress(), copiedHere());

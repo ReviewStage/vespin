@@ -306,7 +306,7 @@ export function NewManagerScreen() {
             title={WORDS.REPOSITORIES}
             footer={
               repositories.failed ??
-              (repositories.read && repositories.options.length === 0
+              (repositories.live && repositories.options.length === 0
                 ? WORDS.NO_REPOSITORIES
                 : WORDS.REPOSITORIES_HINT)
             }

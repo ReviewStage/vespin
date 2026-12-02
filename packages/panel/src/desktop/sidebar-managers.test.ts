@@ -8,6 +8,7 @@ import {
   AGENT_STATUS,
   CHECK_SUMMARY,
   type ListedAgent,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
@@ -446,6 +447,49 @@ test("a Manager the reader pinned stands under Pinned alone, leaving Managers, a
   assert.ok(row, "the pinned Manager's row is drawn");
   act(() => row.click());
   assert.deepEqual(opened, [FRONTEND]);
+});
+
+test("the reader's Chief of Staff, pinned before it became one, stands only as the place row at the sidebar's head, the one row marked while its chat is open", async () => {
+  const title = "Ada's Chief of Staff";
+
+  const chief: ListedAgent = {
+    ...MANAGER,
+    id: "0a1b2c3d-0000-4000-8000-0000000000c5",
+    title,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    startedBy: { userId: ACCOUNT_ID, name: "Ada" },
+  };
+
+  handState(
+    {},
+    { account: signedInAs({ id: ACCOUNT_ID, email: "ada@example.com", name: "Ada" }).account },
+  );
+  writeListedTasks({ taskAgentPins: [{ agentId: chief.id, taskId: null, pinnedAt: 5 }] });
+  fakeActPort(fakeActPortCalls());
+
+  const tasks = tasksControl({
+    me: ACCOUNT_ID,
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: [MANAGER, chief],
+    agentView: { agentId: chief.id, onOpen: () => undefined },
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(drawnSidebar(sidebarProps(tasks)))));
+  await settleQueries();
+
+  assert.ok(
+    !container.textContent?.includes(title),
+    "no row but the place row, named by its fixed name, draws the Chief of Staff",
+  );
+  assert.equal(
+    container.querySelectorAll('[aria-current="page"]').length,
+    1,
+    "one row stands marked as the open chat",
+  );
 });
 
 test("Managers folded leaves the open Manager's row standing and folds the rest away", async () => {

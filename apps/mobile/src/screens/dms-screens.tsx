@@ -14,7 +14,7 @@ import {
   NoSelection,
   RowList,
   Screen,
-  StackBarMenu,
+  useSideRail,
 } from "@repo/ui-native";
 import { Stack, usePathname, useRouter } from "expo-router";
 import { FaceAsking } from "../agents/face-ask.js";
@@ -23,6 +23,7 @@ import { useInboxActs } from "../inbox/use-inbox.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns } from "../split-columns.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { OwnTabContext, useOnOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -132,15 +133,14 @@ function DmsStackScreen() {
   const menu = useDmsMenu(dms);
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
+  const rail = useSideRail();
 
   return (
     <FaceAsking>
       <Stack.Screen options={{ title: DMS_WORDS.TITLE }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={menu} />
-        </Stack.Toolbar.View>
+        {stackBarMenu(menu, rail)}
         {/* Note that New task ends the bar as its compose only where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
