@@ -691,7 +691,10 @@ afterEach(() => {
 
 /** What a repository agent's sessions are composed with beside the fake Vercel: what a test does as each request reaches GitHub. */
 interface RepositoryAgentSeams {
-  readonly onGitHub?: (sent: SentToGitHub) => void | Promise<void>;
+  /** What a test does as each request reaches GitHub, and the answer it gives in the fake's place, where it gives one. */
+  readonly onGitHub?: (
+    sent: SentToGitHub,
+  ) => Response | undefined | void | Promise<Response | undefined | void>;
   /** The edge runner the machine's checkout runs on, where not this test's own. */
   readonly run?: SandboxRunner;
   /** Whether the agent is a Manager on no task and in no repository, in the same workspace, in place of the task's coder. */
@@ -752,9 +755,7 @@ const repositoryAgent = (
         });
       }
 
-      await seams.onGitHub?.(sent);
-
-      return undefined;
+      return (await seams.onGitHub?.(sent)) ?? undefined;
     });
 
     // The SDK's calls of Vercel reach the same fake as the client's, through its own `fetch`.
@@ -5214,6 +5215,29 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             (each) => each.repositories === undefined && each.permissions?.contents === "write",
           ),
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager in no repository launches where GitHub refuses its workspace's token, with no token standing",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+
+        const { agent, sessions } = yield* repositoryAgent(api, ownInstallation(), {
+          manager: true,
+          onGitHub: (sent) =>
+            new URL(sent.url).pathname.endsWith("/access_tokens") &&
+            JSON.parse(sent.body).repositories === undefined
+              ? new Response(null, { status: 503 })
+              : undefined,
+        });
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
+
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(api.commands.length, 1, "its runner started");
       }),
   );
 

@@ -388,6 +388,16 @@ function sharedCheckout(path: string): readonly string[] {
   ];
 }
 
+/**
+ * Every repository a fork of the workspace's drive holds beside the
+ * checkout, `/workspace/<owner>/<name>`, marked safe for git as the
+ * checkout is, so `agent` reads and fetches the ones the drive's fill
+ * cloned as the default user, as a Manager in no repository of its own
+ * works in them. Note that a name leading with a dot (`owner/.github`) is
+ * matched apart, since `*` never matches one.
+ */
+const SHARE_DRIVE_REPOSITORIES = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/.[!.]*/.git; do [ -d "$git" ] || continue; folder="$(dirname "$git")"; git config --system --get-all safe.directory 2>/dev/null | grep -Fxq "$folder" || git config --system --add safe.directory "$folder"; done`;
+
 /** What a place holds where it holds the agent's own checkout: its repository's git folder. */
 const CHECKOUT_GIT_PATH = `${CODER.CHECKOUT_PATH}/.git`;
 
@@ -438,6 +448,7 @@ function readyScript(): string {
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
+    SHARE_DRIVE_REPOSITORIES,
     OPEN_DRIVE_STORE,
     HAND_INSTALL_TO_AGENT,
     ...LINK_SHARED_FILES,

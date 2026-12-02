@@ -371,14 +371,23 @@ export const agentRepositoryToken = /* @__PURE__ */ Effect.fn("web/agentReposito
  * A Manager's credential where it has no repository of its own: the App's
  * write token over every repository of its workspace's first running
  * installation (`workspaceWriteToken`), named by that installation's
- * account; none where the workspace has no running installation.
+ * account; none where the workspace has no running installation, and none,
+ * logged, where GitHub or the store did not answer, since a Manager's chat
+ * needs no GitHub to answer and the next message renews it.
  */
 const managerWorkspaceCredential = Effect.fnUntraced(function* (agent: Agent) {
   const app = yield* GitHubApp;
 
   const minted = yield* app
     .workspaceWriteToken(agent.organizationId)
-    .pipe(Effect.mapError(refusedBy));
+    .pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a Manager's workspace token was not minted: ${failure._tag}`),
+          Option.none(),
+        ),
+      ),
+    );
 
   if (Option.isNone(minted)) return undefined;
   const { bearer, account } = minted.value;
