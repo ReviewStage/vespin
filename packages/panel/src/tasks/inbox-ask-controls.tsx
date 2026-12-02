@@ -9,6 +9,7 @@ import {
   answeredDraft,
   askNumberedPick,
   doDecision,
+  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
@@ -24,6 +25,7 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
+  type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { askHasControls } from "@repo/features/inbox-settled-asks";
@@ -65,6 +67,7 @@ import {
   QuietWords,
   ReadableControls,
   Stack,
+  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
@@ -1158,6 +1161,42 @@ export function AnsweredCard({
       data-inbox-answered=""
     >
       <HeldControls ask={ask} title={title} draft={answeredDraft(ask, answers)} />
+    </div>
+  );
+}
+
+/**
+ * What ends an agent's message whose ask was replaced or withdrawn: its
+ * controls as it offered them (`HeldControls`), stepped back to the muted
+ * ink (`SteppedBack`), nothing picked and taking nothing, so what it used to
+ * ask still reads in the thread and never as an answer; what became of it
+ * is the thread's own line (`ThreadEvent`). An `answer` of words alone,
+ * which has no controls, keeps none.
+ */
+export function HeldAsk({
+  ask,
+  title,
+}: {
+  ask: InboxKnownAsk;
+  /** The item's title, which stands as the one step of a to-do that names none. */
+  title: string;
+}): React.JSX.Element | null {
+  // A to-do naming no steps draws the item's title as its one step, and a later post may have renamed the item since, so the title it drew then is not known.
+  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
+
+  return (
+    <div
+      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
+      data-inbox-replaced=""
+    >
+      <div
+        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
+        aria-disabled="true"
+      >
+        <SteppedBack>
+          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
+        </SteppedBack>
+      </div>
     </div>
   );
 }

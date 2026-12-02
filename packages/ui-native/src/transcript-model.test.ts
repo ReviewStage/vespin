@@ -2007,7 +2007,7 @@ describe("managerChatItems", () => {
       toggles: NO_TOGGLES,
       now: 4 * minute,
       pullRequests: [],
-      asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer] }],
+      asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer], resolves: [] }],
     });
 
     expect(
@@ -2056,7 +2056,7 @@ describe("managerChatItems", () => {
         toggles: NO_TOGGLES,
         now: 4 * minute,
         pullRequests: [],
-        asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer] }],
+        asks: [{ item: { id: "item", key: "0a1b2c3d" }, thread: [answer], resolves: [] }],
       },
     );
 

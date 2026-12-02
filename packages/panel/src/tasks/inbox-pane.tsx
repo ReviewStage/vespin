@@ -1,14 +1,12 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { askHeadWords, NEWER_APP_ASK } from "@repo/features/inbox-ask-words";
-import { answerOf, EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
+import { answerOf, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   holderTask,
   holderWorkspaceId,
   INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
-  type InboxCloser,
-  type InboxKnownAsk,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
   inboxCloseNotes,
@@ -17,7 +15,6 @@ import {
   readersItem,
   sentStamp,
 } from "@repo/features/inbox-list-model";
-import { askHasControls } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -67,7 +64,6 @@ import {
   SidePanelIcon,
   STATUS_TONE,
   Stack,
-  SteppedBack,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -105,7 +101,7 @@ import {
 import { PhoneHead, phoneFindGroups } from "../desktop/phone-head.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { failureShown } from "../failure-report.js";
-import { type Directory, useMemberDirectory, usePerson } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
@@ -123,7 +119,7 @@ import {
   AnsweredCard,
   AskControls,
   DraftQuestion,
-  HeldControls,
+  HeldAsk,
   INBOX_ASK_BOX,
   INBOX_ASK_KIND,
   INBOX_ASK_STANDING,
@@ -151,6 +147,7 @@ import {
 } from "./inbox-message.js";
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
 import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
@@ -549,42 +546,6 @@ function AnsweredMarker(): React.JSX.Element {
   );
 }
 
-/**
- * What ends an agent's message whose ask was replaced or withdrawn: its
- * controls as it offered them (`HeldControls`), stepped back to the muted
- * ink (`SteppedBack`), nothing picked and taking nothing, so what it used to
- * ask still reads in the thread and never as an answer; what became of it
- * is the thread's own line (`ThreadEvent`). An `answer` of words alone,
- * which has no controls, keeps none.
- */
-function HeldAsk({
-  ask,
-  title,
-}: {
-  ask: InboxKnownAsk;
-  /** The item's title, which stands as the one step of a to-do that names none. */
-  title: string;
-}): React.JSX.Element | null {
-  // A to-do naming no steps draws the item's title as its one step, and a later post may have renamed the item since, so the title it drew then is not known.
-  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
-
-  return (
-    <div
-      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
-      data-inbox-replaced=""
-    >
-      <div
-        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
-        aria-disabled="true"
-      >
-        <SteppedBack>
-          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
-        </SteppedBack>
-      </div>
-    </div>
-  );
-}
-
 /** What a row of the thread draws: a line of what happened to it, a message, the line saying earlier messages are cut, or a reply on its way; the reader's draft reply is the run's last row after them. */
 const THREAD_ROW = {
   EVENT: "event",
@@ -676,27 +637,6 @@ function threadRows(
 }
 
 /**
- * The closer as the wire names a member: by the name the read gives them,
- * else the directory's, else, for the reader, by their id alone, which the
- * line draws as You; none where nobody names them, an account since deleted.
- */
-function namedCloser(
-  closer: InboxCloser | undefined,
-  directory: Pick<Directory, "members" | "former" | "readerId">,
-): { readonly userId: string; readonly name: string } | undefined {
-  if (closer === undefined) return undefined;
-  const { userId } = closer;
-  const known = (each: { readonly userId: string }) => each.userId === userId;
-
-  const name =
-    closer.name ?? directory.members?.find(known)?.name ?? directory.former?.find(known)?.name;
-
-  if (name !== undefined) return { userId, name };
-
-  return userId === directory.readerId ? { userId, name: "" } : undefined;
-}
-
-/**
  * A line of what happened to the thread, drawn as a description comment's
  * "resolved this" is: whoever did it, their face on the gutter's line, their
  * name, what they did, and when; a close's note under it, as a member's
@@ -718,28 +658,19 @@ function ThreadEvent({
   images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
-  const directory = useMemberDirectory();
-
-  const closer = usePerson(
-    line.kind === INBOX_THREAD_EVENT.RESOLVED ? namedCloser(line.closer, directory) : undefined,
-  );
-
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
     return (
-      <InboxComment
-        place={place}
-        kind={COMMENT.CLOSED}
-        author={commentAuthor(closer)}
-        nameRef={<ActorRef actor={closer} nameOnly />}
-        said={INBOX_EVENT_WORDS.RESOLVED}
+      <ResolvedComment
+        closer={line.closer}
+        noteId={line.note?.id}
         at={line.at}
         now={now}
-        messageId={line.note?.id}
+        place={place}
       >
         {line.note === undefined ? undefined : (
           <MessageWords itemId={itemId} message={line.note} images={images} />
         )}
-      </InboxComment>
+      </ResolvedComment>
     );
   }
 
