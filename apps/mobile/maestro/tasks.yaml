@@ -74,8 +74,8 @@ env:
       ROW: Launch checklist
       ITEM: Status
 - takeScreenshot: tasks-menu
-- runFlow:
-    file: subflows/menu-status-done.yaml
+- tapOn: "Status"
+- tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
 # driver, so a regular window, which stands "No task selected" beside its list,
@@ -103,8 +103,8 @@ env:
           env:
             ROW: Usage alerts
             ITEM: Status
-      - runFlow:
-          file: subflows/menu-status-done.yaml
+      - tapOn: "Status"
+      - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
 # A long press on a task lifts its preview, its Overview at a glance: its
@@ -253,8 +253,8 @@ env:
       ITEM: Mark as read
 # Note that Done is set from the menu's Status, since the panel's row menu
 # offers Mark done only by the row's swipe.
-- runFlow:
-    file: subflows/menu-status-done.yaml
+- tapOn: "Status"
+- tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"
 - takeScreenshot: tasks-mark-done-ask
