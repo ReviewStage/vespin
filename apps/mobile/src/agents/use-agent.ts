@@ -60,6 +60,7 @@ import {
   selectManagerChat,
   selectTranscript,
 } from "@repo/host/app-state-reads";
+import type { HeldRead } from "@repo/host/held-read";
 import {
   BUZZ,
   latestStep,
@@ -76,6 +77,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
@@ -529,16 +531,17 @@ export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> |
   return useQuery({ ...appStateQuery, select }).data;
 }
 
+/** The read of what a page holds none of, such as the chat of an agent that is no Manager. */
+const notHeld = (): undefined => undefined;
+
 /**
  * A Manager's chat as the host holds it (`ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW`),
  * held followed while the page is in focus and shows a Manager, as the
- * transcript is held; none before the host holds it, or for an agent that is
- * no Manager.
+ * transcript is held: the page the phone kept from an earlier launch until
+ * the service answers, then the service's (`useHeld`); never read for an
+ * agent that is no Manager.
  */
-export function useManagerChat(
-  agentId: string,
-  manager: boolean,
-): AppHostRead<AppManagerChat> | undefined {
+export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppManagerChat> {
   const acts = useHostActs();
   const follow = useHostFollow();
   useFocusEffect(
@@ -554,10 +557,12 @@ export function useManagerChat(
     ),
   );
 
-  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const select = useMemo(
+    () => (manager ? selectManagerChat(agentId) : notHeld),
+    [agentId, manager],
+  );
 
-  return manager ? held : undefined;
+  return useHeld(select);
 }
 
 /** What an agent's page held of its body as it first rendered (`useAgentBodyHeldAtFirst`). */

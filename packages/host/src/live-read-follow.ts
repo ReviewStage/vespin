@@ -28,7 +28,8 @@ import {
  * A read the service did not answer is told unanswered, with what failed
  * beneath it where the call said, and asked for again
  * after `LIVE_RESTART`, as a follow that stops is. One refused for good
- * (`endsFollow`) is told unanswered and ends; one refused because the
+ * (`endsFollow`) lets go of what it held, its kept copy among it, and ends
+ * (`HeldAnswers.refused`); one refused because the
  * session is no longer the account the follow started for ends unsaid, and
  * the next sign-in follows it again.
  */
@@ -78,9 +79,17 @@ export function followLiveRead<
 
       if ("failure" in first) {
         if (first.failure === LIVE_SIGNED_OUT.failure) return false;
+
+        // Note that a read refused for good, such as a workspace the account left, lets go of what it held, the device's kept copy among it, so it is never drawn again.
+        if (read.endsFollow(first.failure)) {
+          answers.refused(first.cause);
+
+          return false;
+        }
+
         answers.unanswered(first.cause);
 
-        return !read.endsFollow(first.failure);
+        return true;
       }
 
       let wait: TxWait | undefined;

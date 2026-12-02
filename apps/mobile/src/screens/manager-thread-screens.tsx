@@ -8,6 +8,7 @@ import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
   ArchivedNote,
@@ -265,7 +266,7 @@ export function ManagerThread({
   const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
   const chatHeld = useManagerChat(id, shown?.kind === AGENT_KIND.MANAGER);
-  const chatPage = chatHeld?.rows;
+  const chatPage = heldValue(chatHeld);
   // Note that a reply named as the root opens the thread it stands in, landed on it.
   const root = chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
   // Note that the thread's page holds its one box while it stands, so its feed card stands its press meanwhile.
@@ -494,7 +495,7 @@ export function ManagerThread({
     CHAT_STANDS,
   );
 
-  const failed = chatHeld?.failed === true;
+  const failed = chatHeld.standing === HELD_STANDING.NEVER_FAILED;
   const gone = chatPage !== undefined && items === undefined && older === undefined;
 
   const empty = gone

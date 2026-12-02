@@ -74,6 +74,7 @@ import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
   dragLink,
+  prominentInk,
   rowHeard,
   rowMenu,
   rowSwipes,
@@ -510,14 +511,16 @@ export function RowTime({ at }: { readonly at: number }) {
   const system = useContext(RowSystemLookContext);
   const onSelection = useContext(RowOnSelectionContext);
 
-  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's selection in the selection's one ink, as the row's title, since the secondary style stood pale on the copper fill.
+  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's focused selection in the selection's ink, as the row's title, since the secondary style stood pale on the copper fill (`prominentInk`).
   return (
     <Text
       modifiers={[
         rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(onSelection ? SELECTION_INK : system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        onSelection
+          ? prominentInk(system ? { secondary: true } : { color: colors.TEXT_MUTED })
+          : foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
