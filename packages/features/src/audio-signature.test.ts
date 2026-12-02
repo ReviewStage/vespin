@@ -2,12 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { AUDIO_TYPE, sniffAudioType } from "./audio-signature.js";
 
-/**
- * audio-signature.test.ts -- a clip's type read from the opening bytes each
- * format writes, as its specification lays them out, and an MPEG frame's
- * layer telling an MP3 from an AAC stream.
- */
-
 const ascii = (text: string) => [...text].map((letter) => letter.charCodeAt(0));
 
 test.each([

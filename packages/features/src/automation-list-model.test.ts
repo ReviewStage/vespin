@@ -37,12 +37,6 @@ import {
 } from "./automation-wire.js";
 import { SENTRY_LEVEL, SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "./trigger-catalog.js";
 
-/**
- * The Automations list as a window draws it: the workspace's automations
- * before the account's personal ones, a schedule said in words, a newest
- * run's standing, and when each runs next. Synthetic ids and words.
- */
-
 const SCHEDULE = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
   cron: "0 9 * * 1-5",
@@ -145,7 +139,6 @@ test("a one-time automation that ran and stands paused is finished, in no owner'
     timezone: "America/Los_Angeles",
   } as const;
 
-  // Nov 19, 17:30 in Los Angeles (UTC-8) is Nov 20, 01:30 UTC.
   const ranAt = run({ firing: { kind: "schedule", dueAt: Date.UTC(2026, 10, 20, 1, 30) } });
   const ran = automation("a", { trigger: once, enabled: false, nextRunAt: null, lastRun: ranAt });
   const rearmed = automation("b", { trigger: once, lastRun: ranAt });
@@ -369,7 +362,6 @@ test("an automation fired by an event has no next run to name, a schedule with n
 });
 
 test("a page lists a turned-on schedule's next weekday runs in its zone, and none for one off or fired by an event", () => {
-  // Friday Nov 20, 2026, 10:00 in New York, past that day's 9:00 run.
   const now = Date.parse("2026-11-20T15:00:00Z");
 
   assert.deepEqual(automationNextRuns(automation("a"), now, 3), [
@@ -448,7 +440,6 @@ test("an agent's run is placed among the runs that started an agent, each agent 
   const started = (id: string, agentId: string) =>
     run({ id, agent: { id: agentId, title: null, status: AGENT_STATUS.COMPLETED } });
 
-  // Newest first, as the runs are read: a skipped run, and an agent handed two runs.
   const runs = [
     started("r5", "agent-c"),
     run({ id: "r4", status: AUTOMATION_RUN_STATUS.SKIPPED }),
@@ -503,7 +494,6 @@ test("a run's line says why it did not start, else where its agent stands, or th
   );
   assert.equal(automationRunLine(run({ agent: agent(AGENT_STATUS.RUNNING) })), "Working");
   assert.equal(automationRunLine(run({ agent: agent(AGENT_STATUS.COMPLETED) })), "Finished");
-  // A run that started a fresh agent in place of a gone one still says where that agent stands.
   assert.equal(
     automationRunLine(
       run({
@@ -574,7 +564,6 @@ test("a run's line says why it did not start, else where its agent stands, or th
   );
 });
 
-/** A Sentry trigger on the event given, keeping to the filters given. */
 function sentry(
   event: (typeof SENTRY_TRIGGER_EVENT)[keyof typeof SENTRY_TRIGGER_EVENT],
   filters?: Extract<AutomationTrigger, { provider: "sentry" }>["filters"],

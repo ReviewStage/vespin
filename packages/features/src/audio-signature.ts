@@ -1,15 +1,3 @@
-/**
- * audio-signature.ts -- what a sound clip's first bytes say it is: a WAV, an MP3, an M4A, an AAC stream, or an Ogg, or none of them.
- *
- * A file's name and a `data:` URL's label say nothing about what the bytes
- * hold, and a clip is served under its type, so a clip an account keeps is
- * sniffed by its signature, as a picture is (`image-signature.ts`): by the
- * Settings row that picks it, before it travels, and by the service that
- * keeps it. Each type is one Chromium decodes, the desktop's and the web
- * tab's alike, so a clip the service keeps is one either can play.
- */
-
-/** The types a sound clip may be, each one Chromium's `decodeAudioData` reads. */
 export const AUDIO_TYPE = {
   WAV: "audio/wav",
   MP3: "audio/mpeg",
@@ -30,11 +18,6 @@ function startsWith(bytes: Uint8Array, signature: readonly number[], at = 0): bo
   return signature.every((byte, index) => bytes[at + index] === byte);
 }
 
-/**
- * The type an MPEG audio frame's header says: eleven set bits of sync, then
- * the layer, which is zero for an AAC stream's ADTS header and one of the
- * three MPEG layers for an MP3's; nothing where the bytes open on no frame.
- */
 function frameType(bytes: Uint8Array): AudioType | undefined {
   const [first, second] = bytes;
 
@@ -43,11 +26,9 @@ function frameType(bytes: Uint8Array): AudioType | undefined {
   return (second & 0x06) === 0 ? AUDIO_TYPE.AAC : AUDIO_TYPE.MP3;
 }
 
-/** The type the bytes' signature says they are, or nothing for bytes that are none of them. */
 export function sniffAudioType(bytes: Uint8Array): AudioType | undefined {
   if (startsWith(bytes, RIFF) && startsWith(bytes, WAVE, 8)) return AUDIO_TYPE.WAV;
 
-  // Note that an ID3 tag opens most MP3s ahead of their first frame.
   if (startsWith(bytes, ID3)) return AUDIO_TYPE.MP3;
 
   if (startsWith(bytes, FTYP, 4)) return AUDIO_TYPE.M4A;
