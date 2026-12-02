@@ -619,7 +619,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
  * because a look resumes after a wait on no request's span, and each
  * statement Sentry saw then was a trace of its own named for the database.
  */
-function liveQueryParts<Read extends AnyLiveRead>(
+export function liveQueryParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
   asked: { readonly [LIVE_POLL.AFTER]?: string },

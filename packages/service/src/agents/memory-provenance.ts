@@ -55,7 +55,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { CODER_TOOL_SET, RETIRED_CODER_TOOL } from "./coder-host/tool-set.js";
 
 /** Why a turn may keep no memory, in words the model can act on. */
-const MEMORY_PROVENANCE_REFUSAL = {
+export const MEMORY_PROVENANCE_REFUSAL = {
   AUTOMATION:
     "Not remembered: an automation opened this turn, so no member " +
     "settled what it holds. Keep a fact on a turn a member's own words open, if it still matters then.",
@@ -67,7 +67,7 @@ const MEMORY_PROVENANCE_REFUSAL = {
 } as const;
 
 /** Why a turn may forget no memory, in words the model can act on. */
-const FORGET_PROVENANCE_REFUSAL = {
+export const FORGET_PROVENANCE_REFUSAL = {
   AUTOMATION:
     "Not forgotten: an automation opened this turn, so no member asked for it. Forget a " +
     "memory on the turn a member's own words open, such as their answer on your thread.",

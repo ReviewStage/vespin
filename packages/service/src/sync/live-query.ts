@@ -19,6 +19,9 @@ import type { Effect } from "effect";
 /** A live read's name: the procedure that answers it. */
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
+/** The values a live read is bound to, by the param each fills: an id, or a list as the read's query spells it. */
+export type LiveParams<Param extends string> = Readonly<Record<Param, string>>;
+
 /** What moved past a delta reader's sync id: the keys of each table's rows, and the ids its rows name under a topic kind. */
 export interface SyncMoved {
   /** The values of the column among the keys of the table's moved rows, each once. */
