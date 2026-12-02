@@ -649,6 +649,29 @@ it.effect.each([
     }),
 );
 
+it.effect(
+  "a workspace's live runs naming an automation refused earlier draw its runs again, as the reader was given access back",
+  () =>
+    Effect.gen(function* () {
+      const { hold, toldOf, live } = yield* subject();
+      yield* hold(RUNS);
+      yield* settled;
+
+      live.workspaceRuns.set({
+        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Back" }],
+      });
+
+      yield* hold(WORKSPACE_RUNS);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.deepEqual(
+        drawn?.rows?.map((run) => run.automation.id),
+        [AUTOMATION_ID],
+      );
+    }),
+);
+
 it.effect("a run's agent passing its grace with no row moving is redrawn on the held runs", () =>
   Effect.gen(function* () {
     const { hold, toldOf, live } = yield* subject();

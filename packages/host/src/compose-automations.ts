@@ -381,7 +381,13 @@ function automationFollows(
                     poll ? { after } : undefined,
                   ),
                 ),
-              take,
+              // Note that a live answer is the service's word on what the reader sees now, so an automation it names again, its reader given access back, is refused here no longer.
+              take: (rows) =>
+                Effect.suspend(() => {
+                  for (const run of rows.runs) refusedHere.delete(run.automationId);
+
+                  return take(rows);
+                }),
               unanswered: answers.unanswered,
               // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
               gone: () => answers.refused(),
