@@ -18,6 +18,7 @@ import {
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { billingStatusQuery } from "../billing.js";
 import { refusedShown } from "../failure-report.js";
@@ -147,12 +148,12 @@ function StatusSection({
   // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so the press reads it again first and opens the Stripe page the fresh status calls for; a read that fails again is the press's refusal.
   let setupSent = false;
 
-  // Note that the read is fetched on the pressed workspace's own key, never through the page's observer, which may have moved to another workspace by the time it answers; and a read already out on that key (a focus refetch, the setup poll) is canceled first, since it may have left before the card was recorded.
+  // Note that the read is the press's own act for the pressed workspace, outside Query: the page's observer may have moved to another workspace by the time it answers, a fetch on the key would join a read already out (a focus refetch, the setup poll) that may have left before the card was recorded, and a canceled fetch answers the cached status. What it reads is written to the workspace's query, so the page draws it too.
   const readNow = async () => {
-    const query = billingStatusQuery(workspaceId);
-    await queryClient.cancelQueries({ queryKey: query.queryKey, exact: true });
+    const fresh = await askAct(ACT_KIND.WORKSPACE_BILLING_STATUS, { workspaceId });
+    queryClient.setQueryData(billingStatusQuery(workspaceId).queryKey, fresh);
 
-    return queryClient.fetchQuery({ ...query, staleTime: 0 });
+    return fresh;
   };
 
   const press = () =>
