@@ -92,7 +92,7 @@ Revyl or any other cloud device service, and never dispatch
   a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
   coding agents' work) starts none. A push to `main` runs no flow: it builds
   and keeps the app for pull requests (below), and every flow runs on all
-  three simulators each night at 10:00 UTC on `main` (`schedule`), the one
+  three simulators each night at 10:17 UTC on `main` (`schedule`), the one
   approved run of every flow, so a flow `main` broke shows there. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow

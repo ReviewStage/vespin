@@ -52,8 +52,10 @@ name: iOS simulators
 #
 # A push to `main` runs no flow: it builds and keeps the app for pull
 # requests, the `build` job alone. `main`'s flows are checked by the nightly
-# run at 10:00 UTC, every flow on every simulator, which is the one run of
+# run at 10:17 UTC, every flow on every simulator, which is the one run of
 # every flow approved to take the runners, at an hour no one waits on them.
+# Note that it runs off the hour, because GitHub drops a top-of-hour schedule
+# under load, and Dec 2's 10:00 never ran.
 #
 # A pull request whose native inputs match its base's skips the Xcode build:
 # the `build` job hashes them (`@expo/fingerprint`, with
@@ -104,7 +106,7 @@ on:
       - patches/**
       - .github/workflows/ios-simulators.yml
   schedule:
-    - cron: "0 10 * * *"
+    - cron: "17 10 * * *"
   workflow_dispatch:
     inputs:
       simulators:
