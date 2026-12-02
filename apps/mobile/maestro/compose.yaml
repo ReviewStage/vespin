@@ -77,6 +77,18 @@ env:
     timeout: 5000
 - takeScreenshot: compose-servers
 - tapOn: "Notion · Personal"
+# Note that an iPad's menu stands open after a server is switched, as the
+# system keeps a menu of toggles up, so it is put away by a tap off it first;
+# a press on the model chip only closed it, and no popover opened (run
+# 46763338728). The point is the one the model's popover is put away by.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      visible: "Notion · Personal"
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "25%, 30%"
+- assertNotVisible: "Notion · Personal"
 # The permission mode stands last in the model chip's sheet, as the
 # desktop's model chip menu holds it; a mode picked is drawn on the agent at
 # once, as the fixture lays it, and stands picked.
