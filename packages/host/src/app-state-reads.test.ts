@@ -100,7 +100,6 @@ describe("selectInboxHoldings", () => {
     platform: "ios",
   } as const;
 
-  /** An open thread posted once and last changed at `updatedAt`. */
   const thread = (id: string, updatedAt: number): InboxItem => ({
     id,
     agentId: "agent-1",
@@ -114,7 +113,6 @@ describe("selectInboxHoldings", () => {
     updatedAt,
   });
 
-  /** A launch's document with the feed's rows by task, whether they're the phone's kept ones, the tasks the account's read named, and the tasks kept beside the rows. */
   const documentWith = (
     byTask: Readonly<Record<string, readonly InboxItem[]>>,
     kept: boolean,
@@ -147,7 +145,6 @@ describe("selectInboxHoldings", () => {
     newer: [thread("b", 50), thread("c", 300)],
   };
 
-  /** An older item as whole holdings hold it. */
   const asWhole = (item: InboxItem) => item;
 
   const taskIdsOf = (document: AppStateSnapshot) =>
@@ -170,13 +167,11 @@ describe("selectInboxHoldings", () => {
     expect(listing(TASKS_READ.READY)).toBe(INBOX_FEED.ANSWERED);
   });
 
-  /** `document` with its task list standing as `listStatus` says. */
   const withList = (
     document: AppStateSnapshot,
     listStatus: AppStateSnapshot["tasks"]["listStatus"],
   ): AppStateSnapshot => ({ ...document, tasks: { ...document.tasks, listStatus } });
 
-  /** The tasks the Inbox groups `document`'s rows under, with none of the task list's own drawn. */
   const groupedUnder = (document: AppStateSnapshot) =>
     inboxGroupsIn(selectInboxHoldings(document), [], undefined, []).map(({ holder }) =>
       "task" in holder ? holder.task.id : holder.agent.id,
@@ -326,7 +321,6 @@ describe("selectInboxHoldings", () => {
   });
 
   it("holds a thread any place's search found for a screen that opens it by its id", () => {
-    // A Manager's thread the Search tab found long settled, which neither the feed nor All's older pages hold, so its screen has nowhere else to read it from.
     const found = { ...thread("q", 1), status: INBOX_STATUS.CLOSED };
 
     const document: AppStateSnapshot = {
@@ -346,7 +340,6 @@ describe("selectInboxHoldings", () => {
 
   it("lists the older items All read only at every item's reach, and counts none of them at any reach", () => {
     const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
-    // An older thread the reader never read, which a count or the badge taking it would ask for attention on.
     const unread = { ...thread("x", 1), status: INBOX_STATUS.CLOSED, unread: true };
     const older = { [INBOX_SCOPE_KIND.TASK]: { archived: [unread] } };
 
@@ -365,7 +358,6 @@ describe("selectInboxHoldings", () => {
 
   it("draws an older thread on no task for a screen that opens it by its id, and counts it nowhere", () => {
     const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
-    // A Manager's thread long settled, which no task's inbox holds, so its screen has nowhere else to read it from.
     const manager = { ...thread("m", 1), status: INBOX_STATUS.CLOSED };
     const other = { ...thread("n", 2), status: INBOX_STATUS.CLOSED };
     const older = { [INBOX_SCOPE_KIND.TASK]: {}, agents: { "manager-1": [manager, other] } };
