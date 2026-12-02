@@ -493,10 +493,25 @@ sample_busy_app() {
         done
 }
 
-# Stops the sampler running as the process `$1` (`sample_busy_app`), the
-# log stream it reads included.
+# Stops the sampler running as the process `$1` (`sample_busy_app`): its log
+# stream first, so no sample starts, then whatever still runs half a minute
+# later. Note that a sample already being taken is let finish, since `sample`
+# writes its report only as its five seconds end, so a suite ending during
+# one, as a hang in its last flow may, kept neither the stack nor its line in
+# the job's summary; the sampler's own shells and the sample are spared, and
+# the loop, its stream closed, ends once that sample is written.
 stop_sampler() {
     local pid
+    for pid in $(descendants "$1"); do
+        case "$(ps -o comm= -p "$pid" 2>/dev/null || true)" in
+            *bash | *sample | *sudo) ;;
+            *) kill "$pid" 2>/dev/null || true ;;
+        esac
+    done
+    for _ in {1..30}; do
+        kill -0 "$1" 2>/dev/null || break
+        sleep 1
+    done
     for pid in $(descendants "$1"); do
         kill "$pid" 2>/dev/null || true
     done
