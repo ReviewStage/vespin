@@ -6,8 +6,9 @@ import { PAGE_OWNER } from "@repo/features/page-wire";
 import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_LOOK,
   EmptyState,
@@ -153,7 +154,13 @@ export function PageScreen({
   useSurfaceOpen(PRODUCT_SURFACE.PAGE, pageId);
   const { version, missing } = useVersionOf(taskId, pageId, asked);
   const readAt = version ?? (taskId === undefined ? undefined : PAGE_NEWEST);
-  const html = usePageHtml(taskId, pageId, readAt);
+
+  const { data: instant = false } = useQuery({
+    ...appStateQuery,
+    select: selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+  });
+
+  const html = usePageHtml(taskId, pageId, readAt, instant);
   const { again: readAgain } = html;
 
   const again = () => {
@@ -228,6 +235,7 @@ export function PageScreen({
           html={"html" in read ? read.html : undefined}
           title={named}
           onLoaded={shown}
+          keepsPlace={instant}
           marks={comments.marks}
           onComment={comments.onComment}
           onOpenMark={comments.onOpenMark}
