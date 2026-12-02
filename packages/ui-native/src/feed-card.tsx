@@ -56,7 +56,7 @@ import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
-import { RecycledRow } from "./recycled-row.js";
+import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
@@ -515,7 +515,9 @@ export function FeedCard({
 /** The modifiers that tell `onInView` whether a card stands half in view of the window as it moves, and out of it as the list lets it go; none without one. */
 function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
   const { height: viewport } = useWindowDimensions();
-  const [inView, setInView] = useState<boolean | undefined>(undefined);
+  // Note that whether a card stands in view is its entry's, so a slot handed another entry starts it unknown (`RecycledRow`).
+  const row = useRecycledRow();
+  const [inView, setInView] = useRecycledRowState<boolean | undefined>(undefined);
   const heard = useRef(onInView);
   const watched = onInView !== undefined;
 
@@ -532,13 +534,15 @@ function useInViewModifiers(onInView: ((inView: boolean) => void) | undefined) {
     heard.current?.(inView);
   }, [inView]);
 
-  // Note that a card the list lets go of with its tree, as the list is drawn anew at its top, hears no disappearance of its own, so it says it left view as it goes.
-  useEffect(
-    () => () => {
-      if (told.current) heard.current?.(false);
-    },
-    [],
-  );
+  // Note that a card the list lets go of with its tree, as the list is drawn anew at its top, hears no disappearance of its own, so it says it left view as it goes; and so does the entry a slot drew as the slot is handed another, under that entry's own `onInView`, so a dwell it started never runs on to settle it off screen.
+  useEffect(() => {
+    const drawn = heard.current;
+
+    return () => {
+      if (told.current) drawn?.(false);
+      told.current = false;
+    };
+  }, [row]);
 
   return useMemo(
     () =>
