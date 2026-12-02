@@ -76,7 +76,7 @@ export function useFollowingChip(task: TaskSummary): PageFollowing | undefined {
   };
 }
 
-/** The sheet's foot: the reader's machines switch and Unfollow, dimmed for the assignee; or Follow alone where they don't follow. */
+/** The sheet's foot: the reader's machines switch and Unfollow, dimmed for the assignee; or Follow alone where they don't follow; each dimmed while only the row the page handed stands. */
 function OwnRows({ following }: { readonly following: TaskFollowing }) {
   const { reader } = following;
 
@@ -86,6 +86,7 @@ function OwnRows({ following }: { readonly following: TaskFollowing }) {
         <ActionRow
           label={FOLLOWING_WORDS.FOLLOW}
           symbol={GLYPH.FOLLOW}
+          disabled={!following.settled}
           onPress={following.follow}
         />
       </ListSection>
@@ -97,12 +98,13 @@ function OwnRows({ following }: { readonly following: TaskFollowing }) {
       <ToggleRow
         label={FOLLOWING_WORDS.MACHINES}
         on={reader.machines}
+        disabled={!following.settled}
         onChange={following.setMachines}
       />
       <ActionRow
         label={FOLLOWING_WORDS.UNFOLLOW}
         symbol={GLYPH.UNFOLLOW}
-        disabled={reader.assignee}
+        disabled={reader.assignee || !following.settled}
         detail={reader.assignee ? FOLLOWING_WORDS.ASSIGNEE_STAYS : undefined}
         onPress={following.unfollow}
       />

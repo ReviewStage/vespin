@@ -67,7 +67,7 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
   const sent = useRef(false);
 
   // Note that the add is a declared write, drawn on the task at once, so the sheet closes as it goes, and a refusal is said by the app's failure notice with its Try again.
-  // Note that an add turns on who already follows as drawn, so it waits while only the handed row stands, until the sheet's own read holds the task.
+  // Note that an add turns on who already follows as drawn, so every member stands dimmed while only the handed row stands, until the sheet's own read holds the task.
   const add = (userId: string) => {
     if (read === undefined || sent.current) return;
     sent.current = true;
@@ -113,7 +113,12 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
     ) : (
       <SettingsForm>
         <ListSection title={WORDS.MEMBERS}>
-          <PersonPickRows options={people} onPick={add} />
+          <PersonPickRows
+            options={
+              read === undefined ? people.map((person) => ({ ...person, disabled: true })) : people
+            }
+            onPick={add}
+          />
         </ListSection>
       </SettingsForm>
     );

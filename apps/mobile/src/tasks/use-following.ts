@@ -40,6 +40,8 @@ export interface FollowerFace extends TaskFollowerWire {
 export interface TaskFollowing {
   /** The task as the list holds it, or as the page that opened the sheet handed it while the list's read is on its way. */
   readonly task: TaskSummary;
+  /** Whether the list's own read holds the task, so Follow, Unfollow, and the machines switch act; they stand dimmed while only the handed row does. */
+  readonly settled: boolean;
   /** The followers, the reader first, then the earliest to follow first. */
   readonly followers: readonly FollowerFace[];
   /** The reader's own follow; none where they don't follow it. */
@@ -144,6 +146,7 @@ export function useTaskFollowing(
 
     return {
       task,
+      settled,
       followers,
       reader: drawn.reader,
       chipWords: drawn.chipWords,

@@ -225,7 +225,7 @@ export function TaskRelationScreen({
   const candidates = candidatesFor(subject, drawn.tasks, kind, workspaceName, search);
   const byId = new Map(candidates.map((each) => [each.task.id, each]));
 
-  // Note that a relation turns on the task's own relations as drawn, so a pick waits while only the handed row stands, until the sheet's own read holds the task.
+  // Note that a relation turns on the task's own relations as drawn, so every task stands dimmed and picks nothing while only the handed row stands, until the sheet's own read holds the task.
   const pick = (id: string) => {
     const picked = byId.get(id);
 
@@ -264,7 +264,7 @@ export function TaskRelationScreen({
                   name={task.name}
                   status={task.status}
                   relation={why ?? key ?? ""}
-                  faded={why !== undefined}
+                  faded={why !== undefined || overview === undefined}
                 />
               ))}
             </ListSection>
