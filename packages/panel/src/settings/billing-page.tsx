@@ -120,10 +120,13 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
+  stale,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
+  /** Whether the latest read of the status failed, so `status` may no longer say whether billing is set up. */
+  stale: boolean;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -168,6 +171,8 @@ function StatusSection({
           <Button
             variant={BUTTON_VARIANT.OUTLINE}
             busy={opening.running}
+            // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so neither Stripe page opens until a read succeeds again.
+            disabled={stale}
             busyLabel={status.setUp ? WORDS.MANAGING : WORDS.SETTING_UP}
             onClick={press}
           >
@@ -221,6 +226,7 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
       <StatusSection
         workspace={workspace}
         status={status}
+        stale={billing.isError}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
     </Fragment>

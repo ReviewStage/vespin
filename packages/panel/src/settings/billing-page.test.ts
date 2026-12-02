@@ -16,7 +16,9 @@ import { BillingPage } from "./billing-page.js";
 /**
  * Settings › Billing over a bridge answering as the host would: billing
  * already drawn stays drawn when the read the window's regained focus sends
- * fails. Synthetic workspace and amounts.
+ * fails, and Set up billing waits for a read that succeeds, since the
+ * failed one may have missed a card Checkout just saved. Synthetic
+ * workspace and amounts.
  */
 
 const ACME: Workspace = {
@@ -28,7 +30,7 @@ const ACME: Workspace = {
 
 const STATUS: BillingStatusAnswer = {
   live: true,
-  setUp: true,
+  setUp: false,
   blocked: false,
   usage: [{ kind: BILLING_USAGE_KIND.SANDBOX_SESSION, amountMicroUsd: 12_340_000 }],
   includedMicroUsd: 20_000_000,
@@ -43,7 +45,7 @@ afterEach(() => {
   focusManager.setFocused(undefined);
 });
 
-test("billing already drawn stays drawn when the read on regained focus fails", async () => {
+test("billing already drawn stays drawn, its setup held, when the read on regained focus fails", async () => {
   let readFails = false;
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> =>
@@ -76,4 +78,9 @@ test("billing already drawn stays drawn when the read on regained focus fails", 
 
   assert.match(container.textContent ?? "", /\$12\.34/);
   assert.doesNotMatch(container.textContent ?? "", /Billing could not be read/);
+  const setUp =
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Set up billing",
+    ) ?? assert.fail("no Set up billing button");
+  assert.equal(setUp.disabled, true);
 });
