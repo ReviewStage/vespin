@@ -559,6 +559,50 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a resend the service's rate limit refused leaves the grant unanswered, so a later renewal of its token keeps the first grant's window",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe(), {
+        losesEvery: true,
+      });
+
+      let grants = 0;
+
+      // The first grant rotates and its answer is lost; the rate limit refuses what follows until 50 s, before reading the token.
+      const limited = (request: Request) => {
+        grants += 1;
+
+        if (grants > 1 && clock.currentTimeMillisUnsafe() < 50_000) {
+          return Promise.resolve(jsonResponse({ message: "Too many requests" }, 429));
+        }
+
+        return tokens.endpoint(request);
+      };
+
+      const subject = yield* manager({ stored: STORED, client: refreshingClient(limited) });
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const first = yield* Effect.forkChild(subject.instance.refresh());
+
+      const later = yield* Effect.forkChild(
+        Effect.andThen(Effect.sleep(Duration.seconds(50)), subject.instance.refresh()),
+      );
+
+      // A second at a time, so each answer settles before the clock moves past its wait.
+      for (let second = 0; second < 120; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(first);
+      yield* Fiber.join(later);
+
+      assert.equal(tokens.service.wiped, false);
+    }),
+);
+
 it.effect("a refresh records the service's id for an account stored without one", () =>
   Effect.gen(function* () {
     const { id: _id, ...withoutId } = STORED;

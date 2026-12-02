@@ -451,16 +451,19 @@ export function accountFailureAction(error: AccountClientFailure): AccountFailur
 
 /**
  * Whether a grant failed without the service's verdict on it: no status, a
- * server error, or a success whose body would not read. Such a grant may
- * have rotated the refresh token on the service all the same, since the
- * service's own refusal is always a 4xx.
+ * server error, a success whose body would not read, or the rate limit's
+ * 429, which Better Auth answers before it reads the token. Such a grant may
+ * have rotated the refresh token on the service all the same, or left an
+ * earlier grant's rotation unanswered, since the service's own refusal is
+ * any other 4xx.
  */
 export function grantUnanswered(error: AccountClientFailure): boolean {
   return !(
     Predicate.isTagged(error, "AccountClientError") &&
     error.status !== undefined &&
     error.status >= 400 &&
-    error.status < 500
+    error.status < 500 &&
+    error.status !== HTTP_STATUS.TOO_MANY_REQUESTS
   );
 }
 
