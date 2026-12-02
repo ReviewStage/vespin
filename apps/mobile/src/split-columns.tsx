@@ -10,7 +10,6 @@ import {
   Screen,
   ShowSidebarContext,
   SplitView,
-  useListColumnWidth,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import {
@@ -21,7 +20,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { Dimensions } from "react-native";
+import { Dimensions, useWindowDimensions } from "react-native";
 import type {
   SplitColumnMetrics,
   SplitDisplayMode,
@@ -157,7 +156,7 @@ const PAGE_FLOOR_LIFTED = 0;
 /**
  * The root split view's column widths (`columnMetrics`) with the sidebar's
  * and the list's as the reader's text size stands them
- * (`useListColumnWidth`), so past the accessibility sizes a place's or a
+ * (`useRootColumnWidth`), so past the accessibility sizes a place's or a
  * group's name wraps between its words in either ("Automations",
  * "Managers" whole). Note that a list widened there holds the page at least
  * `PAGE_LEAST_WIDTH`, so where the sidebar, the list and the page no longer
@@ -215,10 +214,17 @@ function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMe
   return { ...metrics, minimumSecondaryColumnWidth: PAGE_FLOOR_LIFTED };
 }
 
+/** A root split view's column's widths at the reader's text size in the window, no wider than the screen held upright leaves room for (`listColumnWidth`), so a turn of a full-screen iPad changes none of them. */
+function useRootColumnWidth(base: ColumnWidth): ColumnWidth {
+  const { width, fontScale } = useWindowDimensions();
+
+  return listColumnWidth(base, fontScale, width, Dimensions.get("screen"));
+}
+
 /** The root split view's column widths as the window and the reader's text size stand, the list column standing aside while the Inbox feed stands alone (`feedAlone`). */
 export function useColumnWidths(feedAlone: boolean) {
-  const sidebar = useListColumnWidth(SIDEBAR_WIDTH);
-  const list = useListColumnWidth(LIST_WIDTH);
+  const sidebar = useRootColumnWidth(SIDEBAR_WIDTH);
+  const list = useRootColumnWidth(LIST_WIDTH);
   const widened = list !== LIST_WIDTH && !feedAlone;
   const [floored, setFloored] = useState(false);
 

@@ -35,28 +35,33 @@ export type Size = {
 
 /**
  * The list column's widths at a text scale (`fontScale`) in a window this
- * wide on this screen: `base` up to the accessibility sizes; past them, the
- * width it opens at grows as its words do from the largest standard size,
- * as Apple's own sidebars widen with Dynamic Type, no wider than leaves the
- * page `PAGE_ROOM` in the window or in the screen held upright, whichever
- * is narrower, and held there, since a narrower list breaks its words again.
+ * wide: `base` up to the accessibility sizes; past them, the width it opens
+ * at grows as its words do from the largest standard size, as Apple's own
+ * sidebars widen with Dynamic Type, no wider than leaves the page
+ * `PAGE_ROOM` in the window, or in the `screen` held upright where one is
+ * handed, whichever is narrower, and held there, since a narrower list
+ * breaks its words again.
  * A window with no room past `base`'s own width beside such a page, as a
  * half-width iPad window, keeps `base` whole, so its list still stands
  * beside the page rather than past what the window holds.
- * Note that the room is read from the screen held upright too, because a
- * turn of a full-screen iPad then leaves every width as it stands: the
- * widths a turn changed reached the split view only after UIKit had laid
- * the turned window out, and its page kept the width it stood at before,
- * running past the window's edge at AX5 (the iPad audit's ax5-tasks-landscape).
+ * Note that the iPad's root split view hands its screen, so a turn of a
+ * full-screen iPad leaves every width as it stands: the widths a turn
+ * changed reached the split view only after UIKit had laid the turned
+ * window out, and its page kept the width it stood at before, running past
+ * the window's edge at AX5 (the iPad audit's ax5-tasks-landscape). The
+ * unfolded Duo's SwiftUI split hands none, since its screen held upright
+ * leaves no room past `base` beside a phone's page, which would keep its
+ * list at `base` at every size.
  */
 export function listColumnWidth(
   base: ColumnWidth,
   textScale: number,
   windowWidth: number,
-  screen: Size,
+  screen?: Size,
 ): ColumnWidth {
   const growth = textScale / ACCESSIBILITY_SCALE;
-  const room = Math.min(windowWidth, screen.width, screen.height) - PAGE_ROOM;
+  const upright = screen === undefined ? windowWidth : Math.min(screen.width, screen.height);
+  const room = Math.min(windowWidth, upright) - PAGE_ROOM;
 
   if (growth <= 1 || room <= base.ideal) return base;
 
