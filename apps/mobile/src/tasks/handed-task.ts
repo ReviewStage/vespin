@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTaskRow } from "./task-windows.js";
+import { taskListedOnce } from "./use-tasks.js";
 
 const HAND_LIFE_MILLIS = 3000;
 
@@ -56,7 +57,12 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
       taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
   });
 
-  const ownTask = ownRead !== undefined && "task" in ownRead ? ownRead.task : undefined;
+  // Whether the list held the task this session, on the page or in this sheet, kept in state set while rendering: a task it held and then dropped was deleted or moved out of reach, so its own read, which the host keeps after a delete, never stands in for it.
+  const [listed, setListed] = useState(() => taskId !== undefined && taskListedOnce(taskId));
+
+  if (!listed && row !== undefined) setListed(true);
+
+  const ownTask = !listed && ownRead !== undefined && "task" in ownRead ? ownRead.task : undefined;
 
   const [taken] = useState(() =>
     taskId !== undefined &&
