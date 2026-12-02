@@ -9,6 +9,9 @@ const APP_ROUTE = "(app)";
 /** The app stack's route the tabs stand under (`app/(app)/_layout.tsx`); any other route in front is a sheet or a signed-out screen. */
 const TABS_ROUTE = "(tabs)";
 
+/** Search's root in its tab's stack, which an iPad's regular window draws as the empty detail beside the results (`SearchPageScreen`). */
+const SEARCH_ROOT = "search/index";
+
 /** A navigator's state, as far as Back reads it: the route in front, and each route's own navigator. */
 export type NavigatorState = {
   readonly index?: number;
@@ -16,6 +19,9 @@ export type NavigatorState = {
 };
 
 type NavigatorRoute = { readonly name: string; readonly state?: NavigatorState };
+
+/** A route standing in a tab's stack, as far as its floor reads it. */
+type StackRoute = { readonly name: string };
 
 /** The route a navigator stands in front, or none before it has one. */
 function focusedRoute(state: NavigatorState | undefined): NavigatorRoute | undefined {
@@ -37,14 +43,26 @@ export function tabsInFront(root: NavigatorState | undefined): NavigatorRoute | 
 }
 
 /**
- * Whether the tab shown has pushed a page over its root, which the window's
- * Back pops. Note that this reads the tab's own stack rather than
- * `router.canGoBack()`, because the tab bar answers Back too, by going to the
- * first tab (NativeTabs' `initialRoute` back behavior), so Back from the
- * Tasks or Search list would have jumped to the Inbox.
+ * The lowest place in a tab's stack that Back may pop to: its root, or,
+ * where the detail stands beside the list (`detailBeside`, an iPad's regular
+ * window), the result picked over Search's empty detail, which stands as that
+ * detail's root, as Mail's picked message replaces its empty state, so no
+ * Back, swipe or ⌘[ lands on "No result selected". A page pushed over the
+ * result still goes back to it.
  */
-export function tabStackBacks(tabs: NavigatorRoute): boolean {
+export function tabStackFloor(routes: readonly StackRoute[], detailBeside: boolean): number {
+  return detailBeside && routes.length > 1 && routes[0]?.name === SEARCH_ROOT ? 1 : 0;
+}
+
+/**
+ * Whether the tab shown has pushed a page over its floor (`tabStackFloor`),
+ * which the window's Back pops. Note that this reads the tab's own stack
+ * rather than `router.canGoBack()`, because the tab bar answers Back too, by
+ * going to the first tab (NativeTabs' `initialRoute` back behavior), so Back
+ * from the Tasks or Search list would have jumped to the Inbox.
+ */
+export function tabStackBacks(tabs: NavigatorRoute, detailBeside: boolean): boolean {
   const stack = focusedRoute(tabs.state)?.state;
 
-  return (stack?.index ?? 0) > 0;
+  return (stack?.index ?? 0) > tabStackFloor(stack?.routes ?? [], detailBeside);
 }

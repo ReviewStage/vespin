@@ -16,6 +16,7 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
+import { tabStackFloor } from "./menu-commands/window-back.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -57,18 +58,22 @@ type StackRoutes = {
 };
 
 /**
- * Whether a screen stands as the root of an iPad's Search detail: the page
- * directly over Search's root, which on an iPad in a regular window is the
- * empty detail beside the results (`SearchPageScreen`), so the result picked
- * there takes the empty state's place, as Mail's picked message does, with
- * no Back or back swipe to "No result selected", and a page pushed over the
- * result still goes back to it. Note that a pick replaces this page
- * (`openBeside`), so the result picked next stands here too.
+ * Whether a screen stands above its tab's root as the lowest place Back
+ * pops to (`tabStackFloor`): an iPad's Search result, standing in the empty
+ * detail's place as its root, with no Back or back swipe to "No result
+ * selected", where a page pushed over the result still goes back to it.
+ * Note that a pick replaces this page (`openBeside`), so the result picked
+ * next stands here too.
  */
-function standsAsSearchDetailRoot(routeKey: string | undefined, navigation: StackRoutes): boolean {
-  const [root, first] = navigation.getState().routes;
+function standsAsFloor(
+  routeKey: string | undefined,
+  navigation: StackRoutes,
+  detailBeside: boolean,
+): boolean {
+  const { routes } = navigation.getState();
+  const floor = tabStackFloor(routes, detailBeside);
 
-  return root?.name === TAB_ROOT.SEARCH && first !== undefined && first.key === routeKey;
+  return floor > 0 && routes[floor]?.key === routeKey;
 }
 
 /** A route's own `index`, which its name in the stack holds and its address leaves off. */
@@ -211,18 +216,17 @@ export function TabStack() {
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
-        ...(APP_SIDEBAR &&
-          !compact &&
-          standsAsSearchDetailRoot(route.key, navigation) && {
-            headerBackVisible: false,
-            gestureEnabled: false,
-          }),
         // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
         ...(feedLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {
             headerBackVisible: true,
             unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
           }),
+        // Note that the floor is said last, so a lead given its page above keeps its own items but never brings its Back again.
+        ...(standsAsFloor(route.key, navigation, APP_SIDEBAR && !compact) && {
+          headerBackVisible: false,
+          gestureEnabled: false,
+        }),
       })}
     >
       {agentRouteBar(agentBarReads)}
