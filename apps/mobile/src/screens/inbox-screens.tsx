@@ -2416,8 +2416,8 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
  * since a feed of answerable cards has no row to open beside it: the list
  * column between them stands aside at no width while it does
  * (`useFeedStandsAlone`, `app/_layout.tsx`). Its cards stand at the reading
- * width under the column's own large title, its lists as the segmented
- * control under it, which the column is wide enough for, its ⋯ (Mark all as
+ * width under the column's own bar, its title inline on the bar's row as
+ * every iPad place's is, its lists as the segmented control under it, which the column is wide enough for, its ⋯ (Mark all as
  * read) at the bar's trailing edge, and its lead the first content
  * column's, as a list column's bar leads: Show Sidebar while the sidebar is
  * folded (`useShowSidebarAct`), then New task's compose, always; a card's
@@ -2433,8 +2433,8 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      {/* Note that the root stands its own header in its large title, since the stack hides a split root's from its first frame (`TabStack`), led by Show Sidebar while the sidebar is folded, since the system's own button would stand in the list column, which stands at no width beside the feed. */}
-      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} large />
+      {/* Note that the root stands its own header, its title inline at the bar's leading edge as every iPad place's list names itself, since the stack hides a split root's from its first frame (`TabStack`), led by Show Sidebar while the sidebar is folded, since the system's own button would stand in the list column, which stands at no width beside the feed. */}
+      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
