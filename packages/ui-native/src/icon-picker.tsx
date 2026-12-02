@@ -573,13 +573,17 @@ function FilterRow({
  * view standing at the top (`NameBand`), and Remove and Close in its bar.
  * The group in view is the one whose row leads the grid, as the scroll view
  * reports it (`scrollPosition`, by the rows' keys), the first until it
- * reports one; a press in the bar scrolls its group's name row there.
+ * reports one; a press in the bar scrolls its group's name row there. A
+ * new filter or tab stands a new scroll view, as the sheet opens on one,
+ * since a scroll view kept across one held its offset: after a press in the
+ * bar it stood far past the few rows a search lists, its grid blank.
  */
 function IconPickerPage(props: IconPickerSheetProps) {
   const colors = useColors();
   const position = useNativeState<string | null>(null);
   const [leading, setLeading] = useState<string | undefined>(undefined);
   const [filtering, setFiltering] = useState(false);
+  const [built, setBuilt] = useState(0);
   const { groups, onQuery } = props;
   const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
   const columns = gridColumns(rowSide);
@@ -596,11 +600,12 @@ function IconPickerPage(props: IconPickerSheetProps) {
   });
   const onPick = useCallback<PickChoice>((group, key) => latestPick.current(group, key), []);
 
-  // Note that a new tab or filter builds the grid anew, so it starts again from its top.
-  useEffect(() => {
+  // Note that a new tab or filter builds the grid's scroll view anew (`built`, its key), so the grid starts again from its top.
+  const rebuild = () => {
     position.value = null;
     setLeading(undefined);
-  }, [rows, position]);
+    setBuilt((count) => count + 1);
+  };
 
   const jump = (group: string) => {
     const key = names.get(group);
@@ -611,6 +616,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
   };
 
   const filter = (words: string) => {
+    rebuild();
     setFiltering(words.trim() !== "");
     onQuery(words);
   };
@@ -622,7 +628,19 @@ function IconPickerPage(props: IconPickerSheetProps) {
     [columns, onPick],
   );
 
-  const tabs = props.tabs !== undefined && props.tabs.scopes.length > 1 ? props.tabs : undefined;
+  const tabs =
+    props.tabs !== undefined && props.tabs.scopes.length > 1
+      ? {
+          ...props.tabs,
+          scopes: props.tabs.scopes.map((scope) => ({
+            ...scope,
+            onPress: () => {
+              rebuild();
+              scope.onPress();
+            },
+          })),
+        }
+      : undefined;
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -652,6 +670,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
             )}
             <ZStack alignment="top">
               <Scroll
+                key={built}
                 bar={SCROLL_BAR.APART}
                 modifiers={[
                   scrollPosition(position, {
