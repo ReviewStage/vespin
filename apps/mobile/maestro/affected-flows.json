@@ -124,7 +124,14 @@
         "apps/mobile/maestro/tab-bar-conversation.yaml",
         "patches/react-native-screens"
       ],
-      "flows": ["tab-bar-conversation", "navigation", "select", "transcript-open"]
+      "flows": [
+        "tab-bar-conversation",
+        "navigation",
+        "select",
+        "transcript-open",
+        "tasks-search-open",
+        "sender"
+      ]
     },
     {
       "paths": [
