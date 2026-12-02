@@ -26,10 +26,10 @@ env:
 # waited on.
 - launchApp:
     appId: com.apple.mobileslideshow
+# Note that Photos may stand its What's New sheet over the grid as it opens or after any tap, which Continue puts away.
 - extendedWaitUntil:
-    visible: "Select"
+    visible: "Select|Continue"
     timeout: 20000
-# Note that Photos may stand its What's New sheet over the grid after any tap, which Continue puts away.
 - runFlow:
     when:
       visible: "Continue"
@@ -41,13 +41,14 @@ env:
 - tapOn:
     text: "Photo, [^,]+, [^,]+, [^,]+"
     index: 0
-- assertVisible: "1 Photo Selected"
 - runFlow:
     when:
       visible: "Continue"
     commands:
       - tapOn: "Continue"
       - waitForAnimationToEnd
+# The toolbar counts the photo picked, so a tap that picked none fails here rather than at the share sheet.
+- assertVisible: "Show Selected.*"
 - tapOn: "Share"
 - extendedWaitUntil:
     visible: "Vespin"
