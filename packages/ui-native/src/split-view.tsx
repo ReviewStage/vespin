@@ -674,12 +674,20 @@ export function SplitView({
 export const ShowSidebarContext = createContext<BarAction | undefined>(undefined);
 
 /**
+ * New task's compose, for an iPad's list column's bar to lead with, as the
+ * first content column's bar holds it in a regular window wherever the
+ * sidebar stands; none anywhere no system split view stands.
+ */
+export const ListComposeContext = createContext<BarAction | undefined>(undefined);
+
+/**
  * A tab's list as the middle column of the system's own split view on an
  * iPad (UISplitViewController's supplementary column, between the sidebar
  * and the picked row's page), as Mail stands a mailbox's messages between
  * its mailboxes and the message: its rows under its bar, its title large,
  * its search, ⋯ and acts as a split view's list column holds them, led by
- * Show Sidebar while the sidebar is folded (`ShowSidebarContext`). It is
+ * Show Sidebar while the sidebar is folded (`ShowSidebarContext`) and New
+ * task's compose (`ListComposeContext`). It is
  * one SwiftUI host of its own, its bar its own navigation stack's, the
  * column's one bar, level with the sidebar's and the page's.
  */
@@ -692,15 +700,19 @@ export function ListColumn({
 }) {
   const colors = useColors();
   const showSidebar = useContext(ShowSidebarContext);
+  const compose = useContext(ListComposeContext);
+  const own = bar.lead ?? [];
 
-  // Note that Show Sidebar leads the bar where the system's button would, before the list's own leading acts, such as Select mode's Select all, as the system's stands through Select mode in the bar it would hold.
-  const led =
-    showSidebar === undefined ? bar : { ...bar, lead: [showSidebar, ...(bar.lead ?? [])] };
+  // Note that Show Sidebar leads the bar where the system's button would, then New task's compose, which the list's own leading acts, such as Select mode's Select all, take the place of, while Show Sidebar stands through Select mode as the system's would.
+  const lead = [
+    ...(showSidebar === undefined ? [] : [showSidebar]),
+    ...(own.length > 0 || compose === undefined ? own : [compose]),
+  ];
 
   return (
     <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
       <NavigationStack>
-        <Column view={view} bar={led} sidebar system />
+        <Column view={view} bar={{ ...bar, lead }} sidebar system />
       </NavigationStack>
     </Host>
   );

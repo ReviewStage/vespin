@@ -113,6 +113,14 @@ const taskLiveRowSchema = EffectSchema.Struct({
   ownerName: EffectSchema.NullOr(EffectSchema.String),
   assigneeId: EffectSchema.NullOr(EffectSchema.String),
   assigneeName: EffectSchema.NullOr(EffectSchema.String),
+  /**
+   * The Manager the task is under, its name, its title or else its model's
+   * id, and its face; null for a task under none and once the Manager's row
+   * is gone, and absent from a service before tasks had Managers.
+   */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerFace: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   /** The reader's read mark (`read-mark.ts`); absent from a service before read marks were kept. */
@@ -806,6 +814,15 @@ function originOf(row: TaskLiveRow): Origin {
   };
 }
 
+/** The Manager the task is under as its row names it; none for a task under none, once its row is gone, and from a service before tasks had Managers. */
+function managerOf(row: TaskLiveRow): Pick<TaskSummary, "manager"> | undefined {
+  const { managerAgentId, managerName, managerFace } = row;
+
+  if (managerAgentId == null || managerName == null || managerFace == null) return undefined;
+
+  return { manager: { agentId: managerAgentId, name: managerName, face: managerFace } };
+}
+
 /** The task's followers as its row names them, each the assignee where the row's assignee is them; none from a service that does not answer them. */
 function followersOf(row: TaskLiveRow): Pick<TaskSummary, "followers"> | undefined {
   const ids = row.followerIds;
@@ -860,6 +877,7 @@ export function taskSummaryOf(
     ...(row.assigneeId === null || row.assigneeName === null
       ? undefined
       : { assignee: { userId: row.assigneeId, name: row.assigneeName } }),
+    ...managerOf(row),
     ...(row.parentTaskId === undefined || row.parentTaskId === null
       ? undefined
       : { parentTaskId: row.parentTaskId }),

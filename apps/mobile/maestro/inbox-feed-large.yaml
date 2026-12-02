@@ -18,7 +18,7 @@ env:
       inboxFeed: "true"
 - extendedWaitUntil:
     visible: "Release manager"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-large

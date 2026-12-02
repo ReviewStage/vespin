@@ -23,13 +23,14 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
+import { launchHoldsNotices } from "../host/launch-arguments.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
 import { notePick } from "../row-picks.js";
-import { AppSidebarPane } from "../screens/app-sidebar.js";
+import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
 import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
@@ -109,7 +110,8 @@ function AppFrame() {
 
 /**
  * The system's split view itself, telling its columns whether its sidebar
- * stands and, while it is folded, Show Sidebar (`SplitSidebarProvider`),
+ * stands and what the list's bar leads with, Show Sidebar while the sidebar
+ * is folded and New task's compose (`SplitSidebarProvider`),
  * its inspector at the trailing edge holding the thread of a Manager's
  * chat opened beside the chat (`ThreadPanel`), as Slack stands a thread on
  * an iPad. Note that the inspector stands mounted always and only shows or
@@ -118,6 +120,7 @@ function AppFrame() {
  */
 function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   const sidebar = useSplitSidebar();
+  const compose = useComposeAction();
   const inspector = useInspectorProps();
 
   // Note that the split view's collapse and expand are heard by both the sidebar's standing and the inspector's thread, so each event calls both.
@@ -132,7 +135,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   };
 
   return (
-    <SplitSidebarProvider sidebar={sidebar}>
+    <SplitSidebarProvider sidebar={sidebar} compose={compose}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -218,7 +221,7 @@ function RootLayout() {
     <ThemeProvider value={theme}>
       <HostProvider>
         <InboxAttentionProvider>
-          <FailureNoticeProvider>
+          <FailureNoticeProvider held={launchHoldsNotices()}>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
                 <KeptScreens />

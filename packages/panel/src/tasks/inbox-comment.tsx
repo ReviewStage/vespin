@@ -74,12 +74,20 @@ export function InboxComment({
   trailing?: React.ReactNode;
   /** The message a thread's message comment draws, which a send scrolls to. */
   messageId?: string | undefined;
-  /** Where it stands in the thread's run of rows (`ConversationRows`). */
-  place: VirtualRowPlace;
+  /** Where it stands in the thread's run of rows (`ConversationRows`); none for a comment drawn alone, off an Inbox thread, as a chat's thread lays a close among its messages. */
+  place?: VirtualRowPlace | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
+  // Note that a comment off an Inbox thread is no row of its list, so it stands as a block of its own.
+  const Element = place === undefined ? "div" : "li";
+
   return (
-    <li {...place} className={INBOX_COMMENT} data-inbox-comment={kind} data-message-id={messageId}>
+    <Element
+      {...place}
+      className={INBOX_COMMENT}
+      data-inbox-comment={kind}
+      data-message-id={messageId}
+    >
       <Comment author={author} nameRef={nameRef} said={said} at={at} now={now} trailing={trailing}>
         {children === undefined ? undefined : (
           // Note that the reader's draft reply lets what stands over its box's field, its @ and / lists, run past the comment.
@@ -96,6 +104,6 @@ export function InboxComment({
           </div>
         )}
       </Comment>
-    </li>
+    </Element>
   );
 }

@@ -26,14 +26,6 @@ import {
 const FUNCTION_BUNDLE_TARGET = "node24";
 
 /**
- * The specifiers left outside every bundle. Each is a guarded optional
- * `require` inside an inlined dependency: `pg` tries its native binding and
- * falls back to JavaScript, `ws` tries its two native accelerators and falls
- * back the same way. esbuild leaves an unresolvable require inside a try/catch
- * external on its own; naming them is what lets the externals record say
- * exactly these and refuse a fourth.
- */
-/**
  * Prepended to every bundle. esbuild turns a CommonJS `require` inside an
  * inlined dependency into a shim that throws "Dynamic require … is not
  * supported" in ES module output unless a `require` is in scope; `pg` asks
@@ -43,6 +35,14 @@ const FUNCTION_BUNDLE_TARGET = "node24";
 const REQUIRE_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
 
+/**
+ * The specifiers left outside every bundle. Each is a guarded optional
+ * `require` inside an inlined dependency: `pg` tries its native binding and
+ * falls back to JavaScript, `ws` tries its two native accelerators and falls
+ * back the same way. esbuild leaves an unresolvable require inside a try/catch
+ * external on its own; naming them is what lets the externals record say
+ * exactly these and refuse a fourth.
+ */
 export const INLINE_EXCEPTION = {
   PG_NATIVE: "pg-native",
   BUFFERUTIL: "bufferutil",

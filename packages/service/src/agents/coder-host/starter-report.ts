@@ -92,14 +92,20 @@ function reportLine(mention: string, turn: SettledAgentTurn, words: string | und
 
 /**
  * The starter the agent reports to: the agent that started it, where it
- * stands unarchived; none otherwise.
+ * stands unarchived in the agent's own workspace; none otherwise. Note that
+ * a starter of another workspace is none, because a task moved out of the
+ * workspace its Manager stands in takes its agents along, and their words
+ * go no further than the workspace they stand in now.
  */
 const starterOf = (agent: Agent) =>
   Effect.gen(function* () {
     if (agent.startedByAgentId === null) return Option.none<Agent>();
     const starter = yield* readAgent(agent.userId, agent.startedByAgentId);
 
-    return Option.filter(starter, (found) => found.archivedAt === null);
+    return Option.filter(
+      starter,
+      (found) => found.archivedAt === null && found.organizationId === agent.organizationId,
+    );
   });
 
 /**

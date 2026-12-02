@@ -31,9 +31,15 @@
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
         "paths": [
+          "apps/mobile/maestro/agent-thinking.yaml",
+          "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -42,6 +48,9 @@
         "name": "iPad Pro 11-inch (M5)@27.2",
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
+          "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/settings-mcp.yaml",
+          "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
           "apps/mobile/modules/menu-commands/",
@@ -60,6 +69,7 @@
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
+          "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -91,6 +101,10 @@
         "packages/ui-native/src/settings-form.tsx"
       ],
       "flows": ["settings"]
+    },
+    {
+      "paths": ["packages/ui-native/src/form-rows.tsx"],
+      "flows": ["managers", "settings"]
     },
     {
       "paths": [
@@ -306,7 +320,7 @@
         "apps/mobile/src/new-task-draft.ts",
         "packages/ui-native/src/start-page.tsx"
       ],
-      "flows": ["new-task"]
+      "flows": ["new-task", "new-task-landscape"]
     },
     {
       "paths": [
@@ -338,7 +352,7 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
     },
     {
       "paths": [
@@ -419,8 +433,10 @@
       "paths": [
         "apps/mobile/modules/picture-viewer/",
         "apps/mobile/src/picture-",
+        "apps/mobile/src/use-pictures.tsx",
         "packages/ui-native/src/picture-",
-        "packages/ui-native/src/media-"
+        "packages/ui-native/src/media-",
+        "packages/ui-native/src/video.tsx"
       ],
       "flows": ["picture-scroll", "video", "inbox"]
     },
@@ -503,7 +519,17 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar"]
+    },
+    {
+      "paths": [
+        "packages/ui-native/src/list-row.tsx",
+        "packages/ui-native/src/marks.tsx",
+        "packages/ui-native/src/row-list.tsx",
+        "packages/ui-native/src/selection-ink.ts",
+        "packages/ui-native/src/workspace-switcher.tsx"
+      ],
+      "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
     },
     {
       "paths": [
