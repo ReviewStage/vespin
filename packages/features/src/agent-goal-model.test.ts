@@ -1,7 +1,3 @@
-/**
- * agent-goal-model.test.ts -- an agent's goal as its transcript's goal notices leave it: set, judged, settled and seen, or cleared, with a project's own Stop hook moving nothing.
- */
-
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import {
   GOAL_EVENT,
@@ -39,7 +35,6 @@ function notice(event: GoalNotice["event"], said: Partial<GoalNotice> = {}): Goa
   };
 }
 
-/** One turn of the agent's, holding the goal notices given, begun at `startedAt`. */
 function turn(
   id: string,
   notices: readonly GoalNotice[],
@@ -57,14 +52,12 @@ function line(id: string): AgentTranscriptMessage {
   return { id, role: MESSAGE_ROLE.USER, parts: [{ type: "text", text: "go on" }] };
 }
 
-/** The goal a transcript leaves standing, as `readGoal` reads it. */
 function goalOf(messages: readonly AgentTranscriptMessage[], older = false) {
   return readGoal(messages, older).goal;
 }
 
 describe("readGoal", () => {
   it("counts the checker's verdicts as turns and keeps its newest reason, past a project's own Stop hook, which is no goal's verdict to draw", () => {
-    // A project's own blocking Stop hook says its feedback in the same shape, under its own prompt.
     const hook = notice(GOAL_EVENT.NOT_MET, { condition: "lint is clean", reason: "Run lint." });
 
     const messages = [
@@ -96,7 +89,6 @@ describe("readGoal", () => {
     const goal = goalOf([
       turn("t1", [
         notice(GOAL_EVENT.SET, { condition }),
-        // The service split the CLI's feedback at its first "]: ", inside the condition.
         notice(GOAL_EVENT.NOT_MET, {
           condition: "lint says [ok",
           reason: "nothing to fix]: 2 warnings.",
@@ -114,7 +106,6 @@ describe("readGoal", () => {
       state: AGENT_GOAL_STATE.MET,
       turns: 4,
     });
-    // A verdict alone may be a project's own Stop hook's word, which moves nothing.
     const verdict = [turn("t9", [notice(GOAL_EVENT.NOT_MET, { reason: "Run lint." })])];
     expect(goalOf(verdict, true)).toBeUndefined();
     expect(goalOf(met, false)).toBeUndefined();
@@ -134,18 +125,15 @@ describe("readGoal", () => {
       reason: "All pass.",
     });
     expect(goalOf([...met, line("l2")])).toBeUndefined();
-    // A pause, resume, or clear the transcript draws no message for leaves it standing too, as the row's own act did.
     expect(
       goalOf([...met, { ...line("p"), parts: [{ type: "text", text: "/goal pause" }] }]),
     ).toMatchObject({ state: AGENT_GOAL_STATE.MET });
-    // A wakeup the app sent is no line of the developer's, and leaves the goal's end standing.
     expect(
       goalOf([...met, { ...line("w"), sentBy: { kind: AGENT_SENDER.APP, name: "Vespin" } }]),
     ).toMatchObject({
       state: AGENT_GOAL_STATE.MET,
     });
 
-    // A line steered into the turn before the goal was met is stored behind the turn, but was read before the goal settled.
     const steered = [
       {
         ...turn("t1", [notice(GOAL_EVENT.SET)]),
@@ -169,7 +157,6 @@ describe("readGoal", () => {
 
     expect(goalOf(cleared)).toBeUndefined();
 
-    // A session cleared lets its goal go with it.
     const sessionCleared = [
       turn("t1", [notice(GOAL_EVENT.SET)]),
       { ...turn("c", []), parts: [{ type: SESSION_CLEARED_PART, data: { at: 2_000 } }] },
@@ -177,7 +164,6 @@ describe("readGoal", () => {
 
     expect(goalOf(sessionCleared)).toBeUndefined();
 
-    // A clear its harness could not name, as of Claude Code's restored goal or a Codex thread's lost one, drops the goal standing.
     const unnamed = [
       turn("t1", [notice(GOAL_EVENT.SET), notice(GOAL_EVENT.CLEARED, { condition: "" })]),
     ];
@@ -204,13 +190,11 @@ describe("readGoal", () => {
       state: AGENT_GOAL_STATE.ACTIVE,
       ended: true,
     });
-    // A harness that says how its goal ended (Codex) keeps it running past the line.
     expect(readGoal([...set, line("l2")], false, GOAL_REACH.PAUSES).goal?.ended).toBeUndefined();
   });
 });
 
 describe("goalAsShown", () => {
-  /** The developer's own line of the words given, sent at `sentAt`. */
   const said = (id: string, text: string, sentAt: number): AgentTranscriptMessage => ({
     id,
     role: MESSAGE_ROLE.USER,
@@ -222,23 +206,18 @@ describe("goalAsShown", () => {
     const running = [turn("t1", [notice(GOAL_EVENT.SET)])];
     const paused = [...running, said("u1", "/goal pause", 5_000)];
 
-    // A line still on its way sets a goal at once.
     expect(goalAsShown(readGoal([]), [`/goal ${CONDITION}`], false, 0)?.state).toBe(
       AGENT_GOAL_STATE.ACTIVE,
     );
-    // Pause stands while the harness has said nothing of it.
     expect(goalAsShown(readGoal(paused), [], false, 6_000)?.state).toBe(AGENT_GOAL_STATE.PAUSED);
-    // An ask the harness never answers stops moving the goal once it waited, the agent at work or not.
     expect(goalAsShown(readGoal(paused), [], true, 5_000 + GOAL_ASK_WAIT_MS)?.state).toBe(
       AGENT_GOAL_STATE.ACTIVE,
     );
-    // A goal set while the agent works waits past that, for a cold start to read it.
     const set = [said("u0", `/goal ${CONDITION}`, 5_000)];
     expect(goalAsShown(readGoal(set), [], true, 5_000 + GOAL_ASK_WAIT_MS)?.state).toBe(
       AGENT_GOAL_STATE.ACTIVE,
     );
 
-    // A project's own Stop hook, said as a verdict of no goal's, answers no ask.
     const hooked = [
       ...paused,
       turn("t1b", [
@@ -247,10 +226,8 @@ describe("goalAsShown", () => {
     ];
 
     expect(goalAsShown(readGoal(hooked), [], false, 6_000)?.state).toBe(AGENT_GOAL_STATE.PAUSED);
-    // The harness's word settles it: here, it resumed the goal again.
     const answered = [...paused, turn("t2", [notice(GOAL_EVENT.RESUMED)])];
     expect(goalAsShown(readGoal(answered), [], false, 6_000)?.state).toBe(AGENT_GOAL_STATE.ACTIVE);
-    // Clear takes the row away at once.
     expect(goalAsShown(readGoal(running), ["/goal clear"], true, 0)).toBe(undefined);
   });
 });
@@ -294,7 +271,6 @@ describe("goalControlLines", () => {
       parts: [{ type: "text", text }],
     });
 
-    // The move the harness said for each line, as it says the move the line asked.
     const MOVES = new Map<string, GoalNotice["event"]>([
       ["/goal pause", GOAL_EVENT.PAUSED],
       ["/goal resume", GOAL_EVENT.RESUMED],
@@ -309,7 +285,6 @@ describe("goalControlLines", () => {
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) => answered(own(text))),
     ).toEqual([true, true, true]);
-    // Claude Code's documented /goal only clears, so a pause or resume to it is words, drawn as a message, and moves no goal as shown.
     expect(
       ["/goal pause", "/goal resume", "/goal clear"].map((text) =>
         answered(own(text), GOAL_REACH.SETS),
@@ -326,7 +301,6 @@ describe("goalControlLines", () => {
         sentBy: { name: "Nightly", kind: AGENT_SENDER.AUTOMATION },
       }),
     ).toBe(false);
-    // A pause and a resume taken mid-turn are stored behind the turn they arrived in, whose moves answer both.
     const pause = { ...own("/goal pause"), arrivedIn: { journalId: "t", afterStep: 1 } };
     const resume = { ...own("/goal resume"), arrivedIn: { journalId: "t", afterStep: 2 } };
 
@@ -338,7 +312,6 @@ describe("goalControlLines", () => {
 
     expect([...midTurn]).toEqual([pause.id, resume.id]);
 
-    // A teammate's line reaches Codex behind their name, as words, so the starter's pause answers it not.
     const teammates = { ...pause, id: "theirs", sentBy: { name: "Grace", userId: "grace" } };
     const starters = { ...pause, id: "own", sentBy: { name: "Ada", userId: "ada" } };
 
@@ -350,7 +323,6 @@ describe("goalControlLines", () => {
 
     expect([...shared]).toEqual(["own"]);
 
-    // Claude Code reads a command from the line's last block, behind the name, so a teammate's clear runs as one.
     const theirClear = {
       ...own("/goal clear"),
       id: "their clear",
@@ -364,7 +336,6 @@ describe("goalControlLines", () => {
         "ada",
       ).has("their clear"),
     ).toBe(true);
-    // A clear whose turn set a goal rather than clearing one, or one holding a picture, went to the harness as words.
     const setTurn = turn("s", [notice(GOAL_EVENT.SET)]);
     expect(goalControlLines([own("/goal clear"), setTurn], GOAL_REACH.SETS).size).toBe(0);
 
@@ -379,7 +350,6 @@ describe("goalControlLines", () => {
     expect(
       goalControlLines([pictured, turn("c", [notice(GOAL_EVENT.CLEARED)])], GOAL_REACH.SETS).size,
     ).toBe(0);
-    // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
     expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });
 });

@@ -1,7 +1,3 @@
-/**
- * gemini-permissions.test.ts -- which calls `agy` asks about each mode runs unasked, and which it holds for the member.
- */
-
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +13,6 @@ import { PERMISSION_MODE, type PermissionMode } from "./protocol.js";
 const CWD = "/vercel/sandbox/repository";
 const HOME = "/home/vercel-sandbox";
 
-/** A launch's rules in the mode given: our server and one integration handed `agy`, `pnpm test` always allowed, and `make` allowed for the agent. */
 function rules(mode: PermissionMode): PermissionRules {
   return {
     mode,

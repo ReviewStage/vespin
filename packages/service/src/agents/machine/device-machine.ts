@@ -1,65 +1,3 @@
-/**
- * device-machine.ts -- the agent machine over the starter's Mac: the runner launched there by a line the Mac follows, its stdin written as more lines, and our doors read through requests the Mac answers.
- *
- * A local agent (`agent.machine` is `mac`) runs its runner on the
- * Mac it is pinned to (`agent.device_id`), which follows the rows the
- * service queues for it (`@repo/database/models/device-agent-store`, the wire
- * in `@repo/features/device-agent-wire`) and answers through its procedures
- * (`../device-agents-procedures.ts`). Nothing here reaches the Mac directly:
- * every call is a row, and the Mac's word is a row it settled or answered.
- *
- * `layout` and `open` answer at once, from the agent and the folders its
- * Mac registered, with no round trip: the agent's folder in its agents
- * folder, or under its home folder where it named none, holds its worktree,
- * which the Mac makes as it takes the launch line; the files a message carries stand under the
- * attachments folder it registered, and what the agent saves for us to read
- * back under its temp folder (`deviceAgentLayoutIn`). A Mac's runner keeps the
- * CLI's transcript at the service, as a sandbox's does, mirroring Codex's
- * threads from their default under the machine's own home, and resumes
- * a session the store does not hold whole from its disk (`diskSessions`).
- * `launchRunner` queues the launch line, its runner's
- * environment and first lines sealed together under the deployment's key
- * ring (`sealMacLaunchSecrets`) and opened again only by the Mac's claim,
- * which clears the row's copy. `writeLine`, `writeFiles`, and `kill` queue a
- * message, files, or stop line, files in as many lines as their size takes
- * (`DEVICE_AGENT_BOUNDS.MAX_FILES_LINE_BYTES`); a runner whose launch line
- * its Mac settled has ended, and a write to it answers `SandboxGone`,
- * so a message relaunches it. `runnerExit` reads the exit code the Mac settled the
- * launch line with.
- *
- * Note that every line of one agent is queued under its runner lease, which
- * every caller of `launchRunner`, `writeLine`, `writeFiles`, and `kill`
- * holds (`../coder-host/runner-sessions.ts`), because the lines' order is
- * their order of commit and only the lease keeps two from interleaving
- * (`device-agent-store.ts`'s header). The other calls queue no line: the Mac
- * has no firewall we set, so its `firewall` does nothing, and nothing
- * to stop, resume, or throw away, since a warm runner ends itself past its
- * window, settling its line, or is retired by the service under its lease:
- * by a message sent past it, or at its IDLE where its device waits to update
- * (`../coder-host/runner-sessions.ts`); the agent's folder goes from its
- * device only once the agent is archived (`../device-discard.ts`).
- * `wrote` reads whether a write was queued after the runner's launch line,
- * as a Stop's is, which the runner ends on.
- *
- * Whether a runner runs is read off the agent's newest launch line, which
- * stands for the record a sandbox's runner keeps in our store: it runs while that
- * line is unsettled and no stop line was queued after it, so a Stop is
- * honored the moment it is queued, whenever the Mac gets to it. A record
- * that no longer tells of a runner still running, as a retire's, queues a
- * stop line after it for the same reason, so a message sent next relaunches
- * rather than landing behind a line the runner ends on.
- *
- * `readFile` queues a request under an id it mints, waits for its answer
- * at most `MAC_MACHINE.ANSWER_WAIT`, and withdraws it however the wait ends; a Mac that has not beaten within
- * `MAC_PRESENCE.FRESH_MS` is away, and the call is unavailable at once, as a
- * stopped sandbox's is. `launchRunner`, `writeFiles`, and `writeLine` refuse
- * an away Mac at once too, as a Start on it is refused
- * (`LOCAL_AGENT_REFUSAL.MAC_AWAY`), and a host its account removed by name,
- * rather than queue a line no one may take for hours: a message, a Stop, or
- * a retire to it fails in words, and its open run is taken from it by the
- * agent's next reconcile once its Mac's lease lapses (`../coder-host/reconcile.ts`).
- */
-
 import { randomUUID } from "node:crypto";
 import { CHECKOUT_DIFF_EXIT } from "@repo/agent-runner/checkout-diff";
 import type { DatabaseServices } from "@repo/database/core/query";
@@ -147,24 +85,13 @@ import {
 } from "./agent-machine.js";
 
 export const MAC_MACHINE = {
-  /** How long a tool's request waits for its Mac's answer before the call is unavailable. */
   ANSWER_WAIT: Duration.seconds(30),
-  /** How often a waiting request, or a runner's exit, is read again where the sync hub cannot wake it. */
   POLL: Duration.millis(250),
-  /** How long a read of a runner's exit waits where its caller names no wait, as a sandbox's does. */
   EXIT_WAIT: Duration.seconds(2),
-  /** How long a restore of the worktree waits for its Mac to settle the line, which a large worktree takes a while over. */
   RESTORE_WAIT: Duration.minutes(2),
-  /** How long a diff of the worktree waits for its Mac's answer, as long as the Mac gives the diff (`DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS`). */
   DIFF_WAIT: Duration.millis(DEVICE_AGENT_BOUNDS.DIFF_WAIT_MS),
 } as const;
 
-/**
- * The machine over the Mac, and whether a session is a local agent's, which
- * the router asks first (`agent-machines.ts`). Its open reaches none of the
- * services a sandbox's does, only the store it was made over; its launch
- * reads GitHub too, for who the agent's commits are by.
- */
 export interface DeviceMachineService extends AgentMachineService {
   readonly owns: (session: string) => Effect.Effect<boolean, SandboxError>;
   readonly open: <A, E, R, B, EB, RB>(
@@ -189,7 +116,6 @@ const encodeLaunchPayload = Schema.encodeSync(deviceAgentLaunchPayloadSchema);
 const encodeRestorePayload = Schema.encodeSync(deviceAgentRestorePayloadSchema);
 const encodeSecrets = Schema.encodeSync(Schema.fromJsonString(deviceAgentLaunchSecretsSchema));
 
-/** The agent's things on the Mac its layout was read off, under the folders that Mac registered, its agents folder under its home where it named none. */
 function macFolders(
   device: {
     readonly home: string;
@@ -199,7 +125,6 @@ function macFolders(
   },
   agentId: string,
 ) {
-  // Note that a Mac's own word for its agents folder is taken over this build's root, so a release that moves the root on either side still lays a launch out where its Mac looks.
   return deviceAgentLayoutIn(
     {
       agentsFolder: device.agentsFolder ?? deviceAgentsFolder(device.home),
@@ -210,12 +135,6 @@ function macFolders(
   );
 }
 
-/**
- * Where an agent's checkout stands on the account's Mac given, by the
- * agent's id; none where the account holds no such Mac standing, which no launch lays
- * out either. A continue or fork reads this to carry a session to or from a
- * Mac (`../coder-host/takeover.ts`).
- */
 export const macCheckoutsOf = (userId: string, deviceId: string) =>
   Effect.map(
     deviceLayout(userId, deviceId),
@@ -224,7 +143,6 @@ export const macCheckoutsOf = (userId: string, deviceId: string) =>
     })),
   );
 
-/** A local agent's place on its Mac, under our session given: the agent itself, since it has one place. */
 function macPlace(session: string, agentId: string): MachinePlace {
   return {
     machine: AGENT_MACHINE.DEVICE,
@@ -234,26 +152,18 @@ function macPlace(session: string, agentId: string): MachinePlace {
   };
 }
 
-/** The line that writes the text given to a runner's stdin, as a message or a Stop is written and later looked for. */
 function stdinLine(text: string) {
   return { kind: DEVICE_AGENT_LINE_KIND.MESSAGE, payload: { text } } as const;
 }
 
-/** A failure the store or the seal answered, as a machine's own: unavailable, with no words of the cause. */
 function unavailable(): SandboxUnavailable {
   return new SandboxUnavailable({});
 }
 
-/** The account's topic, which every write to its agents' lines and requests notifies (`deviceAgentLineSync`, `deviceAgentRequestSync`): a Mac's claim, answer, or settle among them. */
 function deviceTopics(userId: string): readonly SyncTopic[] {
   return [[TOPIC.ACCOUNT, userId]];
 }
 
-/**
- * The files given split into files lines, in their order, each holding at
- * most `DEVICE_AGENT_BOUNDS.MAX_FILES_LINE_BYTES` of paths and bytes; a file
- * is never split, so one larger goes in a line alone.
- */
 function filesLines(files: readonly SandboxFile[]): readonly (readonly SandboxFile[])[] {
   const lines: SandboxFile[][] = [];
   let bytes = 0;
@@ -274,11 +184,6 @@ function filesLines(files: readonly SandboxFile[]): readonly (readonly SandboxFi
   return lines;
 }
 
-/**
- * A launch's credentials as a Mac's runner takes them, which no firewall of
- * ours stands in front of: each one's value in its variable, sealed with the
- * launch.
- */
 function handedOnMac(credentials: readonly RunnerCredential[]): DeliveredCredentials {
   return {
     env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
@@ -286,32 +191,23 @@ function handedOnMac(credentials: readonly RunnerCredential[]): DeliveredCredent
   };
 }
 
-/**
- * The machine over the account's Macs, its store calls made on the services
- * given and its launches sealed under the deployment's key ring, where the
- * services carry one.
- */
 function deviceMachineOver(
   context: Context.Context<DatabaseServices>,
   environment: Option.Option<typeof HostedEnvironment.Service>,
 ): DeviceMachineService {
-  /** One store call on the services given, a failure of it unavailable. */
   const stored = <A, E>(effect: Effect.Effect<A, E, DatabaseServices>) =>
     effect.pipe(
       Effect.provideContext(context),
       Effect.mapError(() => unavailable()),
     );
 
-  /** The local agent a place names, by its id. */
   const pinOfPlace = (place: MachinePlace) =>
     Effect.flatMap(stored(deviceAgentPin(place.running)), (pin) =>
       Option.isSome(pin) ? Effect.succeed(pin.value) : Effect.fail(unavailable()),
     );
 
-  /** The local agent running in the session, where one does. */
   const pinOfSession = (session: string) => stored(deviceAgentOfSession(session));
 
-  /** Where the agent's things stand on its Mac, under the agents folder that Mac registered, or its home folder where it named none; refused where it is pinned to no Mac of its starter's, and as away where that Mac's host has not registered its folders. */
   const layoutOf = (userId: string, agentId: string, deviceId: string | null | undefined) =>
     Effect.gen(function* () {
       if (deviceId === null || deviceId === undefined) {
@@ -321,13 +217,10 @@ function deviceMachineOver(
       const device = yield* stored(deviceLayout(userId, deviceId));
 
       if (Option.isNone(device)) {
-        // Note that a removed host is refused by name, so the member is told it is gone rather than to try again.
         if (yield* stored(hostRemoved(userId, deviceId))) {
           return yield* new LaunchRefused({ reason: "host removed", deviceRemoved: true });
         }
 
-        // Note that a Mac of the account's whose host has not registered the folders a launch lays
-        // out, one from before them, is away until it registers them, as its presence read reads it.
         const named = (yield* stored(devicesNamed([deviceId]))).get(deviceId);
 
         return yield* named?.userId === userId
@@ -339,20 +232,14 @@ function deviceMachineOver(
 
       const layout: MachineLayout = {
         checkoutPath: folders.checkoutPath,
-        // Note that a local agent is handed none of the skills its member installed into the app, and
-        // its harness finds whatever skills the machine's own home holds.
         installedSkills: undefined,
         skillsUpload: undefined,
         attachments: folders.attachments,
-        // Note that the Mac answers reads inside the agent's own folders alone, so what we read back is saved in its folder under the machine's temp folder, never `/tmp` itself.
         sharedFiles: folders.sharedFiles,
         claudeExecutable: device.value.claudeExecutable,
         codexExecutable: device.value.codexExecutable ?? undefined,
         cursorSdk: device.value.cursorSdk ?? undefined,
-        // Note that a Mac's Codex keeps its threads and its login at its own default under the machine's
-        // home, which its runner finds by itself, so nothing names `CODEX_HOME` for it.
         codexHome: undefined,
-        // Note that the Mac's follower writes its lines to the stdin of the runner its release bundled.
         linesRead: false,
         diskSessions: true,
         permissionModes: device.value.capabilities.includes(DEVICE_CAPABILITY.PERMISSION_MODES),
@@ -361,7 +248,6 @@ function deviceMachineOver(
       return layout;
     });
 
-  /** One line queued for the agent; unavailable where the store holds no such agent on a Mac. */
   const queued = (
     pin: DeviceAgentPin,
     line: {
@@ -376,14 +262,12 @@ function deviceMachineOver(
       (row) => (Option.isSome(row) ? Effect.void : Effect.fail(unavailable())),
     );
 
-  /** Whether the runner a handle names has ended: its launch line settled, or gone. */
   const runnerEnded = (pin: DeviceAgentPin, handle: RunnerHandle) =>
     Effect.map(
       stored(deviceAgentLineStanding(pin.userId, handle.command)),
       (standing) => Option.isNone(standing) || standing.value.settled,
     );
 
-  /** Whether the agent's Mac has beaten lately. */
   const present = (pin: DeviceAgentPin) =>
     Effect.gen(function* () {
       if (pin.deviceId === null) return false;
@@ -394,11 +278,6 @@ function deviceMachineOver(
       return seen.some((device) => device.id === pin.deviceId);
     });
 
-  /**
-   * Refused as a Start on an away Mac is, where the agent's Mac has not
-   * beaten lately; refused by name where it is a host its account removed,
-   * which no presence read lists and no message brings back.
-   */
   const refuseAway = (pin: DeviceAgentPin) =>
     Effect.gen(function* () {
       if (yield* present(pin)) return;
@@ -410,12 +289,6 @@ function deviceMachineOver(
       return yield* new LaunchRefused({ reason: "mac away", deviceAway: true });
     });
 
-  /**
-   * One request asked of the agent's Mac and its answer waited for, at most
-   * the wait given, a tool's request's where none is, the row withdrawn
-   * however the wait ends; unavailable where the Mac is away, or did not
-   * answer in time.
-   */
   const asked = (
     session: string,
     kind: DeviceAgentRequestKind,
@@ -450,7 +323,6 @@ function deviceMachineOver(
       return answer.value;
     });
 
-  /** A line's exit as the Mac settled it: its code, gone where it settled with none or the line is gone, null while it stands unsettled. */
   const exitOfLine = (pin: DeviceAgentPin, lineId: string) =>
     Effect.map(stored(deviceAgentLineStanding(pin.userId, lineId)), (standing): CommandExit => {
       if (Option.isNone(standing)) return COMMAND_GONE;
@@ -460,10 +332,8 @@ function deviceMachineOver(
       return standing.value.exitCode ?? COMMAND_GONE;
     });
 
-  /** The runner's exit as its launch line was settled, as `exitOfLine` reads it. */
   const exitOf = (pin: DeviceAgentPin, handle: RunnerHandle) => exitOfLine(pin, handle.command);
 
-  /** Whether the agent's Mac registered the capability (`DEVICE_CAPABILITY`); a Mac removed registered none. */
   const registered = (pin: DeviceAgentPin, capability: DeviceCapability) =>
     pin.deviceId === null
       ? Effect.succeed(false)
@@ -471,15 +341,12 @@ function deviceMachineOver(
           Option.exists(standing, (device) => device.capabilities.includes(capability)),
         );
 
-  /** Whether the agent's Mac registered that it takes a restore line (`DEVICE_CAPABILITY.RESTORE_CHECKOUT`). */
   const restoresCheckout = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.RESTORE_CHECKOUT);
 
-  /** Whether the agent's Mac registered that it launches every agent in a repository on its own GitHub sign-in (`DEVICE_CAPABILITY.GITHUB_SIGN_IN`). */
   const signsInOwnGithub = (pin: DeviceAgentPin) =>
     registered(pin, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
-  /** The deployment's key ring, which a launch's secrets are sealed under; refused where it has none. */
   const keyRing = Effect.gen(function* () {
     const keys = Option.getOrUndefined(environment)?.providerKeyEncryptionKeys;
     const ring = keys === undefined ? undefined : parseKeyRing(keys);
@@ -498,8 +365,6 @@ function deviceMachineOver(
 
     deliverCredentials: (_agent, credentials) => handedOnMac(credentials),
 
-    // The worktree is the device's to make of its shared clone as it takes the launch line, on the
-    // device's own GitHub sign-in, so the open asks the device nothing and leaves nothing to finish.
     open: (ask, use) =>
       Effect.gen(function* () {
         const [layout, beside] = yield* Effect.all(
@@ -518,7 +383,6 @@ function deviceMachineOver(
         );
       }),
 
-    // The session's pin names its account, so the account given is not needed to find it.
     findPlace: (_userId, session) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);
@@ -562,8 +426,6 @@ function deviceMachineOver(
         return Option.some(found);
       }),
 
-    // The record is the agent's launch and stop lines themselves, which `findPlace` reads: a
-    // runner the record no longer tells of is stopped, and one it tells of was recorded by its launch.
     recordRunner: (place, record) =>
       Effect.gen(function* () {
         if (record.kind === RUNNER_RECORD.RUNNING) return;
@@ -579,7 +441,6 @@ function deviceMachineOver(
       keepLaunch: () => Effect.void,
     },
 
-    // A local agent's place never stops, so it runs where it stands, and a runner that ended is launched again.
     resume: (found) =>
       found.running === undefined
         ? Effect.fail(unavailable())
@@ -587,14 +448,8 @@ function deviceMachineOver(
 
     stop: () => Effect.void,
 
-    // The device removes the agent's folder on its own discard line (`device-discard.ts`), so
-    // nothing is thrown away here; a retired bearer shuts its runner out.
     discard: () => Effect.void,
 
-    // Note that files go to an away Mac no more than the message naming them does, so a message
-    // refused while it is away leaves nothing behind for it to write when it is back. They go in
-    // as many lines as their size takes, because the Mac's claim of one answers 4.5 MB at most;
-    // each is queued in turn, so a line queued after them, as a launch, is delivered after them all.
     writeFiles: (place, files: readonly SandboxFile[]) =>
       Effect.flatMap(pinOfPlace(place), (pin) =>
         Effect.andThen(
@@ -617,18 +472,10 @@ function deviceMachineOver(
         ),
       ),
 
-    // Note that only an agent in the cloud works in repositories beside its own, so a device clones none.
     checkOutMissing: () => Effect.void,
-    // The secrets and the first lines are sealed together, bound to the agent, before the line is
-    // queued; a launch whose line was not queued undoes what its caller recorded of it. Who the
-    // agent's commits are by is read beside the caller's steps, as a sandbox's checkout finish reads it
-    // (`agentCommitIdentity`), and kept as it ended, so a read that failed fails the launch where
-    // its caller's record is undone; the Mac sets it in the agent's repository on every launch,
-    // so an agent whose repository was made before the field gets it too.
     launchRunner: (place, launch) =>
       Effect.gen(function* () {
         const pin = yield* pinOfPlace(place);
-        // Note that the refusal comes before the caller's steps run, so it has nothing to undo.
         yield* refuseAway(pin);
 
         const read = Effect.gen(function* () {
@@ -641,7 +488,6 @@ function deviceMachineOver(
           return { agent, identity: yield* Effect.exit(agentCommitIdentity(target, agent.value)) };
         });
 
-        // Note that a Mac's runner takes its config with its launch, so it starts on none of the caller's steps sooner.
         const [, ready, { agent, identity }, ring] = yield* Effect.all(
           [launch.started ?? Effect.void, launch.ready, read, keyRing],
           { concurrency: "unbounded" },
@@ -649,9 +495,6 @@ function deviceMachineOver(
 
         if (Option.isNone(agent)) return yield* new LaunchRefused({ reason: "no agent" });
 
-        // Note that an agent in a repository whose host is a build from before it works in every repository on its own GitHub
-        // sign-in, as one whose host went back to an older release since its Start, is refused, since that host would ask for a
-        // token the service never hands a device.
         if (hasRepository(agent.value) && !(yield* signsInOwnGithub(pin))) {
           yield* Effect.ignore(launch.abandon(ready));
 
@@ -703,7 +546,6 @@ function deviceMachineOver(
         yield* queued(pin, stdinLine(text));
       }),
 
-    // The runner's handle names its launch line, after which every write to it is queued in order.
     wrote: (handle, text) =>
       Effect.flatMap(pinOfPlace(handle), (pin) =>
         stored(deviceAgentLineQueuedAfter(pin.userId, handle.command, stdinLine(text))),
@@ -754,13 +596,6 @@ function deviceMachineOver(
         return (yield* layoutOf(userId, agentId, deviceId)).checkoutPath;
       }),
 
-    // Note that the file goes in a files line of its own, which its Mac settles once it wrote it, and the
-    // write waits on that as a read waits on its answer, so the agent never reads before the file stands; a
-    // line the Mac has not taken by then is withdrawn, so a Mac back later writes nothing no one waits on.
-    // A host settles the line 0 where it wrote the file and 1 where it did not; one from before that settles
-    // every files line with no exit, which says nothing either way, so the path is answered and the agent's
-    // own read finds whether it stands. It is queued outside the runner's lease, since a file under a path
-    // of its own changes nothing a line around it does.
     writeFile: (session, file) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);
@@ -798,14 +633,11 @@ function deviceMachineOver(
         return path;
       }),
 
-    // A restore line put the worktree back, which its Mac settles with the restore's exit; a Mac whose host
-    // takes no such line restores nothing, and one away is refused as every line to it is.
     restoreCheckout: (session, snapshot) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);
 
         if (Option.isNone(pin)) return RESTORE_OUTCOME.MISSING;
-        // A Mac away or removed is refused by name before its host's release is read, which a removed host has none of.
         yield* refuseAway(pin.value);
 
         if (!(yield* restoresCheckout(pin.value))) return RESTORE_OUTCOME.UNSUPPORTED;
@@ -816,8 +648,6 @@ function deviceMachineOver(
           payload: encodeRestorePayload(snapshot),
         });
 
-        // Note that a line the Mac has not taken by the time the wait ends is withdrawn, because a Mac
-        // back later would otherwise put the files back under whatever the agent has done since.
         const settled = yield* heldUntil(
           exitOfLine(pin.value, id),
           (exit) => exit !== null,
@@ -836,14 +666,11 @@ function deviceMachineOver(
 
         if (exit === CHECKOUT_RESTORE_EXIT.MISSING) return RESTORE_OUTCOME.MISSING;
 
-        // A follower from before the line settles it with no exit, having acted on nothing.
         if (exit === COMMAND_GONE) return RESTORE_OUTCOME.UNSUPPORTED;
 
         return RESTORE_OUTCOME.FAILED;
       }),
 
-    // A diff request the Mac's host answers with the script's exit and what it printed; a Mac whose host
-    // takes no such request diffs nothing, and one away is refused as every request to it is.
     diffCheckout: (session, range) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);
@@ -882,16 +709,12 @@ function deviceMachineOver(
         return failed;
       }),
 
-    // Note that a Mac is asked for no MP4, because nothing says it has an H.264 encoder, so its recordings keep their WebM alone.
     phoneVideo: () => Effect.succeed(undefined),
-    // Note that a Mac is asked for no M4A of an Ogg clip either, for the same reason.
     phoneAudio: () => Effect.succeed(undefined),
-    // Note that a Mac uploads nothing itself in this phase: its files are read and put by the service.
     selfUpload: () => Effect.succeed(undefined),
   };
 }
 
-/** The machine over the account's Macs, on the calling fiber's store and, where it has one, the deployment's key ring. */
 export const deviceMachine: Effect.Effect<DeviceMachineService, never, DatabaseServices> =
   Effect.gen(function* () {
     const context = yield* Effect.context<DatabaseServices>();

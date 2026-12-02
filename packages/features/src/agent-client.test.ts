@@ -47,7 +47,6 @@ function client(): HostedAgentClient {
   });
 }
 
-/** An answer without what failed beneath it, for a case about which failure it names; the Start's deadline case reads the cause whole. */
 function uncaused<Answer extends object>(answer: Answer): object {
   if (!("cause" in answer)) return answer;
   const { cause: _cause, ...named } = answer;
@@ -55,7 +54,6 @@ function uncaused<Answer extends object>(answer: Answer): object {
   return named;
 }
 
-/** The trace a failed answer's cause names, checked to be a trace id, since every ask mints its own. */
 function causeTraceOf<Answer extends object>(answer: Answer): string {
   const traceId =
     "cause" in answer && Predicate.isObjectOrArray(answer.cause) && "traceId" in answer.cause
@@ -176,7 +174,6 @@ it.effect(
         unreached,
       });
       assert.deepEqual(newer, { failure: AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE });
-      // A settings page off GitHub is not one the desktop would open.
       assert.deepEqual(elsewhere, {
         failure: AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
       });
@@ -234,7 +231,6 @@ it.effect(
         refusedDevice: { name: "Studio", owner: "Charles" },
       });
 
-      // A reason a build from before this one has no word for fails its data's decode, as one from a newer service does here.
       const unread = yield* refusedWith({
         error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
         localAgentRefusal: "a-reason-from-a-newer-service",
@@ -492,17 +488,14 @@ it.effect(
     }),
 );
 
-/** An inbox item a keyed write names. */
 const KEYED_ITEM_ID = "5d2b8f0e-1a3c-4e6f-9b7d-2c4e6a8b0d1f";
 
-/** One keyed write: what it is, the route it travels, and its retry under the key it carries again. */
 interface KeyedWrite {
   readonly write: string;
   readonly route: string;
   readonly retried: (key: string) => Effect.Effect<object, never, HttpClient.HttpClient>;
 }
 
-/** One retry of each keyed write, on the inbox and on an agent's row. */
 const KEYED_WRITES: readonly KeyedWrite[] = [
   {
     write: "an answer",
@@ -565,7 +558,6 @@ it.effect.each(KEYED_WRITES)(
 
       const answer = yield* Effect.provide(retried("key-1"), landedBefore.layer);
 
-      // The host keeps what it drew for a keyed write that is taken already, and takes back one refused (`keyed-write.ts`).
       // SAFETY: a refusal's cause is the failure's facts, as the client answers them.
       assert.equal(
         writeUntakenOf("cause" in answer ? (answer.cause as FailureFacts) : undefined),
@@ -632,7 +624,6 @@ it.effect(
         contentType: "text/plain",
         base64: "JVBERg==",
       });
-      // Note that a type this build does not know, one a later build serves, comes as a file to save.
       assert.deepEqual(yield* read("application/vnd.later-type"), {
         contentType: "application/octet-stream",
         base64: "JVBERg==",

@@ -96,22 +96,10 @@ import { type ThreadReveal, ThreadRevealProvider } from "./thread-reveal.js";
 import type { AgentsControl } from "./use-agents.js";
 import { OpenLinkProvider } from "./use-open-link.js";
 
-/**
- * agent-pull-request-tab-comments.test.ts -- an agent's Pull request tab
- * replies on and resolves review threads, closes and reopens its pull
- * request from the pill, edits its title in place, and comments on the
- * Conversation and on lines in Files changed, which counts what was viewed.
- * Split from `agent-pull-request-tab.test.ts` under CI's per-file cap, over
- * the same window (`testing/agent-pull-request-tab.ts`). Synthetic people
- * throughout.
- */
-
-/** The lines the header counts after the branches, once it draws them. */
 function headerLines(tab: HTMLElement): string | undefined {
   return tab.querySelector(".pull-request-lines")?.textContent ?? undefined;
 }
 
-/** A review carrying the threads given, as the conversation's read answers one. */
 function reviewWith(threads: readonly ReviewThread[]): AgentOverviewConversation {
   return {
     ...CONVERSATION,
@@ -130,7 +118,6 @@ function reviewWith(threads: readonly ReviewThread[]): AgentOverviewConversation
   };
 }
 
-/** The thread's own press named `label`: Resolve or Reopen at its head's end, or its reply's send. */
 function threadPress(thread: HTMLElement, label: string): HTMLButtonElement {
   return (
     [
@@ -142,12 +129,10 @@ function threadPress(thread: HTMLElement, label: string): HTMLButtonElement {
   );
 }
 
-/** Writes a reply in the thread's box as the member would. */
 function writeReply(thread: HTMLElement, words: string): void {
   writeBox(thread, words, "Reply");
 }
 
-/** The thread as GitHub holds it once the changes asked so far were made: their replies after its comment, and resolved by the last resolve or unresolve. */
 function threadAfterChanges(): ReviewThread {
   const base = thread({ id: "PRRT_flag" });
   let resolved = false;
@@ -328,7 +313,6 @@ test("a tab opened on an agent's other pull request, by its repository and numbe
       return Promise.resolve(answer);
     };
 
-  // Note that the agent's row names #42, as `controlAnswering` lists it.
   const control = controlAnswering({
     pullRequest: recorded("pull request", {
       pullRequest: {
@@ -404,7 +388,6 @@ test("a pull request nothing published shows how its checks went on its Checks t
 
 test("an open pull request's pill offers Close and a closed one's Reopen, each asked of the service for the agent", async () => {
   const open = await draw(merging(MERGE_STATE.CLEAN));
-  // Note that Close asks first until the read says the pull request is out of the merge queue.
   await vi.waitFor(() => assert.equal(mergeShown(open)?.press, "Squash and merge"));
   await pressAction(open, "Close pull request");
   act(() => world.root?.unmount());
@@ -434,7 +417,6 @@ test("the pill is named by the words it draws, so a change out reads as the scre
   const answer = Promise.withResolvers<void>();
   world.changeHeld = answer.promise;
   await pressAction(tab, "Close pull request");
-  // Note that the change is out once its mutation says so, which it hands React a moment later.
   await vi.waitFor(() =>
     assert.match(pill().textContent ?? "", /…$/u, "the pill says its change is out"),
   );
@@ -452,7 +434,6 @@ test("Close acts at once on an open pull request and a draft, a toast offering R
     ) !== null;
 
   const tab = await draw(merging(MERGE_STATE.CLEAN));
-  // Note that Close asks first until the read says the pull request is out of the merge queue.
   await vi.waitFor(() => assert.equal(mergeShown(tab)?.press, "Squash and merge"));
   await pressAction(tab, "Close pull request");
 
@@ -491,7 +472,6 @@ test("Close acts at once on an open pull request and a draft, a toast offering R
 test("a Close GitHub would not take offers no Reopen", async () => {
   world.changeAnswer = { outcome: PULL_REQUEST_WRITE_OUTCOME.REFUSED, words: "Not allowed." };
   const tab = await draw(merging(MERGE_STATE.CLEAN));
-  // Note that Close asks first until the read says the pull request is out of the merge queue.
   await vi.waitFor(() => assert.equal(mergeShown(tab)?.press, "Squash and merge"));
   await pressAction(tab, "Close pull request");
 
@@ -560,7 +540,6 @@ test("an open pull request GitHub holds in its merge queue says Queued and its p
     }),
   );
 
-  // Note that the pill says Queued once the pull request's read reaches its query.
   await vi.waitFor(() => assert.equal(standing(tab), "Queued #2"));
   const pill = pillOf(tab) ?? assert.fail("the pill stands");
   assert.deepEqual(
@@ -581,7 +560,6 @@ test("an open pull request GitHub holds in its merge queue says Queued and its p
   world.root = undefined;
 
   const open = await draw(merging(MERGE_STATE.CLEAN));
-  // Note that the queued read the draw before held stands in the cache until this draw's read lands.
   await vi.waitFor(() =>
     assert.equal(standing(open), "Open", "out of the queue the pill says where it stands"),
   );
@@ -610,7 +588,6 @@ test("a pull request published as queued says Queued in the pill while its own r
   await vi.waitFor(() => assert.equal(standing(tab), "Queued #2"));
 });
 
-/** The title's words, focused as a click in them focuses them. */
 function titleWords(tab: HTMLElement): HTMLElement {
   const words =
     tab.querySelector<HTMLElement>('[aria-label="Pull request title"]') ??
@@ -621,7 +598,6 @@ function titleWords(tab: HTMLElement): HTMLElement {
   return words;
 }
 
-/** Words typed over the title's, as React hears them. */
 function typeTitle(words: HTMLElement, typed: string): void {
   act(() => {
     words.textContent = typed;
@@ -629,7 +605,6 @@ function typeTitle(words: HTMLElement, typed: string): void {
   });
 }
 
-/** A key pressed in the title's words, while an input method composes a word where `composing` says; whether something took it. */
 async function key(words: HTMLElement, name: string, composing = false): Promise<boolean> {
   const event = new KeyboardEvent("keydown", {
     key: name,
@@ -709,7 +684,6 @@ test("the title's edit stands as typed while it is out, though a read from befor
   act(() => words.blur());
   await vi.waitFor(() => assert.equal(world.changes.length, 1));
 
-  // A read GitHub answered before it took the change, with a title someone else gave it.
   title = "Expire stale invitations";
   await pressToolbar(tab, "Refresh");
   await settle();
@@ -767,7 +741,6 @@ test("Files changed draws each review thread under its line, its comments throug
             additions: 2,
             deletions: 1,
             omitted: null,
-            // The hunk as the pull request's files carry it, its header counting the lines it holds.
             patch: thread().diffHunk.replace("@@ -8,6 +8,7 @@", "@@ -8,5 +8,6 @@"),
           },
         ],
@@ -810,7 +783,6 @@ test("Files changed draws each review thread under its line, its comments throug
   assert.equal(note.querySelector(".pull-request-thread-comment strong")?.textContent, "once");
   assert.equal(note.querySelector("details")?.open, true, "a current thread stands open");
   await minimize();
-  // Note that the setting's write lands a moment after the press, and the chip with it.
   await vi.waitFor(() =>
     assert.equal(note.querySelector(".diff-thread-chip-row > summary") !== null, true),
   );
@@ -846,7 +818,6 @@ test("the pointer resting on a review thread in Files changed lights the lines i
     threads: [
       thread(),
       thread({
-        // A first line above the patch's hunk, which no drawn row holds.
         startLine: 3,
         originalStartLine: 3,
         comments: [
@@ -901,7 +872,6 @@ test("the pointer resting on a review thread in Files changed lights the lines i
     );
   });
   assert.equal(world.lists.at(-1)?.selected, undefined, "its lines are let go");
-  // The keyboard in the card lights its lines as the pointer does, and lets them go as it leaves.
   const summary = note.querySelector<HTMLElement>("summary") ?? assert.fail("the card's head");
   document.documentElement.dataset.keyboard = "true";
   act(() => {
@@ -967,7 +937,6 @@ test("the pointer resting on a review thread in Files changed lights the lines i
     );
   });
   assert.equal(litFrom(), 3, "back on the chip, the chip's lines light again");
-  // The keyboard in a thread the chip shows lights that thread's lines, not the chip's.
   document.documentElement.dataset.keyboard = "true";
   act(() => {
     shown.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
@@ -1029,7 +998,6 @@ test("a review thread on its line in Files changed is replied on and resolved as
   ]);
 });
 
-/** Writes in the comment box at the Conversation's foot as the member would. */
 function writeComment(tab: HTMLElement, words: string): HTMLElement {
   const box =
     tab.querySelector<HTMLElement>(".pull-request-comment-box") ??
@@ -1040,7 +1008,6 @@ function writeComment(tab: HTMLElement, words: string): HTMLElement {
   return box;
 }
 
-/** The comment box's Comment press. */
 function commentPress(tab: HTMLElement): HTMLButtonElement {
   return (
     tab.querySelector<HTMLButtonElement>(
@@ -1108,7 +1075,6 @@ test("a comment GitHub refuses says so under the box in GitHub's own words, its 
   writeComment(tab, "Ping?");
   act(() => commentPress(tab).click());
 
-  // Note that GitHub's answer reaches React a tick after it lands, as the change's mutation hands it on.
   await vi.waitFor(() =>
     assert.equal(
       tab.querySelector(".pull-request-comment-note [role='alert']")?.textContent,
@@ -1118,10 +1084,8 @@ test("a comment GitHub refuses says so under the box in GitHub's own words, its 
   assert.equal(boxWords(tab.querySelector(".pull-request-comment-box") ?? tab), "Ping?");
 });
 
-/** The head the changes were read at, which a comment on their lines names. */
 const READ_HEAD = "c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ffe";
 
-/** One changed file whose hunk is the review threads' own: old lines 8–12, the last removed, and new lines 8–13, the last two added. */
 const INVITE_FILE = {
   path: "src/invite.ts",
   previousPath: null,
@@ -1132,7 +1096,6 @@ const INVITE_FILE = {
   patch: thread().diffHunk.replace("@@ -8,6 +8,7 @@", "@@ -8,5 +8,6 @@"),
 };
 
-/** The tab over that one file, read at `READ_HEAD`, its conversation holding the member's pending review as given; a read of the changes after the first answers `reread` in its place where one is given. */
 async function drawCommentable(
   pendingReview?: { readonly comments: number } | null,
   reread: typeof INVITE_FILE = INVITE_FILE,
@@ -1171,9 +1134,7 @@ async function drawCommentable(
   return { tab };
 }
 
-/** Presses the gutter's + on the lines given of the file, as the diff bundle tells the view, and the comment it opened. */
 async function pickLines(selection: DiffListSelection["selection"]): Promise<HTMLElement> {
-  // Note that the changes land through a query, so the files are picked from once they are drawn.
   await vi.waitFor(() => assert.equal(world.lists.length > 0, true, "the files are drawn"));
   const drawn = world.lists.at(-1) ?? assert.fail("the files are drawn");
   const onComment = drawn.onComment ?? assert.fail("the gutter offers a comment");
@@ -1183,7 +1144,6 @@ async function pickLines(selection: DiffListSelection["selection"]): Promise<HTM
   return commentNotes().at(-1)?.element ?? assert.fail("the pick opens a comment");
 }
 
-/** The comments the files' last draw stands under their lines, in the order they were opened: each note's place and the element drawn in it. */
 function commentNotes() {
   const drawn = world.lists.at(-1);
 
@@ -1201,12 +1161,10 @@ function commentNotes() {
     .filter((note) => note.element.querySelector(".line-comment") !== null);
 }
 
-/** Writes the comment's words as the member would. */
 function writeLineComment(comment: HTMLElement, words: string): void {
   writeBox(comment, words, "Comment");
 }
 
-/** The comment's press of the words given. */
 function commentOffer(comment: HTMLElement, label: string): HTMLButtonElement {
   return (
     [...comment.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -1215,19 +1173,16 @@ function commentOffer(comment: HTMLElement, label: string): HTMLButtonElement {
   );
 }
 
-/** What a press is called to a reader: its words, or the name a round press wears in their place. */
 function pressName(press: Element): string | null {
   const words = press.textContent ?? "";
 
   return words === "" ? press.getAttribute("aria-label") : words;
 }
 
-/** What a comment's box offers in its foot, by name, in order. */
 function footOffers(comment: HTMLElement): readonly (string | null)[] {
   return [...comment.querySelectorAll(".ui-composer-foot button")].map(pressName);
 }
 
-/** Chooses `label` in the ⋯ of the first pending comment in `comment`, as the member would. */
 function pendingAct(comment: HTMLElement, label: string): void {
   act(() =>
     (
@@ -1238,7 +1193,6 @@ function pendingAct(comment: HTMLElement, label: string): void {
   chooseMenuItem(label);
 }
 
-/** Whether the files' last draw stands a comment under a line. */
 function commentDrawn(): boolean {
   return commentNotes().length > 0;
 }
@@ -1365,7 +1319,6 @@ test("the words of a line comment outlast the tab: a window drawn again finds th
   writeLineComment(await pickLines(added), "Why twice?");
   writeLineComment(await pickLines(removed), "Gone?");
 
-  // Closing the tab and reading the window again, as a relaunch does.
   act(() => world.root?.unmount());
   world.root = undefined;
   await drawCommentable();
@@ -1500,14 +1453,12 @@ test("code selected as text on lines GitHub takes a comment on is offered a Comm
   );
 });
 
-/** The rows the `/` menu inside `within` offers now, by their words; none while it stands closed. */
 function slashRows(within: ParentNode): string[] {
   return [...within.querySelectorAll(".ui-block-menu .ui-combobox-option-label")].map(
     (row) => row.textContent ?? "",
   );
 }
 
-/** Types `words` on a line of their own after the box's text, the caret in the box, as the member would; a comment's note is stood in the window first, as the list stands it. */
 async function typeOnNewLine(within: HTMLElement, words: string): Promise<void> {
   if (!within.isConnected) document.body.append(within);
   await settle();
@@ -1781,7 +1732,6 @@ test("Remove from queue's question goes with its panel: hidden, the question is 
 
   const tab = await drawn(createElement(Hiding));
 
-  // Note that the question is read as whether it stands, so a failure prints a word rather than a whole DOM node.
   const question = () =>
     document.querySelector(
       '[role="dialog"]:not(.ui-toast), [role="alertdialog"]:not(.ui-toast)',
@@ -1798,13 +1748,10 @@ test("Remove from queue's question goes with its panel: hidden, the question is 
   assert.deepEqual(world.changes, []);
 });
 
-/** The thread the jumps below land on, by GitHub's node id. */
 const JUMPED = "PRRT_kwDOjump";
 
-/** The route's opener the last `Routed` drew, as a link pressed anywhere in the window reaches it. */
 let routeOpen: (link: ReadLink) => void = () => undefined;
 
-/** The Pull request tab inside the window's route for a review thread's link, as `openLink` takes it: the view the link names chosen, and the ask left for the tab; every link opened heard. */
 function Routed({
   control,
   heard,
@@ -1823,7 +1770,6 @@ function Routed({
 
     if (place.kind !== LINK_DESTINATION.PULL_REQUEST_THREAD) return;
     setView(place.view);
-    // Note that the window opens a thread's link under its agent on the pull request the agent's line names, this tab's.
     setReveal((last) => ({
       pullRequest: PULL_REQUEST_KEY,
       threadId: place.threadId,
@@ -1859,7 +1805,6 @@ function Routed({
   );
 }
 
-/** A control whose conversation holds the threads given and whose changes hold the files given. */
 function jumpControl(
   threads: readonly ReviewThread[],
   files: readonly (typeof INVITE_FILE)[] = [INVITE_FILE],
@@ -1872,14 +1817,12 @@ function jumpControl(
   );
 }
 
-/** Lets the frames a landing waits on pass. */
 async function frames(count = 3): Promise<void> {
   for (let frame = 0; frame < count; frame += 1) {
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   }
 }
 
-/** A thread's head press in the Conversation, which takes it to Files changed. */
 function headPress(tab: HTMLElement): HTMLButtonElement {
   return (
     tab.querySelector<HTMLButtonElement>('button[aria-label^="View in Files changed"]') ??
@@ -1887,7 +1830,6 @@ function headPress(tab: HTMLElement): HTMLButtonElement {
   );
 }
 
-/** Ends a card's ring, as its animation would. Note that jsdom has no AnimationEvent, so React hears the prefixed name there, which is sent beside the standard one. */
 function ringEnds(card: Element): void {
   for (const name of ["animationend", "webkitAnimationEnd"]) {
     const end = new Event(name, { bubbles: true });
@@ -1896,7 +1838,6 @@ function ringEnds(card: Element): void {
   }
 }
 
-/** A thread's ⋯ opened and the item named pressed. */
 async function threadMenuItem(card: Element, label: string): Promise<void> {
   act(() =>
     (
@@ -1922,7 +1863,6 @@ test("a thread's file and lines in the Conversation take it to Files changed in 
     createElement(Routed, { control: jumpControl([thread({ id: JUMPED })]), heard }),
   );
 
-  // The member collapsed the file and minimized the comments in Files changed before.
   await choose(tab, "Files changed");
 
   const header = (world.lists.at(-1) ?? assert.fail("the files are drawn")).renderHeader(
@@ -1966,7 +1906,6 @@ test("a thread's file and lines in the Conversation take it to Files changed in 
   const card =
     note.querySelector(".diff-inline-thread") ?? assert.fail("the chip shows its thread");
 
-  // Pierre draws the thread's note into the list, where it stands in sight.
   (tab.querySelector(".diff-list") ?? assert.fail("the list's box")).appendChild(note);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
   await frames();
@@ -2002,7 +1941,6 @@ test("a thread on a line no hunk shows, and one a later push outdated, land on t
   act(() => headPress(tab).click());
   await settle();
   assert.equal(option(tab, "Files changed").getAttribute("aria-selected"), "true");
-  // Note that the file is revealed once Files changed has read its changes, which land through a query.
   await vi.waitFor(() => assert.deepEqual(world.listReveals, [INVITE_FILE.path]));
 
   await choose(tab, "Conversation");
@@ -2057,7 +1995,6 @@ test("a link to a thread opens a folded Conversation to land on it, centering it
     "a folded Conversation draws none",
   );
 
-  // The scroller jsdom lays out none for: 400px tall over a long run, clearing 58px at its top for its heading and fade.
   const scroller =
     tab.querySelector<HTMLElement>("[aria-label='Pull request conversation']") ??
     assert.fail("the conversation scrolls");
@@ -2128,7 +2065,6 @@ test("a thread whose file the changes no longer hold stays in the Conversation, 
   await settle();
   await frames();
 
-  // Note that the Conversation is chosen through the route a Query notification later than the press.
   await vi.waitFor(() =>
     assert.equal(option(tab, "Conversation").getAttribute("aria-selected"), "true"),
   );
@@ -2407,7 +2343,6 @@ test("a thread on a changed image a filter left out lands above its picture once
     startSide: null,
   });
 
-  // The picture is read as it comes near the view, which nothing here watches.
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -2491,14 +2426,12 @@ test("a landing waits for the panel to be visible before it takes the focus, as 
   assert.equal(document.activeElement, card.querySelector("summary"));
 });
 
-/** Three files of differing sizes, +60 −7 in all, as the changes read names them. */
 const SIZED = [
   ["a.ts", 10, 2],
   ["b.ts", 20, 5],
   ["c.ts", 30, 0],
 ] as const;
 
-/** The plan's agents, the pull request published at the size given (+60 −7 in 3 files unless told), its changes those three files, read in full unless told, and the member's marks as given. */
 function viewing(
   marked: readonly string[],
   options: {
@@ -2545,7 +2478,6 @@ function viewing(
   return { control };
 }
 
-/** A file's Viewed box, in the header Files changed's list draws for it. */
 function viewedBoxOf(path: string): HTMLInputElement {
   const list = world.lists.at(-1) ?? assert.fail("Files changed draws its list");
   const head = list.renderHeader(path);
@@ -2558,14 +2490,12 @@ function viewedBoxOf(path: string): HTMLInputElement {
   );
 }
 
-/** What the hint over the header's lines says, once the pointer rests on them. */
 async function linesHint(tab: HTMLElement): Promise<string | undefined> {
   const lines = tab.querySelector<HTMLElement>(".pull-request-lines");
 
   if (lines === null) return assert.fail("the header counts the lines");
   restOn(lines);
   await settle();
-  // Note that words taking no focus own their hint, which a reader hears at their end.
   const hint = lines.getAttribute("aria-owns");
 
   return hint === null ? undefined : (document.getElementById(hint)?.textContent ?? undefined);
@@ -2673,7 +2603,6 @@ test("where the read stopped short of more files than were published, Files chan
   await vi.waitFor(() => assert.equal(tabCount(tab, "Files changed"), "2/3 viewed"));
 });
 
-/** A comment of the member's own pending review on the invite file, starting a thread of its own on line 12 unless told otherwise. */
 function draftOf(overrides: Partial<PendingReviewComment> = {}): PendingReviewComment {
   return {
     id: "PRRC_start",
@@ -2690,7 +2619,6 @@ function draftOf(overrides: Partial<PendingReviewComment> = {}): PendingReviewCo
   };
 }
 
-/** Writes words into the field labeled as given, as the member would. */
 function typeInto(within: Element, label: string, words: string): void {
   writeBox(within, words, label);
 }
@@ -2724,7 +2652,6 @@ test("a pending comment edited and saved untouched sends its Markdown back byte 
     "PRRC_start",
   );
 
-  // Note that the card folded closed opens for its ⋯'s Edit, so the field it opens is in view.
   act(() =>
     (card.querySelector<HTMLElement>(".annotation-card-fold > summary") ?? assert.fail()).click(),
   );
@@ -2805,7 +2732,6 @@ test("the member's pending comments stand on their lines in Files changed, marke
     "the published comment stays as it was",
   );
 
-  // Edit opens the words in place; Cancel keeps nothing, Save sends the new words.
   pendingAct(card, "Edit");
   typeInto(card, "Pending comment", "Thrown away");
   act(() => commentOffer(card, "Cancel").click());
@@ -2816,7 +2742,6 @@ test("the member's pending comments stand on their lines in Files changed, marke
   act(() => commentOffer(card, "Save").click());
   await settle();
 
-  // Delete asks first, since it cannot be undone.
   pendingAct(comments[1] ?? assert.fail(), "Delete");
 
   const question =
@@ -2861,7 +2786,6 @@ test("the member's pending comments stand on their lines in Files changed, marke
     "a pending comment's place reads in the monospace face, as a path does",
   );
 
-  // ⌘↩ in a listed comment's edit saves that comment alone, never the whole review.
   const entry = panel.querySelector<HTMLElement>('ol[aria-label="Pending"] > li') ?? assert.fail();
   pendingAct(entry, "Edit");
   typeInto(entry, "Pending comment", "Still once, really?");
@@ -2879,7 +2803,6 @@ test("the member's pending comments stand on their lines in Files changed, marke
   );
   act(() => commentOffer(panel, "Cancel").click());
 
-  // A Delete asked in Files changed goes as another view of the tab is chosen.
   pendingAct(card, "Delete");
   assert.ok(document.querySelector('[role="alertdialog"]'), "Delete asks first");
   await act(async () => option(tab, "Conversation").click());

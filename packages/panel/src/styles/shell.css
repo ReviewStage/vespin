@@ -392,22 +392,6 @@
   pointer-events: none;
 }
 
-/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
-   room's frame keeps the work none at all (desktop.css). */
-.desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
-  > .desktop-main
-  > .desktop-drag-strip:has(+ .page-find > .home) {
-  display: none;
-}
-
-/* In the frame (desktop.css) Home stands in the panel from its top, with no
-   row heading it, so no hairline parts its page from one. */
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-sidebar-collapsed]
-  > .desktop-main:has(> .page-find > .home)::before {
-  box-shadow: none;
-}
-
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main

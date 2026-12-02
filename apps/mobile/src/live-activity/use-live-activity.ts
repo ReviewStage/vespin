@@ -25,6 +25,8 @@ import {
   type LiveActivityContentState,
   liveActivityContentStateSchema,
 } from "@repo/features/live-activity-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -44,39 +46,67 @@ const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000
 /** The fixture's activity once none works, as the service's end leaves it: none running, none listed, and the working fixture's one ask still waiting, so both of the header's labels stand where they stood. */
 const FIXTURE_DONE_STATE: LiveActivityContentState = { running: 0, waiting: 1, agents: [] };
 
-/** The fixture's activity: three agents working and one ask waiting, the newest turn first, as of `now`. */
-function fixtureContentState(now: number): LiveActivityContentState {
-  return {
-    running: 3,
-    waiting: 1,
-    agents: fixtureAgents(now),
-  };
-}
-
-/** The fixture's activity with its newest agent alone working and no ask waiting, as of `now`, so the header stands without its asks and the compact island with its count. */
-function fixtureOneState(now: number): LiveActivityContentState {
-  return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
-}
-
-/** The fixture's three running agents, the newest turn first, as of `now`. */
+/** The fixture's three agents, the newest turn first, each in a harness of its own so the shots draw each kind of tile, as of `now`. */
 function fixtureAgents(now: number): LiveActivityContentState["agents"] {
   return [
     {
       id: "fixture-live-activity-invites",
       title: "Resend expired invites",
       startedAt: now - FIXTURE_TURN_AGES.INVITES,
+      harness: MODEL_PROVIDER.ANTHROPIC,
     },
     {
       id: "fixture-live-activity-refresh",
       title: "Fix the token refresh",
       startedAt: now - FIXTURE_TURN_AGES.REFRESH,
+      harness: MODEL_PROVIDER.OPENAI,
     },
     {
       id: "fixture-live-activity-activities",
       title: "Add Live Activities",
       startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+      harness: MODEL_PROVIDER.CURSOR,
     },
   ];
+}
+
+/**
+ * The fixture's activity: four agents working and one ask waiting, under
+ * the inbox fixture's Managers in their faces, one wearing an emoji in its
+ * place, and the newest agent under none in a row of its own.
+ */
+function fixtureContentState(now: number): LiveActivityContentState {
+  const agents = fixtureAgents(now);
+
+  return {
+    running: 4,
+    waiting: 1,
+    agents,
+    managers: [
+      {
+        id: "fixture-live-activity-release-manager",
+        name: "Release manager",
+        face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
+        working: 2,
+      },
+      {
+        id: "fixture-live-activity-triage-manager",
+        name: "Triage manager",
+        face: {
+          character: MANAGER_FACE_CHARACTER.GHOST,
+          color: MANAGER_FACE_COLOR.PURPLE,
+          emoji: "🧭",
+        },
+        working: 1,
+      },
+    ],
+    unmanaged: agents.slice(0, 1),
+  };
+}
+
+/** The fixture's activity with its newest agent alone working, under no Manager, and no ask waiting, as of `now`, so the header stands without its asks, the compact island with its count, and the row as a member with no Managers sees it. */
+function fixtureOneState(now: number): LiveActivityContentState {
+  return { running: 1, waiting: 0, agents: fixtureAgents(now).slice(0, 1) };
 }
 
 /** The fixture's activity each `-liveActivity` asks for, as of `now`. */

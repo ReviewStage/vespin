@@ -3,10 +3,8 @@ import { defineRule } from "@oxlint/plugins";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/** The option a TanStack DB subscription says where it starts by. */
 const START_OPTION = "includeInitialState";
 
-/** Whether `node` is an object literal that names `includeInitialState` among its own keys, or one it cannot be read as, a spread or a value handed in. */
 function saysStart(node: ESTree.Node | undefined): boolean {
   if (node === undefined) return false;
   if (node.type !== "ObjectExpression") return true;
@@ -21,15 +19,6 @@ function saysStart(node: ESTree.Node | undefined): boolean {
   );
 }
 
-/**
- * A TanStack DB subscription (`collection.subscribeChanges`) left without
- * `includeInitialState` tells an update of a row it never told as an
- * insert, with no previous value, and drops a delete of one
- * (`CollectionSubscription`), so a reader that judges a change by its kind
- * reads a row's first move as a row added, and one that waits on a delete
- * never hears it. Said either way, it tells every change as it is: `true`
- * tells the rows held first, `false` only what moves from now on.
- */
 export const subscriptionSaysStartRule = defineRule({
   meta: {
     type: "problem",

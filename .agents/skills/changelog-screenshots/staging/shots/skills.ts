@@ -1,20 +1,3 @@
-/**
- * skills.ts -- shot F, "Skills": a `/` typed in the running agent's box, the skill picker open over the repository's skills, a sent message's skill chip above it, and that skill's SKILL.md in a File tab.
- *
- * Throwaway (`README.md`). Sidebar folded; the plan's column on the running
- * "Invite emails" agent (GPT-6.1 Sol). Its transcript: the task card, a
- * first turn that found Postmark and the existing templates, then the
- * developer's follow up `/email-templates …` (drawn as a chip, since the
- * repository keeps that skill), then the turn at work, which loaded the
- * skill ("Loaded skill" row) and is reading the templates. The box below
- * holds a `/` with the picker listing the six skills of acme/relay's
- * `.agents/skills`. The side panel stands at 640 on a File tab of
- * `.agents/skills/email-templates/SKILL.md`, its tree hidden so the file
- * has the panel's width. The `/` is typed by a staging step
- * (`typeSlash`), which sets the box's value the way a keystroke would
- * (an `input` event React hears as `onChange`), so no shared file changes.
- */
-
 import type { CodingAgentMessagesAnswerView } from "@repo/features/coding-agent-view";
 import type { CodingAgentMessage } from "@repo/features/coding-agent-wire";
 import type { TaskSkillsAnswer } from "@repo/features/plan-wire";
@@ -32,24 +15,18 @@ import { codingAgentAnswers, MODEL, shotAgents } from "./coding-agent";
 import { AGENT_2_TITLE, TASK_REPOSITORY, SHOT_ID, shotTasksView } from "./plan-document";
 import { NEVER, type ShotAnswers, type ShotSpec, type ShotStep } from "./shot-spec";
 
-/** The skill the developer named, whose SKILL.md the File tab shows. */
 const SKILL = "email-templates";
 
-/** The SKILL.md the File tab shows. */
 export const SKILL_PATH = `.agents/skills/${SKILL}/SKILL.md`;
 
-/** The branch every read of the repository is on. */
 const BRANCH = "main";
 
-/** The cursor a reader starts from, and the one the page ends on. */
 const START = "0:0";
 const READ_THROUGH = "1:0";
 
-/** When the running agent started, and when its turn at work did. */
 const STARTED_MINUTES = 18;
 const TURN_MINUTES = 4;
 
-/** acme/relay's skills, in name order as the service lists them. */
 const SKILLS = [
   {
     name: "api-routes",
@@ -81,7 +58,6 @@ const SKILLS = [
   },
 ].map((skill) => ({ ...skill, path: `.agents/skills/${skill.name}/SKILL.md` }));
 
-/** The SKILL.md, as acme/relay keeps it. */
 const SKILL_MD = [
   "---",
   `name: ${SKILL}`,
@@ -123,7 +99,6 @@ const SKILL_MD = [
   "Update a snapshot only when the change to the email is the point.",
 ];
 
-/** GitHub's dark and light colors, as main colors markdown. */
 const COLOR = {
   HEADING: { color: "#79c0ff", lightColor: "#0550ae" },
   KEY: { color: "#7ee787", lightColor: "#116329" },
@@ -135,12 +110,10 @@ const COLOR = {
 
 type Color = (typeof COLOR)[keyof typeof COLOR];
 
-/** One run of a line, colored or in the theme's own foreground. */
 function run(text: string, color?: Color): CodeToken {
   return color === undefined ? { text } : { text, ...color };
 }
 
-/** A line's prose, its `code` spans colored. */
 function prose(text: string): CodeToken[] {
   return text
     .split(/(`[^`]*`)/u)
@@ -148,7 +121,6 @@ function prose(text: string): CodeToken[] {
     .map((piece) => (piece.startsWith("`") ? run(piece, COLOR.CODE) : run(piece)));
 }
 
-/** One line of the SKILL.md colored as markdown, knowing whether it stands in the frontmatter or a fence. */
 function colorLine(line: string, place: { front: boolean; fence: boolean }): CodeToken[] {
   if (line === "") return [];
   if (line === "---" || line.startsWith("```")) return [run(line, COLOR.MUTED)];
@@ -176,7 +148,6 @@ function colorLine(line: string, place: { front: boolean; fence: boolean }): Cod
   return prose(line);
 }
 
-/** The SKILL.md's lines, colored. */
 function skillLines(): CodeLines {
   const place = { front: false, fence: false };
   return SKILL_MD.map((line, index) => {
@@ -187,7 +158,6 @@ function skillLines(): CodeLines {
   });
 }
 
-/** The File tab's read of the SKILL.md: the window asked for, or its whole text raw. */
 function skillFile(
   firstLine: number,
   lastLine: number,
@@ -217,7 +187,6 @@ function skillFile(
   };
 }
 
-/** acme/relay's files, as the tree and the palette list them. */
 const FILES = [
   "AGENTS.md",
   "README.md",
@@ -233,7 +202,6 @@ const FILES = [
   "src/routes/invites.ts",
 ];
 
-/** One folder of the repository, its entries read off {@link FILES}; the whole repository where recursive. */
 function folder(path: string, recursive: boolean | undefined): TasksTreeAnswer {
   const prefix = path === "" ? "" : `${path}/`;
   const under = FILES.filter((file) => file.startsWith(prefix)).map((file) =>
@@ -251,7 +219,6 @@ function folder(path: string, recursive: boolean | undefined): TasksTreeAnswer {
   };
 }
 
-/** One finished tool call, as the SDK stores its part. */
 function toolPart(
   tool: string,
   toolCallId: string,
@@ -261,7 +228,6 @@ function toolPart(
   return { type: `tool-${tool}`, toolCallId, state: "output-available", input, output };
 }
 
-/** The running agent's transcript: its task, the turn that looked around, the follow up naming the skill, and the turn at work. */
 function runningMessages(): CodingAgentMessage[] {
   return [
     {
@@ -395,7 +361,6 @@ function runningMessages(): CodingAgentMessage[] {
   ];
 }
 
-/** The running agent's transcript page: everything at the start, then held open, as a running agent's is. */
 function runningPage(after: string): CodingAgentMessagesAnswerView | typeof NEVER {
   if (after !== START) return NEVER;
   return {
@@ -407,7 +372,6 @@ function runningPage(after: string): CodingAgentMessagesAnswerView | typeof NEVE
   };
 }
 
-/** The agents' answers with the running agent's transcript and timing this shot's own. */
 function answers(): ShotAnswers {
   const shared = codingAgentAnswers();
   const agents = shotAgents().map((agent) =>
@@ -435,12 +399,10 @@ function answers(): ShotAnswers {
   };
 }
 
-/** How often the step looks at the window, and how long it keeps the picker standing before it lets go. */
 const TICK_MS = 100;
 const GIVE_UP_TICKS = 300;
 const STEADY_TICKS = 30;
 
-/** Writes the words into the box as a keystroke would, so React hears an `onChange` with the caret at their end. */
 function typeInto(field: HTMLTextAreaElement, text: string): void {
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   setter?.call(field, text);
@@ -448,12 +410,6 @@ function typeInto(field: HTMLTextAreaElement, text: string): void {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/**
- * One look at the window: hides the File tab's tree once, then, once the
- * transcript's chip is drawn (so the skills are read), types `/` into the
- * agent's box, focused, until the picker lists every skill. Says whether
- * the picker stands open.
- */
 function stageOnce(state: { treeHidden: boolean }): boolean {
   const toggle = document.querySelector<HTMLButtonElement>(
     '.file-tree-toggle[aria-expanded="true"]',
@@ -468,13 +424,11 @@ function stageOnce(state: { treeHidden: boolean }): boolean {
   const rows = document.querySelectorAll('.skill-menu [role="option"]').length;
   if (rows >= SKILLS.length && document.activeElement === field) return true;
   field.focus();
-  // Note that the box is emptied first, so a `/` already in it is heard again and the caret re-read.
   typeInto(field, "");
   typeInto(field, "/");
   return false;
 }
 
-/** The step that opens the picker: a loop on the window's own timer, since the box and the chip are drawn under the agent's tab, not the App. */
 const typeSlash: ShotStep = {
   key: "skill-picker",
   ready: ({ tasks }) => tasks.agents.agentIds?.includes(SHOT_ID.AGENT_2) ?? false,

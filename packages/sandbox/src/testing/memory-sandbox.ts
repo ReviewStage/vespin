@@ -1,17 +1,3 @@
-/**
- * memory-sandbox.ts -- `Sandbox` kept in memory, for a suite to provide on its tag: the second implementation of the package's interface, its state open to the suite's assertions, and the hooks a suite answers its commands and its failures through.
- *
- * It keeps what a provider would: sandboxes by name, each up in a run of its
- * own or stopped, holding a snapshot only where it is persistent, as one
- * created before sandboxes were made otherwise, or took one; the drives they opened with, the
- * commands each run started, the files written, the policies set, and the
- * snapshots taken. A call fenced to
- * a run the sandbox is no longer up in answers as gone, as the interface
- * says; nothing resumes but `resume` and `getOrCreate`. A suite scripts what
- * a command answers (`hooks.run`, `hooks.start`) and which call fails
- * (`hooks.fail`), and moves a command's exit itself (`exited`).
- */
-
 import { Clock, Duration, Effect, Layer, Predicate, Redacted, Result } from "effect";
 import { EndedSessionsOnDelete, SANDBOX_IDLE, Sandbox, type SandboxService } from "../sandbox.js";
 import {
@@ -42,18 +28,15 @@ import {
   SnapshotGone,
 } from "../vocabulary.js";
 
-/** One sandbox as the memory keeps it. */
 export interface MemorySandboxRecord {
   readonly name: string;
   status: SandboxStatus;
   running: string;
   tags: Readonly<Record<string, string>>;
   snapshotId: string | undefined;
-  /** Whether a stop keeps its disk for a resume: true only for one a suite stood as created persistent before. */
   readonly persistent: boolean;
   readonly createdAt: number;
   readonly from: SandboxSource;
-  /** The drive it opened with and where it is mounted: a base drive it fills, or its own. */
   readonly drive: { readonly name: string; readonly at: string } | undefined;
   readonly vcpus: number | undefined;
   readonly env: Readonly<Record<string, string>>;
@@ -62,27 +45,22 @@ export interface MemorySandboxRecord {
   routes: readonly SandboxRoute[];
 }
 
-/** A drive as the memory keeps it: its name, and the drive it was forked from, where it was forked. */
 export interface MemoryDrive {
   readonly name: string;
   readonly forkedFrom: string | undefined;
 }
 
-/** A command a run started or ran, as the memory keeps it. */
 export interface MemoryCommand {
   readonly id: string;
   readonly name: string;
   readonly running: string;
   readonly ask: CommandAsk | DetachedCommandAsk;
   readonly detached: boolean;
-  /** What its stdin took, in order. */
   stdin: string;
-  /** Its exit code, null while it runs. */
   exit: number | null;
   stderr: string;
 }
 
-/** A snapshot the memory took: the sandbox and run it was taken of, and how long it lasts after its last use. */
 export interface MemorySnapshot {
   readonly id: string;
   readonly name: string;
@@ -90,23 +68,18 @@ export interface MemorySnapshot {
   readonly lapseMs: number;
 }
 
-/** What a suite answers a command or a failure through. */
 export interface MemorySandboxHooks {
-  /** What a command run to its end answers; a success with nothing printed where unsaid. */
   readonly run?: (
     command: MemoryCommand,
     sandbox: MemorySandboxRecord,
   ) => CommandRun | undefined | Effect.Effect<CommandRun>;
-  /** Called on a detached command's start, before its id is answered. */
   readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void;
-  /** The failure a call answers in place of its work, where it answers one; the name is the sandbox's. */
   readonly fail?: (
     call: SandboxCall,
     name: string,
   ) => SandboxError | undefined | Effect.Effect<never, SandboxError>;
 }
 
-/** The memory's state, open to a suite's assertions. */
 export interface MemorySandboxState {
   readonly sandboxes: Map<string, MemorySandboxRecord>;
   readonly commands: MemoryCommand[];
@@ -117,40 +90,27 @@ export interface MemorySandboxState {
     readonly policy: NetworkPolicy;
   }[];
   readonly snapshots: MemorySnapshot[];
-  /** Every drive standing, by name: a suite puts a base drive here to find it standing. */
   readonly drives: Map<string, MemoryDrive>;
-  /** Every drive deleted, by name, in order. */
   readonly deletedDrives: string[];
-  /** The snapshots gone, which a resume or a create from one answers as gone. */
   readonly goneSnapshots: Set<string>;
-  /** Every run a stop ended, in order. */
   readonly stopped: { readonly name: string; readonly running: string }[];
-  /** Every sandbox deleted, by name, in order. */
   readonly deleted: string[];
-  /** Every run a resume opened, in order. */
   readonly resumed: { readonly name: string; readonly running: string }[];
-  /** Every run a PTY was minted for, in order. */
   readonly interactive: { readonly name: string; readonly running: string }[];
-  /** Every running run a touch reached, in order. */
   readonly touched: { readonly name: string; readonly running: string }[];
-  /** The sessions the provider bills, which a suite puts here for `sessionsOf` to list by their sandbox. */
   readonly sessions: SandboxSession[];
 }
 
-/** A memory `Sandbox`: its layer, its state, and how a suite moves a command's exit. */
 export interface MemorySandbox {
   readonly layer: Layer.Layer<Sandbox>;
   readonly state: MemorySandboxState;
   readonly service: SandboxService;
-  /** A sandbox put in place as a create would open it, persistent unless the suite says otherwise, for a suite that starts from one standing. */
   readonly stand: (
     sandbox: Partial<MemorySandboxRecord> & { readonly name: string },
   ) => MemorySandboxRecord;
-  /** Ends the command with the code given. */
   readonly exited: (commandId: string, code: number) => void;
 }
 
-/** A run's id or a snapshot's, minted in order. */
 function counter(prefix: string): () => string {
   let next = 0;
 
@@ -161,12 +121,10 @@ function counter(prefix: string): () => string {
   };
 }
 
-/** What a sandbox's own drive is named in memory: after the sandbox, as a provider names it. */
 function ownDriveName(sandboxName: string): string {
   return `${sandboxName}-drive`;
 }
 
-/** The record as a lookup names it. */
 function listedOf(record: MemorySandboxRecord): OpenedSandbox {
   return {
     name: record.name,
@@ -182,7 +140,6 @@ function listedOf(record: MemorySandboxRecord): OpenedSandbox {
   };
 }
 
-/** A sandbox kept in memory, its hooks the suite's. */
 export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
   const state: MemorySandboxState = {
     sandboxes: new Map(),
@@ -205,7 +162,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
   const nextSnapshot = counter("snap_");
   const nextCommand = counter("cmd_");
 
-  /** The call's failure where the suite scripts one, else its work. */
   const scripted = <A>(
     call: SandboxCall,
     name: string,
@@ -219,7 +175,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
       return Effect.isEffect(failure) ? failure : Effect.fail(failure);
     });
 
-  /** The target's sandbox, up in the run it names where it names one; gone where it stands in another or none. */
   const reached = (call: SandboxCall, target: SandboxTarget) =>
     Effect.suspend(() => {
       const name = Predicate.isString(target) ? target : target.name;
@@ -234,7 +189,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
       return Effect.succeed(record);
     });
 
-  /** The target's sandbox, which must be up for the call. */
   const up = (call: SandboxCall, target: SandboxTarget) =>
     Effect.flatMap(reached(call, target), (record) =>
       record.status === SANDBOX_STATUS.RUNNING
@@ -242,7 +196,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         : Effect.fail(new SandboxGone({ call })),
     );
 
-  /** The drive a create opens with, and whether it is the sandbox's own as it stood: a base drive made where none stands, or the sandbox's own, mounted again where it stands, else forked from an origin that must, or made empty where the ask names its own. */
   const driveFor = (name: string, asked: SandboxDrive) =>
     Effect.suspend(() => {
       if ("fill" in asked) {
@@ -308,7 +261,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     Effect.suspend(() => {
       if (record.status === SANDBOX_STATUS.RUNNING) return Effect.succeed(record);
 
-      // Note that a stopped sandbox that is not persistent kept no disk to resume, unless a snapshot was taken of it.
       const kept =
         record.snapshotId === undefined
           ? record.persistent
@@ -344,7 +296,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     return made;
   };
 
-  /** The command the target's run started; gone where the run is no longer the sandbox's or never started it. */
   const commandOn = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
     Effect.flatMap(reached(call, target), (record) => {
       const found = state.commands.find(
@@ -442,7 +393,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         Effect.gen(function* () {
           const standing = state.sandboxes.get(ask.name);
 
-          // A stopped sandbox whose own drive stands is made anew on that drive rather than resumed, where the ask names its own.
           const replaced =
             standing !== undefined &&
             ask.drive !== undefined &&
@@ -456,7 +406,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             if (Result.isSuccess(woken)) return listedOf(woken.success);
           }
 
-          // Note that a resume fails only with `SnapshotGone`, so a failed one is a sandbox to make anew.
           if (standing !== undefined) {
             state.sandboxes.delete(ask.name);
             state.deleted.push(ask.name);
@@ -480,7 +429,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         SANDBOX_CALL.DELETE,
         name,
         Effect.gen(function* () {
-          // As a provider does, the sandbox's sessions go with it, its ended ones handed on first.
           const gone = state.sessions.filter((session) => session.sandboxName === name);
           const ended = gone.filter((session) => session.ended !== undefined);
 

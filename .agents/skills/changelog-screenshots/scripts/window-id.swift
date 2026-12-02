@@ -1,4 +1,3 @@
-// window-id.swift -- prints the on-screen window id of the largest normal window a process owns, or 0.
 import CoreGraphics
 import Foundation
 

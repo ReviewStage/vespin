@@ -18,15 +18,7 @@ import { recordingSentry, type SentItem, sentOfType } from "../testing/sentry-tr
 import { maintenanceApp } from "./maintenance-app.js";
 import { MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 
-/** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
-
-/**
- * The sweep's group as the cron reaches it, told to Sentry's Crons through a
- * recording transport. A sweep that runs does so over an empty migrated
- * database, so it finds nothing to do and reaches no provider; what each
- * sweep does is `maintenance-sweep.test.ts`'s.
- */
 
 const CRON_SECRET = "cron-secret-1";
 
@@ -49,7 +41,6 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   };
 }
 
-/** Each check-in's monitor and status, in the order they were sent. */
 function checkIns(sent: readonly SentItem[]): string[][] {
   return sentOfType(sent, "check_in").map((item) => [
     item.payload.monitor_slug ?? "",
@@ -57,7 +48,6 @@ function checkIns(sent: readonly SentItem[]): string[][] {
   ]);
 }
 
-/** The services a run of the sweep reads: the test's own database and clock, since the handler runs on the router's fiber. */
 const testDatabase = Effect.gen(function* () {
   return Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
@@ -66,7 +56,6 @@ const testDatabase = Effect.gen(function* () {
   );
 });
 
-/** The scheduler's call with `bearer`, answered by the group on a deployment whose cron secret is `cronSecret`. */
 const sweep = (
   cronSecret: string | undefined,
   bearer: string,

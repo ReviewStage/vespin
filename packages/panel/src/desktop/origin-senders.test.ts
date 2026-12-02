@@ -35,15 +35,6 @@ import {
 import { windowRouter } from "../testing/window-router.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
-/**
- * origin-senders.test.ts -- in a task's column, an agent's tab opens on its
- * description as a message the task sent: the task's name under the card, which
- * opens the plan, with the teammate who started the agent beside it and
- * never the reader; and a worker's tab in the side panel opens on its task
- * as a message the agent that delegated it sent, whose name opens that
- * agent's tab. Synthetic throughout.
- */
-
 const DEAN = { userId: "user-dean", name: "Dean Stratakos" };
 const CHARLES = { userId: "user-charles", name: "Charles Pan" };
 const GRACE = { userId: "user-grace", name: "Grace Hopper" };
@@ -70,7 +61,6 @@ const AGENT: AgentSummary = {
   startedBy: CHARLES,
 };
 
-/** When the description was handed to the agent. */
 const BRIEF_SENT_AT = Date.UTC(2026, 9, 14, 16, 5);
 
 const BRIEF: AgentTranscriptMessage = {
@@ -89,16 +79,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The plan's page as `reader` sees it, `main` chosen in its column and `side` in its panel, every tab either is asked to show recorded. */
 async function mount(input: {
   reader: string;
   main: MainTab | undefined;
   side?: SidePanelTab | undefined;
-  /** The agent's own transcript; its description alone where unsaid. */
   messages?: readonly AgentTranscriptMessage[];
-  /** The agent the tab draws; the one started on the task's description where unsaid. */
   agent?: AgentSummary;
-  /** The tasks and agents the window's task list holds; none where unsaid. */
   listed?: { readonly tasks: readonly TaskSummary[]; readonly agents: readonly ListedAgent[] };
 }): Promise<{ container: HTMLElement; chosen: (MainTab | SidePanelTab)[] }> {
   const chosen: (MainTab | SidePanelTab)[] = [];
@@ -161,7 +147,6 @@ async function mount(input: {
   return { container, chosen };
 }
 
-/** What a line says, its actors' faces left out, as a reader reads it. */
 function words(line: Element | null | undefined): string {
   if (line == null) return "";
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
@@ -174,7 +159,6 @@ function words(line: Element | null | undefined): string {
   return said;
 }
 
-/** The line under the card a transcript opens on, in `place`. */
 function senderLine(place: Element): HTMLElement {
   return (
     place.querySelector<HTMLElement>(".agent-origin .ui-message-line-sender") ??
@@ -230,7 +214,6 @@ test("an agent started from a suggestion opens on its card, which draws the file
   const words =
     card.querySelector("[data-origin-description]") ?? assert.fail("the card has words");
 
-  // The card opens folded under its title, so its words are drawn once it is opened.
   act(() => words.querySelector<HTMLElement>(":scope > summary")?.click());
   await settleQueries();
   assert.equal(words.querySelectorAll('[aria-label="Open flow.png"]').length, 1);

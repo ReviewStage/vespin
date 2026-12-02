@@ -1,23 +1,3 @@
-/**
- * preview-app.ts -- a shared port's members-only preview: the app's sign-in step that hands a member to the preview host, and the preview host's own route, which trades the handoff for its cookie and passes each request a cookie admits on to the sandbox's route for the shared port.
- *
- * The sign-in step answers on the app's host. A browser with no session is
- * sent to the app's sign-in page, which returns it here; the preview host's
- * name is read for the member as the agent on their task it names, and a
- * member who reaches that agent by the Terminal's rule (`sandbox-reach.ts`)
- * is sent on to the preview host with a handoff token (`preview-links.ts`).
- *
- * The preview host is routed to its own function (the root `vercel.json`),
- * which answers on a preview host alone. A request without a cookie for that
- * host is a page load sent to sign in, or anything else refused as
- * unauthorized. A request with one is checked against the member's reach
- * again, the host read once more as the agent the cookie admits them to, so
- * a member who left the workspace is refused at once, and passed on to the
- * route the agent's sandbox serves the shared port at, whose address no
- * member is ever handed. The preview's cookie never goes on to
- * the sandbox.
- */
-
 import { BRAND_PALETTE, MARK_ART } from "@repo/brand";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { agentIdOfTaskNumber } from "@repo/database/models/task-number-store";
@@ -66,10 +46,8 @@ import {
   readPreviewSession,
 } from "./preview-links.js";
 
-/** The app's own sign-in page, which returns a browser to the path it is handed. */
 const SIGN_IN_PAGE = { PATH: "/sign-in", RETURN: PREVIEW_SIGN_IN.RETURN_PARAM } as const;
 
-/** The request headers never passed on to the sandbox: the hop's own, and the ones the fetch sets itself. */
 const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
   "host",
   "connection",
@@ -80,7 +58,6 @@ const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
   "cookie",
 ]);
 
-/** The response headers never passed back: the hop's own, and the body's encoding, which the fetch already undid. */
 const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
   "connection",
   "keep-alive",
@@ -89,23 +66,18 @@ const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
   "content-length",
 ]);
 
-/** What a preview answers that the CDN must never keep for another member. */
 const NEVER_KEPT = { "Vercel-CDN-Cache-Control": "no-store" } as const;
 
 const NOT_SIGNED_IN = "Sign in to view this preview.";
 const NO_PREVIEW = "Nothing running here.";
 const WAKING = "Waking up the preview. This page reloads when it's ready.";
 
-/** How often the waking page asks whether the preview is ready. */
 const WAKING_POLL_SECONDS = 2;
 
-/** How a preview host's own pages are drawn: in the brand's colors, light or dark as the browser asks. */
 const PAGE_STYLE = `:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:0 24px;font:15px/1.5 system-ui,sans-serif;background:${BRAND_PALETTE.LIGHT.GROUND};color:${BRAND_PALETTE.LIGHT.TEXT_MUTED};text-align:center}svg{color:${BRAND_PALETTE.LIGHT.ACCENT}}h1{font-size:17px;color:${BRAND_PALETTE.LIGHT.TEXT};margin:16px 0 6px}@media (prefers-color-scheme:dark){body{background:${BRAND_PALETTE.DARK.GROUND};color:${BRAND_PALETTE.DARK.TEXT_MUTED}}svg{color:${BRAND_PALETTE.DARK.ACCENT}}h1{color:${BRAND_PALETTE.DARK.TEXT}}}`;
 
-/** The product's mark, which heads a preview host's own pages so a visitor knows whose page it is. */
 const PAGE_MARK = `<svg viewBox="${MARK_ART.VIEW_BOX}" width="40" height="40" role="img" aria-label="${PRODUCT_NAME}"><path d="${MARK_ART.PATH}" fill="currentColor"/></svg>`;
 
-/** A preview host's own page: the mark, a heading and a line under it, with what its head and its end add. */
 function previewPage(page: {
   readonly title: string;
   readonly line: string;
@@ -115,17 +87,11 @@ function previewPage(page: {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${page.head ?? ""}<title>${page.title}</title><style>${PAGE_STYLE}</style></head><body><main>${PAGE_MARK}<h1>${page.title}</h1><p>${page.line}</p></main>${page.end ?? ""}</body></html>`;
 }
 
-/** The page a visit sees where nothing is shared from the agent now, its server stopped while the sandbox ran, or the preview is refused, as for an archived agent. */
 const NO_PREVIEW_PAGE = previewPage({
   title: "Nothing running here",
   line: "The dev server may have been stopped, or the agent may have been archived.",
 });
 
-/**
- * The page a visit sees while the agent's sandbox or its server comes up: it
- * asks the preview's status path in the background and reloads once, when
- * the preview answers. Without script it reloads itself instead.
- */
 const WAKING_PAGE = previewPage({
   title: "Waking up the preview",
   line: "This page reloads when it's ready.",
@@ -133,7 +99,6 @@ const WAKING_PAGE = previewPage({
   end: `<script>(function poll(){fetch("${PREVIEW_LINK.STATUS_PATH}",{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():{ready:false}}).catch(function(){return {ready:false}}).then(function(s){if(s.ready)location.reload();else setTimeout(poll,${WAKING_POLL_SECONDS * 1000})})})()</script>`,
 });
 
-/** The site's share card, as `apps/web/app.html` carries it for every pasted link: the image on the app's host, its size, and its words. */
 const SHARE_CARD = {
   TITLE: `Preview on ${PRODUCT_NAME}`,
   DESCRIPTION: "An agent's running app, open to the members of its workspace who sign in.",
@@ -143,16 +108,6 @@ const SHARE_CARD = {
   IMAGE_ALT: `The ${PRODUCT_NAME} logo — a disc cut by a V, beside the name — on a near-black ground.`,
 } as const;
 
-/**
- * The page an unfurler reads for a pasted preview link: Slack, iMessage, X,
- * and the rest fetch it signed out and outside a browser, so the card is
- * the site's own, the same for every preview. Its tags name nothing of the
- * agent, the task, or the workspace, and no og:url, so each unfurler keeps
- * the link it was handed. X reads its own `twitter:` copies of the tags.
- * Its body links to the sign-in a page load is sent to, for a browser too
- * old to name its fetch's mode; that link names only the host the reader
- * already holds.
- */
 function shareCardPage(app: string | undefined, signIn: URL): string {
   const image = new URL(SHARE_CARD.IMAGE_PATH, app).href;
 
@@ -184,7 +139,6 @@ function shareCardPage(app: string | undefined, signIn: URL): string {
   });
 }
 
-/** The page sandbox, or not found on a deployment that has none. */
 const pageSandbox = Effect.gen(function* () {
   const { sandbox } = yield* PageLinks;
 
@@ -193,18 +147,15 @@ const pageSandbox = Effect.gen(function* () {
   return sandbox;
 });
 
-/** The request as the Web sees it. */
 const webRequest = Effect.gen(function* () {
   return yield* Effect.orDie(HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest));
 });
 
-/** The agent a preview's name names to the account: the one it names by id, or the one on the task it names whose id has its head; none where it names none the account reaches. */
 const previewAgentFor = (userId: string, name: PreviewName) =>
   name.kind === PREVIEW_NAME_KIND.AGENT
     ? Effect.succeed(Option.some(name.agentId))
     : hostedStoreOrUnavailable(agentIdOfTaskNumber(userId, name.slug, name.number, name.agentHead));
 
-/** Whether a preview's name names, to a token's member, the agent the token admits them to. */
 const namesTokenAgent = (name: PreviewName, member: PreviewMember) =>
   Effect.map(
     previewAgentFor(member.userId, name),
@@ -215,7 +166,6 @@ export interface PreviewSignInSeams {
   readonly resolveUserId: UserIdResolver;
 }
 
-/** GET: a signed-in member who reaches the agent, sent to its preview host with a handoff token. */
 const signInEndpoint = (seams: PreviewSignInSeams) =>
   Effect.gen(function* () {
     const request = yield* webRequest;
@@ -254,7 +204,6 @@ const signInEndpoint = (seams: PreviewSignInSeams) =>
     return HttpServerResponse.redirect(target, { status: HOSTED_HTTP_STATUS.FOUND });
   });
 
-/** The app's sign-in step for a preview. */
 export function previewSignInApp(
   seams: PreviewSignInSeams,
 ): WebRoutes<DatabaseServices | PageLinks> {
@@ -268,14 +217,12 @@ export function previewSignInApp(
   );
 }
 
-/** The path and query the browser asked the preview host for, from the address the dispatcher restored under the proxy's path. */
 function askedPath(address: URL): string {
   const rest = address.pathname.slice(PREVIEW_LINK.PROXY_PATH.length);
 
   return `${rest.startsWith("/") ? rest : `/${rest}`}${address.search}`;
 }
 
-/** The preview host's cookie, where the request carries one. */
 function previewCookie(request: Request): string | undefined {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [name, ...value] = part.trim().split("=");
@@ -286,7 +233,6 @@ function previewCookie(request: Request): string | undefined {
   return undefined;
 }
 
-/** The request's cookies, the preview's own left out, so the sandbox never sees it. */
 function cookiesWithoutPreview(request: Request): string | undefined {
   const kept = (request.headers.get("cookie") ?? "")
     .split(";")
@@ -296,7 +242,6 @@ function cookiesWithoutPreview(request: Request): string | undefined {
   return kept.length === 0 ? undefined : kept.join("; ");
 }
 
-/** The handoff traded for the preview host's cookie, and the browser sent back to the path it asked for. */
 const sessionStep = (sandbox: PageSandbox, name: PreviewName, address: URL, now: number) =>
   Effect.gen(function* () {
     const member = readPreviewHandoff(
@@ -319,24 +264,20 @@ const sessionStep = (sandbox: PageSandbox, name: PreviewName, address: URL, now:
     });
   });
 
-/** Whether the request is a browser's page load, which is answered a page rather than bare text or JSON. */
 function isPageLoad(request: Request): boolean {
   return request.headers.get("sec-fetch-mode") === "navigate";
 }
 
-/** Whether the request is an unfurler's read of a pasted link: a GET no browser made, since every browser names its fetch's mode on an `https:` request. */
 function isUnfurl(request: Request): boolean {
   return request.method === HTTP_METHOD.GET && !request.headers.has("sec-fetch-mode");
 }
 
-/** A request without a member's cookie: an unfurler's read answered the share card, a page load sent to sign in on the app, anything else refused. */
 function signInFirst(sandbox: PageSandbox, name: PreviewName, request: Request, asked: string) {
   const [app] = sandbox.appOrigins;
   const signIn = new URL(PREVIEW_LINK.SIGN_IN_PATH, app);
   signIn.searchParams.set(PREVIEW_LINK.QUERY.PREVIEW, previewLabel(name));
   signIn.searchParams.set(PREVIEW_LINK.QUERY.RETURN, asked);
 
-  // Note that the card answers 200, because an unfurler draws no card for a page that refuses it.
   if (isUnfurl(request)) {
     return HttpServerResponse.text(shareCardPage(app, signIn), {
       status: HOSTED_HTTP_STATUS.OK,
@@ -358,7 +299,6 @@ function signInFirst(sandbox: PageSandbox, name: PreviewName, request: Request, 
   });
 }
 
-/** What a visit is answered where nothing is shared from the agent now, or its server stopped: a page for a page load, bare text for anything else, under the status given. */
 function noPreview(request: Request, status: number = HOSTED_HTTP_STATUS.NOT_FOUND) {
   const page = isPageLoad(request);
 
@@ -369,11 +309,6 @@ function noPreview(request: Request, status: number = HOSTED_HTTP_STATUS.NOT_FOU
   });
 }
 
-/**
- * A refusal a page load meets drawn as the no-preview page, never the API's
- * JSON, under the refusal's own status, so an outage still reads as one to
- * whatever retries; anything else keeps the refusal.
- */
 const refusedAsPage = <R>(
   endpoint: Effect.Effect<HttpServerResponse.HttpServerResponse, HostedRefusal, R>,
 ) =>
@@ -385,7 +320,6 @@ const refusedAsPage = <R>(
     ),
   );
 
-/** What a visit is answered while the sandbox or its server comes up: a page that reloads itself for a page load, a bare 503 for anything else. */
 function wakingPage(request: Request) {
   const headers = { ...NEVER_KEPT, "Retry-After": String(WAKING_POLL_SECONDS) };
 
@@ -403,7 +337,6 @@ function wakingPage(request: Request) {
   });
 }
 
-/** The status path's answer: whether a reload would now show the preview, never kept by the CDN. */
 function statusAnswer(ready: boolean) {
   return HttpServerResponse.text(JSON.stringify({ ready }), {
     status: HOSTED_HTTP_STATUS.OK,
@@ -412,13 +345,11 @@ function statusAnswer(ready: boolean) {
   });
 }
 
-/** Whether the shared port's server answers through its route, rather than the relay saying it is still starting. */
 const serverAnswers = (upstream: string) =>
   Effect.tryPromise(() => fetch(upstream, { redirect: "manual" })).pipe(
     Effect.map((answered) => {
       void answered.body?.cancel();
 
-      // A server that stopped under a running share answers too, so the page reloads to say so.
       return (
         answered.headers.has(NOT_RUNNING_HEADER) ||
         (!answered.headers.has(STARTING_HEADER) && answered.status < HOSTED_HTTP_STATUS.BAD_GATEWAY)
@@ -427,7 +358,6 @@ const serverAnswers = (upstream: string) =>
     Effect.orElseSucceed(() => false),
   );
 
-/** The request passed on to the shared port's route, and its answer passed back, a redirect to the route's own address turned to the preview's. */
 const passedOn = (request: Request, upstream: string, origin: string, asked: string) =>
   Effect.gen(function* () {
     const headers = new Headers();
@@ -449,7 +379,6 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
     };
 
     const routeOrigin = new URL(upstream).origin;
-    // Note that the path is joined to the route's origin rather than resolved against it, so a path like `//other.host/` stays on the route.
     const target = new URL(`${routeOrigin}${asked}`);
 
     if (target.origin !== routeOrigin) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -461,7 +390,6 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
       Effect.mapError(() => HOSTED_REFUSAL.UPSTREAM_ERROR),
     );
 
-    // The relay answers so while the port's server it started again is still coming up.
     if (answered.headers.has(STARTING_HEADER)) return wakingPage(request);
 
     if (answered.headers.has(NOT_RUNNING_HEADER)) return noPreview(request);
@@ -474,7 +402,6 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
 
     for (const cookie of answered.headers.getSetCookie()) back.append("set-cookie", cookie);
 
-    // Our own cache rule goes on last, so nothing the sandbox answers lets the CDN keep a preview for another visitor.
     for (const [name, value] of Object.entries(NEVER_KEPT)) back.set(name, value);
     const location = answered.headers.get("location") ?? "";
 
@@ -488,11 +415,9 @@ const passedOn = (request: Request, upstream: string, origin: string, asked: str
   });
 
 export interface PreviewProxySeams {
-  /** The agent's sandbox as its shared port is read: over the runtime's `Sandbox` in production. */
   readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | Sandbox>;
 }
 
-/** Any method, any path, on a preview host alone. */
 const proxyEndpoint = (seams: PreviewProxySeams) =>
   Effect.gen(function* () {
     const request = yield* webRequest;
@@ -529,12 +454,10 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
     const status = asked.split("?")[0] === PREVIEW_LINK.STATUS_PATH;
     const preview = yield* onSandbox((agent) => agent.preview(sessionId));
 
-    // Note that a share gone while the page waited reloads it too, so it shows why.
     if (preview.kind === PREVIEW_STANDING.NONE)
       return status ? statusAnswer(true) : noPreview(request);
 
     if (preview.kind === PREVIEW_STANDING.WAKING) {
-      // Note that the visit answers at once and the resume runs after it, so the waking page asks again until the sandbox is up.
       if (preview.state === SANDBOX_STATE.STOPPED) {
         yield* afterResponse(
           "a preview woke its agent's sandbox",
@@ -550,7 +473,6 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
     return yield* passedOn(request, preview.url, previewOrigin(sandbox, name), asked);
   });
 
-/** The preview host's one route. */
 export function previewProxyApp(
   seams: PreviewProxySeams,
 ): WebRoutes<DatabaseServices | PageLinks | Sandbox> {

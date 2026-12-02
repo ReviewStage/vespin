@@ -58,7 +58,7 @@ import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
 import { repositorySkillsQueryOptions } from "./agent-reads.js";
 import type { AgentServersControl } from "./agent-servers.js";
 import { useWordsOf } from "./box-words.js";
-import { ConnectAgentBanner, NOTICE_LOOK, type NoticeLook } from "./connect-agent-banner.js";
+import { ConnectAgentBanner } from "./connect-agent-banner.js";
 import type { MentionMenuSide } from "./mention-picker.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { NEW_TASK_PURPOSE, type NewTaskPurpose } from "./new-task-purpose.js";
@@ -71,7 +71,6 @@ import {
   treeKind,
   treeRelationOf,
 } from "./new-task-relation.js";
-import { NoRepositoriesBanner } from "./no-repositories-banner.js";
 import { heldUpdateOver, putBackRefused } from "./refused-send.js";
 import { CHIP_PLACE, RepositoryChip } from "./repository-chip.js";
 import { useRepositoryDefault } from "./repository-default.js";
@@ -399,7 +398,6 @@ export function NewTaskComposer({
   titledByOwner = false,
   listSide,
   purpose = NEW_TASK_PURPOSE.TASK,
-  notices = NOTICE_LOOK.INSET,
 }: {
   newTask: TasksControl["newTask"];
   /** What the press that opened the card chose, or the start refused that it opens again on (`NewTaskShown.preset`); none for a card opened bare. */
@@ -422,8 +420,6 @@ export function NewTaskComposer({
   listSide: MentionMenuSide;
   /** What the card starts; a task's agent where none is named. */
   purpose?: NewTaskPurpose | undefined;
-  /** How what holds a start is said: a line inside the card, as the dialog says it, or cards over it, as Home does, which also says the workspace has no repositories yet. */
-  notices?: NoticeLook | undefined;
 }): React.JSX.Element {
   const forAutomation = purpose === NEW_TASK_PURPOSE.AUTOMATION;
   // Note that the card reads its draft without the words, which the box reads where it stands and a press reads as it is pressed, so a word typed draws neither the card nor its chips.
@@ -869,20 +865,11 @@ export function NewTaskComposer({
 
   const agentNotice =
     unpaid === undefined || models === undefined ? null : (
-      <ConnectAgentBanner models={models} unpaid={unpaid} look={notices} />
+      <ConnectAgentBanner models={models} unpaid={unpaid} />
     );
-
-  const carded = notices === NOTICE_LOOK.CARD;
 
   const card = (
     <div className="new-task-composer flex min-w-0 flex-col gap-control-gap">
-      {/* Note that Home's cards stand over the head row, the agent's first, since it holds Start and a repository does not. */}
-      {carded ? (
-        <div className="new-task-notices mb-control-gap flex min-w-0 flex-col gap-control-gap empty:hidden">
-          {agentNotice}
-          <NoRepositoriesBanner chooser={repositories} />
-        </div>
-      ) : null}
       <div className="new-task-head flex min-w-0 flex-wrap items-center gap-item-gap">
         <div className="new-task-title flex min-w-0 max-w-full items-center gap-item-gap">
           {titledByOwner ? null : forAutomation ? (
@@ -908,7 +895,7 @@ export function NewTaskComposer({
           <NewTaskRelationRows control={relationControl} />
         </div>
       )}
-      {carded ? null : agentNotice}
+      {agentNotice}
       <AgentComposer
         status={AGENT_STATUS.STARTING}
         composer={composer}

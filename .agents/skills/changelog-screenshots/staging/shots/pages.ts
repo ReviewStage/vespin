@@ -1,18 +1,3 @@
-/**
- * pages.ts -- shot H, "Pages": the plan's document narrow on the left, the side panel wide on the "Invite flow" page at "Version 2 of 2".
- *
- * Throwaway (`README.md`). SPEC: sidebar folded; the plan's document narrow
- * on the left; the side panel wide on a Page tab reading "Version 2 of 2",
- * a real-looking interactive mockup (the "Invite a teammate" dialog and the
- * accept page) drawn in its frame.
- *
- * The plan lists two pages (`page-html.ts`), so the panel's + offers both.
- * The Page tab draws the page line from the planning view; its frame reads
- * the HTML over `app-page:`, which main answers from `page-html.ts` in a
- * fixture run under this profile (`main/services/window-service.ts`, marked
- * `Throwaway:`).
- */
-
 import type { PageLine } from "@repo/features/page-wire";
 import { FIXTURE_CLOSED_PANEL } from "../tasks/tasks-fixture";
 import { ago } from "./clock";
@@ -21,10 +6,8 @@ import { SHOT_PAGE_ID, SHOT_PAGE_TITLE, SHOT_PAGE_VERSIONS } from "./page-html";
 import { shotTasksView } from "./plan-document";
 import type { ShotSpec } from "./shot-spec";
 
-/** The page the Page tab opens on. */
 export const PAGE_ID = SHOT_PAGE_ID.INVITE_FLOW;
 
-/** The plan's pages, the most recently written first. */
 function shotPages(): PageLine[] {
   return [
     {

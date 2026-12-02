@@ -4,12 +4,6 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { test } from "vitest";
 import { buildAdminCatalog } from "./admin-catalog.js";
 
-/**
- * The catalog's own reckoning: each prompt's sections add up to the whole
- * of it, an agent's instructions are measured as an agent on a task is
- * told them, and the pipeline is the queue the deployment's environment picks.
- */
-
 test("a prompt's sections add up to its text", () => {
   const catalog = buildAdminCatalog(0, undefined);
 

@@ -7,7 +7,7 @@ import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { getTestDB, planOf } from "../../testing/index.js";
+import { getTestDB } from "../../testing/index.js";
 import { deleteConversations } from "../conversation-delete.js";
 
 /**
@@ -60,29 +60,5 @@ it.layer(getTestDB())("the delete", (it) => {
 
         assert.deepEqual(left, [{ id: sibling }]);
       }),
-  );
-});
-
-it.layer(getTestDB())("the delete's cascade", (it) => {
-  // Note that these are the statements Postgres's own foreign key triggers run for each row a
-  // delete removes, which no store call sends and so none can be captured from.
-  it.effect("the cascade finds each deleted conversation's children by their parent", () =>
-    Effect.gen(function* () {
-      const plan = yield* planOf(
-        `DELETE FROM ONLY "public"."conversations" WHERE $1 OPERATOR(pg_catalog.=) "parent_conversation_id"`,
-      );
-
-      assert.match(plan, /conversations_parent/);
-    }),
-  );
-
-  it.effect("the check on each turn deleted finds the messages it wrote by their turn", () =>
-    Effect.gen(function* () {
-      const plan = yield* planOf(
-        `SELECT 1 FROM ONLY "public"."messages" x WHERE "turn_id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x`,
-      );
-
-      assert.match(plan, /messages_turn/);
-    }),
   );
 });

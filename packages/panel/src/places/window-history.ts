@@ -128,11 +128,9 @@
  * step between two such panes of one page leaves no page, so it never asks
  * first, as leaving an automation with unsaved changes does. A phone's way
  * out of a task is the window's Back, one step, named as that step is, as
- * every ‹ is. A place a
- * narrow room stands another in the place of stands it as its declaration
- * says (`narrowInstead`): a phone has no Home, so where the window would
- * stand on it, the Inbox's list takes its step in place, so a phone opens on
- * the Inbox and Back never lands on Home.
+ * every ‹ is. A phone opens where every room does, on the reader's Chief
+ * of Staff, which the workspace's root opens in its own place
+ * (`ChiefOfStaffHome`), so Back never lands on the root.
  *
  * ⌃Tab steps through these same steps, most recent first rather than in the
  * history's order (`StepRecord.recent`, `recentAfter`): a step written or
@@ -162,7 +160,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { AutomationsRoute } from "../automations-route.js";
-import { useInboxOn } from "../inbox-on.js";
 import type { InboxRoute } from "../inbox-route.js";
 import { useRouteAccess } from "../route-gates.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -1283,20 +1280,6 @@ export function useWindowHistory(input: {
     onTaskRoute,
     samePlace,
   });
-
-  // A place a narrow room stands another in the place of, as a phone has no Home, stands that one as its declaration says.
-  const instead =
-    narrow && tasks.signedIn && untitled !== undefined && !isTaskPlace(untitled)
-      ? routed?.place.narrowInstead
-      : undefined;
-
-  const phoneWorkspace = tasks.workspace;
-  const openInbox = inbox.onOpen;
-  const inboxOn = useInboxOn();
-  useEffect(() => {
-    if (instead === undefined || phoneWorkspace === undefined) return;
-    instead({ workspace: phoneWorkspace.slug ?? phoneWorkspace.id, openInbox, inbox: inboxOn });
-  }, [instead, phoneWorkspace, openInbox, inboxOn]);
 
   // A step a way back names, as the history holds it: a task's at the address its own place stands at, since its step is told by its task.
   const placeOf = (to: BackStep): Place => {

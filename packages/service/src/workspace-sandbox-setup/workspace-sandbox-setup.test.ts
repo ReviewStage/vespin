@@ -1,9 +1,3 @@
-/**
- * workspace-sandbox-setup.test.ts -- an edit of one run action, as every door makes it: it edits the repository's list as it stands, one action at a time, makes one action alone the default, and is refused to anyone but the workspace's owners and admins.
- *
- * Synthetic accounts, workspaces, repositories, and commands throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -21,7 +15,6 @@ import { editRunAction, readSandboxSetup, saveRunActions } from "./workspace-san
 
 const RELAY = "acme/relay";
 
-/** The repository's actions in an answer, each as its label and whether it is the default. */
 function actionsOf(setup: WorkspaceSandboxSetupAnswer) {
   const list =
     setup.runActions?.find((one) => one.repository.toLowerCase() === RELAY)?.actions ?? [];
@@ -33,7 +26,6 @@ function actionsOf(setup: WorkspaceSandboxSetupAnswer) {
   }));
 }
 
-/** A new account, answering its id. */
 const signedUp = Effect.gen(function* () {
   const id = `user-${randomUUID()}`;
   yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));
@@ -41,7 +33,6 @@ const signedUp = Effect.gen(function* () {
   return id;
 });
 
-/** A workspace its owner made, with the repository's run actions saved under the labels given. */
 const openWithActions = (labels: readonly string[]) =>
   Effect.gen(function* () {
     const owner = yield* signedUp;
@@ -56,7 +47,6 @@ const openWithActions = (labels: readonly string[]) =>
 
     const ids = actionsOf(saved).map(({ id }) => id);
 
-    /** The id of the action saved at the place. */
     const idAt = (place: number) => {
       const id = ids[place];
       assert.ok(id !== undefined, `an action stands at ${place}`);
@@ -75,7 +65,6 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
         const { owner, workspaceId, idAt } = yield* openWithActions(["Dev", "Test"]);
         const admin = yield* signedUp;
         yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.ADMIN);
-        // The editor read the list before a teammate added an action to it.
         const read = yield* readSandboxSetup(admin, workspaceId);
         assert.equal(actionsOf(read).length, 2);
         yield* saveRunActions(owner, workspaceId, RELAY, [
@@ -100,7 +89,6 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
           ],
         );
 
-        // Regression: an edit of one action that rebuilds the list without where each may run sets a local-only action back to both.
         assert.deepEqual((edited.runActions?.[0]?.actions ?? []).map(runActionAvailability), [
           RUN_ACTION_AVAILABILITY.BOTH,
           RUN_ACTION_AVAILABILITY.BOTH,
@@ -190,7 +178,6 @@ it.layer(getTestDB())("an edit of one run action", (it) => {
         const refusals = yield* Effect.forEach(
           [
             editRunAction(member, workspaceId, change),
-            // The owner of another workspace reaches neither this workspace nor, through their own, its action.
             editRunAction(elsewhere.owner, workspaceId, change),
             editRunAction(elsewhere.owner, elsewhere.workspaceId, {
               ...change,

@@ -1,16 +1,3 @@
-/**
- * agents-procedures.test.ts -- the Tasks tab's agent acts, and what an agent published, through the act port.
- *
- * The Tasks tab's asks about a task's coding agents, through the act port
- * as a window calls them: only a panel asks each declared act, any other
- * window refused in the kind's own words before the host is asked or
- * anything noted, and a host without This Mac answers its set as
- * unanswered. An ask whose answer is noted
- * reaches its composer's handler with its payload as the panel sent it,
- * what the handler answers is noted on its way, and a handler that fails
- * or dies is drawn as the ask's unanswered failure, noted nowhere.
- */
-
 import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
 import {
@@ -28,7 +15,6 @@ import { type AgentProceduresDependencies, agentProcedures } from "./agents-proc
 import type { ActSender } from "./base.js";
 import { type TestActPort, testActPort } from "./testing.js";
 
-// The platform's handle on the window that asked, which no procedure here reads.
 const SENDER = Symbol("window");
 
 const PANEL: ActSender = { sender: SENDER, panel: true };
@@ -56,7 +42,6 @@ const STARTED = {
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** Each kind's refusal, as the window drew it before the kinds were declared. */
 const REFUSAL = {
   [AGENT_ACT_KIND.AGENTS_DEFAULT_WRITE]: "Could not change the default model on this system.",
   [AGENT_ACT_KIND.AGENTS_CHAPTERS_PROVIDER_WRITE]:
@@ -92,6 +77,8 @@ const REFUSAL = {
   [AGENT_ACT_KIND.AGENTS_PERMISSION_MODE]:
     "Could not change the agent's permission mode on this system.",
   [AGENT_ACT_KIND.AGENTS_FACE]: "Could not change the Manager's face on this system.",
+  [AGENT_ACT_KIND.AGENTS_INSTRUCTIONS]:
+    "Could not change the Manager's instructions on this system.",
   [AGENT_ACT_KIND.AGENTS_FOLLOWERS]: "Could not read the Manager's followers on this system.",
   [AGENT_ACT_KIND.AGENTS_FOLLOW]: "Could not follow that Manager on this system.",
   [AGENT_ACT_KIND.AGENTS_UNFOLLOW]: "Could not unfollow that Manager on this system.",
@@ -131,7 +118,6 @@ const REFUSAL = {
   [AGENT_ACT_KIND.MACHINE_ASK_ANSWER]: "Could not answer the machine's ask on this system.",
 } as const;
 
-/** A payload each declared act's schema takes, so a window refused it was refused for who it is alone. */
 const PAYLOAD: Readonly<Record<keyof typeof AGENT_ACTS, WireBoundaryInput>> = {
   AGENTS_DEFAULT_WRITE: { model: "anthropic/claude-opus-5.5", effort: "high" },
   AGENTS_CHAPTERS_PROVIDER_WRITE: { provider: "openai" },
@@ -178,6 +164,7 @@ const PAYLOAD: Readonly<Record<keyof typeof AGENT_ACTS, WireBoundaryInput>> = {
   AGENTS_SERVERS: { agentId: AGENT_ID, disabledServers: ["linear"] },
   AGENTS_PERMISSION_MODE: { agentId: AGENT_ID, permissionMode: "ask" },
   AGENTS_FACE: { agentId: AGENT_ID, face: { character: "cat", color: "blue" } },
+  AGENTS_INSTRUCTIONS: { agentId: AGENT_ID, instructions: "Triage billing bugs first." },
   AGENTS_FOLLOWERS: { agentId: AGENT_ID },
   AGENTS_FOLLOW: { agentId: AGENT_ID },
   AGENTS_UNFOLLOW: { agentId: AGENT_ID },
@@ -222,7 +209,6 @@ const PAYLOAD: Readonly<Record<keyof typeof AGENT_ACTS, WireBoundaryInput>> = {
 
 type NotedActs = AgentProceduresDependencies["acts"];
 
-/** The acts answered here, so their answer is noted on its way. */
 const NOTED_ACTS = [
   "AGENTS_LIST",
   "AGENTS_START",
@@ -233,6 +219,7 @@ const NOTED_ACTS = [
   "AGENTS_SERVERS",
   "AGENTS_PERMISSION_MODE",
   "AGENTS_FACE",
+  "AGENTS_INSTRUCTIONS",
   "AGENTS_STOP",
   "AGENTS_REWIND",
   "AGENTS_CLEAR",
@@ -246,15 +233,8 @@ afterEach(() => {
   for (const port of ports.splice(0)) port.close();
 });
 
-/** What the host's handlers answer, by act, where a test answers one otherwise than unanswered. */
 type Answers = Partial<Record<keyof NotedActs, () => Effect.Effect<unknown, unknown>>>;
 
-/**
- * A window's act port over the procedures written here, opened as the
- * bridge opens one: each noted act's handler answering unanswered unless
- * `answers` says otherwise, the notices writing down what they were told,
- * and the window standing as `actor`.
- */
 function windowPort(
   actor: ActSender,
   options: {
@@ -304,7 +284,6 @@ function windowPort(
 
   const port = testActPort(agentProcedures({ acts, notices }));
   ports.push(port);
-  /** One kind called as this window, settled to its answer or the sentence of its refusal. */
   const call = (kind: PortActKind, payload: WireBoundaryInput) => port.call(actor, kind, payload);
 
   return { call, asked, noted };
@@ -317,7 +296,6 @@ it.effect.each(Object.values(AGENT_ACTS))(
       const { port, requests } = yield* hostActPort();
       const noted = windowPort(OTHER_WINDOW);
 
-      // Note that an act answered by hand is served by its own procedure, which the standing host's port leaves to the platform.
       const refused = act.byHand
         ? yield* Effect.promise(() => noted.call(act.kind, PAYLOAD[act.name]))
         : yield* port.perform({ kind: act.kind, payload: PAYLOAD[act.name] }, OTHER_WINDOW);

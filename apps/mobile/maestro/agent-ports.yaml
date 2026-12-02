@@ -18,6 +18,15 @@ appId: dev.vespin.ios
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: agent-ports-chip
+# Note that the row of chips is swiped to its end from its Inbox chip first,
+# because Ports stands last in it, and on the folded Duo, whose rail narrows
+# the page, it stood past the page's edge, so a tap at its middle landed on
+# the rail (run 46871980527, light and dark).
+- swipe:
+    from:
+      text: "Inbox, [0-9]+ waiting"
+    direction: LEFT
+- waitForAnimationToEnd
 - tapOn:
     id: "agent-ports-chip"
 - assertVisible: ":3000"

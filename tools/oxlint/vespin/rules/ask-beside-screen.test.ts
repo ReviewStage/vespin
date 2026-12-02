@@ -26,15 +26,12 @@ function mobile(code: string): { code: string; filename: string } {
 
 tester.run("ask-beside-screen", askBesideScreenRule, {
   valid: [
-    // An ask and a sheet stand beside the screen's host, in the fragment it returns.
     mobile(
       "function A() { return <><Screen><RowList /></Screen><StatusQuestionAsk question={q} />{remind.sheet}</>; }",
     ),
-    // What the screen draws inside is its content, whatever it reads off a hook, a task's rows among it.
     mobile(
       "function A() { return <Screen>{page.body}<Rows task={task} onAsk={() => openAsk(sheet)} /></Screen>; }",
     ),
-    // A scalar of an ask, such as whether one stands open, draws no ask.
     mobile("function A() { return <Screen><Rows disabled={Boolean(remind.sheet)} /></Screen>; }"),
   ],
   invalid: [

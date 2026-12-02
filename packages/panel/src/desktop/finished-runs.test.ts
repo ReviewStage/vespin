@@ -8,13 +8,6 @@ import type { TaskAgentsSummary, TaskSummary } from "@repo/features/task-wire";
 import { describe, it } from "vitest";
 import { type RunTasksHeld, withoutFinishedRunTasks } from "./finished-runs.js";
 
-/**
- * finished-runs.test.ts -- a task a run made leaves the sidebar's Tasks once its run failed or was stopped and nothing holds it; any other task always stands.
- *
- * Synthetic tasks throughout.
- */
-
-/** The agents of a run's task whose one agent failed. */
 const FAILED_RUN_AGENTS: TaskAgentsSummary = {
   total: 1,
   working: 0,
@@ -22,7 +15,6 @@ const FAILED_RUN_AGENTS: TaskAgentsSummary = {
   pullRequestTotal: 0,
 };
 
-/** A task a run made whose run failed, as the sidebar lists it. */
 const RUN_TASK: TaskSummary = {
   id: "9c8b7a6f-5e4d-4c3b-8a29-1f0e9d8c7b6a",
   workspaceId: "workspace-1",
@@ -34,10 +26,8 @@ const RUN_TASK: TaskSummary = {
   agents: FAILED_RUN_AGENTS,
 };
 
-/** The same task made by a member, which names no run. */
 const { madeByRun: _madeByRun, ...BY_MEMBER } = RUN_TASK;
 
-/** Nothing holding any task. */
 const NO_TASK_HELD: RunTasksHeld = {
   unread: () => false,
   inbox: [],
@@ -45,7 +35,6 @@ const NO_TASK_HELD: RunTasksHeld = {
   pullRequests: [],
 };
 
-/** The run's task's one pull request, in the state given, as the list followed live holds it. */
 function heldPullRequest(state: PullRequestState): RunTasksHeld {
   const pullRequest = {
     number: 42,
@@ -59,7 +48,6 @@ function heldPullRequest(state: PullRequestState): RunTasksHeld {
   return { ...NO_TASK_HELD, pullRequests: [{ taskId: RUN_TASK.id, pullRequests: [pullRequest] }] };
 }
 
-/** The task ids that stand. */
 function tasksStanding(task: TaskSummary, held: RunTasksHeld): readonly string[] {
   return withoutFinishedRunTasks([task], held).map((each) => each.id);
 }

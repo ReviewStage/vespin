@@ -1,17 +1,3 @@
-/**
- * fake-agy.ts -- a scripted `agy acp` for the runner's tests: an ACP agent over the spawned process's stdio, answering the runner's requests in STAG-7965's recorded shapes, and keeping what the operating system would have seen.
- *
- * It is a `ChildProcessSpawner`, the door the runner spawns the real process
- * through, so a test sees what the sandbox would: the install script's run
- * (`sudo`), answered with the pinned binary's path, and `agy`'s program,
- * argv, directory and environment, every message the runner wrote to its
- * stdin in order, and the runner's answer to each permission request. Each
- * `session/prompt` plays the next of the script's prompts: its updates, its
- * permission requests one at a time, each waiting on the runner's answer
- * (a refusal ends the turn, as `agy`'s does), and its answer, or, for a
- * prompt that hangs, nothing until the runner's `session/cancel`.
- */
-
 import {
   type Cause,
   Deferred,
@@ -28,15 +14,12 @@ import * as PlatformError from "effect/PlatformError";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { agyPath } from "../agy-install.js";
 
-/** The id `session/new` answers. */
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
-/** One permission request a prompt makes, as `agy` writes its `toolCall`. */
 export interface FakePermission {
   readonly toolCall: Schema.Json;
 }
 
-/** One prompt's play: the updates written first, the permissions asked in order, then its answer, or the error it fails with; or nothing until a cancel where it hangs. */
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
   readonly permissions?: readonly FakePermission[];
@@ -46,7 +29,6 @@ export interface FakePrompt {
   readonly usage?: Schema.Json;
 }
 
-/** What the agent holds and does: the sessions `session/load` finds and the history it replays, whether prompts take pictures, and its prompts in order. */
 export interface FakeAgyScript {
   readonly sessions?: readonly string[];
   readonly replay?: readonly Schema.Json[];
@@ -66,7 +48,6 @@ export type FakeMessage = typeof MessageSchema.Type;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(MessageSchema));
 
-/** The answer `initialize` gives, as `agy` 1.5.21 answered it, its auth methods left out. */
 function initializeResult(images: boolean): Schema.Json {
   return {
     protocolVersion: 1,
@@ -79,7 +60,6 @@ function initializeResult(images: boolean): Schema.Json {
   };
 }
 
-/** The usage a prompt answers where its script names none, as STAG-7965 recorded one. */
 const RECORDED_USAGE = {
   inputTokens: 234,
   outputTokens: 63,
@@ -89,27 +69,23 @@ const RECORDED_USAGE = {
   totalTokens: 1297,
 };
 
-/** One `agy` process as the operating system saw it. */
 export interface SpawnedAgy {
   readonly program: string;
   readonly args: readonly string[];
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
-  /** Every message the runner wrote to its stdin, in order, answers among them. */
   readonly received: FakeMessage[];
   ended: boolean;
 }
 
 const encoder = new TextEncoder();
 
-/** The params of each message of `method` the process received, in order. */
 export function receivedParams(process: SpawnedAgy | undefined, method: string): Schema.Json[] {
   return (process?.received ?? []).flatMap((message) =>
     message.method === method ? [message.params ?? null] : [],
   );
 }
 
-/** A handle whose stdout and stderr are the queues given. */
 function handleOf(
   pid: number,
   stdout: Queue.Queue<Uint8Array, PlatformError.PlatformError | Cause.Done>,
@@ -130,7 +106,6 @@ function handleOf(
   });
 }
 
-/** The install script's run, answered as the pinned binary already kept, or, where it `stalls`, never answered, as a fetch that hangs. */
 function installRun(stalls: boolean) {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
@@ -147,7 +122,6 @@ function installRun(stalls: boolean) {
   });
 }
 
-/** A spawner that answers the install's run, or stalls it where asked, and plays `scripts[n]` for the n-th `agy` spawned; one past the scripts fails to start. */
 export function fakeAgy(
   scripts: readonly FakeAgyScript[],
   install: { readonly stalls?: boolean } = {},
@@ -210,7 +184,6 @@ export function fakeAgy(
       const update = (sessionId: string, value: Schema.Json) =>
         write({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
 
-      /** Asks one permission and waits for the runner's answer; answers whether it allowed the call. */
       const ask = (sessionId: string, permission: FakePermission) =>
         Effect.gen(function* () {
           asked += 1;
@@ -241,7 +214,6 @@ export function fakeAgy(
 
           for (const permission of prompt.permissions ?? []) {
             if (!(yield* ask(sessionId, permission))) {
-              // Note that a refusal ends `agy`'s whole turn, as STAG-7965 found.
               yield* write({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
 
               return;
@@ -279,7 +251,6 @@ export function fakeAgy(
           if (method === undefined) {
             const answer = answers.get(String(id));
 
-            // Note that a refused request is read as no allow, as `agy` reads it.
             if (answer !== undefined) {
               yield* Deferred.succeed(answer, message.result ?? { error: message.error ?? null });
             }
@@ -327,7 +298,6 @@ export function fakeAgy(
               const prompt = script.prompts[prompts];
               prompts += 1;
 
-              // A prompt the script did not expect is refused, so a test sees one sent too many.
               if (prompt === undefined) {
                 return yield* write({
                   jsonrpc: "2.0",
@@ -376,7 +346,6 @@ export function fakeAgy(
     layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
     spawned,
     installs,
-    /** Settles once the install's run is spawned. */
     installing: Deferred.await(installing),
   };
 }

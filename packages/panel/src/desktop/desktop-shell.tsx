@@ -42,6 +42,7 @@ import {
   useCallback,
   useContext,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,6 +59,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   useAdminDoor,
@@ -72,12 +74,14 @@ import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SignInGate } from "../sign-in-gate.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
+import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
 import { NewTaskDialog } from "../tasks/new-task-dialog.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectAdminAccess, selectAdminAccessPending } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
@@ -91,7 +95,7 @@ import { AgentRoutePage } from "./desktop-agent-page.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
-import { DesktopHomePage, DesktopTasks } from "./desktop-tasks.js";
+import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
@@ -112,7 +116,6 @@ import { UpdateNeeded, useUpdateNeeded } from "./update-needed.js";
 import { WindowTitleBar, WorkspaceColumn } from "./window-frame.js";
 import { useWindowTitle } from "./window-title.js";
 
-/** What stands while the Tasks page's chunk loads: its frame and title over quiet blocks. */
 function TasksLoading(): React.JSX.Element {
   return (
     <ReplayUnmask>
@@ -127,11 +130,6 @@ function TasksLoading(): React.JSX.Element {
   );
 }
 
-/**
- * What stands while the Admin place's chunk loads, or while the account's
- * access is read: the place's toolbar and its bar of sections, as it will
- * stand, over rows of blocks.
- */
 function AdminLoading({
   room,
   view,
@@ -156,28 +154,16 @@ function AdminLoading({
   );
 }
 
-/** Where Settings' way out leads where no step stands behind it, as a hint names it. */
 const TASKS_EXIT_PLACE = "tasks";
 
-/** Where a version history's way out leads where no step stands behind it, as a hint names it. */
 const HISTORY_EXIT_PLACE = "description";
 
-/** What a phone's row is named for over a workspace's address that names none of the reader's. */
 const UNKNOWN_WORKSPACE_PHONE_PLACE = "unknown-workspace";
 
-/** The window's title over a workspace's address that names none of the reader's, as the state's own. */
 const NOT_FOUND_TITLE = "Not found";
 
-/** The way out of a workspace's address that names none of the reader's: the reader's own Home. */
 const GO_HOME = "Go home";
 
-/**
- * What stands while a version history's chunk loads: its frame, the list's
- * column where the sidebar stood, and its own way out, its Back row and
- * Escape, so the history is left as it would be once drawn. A narrow room
- * heads the column it shows as the history will, a phone's header
- * (`phone-head.tsx`) led by the way out of the list or back to it.
- */
 function VersionHistoryLoading({
   onExit,
   place,
@@ -185,7 +171,6 @@ function VersionHistoryLoading({
   hidden,
 }: {
   onExit: () => void;
-  /** Where the way out leads, as its hint names it. */
   place: string;
   onList: () => void;
   hidden: HiddenColumns;
@@ -239,11 +224,6 @@ function VersionHistoryLoading({
   );
 }
 
-/**
- * What stands while the Automations pages' chunk loads: the list's own
- * toolbar and card as quiet blocks (`AutomationListSkeleton`), as the list
- * stands while it is first read.
- */
 function AutomationsLoading({ room }: { room: ShellRoom }): React.JSX.Element {
   return (
     <CollectionPage
@@ -261,12 +241,6 @@ function AutomationsLoading({ room }: { room: ShellRoom }): React.JSX.Element {
   );
 }
 
-/**
- * The sections that stand while Settings' chunk loads, in the shape of the
- * Account page Settings opens on: who is signed in, their face leading; the
- * GitHub token, its mark leading; and Delete account. Note that they are not
- * read from the page itself, because that would draw its chunk in with this one.
- */
 const SETTINGS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   {
     headed: true,
@@ -286,16 +260,6 @@ const SETTINGS_SKELETON: readonly SettingsSectionSkeletonLayout[] = [
   },
 ];
 
-/**
- * What stands while Settings' chunk loads: its frame, the page list's column
- * and a page of placeholder sections under a placeholder title, so Settings
- * lands where the blocks stood; and Settings' own way out, so Escape pressed
- * in that frame leaves Settings as it would once drawn, rather than falling
- * through to the task behind it. It is gone as Settings stands and offers the
- * same command itself. A narrow room hides the column Settings will hide,
- * and heads the one it shows as Settings will, a phone's header
- * (`phone-head.tsx`) led by the way out of the list or back to it.
- */
 function SettingsLoading({
   onExit,
   place,
@@ -303,7 +267,6 @@ function SettingsLoading({
   hidden,
 }: {
   onExit: () => void;
-  /** Where the way out leads, as its hint names it. */
   place: string;
   onList: () => void;
   hidden: HiddenColumns;
@@ -340,7 +303,6 @@ function SettingsLoading({
         </ReplayUnmask>
       </nav>
       <section className={`settings-page ${PLACE_PAGE}`} aria-label="Settings" hidden={hidden.item}>
-        {/* Note that the page draws its own bar, the window's drag handle, as Settings' page does once drawn. */}
         <SettingsPageSkeleton
           label={readingWords("Settings")}
           sections={SETTINGS_SKELETON}
@@ -356,31 +318,15 @@ function SettingsLoading({
   );
 }
 
-/** What stands between the developer and the window's own content: the account sign-in. */
 export interface DesktopGates {
   accountRequired: boolean;
-  /** Whose sign-in the gate is waiting on in the browser. */
   signInWait?: AccountProvider | undefined;
   signInFailure?: SignInFailure | undefined;
-  /** The provider this Mac last signed in with, which the gate marks. */
   lastSignIn?: AccountProvider | undefined;
   onBeginSignIn: (provider: AccountProvider) => void;
   onCancelSignIn: () => void;
 }
 
-/**
- * Folds the sidebar away and back, or in a window too narrow to pin it,
- * floats it open over the work and puts it away. It stands beside the
- * traffic lights rather than in the sidebar, so it is in the same place
- * whichever way the sidebar is, and the task's toolbar leaves it room while
- * the sidebar is folded; in full screen, where macOS hides the lights, it
- * takes their place at the window's edge (`window-full-screen.ts`). It
- * stands only where there is a sidebar to fold, so it offers the chord too.
- * A peek is not yet open, so over one it still offers to show the sidebar.
- * It wears no mark of what waits in the Inbox: the window's places say that.
- * Resting the pointer on it while the sidebar is away peeks the sidebar out,
- * as the window's left edge does, and a press then shows it.
- */
 function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Element {
   const shown = !sidebar.collapsed || sidebar.overlay === SIDEBAR_OVERLAY.OPEN;
   const label = shown ? "Hide sidebar" : "Show sidebar";
@@ -394,8 +340,6 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
         label={label}
         onClick={sidebar.onToggle}
         onPointerEnter={(event) => {
-          // Note that a finger's arrival peeks nothing, because iOS plays a
-          // tap's arrival as a hover and would spend the tap on the peek.
           if (!away || event.pointerType === "touch") return;
           sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK);
         }}
@@ -404,16 +348,6 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
   );
 }
 
-/**
- * Puts a peek away as the pointer leaves the window's frame (its title bar,
- * the toggle's own, and its column of workspaces) for anywhere but the
- * sidebar floating beside it, the frame itself, or a layer it raised, so a
- * peek the toggle or the window's edge opened goes as the pointer moves off
- * to the work, and stays while it crosses the frame to the sidebar.
- * Note that where the pointer went is read against the sidebar's box where it
- * names no element, because a drag strip in the sidebar's title row may
- * answer none.
- */
 function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
   if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
   const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
@@ -443,23 +377,19 @@ function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElem
   sidebar.onOverlay(SIDEBAR_OVERLAY.CLOSED);
 }
 
-/** The sidebar's chord alone, where its toggle is not drawn, as on a phone's task, whose header stands in its place, though the drawer is still there to open. */
 function SidebarChord({ sidebar }: { sidebar: SidebarCollapse }): null {
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return null;
 }
 
-/** What held the keyboard as Settings opened, named by what a control is called, since the shell it stood in is drawn anew as Settings goes. */
 interface Holder {
   element: HTMLElement;
   tag: string;
   label: string;
-  /** Whether it was the only control so called, as it was named, which is what lets another so called stand for it. */
   alone: boolean;
 }
 
-/** What a control is called: its label, its placeholder, or its words. */
 function labelOf(element: HTMLElement): string {
   return (
     element.getAttribute("aria-label") ??
@@ -468,17 +398,12 @@ function labelOf(element: HTMLElement): string {
   );
 }
 
-/**
- * Every control of `tag` called `label` that could take the keyboard, in the order the window draws them. Note that one
- * under an inert box is left out, as the folded sidebar's New task is beside the title bar's, because it takes no focus.
- */
 function calledSo(tag: string, label: string): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(tag)].filter(
     (each) => labelOf(each) === label && each.closest("[inert]") === null,
   );
 }
 
-/** The control holding the keyboard now, named; none where it stands nowhere or on a control with no name. */
 function holder(): Holder | undefined {
   const element = document.activeElement;
 
@@ -491,12 +416,6 @@ function holder(): Holder | undefined {
   return { element, tag, label, alone: calledSo(tag, label).length === 1 };
 }
 
-/**
- * The control that held the keyboard, as it stands now: itself where it never left, else the one drawn in its place.
- * Note that a name shared by several controls, as a row's Pin is, finds none, whether it was shared as Settings opened
- * or is now, and so does one no longer borne by any, as a row's time moves on, because the keyboard is better left
- * with the window than handed to a neighbor of the same name.
- */
 function found({ element, tag, label, alone }: Holder): HTMLElement | undefined {
   if (element.isConnected) return element;
   const called = calledSo(tag, label);
@@ -504,12 +423,6 @@ function found({ element, tag, label, alone }: Holder): HTMLElement | undefined 
   return alone && called.length === 1 ? called[0] : undefined;
 }
 
-/**
- * The control that held the keyboard as Settings opened, named in the render
- * that turns the window over, because by the commit the places are gone
- * and the keyboard with them; it is handed back by the places once they
- * stand again (`useFocusHandedBack`).
- */
 function useSettingsFocusHolder(inSettings: boolean): RefObject<Holder | undefined> {
   const before = useRef<Holder | undefined>(undefined);
   const was = useRef(false);
@@ -520,14 +433,6 @@ function useSettingsFocusHolder(inSettings: boolean): RefObject<Holder | undefin
   return before;
 }
 
-/**
- * Hands the keyboard back, as the places stand again once Settings is left,
- * to the control that held it as Settings opened, where that is still to be
- * found. Note that it is handed back only from nowhere, since a press that
- * left Settings on a control of its own has put the keyboard where it was
- * meant to go, and that it waits on the places drawn, which the router
- * draws a moment after the window turns from Settings.
- */
 function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
   useLayoutEffect(() => {
     const back = held.current === undefined ? undefined : found(held.current);
@@ -538,12 +443,6 @@ function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
   }, [held]);
 }
 
-/**
- * The shortcuts that reach a place from anywhere past the sign-in: a new
- * task, Settings, Home, the Inbox, the tab closed latest, opened again on its
- * task, the Keyboard shortcuts page that lists them all, and back and
- * forward, which answer whether or not their buttons are drawn.
- */
 function usePlaceCommands(
   pastGate: boolean,
   tab: PanelTab,
@@ -557,9 +456,6 @@ function usePlaceCommands(
   const automations = useAutomationsDoor(tasks);
   const inbox = useInboxDoor(tasks);
 
-  // A chord's door moves the window first and the Tasks tab is brought forward once it lands, so the one move a page's
-  // leave ask holds is the door's, and a door that moved the window or kept the place standing is where the chord goes
-  // (`app.tsx`'s `changeTab`).
   const overTasks = (door: () => void) =>
     tasks.placeLeave.arrive(door, () => onTabChange(PANEL_TAB.TASKS));
 
@@ -568,11 +464,29 @@ function usePlaceCommands(
     APP_COMMAND.FORWARD,
     pastGate && history.canGoForward ? history.onForward : undefined,
   );
+
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
+
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn
       ? () => {
-          // Note that the card stands over whatever place stands, so only Settings, which takes the window, is left for it.
+          if (chief !== undefined) {
+            tasks.placeLeave.arrive(openChief, () => {
+              onTabChange(PANEL_TAB.TASKS);
+              askChiefComposer();
+            });
+
+            return;
+          }
+
           if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
           tasks.newTask.onOpen();
         }
@@ -581,9 +495,8 @@ function usePlaceCommands(
   useAppCommand(APP_COMMAND.SETTINGS, pastGate ? () => onTabChange(PANEL_TAB.SETTINGS) : undefined);
   useAppCommand(
     APP_COMMAND.HOME,
-    pastGate && tasks.signedIn ? () => overTasks(tasks.onGoHome) : undefined,
+    pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
   );
-  // The Inbox stands only while the account keeps one, so ⌘K offers it only then.
   const inboxOn = useInboxOn();
   useAppCommand(
     APP_COMMAND.INBOX,
@@ -593,13 +506,11 @@ function usePlaceCommands(
     APP_COMMAND.TASKS,
     pastGate && tasks.signedIn ? () => overTasks(board.open) : undefined,
   );
-  // The Admin place is an admin's alone, so ⌘K offers it only on the terms its sidebar row stands on.
   const adminOn = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
   useAppCommand(
     APP_COMMAND.ADMIN,
     pastGate && tasks.signedIn && adminOn ? () => admin.open() : undefined,
   );
-  // Note that the Automations pages are the router's place, which its navigation stands from wherever the window stands.
   useAppCommand(
     APP_COMMAND.AUTOMATIONS,
     pastGate && tasks.signedIn ? () => automations.open() : undefined,
@@ -613,19 +524,10 @@ function usePlaceCommands(
   );
   useAppCommand(
     APP_COMMAND.KEYBOARD_SHORTCUTS,
-    pastGate
-      ? // Choosing the page opens Settings on it, one step (`settings-link.ts`).
-        () => settings.onViewChange(SETTINGS_VIEW.SHORTCUTS)
-      : undefined,
+    pastGate ? () => settings.onViewChange(SETTINGS_VIEW.SHORTCUTS) : undefined,
   );
 }
 
-/**
- * What the window's title names: Settings alone, whose pages are not one
- * workspace's; the Inbox in the listed workspace, whatever task its item is
- * from; the Automations page in the listed workspace; the task on screen in its own workspace, or alone while that is not
- * read; else the listed workspace.
- */
 function titleSubject(
   tab: PanelTab,
   tasks: TasksControl,
@@ -649,7 +551,6 @@ function titleSubject(
     return { signedIn, subject: "Profile", workspace: tasks.workspace };
   }
 
-  // The Admin place reads every workspace's accounts, so it is no one workspace's.
   if (place === ROUTED_PLACE.ADMIN) return { signedIn, subject: "Admin", workspace: undefined };
 
   if (inAutomations) {
@@ -660,25 +561,15 @@ function titleSubject(
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
   }
 
-  // A workspace not there for the reader names none, the listed one least of all.
   if (place === ROUTED_PLACE.UNKNOWN_WORKSPACE)
     return { signedIn, subject: NOT_FOUND_TITLE, workspace: undefined };
 
   if (shownTask === undefined) return { signedIn, subject: undefined, workspace: tasks.workspace };
-  // Note that a task whose workspace is not read yet is named alone, because the listed one may not be its.
   const workspace = tasks.workspaces.find((each) => each.id === shownTask.workspaceId);
 
   return { signedIn, subject: shownTask.name, workspace };
 }
 
-/**
- * Whether the window keeps a page drawn while it is away from it, the Inbox
- * or the Tasks page: from the page's first visit, for as long as the shell
- * stands (`standing`) on the workspace it was visited in. Settings, a
- * version history, or the sign-in taking the window, or another workspace
- * listed, lets it go, so it is drawn afresh at its next visit rather than
- * kept for nothing.
- */
 function usePageKept(open: boolean, workspaceId: string | undefined, standing: boolean): boolean {
   const keptFor = useRef<string | undefined>(undefined);
 
@@ -688,19 +579,6 @@ function usePageKept(open: boolean, workspaceId: string | undefined, standing: b
   return standing && keptFor.current !== undefined && keptFor.current === workspaceId;
 }
 
-/**
- * A page of the window kept drawn, hidden, between visits, the Inbox or the
- * Tasks page, as ⌘K's dialog is between openings, so a return draws it in
- * its first frame as it stood: the Inbox's rows, scroll, view, and search,
- * the item chosen in it still the window's to say (`use-tasks-tab.ts`), none
- * from its row; the Tasks page's view, filter, and scroll. Note that React's
- * `Activity` hides it (`display: none`, so nothing in it takes focus or is
- * found) and takes down its effects, its keys, commands, and subscriptions
- * to the window's state among them, and that the page is held as it was
- * last shown, its cards' context with it, so a patch to the window draws
- * nothing in it until it is shown again. The Inbox's effects coming back up
- * is its return, which is where `inbox.open` ends (`use-inbox-spans.ts`).
- */
 function KeptPage({
   shown,
   chipCards,
@@ -725,12 +603,6 @@ function KeptPage({
   return <Activity mode={shown ? "visible" : "hidden"}>{held.current}</Activity>;
 }
 
-/**
- * What the window's places draw from, which the shell works out past its
- * gates and hands the routes standing (`panel-router.tsx`), since a route's
- * component takes no props: the window's controls, and what the shell holds
- * across its places, so a place drawn anew finds it as it stood.
- */
 interface ShellPlacesInput {
   readonly tab: PanelTab;
   readonly onTabChange: (tab: PanelTab) => void;
@@ -743,7 +615,6 @@ interface ShellPlacesInput {
   readonly shell: RefObject<HTMLDivElement | null>;
   readonly keepOverlay: ReturnType<typeof useFloatDismiss>;
   readonly looks: ReturnType<typeof useTaskLooks>;
-  /** The plan the looks name as the shell is drawn, which the sidebar's rows read unread against (`useUnreadWatching`). */
   readonly watched: string | undefined;
   readonly mentionedAgents: React.ComponentProps<typeof MentionedAgents>["value"];
   readonly chipCards: React.ComponentProps<typeof ChipCards>["value"];
@@ -751,24 +622,19 @@ interface ShellPlacesInput {
   readonly phoneAccount: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
-  /** Whether the task's page stands, read or drawn from its row in the list, so its panel's toggle may be pressed. */
   readonly taskDrawn: boolean;
   readonly standingIn: boolean;
   readonly inboxKept: boolean;
-  /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
   readonly tasksPagesHeld: TasksPagesHeld;
-  /** What each Manager's page holds across its visits (`manager-page-held.ts`). */
   readonly managerPagesHeld: ManagerPagesHeld;
   readonly adminAccess: boolean;
   readonly adminPending: boolean;
   readonly setToggleRoom: ReturnType<typeof usePanelToggleRoom>;
-  /** The control that held the keyboard as Settings opened, which the places hand it back to. */
   readonly focusHolder: RefObject<Holder | undefined>;
 }
 
 const ShellPlacesContext = createContext<ShellPlacesInput | undefined>(undefined);
 
-/** What the shell handed the places; a place is drawn under the shell alone. */
 export function useShellPlaces(): ShellPlacesInput {
   const places = useContext(ShellPlacesContext);
 
@@ -778,32 +644,6 @@ export function useShellPlaces(): ShellPlacesInput {
   return places;
 }
 
-/**
- * The app's window: the sidebar on the left and the chosen work on the right,
- * or the sign-in over the whole window while no account stands. Every
- * press is the control's it came from; this only lays them out. Settings
- * keeps its page list whatever the sidebar's collapse says, and hands the
- * tasks back folded or not as it found them. The side panel's toggle is the
- * mirror of the sidebar's, at the window's top right on a task's page, so
- * neither pane carries the button that moves it. A description's version history
- * takes the whole window as Settings does, its versions listed where the
- * sidebar was, and leaves the same way; the Inbox stands in the task's
- * place beside the sidebar (`desktop-inbox.tsx`); it is still a stay on the task, so
- * what changed since the developer last looked is held here, across it,
- * rather than by the task's page (`use-task-looks.ts`). Folding the sidebar,
- * opening, shutting, or growing the side panel changes the layout at once.
- * A window too narrow to pin the sidebar folds it, and a folded sidebar floats
- * over the work rather than beside it (`sidebar-collapse.ts`), put away by a
- * press outside it and its toggle. A stage as narrow as a phone's stands the
- * window as one pane at a time (`shell-room.ts`): the sidebar is a drawer its
- * toggle opens, with no edge to peek it out, and the side panel stands only
- * full screen, and Settings and a version history each show their
- * list or the item chosen in it, one at a time. Back and forward ride the left column's title-bar row,
- * the tasks' sidebar or Settings' page list alike, and leaving Settings is
- * going back to wherever it was opened from, or to the tasks when nothing
- * stands behind it. New task's dialog stands over the tasks or a version
- * history, whichever is drawn (`new-task-dialog.tsx`).
- */
 export function DesktopShell({
   gates,
   tab,
@@ -821,30 +661,31 @@ export function DesktopShell({
   tasks: TasksControl;
   history: WindowHistory;
   sidebar: SidebarCollapse;
-  /** The room the panel's stage gives; narrow, the sidebar is a drawer and the side panel stands only full screen. */
   room: ShellRoom;
-  /** Whether Settings stands on its page list or a page, which a narrow room draws one at a time. */
   settingsStep: SettingsStep;
   settings: SettingsPanelProps;
 }): React.JSX.Element {
   const { account } = settings;
   const shell = useRef<HTMLDivElement>(null);
-  // While the service refuses this build, the update screen takes the whole window, the sign-in, setup, and New workspace
-  // among what it stands over, since every call any of them would make is refused until the build is updated.
   const updateNeeded = useUpdateNeeded();
 
   const gated =
     !updateNeeded && gates.accountRequired && account.status !== ACCOUNT_STATUS.SIGNED_IN;
 
-  // A new account is set up once, in the window before the app, until it finishes on any machine.
   const signedInId = account.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
   const [finishedHere, setFinishedHere] = useState<string>();
   const setup = useSetupGate(tasks, signedInId, finishedHere === signedInId);
 
+  const beforeApp =
+    updateNeeded || gated || (setup === SETUP_GATE.OWED && signedInId !== undefined);
+
+  useEffect(() => {
+    if (beforeApp) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+  }, [beforeApp]);
+
   const keptStanding =
     !gated && tasks.signedIn && tab !== PANEL_TAB.SETTINGS && !tasks.history.open;
 
-  // Where the window stands: the routed place, the Board, a person's page, or a workspace the router finds not there for the reader (`panel-router.tsx`) among them, and the Inbox, the Automations page, and Admin's view.
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
@@ -853,10 +694,8 @@ export function DesktopShell({
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
   const inAutomations = bar.automations !== undefined;
-  // A phone's drawer follows a finger swiping in from the screen's left edge, or back out, as a phone's own drawers do.
   const coarse = useCoarsePointer();
   useDrawerSwipe({
-    // Note that a place over the bar takes no swipe, since the bar's Tasks is the tree's way in there.
     enabled: room === SHELL_ROOM.NARROW && coarse && !mobileBarShown(room, tasks, bar),
     open: sidebar.overlay === SIDEBAR_OVERLAY.OPEN,
     stage: shell,
@@ -864,12 +703,9 @@ export function DesktopShell({
     onOpen: () => sidebar.onOverlay(SIDEBAR_OVERLAY.OPEN),
     onClose: () => sidebar.onOverlay(SIDEBAR_OVERLAY.CLOSED),
   });
-  // The box the side panel's toggle stands in, which the panel's "+" menu hangs from where the toggle asks for it with nothing to show.
   const setToggleRoom = usePanelToggleRoom();
-  // Note that setup standing before the app holds the places' chords too, so none lands behind it, as New workspace's cards do.
   const newWorkspace = useNewWorkspace(tasks.placeLeave);
   const founding = !gated && !updateNeeded && newWorkspace.open;
-  // Note that setup the update screen stands in place of holds no chords, so Settings stays a key away.
   usePlaceCommands(
     !gated && (updateNeeded || setup === SETUP_GATE.NONE) && !founding,
     tab,
@@ -878,8 +714,6 @@ export function DesktopShell({
     settings,
     history,
   );
-  // The Admin place is an admin's alone: its route gives way for an account known to be no admin (`route-gates.ts`),
-  // while one whose access is still being read, as a reloaded Admin address's is, has the place wait on it.
   const adminAccess = useQuery({ ...appStateQuery, select: selectAdminAccess }).data === true;
 
   const adminPending =
@@ -887,8 +721,6 @@ export function DesktopShell({
 
   const { region } = tasks;
 
-  // The window's title names what stands in it, the plan only while it is on screen, and its workspace;
-  // the Inbox, an agent's or a person's page, the Automations page, or the Board standing in its place is not the plan.
   const standingIn =
     bar.inbox.open ||
     tasks.agentView.agentId !== undefined ||
@@ -903,8 +735,6 @@ export function DesktopShell({
       ? region.task
       : undefined;
 
-  // The agent the window shows in its work, where a call into it is drawn by the agent's own controls rather
-  // than a card: an agent's page's, or the agent the open task's column shows, while no version or panel covers it.
   const columnTab = tasks.mainTabs.tab;
 
   const columnAgent =
@@ -919,8 +749,6 @@ export function DesktopShell({
 
   const agentShown = tab === PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
 
-  // Note that while the plan's description was never read on this device, its read failed included, the page draws the
-  // task as the list holds it (`desktop-tasks.tsx`), and the window is named by it.
   const unreadTask = useNamedTask(
     tab === PANEL_TAB.TASKS &&
       !standingIn &&
@@ -931,13 +759,10 @@ export function DesktopShell({
   );
 
   const namedTask = shownTask ?? unreadTask;
-  // Whether the task's page stands, read or drawn from its row, so its panel's toggle stands with it.
   const taskDrawn = region.kind === TASK_REGION.READY || unreadTask !== undefined;
 
   useWindowTitle(titleSubject(tab, tasks, namedTask, place, inAutomations));
 
-  // The plan is looked at the moment it is on screen, whichever of its column's tabs is chosen,
-  // from the mark and the agents' activity its row in the list carries; not while the update screen stands over the window.
   const listedShown = useNamedTask(shownTask?.id, tasks.typedNames);
 
   const lookedAt = updateNeeded ? undefined : shownTask;
@@ -953,10 +778,6 @@ export function DesktopShell({
     [tasks.agents.models, tasks.me],
   );
 
-  // A chip naming a task hangs the task's card, as its sidebar row does.
-  // Note that what the columns are handed is held across draws over the same
-  // tasks, because each column holds while what it is handed does
-  // (`DesktopSidebar`, `DesktopTasks`), and a chip reads its cards from here.
   const taskRows = useTaskListRows(tasks.typedNames);
 
   const chipCards = useMemo(
@@ -970,9 +791,7 @@ export function DesktopShell({
     [tasks, taskRows],
   );
 
-  // New task asks over whatever stands, the tasks or a version history.
   const newTaskDialog = useMemo(() => <NewTaskDialog newTask={tasks.newTask} />, [tasks.newTask]);
-  // A phone's places lead their heads with the workspace's tile, the workspaces and the account behind it (`phone-account.tsx`).
   const { onSignOut } = settings;
 
   const phoneAccount = useMemo(
@@ -988,27 +807,14 @@ export function DesktopShell({
     [room, tasks, account, onTabChange, onSignOut],
   );
 
-  // Note that the shell says whether the panel's toggle stands, because the
-  // toolbar beneath it leaves the toggle room then and only then. The
-  // Automations page stands in the plan's place, so it draws
-  // no panel to toggle; an agent's page draws the agent's own, and the Inbox
-  // the chosen item's task's. The task's details take the panel's room too,
-  // so while they stand there is no panel to toggle either; but a panel left
-  // filling the window over them hides them too, and its toggle is the way out.
   const detailsShown = isOverviewTab(tasks.mainTabs.tab) && !tasks.sidePanel.fullScreen;
   const descriptionToggle = tasks.page === TASKS_PAGE.TASK && !standingIn && !detailsShown;
-  // A phone's page leads its own row with its way back, the window's Back, named for the step it goes back to, and Home
-  // where none stands behind (`task-pane-switcher.tsx`).
   const behind = history.canGoBack ? history.steps.back[0] : undefined;
   const awayLabel = awayBack(behind).label;
   const awayPress = history.canGoBack ? history.onBack : tasks.onGoHome;
   const away = useMemo(() => ({ label: awayLabel, onPress: awayPress }), [awayLabel, awayPress]);
 
-  // Note that the onboarding column's drag strip stands over its top rather
-  // than in flow, because the AuthPage beneath is already a whole window tall
-  // and a strip above it would overflow the window by the strip's height.
   if (!updateNeeded && setup !== SETUP_GATE.NONE && signedInId !== undefined) {
-    // While a new account's agent is still read, the window waits on setup's own ground rather than glimpsing the app.
     return (
       <ScrollArea>
         <div className="desktop-onboarding relative">
@@ -1019,7 +825,6 @@ export function DesktopShell({
               accountId={signedInId}
               onFinish={() => {
                 setFinishedHere(signedInId);
-                // Finishing setup lets the app in on Home, wherever the window stood before it.
                 tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
               }}
             />
@@ -1047,7 +852,6 @@ export function DesktopShell({
               onCancel={gates.onCancelSignIn}
             />
           </ReplayUnmask>
-          {/* Signing in needs the network, so the gate says when there is none. */}
           <div className="title-bar-controls">
             <ReplayUnmask>
               <OfflineMark />
@@ -1058,11 +862,9 @@ export function DesktopShell({
     );
   }
 
-  // The update screen takes the whole window but for Settings, which stays to reach the account and the build.
   if (updateNeeded && tab !== PANEL_TAB.SETTINGS)
     return <UpdateNeeded updates={settings.updates} />;
 
-  // New workspace takes the whole window on setup's own ground, its cards being setup's.
   if (founding) {
     return (
       <ScrollArea>
@@ -1074,7 +876,6 @@ export function DesktopShell({
     );
   }
 
-  // What stands past the gates is the route's: Settings over the whole window, or a place beside the sidebar (`ShellPlaces`).
   const places: ShellPlacesInput = {
     tab,
     onTabChange,
@@ -1116,12 +917,6 @@ export function DesktopShell({
   );
 }
 
-/**
- * The window's places beside the sidebar, the layout every place but
- * Settings and a version history shares (`panel-router.tsx`'s pathless
- * `places` route): the sidebar, the work in its content slot, the route's
- * `Outlet`, and the pages kept drawn between visits beside it.
- */
 export function ShellPlaces(): React.JSX.Element {
   const {
     tab,
@@ -1148,25 +943,17 @@ export function ShellPlaces(): React.JSX.Element {
   const { account } = settings;
   useFocusHandedBack(focusHolder);
   const bar = useBarStanding(tasks);
-  // The marks the pages hold on the shell (`shell-marks.tsx`), worn on its element.
   const marks = useShellMarks();
   const shellRef = useMemo(() => joinRefs(shell, marks.ref), [shell, marks.ref]);
   const inboxOpen = bar.inbox.open;
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
   const inboxItemShown = bar.inbox.chosen !== undefined;
 
-  // A phone's task is headed by a row of its own, whose ⋯ stands for the panel's toggle (`task-pane-switcher.tsx`).
   const panelToggle =
     (descriptionToggle && room !== SHELL_ROOM.NARROW) || (inboxOpen && inboxItemShown);
 
-  // A phone's drawer is modal, as a phone's own drawers are: while it stands
-  // over the work, the work is inert, so neither a screen reader nor a
-  // keyboard reaches what the drawer covers, and a press there only puts it
-  // away. Its toggle stays, the way to close it.
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
-  // A phone goes between its places by a bar at the screen's foot, standing on their lists alone (`mobile-bar.tsx`).
   const barShown = mobileBarShown(room, tasks, bar);
-  // A phone's Tasks page is the sidebar's tree, pinned in the work's place rather than floating in as a drawer (`mobile-bar.tsx`).
   const phoneTasks = barShown && boardOpen;
 
   const placed = phoneTasks
@@ -1184,7 +971,6 @@ export function ShellPlaces(): React.JSX.Element {
       data-mobile-bar={String(barShown)}
     >
       <ShellMarks hold={marks.hold}>
-        {/* A wide room stands the sidebar and the work as one panel beside the workspaces' column, under the title bar (`window-frame.tsx`). */}
         {room === SHELL_ROOM.NARROW ? null : (
           <WorkspaceColumn tasks={tasks} onPointerLeave={(event) => leaveFrame(sidebar, event)} />
         )}
@@ -1206,15 +992,11 @@ export function ShellPlaces(): React.JSX.Element {
           inert={drawerOver || phoneTasks}
           data-inbox-shown={String(inboxOpen)}
         >
-          {/* A chip of an agent off its task's page names its model and its starter as the agent's tab does. */}
           <MentionedAgents value={mentionedAgents}>
             <ChipCards value={chipCards}>
               <Outlet />
             </ChipCards>
           </MentionedAgents>
-          {/* Note that the Inbox kept stands after the place shown, so a lookup of the place's first box finds the place's,
-            and beside every place's route rather than in one, so another place standing, Admin, the Board, or a person's
-            page, lets go of nothing it held; its own route draws nothing in the `Outlet` (`InboxPlace`). */}
           {inboxOpen || inboxKept ? (
             <KeptPage shown={inboxOpen} chipCards={chipCards} mentionedAgents={mentionedAgents}>
               <DesktopInbox tasks={tasks} room={room} phoneStart={phoneAccount} />
@@ -1222,15 +1004,10 @@ export function ShellPlaces(): React.JSX.Element {
           ) : null}
         </main>
         {barShown ? <MobileBar tasks={tasks} /> : null}
-        {/* Folded, the sidebar's call card floats in the corner it would have stood over. */}
         <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-        {/* Note that the floating sidebar's title-bar row is claimed back from the work's drag strips here, after the work,
-          because a later drag region wins and the sidebar comes before the work, so its Back and Forward keep their presses. */}
         {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
           <div className="sidebar-float-claim" />
         ) : null}
-        {/* The folded sidebar peeks out while the pointer rests at the window's left edge, as Linear's does;
-          a narrow room's drawer opens by its toggle alone, as a phone's does. */}
         {sidebar.collapsed &&
         sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
         room === SHELL_ROOM.WIDE ? (
@@ -1240,10 +1017,6 @@ export function ShellPlaces(): React.JSX.Element {
             onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
           />
         ) : null}
-        {/* Note that they follow the drag strips they cover, because a later drag region wins.
-          Folded, the sidebar's offline pill stands here, as its New task does. */}
-        {/* A phone's every page heads itself with one row of its own (`phone-head.tsx`), its way back or its one control
-          where these stood; off the places bar's places, the drawer opens by a swipe in from the screen's edge. */}
         {room === SHELL_ROOM.NARROW ? (
           <SidebarChord sidebar={sidebar} />
         ) : (
@@ -1254,7 +1027,6 @@ export function ShellPlaces(): React.JSX.Element {
             lead={
               <PanePin as={PANE_PIN_ELEMENT.DIV} className="title-bar-controls" onPin={keepOverlay}>
                 <SidebarToggle sidebar={sidebar} />
-                {/* While the sidebar floats over the work, its workspace row's New task is the one in sight. */}
                 {sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED ? (
                   <NewTaskButton tasks={tasks} />
                 ) : null}
@@ -1267,7 +1039,6 @@ export function ShellPlaces(): React.JSX.Element {
             }
           />
         )}
-        {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (
           <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
         ) : panelToggle ? (
@@ -1286,21 +1057,10 @@ export function ShellPlaces(): React.JSX.Element {
   );
 }
 
-/**
- * What the Inbox's route draws in the places' content slot: nothing, since
- * the Inbox is kept drawn beside every place's route (`ShellPlaces`), and it
- * is what stands while its route does.
- */
 export function InboxPlace(): null {
   return null;
 }
 
-/**
- * What an agent's addresses draw in the places' content slot: the page of
- * the agent its address names, at the page's own address, and the place the
- * window's state says under any address beneath it, a worker's, its
- * Changes', or a message's, which a step on a task's tab is written at.
- */
 export function AgentPlace(): React.JSX.Element {
   const { tasks, room, away, sidebar, managerPagesHeld } = useShellPlaces();
   const ownPage = useMatch({ from: "/places/$workspace/agent/$agentId/", shouldThrow: false });
@@ -1317,12 +1077,6 @@ export function AgentPlace(): React.JSX.Element {
   );
 }
 
-/**
- * What a workspace's address naming none of the reader's draws in the
- * places' content slot, as the router finds it not found
- * (`panel-router.tsx`): it says nothing of whose it may be, and its way out
- * leaves it for the place the window's state says, the reader's own Home.
- */
 export function UnknownWorkspacePlace(): React.JSX.Element {
   const { room, tasks } = useShellPlaces();
 
@@ -1342,30 +1096,12 @@ export function UnknownWorkspacePlace(): React.JSX.Element {
   );
 }
 
-/**
- * The way back a page's row leads with, which only a phone's draws. Note that
- * a wider room hands none, because its words name the step behind, which
- * every step moves, and the page would be drawn again for a row it never shows.
- */
 function phoneAway(room: ShellRoom, away: TaskHeadBack): TaskHeadBack | undefined {
   return room === SHELL_ROOM.NARROW ? away : undefined;
 }
 
-/** What a task's page is drawn from: the Tasks tab, and the looks at the task it shows, always of one moment. */
 type PageDrawn = { readonly tasks: TasksControl; readonly looks: ReturnType<typeof useTaskLooks> };
 
-/**
- * What a task's page is drawn from. While another task opens, it is the tab
- * and the looks the page was last drawn with, together, so a press on the
- * page left never reaches the next task's looks, until the new task's page,
- * drawn in the background, is ready to show. Note that only the page waits: the
- * sidebar's row, the address, and every key read the tab itself, which moved
- * at once, so a press paints its row chosen in the next frame and Back and
- * the keys act on the task chosen while its page is still being drawn; the
- * page left offers no key meanwhile (`usePageLeft`). A page drawn for the
- * same task, a message streaming into its transcript among them, is drawn
- * at once, as it always was.
- */
 function usePageDrawn(tasks: TasksControl, looks: PageDrawn["looks"]): PageDrawn {
   const now = useMemo((): PageDrawn => ({ tasks, looks }), [tasks, looks]);
   const drawn = useDeferredValue(now);
@@ -1373,12 +1109,6 @@ function usePageDrawn(tasks: TasksControl, looks: PageDrawn["looks"]): PageDrawn
   return drawn.tasks.activeTaskId === tasks.activeTaskId ? now : drawn;
 }
 
-/**
- * Whether the page drawn is the task's left while the next one's is drawn
- * in the background, read at a key's press (`OffersLeft`), so its keys never
- * act on the task left. Note that it is kept from the commit, never the
- * render, because a render in the background may yet be thrown away.
- */
 function usePageLeft(pageTaskId: string | undefined, taskId: string | undefined): () => boolean {
   const left = useRef(false);
   useLayoutEffect(() => {
@@ -1388,12 +1118,6 @@ function usePageLeft(pageTaskId: string | undefined, taskId: string | undefined)
   return useCallback(() => left.current, []);
 }
 
-/**
- * What a task's place draws in the places' content slot: the task bound
- * for, or its page in the shape it lands in while the host opens it, as a
- * link to it waits on its task. Every route of a task's draws this one
- * component, so moving between them keeps it drawn.
- */
 export function StatePlace(): React.JSX.Element {
   const { tasks, room, looks, away } = useShellPlaces();
   const page = usePageDrawn(tasks, looks);
@@ -1411,35 +1135,18 @@ export function StatePlace(): React.JSX.Element {
   );
 }
 
-/**
- * What Home's routes draw in the places' content slot: the page of no task
- * bound, its New task composer, under the workspace listed
- * (`ROUTED_PLACE.HOME`). Note that a task still bound there draws as it
- * does on its own place, because the binding moves one or the other next
- * (`places/place-binding.ts`), and Home drawn for that turn would flash, as
- * on a window opening at `/app` with a task already bound.
- */
 export function HomePlace(): React.JSX.Element {
-  const { tasks, room, sidebar, settings, looks, away } = useShellPlaces();
-  const { account } = settings;
+  const { tasks, room, looks, away } = useShellPlaces();
 
   if (tasks.boundFor !== undefined) {
     return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
   }
 
   return (
-    <DesktopHomePage
-      tasks={tasks}
-      looks={looks}
-      room={room}
-      away={phoneAway(room, away)}
-      accountName={account.status === ACCOUNT_STATUS.SIGNED_IN ? account.name : undefined}
-      staged={sidebar.staged}
-    />
+    <ChiefOfStaffHomePage tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />
   );
 }
 
-/** The Board's frame while its chunk loads; nothing on a phone, whose Tasks page is the sidebar's tree pinned in the work's place (`mobile-bar.tsx`). */
 export function BoardRouteLoading(): React.JSX.Element | null {
   const { tasks, room } = useShellPlaces();
   const bar = useBarStanding(tasks);
@@ -1449,21 +1156,18 @@ export function BoardRouteLoading(): React.JSX.Element | null {
   return <TasksLoading />;
 }
 
-/** The Automations pages' frame while their chunk loads. */
 export function AutomationsRouteLoading(): React.JSX.Element {
   const { room } = useShellPlaces();
 
   return <AutomationsLoading room={room} />;
 }
 
-/** A person's page's frame while its chunk loads. */
 export function PersonRouteLoading(): React.JSX.Element {
   const { name } = usePersonRoute();
 
   return <PersonPageSkeleton name={name} />;
 }
 
-/** Admin's frame, which stands while its chunk loads and while the account's access is still read. */
 export function AdminRouteLoading(): React.JSX.Element {
   const { tasks, room } = useShellPlaces();
   const admin = useAdminDoor(tasks);
@@ -1472,12 +1176,6 @@ export function AdminRouteLoading(): React.JSX.Element {
   return <AdminLoading room={room} view={view} onOpen={admin.open} onBack={admin.back} />;
 }
 
-/**
- * Settings over the whole window, its pages listed where the tasks were, as
- * the route draws it once its chunk lands (`settings-route.lazy.tsx`) or its
- * frame while it loads: a phone keeps its places bar under it, each press
- * leaving Settings for the place pressed (`mobile-bar.tsx`).
- */
 export function SettingsFrame({
   children,
 }: {
@@ -1485,7 +1183,6 @@ export function SettingsFrame({
 }): React.JSX.Element {
   const { tasks, history, room, onTabChange } = useShellPlaces();
 
-  // Note that its way out goes back past all of its pages to where it was opened from, as one step out of Settings.
   const exitSettings =
     history.away === undefined ? () => onTabChange(PANEL_TAB.TASKS) : history.onLeave;
 
@@ -1499,14 +1196,6 @@ export function SettingsFrame({
   );
 }
 
-/**
- * A task's version history over the whole window, as its route draws it
- * (`version-history-route.lazy.tsx`), its versions listed where the sidebar
- * was: a chip in a version's words hangs the cards the description's own
- * words do, and New task's dialog stands over it as it does over the tasks.
- * Its way out goes back a step, or leaves it for its task in its step where
- * none stands behind it.
- */
 export function VersionHistoryFrame({
   children,
 }: {
@@ -1525,7 +1214,6 @@ export function VersionHistoryFrame({
   );
 }
 
-/** A version history's frame while its chunk loads, and while the task it is of opens under it. */
 export function VersionHistoryRouteLoading(): React.JSX.Element {
   const { tasks, history, room } = useShellPlaces();
 
@@ -1543,7 +1231,6 @@ export function VersionHistoryRouteLoading(): React.JSX.Element {
   );
 }
 
-/** Settings' frame while its chunk loads. */
 export function SettingsRouteLoading(): React.JSX.Element {
   const { history, room, settingsStep } = useShellPlaces();
 

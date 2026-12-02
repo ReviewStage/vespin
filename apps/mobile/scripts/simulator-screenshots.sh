@@ -184,6 +184,22 @@ simulator_rotates() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1`'s first boot finishes its data migration,
+# read from its device type as `simulator_rotates` reads it: `false` for the
+# iPhone Duo, whose first boot failed its migration in every lane, and again
+# after an erase, while its flows ran as on any other boot (7 of 7 lanes after
+# #12076, among them job 143650744751 of run 46930470117); else `true`.
+simulator_migrates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
@@ -223,8 +239,10 @@ MAESTRO_FLOW_SECONDS=2700
 # where its first boot's data migration failed. Note that `bootstatus` ends
 # on a failed migration as on a finished one, saying only "Data Migration
 # Failed", and the lane booted so went on with the system's first-run state
-# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
-# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527);
+# an erased device migrates afresh. The iPhone Duo is the exception: its
+# migration fails however often it is erased, so its failed migration is its
+# normal state and it is never erased (`simulator_migrates`).
 # Each such erase is counted in the job's summary, as the reruns are. Note
 # that only a device this run created on GitHub Actions is erased (see
 # `simulator_udid`), since an erase wipes every app and its data: anywhere
@@ -234,6 +252,12 @@ boot_simulator() {
     said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
+    # Note that only a lookup that answers `false` skips the erase, so a
+    # failed lookup erases as before.
+    if [[ "$(simulator_migrates "$1")" == false ]]; then
+        echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
+        return 0
+    fi
     if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
         echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
         return 0
@@ -252,12 +276,83 @@ boot_simulator() {
     fi
 }
 
-# Boots the simulator `$1` (`boot_simulator`), hands it the app, and warms
-# its notification stack (`warm_notifications`).
+# Boots the simulator `$1` (`boot_simulator`), hands it the app, warms its
+# notification stack (`warm_notifications`), and answers the system's
+# question before a link opens the app (`answer_link_consent`).
 prepare_simulator() {
     boot_simulator "$1"
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
+    answer_link_consent "$1" || return 1
+}
+
+# Runs maestro/warm/link-consent.yaml once on the booted simulator `$1`,
+# holding the app, under the suite's watchdog (`watch_suite`), so a driver
+# that hangs here is stopped as one that hangs in a flow is, rather than
+# holding the lane to its limit, and fails where it failed. A failed run's
+# output is kept under the device's own, as `link-consent/`, for the artifact
+# to carry; a run that went is not kept.
+run_link_consent() {
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/link-consent.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        rm -rf "$device_output/link-consent"
+        mv "$warm_output" "$device_output/link-consent" || true
+    fi
+    rm -rf "$warm_output"
+    return "$status"
+}
+
+# Whether the simulator `$1` stands booted, as `simctl` lists it.
+simulator_booted() {
+    xcrun simctl list devices | grep -F "$1" | grep -qF '(Booted)'
+}
+
+# Boots again the simulator `$1`, which went down (`boot_simulator`), hands
+# it the app where an erase took it, and warms its notification stack again,
+# since a cold notification daemon left sign-in.yaml's permission read
+# pending (STAG-8992).
+restore_simulator() {
+    echo "==> $1 went down during the link warm-up; booting it again" >&2
+    boot_simulator "$1" || return 1
+    if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+        xcrun simctl install "$1" "$app" || return 1
+    fi
+    warm_notifications "$1"
+}
+
+# Answers "Open in “Vespin”?" once on the booted simulator `$1`, holding the
+# app (`run_link_consent`), whose flow's header says why: as the simulator is
+# readied, and again after each reboot and `warm_notifications`' fresh
+# install. A failure is only said, since a flow can still answer the question
+# itself. Note that where the simulator went down meanwhile, as an iPad's
+# stood shut down after a warm-up whose driver never started in six minutes,
+# and the suite then failed every flow unread (run 46893965353), it is
+# restored (`restore_simulator`) and the question answered once more, since
+# an erase takes the answer too; where that leaves it down again, it is
+# restored once more and the question left to the first flow, so the lane
+# always goes on to its flows on a booted simulator. Note too that a
+# simulator still booted is never booted again, so a healthy one never risks
+# `boot_simulator`'s erase.
+answer_link_consent() {
+    echo "==> answering the link question at $(date -u +%H:%M:%S)" >&2
+    if ! run_link_consent "$1"; then
+        echo "warning: the link question was not answered; the first flow to open a link answers it" >&2
+    fi
+    simulator_booted "$1" && return 0
+    restore_simulator "$1" || return 1
+    if ! run_link_consent "$1"; then
+        echo "warning: the link question was not answered after the boot either; the first flow to open a link answers it" >&2
+    fi
+    simulator_booted "$1" && return 0
+    restore_simulator "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -552,6 +647,7 @@ rerun_switcher_hidden() {
     # the reboot takes it, and the warm-up's push needs it there.
     xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
@@ -620,6 +716,7 @@ rerun_hung() {
     # the reboot takes it, and the warm-up's push needs it there.
     xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
     if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then

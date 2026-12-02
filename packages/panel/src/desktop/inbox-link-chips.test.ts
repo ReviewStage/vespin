@@ -39,24 +39,11 @@ import { listedAgent, tasksControl, waitingOf } from "../testing/tasks-control.j
 import { holdingInboxChoice, windowRouter } from "../testing/window-router.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 
-/**
- * inbox-link-chips.test.ts -- a link in a window Inbox item's words reads
- * through the item's own workspace, as it would in its task: a plan's item
- * through the plan's workspace, an item of an agent with no plan through
- * the agent's, whichever workspace the Inbox lists; an item whose workspace
- * the service did not name reads nothing and says what its address says.
- * The Inbox as one feed reads them the same way, a task's thread through its
- * plan's workspace and a Manager's chat thread through the Manager's, as its
- * chat does. Synthetic workspaces, plans, agents, and pull requests.
- */
-
 const PULL = "https://github.com/acme/relay/pull/42";
 const LEDGER_PULL = "https://github.com/globex/ledger/pull/5";
 
-// A Markdown block is drawn once the parser has landed, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(markdownHtmlParserLanded));
 
-/** Acme and Globex, each with its GitHub App installed. */
 const ACME: Workspace = {
   id: "workspace-acme",
   name: "Acme",
@@ -83,12 +70,10 @@ const TASK: TaskSummary = {
   repository: "acme/relay",
 };
 
-/** The reader, signed in. */
 const READER = "user-sam";
 
 const TASK_AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 
-/** A Manager in Acme, on no task. */
 const MANAGER = listedAgent(
   {
     id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
@@ -104,10 +89,8 @@ const MANAGER = listedAgent(
   { workspaceId: ACME.id },
 );
 
-/** A link to the plan, as an agent writes one. */
 const TASK_MENTION = `[@Teammate invitations](https://vespin.dev/acme/task/${TASK.id})`;
 
-/** A Manager's chat thread the reader is in, its root the words given. */
 function managerThread(words: string): ManagerThreadView {
   const root: ManagerThreadMessage = {
     agentId: MANAGER.id,
@@ -148,7 +131,6 @@ function managerThread(words: string): ManagerThreadView {
   };
 }
 
-/** A notice an agent posted, asking nothing, its thread one message of the words given. */
 function item(id: string, agentId: string, words: string): InboxItem {
   return {
     id,
@@ -172,7 +154,6 @@ function item(id: string, agentId: string, words: string): InboxItem {
   };
 }
 
-/** What the host holds of each pull request linked, by its address, as the App answers it through any workspace. */
 const STANDINGS = {
   [PULL]: {
     rows: {
@@ -204,23 +185,17 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The window's Inbox listing `listed`, holding the plan's items given, the first of them chosen, and every act it asked. */
 async function inbox(options: {
   listed: Workspace | undefined;
   taskItems: readonly InboxItem[];
-  /** The plan holding the items; Teammate invitations, in Acme, unless said. */
   task?: TaskSummary;
-  /** The account's workspaces as main's document holds them; Acme and Globex unless said. */
   workspaces?: readonly Workspace[];
-  /** Whether the Inbox is one feed (`EXPERIMENT.INBOX_FEED`), listing the Manager threads given beside the plan's items. */
   feed?: { readonly threads: readonly ManagerThreadView[] };
 }) {
   const asked: AnyAct[] = [];
   const workspaces = options.workspaces ?? [ACME, GLOBEX];
   const task = options.task ?? TASK;
-  // The account's feed holds the task's items, which the Inbox draws from; the host holds each link's standing through every workspace.
   const signedIn = signedInAs({ id: "user-sam", email: "sam@example.com", name: "Sam Okafor" });
-  // Note that the feed lists every card here, read or not, rather than only those that need the reader.
   window.localStorage.setItem("app.inboxList", JSON.stringify("all"));
 
   const state = {
@@ -259,7 +234,6 @@ async function inbox(options: {
       asked.push(request);
 
       switch (request.kind) {
-        // A link's standing is held quietly, as the host holds one, what it holds already on the document.
         case ACT_KIND.TASKS_LINK_STANDING_FOLLOW:
           return Promise.resolve({ status: FAKE_ANSWER.UNKNOWN_ACT });
         default:
@@ -271,7 +245,6 @@ async function inbox(options: {
     },
   });
   fakeActPort({ ...fakeActPortCalls() });
-  // Note that the first item stands chosen at its address, held as a press on its row holds it, so the item is drawn; the feed draws every item with none chosen.
   const [first] = options.feed === undefined ? options.taskItems : [];
 
   const chosen: InboxChoice | undefined =
@@ -304,7 +277,6 @@ async function inbox(options: {
   return { container, asked };
 }
 
-/** The chips the chosen item's words draw, by the name each says and the state a screen reader hears after it. */
 function chips(container: HTMLElement): [string | null, string | null][] {
   return [
     ...container.querySelectorAll<HTMLElement>("[data-inbox-message-text] [data-mention-ref]"),
@@ -314,7 +286,6 @@ function chips(container: HTMLElement): [string | null, string | null][] {
   ]);
 }
 
-/** The chips each feed card's words draw, by its place, as `chips` reads them. */
 function cardChips(container: HTMLElement): Record<string, [string | null, string | null][]> {
   return Object.fromEntries(
     [...container.querySelectorAll<HTMLElement>(".ui-feed-card")].map((card) => [
@@ -329,7 +300,6 @@ function cardChips(container: HTMLElement): Record<string, [string | null, strin
   );
 }
 
-/** The workspace each link's standing was held through, with the link. */
 function readThrough(asked: readonly AnyAct[]): string[] {
   return asked.flatMap((each) =>
     each.kind === ACT_KIND.TASKS_LINK_STANDING_FOLLOW
@@ -344,7 +314,6 @@ test("a plan's item in the window's Inbox reads its links through the plan's wor
     taskItems: [item("a1b2c3d4-0000-4000-8000-000000000001", TASK_AGENT, `Opened ${PULL}.`)],
   });
 
-  // Note that the item's words stand once the account's inbox read reaches its query.
   await vi.waitFor(() => assert.deepEqual(chips(container), [["#42", "Merged"]]));
   assert.deepEqual(readThrough(asked), [`workspace-acme ${PULL}`]);
 });
@@ -372,7 +341,6 @@ test("the Inbox as one feed reads a task thread's links through its plan's works
     feed: { threads: [managerThread(words)] },
   });
 
-  // Note that each pull request's chip says its key and where it stands, read through Acme, as the Manager's chat says it, its standing followed once for every chip.
   await vi.waitFor(() =>
     assert.deepEqual(cardChips(container), {
       "Release manager": [
