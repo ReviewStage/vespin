@@ -23,7 +23,9 @@ repository_and_migration_checks() {
   local migrations_before unmigrated
   migrations_before=$(ls "$migrations")
   pnpm --filter @repo/database db:generate --name=unmigrated_schema </dev/null
-  unmigrated=$(comm -13 <(echo "$migrations_before") <(ls "$migrations"))
+  # Note that only a folder this run's name could have written counts, so a
+  # migration the developer writes meanwhile is never taken for one.
+  unmigrated=$(comm -13 <(echo "$migrations_before") <(ls "$migrations") | grep '_unmigrated_schema$' || true)
   if [[ -n "$unmigrated" ]]; then
     for folder in $unmigrated; do rm -r "${migrations:?}/$folder"; done
     echo "A schema module changed without its migration: run \`pnpm db:generate --name=<what it does>\` and commit the folder it writes." >&2
@@ -35,15 +37,33 @@ repository_and_migration_checks() {
 # because they took a minute and a half alone at the head of CI's slowest
 # job. Their output is held and printed whole once both are done, as
 # `check.mjs` holds each turbo run's, so no two interleave.
+#
+# Note also that both start with job control on, so each runs in a process
+# group of its own that a cancel stops whole: without it an asynchronous
+# command ignores ^C, and bash runs a trap only once its foreground command
+# has ended, so a canceled run left these going on alone.
 held=$(mktemp)
-trap 'rm -f "$held"' EXIT
+groups=()
+stop_groups() {
+  for group in ${groups[@]+"${groups[@]}"}; do kill -TERM -- "-$group" 2>/dev/null || true; done
+  rm -f "$held"
+}
+trap stop_groups EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+set -m
 repository_and_migration_checks >"$held" 2>&1 &
 beside=$!
+pnpm check "$@" &
+turbo_checks=$!
+set +m
+groups=("$beside" "$turbo_checks")
 
 status=0
-pnpm check "$@" || status=$?
+wait "$turbo_checks" || status=$?
 beside_status=0
 wait "$beside" || beside_status=$?
+groups=()
 
 printf '\n=== repository and migration checks (%s) ===\n' \
   "$([[ $beside_status -eq 0 ]] && echo passed || echo "exit $beside_status")"
