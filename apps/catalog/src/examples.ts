@@ -5,7 +5,6 @@ import { ANCHORED_POPOVER_EXAMPLE } from "./examples/anchored-popover";
 import { ANNOUNCER_EXAMPLE } from "./examples/announcer";
 import { APP_ASK_EXAMPLE } from "./examples/app-ask";
 import { APPROVAL_ACTIONS_EXAMPLE } from "./examples/approval-actions";
-import { ARRIVALS_EXAMPLE } from "./examples/arrivals";
 import { ARTWORK_EXAMPLE } from "./examples/artwork";
 import { ATTACHMENT_CHIPS_EXAMPLE } from "./examples/attachment-chips";
 import { AUDIO_PLAYER_EXAMPLE } from "./examples/audio-player";
@@ -195,7 +194,6 @@ export const EXAMPLES: readonly Example[] = [
   ANCHORED_POPOVER_EXAMPLE,
   ANNOUNCER_EXAMPLE,
   APPROVAL_ACTIONS_EXAMPLE,
-  ARRIVALS_EXAMPLE,
   TYPOGRAPHY_EXAMPLE,
   LAYOUT_EXAMPLE,
   WRITING_GLYPHS_EXAMPLE,

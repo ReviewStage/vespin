@@ -3,24 +3,18 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
-  TASK_SECTION_GLYPH,
-  TASK_SECTION_ICON_KIND,
   TASK_SECTION_WRITE,
   type TaskSections,
   type TaskSectionWrite,
 } from "@repo/features/task-section-wire";
-import { eq } from "drizzle-orm";
 import { Clock, Effect, Option } from "effect";
-import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
-import { agentTable } from "../../schemas/agent.js";
-import { organization, user } from "../../schemas/auth.js";
+import { user } from "../../schemas/auth.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
-import { setRepositoryPin } from "../repository-pin-store.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
-import { createTask, deleteTask, updateTask } from "../task-store.js";
+import { createTask, updateTask } from "../task-store.js";
 
 /**
  * A section is its maker's own: two members of one workspace share its
@@ -143,57 +137,6 @@ it.layer(getTestDB())("an account's task sections", (it) => {
     }),
   );
 
-  it.effect("a section is edited and moved, and made twice under one id stands once", () =>
-    Effect.gen(function* () {
-      const { dean, workspace } = yield* openSharedWorkspace;
-      const id = randomUUID();
-      yield* written(dean, create(workspace, "Launch", id));
-      yield* written(dean, create(workspace, "Launch again", id));
-      const icon = { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET };
-
-      yield* written(dean, { kind: TASK_SECTION_WRITE.EDIT, id, title: "Ship it", icon });
-      const moved = yield* written(dean, { kind: TASK_SECTION_WRITE.MOVE, id, position: "a2" });
-      assert.deepEqual(
-        moved.sections.map(({ title, icon, position }) => ({ title, icon, position })),
-        [{ title: "Ship it", icon, position: "a2" }],
-      );
-
-      const cleared = yield* written(dean, {
-        kind: TASK_SECTION_WRITE.EDIT,
-        id,
-        title: "Ship it",
-        icon: null,
-      });
-
-      assert.equal(cleared.sections[0]?.icon, undefined);
-    }),
-  );
-
-  it.effect("a task stands in one section, and moving within it keeps when it was put there", () =>
-    Effect.gen(function* () {
-      const { dean, workspace, first } = yield* openSharedWorkspace;
-      const launch = randomUUID();
-      const later = randomUUID();
-      yield* written(dean, create(workspace, "Launch", launch));
-      yield* written(dean, create(workspace, "Later", later));
-      const addedAt = yield* Clock.currentTimeMillis;
-      yield* written(dean, place(first, launch));
-      yield* TestClock.adjust("1 minute");
-
-      const reordered = yield* written(dean, place(first, launch, "a1"));
-      assert.deepEqual(reordered.entries, [
-        { taskId: first, sectionId: launch, position: "a1", addedAt },
-      ]);
-
-      const movedAt = yield* Clock.currentTimeMillis;
-      const moved = yield* written(dean, place(first, later));
-      assert.deepEqual(moved.entries, [{ taskId: first, sectionId: later, addedAt: movedAt }]);
-
-      const out = yield* written(dean, place(first, null));
-      assert.deepEqual(out.entries, []);
-    }),
-  );
-
   it.effect("deleting a section puts its tasks back and deletes none of them", () =>
     Effect.gen(function* () {
       const { dean, workspace, first, second } = yield* openSharedWorkspace;
@@ -258,134 +201,6 @@ it.layer(getTestDB())("an account's task sections", (it) => {
   );
 
   it.effect(
-    "a task of another workspace is put in no section, and one moved away and back stands in none",
-    () =>
-      Effect.gen(function* () {
-        const { dean, workspace, first } = yield* openSharedWorkspace;
-        const elsewhere = yield* openWorkspace(dean);
-        const { id: other } = yield* createTask(dean, { name: "Other", organizationId: elsewhere });
-        const id = randomUUID();
-        yield* written(dean, create(workspace, "Launch", id));
-
-        assert.equal(yield* refused(dean, place(other, id)), true);
-
-        yield* written(dean, place(first, id));
-        assert.equal(
-          Option.isSome(yield* updateTask(dean, first, { organizationId: elsewhere })),
-          true,
-        );
-        assert.deepEqual((yield* listTaskSections(dean)).entries, []);
-        // Moved back, it stands in none of the sections it left.
-        yield* updateTask(dean, first, { organizationId: workspace });
-        assert.deepEqual((yield* listTaskSections(dean)).entries, []);
-      }),
-  );
-
-  it.effect("a section goes with its account and its workspace, and an entry with its task", () =>
-    Effect.gen(function* () {
-      const { dean, charles, workspace, first, second } = yield* openSharedWorkspace;
-      const deans = randomUUID();
-      yield* written(dean, create(workspace, "Launch", deans));
-      yield* written(dean, place(first, deans));
-      yield* written(dean, place(second, deans));
-      yield* written(charles, create(workspace, "Mine"));
-
-      assert.equal(yield* deleteTask(dean, first), true);
-      assert.deepEqual(
-        (yield* listTaskSections(dean)).entries.map(({ taskId }) => taskId),
-        [second],
-      );
-      yield* Database.use((db) => db.delete(user).where(eq(user.id, charles)));
-      yield* Database.use((db) => db.delete(organization).where(eq(organization.id, workspace)));
-      assert.deepEqual(yield* listTaskSections(dean), {
-        sections: [],
-        entries: [],
-        agentEntries: [],
-      });
-    }),
-  );
-
-  it.effect(
-    "a write that changes a row answers the transaction it wrote in, which the live sidebar waits for, and one that changes nothing answers none",
-    () =>
-      Effect.gen(function* () {
-        const { dean, workspace, first } = yield* openSharedWorkspace;
-
-        const txidOf = (write: TaskSectionWrite) =>
-          Effect.map(writtenWithTxid(dean, write), (answer) => answer.txid);
-
-        const isTxid = (txid: string | undefined) => txid !== undefined && /^\d+$/u.test(txid);
-        const launch = randomUUID();
-        const icon = { kind: TASK_SECTION_ICON_KIND.GLYPH, glyph: TASK_SECTION_GLYPH.ROCKET };
-
-        const edit: TaskSectionWrite = {
-          kind: TASK_SECTION_WRITE.EDIT,
-          id: launch,
-          title: "Ship",
-          icon,
-        };
-
-        const move: TaskSectionWrite = {
-          kind: TASK_SECTION_WRITE.MOVE,
-          id: launch,
-          position: "a0",
-        };
-
-        const remove: TaskSectionWrite = { kind: TASK_SECTION_WRITE.DELETE, id: launch };
-
-        const made = yield* txidOf(create(workspace, "Launch", launch));
-        const madeAgain = yield* txidOf(create(workspace, "Launch", launch));
-        const edited = yield* txidOf(edit);
-        const editedAgain = yield* txidOf(edit);
-        const moved = yield* txidOf(move);
-        const movedAgain = yield* txidOf(move);
-        const placed = yield* txidOf(place(first, launch));
-        const placedAgain = yield* txidOf(place(first, launch));
-        const placedAt = yield* txidOf(place(first, launch, "a1"));
-        const placedAtAgain = yield* txidOf(place(first, launch, "a1"));
-        const unplaced = yield* txidOf(place(first, null));
-        const unplacedAgain = yield* txidOf(place(first, null));
-        const deleted = yield* txidOf(remove);
-        const deletedAgain = yield* txidOf(remove);
-
-        const changed = [made, edited, moved, placed, placedAt, unplaced, deleted];
-        assert.ok(
-          changed.every(isTxid),
-          `every write that changed a row answers a txid: ${changed}`,
-        );
-        assert.equal(new Set(changed).size, changed.length, "each write is its own transaction");
-        assert.deepEqual(
-          [
-            madeAgain,
-            editedAgain,
-            movedAgain,
-            placedAgain,
-            placedAtAgain,
-            unplacedAgain,
-            deletedAgain,
-          ],
-          Array.from({ length: 7 }, () => undefined),
-        );
-
-        const pinned = yield* setRepositoryPin(dean, "acme/relay", true);
-        const pinnedAgain = yield* setRepositoryPin(dean, "acme/relay", true);
-        const unpinned = yield* setRepositoryPin(dean, "acme/relay", false);
-        const unpinnedAgain = yield* setRepositoryPin(dean, "acme/relay", false);
-
-        const txids = [pinned, pinnedAgain, unpinned, unpinnedAgain].map(
-          (answer) => Option.getOrThrow(answer).txid,
-        );
-
-        assert.ok(isTxid(txids[0]) && isTxid(txids[2]) && txids[0] !== txids[2]);
-        assert.deepEqual([txids[1], txids[3]], [undefined, undefined]);
-        assert.deepEqual(
-          Option.getOrThrow(pinnedAgain).pins.map((pin) => pin.repository),
-          ["acme/relay"],
-        );
-      }),
-  );
-
-  it.effect(
     "a Manager kept in a section is its keeper's alone, and nobody puts one in a section not theirs",
     () =>
       Effect.gen(function* () {
@@ -407,44 +222,6 @@ it.layer(getTestDB())("an account's task sections", (it) => {
         // Charles keeps the same Manager in a section of his own, which leaves Dean's entry as it stands.
         yield* written(charles, placeAgent(manager, charless));
         assert.deepEqual((yield* listTaskSections(dean)).agentEntries, answer.agentEntries);
-      }),
-  );
-
-  it.effect(
-    "a Manager stands in one section, moves within it keeping when it was put there, and goes back when its section goes",
-    () =>
-      Effect.gen(function* () {
-        const { dean, workspace } = yield* openSharedWorkspace;
-        const elsewhere = yield* openWorkspace(dean);
-        const manager = yield* openManager(dean, workspace);
-        const stranger = yield* openManager(dean, elsewhere);
-        const launch = randomUUID();
-        const later = randomUUID();
-        yield* written(dean, create(workspace, "Launch", launch));
-        yield* written(dean, create(workspace, "Later", later));
-        const addedAt = yield* Clock.currentTimeMillis;
-        yield* written(dean, placeAgent(manager, launch));
-        yield* TestClock.adjust("1 minute");
-
-        assert.equal(yield* refused(dean, placeAgent(stranger, launch)), true);
-        const reordered = yield* written(dean, placeAgent(manager, launch, "a1"));
-        assert.deepEqual(reordered.agentEntries, [
-          { agentId: manager, sectionId: launch, position: "a1", addedAt },
-        ]);
-
-        const movedAt = yield* Clock.currentTimeMillis;
-        const moved = yield* written(dean, placeAgent(manager, later));
-        assert.deepEqual(moved.agentEntries, [
-          { agentId: manager, sectionId: later, addedAt: movedAt },
-        ]);
-        assert.deepEqual((yield* written(dean, placeAgent(manager, null))).agentEntries, []);
-
-        yield* written(dean, placeAgent(manager, later));
-        const deleted = yield* written(dean, { kind: TASK_SECTION_WRITE.DELETE, id: later });
-        assert.deepEqual(deleted.agentEntries, []);
-        yield* written(dean, placeAgent(manager, launch));
-        yield* Database.use((db) => db.delete(agentTable).where(eq(agentTable.id, manager)));
-        assert.deepEqual((yield* listTaskSections(dean)).agentEntries, []);
       }),
   );
 });

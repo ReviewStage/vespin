@@ -1,4 +1,5 @@
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { GITHUB_TOKEN_REFRESH } from "@repo/features/host-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Duration } from "effect";
@@ -54,7 +55,7 @@ export const CODER = {
    * stands taller than the tallest log a Mac's screen holds, and a log that
    * stands short of a screen past its top asks for the page below at once.
    */
-  NEWEST_PAGE: 50,
+  NEWEST_PAGE: AGENT_BOUNDS.NEWEST_PAGE,
   /**
    * How many of a transcript read's independent queries run at once. The
    * function's pool holds five connections (`db/index.ts`), so one read

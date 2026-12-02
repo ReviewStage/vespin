@@ -265,6 +265,8 @@ export interface RowQuestion {
   readonly title: string;
   readonly message?: string | undefined;
   readonly act: string;
+  /** Whether the act ends or takes away something, which the system draws red; red where unsaid. */
+  readonly destructive?: boolean | undefined;
   readonly presented: boolean;
   readonly onAct: () => void;
   /** Called as the question goes, by its act, Cancel, or a tap outside it. */
@@ -321,7 +323,11 @@ export function RowAsking({
     >
       <ConfirmationDialog.Trigger>{children}</ConfirmationDialog.Trigger>
       <ConfirmationDialog.Actions>
-        <SwiftUIButton label={question.act} role={DESTRUCTIVE_ROLE} onPress={question.onAct} />
+        <SwiftUIButton
+          label={question.act}
+          role={question.destructive === false ? "default" : DESTRUCTIVE_ROLE}
+          onPress={question.onAct}
+        />
         <SwiftUIButton label={CANCEL.LABEL} role={CANCEL.ROLE} onPress={question.onDismiss} />
       </ConfirmationDialog.Actions>
       {question.message === undefined ? null : (

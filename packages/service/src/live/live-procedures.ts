@@ -754,14 +754,33 @@ const narrowedParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends 
 
   if (Option.isNone(statements)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
   const read = yield* readParts(statements.value, (sealer) => sealer.rows);
+  const withheld = delta.withheld?.(params, syncMovedOf(rows));
   const gone = new Map<PartOf<Read>, readonly string[]>();
 
   for (const [part, keys] of ownMovedKeys(delta.own, rows)) {
     const found = rowIds(read.queries[part], delta.own.get(part)?.key ?? "");
-    gone.set(part, [...keys].filter((key) => !found.has(key)).toSorted());
+    const missed = [...keys].filter((key) => !found.has(key));
+    const kept = missed.length === 0 ? new Set() : yield* withheldKeys(withheld?.[part]);
+    gone.set(part, missed.filter((key) => !kept.has(key)).toSorted());
   }
 
   return { read, gone };
+});
+
+/** The keys a delta read's statement withholds from its reader (`withheld`): none where the part names none; unavailable where it can't be built or read. */
+const withheldKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
+  statement: Option.Option<LiveStatement> | undefined,
+): Effect.fn.Return<ReadonlySet<string>, HostedRefusal, SqlClient.SqlClient> {
+  if (statement === undefined) return new Set<string>();
+
+  if (Option.isNone(statement)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql
+    .unsafe<{ readonly id: string }>(statement.value.sql, [...statement.value.params])
+    .pipe(Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE));
+
+  return new Set(rows.map((row) => String(row.id)));
 });
 
 /**

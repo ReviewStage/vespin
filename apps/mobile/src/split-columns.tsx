@@ -37,6 +37,25 @@ const SIDEBAR_WIDTH = { min: 260, ideal: 320, max: 380 } as const;
 /** How wide the list stands up to the accessibility sizes, and how far a person drags it, as Mail's messages do: it can't be folded away, but its edge moves. */
 const LIST_WIDTH = { min: 280, ideal: 340, max: 480 } as const;
 
+/**
+ * How wide the inspector stands, holding a Manager chat's open thread
+ * beside the chat (`thread-panel.tsx`), as the desktop's thread pane opens
+ * no narrower than its own least width (`THREAD_PANE` in
+ * `desktop-agent-page.tsx`): wide enough for the thread's composer, its
+ * field, Dictate and Send in a row, which the system's own 280 pt left
+ * past the screen's edge, and no wider than the pane opens at, so a
+ * portrait window still leaves the chat beside it more than the desktop's
+ * least chat width.
+ */
+const INSPECTOR_WIDTH = { min: 320, ideal: 320, max: 420 } as const;
+
+/** The inspector's widths, the same in every display mode, as the split view's bridge names them. */
+const INSPECTOR_METRICS = {
+  minimumInspectorColumnWidth: INSPECTOR_WIDTH.min,
+  preferredInspectorColumnWidthOrFraction: INSPECTOR_WIDTH.ideal,
+  maximumInspectorColumnWidth: INSPECTOR_WIDTH.max,
+} as const satisfies SplitColumnMetrics;
+
 /** The system split view's display modes the app names, as react-native-screens names UISplitViewController's. */
 const DISPLAY_MODE = {
   /** The list beside the page, the sidebar folded. */
@@ -177,6 +196,7 @@ function columnMetrics(
     minimumSupplementaryColumnWidth: list.min,
     preferredSupplementaryColumnWidthOrFraction: list.ideal,
     maximumSupplementaryColumnWidth: list.max,
+    ...INSPECTOR_METRICS,
   };
 
   if (list !== LIST_WIDTH) return { ...metrics, minimumSecondaryColumnWidth: PAGE_LEAST_WIDTH };
@@ -207,6 +227,7 @@ function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMe
     maximumPrimaryColumnWidth: sidebar.max,
     minimumSupplementaryColumnWidth: 0,
     maximumSupplementaryColumnWidth: 0,
+    ...INSPECTOR_METRICS,
   };
 
   if (!floored) return metrics;

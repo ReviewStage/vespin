@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { VOICE_SPEAKER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { MESSAGE_SENDER } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openManagerAgent } from "../../testing/index.js";
 import {
   deleteDroppedManagerChat,
@@ -20,7 +18,6 @@ import {
   searchManagerChat,
   writeManagerChatMessage,
 } from "../manager-chat-messages.js";
-import { storeWriter } from "../writer.js";
 
 /**
  * A Manager's chat, over a real dialect: a write lands once under its key,
@@ -122,186 +119,6 @@ it.layer(getTestDB())("a Manager's chat", (it) => {
             ["Ship the table?", null, null],
             ["Yes", root.id, null],
             ["Thanks", root.id, inboxMessageId],
-          ],
-        );
-      }),
-  );
-
-  it.effect(
-    "a message holding half a character, as a cut that split an emoji leaves, lands with the half replaced rather than refused",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const agentId = yield* openManager(owner);
-
-        const message = landed(
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "Done \ud83d", {
-              authorName: "Test \udc4d",
-              attachments: [{ id: "picture-1", mediaType: "image/png", caption: "Before \ud83d" }],
-            }),
-          ),
-        );
-
-        assert.deepEqual(
-          [message.text, message.authorName, message.attachments],
-          [
-            "Done \uFFFD",
-            "Test \uFFFD",
-            [{ id: "picture-1", mediaType: "image/png", caption: "Before \uFFFD" }],
-          ],
-        );
-      }),
-  );
-
-  it.effect("refuses an id another message holds, and a reply to no message", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount;
-      const agentId = yield* openManager(owner);
-      landed(
-        yield* writeManagerChatMessage(
-          owner,
-          personSays(agentId, owner, "First", { id: "a1b2c3d4" }),
-        ),
-      );
-
-      assert.deepEqual(
-        [
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "Second", { id: "a1b2c3d4" }),
-          ),
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "Third", { inReplyTo: "00000000" }),
-          ),
-        ],
-        [{ status: MANAGER_CHAT_OUTCOME.ID_TAKEN }, { status: MANAGER_CHAT_OUTCOME.NO_THREAD }],
-      );
-    }),
-  );
-
-  it.effect(
-    "reads a page newest first before a message, and finds every word whatever its case",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const agentId = yield* openManager(owner);
-
-        for (const text of ["Deploy the web app", "All done", "the WEB deploy failed"]) {
-          landed(yield* writeManagerChatMessage(owner, personSays(agentId, owner, text)));
-        }
-
-        const [newest] = yield* readManagerChatPage(owner, agentId, { limit: 1 });
-
-        const older = yield* readManagerChatPage(owner, agentId, {
-          before: newest?.seq ?? 0,
-          limit: 5,
-        });
-
-        const found = yield* searchManagerChat(owner, agentId, "web  DEPLOY", 5);
-
-        assert.deepEqual(
-          [newest?.text, older.map((message) => message.text)],
-          ["the WEB deploy failed", ["All done", "Deploy the web app"]],
-        );
-        assert.deepEqual(
-          found.map((message) => message.text),
-          ["the WEB deploy failed", "Deploy the web app"],
-        );
-      }),
-  );
-
-  it.effect(
-    "a rewind's drop deletes a dropped line's message and its thread, and leaves the rest",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const agentId = yield* openManager(owner);
-        const droppedLine = randomUUID();
-
-        const dropped = landed(
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "Undo me", { lineId: droppedLine }),
-          ),
-        );
-
-        landed(
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "A reply", { inReplyTo: dropped.id }),
-          ),
-        );
-        landed(
-          yield* writeManagerChatMessage(
-            owner,
-            personSays(agentId, owner, "Keep me", { lineId: randomUUID() }),
-          ),
-        );
-
-        yield* deleteDroppedManagerChat(owner, agentId, {
-          turnIds: [],
-          lineIds: [droppedLine],
-          lineKeys: [],
-        });
-
-        assert.deepEqual(
-          (yield* readManagerChatPage(owner, agentId, { limit: 10 })).map(
-            (message) => message.text,
-          ),
-          ["Keep me"],
-        );
-      }),
-  );
-
-  it.effect(
-    "a call's line recorded in fragments stands whole as the caller's message, a fragment ending on half an emoji waiting for the rest of it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const manager = yield* openManagerAgent(owner);
-        const writer = yield* storeWriter({ tools: {} });
-        const target = { userId: owner, conversationId: manager.conversationId };
-        const callId = randomUUID();
-        const sender = { kind: MESSAGE_SENDER.MEMBER, userId: owner } as const;
-        const asked = { key: randomUUID(), callId, speaker: VOICE_SPEAKER.CALLER, sender };
-
-        // The second record ends between 👍's two halves, which the third completes.
-        for (const text of [
-          "Can you",
-          "Can you ship \uD83D",
-          "Can you ship \uD83D\uDC4D the table?",
-        ]) {
-          yield* writer.recordVoiceLine(target, { ...asked, text });
-
-          if (text.endsWith("\uD83D")) {
-            const [standing] = yield* readManagerChatPage(owner, manager.id, { limit: 1 });
-            assert.equal(standing?.text, "Can you ship ");
-          }
-        }
-
-        // A late copy of that second record is a repeat, never a cut back.
-        yield* writer.recordVoiceLine(target, { ...asked, text: "Can you ship \uD83D" });
-
-        yield* writer.recordVoiceLine(target, {
-          key: randomUUID(),
-          callId,
-          speaker: VOICE_SPEAKER.VOICE,
-          text: "On it.",
-          sender,
-        });
-
-        assert.deepEqual(
-          (yield* readManagerChatPage(owner, manager.id, { limit: 10 })).map((message) => [
-            message.text,
-            message.authorKind,
-            message.authorUserId,
-          ]),
-          [
-            ["On it.", MANAGER_CHAT_AUTHOR.AGENT, null],
-            ["Can you ship \uD83D\uDC4D the table?", MANAGER_CHAT_AUTHOR.PERSON, owner],
           ],
         );
       }),

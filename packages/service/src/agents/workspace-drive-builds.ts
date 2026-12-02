@@ -72,6 +72,7 @@ import {
   pruneWorkspaceDriveTo,
   reportedBroken,
   WorkspaceDriveFills,
+  workspaceDriveWanted,
   workspaceFolderOf,
 } from "./workspace-drive.js";
 import { WORKSPACE_DRIVE_BUILD } from "./workspace-drive-build-bounds.js";
@@ -154,12 +155,30 @@ export const consumeWorkspaceDriveBuild = (
     if (boots.length === 0) return QUEUE_ACKNOWLEDGED;
     const held = new Set(yield* workspaceDriveRepositories(workspaceId));
 
+    // A boot in no repository is a Manager's, which waits for every repository the workspace connects; a read
+    // that failed fills nothing more for it, and it boots on what the drive holds.
+    const wanted = boots.some(({ repository }) => repository === null)
+      ? yield* workspaceDriveWanted(workspaceId).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.failCause(cause)
+              : Effect.as(
+                  Effect.logWarning(
+                    `a workspace's repositories were not read for its drive: ${causeKind(cause)}`,
+                  ),
+                  [],
+                ),
+          ),
+        )
+      : [];
+
     const missing = [
-      ...new Set(
-        boots.flatMap(({ repository }) =>
+      ...new Set([
+        ...boots.flatMap(({ repository }) =>
           repository === null ? [] : [workspaceFolderOf(repository)],
         ),
-      ),
+        ...wanted,
+      ]),
     ].filter((repository) => !held.has(repository));
 
     if (missing.length > 0 && (yield* filledWith(workspaceId, missing)) === BUILD.BUSY) {

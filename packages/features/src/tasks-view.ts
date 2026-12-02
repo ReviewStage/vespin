@@ -205,6 +205,16 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listed: EffectSchema.optionalKey(EffectSchema.Boolean),
   /**
+   * Whether the service answered the task list this session, so what it
+   * lists, its agents and pull requests among them, is the service's word
+   * rather than what the device kept from an earlier session: what a
+   * surface reads before it says a thing the list does not name is gone
+   * (`@repo/host/held-read`'s `taskListStanding`). Absent before the first
+   * answer, as while the list stands drawn from disk, and once the session
+   * ends.
+   */
+  listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
    * had a task there. Absent before an answer says, as one drawn from disk
@@ -938,6 +948,18 @@ export const taskHistoryFollowSchema = EffectSchema.Struct({ taskId: EffectSchem
 export const tasksRevisionParamsSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   seq: descriptionRevisionSeqSchema,
+});
+
+/**
+ * A restore of one revision, as the window hears it: whether it went, and
+ * the revision it took the place of where it wrote one and the history held
+ * names it, which an Undo puts back; none where it changed nothing, as a
+ * restore of the text already standing does, or the history held does not
+ * reach it.
+ */
+export const tasksRestoreAnswerSchema = EffectSchema.Struct({
+  restored: EffectSchema.Boolean,
+  replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
 
 /** The version history's read of one revision, as the window hears it: the revision beside the one before it, or that the service did not answer. */

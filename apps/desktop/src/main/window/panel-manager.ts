@@ -81,6 +81,14 @@ interface PanelManagerOptions {
 }
 
 /**
+ * How long a panel window waits, hidden, for its page to say it drew its
+ * first frame before it is shown anyway: a launch's first draw takes about
+ * a second, and a page that crashed or hung before its root would otherwise
+ * leave the window unseen.
+ */
+const FIRST_DRAW_WAIT_MS = 3_000;
+
+/**
  * Checklist: scripts/evidence.sh validates every capture at WIDTH by HEIGHT.
  *
  * The window the app first opens in: large enough to read a description beside its
@@ -171,6 +179,8 @@ export class PanelManager {
   readonly #windows = new Map<number, BrowserWindow>();
   /** The windows hidden, minimized, or wholly covered since they last showed, the ones whose document is held. */
   readonly #hidden = new WeakSet<BrowserWindow>();
+  /** How each window not yet shown is shown once its page first draws (`drawn`). */
+  readonly #showOnDraw = new WeakMap<BrowserWindow, () => void>();
 
   readonly #material: WindowMaterial;
 
@@ -319,6 +329,25 @@ export class PanelManager {
     return count;
   }
 
+  /**
+   * Shows the panel window whose app has drawn its first frame, the first
+   * time it does, unless something showed it first. A page that never says it
+   * drew, its first read failed and its Reload drawn among them, is shown
+   * anyway (`FIRST_DRAW_WAIT_MS`, or at its renderer's failure).
+   */
+  drawn(webContents: WebContents): void {
+    for (const window of this.#windows.values()) {
+      if (!window.isDestroyed() && window.webContents === webContents) this.#showFirst(window);
+    }
+  }
+
+  /** Shows `window` as its page's first frame does, once, whatever asks first: the frame, the wait for it, or its renderer's failure. */
+  #showFirst(window: BrowserWindow): void {
+    const show = this.#showOnDraw.get(window);
+    this.#showOnDraw.delete(window);
+    show?.();
+  }
+
   /** Whether the panel window's renderer is asking. */
   owns(webContents: WebContents): boolean {
     for (const window of this.#windows.values()) {
@@ -443,9 +472,15 @@ export class PanelManager {
     };
 
     window.webContents.on("did-finish-load", drew);
-    window.once("ready-to-show", () => {
-      if (window.isDestroyed()) return;
-      drew();
+    // Note that the window is shown on its page's first frame drawn rather than on `ready-to-show`, which fires on the empty page before its surface draws, so a launch never stands blank.
+    // A page that never says it drew, its renderer gone or hung or its load failed, is shown anyway after a short wait or at its failure, so the window never stays unseen.
+    const unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
+    onRendererDeath(page, "panel", () => this.#showFirst(window));
+    this.#showOnDraw.set(window, () => {
+      clearTimeout(unseen);
+
+      // Note that a quit waiting on its teardown leaves the window as it stands, so a launch quit before it drew never flashes its window forward.
+      if (window.isDestroyed() || this.#closing()) return;
 
       if (placement.zoomed) window.maximize();
 
@@ -453,6 +488,13 @@ export class PanelManager {
       // taking the keyboard from whatever else is running.
       if (this.#runMode.takesFocus) this.#focusWindow(window);
       else window.showInactive();
+    });
+    // A window shown before its page drew, as the Dock or ⌘N shows it, is the person's from then on, so its first frame shows nothing more and one they closed meanwhile stays closed.
+    window.once("show", () => {
+      if (!this.#showOnDraw.delete(window)) return;
+      clearTimeout(unseen);
+
+      if (placement.zoomed) window.maximize();
     });
     // Closing is hiding, as for any Mac app that keeps working in the
     // background: the app keeps listening for its keys, and the Dock tile, ⌘0,

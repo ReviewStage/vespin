@@ -86,6 +86,7 @@ import {
 } from "@repo/features/agent-wire";
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -654,6 +655,8 @@ export function agentsProcedures(
      * title renames it, written whole, or cleared where it is empty, so the
      * tab falls back to the model's name. `archived` archives the agent,
      * stopping a turn still running first as a Stop does, or brings it back.
+     * A member's Chief of Staff keeps its name and is never archived, either
+     * refused as invalid (`isChiefOfStaff`).
      * `pinned` pins it for the asking member alone, or unpins it.
      * `readMark` reads a Manager's chat through now for the asking member
      * alone (`markAgentRead`), which a look at its page sends; a mark by
@@ -681,6 +684,11 @@ export function agentsProcedures(
     change: signedIn.change.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
       const { body } = input;
+
+      // A member's Chief of Staff keeps its name.
+      if ("title" in body && isChiefOfStaff(agent)) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
 
       if ("title" in body) {
         return yield* committedAgent(

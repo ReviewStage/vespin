@@ -2,7 +2,21 @@
  * shown-agent-read.ts -- where a page's read of one agent stands: named by the task list or by its own read, still being read, or read without it, so a page never stands on reading with no read behind it.
  */
 
+import { AGENT_CALL_FAILURE } from "./agent-view.js";
+import { FAILURE_FACT, type FailureFacts } from "./failure-facts.js";
 import { TASKS_READ } from "./tasks-view.js";
+
+/** What failed beneath an agent's own read the service answered not found, deleted or out of the account's reach, with the facts it carried where it carried any. */
+export function agentGoneFacts(cause: FailureFacts | undefined): FailureFacts {
+  return { ...cause, _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: AGENT_CALL_FAILURE.NOT_FOUND };
+}
+
+/** Whether what failed beneath an agent's own read is the service no longer finding it (`agentGoneFacts`), an answer without the agent rather than a read that may yet name it. */
+export function isAgentGone(cause: FailureFacts | undefined): boolean {
+  return (
+    cause?._tag === FAILURE_FACT.HOSTED_REFUSED && cause.refusal === AGENT_CALL_FAILURE.NOT_FOUND
+  );
+}
 
 /** Where a page's read of its agent stands. */
 export const SHOWN_AGENT = {

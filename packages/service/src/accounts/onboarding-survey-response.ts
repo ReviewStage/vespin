@@ -1,17 +1,3 @@
-/**
- * onboarding-survey-response.ts -- records the answers a new account kept from setup's survey as a response to our onboarding survey in PostHog, which posts it to the team's Slack.
- *
- * The survey is an API survey in PostHog, shown to no one: setup asks its
- * questions, the account keeps its answers (`@repo/settings`'s
- * `OnboardingSurvey`), and each set the service saves is recorded here under
- * a random id with no person profile, never the account's, each answer in its own words and an Other in the
- * person's words where they wrote some. Each question takes several
- * answers, so each is recorded as the list of them, as a multiple-choice
- * question in PostHog holds one. A PostHog destination posts each
- * production response to #signups. Setup
- * keeps a set only where it changed, so a walk back and forth posts once.
- */
-
 import {
   type OnboardingSurvey,
   SURVEY_INTENT_LABEL,
@@ -23,11 +9,6 @@ import {
 import type { Effect } from "effect";
 import { recordSurveyResponse, type SurveyAnswer } from "../events/server-events.js";
 
-/**
- * Our onboarding survey in PostHog: its id, its name, and each question's id
- * and the property PostHog keys its answer by. The questions' words are
- * setup's own (`SURVEY_QUESTION`), which the survey in PostHog repeats.
- */
 const ONBOARDING_SURVEY = {
   ID: "01a1bc2c-e85a-0000-cff1-9061c31dd971",
   NAME: "Onboarding",
@@ -45,7 +26,6 @@ const ONBOARDING_SURVEY = {
   },
 } as const;
 
-/** One answer in the words the survey offers it, or the person's own beside an Other. */
 function wordsOf<Value extends string>(
   labels: Readonly<Record<Value, string>>,
   answer: Value,
@@ -54,7 +34,6 @@ function wordsOf<Value extends string>(
   return answer === SURVEY_OTHER && other !== undefined ? other : labels[answer];
 }
 
-/** What a question was answered, each answer in its words. */
 function responsesOf<Value extends string>(
   labels: Readonly<Record<Value, string>>,
   answers: readonly Value[] | undefined,
@@ -63,7 +42,6 @@ function responsesOf<Value extends string>(
   return answers?.map((answer) => wordsOf(labels, answer, other));
 }
 
-/** Records the account's kept answers as one response to the onboarding survey, once the request has answered. */
 export function onboardingSurveyAnswered(
   userId: string,
   survey: OnboardingSurvey,

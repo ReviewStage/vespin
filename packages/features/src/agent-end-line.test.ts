@@ -1,7 +1,3 @@
-/**
- * agent-end-line.test.ts -- the one press a failed end line ends on, as the iPhone's agent page reads it: Continue where only a new agent goes on, the API keys where the reader's own key was refused, Try again where a message carries the agent on, and none on a stop or a teammate's key; and the key a Try again goes under after the last one's answer.
- */
-
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { endLineReason } from "./agent-continue-model.js";
@@ -15,7 +11,6 @@ import {
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "./agent-view.js";
 import { AGENT_FAILURE, AGENT_STATUS, type AgentFailure, type AgentStatus } from "./agent-wire.js";
 
-/** An ended agent's line, as its page reads it, with nothing continued it and its box open. */
 function ending(status: AgentStatus, failure: AgentFailure | undefined, starter?: string) {
   return {
     status,

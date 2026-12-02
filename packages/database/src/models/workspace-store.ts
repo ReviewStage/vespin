@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { pinnedPictureUrl } from "@repo/features/account-picture";
-import { AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
@@ -848,10 +848,12 @@ interface AgentReachColumns {
   readonly userId: SQLWrapper;
   readonly repository: SQLWrapper;
   readonly organizationId: SQLWrapper;
+  readonly managerRole: SQLWrapper;
+  readonly servesUserId: SQLWrapper;
 }
 
-/** The condition that the account sees the coding agent row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already; `agent` names an alias's row in `agentTable`'s place. */
-export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+/** The condition that the account sees the coding agent row as its GitHub access allows (`seenThroughGitHub`); `agent` names an alias's row in `agentTable`'s place. */
+function agentSeenThroughGitHubBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
   return seenThroughGitHub(userId, {
     access: agent.githubAccess,
     owner: agent.userId,
@@ -860,9 +862,42 @@ export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTabl
 }
 
 /**
+ * The condition that the agent row a statement reads is no member's Chief
+ * of Staff (`MANAGER_ROLE`), or the one that serves the account: a Chief of
+ * Staff is its member's own, so every read of agents keeps it from everyone
+ * else, as if it did not stand. Note that it reads the row's own columns
+ * alone, so it filters the rows a statement's indexes already found and
+ * changes no plan.
+ */
+function chiefOfStaffReadableBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+  return sql`(${agent.managerRole} is distinct from ${MANAGER_ROLE.CHIEF_OF_STAFF} or ${agent.servesUserId} = ${userId})`;
+}
+
+/**
+ * The condition that the agent row a statement reads is the Chief of Staff
+ * of a member other than the account: what `chiefOfStaffReadableBy` keeps
+ * from it, and so a row it never held, which a live read's delta never
+ * names to it, even as gone.
+ */
+export function chiefOfStaffOfAnother(userId: string): SQL {
+  return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
+}
+
+/**
+ * The condition that the account sees the coding agent row: as its GitHub
+ * access allows (`seenThroughGitHub`), and, for a member's Chief of Staff,
+ * only as the member it serves (`chiefOfStaffReadableBy`); for a statement
+ * that gates its workspace already; `agent` names an alias's row in
+ * `agentTable`'s place.
+ */
+export function agentSeenBy(userId: string, agent: AgentReachColumns = agentTable): SQL {
+  return sql`(${agentSeenThroughGitHubBy(userId, agent)} and ${chiefOfStaffReadableBy(userId, agent)})`;
+}
+
+/**
  * The condition that the account reaches the coding agent row itself: it is
- * a member of the agent's workspace, and sees it as its GitHub access
- * allows. It gates
+ * a member of the agent's workspace, and sees it (`agentSeenBy`): as its
+ * GitHub access allows, and a Chief of Staff only as its member. It gates
  * what an agent does as itself, under the member who started it: its own
  * writes and reads by its id or its conversation, and its posts. What a
  * member, or another agent, reads or does to an agent keeps `agentVisibleTo`.
@@ -884,6 +919,23 @@ export function agentReachableBy(userId: string, agent: AgentReachColumns = agen
  * visibility never leaves a working agent mute.
  */
 export function agentVisibleTo(userId: string): SQL {
+  return sql`(${agentReachableBy(userId)} and ${agentTaskReachedBy(userId)})`;
+}
+
+/**
+ * The condition that the account may hand the coding agent row a statement
+ * reads another agent's message (`message_agent`): it may read it
+ * (`agentVisibleTo`), or it is another member's Chief of Staff the account
+ * would see but for whose it is. Note that a Chief of Staff takes messages
+ * from every agent of its workspace while none but its member reads it, so
+ * its id, which its own messages name, is all a sender holds of it.
+ */
+export function agentMessageableBy(userId: string): SQL {
+  return sql`(${memberOfWorkspace(userId, agentTable.organizationId)} and ${agentSeenThroughGitHubBy(userId)} and ${agentTaskReachedBy(userId)})`;
+}
+
+/** The condition that the coding agent row stands on no task, or on one the account reaches (`taskReachableBy`). */
+function agentTaskReachedBy(userId: string): SQL {
   const taskReached = exists(
     queryBuilder
       .select({ one: task.id })
@@ -891,7 +943,7 @@ export function agentVisibleTo(userId: string): SQL {
       .where(and(eq(task.id, agentTable.taskId), taskReachableBy(userId))),
   );
 
-  return sql`(${agentReachableBy(userId)} and (${isNull(agentTable.taskId)} or ${taskReached}))`;
+  return sql`(${isNull(agentTable.taskId)} or ${taskReached})`;
 }
 
 /** The condition that the account sees the task row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already. */

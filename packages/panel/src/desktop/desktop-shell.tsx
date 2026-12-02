@@ -42,6 +42,7 @@ import {
   useCallback,
   useContext,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,6 +59,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   useAdminDoor,
@@ -72,12 +74,14 @@ import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { type HiddenColumns, hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { SignInGate } from "../sign-in-gate.js";
 import { useNamedTask, useTaskListRows } from "../task-list-collections.js";
+import { askChiefComposer } from "../tasks/chief-composer.js";
 import { ChipCards, type TaskFocus } from "../tasks/chip-cards.js";
 import { MentionedAgents } from "../tasks/mentioned-place.js";
 import { NewTaskDialog } from "../tasks/new-task-dialog.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useTaskLooks } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectAdminAccess, selectAdminAccessPending } from "../use-app-state.js";
 import { usePersonRoute } from "../workspace-routes.js";
 import { ADMIN_TITLE, adminFrame } from "./admin-frame.js";
@@ -91,7 +95,7 @@ import { AgentRoutePage } from "./desktop-agent-page.js";
 import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
-import { DesktopHomePage, DesktopTasks } from "./desktop-tasks.js";
+import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
 import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
 import { ManagerPagesHeld } from "./manager-page-held.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
@@ -539,8 +543,9 @@ function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
 }
 
 /**
- * The shortcuts that reach a place from anywhere past the sign-in: a new
- * task, Settings, Home, the Inbox, the tab closed latest, opened again on its
+ * The shortcuts that reach a place from anywhere past the sign-in: a
+ * message to the reader's Chief of Staff, Settings, the Chief of Staff's
+ * chat, the Inbox, the tab closed latest, opened again on its
  * task, the Keyboard shortcuts page that lists them all, and back and
  * forward, which answer whether or not their buttons are drawn.
  */
@@ -568,10 +573,33 @@ function usePlaceCommands(
     APP_COMMAND.FORWARD,
     pastGate && history.canGoForward ? history.onForward : undefined,
   );
+
+  // The reader's Chief of Staff, whose chat ⌘N messages and ⇧⌘H opens; until the live list carries it, ⇧⌘H opens the
+  // workspace's root, which opens on it once it lands, and ⌘N the New task card as it did before there was one.
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
+
   useAppCommand(
     APP_COMMAND.NEW_TASK,
     pastGate && tasks.signedIn
       ? () => {
+          if (chief !== undefined) {
+            // Note that the box is asked for the caret only once the move lands, after Leave where a page held it,
+            // so a question standing a while leaves the ask whole for the chat the move opens.
+            tasks.placeLeave.arrive(openChief, () => {
+              onTabChange(PANEL_TAB.TASKS);
+              askChiefComposer();
+            });
+
+            return;
+          }
+
           // Note that the card stands over whatever place stands, so only Settings, which takes the window, is left for it.
           if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
           tasks.newTask.onOpen();
@@ -581,7 +609,7 @@ function usePlaceCommands(
   useAppCommand(APP_COMMAND.SETTINGS, pastGate ? () => onTabChange(PANEL_TAB.SETTINGS) : undefined);
   useAppCommand(
     APP_COMMAND.HOME,
-    pastGate && tasks.signedIn ? () => overTasks(tasks.onGoHome) : undefined,
+    pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
   );
   // The Inbox stands only while the account keeps one, so ⌘K offers it only then.
   const inboxOn = useInboxOn();
@@ -751,6 +779,8 @@ interface ShellPlacesInput {
   readonly phoneAccount: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
+  /** Whether the task's page stands, read or drawn from its row in the list, so its panel's toggle may be pressed. */
+  readonly taskDrawn: boolean;
   readonly standingIn: boolean;
   readonly inboxKept: boolean;
   /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
@@ -839,6 +869,14 @@ export function DesktopShell({
   const [finishedHere, setFinishedHere] = useState<string>();
   const setup = useSetupGate(tasks, signedInId, finishedHere === signedInId);
 
+  // Note that a window opening on the sign-in, setup, or update screen waits on a person rather than on the launch, so its first usable screen is left untimed.
+  const beforeApp =
+    updateNeeded || gated || (setup === SETUP_GATE.OWED && signedInId !== undefined);
+
+  useEffect(() => {
+    if (beforeApp) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+  }, [beforeApp]);
+
   const keptStanding =
     !gated && tasks.signedIn && tab !== PANEL_TAB.SETTINGS && !tasks.history.open;
 
@@ -917,15 +955,20 @@ export function DesktopShell({
 
   const agentShown = tab === PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
 
-  // Note that while the plan's description is read, the window is named by the task as the list holds it.
-  const readingTask = useNamedTask(
-    tab === PANEL_TAB.TASKS && !standingIn && region.kind === TASK_REGION.READING
+  // Note that while the plan's description was never read on this device, its read failed included, the page draws the
+  // task as the list holds it (`desktop-tasks.tsx`), and the window is named by it.
+  const unreadTask = useNamedTask(
+    tab === PANEL_TAB.TASKS &&
+      !standingIn &&
+      (region.kind === TASK_REGION.READING || region.kind === TASK_REGION.FAILED)
       ? tasks.activeTaskId
       : undefined,
     tasks.typedNames,
   );
 
-  const namedTask = shownTask ?? readingTask;
+  const namedTask = shownTask ?? unreadTask;
+  // Whether the task's page stands, read or drawn from its row, so its panel's toggle stands with it.
+  const taskDrawn = region.kind === TASK_REGION.READY || unreadTask !== undefined;
 
   useWindowTitle(titleSubject(tab, tasks, namedTask, place, inAutomations));
 
@@ -1087,6 +1130,7 @@ export function DesktopShell({
     phoneAccount,
     away,
     descriptionToggle,
+    taskDrawn,
     standingIn,
     inboxKept,
     tasksPagesHeld,
@@ -1129,6 +1173,7 @@ export function ShellPlaces(): React.JSX.Element {
     chipCards,
     newTaskDialog,
     descriptionToggle,
+    taskDrawn,
     setToggleRoom,
     focusHolder,
     inboxKept,
@@ -1260,10 +1305,7 @@ export function ShellPlaces(): React.JSX.Element {
         )}
         {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (
-          <SidePanelChord
-            panel={tasks.sidePanel}
-            disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
-          />
+          <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
         ) : panelToggle ? (
           <div
             ref={setToggleRoom}
@@ -1271,10 +1313,7 @@ export function ShellPlaces(): React.JSX.Element {
             data-edge="end"
             inert={drawerOver}
           >
-            <SidePanelToggle
-              panel={tasks.sidePanel}
-              disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
-            />
+            <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
           </div>
         ) : null}
         {newTaskDialog}
@@ -1409,30 +1448,24 @@ export function StatePlace(): React.JSX.Element {
 }
 
 /**
- * What Home's routes draw in the places' content slot: the page of no task
- * bound, its New task composer, under the workspace listed
- * (`ROUTED_PLACE.HOME`). Note that a task still bound there draws as it
- * does on its own place, because the binding moves one or the other next
- * (`places/place-binding.ts`), and Home drawn for that turn would flash, as
- * on a window opening at `/app` with a task already bound.
+ * What the workspace's root draws in the places' content slot, the address a
+ * window opens on, a workspace is switched to on, and an old Home link
+ * names (`ROUTED_PLACE.HOME`): the reader's Chief of Staff's page, which it
+ * opens in the root's place (`ChiefOfStaffHome`). Note that a task still
+ * bound there draws as it does on its own place, because the binding moves
+ * one or the other next (`places/place-binding.ts`), and the Chief of
+ * Staff opened for that turn would leave the task, as on a window opening
+ * at `/app` with a task already bound.
  */
 export function HomePlace(): React.JSX.Element {
-  const { tasks, room, sidebar, settings, looks, away } = useShellPlaces();
-  const { account } = settings;
+  const { tasks, room, looks, away } = useShellPlaces();
 
   if (tasks.boundFor !== undefined) {
     return <DesktopTasks tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />;
   }
 
   return (
-    <DesktopHomePage
-      tasks={tasks}
-      looks={looks}
-      room={room}
-      away={phoneAway(room, away)}
-      accountName={account.status === ACCOUNT_STATUS.SIGNED_IN ? account.name : undefined}
-      staged={sidebar.staged}
-    />
+    <ChiefOfStaffHomePage tasks={tasks} looks={looks} room={room} away={phoneAway(room, away)} />
   );
 }
 

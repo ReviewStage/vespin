@@ -72,6 +72,7 @@ import {
   sharesUsageData,
   withAppStateDelivery,
 } from "./app-state.js";
+import { HELD_STANDING, type HeldStanding, heldRead } from "./held-read.js";
 
 /**
  * The one rule a window adopts a delivery by. A delivery older than the one
@@ -320,11 +321,7 @@ export const selectTaskListListed = (state: AppStateSnapshot): boolean =>
 /** The account's workspaces, which tell their readers only as the list moves, not as the tasks beside it do. */
 export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspaces;
 
-/**
- * Whether the first read has answered with settings: nothing is drawn over
- * a document without them, and the window reports itself painted on the
- * first that holds them.
- */
+/** Whether the document holds the settings, which the host's bootstrap writes before any window reads it. */
 export const selectSettingsHeld = (state: AppStateSnapshot): boolean =>
   state.settings !== undefined;
 
@@ -1040,6 +1037,27 @@ export function selectInboxFeed(state: AppStateSnapshot): InboxFeed {
   return feed.failed === true ? INBOX_FEED.FAILED : INBOX_FEED.READING;
 }
 
+/**
+ * Where the account's Inbox read stands as a list draws it (`heldRead`), as
+ * a `select`: its rows kept from an earlier session or live, or never read,
+ * failed where its first read failed; never failed while it holds rows.
+ * Note that rows the service answered read as never read while the task
+ * list is still read and no task kept beside them holds them all
+ * (`keptHoldersHoldAll`), as on a device's first sign-in, since a list
+ * groups its threads under the list's tasks and would stand falsely empty
+ * until the list is drawn; rows the device kept draw at once.
+ */
+export function selectInboxStanding(state: AppStateSnapshot): HeldStanding {
+  const feed = state[LIVE_READ.INBOX_ITEMS];
+  const { standing } = heldRead(feed);
+
+  return standing === HELD_STANDING.LIVE &&
+    taskListPending(state.tasks.listStatus) &&
+    !keptHoldersHoldAll(feed)
+    ? HELD_STANDING.NEVER
+    : standing;
+}
+
 /** Whether the tasks kept beside the feed's rows hold every task one of them stands on, so the Inbox groups them all before the task list is drawn. */
 function keptHoldersHoldAll(feed: AppStateSnapshot[typeof LIVE_READ.INBOX_ITEMS]): boolean {
   const kept = new Set((feed.keptHolders ?? NO_KEPT_HOLDERS).map((task) => task.id));
@@ -1223,15 +1241,20 @@ export function selectAgentPinned(agentId: string): (state: AppStateSnapshot) =>
 /**
  * The model and effort an agent starts on where its Start names none, as the
  * panel's model chip reads it: the account's stored default, else the
- * catalog's fallback once the models are read; none before either is read.
+ * catalog's fallback once the models are read and the account is known to
+ * have stored none; none before then, so nothing starts on the fallback while
+ * the account's own choice is on its way.
  */
 export function selectAgentDefault(state: AppStateSnapshot): ModelChoice | undefined {
   const accountId = signedInAccountId(state.account);
 
   if (accountId === undefined) return undefined;
-  const stored = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId]?.rows?.agent;
+  const preferences = state[LIVE_READ.ACCOUNT_PREFERENCES][accountId];
 
-  return agentDefaultOf(stored, state[LIVE_READ.MODELS][accountId] ?? {});
+  // Note that the fallback is the default only once the account's own choice is known absent, so nothing starts on it while the preferences are still on their way; a read that failed falls back, as one that answered none does.
+  if (preferences?.rows === undefined && preferences?.failed !== true) return undefined;
+
+  return agentDefaultOf(preferences?.rows?.agent, state[LIVE_READ.MODELS][accountId] ?? {});
 }
 
 /** Where the account's last Start chose to run an agent, which New task's Runs on starts on (`runs-on-pick.ts`), as a `select`; none before the preferences are read, or where no Start named a place. */
@@ -1248,21 +1271,4 @@ export function selectRepositoryList(
   scope: string,
 ): (state: AppStateSnapshot) => AppHostRead<GitHubRepositoriesAnswer> | undefined {
   return (state) => state[LIVE_READ.REPOSITORY_LISTS][scope];
-}
-
-/** What a read of an answer view holds once it landed; none while it is on its way or failed. */
-export function landedAnswer<Answer extends object>(
-  read: AppHostRead<Answer> | undefined,
-): Exclude<Answer, { failure: unknown }> | undefined {
-  const rows = read?.rows;
-
-  if (rows === undefined || "failure" in rows) return undefined;
-
-  // SAFETY: an answer view is its answer or a failure, and the failure was ruled out above.
-  return rows as Exclude<Answer, { failure: unknown }>;
-}
-
-/** Whether a read of an answer view failed before any answer landed, which its place says rather than reading on for good. */
-export function answerFailed(read: AppHostRead<object> | undefined): boolean {
-  return read?.failed === true || (read?.rows !== undefined && "failure" in read.rows);
 }

@@ -31,6 +31,7 @@ import {
   type AgentSummary,
 } from "@repo/features/agent-wire";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
@@ -64,6 +65,18 @@ function agentStandsStopped(agent: Agent) {
   ]);
 }
 
+/** The agent a delete names, as the account reaches it, refused as invalid where it is a member's Chief of Staff, which goes with its member's account alone. */
+const deletableAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
+  account: string,
+  id: string,
+) {
+  const reached = yield* reachedAgentById(account, id);
+
+  if (isChiefOfStaff(reached.agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return reached;
+});
+
 /**
  * The agent deleted for good, by the steps a task's delete takes for each
  * of its agents (`tasks-procedures.ts`): stopped for good first, then,
@@ -72,7 +85,8 @@ function agentStandsStopped(agent: Agent) {
  * deleted, and its conversation stamped deleted for the purge. A harness
  * that refuses the Stop, an agent with a turn still coming that no Stop can
  * name yet, or one a message woke after the Stop, stands and is refused as
- * not ready.
+ * not ready. A member's Chief of Staff is never deleted, refused as invalid
+ * before anything is stopped; it goes with its member's account alone.
  */
 export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
@@ -83,7 +97,7 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
   yield* stoppedForGood(writer, userId, agent);
 
@@ -93,7 +107,8 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 /**
  * The agent deleted for good as `deletedAgent` deletes one, stopping
  * nothing: refused as not ready where it is starting or running, read
- * under its conversation's lock at the delete itself.
+ * under its conversation's lock at the delete itself, and as invalid for a
+ * member's Chief of Staff.
  */
 export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   account: string,
@@ -103,7 +118,7 @@ export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   HostedRefusal,
   DatabaseServices | HttpClient.HttpClient
 > {
-  const { userId, agent } = yield* reachedAgentById(account, id);
+  const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
 
   return yield* deletedStopped(userId, agent, retiring);

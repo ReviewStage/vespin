@@ -23,6 +23,8 @@ import {
   CONTEXT_WINDOW,
   type ContextWindow,
   contextWindowSchema,
+  MANAGER_ROLE,
+  type ManagerRole,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { automationFiringSchema } from "@repo/features/automation-wire";
@@ -107,6 +109,7 @@ import {
 } from "./message-reads.js";
 import { TaskAgentUnstopped } from "./task-store.js";
 import {
+  agentMessageableBy,
   agentReachableBy,
   agentVisibleTo,
   isWorkspaceMember,
@@ -229,6 +232,8 @@ export interface Agent {
   readonly kind: AgentKind;
   /** A Manager's face, picked as it is made (`manager-faces.ts`); null for a coder, and absent where a caller built the agent without it. */
   readonly face?: ManagerFace | null;
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; null for a shared Manager and a coder, and absent where a caller built the agent without it. */
+  readonly managerRole?: ManagerRole | null;
   readonly createdAt: Date;
   /** Where its runner runs: a Vercel Sandbox, or its starter's Mac; a Vercel Sandbox where unsaid. */
   readonly machine?: AgentMachineKind;
@@ -352,6 +357,8 @@ export type NewAgent = AgentPlace & {
   readonly kind?: AgentKind | undefined;
   /** The face a Manager's creator picked for it; the service's pick where none is named (`manager-faces.ts`), and none for a coder. */
   readonly face?: ManagerFace | undefined;
+  /** The part a Manager plays for the account that starts it (`MANAGER_ROLE`): its Chief of Staff, which serves that account; none for a shared Manager and a coder. */
+  readonly managerRole?: ManagerRole | undefined;
 };
 
 /** A repository a Start names for the agent beside its own: `owner/name` as reached, and the branch its checkout is cloned at, none for its default branch. */
@@ -408,6 +415,7 @@ const AGENT_COLUMNS = {
   githubAccess: agentTable.githubAccess,
   kind: agentTable.kind,
   face: agentTable.face,
+  managerRole: agentTable.managerRole,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -453,6 +461,7 @@ const AGENT_LINE_COLUMNS = {
   githubAccess: agentTable.githubAccess,
   kind: agentTable.kind,
   face: agentTable.face,
+  managerRole: agentTable.managerRole,
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
@@ -561,6 +570,7 @@ const AgentRowSchema = Schema.Struct({
   githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
   kind: Schema.Literals(Object.values(AGENT_KIND)),
   face: Schema.NullOr(managerFaceSchema),
+  managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
@@ -750,6 +760,7 @@ const insertAgent = SqlSchema.findOne({
     machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
     permissionMode: agentPermissionModeSchema,
+    managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     now: Schema.Date,
   }),
   Result: CommittedAgentRowSchema,
@@ -784,6 +795,9 @@ const insertAgent = SqlSchema.findOne({
           machine: write.machine,
           deviceId: write.deviceId,
           permissionMode: write.permissionMode,
+          managerRole: write.managerRole,
+          // Note that a Chief of Staff serves the account it is made under, and no other, so its owner and its member are one.
+          servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
           idempotencyKey: write.idempotencyKey,
           createdAt: write.now,
         })
@@ -986,17 +1000,6 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
   execute: ({ userId, agentId, targetDeviceId }) =>
     Database.use((db) =>
       db.update(agentTable).set({ targetDeviceId }).where(reachableAgent(userId, agentId)),
-    ),
-});
-
-const markTurnFastRefused = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, turnId: Schema.String }),
-  execute: ({ userId, turnId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set({ fastRefused: true })
-        .where(and(eq(turns.userId, userId), eq(turns.id, turnId))),
     ),
 });
 
@@ -2341,6 +2344,32 @@ const findVisibleAgent = SqlSchema.findOneOption({
     ),
 });
 
+const findAgentStarter = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (agentId) =>
+    Database.use((db) =>
+      db
+        .select({ userId: agentTable.userId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .limit(1),
+    ),
+});
+
+const findMessageableAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: AgentRowSchema,
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select(AGENT_COLUMNS)
+        .from(agentTable)
+        .where(and(eq(agentTable.id, agentId), agentMessageableBy(userId)))
+        .limit(1),
+    ),
+});
+
 /** The workspace's agents the account may read whose id opens with the prefix, archived ones among them, newest started first. */
 const findVisibleAgentsByIdPrefix = SqlSchema.findAll({
   Request: Schema.Struct({
@@ -2566,6 +2595,7 @@ export function createAgent(
           machine: started.machine ?? AGENT_MACHINE.VERCEL,
           deviceId: started.deviceId ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+          managerRole: started.managerRole ?? null,
           now,
         }).pipe(
           // An insert that returned no row is the database breaking its own contract, not an outcome.
@@ -3173,6 +3203,34 @@ export function readVisibleAgent(
 }
 
 /**
+ * The account that started the agent under this id, read whoever asks;
+ * nothing for an agent gone. Note that it answers no row of the agent's
+ * but whose it is, for a check the service makes on its own account, such
+ * as whether the agent that sent a line held in a Chief of Staff's queue
+ * may still write to it (`admitsHandedSender`).
+ */
+export function readAgentStarter(agentId: string): AgentStoreEffect<Option.Option<string>> {
+  return Effect.map(
+    findAgentStarter(agentId),
+    Option.map((row) => row.userId),
+  );
+}
+
+/**
+ * The agent under this id, where the account may hand it another agent's
+ * message (`agentMessageableBy`): one it may read, or another member's
+ * Chief of Staff, which takes messages from every agent of its workspace
+ * though none but its member reads it; nothing otherwise. The read
+ * `message_agent` makes of the agent a whole id names.
+ */
+export function readMessageableAgent(
+  userId: string,
+  agentId: string,
+): AgentStoreEffect<Option.Option<Agent>> {
+  return findMessageableAgent({ userId, agentId });
+}
+
+/**
  * The workspace's agents whose id opens with the prefix, where the account
  * may read them (`agentVisibleTo`), archived ones among them, newest started
  * first and at most `limit`; none for a workspace the account is not in. The
@@ -3348,11 +3406,6 @@ export function updateAgentTargetDevice(
   targetDeviceId: string,
 ): AgentStoreEffect<void> {
   return updateAgentTargetDeviceRow({ userId, agentId, targetDeviceId });
-}
-
-/** The account's turn marked as one a step of ran at standard speed because Anthropic refused it Fast; nothing written for a turn the account does not own. */
-export function recordTurnFastRefused(userId: string, turnId: string): AgentStoreEffect<void> {
-  return markTurnFastRefused({ userId, turnId });
 }
 
 /** A turn's count of description notes, as a reservation left it: the turn, and every note it has taken or holds reserved, the reservation's own among them. */

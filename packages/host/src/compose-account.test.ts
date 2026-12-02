@@ -232,7 +232,7 @@ it.effect(
 );
 
 it.effect(
-  "a picture's source carries the account's header only to screens in the host's own process, and is answered nothing elsewhere",
+  "a picture's source, and where every picture stands, carry the account's header only to screens in the host's own process, and are answered nothing elsewhere",
   () =>
     Effect.gen(function* () {
       const kernelIn = (stateRoot: string) =>
@@ -270,6 +270,14 @@ it.effect(
         headers: { authorization: "Bearer access-1", accept: "video/mp4" },
       });
       assert.deepEqual(yield* window.acts.ACCOUNT_PICTURE_SOURCE(picture), {
+        failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
+      });
+      // Where every picture stands is answered on the same terms: the service's origin and the header to the phone alone.
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), {
+        origin: SERVICE_BASE_URL,
+        headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+      });
+      assert.deepEqual(yield* window.acts.ACCOUNT_PICTURE_HEADER(undefined), {
         failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
       });
     }).pipe(Effect.provide([NodeFileSystem.layer, NodePath.layer])),

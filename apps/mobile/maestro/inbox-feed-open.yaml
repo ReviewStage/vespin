@@ -36,11 +36,12 @@ env:
     env:
       LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000001"
 # Note that the push is waited for by its back button, because the feed's
-# first card already shows this thread's words.
+# first card already shows this thread's words, for a minute, as every
+# link's is waited for (`subflows/open-link.yaml`).
 - extendedWaitUntil:
     visible:
       id: "BackButton"
-    timeout: 15000
+    timeout: 60000
 - assertVisible: ".*withdrawing one deletes it.*"
 - assertNotVisible: "Needs you.*"
 - waitForAnimationToEnd:

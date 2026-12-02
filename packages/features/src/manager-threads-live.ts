@@ -33,6 +33,7 @@ import { LIVE_MODE, LIVE_PARAM, type LiveRowOf, liveRead, liveRows, ORDER } from
 import { LIVE_USER_QUERY } from "./live-wire.js";
 import {
   type ManagerChatLiveMessage,
+  managerChatLiveMessageSchema,
   managerChatMessageOf,
   managerChatMessageRowFields,
 } from "./manager-chat-live.js";
@@ -54,26 +55,29 @@ export const MANAGER_THREAD_REPLIES_SHOWN = 3;
  * epoch milliseconds. `readThrough` is the thread's own mark, and null
  * where they made none, whatever their mark of the whole chat.
  */
+const threadRowSchema = EffectSchema.Struct({
+  agentId: EffectSchema.String,
+  rootId: EffectSchema.String,
+  rootSeq: countedNumber,
+  latestSeq: countedNumber,
+  replyCount: countedNumber,
+  managerTitle: EffectSchema.NullOr(EffectSchema.String),
+  managerFace: EffectSchema.NullOr(managerFaceSchema),
+  lastActivityAt: countedNumber,
+  unread: EffectSchema.Boolean,
+  /** Whether a reply of it someone else wrote past the reader's mark mentions them by their person link, any reply's, not only those the row carries, and never its root; absent from a service before it. */
+  mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
+  readThrough: EffectSchema.NullOr(countedNumber),
+  markedUnread: EffectSchema.Boolean,
+  remindAt: EffectSchema.NullOr(countedNumber),
+  remindThrough: EffectSchema.NullOr(countedNumber),
+  /** The message of the thread, its root or a reply, the reader's reminder stands on; null where it stands on the thread as a whole or none stands, and absent from a service before it. */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+});
+
+/** The page's threads, keyed by their roots' `seq`, the latest active first. */
 const THREADS = liveRows({
-  row: EffectSchema.Struct({
-    agentId: EffectSchema.String,
-    rootId: EffectSchema.String,
-    rootSeq: countedNumber,
-    latestSeq: countedNumber,
-    replyCount: countedNumber,
-    managerTitle: EffectSchema.NullOr(EffectSchema.String),
-    managerFace: EffectSchema.NullOr(managerFaceSchema),
-    lastActivityAt: countedNumber,
-    unread: EffectSchema.Boolean,
-    /** Whether a reply of it someone else wrote past the reader's mark mentions them by their person link, any reply's, not only those the row carries, and never its root; absent from a service before it. */
-    mentionsUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
-    readThrough: EffectSchema.NullOr(countedNumber),
-    markedUnread: EffectSchema.Boolean,
-    remindAt: EffectSchema.NullOr(countedNumber),
-    remindThrough: EffectSchema.NullOr(countedNumber),
-    /** The message of the thread, its root or a reply, the reader's reminder stands on; null where it stands on the thread as a whole or none stands, and absent from a service before it. */
-    remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
-  }),
+  row: threadRowSchema,
   key: "rootSeq",
   order: [["latestSeq", ORDER.DESC]],
 });
@@ -122,6 +126,30 @@ export interface ManagerThreadsPageView {
   readonly threads: readonly ManagerThreadView[];
   readonly before?: number;
 }
+
+/** A message of a thread as the devices keep it across a launch: the chat's message, its Manager beside it. */
+const managerThreadMessageSchema = managerChatLiveMessageSchema.mapFields((fields) => ({
+  ...fields,
+  agentId: EffectSchema.String,
+}));
+
+/**
+ * A page of the threads as a reader draws it (`ManagerThreadsPageView`), as
+ * the devices keep it across a launch (`held-kept.ts`): each thread's row,
+ * its root, its latest replies, and the older replies its asks are keyed by,
+ * and where the next older page stands before.
+ */
+export const managerThreadsPageViewSchema = EffectSchema.Struct({
+  threads: EffectSchema.Array(
+    threadRowSchema.mapFields((fields) => ({
+      ...fields,
+      root: managerThreadMessageSchema,
+      replies: EffectSchema.Array(managerThreadMessageSchema),
+      askedEarlier: EffectSchema.Array(managerThreadMessageSchema),
+    })),
+  ),
+  before: EffectSchema.optionalKey(countedNumber),
+});
 
 /** A message's thread within its Manager's chat: its own id for a root, else the root it replies in. */
 function threadOf(message: ManagerThreadMessage): string {

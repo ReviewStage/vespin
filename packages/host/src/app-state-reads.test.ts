@@ -21,9 +21,11 @@ import {
   selectInboxFeed,
   selectInboxHeldBeyondFeed,
   selectInboxHoldings,
+  selectInboxStanding,
   shareAppState,
 } from "./app-state-reads.js";
 import { AppStateStore, initialAppState } from "./client/app-state-store.js";
+import { HELD_STANDING } from "./held-read.js";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, inboxHoldingsAt } from "./inbox-rows.js";
 import { runModeFor } from "./run-mode.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
@@ -193,6 +195,17 @@ describe("selectInboxHoldings", () => {
 
     expect(feedOf(["older", "newer"])).toBe(INBOX_FEED.ANSWERED);
     expect(feedOf(["older"])).toBe(INBOX_FEED.READING);
+  });
+
+  it("stands the rows the device kept at once while the task list is read, an Inbox kept empty among them, and the service's rows over nothing kept as never read until it is drawn", () => {
+    const standingOf = (document: AppStateSnapshot) =>
+      selectInboxStanding(withList(document, TASKS_READ.READING));
+
+    expect(standingOf(documentWith({}, true, []))).toBe(HELD_STANDING.KEPT);
+    expect(standingOf(documentWith(byTask, false, []))).toBe(HELD_STANDING.NEVER);
+    expect(selectInboxStanding(withList(documentWith(byTask, false, []), TASKS_READ.READY))).toBe(
+      HELD_STANDING.LIVE,
+    );
   });
 
   it("groups a Manager's threads, which stand on no task, under the Manager as the list names it, in its workspace alone", () => {

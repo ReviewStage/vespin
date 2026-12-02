@@ -123,6 +123,10 @@
       "entry": ["index.ts", "repository-guard.ts"],
       "project": ["**/*.ts"]
     },
+    "tools/strip-comments": {
+      "entry": ["src/cli.ts", "src/rules.ts"],
+      "project": ["src/**", "tests/**"]
+    },
     "tools/polish": {
       "entry": ["polish-shots.ts"],
       "ignoreDependencies": ["playwright", "vite"]

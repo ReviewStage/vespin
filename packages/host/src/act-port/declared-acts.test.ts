@@ -26,21 +26,9 @@ import type { ActSender } from "./base.js";
 import { declaredActProcedures } from "./declared-acts.js";
 import { type TestActPort, testActPort } from "./testing.js";
 
-/**
- * A declared act, through the act port as a window calls it, over the host
- * that answers it: only a panel of this build's own renderer asks the
- * account's asks; any other window, and a frame this build does not trust,
- * are refused in each ask's own words before the service is asked; a payload
- * its schema does not take is refused the same way; a panel's ask reaches
- * the service once and hears what it answered, a provider key crossing once
- * and never coming back; and an ask whose handler fails, dies, or answers
- * what the act cannot carry is drawn as the act declares.
- */
-
 const PANEL: ActSender = { sender: Symbol("panel"), panel: true };
 const OTHER_WINDOW: ActSender = { sender: Symbol("takeover"), panel: false };
 
-/** The account the host stands signed in to, so an ask reaches the service. */
 const SIGNED_IN = {
   status: ACCOUNT_STATUS.SIGNED_IN,
   id: "user-dana",
@@ -48,10 +36,8 @@ const SIGNED_IN = {
   provider: ACCOUNT_PROVIDER.GITHUB,
 } as const;
 
-/** A synthetic provider key, as Settings carries it once. */
 const PROVIDER_KEY = "sk-proj-synthetic-00000000000000000000abcd";
 
-/** The key as the service keeps it: its hint alone. */
 const KEPT = {
   provider: PROVIDER_KEY_PROVIDER.OPENAI,
   hint: "sk-proj-…abcd",
@@ -60,7 +46,6 @@ const KEPT = {
   statusAt: 1,
 };
 
-/** Each ask's refusal, as the window drew it before the asks were declared. */
 const REFUSAL = {
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_SAVE]: "Couldn't save your API key on this system.",
   [ACCOUNT_ASK_ACT_KIND.PROVIDER_KEYS_REMOVE]: "Couldn't remove your API key on this system.",
@@ -75,7 +60,6 @@ const REFUSAL = {
   [ACCOUNT_ASK_ACT_KIND.DICTATION_TRANSCRIBE]: "Could not transcribe the recording on this system.",
 } as const;
 
-/** Every account ask, each with a payload its schema takes. */
 const ASKS: readonly {
   readonly kind: keyof typeof REFUSAL;
   readonly payload: WireBoundaryInput;
@@ -117,7 +101,6 @@ const ASKS: readonly {
   },
 ];
 
-/** What the host sent the service on an ask's behalf: every request but the reads it opens on its own, which only read. */
 function asksSent<Request extends { readonly method: string }>(requests: readonly Request[]) {
   return requests.filter((request) => request.method !== "GET");
 }
@@ -235,7 +218,6 @@ it.effect(
         return port;
       };
 
-      // The same ask declared with no fallback of its own.
       const unfallen = declaredActs({
         DICTATION_TRANSCRIBE: hostAct({
           input: dictationTranscribeParamsSchema,

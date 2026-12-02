@@ -17,15 +17,16 @@
 
 import type { Harness } from "@repo/agent-runner/protocol";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubWakesOffFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
+import { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
@@ -77,13 +78,41 @@ const agentDeveloperName = (agent: Agent) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-/** Every repository a Manager works in, its own first, which it is told to make its tasks in; none read for a coder, nor where the read fails, and its row's alone is told. */
+/**
+ * The repositories a Manager works in: its workspace's own, read as its
+ * launch starts, those its installations reach and those its members added
+ * on their tokens, each once whatever its case, never another its member's
+ * GitHub reaches; so a repository added since is named at its next launch.
+ * None read for a coder, nor where GitHub or the store does not answer, and
+ * its row's alone is told.
+ */
 const managerRepositories = (userId: string, agent: Agent) =>
   agent.kind !== AGENT_KIND.MANAGER
     ? Effect.succeed(undefined)
-    : readAgentRepositories(userId, agent.id).pipe(
-        Effect.map((entries) => entries.map((entry) => entry.repository)),
-        Effect.tapError(logStoreFailure),
+    : Effect.gen(function* () {
+        const app = yield* GitHubApp;
+
+        const [throughApp, onTokens] = yield* Effect.all(
+          [
+            app.workspaceRepositories(agent.organizationId),
+            listWorkspaceTokenRepositories(userId, agent.organizationId),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        const names = [
+          ...Option.getOrElse(throughApp, () => []).map((one) => one.fullName),
+          ...onTokens.map((row) => row.repository),
+        ];
+
+        return names.filter(
+          (name, at) =>
+            names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === at,
+        );
+      }).pipe(
+        Effect.tapError((failure) =>
+          Effect.logWarning(`a Manager's repositories were not read: ${failure._tag}`),
+        ),
         Effect.orElseSucceed(() => undefined),
       );
 

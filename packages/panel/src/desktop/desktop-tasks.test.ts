@@ -266,7 +266,7 @@ function markupOf(element: ReactElement): string {
   return markup;
 }
 
-test("a listed task draws its name, its status, and the column's tab from its row while its description is still read, which alone waits, and renames from it", () => {
+test("a listed task draws its name, its status, and the column's tab from its row while its description is still read, and renames from it", () => {
   const listed = { ...TASK, status: TASK_STATUS.IN_PROGRESS, priority: TASK_PRIORITY.HIGH };
   /** The rename door the page offers ⌘K, as it stood at the last draw. */
   let renameOffer: ReturnType<typeof useTaskRenameOffer>;
@@ -330,10 +330,6 @@ test("a listed task draws its name, its status, and the column's tab from its ro
     reading.filter((words) => words?.includes("task")),
     [],
     "the page does not wait on the task as a whole",
-  );
-  assert.ok(
-    reading.some((words) => words?.includes("description")),
-    "the description alone says it is read",
   );
   assert.ok(renameOffer, "the page offers its rename");
   act(() => renameOffer?.begin());

@@ -114,7 +114,6 @@ export interface FindTally {
 
 /** The pages that stand in the plan's place, each finding in its words as one scope (`PageFind`). */
 export const FIND_PAGE = {
-  HOME: "home",
   INBOX: "inbox",
   AUTOMATIONS: "automations",
   BOARD: "board",
