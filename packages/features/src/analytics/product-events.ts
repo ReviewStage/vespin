@@ -812,10 +812,7 @@ export interface ProductReturnWindow {
  * the window, the next return's among them. Answers how many tasks it held,
  * their time in all, and the longest.
  */
-export function productReturnHeld(
-  tasks: readonly ProductLongTask[],
-  window: ProductReturnWindow,
-): { readonly count: number; readonly ms: number; readonly longest: number } {
+export function productReturnHeld(tasks: readonly ProductLongTask[], window: ProductReturnWindow) {
   const { from, to, cameBack } = window;
   let count = 0;
   let ms = 0;
