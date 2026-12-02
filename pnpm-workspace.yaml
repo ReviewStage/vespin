@@ -356,7 +356,11 @@ patchedDependencies:
 # above them, so an
 # Inbox answer that moved one thread drew about 31 rows again (STAG-6480's
 # vjinboxid), and each task landing at the top of a Tasks group rebuilt every
-# row of it until the main thread froze (STAG-8803, `lists-new-above.yaml`). It
+# row of it until the main thread froze (STAG-8803, `lists-new-above.yaml`).
+# And it hands a scroll's geometry its `contentInsets`, which `useListNewAbove`
+# reads the list's top from, since the top inset moves as a large title folds
+# or the iPhone Duo hides its bar, so a top remembered from the offset alone
+# read a reader at the very top as away. It
 # patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.
@@ -364,8 +368,8 @@ patchedDependencies:
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
 # binding, a toolbar spacer, a custom face that answers Bold Text, a list
-# that takes every selection handed it, and recycled rows that keep their
-# slots by item.
+# that takes every selection handed it, recycled rows that keep their
+# slots by item, and a scroll geometry's content insets.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change
