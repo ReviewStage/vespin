@@ -2902,8 +2902,20 @@ export function AgentTranscript({
   );
 
   const reduceMotion = useReduceMotion();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom, left, right, top: dbgTop } = useSafeAreaInsets();
   const list = useRef<FlashListRef<TranscriptItem>>(null);
+  const dbg = useRef<Record<string, string | number>>({});
+  const [dbgText, setDbgText] = useState("");
+  const note = (key: string, value: string | number) => {
+    dbg.current[key] = value;
+    setDbgText(
+      Object.entries(dbg.current)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" "),
+    );
+  };
+  const ends = (why: string) =>
+    note(`end_${why}`, (Number(dbg.current[`end_${why}`] ?? 0) || 0) + 1);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
@@ -2957,6 +2969,7 @@ export function AgentTranscript({
 
   // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
   const letGo = useCallback(() => {
+    note("letgo", Number(dbg.current.letgo ?? 0) + 1);
     anchored.current = false;
     setFollowsEnd(false);
   }, []);
@@ -2988,6 +3001,7 @@ export function AgentTranscript({
   useOwnSend(items, () => {
     anchored.current = true;
     setFollowsEnd(true);
+    ends("send");
     list.current?.scrollToEnd({ animated: !reduceMotion });
   });
 
@@ -3013,12 +3027,18 @@ export function AgentTranscript({
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
-  const onContentSize = useCallback(() => {
-    if (anchored.current) list.current?.scrollToEnd({ animated: false });
+  const onContentSize = useCallback((w: number, h: number) => {
+    note("csize", Math.round(h));
+    note("anch", String(anchored.current));
+    if (anchored.current) {
+      ends("size");
+      list.current?.scrollToEnd({ animated: false });
+    }
   }, []);
 
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
+    note("drags", Number(dbg.current.drags ?? 0) + 1);
     anchored.current = false;
     setFollowsEnd(true);
   }, []);
@@ -3031,6 +3051,13 @@ export function AgentTranscript({
 
   // Note that only the reader's own scroll up reads an older page, never the list's as it opens at its newest row, and a read that failed waits for Try again.
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const ne = event.nativeEvent;
+    note("off", Math.round(ne.contentOffset.y));
+    note("minoff", Math.min(Number(dbg.current.minoff ?? 1e9), Math.round(ne.contentOffset.y)));
+    note("ecs", Math.round(ne.contentSize.height));
+    note("lay", Math.round(ne.layoutMeasurement.height));
+    note("cin", `${Math.round(ne.contentInset.top)}/${Math.round(ne.contentInset.bottom)}`);
+    note("anch", String(anchored.current));
     setAway(fromEnd(event.nativeEvent) > LATEST_REACH);
     const pages = olderNow.current;
 
@@ -3041,6 +3068,8 @@ export function AgentTranscript({
 
   const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
+    note("settled", `${Math.round(event.nativeEvent.contentOffset.y)}:${anchored.current}`);
+    note("nsettle", Number(dbg.current.nsettle ?? 0) + 1);
   }, []);
 
   // Note that a drag let go with speed carries on in its momentum, which settles it, so the anchor stays let go until then rather than taken where the finger left, and a room or a keyboard that changes meanwhile never pulls the list back under the reader.
@@ -3110,6 +3139,7 @@ export function AgentTranscript({
 
   // Note that the keyboard rising under a reader at the newest row brings the row up with it, as Messages' does, rather than leaving it behind the keyboard; the list's inset has already grown for it, so its end is the row clear of the bar.
   useEffect(() => {
+    if (keyboard > 0 && anchored.current) ends("kb");
     if (keyboard > 0 && anchored.current) list.current?.scrollToEnd({ animated: !reduceMotion });
   }, [keyboard, reduceMotion]);
 
@@ -3120,6 +3150,7 @@ export function AgentTranscript({
     if (dock === dockWas.current) return;
     dockWas.current = dock;
 
+    if (anchored.current) ends("dock");
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
   }, [dock]);
 
@@ -3128,6 +3159,10 @@ export function AgentTranscript({
       style={[styles.list, { backgroundColor: colors.GROUND }]}
       onLayout={(event) => {
         setWidth(event.nativeEvent.layout.width);
+        note("lh", Math.round(event.nativeEvent.layout.height));
+        note("top", Math.round(dbgTop));
+        note("foot", Math.round(foot));
+        if (anchored.current) ends("layout");
 
         // Note that the list resized under a reader at its end keeps the end in view, as an iPad's page column narrows once the split view stands its sidebar and list beside it and its rows reflow taller, which left a page just opened above its end.
         if (anchored.current) list.current?.scrollToEnd({ animated: false });
@@ -3192,6 +3227,12 @@ export function AgentTranscript({
           accessibilityLabel="Transcript"
         />
       ) : null}
+      <Text
+        accessibilityLabel={`DBG ${dbgText}`}
+        style={{ position: "absolute", top: 300, left: 0, fontSize: 2, opacity: 0.02 }}
+      >
+        .
+      </Text>
       {react === undefined ? null : (
         <IconPickerEmojiSheet
           title={CHAT_ADD_REACTION_WORDS}

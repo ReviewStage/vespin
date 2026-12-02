@@ -34,6 +34,7 @@
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -326,7 +327,7 @@
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
-      "flows": ["agent", "transcript-open", "transcript-switch"]
+      "flows": ["agent", "agent-description", "transcript-open", "transcript-switch"]
     },
     {
       "paths": [
