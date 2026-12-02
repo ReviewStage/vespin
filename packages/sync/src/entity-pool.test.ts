@@ -680,7 +680,7 @@ it.effect("a kept read the store holds nothing of stands empty, with no cursor",
 );
 
 it.effect(
-  "a waiting write sent again goes only once an earlier write on its keys still in flight is answered, and after it where that one comes back unanswered",
+  "a waiting write sent again goes only once the earlier writes on its keys still out are answered, and after them where they come back unanswered",
   () =>
     Effect.gen(function* () {
       const sent: string[] = [];
@@ -712,9 +712,13 @@ it.effect(
 
       const pool = yield* entityPool({ mintKey: () => "key", replayRefused: Effect.void });
 
-      // The first write on row 1 is sent and held in flight; one on row 2 then waits, so the next on row 1 is laid behind it and sent again from there.
+      // The first write on row 1 is sent and held in flight, the second waits on it to be sent; one on row 2 then waits, so the third on row 1 is laid behind it and sent again from there.
       const inFlight = yield* Effect.forkChild(
         pool.write(rename, { id: "1", name: "Triage unread", runs: 0 }),
+      );
+
+      const second = yield* Effect.forkChild(
+        pool.write(rename, { id: "1", name: "Triage starred", runs: 0 }),
       );
 
       yield* settled;
@@ -724,11 +728,16 @@ it.effect(
       const whileInFlight = [...sent];
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(inFlight);
+      yield* Fiber.join(second);
       yield* pool.resend;
       yield* settled;
 
       assert.deepEqual(whileInFlight, ["Triage unread", "Deploy 0", "Deploy 0"]);
-      assert.deepEqual(sent.slice(whileInFlight.length), ["Triage unread", "Triage read"]);
+      assert.deepEqual(sent.slice(whileInFlight.length), [
+        "Triage unread",
+        "Triage starred",
+        "Triage read",
+      ]);
       assert.deepEqual(pool.queued(), []);
     }).pipe(Effect.scoped),
 );
