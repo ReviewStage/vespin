@@ -61,6 +61,7 @@
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
+          "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
