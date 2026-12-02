@@ -59,7 +59,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = () => {
+const agySandbox = (writesLogin: boolean) => {
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
@@ -72,9 +72,10 @@ const agySandbox = () => {
         script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
         script.includes(AGY_PATH.AUTH_STATE)
       ) {
-        const lines = coded
-          ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
-          : ["", ""];
+        const lines =
+          coded && writesLogin
+            ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
+            : ["", ""];
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
@@ -88,7 +89,7 @@ const agySandbox = () => {
   return sandbox;
 };
 
-const openAccounts = (geminiOn: boolean) =>
+const openAccounts = (geminiOn: boolean, writesLogin = true) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -121,7 +122,7 @@ const openAccounts = (geminiOn: boolean) =>
       });
     }
 
-    const sandbox = agySandbox();
+    const sandbox = agySandbox(writesLogin);
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
@@ -342,6 +343,27 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           GEMINI_PLAN_LOGIN.AWAITING_CODE,
         );
         assert.deepEqual(yield* plans, [first]);
+      }),
+  );
+
+  it.effect(
+    "a sign-in after which agy wrote no login file is refused and logged with the path it read",
+    () =>
+      Effect.gen(function* () {
+        const { owner, sandbox, ask, logged } = yield* openAccounts(true, false);
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        yield* ask(owner, PATH.POLL, { loginId });
+        yield* ask(owner, PATH.CODE, { loginId, code: CODE });
+        const login = loginCommand(sandbox.state.commands) ?? assert.fail("no login ran");
+        login.exit = 0;
+
+        const refused = yield* ask(owner, PATH.POLL, { loginId });
+
+        assert.equal(refused.body.outcome, GEMINI_PLAN_LOGIN.REFUSED);
+        assert.ok(
+          logged.some((line) => line.includes(`agy wrote no login file at ${AGY_PATH.TOKEN}`)),
+        );
+        assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
   );
 

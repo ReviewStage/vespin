@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { agyInstallScript, agyPath } from "@repo/agent-runner/agy-install";
-import { AGENT_USER, AGY_PIN } from "@repo/agent-runner/pins";
+import { AGENT_USER, AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
@@ -42,11 +42,11 @@ const SANDBOX_TAG = { PURPOSE: "purpose", GEMINI_PLAN_LOGIN: "gemini-plan-login"
 
 const AGY_HOME = `/home/${AGENT_USER}`;
 
-const AGY_STATE = `${AGY_HOME}/.gemini/antigravity-cli`;
+const AGY_STATE = `${AGY_HOME}/${AGY_FOLDER.IN_HOME}`;
 
 const AGY_FILES = {
-  TOKEN: `${AGY_STATE}/antigravity-oauth-token`,
-  AUTH_STATE: `${AGY_STATE}/cache/acp-auth-state.json`,
+  TOKEN: `${AGY_STATE}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
+  AUTH_STATE: `${AGY_STATE}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
 } as const;
 
 const LOGIN_OUTPUT = `${AGY_HOME}/agy-login.out`;
@@ -266,6 +266,13 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       if (Option.isSome(printed) && (yield* signInKept(owner, row, ring, printed.value, now))) {
         return yield* settle(GEMINI_PLAN_LOGIN.CONNECTED);
+      }
+
+      // Note that agy signed in and exited, so a missing token means the pin's LOGIN_FILES no longer name what it writes.
+      if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
+        yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
+
+        return yield* settle(GEMINI_PLAN_LOGIN.REFUSED);
       }
 
       const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
