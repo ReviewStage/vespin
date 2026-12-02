@@ -90,6 +90,11 @@
       ],
       "additionalProperties": false,
       "description": "A Manager's face, the whole of it, as its Settings pick it: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, worn in the character's place, or neither. Refused for a coding agent."
+    },
+    "instructions": {
+      "type": "string",
+      "maxLength": 20000,
+      "description": "A Manager's instructions, the whole text, which replaces what stands and which it follows from its next turn; empty clears them. Refused for a coding agent."
     }
   },
   "required": [

@@ -37,48 +37,16 @@ import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AUTOMATION_RUNS } from "./automation-run-bounds.js";
 
-/**
- * automation-cadence.ts -- where an automation's firings come from and where they go: its schedule kept in Vercel Schedules, and every firing published to the one queue topic whose consumer records and starts its run.
- *
- * A scheduled automation is one Vercel schedule, named by the automation's
- * id in a namespace of its workspace's id, its cron and IANA zone the
- * trigger's own, since a trigger is five-field cron read in a named zone
- * already (`@repo/features/automation-schedule`); a one-time trigger is a
- * `single` schedule at its date and time, read in its zone the same way.
- * Vercel writes neither kind over the other, nor a one-time schedule whose
- * instant has passed, so such a schedule is deleted and made anew; and a
- * one-time schedule paused or past is kept as none, since it would never
- * fire, and is made again should it be moved on and turned on. Saving an automation
- * keeps its schedule as the automation then stands: made where it is
- * missing, its cron and zone written where it stands, enabled or disabled
- * as the automation is, and deleted once the automation is gone or fires
- * on something else. The schedule publishes to `AUTOMATION_RUNS.TOPIC`, and
- * a webhook's call, a GitHub delivery, and an integration's event publish
- * their firings there too, so every firing is recorded and started by the
- * one consumer (`automation-run-consumer.ts`) and retried by the queue
- * until it is.
- *
- * Note that this is production's alone. Vercel keeps a Preview's dynamic
- * schedules apart from production's, but a Preview's database is a branch
- * of production's, its automations among it, so a Preview that kept their
- * schedules would start production's automations a second time from a
- * copy. Off production the cadence keeps no schedule and publishes
- * nothing: a firing is recorded queued and nothing starts it.
- */
-
-/** A firing published for its run: the automation, the firing's dedupe key, what fired it and when, and the body a webhook or an integration hands its agent. */
 export const automationFiringMessageSchema = Schema.Struct({
   automationId: Schema.String,
   dedupeKey: Schema.String,
   firing: automationFiringSchema,
-  /** When it fired, in epoch milliseconds. */
   firedAt: Schema.Number,
   payload: Schema.optionalKey(Schema.String),
 });
 
 export type AutomationFiringMessage = typeof automationFiringMessageSchema.Type;
 
-/** What the cadence was asked to do when Vercel did not take it. */
 const CADENCE_OPERATION = {
   KEEP: "keep",
   FORGET: "forget",
@@ -87,17 +55,11 @@ const CADENCE_OPERATION = {
 
 type CadenceOperation = (typeof CADENCE_OPERATION)[keyof typeof CADENCE_OPERATION];
 
-/** Vercel Schedules or Queues refused or could not be reached; the code is the API's own where it named one. */
 export class AutomationCadenceUnavailable extends Data.TaggedError("AutomationCadenceUnavailable")<{
   readonly operation: CadenceOperation;
   readonly code: string | undefined;
 }> {}
 
-/**
- * The effect with a refusal of Vercel's, or a store it could not read,
- * logged by its kind and refused as unavailable, an outage the caller may
- * send again.
- */
 export function cadenceOrUnavailable<A, R>(
   effect: Effect.Effect<A, AutomationCadenceUnavailable | TaskStoreFailure, R>,
 ): Effect.Effect<A, HostedRefusal, R> {
@@ -113,33 +75,23 @@ export function cadenceOrUnavailable<A, R>(
   );
 }
 
-/** An automation as its schedule is kept for it. */
 type CadencedAutomation = Pick<
   ScheduledAutomation,
   "id" | "organizationId" | "enabled" | "trigger"
 >;
 
 export interface AutomationCadenceService {
-  /** The automation's schedule kept as the automation stands: made, written, enabled or disabled, or deleted where it fires on no schedule. */
   readonly keep: (
     automation: CadencedAutomation,
   ) => Effect.Effect<void, AutomationCadenceUnavailable>;
-  /** The automation's schedule deleted, once the automation is; none standing is no failure. */
   readonly forget: (
     automation: Pick<CadencedAutomation, "id" | "organizationId">,
   ) => Effect.Effect<void, AutomationCadenceUnavailable>;
-  /** The firing handed on to be recorded and started. */
   readonly publish: (
     firing: AutomationFiringMessage,
   ) => Effect.Effect<void, AutomationCadenceUnavailable | TaskStoreFailure, DatabaseServices>;
 }
 
-/**
- * The firing recorded queued for its automation, answering the automation;
- * nothing where the automation is gone. Note that a firing recorded before
- * under its dedupe key records nothing again and still answers the
- * automation, because a delivery sent again acts on the run the first made.
- */
 export const recordFiring = Effect.fnUntraced(function* (firing: AutomationFiringMessage) {
   const automation = yield* readAutomationToRun(firing.automationId);
 
@@ -154,19 +106,16 @@ export const recordFiring = Effect.fnUntraced(function* (firing: AutomationFirin
   return automation;
 });
 
-/** Off production: no schedule kept, and a firing recorded queued for nothing to start. */
 const RECORDED_ONLY: AutomationCadenceService = {
   keep: () => Effect.void,
   forget: () => Effect.void,
   publish: (firing) => Effect.asVoid(recordFiring(firing)),
 };
 
-/** The API's code for a failure, where it was one of the API's own. */
 function codeOf(cause: unknown): string | undefined {
   return cause instanceof SchedulesApiError ? cause.code : undefined;
 }
 
-/** One call to Vercel, its failure carried with the API's code. */
 function vercelCall<A>(
   operation: CadenceOperation,
   call: () => Promise<A>,
@@ -179,20 +128,17 @@ function vercelCall<A>(
 
 const NOT_FOUND = "not_found";
 
-/** Vercel's codes for a schedule it will not write in place: one moved between cron and once, or a one-time one already past. */
 const REWRITE_REFUSED: readonly string[] = [
   "schedule_type_change_not_allowed",
   "schedule_single_at_passed",
 ];
 
-/** A schedule trigger as Vercel's expression: its cron, or its one date and time. */
 function expressionOf(trigger: ScheduleTrigger): Schedule["expression"] {
   return scheduleRunsOnce(trigger)
     ? { type: "single", at: trigger.at }
     : { type: "cron", cron: trigger.cron };
 }
 
-/** Whether a schedule could never fire as it stands: one-time, and paused or due no more after `now`. */
 function neverFires(
   automation: CadencedAutomation,
   trigger: ScheduleTrigger,
@@ -204,7 +150,6 @@ function neverFires(
   return !automation.enabled || instant === undefined || instant.getTime() <= now;
 }
 
-/** The schedule deleted; one already gone is what was asked. */
 const forgetSchedule = (automation: Pick<CadencedAutomation, "id" | "organizationId">) =>
   vercelCall(CADENCE_OPERATION.FORGET, () =>
     Schedules.delete({ name: automation.id, namespace: automation.organizationId }),
@@ -215,11 +160,6 @@ const forgetSchedule = (automation: Pick<CadencedAutomation, "id" | "organizatio
     ),
   );
 
-/**
- * The schedule written as the automation stands, made where none stands,
- * then switched on or off to match it. Note that it is written before it
- * is made, because every save after the first finds it standing.
- */
 const keepSchedule = Effect.fnUntraced(function* (automation: CadencedAutomation) {
   const { trigger } = automation;
 
@@ -261,7 +201,6 @@ const keepSchedule = Effect.fnUntraced(function* (automation: CadencedAutomation
   }
 });
 
-/** On production: schedules kept in Vercel Schedules under the deployment's own token, and firings sent to the topic. */
 const VERCEL_CADENCE: AutomationCadenceService = {
   keep: keepSchedule,
   forget: forgetSchedule,
@@ -269,17 +208,11 @@ const VERCEL_CADENCE: AutomationCadenceService = {
     Effect.asVoid(vercelCall(CADENCE_OPERATION.PUBLISH, () => send(AUTOMATION_RUNS.TOPIC, firing))),
 };
 
-/** The cadence one runtime has: Vercel's where the runtime provides it, a queued record and nothing more otherwise. */
 export const AutomationCadence = Context.Reference<AutomationCadenceService>(
   "@repo/service/AutomationCadence",
   { defaultValue: () => RECORDED_ONLY },
 );
 
-/**
- * The schedules of automations a delete has already taken deleted at
- * Vercel, one after another, a failure logged as `removeAutomationAs` logs
- * one, since the rows are gone and nothing else would stop them firing.
- */
 export const schedulesForgotten = Effect.fnUntraced(function* (
   schedules: readonly Pick<CadencedAutomation, "id" | "organizationId">[],
 ) {
@@ -300,13 +233,6 @@ export const schedulesForgotten = Effect.fnUntraced(function* (
   );
 });
 
-/**
- * One failed run recorded for an automation turned off because its creator
- * left, so the workspace's owners and admins are told as a failed run is
- * told (`ownFailedAutomationRuns`): the sidebar's mark and the desktop's
- * notice. Note that it is recorded as a "Run now" asked by nobody, since
- * no firing made it.
- */
 const creatorLeftRecorded = Effect.fnUntraced(function* (automation: Automation) {
   const run = yield* recordAutomationRun(automation, {
     dedupeKey: randomUUID(),
@@ -321,15 +247,6 @@ const creatorLeftRecorded = Effect.fnUntraced(function* (automation: Automation)
   });
 });
 
-/**
- * Every automation the account created in the workspace turned off once
- * they are no longer in it, each one's schedule disabled at Vercel, a
- * failure logged, since the row is off and its next firing is skipped, and
- * a failed run recorded for each, so its owners and admins hear of it; the
- * one whose own firing found its creator gone, `fired`, failed already.
- * Note that an automation runs as its creator, so one whose creator left
- * would otherwise fail on every firing with nobody told.
- */
 export const leaverAutomationsPaused = Effect.fnUntraced(function* (
   organizationId: string,
   userId: string,
@@ -356,7 +273,6 @@ export const leaverAutomationsPaused = Effect.fnUntraced(function* (
   );
 });
 
-/** The cadence as the deployment's environment names it: Vercel's on production, and the default anywhere else. */
 export const automationCadenceFromEnvironment = Layer.effect(
   AutomationCadence,
   Effect.map(Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)), (deployment) =>

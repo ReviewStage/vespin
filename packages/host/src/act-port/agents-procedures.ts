@@ -1,18 +1,3 @@
-/**
- * agents-procedures.ts -- the Tasks tab's asks of a task's coding agents whose answer is noted on its way, and its notes of which agent is shown and seen.
- *
- * Only a panel draws a task's agents, so every procedure refuses any
- * other window, in its own sentence. The agents' plain
- * acts and live follows are declared (`contract/agents.ts`) and answered
- * by their composer;
- * those written here are the ones whose answer is noted on its way, by the
- * notices (`@repo/host/agent-notices`), which hold where each agent stands
- * so an end the panel is not looking at is still announced, and which
- * agent's tab and task's Inbox the panel shows, so an item it is
- * looking at is not; and an agent's own pull request, read, is noted as
- * what it published. Nothing else is held here.
- */
-
 import { AGENT_CALL_FAILURE, type AgentAgentAnswer } from "@repo/features/agent-view";
 import { Effect } from "effect";
 import type { AgentNotices } from "../agent-notices.js";
@@ -21,18 +6,14 @@ import type { HostActTable } from "../host-acts.js";
 import { actPort, refuseUnlessPanel } from "./base.js";
 import { declaredAnswer } from "./declared-acts.js";
 
-/** What the agent procedures reach: the acts whose answer they note, and the notices. */
 export interface AgentProceduresDependencies {
-  /** The agents' acts whose answer is noted on its way, each answered by its composer's handler (`HostAssembly`'s). */
   acts: Pick<HostActTable<typeof AGENT_ACTS>, NotedAgentAct>;
-  /** Where every answer's agents and what an agent published are noted, and which agent's tab the panel shows. */
   notices: Pick<
     AgentNotices,
     "observeAgents" | "observeStatus" | "observeMessaged" | "observeTaskGone" | "shown" | "seen"
   >;
 }
 
-/** The agents' acts answered by hand here, so their answer is noted on its way to the panel. */
 type NotedAgentAct =
   | "AGENTS_LIST"
   | "AGENTS_START"
@@ -43,13 +24,13 @@ type NotedAgentAct =
   | "AGENTS_SERVERS"
   | "AGENTS_PERMISSION_MODE"
   | "AGENTS_FACE"
+  | "AGENTS_INSTRUCTIONS"
   | "AGENTS_STOP"
   | "AGENTS_REWIND"
   | "AGENTS_CLEAR"
   | "AGENTS_ARCHIVE"
   | "AGENTS_PIN";
 
-/** The answer as it stands, noted on its way to the panel. */
 function noted<Answer, E>(
   answer: Effect.Effect<Answer, E>,
   note: (answer: Answer) => void,
@@ -85,7 +66,6 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     [AGENT_ACT_KIND.AGENTS_MESSAGES]: actPort[AGENT_ACT_KIND.AGENTS_MESSAGES].effect(function* ({
       input,
     }) {
-      // A worker's page says where the worker stands and what it is called, which is no word on the agent.
       return yield* noted(
         declaredAnswer(AGENT_ACTS.AGENTS_MESSAGES, acts.AGENTS_MESSAGES, input),
         (answer) => {
@@ -132,6 +112,13 @@ export function agentProcedures(dependencies: AgentProceduresDependencies) {
     [AGENT_ACT_KIND.AGENTS_FACE]: actPort[AGENT_ACT_KIND.AGENTS_FACE].effect(function* ({ input }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_FACE, acts.AGENTS_FACE, input));
     }),
+    [AGENT_ACT_KIND.AGENTS_INSTRUCTIONS]: actPort[AGENT_ACT_KIND.AGENTS_INSTRUCTIONS].effect(
+      function* ({ input }) {
+        return yield* notedAgent(
+          declaredAnswer(AGENT_ACTS.AGENTS_INSTRUCTIONS, acts.AGENTS_INSTRUCTIONS, input),
+        );
+      },
+    ),
     [AGENT_ACT_KIND.AGENTS_STOP]: actPort[AGENT_ACT_KIND.AGENTS_STOP].effect(function* ({ input }) {
       return yield* notedAgent(declaredAnswer(AGENT_ACTS.AGENTS_STOP, acts.AGENTS_STOP, input));
     }),

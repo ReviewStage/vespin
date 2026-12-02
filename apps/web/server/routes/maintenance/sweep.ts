@@ -2,9 +2,4 @@ import { maintenanceApp } from "@repo/service/maintenance/maintenance-app";
 import { nativeAgents } from "../../native-agents.js";
 import { routeFromHttpRouter } from "../../route-effect.js";
 
-/**
- * The scheduled sweep's one entry, called by Vercel's cron on the cadence
- * `vercel.json` fixes. The logic lives in `packages/service/src/maintenance/maintenance-sweep.ts`,
- * behind the group in `packages/service/src/maintenance/maintenance-app.ts`.
- */
 export default routeFromHttpRouter(maintenanceApp(), nativeAgents);

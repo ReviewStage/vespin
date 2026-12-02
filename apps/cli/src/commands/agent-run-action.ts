@@ -1,19 +1,8 @@
-/**
- * agent-run-action.ts -- `vespin agent run`: one of a cloud agent's repository's run actions run in its sandbox, or with `--stop` interrupted, as the Run menu over the agent's tabs would.
- *
- * A door over the hosted procedures the Run menu calls (`agents.runAction`
- * and `agents.stopRunAction`), which hold every rule of who may and when:
- * only a cloud agent with a repository has run actions, and a stopped sandbox is refused,
- * never woken (`vespin agent wake` wakes it). The action is named by its id,
- * as `vespin setup actions` lists it.
- */
-
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer } from "../output.js";
 import { askService, session } from "../session.js";
 
-/** `vespin agent run`: a run action run, or stopped, in the agent's sandbox. */
 export const runCommand = Command.make(
   "run",
   {

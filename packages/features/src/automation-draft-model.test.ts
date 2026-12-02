@@ -41,16 +41,8 @@ import {
   TRIGGER_PROVIDER,
 } from "./trigger-catalog.js";
 
-/**
- * An automation as its editor holds it: a schedule read into the picker's
- * terms and written back, what stops a draft saving, its next runs, and the
- * writes that make or change it, each change only what moved. Synthetic
- * ids and words.
- */
-
 const DEFAULTS = { timezone: "America/New_York", owner: AUTOMATION_SCOPE.PERSONAL };
 
-/** A Wednesday morning in New York, in January, so no daylight-saving change is near. */
 const NOW = new Date("2026-01-14T12:00:00Z");
 
 const SAVED: AutomationSummary = {
@@ -124,7 +116,6 @@ test("a Once draft writes its date and time on its zone's clock as the trigger's
   assert.throws(() =>
     Schema.decodeUnknownSync(automationTriggerSchema)({ ...trigger, at: "2026-01-27 09:05" }),
   );
-  // Nine past nine in New York in January is 14:05 UTC.
   assert.deepEqual(draftNextRuns(once, NOW, 2), [Date.parse("2026-01-27T14:05:00Z")]);
 
   const past = { ...once, schedule: { ...once.schedule, date: "2026-01-02" } };
@@ -349,7 +340,6 @@ test("an automation fired by an event keeps its trigger: its schedule fields sto
   assert.equal(changeOf(rescheduled, onEvent, DEFAULTS), undefined);
 });
 
-/** The settings a GitHub trigger a draft writes always states, at a new draft's defaults. */
 const SAID_SETTINGS = { senders: [GITHUB_SENDER.PEOPLE], drafts: false, forks: false };
 
 test("a GitHub trigger's settings are written as the row of choices leaves them, and a change of one is a change of the trigger", () => {
@@ -360,7 +350,6 @@ test("a GitHub trigger's settings are written as the row of choices leaves them,
 
   const opened = automationDraft(onEvent, DEFAULTS);
 
-  // Prereleases speak to a release alone, so an update's trigger is written without them.
   const said = {
     senders: [GITHUB_SENDER.PEOPLE, GITHUB_SENDER.APP_AGENTS],
     moments: [PULL_REQUEST_MOMENT.OPENED, PULL_REQUEST_MOMENT.READY],
@@ -440,7 +429,6 @@ test("a trigger written as a GitHub event or a webhook is made and changed as on
     },
   );
   assert.ok(!sameDraft(opened, { ...opened, githubEvent: GITHUB_TRIGGER_EVENT.PUSH }));
-  // An event chosen, then left for a schedule again, leaves the schedule's draft as it was.
   const scheduled = automationDraft(SAVED, DEFAULTS);
   assert.ok(sameDraft(scheduled, { ...scheduled, githubEvent: GITHUB_TRIGGER_EVENT.PUSH }));
 });
@@ -482,7 +470,6 @@ test("runs land in a new agent each time on the account's default until a model 
     },
   );
   const same = { ...fresh, target: AUTOMATION_TARGET.SAME_AGENT };
-  // None chosen, its first run starts the agent every later run goes to.
   assert.deepEqual(draftProblems(same, false, NOW), {});
   assert.deepEqual(createRequestOf(same, "workspace-acme").target, {
     kind: AUTOMATION_TARGET.SAME_AGENT,
@@ -583,7 +570,6 @@ test("a move to another GitHub event lets go of the filters the event before was
   );
   assert.equal(withGithubEvent(opened, GITHUB_TRIGGER_EVENT.ISSUE_OPENED), opened);
 
-  // Away and back again, the filters let go of are a change the editor can save, since it now shows none.
   const back = withGithubEvent(
     withGithubEvent(opened, GITHUB_TRIGGER_EVENT.PUSH),
     GITHUB_TRIGGER_EVENT.ISSUE_OPENED,
@@ -629,7 +615,6 @@ test("a Sentry trigger opens and writes back as it was given, and moves only whe
   assert.deepEqual(changeOf(moved, saved, DEFAULTS), { trigger: moved.integrationTrigger });
 });
 
-/** A saved automation fired by Sentry alerts from two projects. */
 const ALERTED: AutomationSummary = {
   ...SAVED,
   trigger: {

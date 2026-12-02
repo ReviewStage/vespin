@@ -28,13 +28,6 @@ import {
 } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
-/**
- * inbox-list-model.test.ts -- a thread as a client draws it: what a
- * message's words name in place is drawn there as what it is, a recording as
- * a video, and only what they do not name stands after them, a PDF among it;
- * and the lines of what happened to it, who closed it and where.
- */
-
 const ITEM = "0b6e2f1a-3c4d-4e5f-8a9b-1c2d3e4f5a60";
 const PLAN = "1c7f3a2b-4d5e-4f60-9b0c-2d3e4f5a6b71";
 const STILL = "2d804b3c-5e6f-4071-8c1d-3e4f5a6b7c82";
@@ -45,7 +38,6 @@ const PLAN_PDF = "61c48f70-92a3-44b5-8a51-7c8d9eafb0c6";
 const CHIME = "72d590a1-a3b4-45c6-9b62-8d9eafb0c1d7";
 const ALARM = "83e6a1b2-b4c5-46d7-8c73-9eafb0c1d2e8";
 
-/** One of the item's files' addresses, as an agent's post names it in its words. */
 function address(attachmentId: string): string {
   return inboxAttachmentAddress(
     { kind: LINK_DESTINATION.INBOX_ITEM, taskId: PLAN, itemId: ITEM },
@@ -324,7 +316,6 @@ describe("inboxThreadEventsShown", () => {
   });
 });
 
-/** A thread an agent posted, open on the reader or settled, posted and last changed at the given minutes. */
 function posted(
   id: string,
   agentId: string,
@@ -460,12 +451,10 @@ describe("inboxWaitingAt", () => {
     });
     expect(waiting.get(undefined)?.total).toBe(2);
 
-    // Counted again with nothing moved, each workspace's counts are the very object held, so their readers draw nothing again.
     const kept = inboxWaitingKept(waiting, inboxWaitingAt(groups, undefined, 100).waiting);
 
     expect(kept.get("acme")).toBe(waiting.get("acme"));
 
-    // A thread put away until a reminder comes due is counted again then, not at the next write.
     const reminded = [
       {
         holder: { task },
@@ -512,7 +501,6 @@ describe("inboxKeptSearchWordsOf", () => {
       id === found.id ? found : undefined,
     );
 
-    // A search only the found thread's message answers still finds it, though the phone keeps none of its messages.
     expect(wordsOf(inboxRowOf(found))).toEqual(["Quarter close", "The ledger rounds to even."]);
     expect(wordsOf(posted("kept", "agent-1", INBOX_STATUS.CLOSED, 1, 1))).toEqual([
       "kept",
@@ -524,7 +512,6 @@ describe("inboxKeptSearchWordsOf", () => {
 const READER = { userId: "reader-1", name: "Ada Lovelace" };
 const TEAMMATE = { userId: "teammate-1", name: "Grace Hopper" };
 
-/** A thread titled "Who can withdraw an invite?" holding `thread`, waiting on the reader unless `fields` names another, closed by whom `fields` names. */
 function activityRow(
   status: InboxItem["status"],
   thread: NonNullable<InboxItem["thread"]>,
@@ -547,7 +534,6 @@ function activityRow(
   });
 }
 
-/** The agent's message asking `ask`, open. */
 function askingMessage(ask: WireRecord): NonNullable<InboxItem["thread"]>[number] {
   return {
     id: "message-1",

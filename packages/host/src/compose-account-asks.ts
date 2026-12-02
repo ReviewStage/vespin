@@ -145,7 +145,7 @@ export interface AccountAsksDependencies extends AccountGateDependencies {
   readonly modelsMoved: Effect.Effect<void>;
   /** Every workspace's repositories the windows hold asked again, as a token saved or removed moves them, answering once each has landed (`TasksComposer.repositoriesMoved`); none asks nothing. */
   readonly repositoriesMoved?: Effect.Effect<void>;
-  /** Where the held reads that keep their last answer across a launch keep it, the view choices among them; none keeps nothing past the session. */
+  /** Where the held reads that keep their last answer across a launch keep it, the view choices, the memories and the hosts among them; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
 }
 
@@ -277,6 +277,7 @@ function liveFollows(
       gate,
       pool,
       tell: liveTold(kernel.emit, ACCOUNT_ASK_FOLLOWS.MEMORIES_FOLLOW),
+      held: dependencies.held,
     });
 
     const hosts = yield* heldHosts({
@@ -286,6 +287,7 @@ function liveFollows(
       gate,
       pool,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.HOSTS_FOLLOW),
+      held: dependencies.held,
     });
 
     const machines = yield* heldMachines({

@@ -10,6 +10,8 @@ import {
   sectionOfAgent,
   unplaceWrite,
 } from "@repo/features/task-sections-model";
+import { managerChatUnread } from "@repo/features/workspace-managers-model";
+import { HELD_STANDING } from "@repo/host/held-read";
 import type { UpdateControl } from "@repo/settings/settings-controls";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -47,6 +49,7 @@ import {
   useResizeEdge,
   useRovingKeys,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -83,9 +86,11 @@ import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
+import { ManagerGlyph } from "../tasks/tab-look.js";
 import { useFailedRuns } from "../tasks/use-inbox-slices.js";
 import { type Pins, usePins } from "../tasks/use-pin-writes.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { IDLE_TIMEOUT_MS, useWhenIdle } from "../use-when-idle.js";
 import { ActionMenu, type MenuAction } from "./action-menu.js";
 import { runningRuns } from "./automation-runs-tab.js";
@@ -142,6 +147,9 @@ const WORK_RESERVE = 360;
 
 /** What the Automations row's count counts, as a reader hears it after the figure. */
 const RUNNING_NOUN = "running";
+
+/** What the reader's Chief of Staff's row is called: its fixed name, never its live title, which a rename's typed words stand in before the service answers, since the places stand unmasked in a session replay. */
+const CHIEF_OF_STAFF = "Chief of Staff";
 
 /**
  * The edge of the window's left column, the tasks' sidebar or Settings' page
@@ -349,30 +357,48 @@ function useFloatingSidebar(sidebar: SidebarCollapse): FloatingSidebar {
   return { ...pane, inSight: sidebarInSight(sidebar) };
 }
 
-/** Home's row, heading the places. A press goes to Home from wherever the window stands. */
-function SidebarHomeRow({
+/**
+ * The reader's Chief of Staff's row, heading the places in Home's old seat:
+ * their own Manager, never listed among the workspace's (`useChiefOfStaff`),
+ * its face its glyph and named by its fixed name, unread as its chat is, and
+ * marked while its page stands open. A press opens its chat, from wherever
+ * the window stands; until the live list carries it, the workspace's root,
+ * which opens on it once it lands (`HomePlace`).
+ */
+function SidebarChiefOfStaffRow({
+  agent,
   current,
   disabled,
   onOpen,
   onOpenInTab,
 }: {
+  /** The Chief of Staff; none while the live list carries none yet. */
+  agent: ListedAgent | undefined;
   current: boolean;
   disabled: boolean;
   onOpen: () => void;
   /** Opens the place in a tab of its own, which a middle-click does; none where the window opens no tabs. */
   onOpenInTab: (() => void) | undefined;
 }): React.JSX.Element {
+  const icon =
+    agent?.face === undefined ? (
+      <GLYPH.MANAGER />
+    ) : (
+      <ManagerGlyph face={agent.face} status={agent.status} />
+    );
+
   return (
     <NavItem
-      icon={<EntityGlyph kind={ENTITY_KIND.HOME} />}
+      icon={icon}
       current={current ? NAV_CURRENT.PAGE : undefined}
+      unread={agent !== undefined && managerChatUnread(agent)}
       aria-keyshortcuts={commandKeyshortcuts(APP_COMMAND.HOME)}
       shortcut={<Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />}
       disabled={disabled}
       onClick={onOpen}
       onOpenInTab={onOpenInTab}
     >
-      Home
+      {CHIEF_OF_STAFF}
     </NavItem>
   );
 }
@@ -464,7 +490,7 @@ function SidebarAutomationsRow({
 // Note that the places' rows and the foot are drawn again only as what they show moves,
 // handed steady doors (`placeDoors`), because the column is drawn again on
 // every step between tasks, which moves none of them.
-const HeldHomeRow = memo(SidebarHomeRow);
+const HeldChiefOfStaffRow = memo(SidebarChiefOfStaffRow);
 const HeldInboxRow = memo(SidebarInboxRow);
 const HeldTasksRow = memo(SidebarTasksRow);
 const HeldAutomationsRow = memo(SidebarAutomationsRow);
@@ -625,23 +651,25 @@ interface SidebarColumnProps {
 
 /**
  * Times the window's first usable screen: its start to the sidebar's first
- * task list read answered, saying how many tasks the read answered, every
- * workspace's, since the workspace chosen may not stand yet. A window whose
- * first read fails is left untimed rather than timed through the
- * developer's Retry. Note that a window opening signed out is not left,
- * because every window opens so until the account's session is restored.
+ * task list drawn, kept or the service's, saying how many tasks it held,
+ * every workspace's, since the workspace chosen may not stand yet. A window
+ * whose first read fails is left untimed rather than timed through the
+ * developer's Retry, as one opening on the sign-in screen is by the shell
+ * that draws it (`desktop-shell.tsx`).
  */
 function useFirstUsableSpan(tasks: SidebarTasksControl): void {
-  const { listRead, listFailed } = tasks;
+  const { listStanding } = tasks;
   const collections = useTaskListCollections();
-  // Note that the count is read as the span ends, since the collections hold the read the moment it answers.
+  // Note that the count is read as the span ends, since the collections hold the list the moment it stands.
   useEffect(() => {
-    if (listFailed) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
-    else if (listRead)
+    if (listStanding === HELD_STANDING.NEVER_FAILED) {
+      leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    } else if (listStanding !== HELD_STANDING.NEVER) {
       endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE, () => ({
         [PANEL_SPAN_ATTRIBUTE.TASK_COUNT]: collections.tasks.size,
       }));
-  }, [listRead, listFailed, collections]);
+    }
+  }, [listStanding, collections]);
 }
 
 /**
@@ -797,10 +825,22 @@ function SidebarColumn({
   const preloadAdmin = () => doors.current?.admin.preload();
   // A Manager stands on no task, so its row opens its own page.
   const openManager = (agentId: string) => arriveFor(() => tasks.agentView.onOpen(agentId));
-  const goHome = () => arriveFor(() => tasks.onGoHome());
-  // Home is the place of no task bound, standing on its own route. New task's
-  // composer is on it, so its row draws no Draft pencil for the words shown there.
-  const atHome = onTasks && tasks.atHome;
+
+  // The reader's Chief of Staff heads the places; its row opens its page, or, until the live list carries it, the
+  // workspace's root, which opens on it once it lands (`HomePlace`).
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  const openChief = () =>
+    chief === undefined ? arriveFor(() => tasks.onGoHome()) : openManager(chief.id);
+
+  const atChief =
+    onTasks && (tasks.atHome || (chief !== undefined && tasks.agentView.agentId === chief.id));
+
   const { chosen } = overlay;
 
   // An agent on a task opens its tab there; a Manager, or another agent on no task, opens its own page.
@@ -917,8 +957,6 @@ function SidebarColumn({
   };
 
   const phone = room === SHELL_ROOM.NARROW;
-  // Whether Home's composer is in sight; a person's page stands in Home's place without leaving its page, and draws no composer.
-  const homeComposer = atHome && place !== ROUTED_PLACE.PERSON;
 
   // Each place opens in a tab of its own on a middle-click, at its address under the listed workspace, where the window opens tabs.
   const listedStep =
@@ -929,7 +967,7 @@ function SidebarColumn({
 
   // The places' doors and the foot's, steady across the column's draws, so their rows hold while what they show does.
   const placeDoors = useSteadyDoors({
-    onHome: chosen(goHome),
+    onHome: chosen(openChief),
     onHomeInTab: inTab({ kind: LINK_DESTINATION.HOME }),
     onInbox: chosen(openInbox),
     onInboxInTab: inTab({ kind: LINK_DESTINATION.INBOX }),
@@ -946,8 +984,9 @@ function SidebarColumn({
   const places = phone ? null : (
     <>
       <SidebarPlaces>
-        <HeldHomeRow
-          current={atHome}
+        <HeldChiefOfStaffRow
+          agent={chief}
+          current={atChief}
           disabled={!tasks.signedIn}
           onOpen={placeDoors.onHome}
           onOpenInTab={placeDoors.onHomeInTab}
@@ -1035,20 +1074,15 @@ function SidebarColumn({
         <WorkspaceSwitcher
           tasks={tasks}
           inSight={overlay.inSight}
-          newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
+          newTask={{ onOpen: chosen(newTask) }}
           admin={{ onOpen: chosen(openAdmin), onPreload: preloadAdmin }}
         />
       ) : tasks.signedIn ? (
         // A signed-in account's head holds its workspace's place until the workspace is read, never naming the app as though it were one.
-        <WorkspaceSwitcherSkeleton
-          tasks={tasks}
-          newTask={{ home: homeComposer, onOpen: chosen(newTask) }}
-        />
+        <WorkspaceSwitcherSkeleton tasks={tasks} newTask={{ onOpen: chosen(newTask) }} />
       ) : (
         // New task stands at the app's head while signed out, so it is never out of reach.
-        <ProductIdentity
-          end={<NewTaskButton tasks={tasks} home={homeComposer} onNewTask={chosen(newTask)} />}
-        />
+        <ProductIdentity end={<NewTaskButton tasks={tasks} onNewTask={chosen(newTask)} />} />
       )}
 
       {/* One scroller for the pages' rows and every group, so a short column still leaves the agents room.
@@ -1114,8 +1148,8 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                 />
-                {/* The list is empty before its first read lands, so that it holds none says nothing until the service has answered. */}
-                {tasks.signedIn && !tasks.listRead && !tasks.listFailed ? (
+                {/* A list this device never read is empty until its first read lands, so that it holds none says nothing until then. */}
+                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER ? (
                   <AgentRowsSkeleton widths={LIST_SKELETON} />
                 ) : null}
                 {tasks.signedIn ? null : (

@@ -15,16 +15,6 @@ import { withQueryClient } from "../testing/copy-feedback.js";
 import { PayerValue } from "./agent-payer.js";
 import { AGENT_LEAD, AgentMessage } from "./agent-tab.js";
 
-/**
- * claude-code-transcript.test.ts -- a coding agent on Claude Code stores its
- * calls under the CLI's own tool names, with the CLI's own input and the text
- * the model read as the answer (`claude-code-moments.ts`), and its tab draws
- * each on the renderer our own tool of that kind draws on: its row's verb
- * and subject, and its input and answer once opened. A call to our own MCP
- * server is stored under our tool's name and its answer as that tool's
- * JSON, and is drawn as our tool always is. Synthetic paths and words.
- */
-
 const ESCAPE = String.fromCharCode(27);
 
 const roots: Root[] = [];
@@ -36,7 +26,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** One part as the events route stores a Claude Code call: answered where `output` is given, still running where not. */
 function storedPart(tool: string, input: WireRecord, output?: WireValue): WireRecord {
   return {
     type: `tool-${tool}`,
@@ -47,7 +36,6 @@ function storedPart(tool: string, input: WireRecord, output?: WireValue): WireRe
   };
 }
 
-/** The parts drawn as one turn of the agent's, every target a row opens recorded, and its to-do lists placed as the tab places them where asked. */
 function drawn(part: WireRecord | readonly WireRecord[], todos = false) {
   const message: AgentTranscriptMessage = {
     id: "turn",
@@ -88,7 +76,6 @@ function drawn(part: WireRecord | readonly WireRecord[], todos = false) {
 
 type OpenedResult = { readonly line: string; readonly body: string };
 
-/** What a row says on its line, and everything it shows once its fold is opened. */
 function opened(part: WireRecord): OpenedResult {
   const { container } = drawn(part);
   const line = container.querySelector("summary") ?? assert.fail("the call is a fold's line");
@@ -104,9 +91,7 @@ const CLI_CALLS: readonly {
   readonly tool: string;
   readonly input: WireRecord;
   readonly output: WireValue;
-  /** What the row's line says. */
   readonly line: readonly string[];
-  /** What its opened body shows, of its input and its answer. */
   readonly body: readonly string[];
 }[] = [
   {
@@ -263,7 +248,6 @@ test("Claude Code's Agent is drawn as a subagent's row, named by its description
 
   const line = settled.querySelector<HTMLElement>("[data-subagent-row]") ?? assert.fail("a row");
   act(() => line.click());
-  // With no worker's tab to read it in, the task and the answer fold open under the row.
   assert.ok(settled.textContent?.includes("Find every caller of invoiceTotal"));
   assert.ok(settled.textContent?.includes("Two callers round"));
 });
@@ -365,7 +349,6 @@ test("Claude Code's task calls are drawn as the agent's to-do list as it stood a
     true,
   );
 
-  // The task calls fold together as any calls do; the newest list stands folded inside.
   const fold = container.querySelector("summary") ?? assert.fail("the calls are a fold");
   assert.ok(fold.textContent?.includes("3 tool calls"), fold.textContent ?? "");
   assert.ok(!container.textContent?.includes("Export the invoices"), container.textContent ?? "");
@@ -450,10 +433,8 @@ test("an agent's payer says whose it is: the reader's own, by its name masked fr
   const lines = [...container.querySelectorAll("p")];
   const [own, theirs, named] = lines.map((line) => line.textContent);
   assert.equal(own, "Your Claude plan");
-  // Note that a plan's name may be the account's email, so its words are masked in a screen recording.
   assert.equal(named, "Your Codex plan (ana@work.com)");
   assert.equal(lines[2]?.querySelector("[data-replay-mask]")?.textContent, named);
-  // Note that the chip's face draws the teammate's initial before their name.
   assert.match(theirs ?? "", /Theo Lindqvist’s Anthropic API key · \$0\.42 so far$/);
   assert.doesNotMatch(theirs ?? "", /Your/);
 });
@@ -538,7 +519,6 @@ test.each([
 
     const words = container.textContent ?? "";
     assert.ok(words.includes(`${agent} usage limit reached`), words);
-    // The worker's card says its title alone, since nothing goes on from the worker.
     assert.ok(!words.includes("Send a message to continue"), words);
     assert.ok(!words.includes("usageLimit"), words);
   },

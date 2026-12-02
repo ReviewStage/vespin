@@ -11,15 +11,16 @@ import type { AutomationSummary } from "@repo/features/automation-wire";
 import { AUTOMATION_DELETE_REFUSAL_WORDS } from "@repo/features/automation-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { useConfirmDialog } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
-import { mutationOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions, useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { sendAct, type Unreached, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
-import { automationsQuery, automationsRetryMutation } from "../live-reads.js";
+import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
 
 /**
  * use-automations.ts -- the Automations pages' list: one workspace's automations, held while a page stands, and the writes that make, change, and delete one.
@@ -108,11 +109,11 @@ export const WEBHOOK_SECRET_MUTATION = mutationOptions({
 export function useAutomations(workspaceId: string | undefined) {
   const { mutateAsync: sendCreate } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CREATE));
   const { mutateAsync: sendChange } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_CHANGE));
-  const held = useQuery(automationsQuery(workspaceId));
+  const held = useHeld(automationsQuery(workspaceId));
   const { mutateAsync: retry } = useMutation(automationsRetryMutation());
   // Note that the read keeps one identity while its rows do, so a page memoized on it draws again only as they move.
-  const rows = held.data;
-  const failed = held.isError;
+  const rows = heldValue(held);
+  const failed = held.standing === HELD_STANDING.NEVER_FAILED;
 
   const read = useMemo<AutomationsRead>(() => {
     if (workspaceId === undefined) return undefined;

@@ -1,7 +1,3 @@
-/**
- * github.test.ts -- the GitHub service over a fake HttpClient: what it sends, what a refusal holds, and conditional requests.
- */
-
 import { generateKeyPairSync } from "node:crypto";
 import { assert, describe, it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
@@ -18,7 +14,6 @@ const API = "https://api.github.com";
 const REPOSITORY = { owner: "octo", repo: "hello" } as const;
 const REPOSITORY_URL = `${API}/repos/octo/hello`;
 
-/** A reset far past any clock the test reads, so a primary hold stands for the whole test. */
 const FAR_RESET = "2000000000";
 
 const { privateKey } = generateKeyPairSync("rsa", {
@@ -29,11 +24,9 @@ const { privateKey } = generateKeyPairSync("rsa", {
 
 const Repository = Schema.Struct({ full_name: Schema.String });
 
-/** Whose fiber context a request went out under: the layer's, unless a caller names itself. */
 const CALLER_HEADER = "x-test-caller";
 const Caller = Context.Reference<string>("github.test/Caller", { defaultValue: () => "layer" });
 
-/** One request the fake was sent, whose context it went out under, and the signal that aborts it. */
 interface Sent {
   readonly method: string;
   readonly url: string;
@@ -44,7 +37,6 @@ interface Sent {
 
 type Answer = (sent: Sent) => Response | Promise<Response>;
 
-/** The holds as one shared store would keep them, in memory, keyed by the scope's own fields. */
 function memoryHoldStore(): Layer.Layer<GitHubHoldStore> {
   const holds = new Map<string, GitHubHold>();
   const keyOf = (scope: GitHubRateScope) => JSON.stringify(scope);
@@ -75,14 +67,12 @@ function memoryHoldStore(): Layer.Layer<GitHubHoldStore> {
   );
 }
 
-/** A JSON body GitHub answers with, as the fakes here write them. */
 type AnswerBody = Readonly<Record<string, string | Readonly<Record<string, string>>>>;
 
 function json(body: AnswerBody, status = 200, headers: Record<string, string> = {}): Response {
   return Response.json(body, { status, headers });
 }
 
-/** A mint of an installation token, answered for whichever installation asked. */
 function minted(sent: Sent): Response | undefined {
   const mint = /\/app\/installations\/(\d+)\/access_tokens$/u.exec(sent.url);
 
@@ -99,7 +89,6 @@ function minted(sent: Sent): Response | undefined {
   );
 }
 
-/** The service over a fake that records what it was sent and answers by `answer`. */
 function harness(answer: Answer) {
   const sent: Sent[] = [];
 
@@ -119,7 +108,6 @@ function harness(answer: Answer) {
     return minted(request) ?? answer(request);
   });
 
-  // Note that the client marks each request with the `Caller` of the fiber context it runs under.
   const http = Layer.effect(
     HttpClient.HttpClient,
     Effect.gen(function* () {
@@ -140,7 +128,6 @@ function harness(answer: Answer) {
     throttleGroups: { write: new Bottleneck.Group({ maxConcurrent: 1 }) },
   }).pipe(Layer.provide(Layer.mergeAll(http, memoryHoldStore())));
 
-  /** The requests sent for the repository, as each installation or member asked them. */
   const reads = () => sent.filter((request) => request.url === REPOSITORY_URL);
 
   return { sent, reads, layer };
@@ -185,7 +172,6 @@ describe("GitHub", () => {
       const oauth = github.oauth({ clientId: "Iv1.client", clientSecret: Redacted.make("secret") });
       yield* oauth.refreshToken(Redacted.make("ghr_refresh"));
 
-      // Note that GitHub answers a token request sent as anything but JSON or a form with a 404.
       assert.strictEqual(sent[0]?.headers.get("content-type"), "application/json; charset=utf-8");
     }).pipe(Effect.provide(layer));
   });
@@ -209,7 +195,6 @@ describe("GitHub", () => {
 
       assert.strictEqual(first._tag, "GitHubRateLimited");
       assert.strictEqual(again._tag, "GitHubRateLimited");
-      // The held read was never sent; the other installation's was.
       assert.deepStrictEqual(
         reads().map((request) => request.headers.get("authorization")),
         ["token ghs_installation_1", "token ghs_installation_2"],
@@ -266,7 +251,6 @@ describe("GitHub", () => {
     return Effect.gen(function* () {
       const github = yield* GitHub;
       yield* github.installationToken(installation(4));
-      // Five minutes before the fake's expiry: too little for ten minutes, enough for four.
       yield* TestClock.setTime(
         Date.parse("2099-01-01T00:00:00Z") - Duration.toMillis(Duration.minutes(5)),
       );
@@ -453,7 +437,6 @@ describe("GitHub", () => {
     const branches = `${REPOSITORY_URL}/branches`;
     const firstAsked = Promise.withResolvers<void>();
     const firstAnswer = Promise.withResolvers<Response>();
-    // Note that the listing settles one of two ways: the first page's request aborted before it was answered, or a second page asked for.
     const settled = Promise.withResolvers<string>();
     let answered = false;
 
@@ -549,7 +532,6 @@ describe("GitHub", () => {
         new Response(
           new ReadableStream<Uint8Array>({
             start: (controller) => controller.enqueue(first),
-            // Note that the rest never comes, as a large archive's has not yet when its first bytes are read.
             pull: () => new Promise<void>(() => {}),
           }),
           { headers: { "content-type": "application/x-gzip" } },

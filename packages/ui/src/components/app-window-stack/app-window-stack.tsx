@@ -16,48 +16,6 @@ import { TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { WorkingMark } from "../working-mark/working-mark.js";
 
-/**
- * app-window-stack.tsx -- the apps an agent is using on the developer's Mac, as a stack of their windows floating over its box, or minimized to a pill.
- *
- * The app in front stands as a window: a title bar over the newest window
- * the agent read of it. Every title in the stack, the front's and each one
- * behind it, says the same two things: the app, by its icon and name, and
- * the working mark where the agent is in it now. The front's name is a chip
- * that looks the same on every device and hangs the app's card where the
- * caller hands one (`MacAppCard`); on the Mac the agent uses, where the
- * caller hands `onShowApp`, a press on it brings that app's own window
- * forward. The window stands in a frame of one size whatever its shape,
- * centered on a quiet ground, so the stack keeps still as the apps change,
- * and the picture runs to the card's edge, the card's corner rounding it. A
- * press on the picture opens it full size, where the caller lets the viewer
- * walk the other apps' windows too. As the agent reads the window again, the
- * last picture stands until the next has landed and decoded, then gives way
- * to it in place, so the window never blanks between them; one whose next
- * read does not land keeps the last. A window with no picture yet holds the
- * frame with a spinner while it is read, or with Retry, and as no press,
- * where its read did not land, and an app whose window the agent never read
- * stands as its icon.
- * Where the agent's cursor stands over the window in front, its pointer
- * (`AgentPointer`) is drawn over the picture at that spot, gliding as the
- * agent moves it, as its cursor does on the Mac; the picture may lag a press
- * or two behind it, until the agent reads the window again.
- *
- * The other apps stand behind it as cards peeking out above it, stepping in
- * from the edge as a deck does, at most two: the one used last nearest as
- * its title, a press bringing it forward, and either the next as its title
- * too or, where more stand, the rest as a pile of their icons, a press
- * listing them and a choice bringing one forward. Minimize puts the stack
- * down to its pill (`AppStackPill`), the same pile and the app the agent is
- * in, which brings it back. What stops the turn is the box's own Stop.
- *
- * Its place over the box is the caller's (`className`), as is its width in
- * a narrow room (`--ui-app-window-width`, the frame's own where unset), and
- * it is left out of the screen recording, since a window can hold anything
- * on the developer's screen. It is drawn in Tailwind utilities over the
- * theme, its cards `Card`s.
- */
-
-/** What the stack says. */
 const WORDS = {
   MINIMIZE: "Minimize",
   SHOW_ON_MAC: (name: string) => `Show ${name} on your Mac`,
@@ -68,10 +26,8 @@ const WORDS = {
   APPS_COUNT: (count: number) => `${String(count)} apps`,
 } as const;
 
-/** How many cards stand behind the window in front: past it, the deepest holds the rest as a pile. */
 const MOST_BEHIND = 2;
 
-/** Each icon of a pile by where it stands: the first on top, each after it overlapping the one before and under it. */
 const PILE_PLACE = [
   "z-3",
   "z-2 -ms-actor-overlap",
@@ -79,10 +35,8 @@ const PILE_PLACE = [
   "-ms-actor-overlap",
 ] as const;
 
-/** Each card behind the front window, by its depth from it: stepping in from the edge, the deeper the further. */
 const BEHIND_INSET = ["mx-app-window-peek", "mx-app-window-peek-twice"] as const;
 
-/** The agent's pointer over an app's window: where it stands as a share of the window from its top left, what it does there, the move it stands at, and whether it shows, as it does while the agent works. */
 export interface StackedPointer {
   readonly x: number;
   readonly y: number;
@@ -91,7 +45,6 @@ export interface StackedPointer {
   readonly shown: boolean;
 }
 
-/** An app in the stack: what tells it apart from every other, such as its bundle id, its name, its icon's address, and its newest window, where the agent read one, with the agent's pointer where it stands over that window. Note that two apps may share a name, so the stack knows each by its id and only shows its name. */
 export interface StackedApp {
   readonly id: string;
   readonly name: string;
@@ -104,20 +57,16 @@ export interface StackedApp {
         readonly pointer?: StackedPointer | undefined;
       }
     | undefined;
-  /** The card its name's chip hangs (`MacAppCard`); none where the caller has none. */
   readonly card?: ReactNode;
-  /** A mark set inside its name, before the part it marks: a teammate's face before their machine's name where its title names their machine ("Simulator on Theo's MacBook Pro"); none for the rest. */
   readonly mark?: WordsMark | undefined;
 }
 
-/** A picture of an app's window that landed: its address, and the window's size as it was read. */
 interface LandedWindow {
   readonly url: string;
   readonly width: number;
   readonly height: number;
 }
 
-/** Each app's last landed picture, by its id, with `app` landing at `picture`. */
 function landedWith(
   landed: ReadonlyMap<string, LandedWindow>,
   app: string,
@@ -126,15 +75,6 @@ function landedWith(
   return new Map(landed).set(app, picture);
 }
 
-/**
- * The picture of the front app's window to draw: the last one of that app
- * that landed, held while the next is read, and given up for it only once it
- * has decoded, so swapping the two draws no blank frame; none until one of
- * this app's lands. Note that each app keeps its own, so an app brought back
- * to the front shows its last while its next is read, that the first lands
- * at once, with nothing to hold, and that a next picture that does not land,
- * or does not decode, keeps the last.
- */
 function useLandedWindow(app: StackedApp): LandedWindow | undefined {
   const window = app.window;
   const [landed, setLanded] = useState<ReadonlyMap<string, LandedWindow>>(new Map());
@@ -168,7 +108,6 @@ function useLandedWindow(app: StackedApp): LandedWindow | undefined {
   return held ?? next;
 }
 
-/** Apps as a pile of their icons, at most four, each overlapping the one before it, the first on top. */
 function IconPile({ apps }: { apps: readonly StackedApp[] }): React.JSX.Element {
   return (
     <span className="ui-app-icon-pile inline-flex items-center" aria-hidden="true">
@@ -181,7 +120,6 @@ function IconPile({ apps }: { apps: readonly StackedApp[] }): React.JSX.Element 
   );
 }
 
-/** The window in front, in its frame: the last picture of it that landed, a spinner while its first is read, Retry where that read did not land, or the app's icon where none was read. */
 function WindowFace({
   app,
   landed,
@@ -194,7 +132,6 @@ function WindowFace({
   if (landed !== undefined) {
     const pointer = window?.pointer;
 
-    // Note that the pointer stands over the picture alone, which the tile's face hugs and positions.
     return (
       <>
         <img
@@ -235,10 +172,8 @@ function WindowFace({
   );
 }
 
-/** The window in front on its quiet ground: a press on its picture opens it, but where its first read did not land. */
 function FrontWindow({ app, onOpen }: { app: StackedApp; onOpen: () => void }): React.JSX.Element {
   const landed = useLandedWindow(app);
-  // Note that a window whose read did not land is no press, since its Retry stands on it and the viewer holds no window it could not read.
   const failed = landed === undefined && app.window?.state.kind === PICTURE_STATE.FAILED;
 
   return (
@@ -254,7 +189,6 @@ function FrontWindow({ app, onOpen }: { app: StackedApp; onOpen: () => void }): 
   );
 }
 
-/** The app's icon and name, the same chip on every device, hanging the app's card; a press brings its own window forward where the caller can. */
 function AppName({
   app,
   onShowApp,
@@ -295,7 +229,6 @@ function AppName({
   );
 }
 
-/** A card peeking out above the one in front of it, stepping in from the edge by its depth. */
 function Behind({
   depth,
   children,
@@ -316,7 +249,6 @@ function Behind({
   );
 }
 
-/** An app behind the window in front, as its title: a press brings it forward. */
 function BehindTitle({
   app,
   using,
@@ -347,7 +279,6 @@ function BehindTitle({
   );
 }
 
-/** The apps past the stack's room, as one card of their icons piled: a press lists them, a choice brings one forward. */
 function BehindPile({
   apps,
   using,
@@ -401,30 +332,20 @@ export function AppWindowStack({
   onShowApp,
   className,
 }: {
-  /** What the stack is named to a reader. */
   label: string;
-  /** The apps, the one used last first; nothing is drawn for none. */
   apps: readonly StackedApp[];
-  /** The app in front, by its id; the one used last where it names none of them. */
   shown?: string | undefined;
-  /** The app the agent is in now, by its id; none while it is in none, or done. */
   using?: string | undefined;
-  /** Brings an app forward, by its id. */
   onPick: (id: string) => void;
-  /** Opens the window in front full size. */
   onOpen: () => void;
-  /** Puts the stack down to its pill. */
   onMinimize: () => void;
-  /** Brings an app's own window forward on the Mac, by its id; none where the reader is not at that Mac. */
   onShowApp?: ((id: string) => void) | undefined;
-  /** Its owner's class, to place it and nothing else. */
   className?: string | undefined;
 }): React.JSX.Element | null {
   const front = apps.find((app) => app.id === shown) ?? apps[0];
 
   if (front === undefined) return null;
   const others = apps.filter((app) => app !== front);
-  // Note that past two apps behind, the nearest keeps its title and the rest pile into the deepest card.
   const titled = others.length > MOST_BEHIND ? others.slice(0, MOST_BEHIND - 1) : others;
   const piled = others.slice(titled.length);
 
@@ -469,23 +390,15 @@ export function AppWindowStack({
   );
 }
 
-/**
- * The stack minimized: the apps' icons piled, the one the agent is in first
- * and named, with the working mark; once the agent is done, how many apps
- * the turn used, or the one it used alone. A press brings the stack back.
- */
 export function AppStackPill({
   apps,
   using,
   onRestore,
   className,
 }: {
-  /** The apps, the one used last first; nothing is drawn for none. */
   apps: readonly StackedApp[];
-  /** The app the agent is in now, by its id; none while it is in none, or done. */
   using?: string | undefined;
   onRestore: () => void;
-  /** Its owner's class, to place it and nothing else. */
   className?: string | undefined;
 }): React.JSX.Element | null {
   const named = apps.find((app) => app.id === using) ?? apps[0];

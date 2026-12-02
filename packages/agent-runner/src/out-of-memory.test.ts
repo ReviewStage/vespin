@@ -1,7 +1,3 @@
-/**
- * out-of-memory.test.ts -- which of Claude Code's Bash calls are told as killed out of memory: the line its answer carries for the transcript, the event marking its call for the service, and the words the model reads beside it.
- */
-
 import type { HookInput, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 import { claudeCodeMemoryWatch } from "./out-of-memory.js";
@@ -9,7 +5,6 @@ import { claudeCodeMemoryWatch } from "./out-of-memory.js";
 const GB = 1024 ** 3;
 const CALL = "toolu_oom";
 
-/** Claude Code's Bash answer for a command killed by SIGKILL, as its 2.1.304 CLI wrote it. */
 const KILLED_ANSWER =
   "Exit code 137\n/bin/bash: line 1:  3533 Killed                     pnpm typecheck";
 
@@ -21,7 +16,6 @@ const BASE = {
 
 const SIGNAL = { signal: new AbortController().signal };
 
-/** One Bash call run under the watch, the kernel's count reading each of `kills` in turn: what the model was told, and the answer as posted. */
 async function runCall(
   answer: string,
   kills: readonly (number | undefined)[],

@@ -12,6 +12,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   ACCOUNT_ACT_KIND,
@@ -38,6 +39,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
 import { runAppCommand } from "../app-commands.js";
+import {
+  endWindowSpan,
+  installPanelSpanRecorder,
+  markWindowStart,
+  PANEL_SPAN,
+} from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { type PlaceLeave, usePlaceLeave } from "../places/place-leave.js";
 import type { StepTitle } from "../places/window-steps.js";
@@ -492,7 +499,7 @@ test("while the folded sidebar floats over the work, New task stands once, in it
   assert.equal(page.querySelectorAll('button[aria-label="New task"]').length, 1);
 });
 
-test("the title bar's buttons, each wrapped in its hint, tell a reader the chord that reaches them on the button itself", () => {
+test("the title bar's buttons, each wrapped in its hint, tell a reader the chord that reaches them on the button itself, and New task, which ⌘N no longer opens, none", () => {
   const controls = mount(false).querySelector(".title-bar-controls:not([data-edge])");
   assert.ok(controls, "the title bar's buttons stand");
 
@@ -503,7 +510,7 @@ test("the title bar's buttons, each wrapped in its hint, tell a reader the chord
 
   assert.deepEqual(chords, [
     ["Show sidebar", "Meta+B"],
-    ["New task", "Meta+N"],
+    ["New task", null],
   ]);
 });
 
@@ -543,25 +550,25 @@ function placeRow(page: HTMLElement, name: string): HTMLButtonElement | undefine
   return rowNamed(page.querySelector("aside.desktop-sidebar") ?? page, name);
 }
 
-/** The sidebar's Home row. */
+/** The sidebar's Chief of Staff row, named so while the live list carries none. */
 function homeRow(page: HTMLElement): HTMLButtonElement {
-  return placeRow(page, "Home") ?? assert.fail("the Home row stands");
+  return placeRow(page, "Chief of Staff") ?? assert.fail("the Chief of Staff row stands");
 }
 
-test("the sidebar's Home row is the place shown on Home, and not over the Inbox", () => {
+test("the sidebar's Chief of Staff row is the place shown on the workspace's root, and not over the Inbox", () => {
   assert.equal(homeRow(mount(false)).getAttribute("aria-current"), "page");
   act(() => root?.unmount());
   assert.equal(homeRow(mount(true)).getAttribute("aria-current"), null);
 });
 
-test("a person's page stands over Home with no row of the place under it current", async () => {
+test("a person's page stands over the workspace's root with no row of the place under it current", async () => {
   const page = mount(false, { at: personAt("user-charles") });
   await settle();
 
   assert.equal(homeRow(page).getAttribute("aria-current"), null);
 });
 
-test("Home, pressed or by its chord from Settings, brings the Tasks tab forward on Home", () => {
+test("the Chief of Staff, pressed or by its chord from Settings while none is listed, brings the Tasks tab forward on the workspace's root", () => {
   let home = 0;
   const tabs: PanelTab[] = [];
   mount(false, { onGoHome: () => (home += 1) }, PANEL_TAB.SETTINGS, (tab) => tabs.push(tab));
@@ -664,6 +671,35 @@ test("the window is called by what stands in it: the plan on screen in its own w
     region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
   });
   assert.equal(document.title, "Automations — Acme");
+});
+
+test("a window opening on the sign-in screen leaves its first usable screen untimed, as it waits on a person rather than on the launch", () => {
+  const timed: string[] = [];
+  const uninstall = installPanelSpanRecorder((span) => timed.push(span.name));
+
+  const opened = (account: SettingsPanelProps["account"]) => {
+    markWindowStart();
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const tasks = tasksControl({ signedIn: account.status === ACCOUNT_STATUS.SIGNED_IN });
+    const props = shellProps(tasks, PANEL_TAB.TASKS, ignore, {});
+
+    const shell = createElement(DesktopShell, {
+      ...props,
+      gates: { ...props.gates, accountRequired: true },
+      settings: { ...SETTINGS, account },
+    });
+
+    act(() => root?.render(withQueryClient(underRouter(overListedTasks(tasks, shell)))));
+    // The list's first read lands, as it would once the reader signs in.
+    endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    act(() => root?.unmount());
+  };
+
+  opened({ status: ACCOUNT_STATUS.SIGNED_OUT });
+  opened(SETTINGS.account);
+  uninstall();
+
+  assert.deepEqual(timed, [PANEL_SPAN.WINDOW_FIRST_USABLE]);
 });
 
 /** Lets every promise settled so far run its continuations. */
@@ -819,6 +855,7 @@ test("on a phone the Tasks page stands over a bar of the window's places, its ow
   });
 
   assert.deepEqual(barItems(page).map(barName), [
+    "Chief of Staff",
     "Inbox",
     "Tasks",
     "Automations",
@@ -864,6 +901,7 @@ test("on a phone the places bar stands over the Tasks page though the task left 
   });
 
   assert.deepEqual(barItems(page).map(barName), [
+    "Chief of Staff",
     "Inbox",
     "Tasks",
     "Automations",
@@ -874,6 +912,10 @@ test("on a phone the places bar stands over the Tasks page though the task left 
 
 /** What a reader hears an item named: its words, less what is drawn for the eye alone. */
 function spokenName(item: HTMLElement): string {
+  // Note that a name given outright is what a reader hears, over the words drawn.
+  const named = item.getAttribute("aria-label");
+
+  if (named !== null) return named;
   // SAFETY: a deep clone of an element is an element of the same kind.
   const heard = item.cloneNode(true) as HTMLElement;
 
@@ -931,9 +973,10 @@ test("on a phone the bar's Inbox wears the count of what the Inbox's view lists,
   const none = await mountNarrow({ at: SHELL_AT.BOARD });
   assert.deepEqual(
     barItems(none)
-      .slice(0, 4)
+      .slice(0, 5)
       .map((item) => [spokenName(item), item.textContent]),
     [
+      ["Chief of Staff", "Chief"],
       ["Inbox", "Inbox"],
       ["Tasks", "Tasks"],
       ["Automations", "Automations"],
@@ -1134,7 +1177,7 @@ test("the Automations page stands in the plan's place, titled for the listed wor
 
 /** Every place in the window the developer can stand, as the shell is handed it. */
 const PLACE = {
-  HOME: "Home",
+  HOME: "the workspace's root",
   OTHER_TASK: "another plan",
   INBOX: "the Inbox",
   AGENT_PAGE: "an agent's page",
@@ -1356,6 +1399,34 @@ test("the side panel's toggle stands over a task's details while the panel is le
   assert.ok(toggled, "the toggle is the way out");
 });
 
+test("the side panel's toggle may be pressed beside a task's agents while its description's read failed, since the page draws from its row", async () => {
+  await handBridge();
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [DOCUMENT_TASK] } });
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const control = tasksControl();
+
+  const patch = {
+    region: { kind: TASK_REGION.FAILED },
+    activeTaskId: DOCUMENT_TASK.id,
+    mainTabs: { ...control.mainTabs, tabs: [MAIN_TAB.OVERVIEW, DRAFT_TAB], tab: DRAFT_TAB },
+  } as const;
+
+  const shell = createElement(PlacedShell, { place: PLACE.OTHER_TASK, patch });
+  act(() => root?.render(withQueryClient(underRouter(shell, SHELL_AT.TASK))));
+  await settle();
+
+  const toggle = [...container.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === "Show panel",
+  );
+
+  const disabled = toggle?.disabled;
+  act(() => root?.unmount());
+  container.remove();
+  assert.equal(disabled, false);
+});
+
 test("the side panel's toggle stands for the Inbox's chosen item", async () => {
   const held = holdingInboxChoice({ taskId: DOCUMENT_TASK.id, itemId: "inbox-item-1" });
   await handBridge();
@@ -1404,7 +1475,8 @@ test("⌘F opens a find over every page that stands in the window, and Settings 
   }
 
   assert.deepEqual(found, {
-    [PLACE.HOME]: true,
+    // Note that the root opens on the Chief of Staff's page, whose chat finds in itself once it lands.
+    [PLACE.HOME]: false,
     [PLACE.OTHER_TASK]: true,
     [PLACE.INBOX]: true,
     // Note that an agent's page only opens its agent on its task, so it holds nothing to find.
@@ -1635,7 +1707,11 @@ test("on a phone an open task leads its own row with its way back, the window's 
 
   const fromNowhere = render(undefined, SHELL_ROOM.NARROW);
   await settle();
-  assert.equal(back(fromNowhere).textContent, "Home", "with no page behind, Home");
+  assert.equal(
+    back(fromNowhere).textContent,
+    "Chief of Staff",
+    "with no page behind, the Chief of Staff",
+  );
   act(() => root?.unmount());
   document.body.innerHTML = "";
 

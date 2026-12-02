@@ -1,26 +1,3 @@
-/**
- * use-start.ts -- what New agent and New task start from: the models the account may start an agent on and the model and effort picked among them, the repositories a workspace reaches and the one a task starts in, where its agent runs, and the two starts themselves.
- *
- * Each read is the panel's, followed on the host while a sheet holds it
- * (`ACT_KIND.AGENTS_MODELS_FOLLOW`, `ACT_KIND.TASKS_REPOSITORIES_FOLLOW`)
- * and read from the document the host writes it into. Each start is the act
- * the panel sends: New agent's `AGENTS_START` on the task, and New task's
- * one `TASKS_START`, which makes the task and starts its agent together, as
- * Home's composer does, the pictures attached going with its words as the
- * panel's attachments do, and in the relation picked, as New task's rows
- * start one. Fast, the panel's switch, or Speed in its place for a model
- * with an Ultrafast version, moves the pick among its model's versions,
- * offered where the catalog lists more than one and grayed out with why
- * where it lists one alone (`speedRead`), and a
- * pick of another model keeps the speed where that model has it
- * (`pickedModelId`), as the panel's menu reads them. A start names a model only
- * where one was picked, so an untouched sheet starts on the account's
- * default at the moment it goes, as the panel's does. A read that could not
- * be read before it listed anything says so, in the panel's words, with Try
- * again, which asks the host to read it again (`AGENTS_MODELS_RETRY`,
- * `TASKS_REPOSITORIES_RETRY`), as the panel's menus do.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { type AgentFork, forkStart } from "@repo/features/agent-fork-model";
 import {
@@ -60,7 +37,7 @@ import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead } from "@repo/host/app-state";
 import {
   selectAccount,
   selectAgentDefault,
@@ -69,6 +46,7 @@ import {
   selectRunsOnPick,
   selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
@@ -83,25 +61,21 @@ import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
 
-/** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
 
-/** No devices read yet. */
 const NO_DEVICES: readonly MacOffer[] = [];
 
-/** The row Runs on picks for the cloud, beside each device's id. */
 export const CLOUD = "cloud";
 
-/** What a start that did not go says, or the agent or task it started. */
 export type StartAnswer =
   | { readonly agentId: string; readonly taskId: string }
   | { readonly taskId: string; readonly agentId?: undefined; readonly note?: string | undefined }
   | { readonly refused: string };
 
-/** What a refused agent Start says, by why, naming the device that would not take it where the service said, as the panel's note says it. */
 export function startRefusalWords(refused: RefusedCall): string {
   if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
     return localAgentRefusalWords(refused.localAgentRefusal, refused.refusedDevice);
@@ -114,45 +88,26 @@ export function startRefusalWords(refused: RefusedCall): string {
   return startFailureWords(refused.failure);
 }
 
-/* ----- The model and effort ----- */
-
-/** The model and effort a sheet starts on, and the pickers that change them. */
 export interface ModelPick {
-  /** The models offered, each once, its fast and Ultrafast versions folded under it as the panel's menu folds them. */
   readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
-  /** What the pickers show: the pick, or the account's default where none was made. */
   readonly shown: ModelChoice | undefined;
-  /** What a start names: the pick, or none where nothing was picked. */
   readonly picked: ModelChoice | undefined;
-  /** The model shown, by its base model's id (`readModelChoice`), as the models are listed; none before the default is read. */
   readonly model: string | undefined;
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
-  /** The speeds the shown model runs at, the one picked, and the pick, or Fast resting where the catalog lists it at one speed alone (`speedRead`); none before the default and the catalog are read. */
   readonly speed: SpeedRowChoice | undefined;
-  /** The devices that may run an agent, where the account may run one on its own device; none otherwise. */
   readonly devices: readonly MacOffer[];
-  /** Why the models could not be read, where they listed nothing; none while they read or were read. */
   readonly failed: string | undefined;
-  /** Reads the models again. */
   readonly retry: () => void;
 }
 
-/** What a sheet's models say where they could not be read, in the panel's words. */
 const MODELS_READ_FAILED = readFailedWords("the models");
 
-/** Says on the console a Try again the host refused, which leaves the read as it stood. */
 function retryRefused(what: string): (cause: unknown) => void {
   return (cause) => console.error(`Reading ${what} again did not land.`, cause);
 }
 
-/**
- * The models a picker offers, each once, its fast and Ultrafast versions folded under it,
- * in the order the panel's menu lists them and found as its search finds
- * them (`modelSearchRows`), named as the panel names them; `chosen`, by its
- * base model's id, stays listed before a search however old.
- */
 export function modelOptions(
   catalog: readonly CatalogModel[],
   chosen?: string,
@@ -167,7 +122,6 @@ export function modelOptions(
   }));
 }
 
-/** The efforts a picker offers for the model, as the catalog lists them; none before a model is known. */
 export function effortOptions(
   catalog: readonly CatalogModel[],
   model: string | undefined,
@@ -178,14 +132,6 @@ export function effortOptions(
   }));
 }
 
-/**
- * The platform of one of the account's devices, by its id, as the models'
- * read lists the devices a task may run its agents on; none while that read
- * hasn't landed, or for a device it doesn't name. Note that the read is
- * followed only while a device is named, so a row of a cloud agent reads
- * nothing, and a row of a device's agent draws its platform's mark on a
- * cold launch without waiting for a sheet to read the devices.
- */
 export function useDevicePlatform(deviceId: string | undefined): DevicePlatform | undefined {
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -198,12 +144,10 @@ export function useDevicePlatform(deviceId: string | undefined): DevicePlatform 
   return data?.rows?.macs?.find((device) => device.deviceId === deviceId)?.platform;
 }
 
-/** The models the account may start an agent on, followed while the screen that reads them stands, and the read itself: none before it lands. */
 export function useModelCatalog(): ModelsAnswer | undefined {
   return useModelsRead()?.rows;
 }
 
-/** The models' read as the host holds it, followed while the screen that reads it stands: its rows once read, and whether it failed. */
 function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   const acts = useHostActs();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -212,7 +156,6 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
-/** Whether the workspace has Gemini on, so its models are offered there (`modelsInWorkspace`); off while none is named or read. */
 export function useGeminiOn(workspaceId: string | undefined): boolean {
   const select = useMemo(
     () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
@@ -222,15 +165,6 @@ export function useGeminiOn(workspaceId: string | undefined): boolean {
   return useQuery({ ...appStateQuery, select }).data === true;
 }
 
-/**
- * The models the account may start an agent on in the workspace named,
- * Gemini's only where it has Gemini on, followed while the sheet
- * stands, and the model and effort picked among them: the account's default
- * until a pick is made, and on a change of model the effort the panel's
- * menu keeps (`effortFor`). A sheet opened from a suggestion starts on the
- * suggestion's model and effort (`seed`), as the panel's draft lays them on
- * its chip.
- */
 export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
@@ -240,7 +174,6 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
   const geminiOn = useGeminiOn(workspaceId);
 
-  // Note that a pick of Gemini's stands only while the workspace has Gemini on, so a sheet moved to a workspace with it off stands on the default again.
   const picked =
     kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
       ? undefined
@@ -253,7 +186,6 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
   const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
-  // Note that a move between models or speeds keeps the effort where the new one lists it, else the nearest it lists, as the panel's menu does.
   const pickAt = (id: string) => {
     const next = choiceAtModel(catalog, id, shown ?? {});
 
@@ -278,9 +210,7 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
             picked: speeds.speed,
             onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
-    // Note that a device still setting itself up takes no agent, so it is not offered.
     devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
-    // Note that a read that failed while the phone does not reach the service says nothing, since the app's one offline notice said why.
     failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
@@ -288,7 +218,6 @@ export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice
   };
 }
 
-/** Runs on's options: Cloud, then each device that may run the agent, by its name. */
 export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption[] {
   return [
     { id: CLOUD, label: RUNS_ON_WORDS.CLOUD },
@@ -296,11 +225,6 @@ export function runsOnOptions(devices: readonly MacOffer[]): readonly PickOption
   ];
 }
 
-/**
- * Runs on's pick: the account's last, the place its last Start named on any
- * device (`selectRunsOnPick`), where that device is offered, else Cloud,
- * until the sheet picks another.
- */
 export function useRunsOnPick(
   devices: readonly MacOffer[],
 ): readonly [string, (place: string) => void] {
@@ -316,72 +240,47 @@ export function useRunsOnPick(
   return [picked ?? lastRow, setPicked];
 }
 
-/** Where a start runs its agent, as it names it: the cloud, or a device by its id. */
 export function runsOnOf(place: string) {
   return place === CLOUD
     ? { machine: AGENT_MACHINE.VERCEL }
     : { machine: AGENT_MACHINE.DEVICE, deviceId: place };
 }
 
-/* ----- The repository ----- */
-
-/** The repositories a task may start in, and the one it starts in until another is picked. */
 export interface RepositoryPick {
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
-  /** The repository chosen for this task, picked or the draft's, as a draft keeps it; none where `picked` is the starting default. */
   readonly chosen: string | undefined;
   readonly pick: (repository: string) => void;
-  /** Whether the repositories were read, so none listed means the workspace reaches none. */
   readonly read: boolean;
-  /** Why the repositories could not be read, where they listed nothing; none while they read or were read. */
+  readonly live: boolean;
   readonly failed: string | undefined;
-  /** Reads the workspace's repositories again. */
   readonly retry: () => void;
 }
 
-/** The repositories a workspace's GitHub reaches, by full name, whether their list has been read or could not be, and what reads it again. */
 export interface WorkspaceRepositories {
   readonly listed: readonly string[];
   readonly read: boolean;
-  /** Whether the list could not be read before it listed anything. */
+  readonly live: boolean;
   readonly failed: boolean;
-  /** Reads the workspace's repositories again. */
   readonly retry: () => void;
 }
 
-/** No repositories read yet. */
 const NO_REPOSITORIES: readonly string[] = [];
 
-/**
- * The repositories the workspace's GitHub reaches, followed while the
- * screen that reads them stands, as the panel's chooser follows them
- * (`TASKS_REPOSITORIES_FOLLOW`); none before a workspace is named.
- */
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.TASKS_REPOSITORIES_FOLLOW]({ workspaceId: id }));
-
-  const select = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.rows;
-  }, [workspaceId]);
-
-  const failedSelect = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.failed === true;
-  }, [workspaceId]);
-
-  const { data: rows } = useQuery({ ...appStateQuery, select });
-  const { data: failed = false } = useQuery({ ...appStateQuery, select: failedSelect });
+  const read = useHeld(useMemo(() => selectRepositoryList(workspaceId ?? ""), [workspaceId]));
+  const rows = heldValue(read);
+  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
+  const live = read.standing === HELD_STANDING.LIVE;
 
   return useMemo(
     () => ({
       listed: rows?.repositories.map(({ fullName }) => fullName) ?? NO_REPOSITORIES,
       read: rows !== undefined,
-      failed: failed && rows === undefined,
+      live,
+      failed,
       retry: () => {
         if (workspaceId === undefined) return;
         acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(
@@ -389,24 +288,15 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
         );
       },
     }),
-    [rows, failed, workspaceId, acts],
+    [rows, live, failed, workspaceId, acts],
   );
 }
 
-/**
- * The repositories the workspace's GitHub reaches, followed while the sheet
- * stands, and the one a task starts in: the pick, else the newest the
- * account's tasks were about that the workspace reaches, else the first it
- * lists, as Home's chip starts. A draft's repository (`drafted`) stands
- * until another is picked while the workspace reaches it, and gives way
- * otherwise; it may be named after the sheet opens, as a saved draft is
- * once its workspace is known.
- */
 export function useRepositoryPick(
   workspace: Workspace | undefined,
   drafted?: string | undefined,
 ): RepositoryPick {
-  const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const { listed, read, live, failed, retry } = useWorkspaceRepositories(workspace?.id);
   const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
   const tasks = useRecentTasks();
@@ -416,11 +306,15 @@ export function useRepositoryPick(
   const reached = (repository: string) =>
     workspace !== undefined &&
     workspaceReaches(workspace, repository) &&
-    (!read || listed.includes(repository));
+    (!live || listed.includes(repository));
 
   const starting = recent.find(reached) ?? listed[0];
-  // Note that a draft's repository may be one the workspace it opens in no longer reaches, so it stands only while it does.
-  const chosen = picked ?? (drafted !== undefined && reached(drafted) ? drafted : undefined);
+
+  const pickStands = picked !== undefined && (!live || listed.includes(picked));
+
+  const chosen =
+    (pickStands ? picked : undefined) ??
+    (drafted !== undefined && reached(drafted) ? drafted : undefined);
 
   return {
     options: listed.map((repository) => ({
@@ -432,35 +326,24 @@ export function useRepositoryPick(
     chosen,
     pick: setPicked,
     read,
-    // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
+    live,
     failed:
       failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
     retry,
   };
 }
 
-/* ----- The starts ----- */
-
-/** The words, pictures, and choices a start carries. */
 interface StartAsk {
-  /** The words the agent starts on; none for Talk's, which starts it blank, its first words said on the call. */
   readonly prompt: string | undefined;
-  /** The pictures attached, in the order attached; none where nothing is. */
   readonly attachments: readonly AgentAttachment[] | undefined;
   readonly picked: ModelChoice | undefined;
   readonly runsOn: string;
 }
 
-/** What a start hands its agent: the words, or nothing for Talk's blank start. */
 function briefOf(prompt: string | undefined) {
   return prompt === undefined ? { blank: true } : { prompt };
 }
 
-/**
- * New agent's start on a task, as the panel's draft sends it
- * (`AGENTS_START`): under one key for the sheet, so a retry after no answer
- * starts the agent once.
- */
 export function useStartAgent(taskId: string): (ask: StartAsk) => Promise<StartAnswer> {
   const acts = useHostActs();
   const [key] = useState(randomUUID);
@@ -481,13 +364,6 @@ export function useStartAgent(taskId: string): (ask: StartAsk) => Promise<StartA
   };
 }
 
-/**
- * New agent's start as a fork, as the panel's forked draft sends it
- * (`forkStart`): from the source at its message, the words and pictures as
- * a note, the choice only where one was picked, since a fork otherwise runs
- * on its source's, and where it runs left to its source's; under one key
- * for the page, so a retry after no answer starts the agent once.
- */
 export function useStartFork(
   taskId: string,
   fork: AgentFork,
@@ -513,13 +389,11 @@ export function useStartFork(
   };
 }
 
-/** Where a new task stands: the workspace and repository it starts in, and the relation it starts in where one was picked. */
 interface TaskPlace {
   readonly repository: string | undefined;
   readonly relation: TaskCreateRelation | undefined;
 }
 
-/** Whether a relation puts the new task in another's tree, which works in that task's repository. */
 export function inTree(relation: TaskCreateRelation | undefined): boolean {
   return (
     relation?.kind === TASK_CREATE_RELATION_KIND.SUB_TASK_OF ||
@@ -527,7 +401,6 @@ export function inTree(relation: TaskCreateRelation | undefined): boolean {
   );
 }
 
-/** What a start names of where its task stands: its workspace, its repository but in another's tree, whose repository the service takes, and its relation. */
 function placeOf(workspaceId: string | undefined, { repository, relation }: TaskPlace) {
   return {
     ...(workspaceId === undefined ? undefined : { workspaceId }),
@@ -536,7 +409,6 @@ function placeOf(workspaceId: string | undefined, { repository, relation }: Task
   };
 }
 
-/** A start the host refused or never answered, said as the panel's note says it. */
 function unanswered(what: string) {
   return (cause: unknown) => {
     console.error(`${what} did not go.`, cause);
@@ -545,18 +417,11 @@ function unanswered(what: string) {
   };
 }
 
-/**
- * New task's one start, as Home's composer sends it (`TASKS_START`): the
- * task in the workspace and repository picked, in the relation picked, and
- * its agent on the words, under one key for the sheet. A task made whose
- * agent was refused stands, with why its agent did not start.
- */
 export function useStartTask(
   workspaceId: string | undefined,
 ): (ask: StartAsk & TaskPlace) => Promise<StartAnswer> {
   const acts = useHostActs();
   const [key] = useState(randomUUID);
-  // Note that the task's id is minted once, as the agent's key is, so a start sent again makes no second task.
   const [id] = useState(randomUUID);
 
   return async ({ prompt, attachments, picked, runsOn, ...place }) => {

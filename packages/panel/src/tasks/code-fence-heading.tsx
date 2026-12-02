@@ -21,35 +21,18 @@ import { copyThroughShell } from "../copy-feedback.js";
 import type { EditorCodeBlock } from "../description-editor/contract.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 
-/**
- * code-fence-heading.tsx -- how a fenced block is headed, by its language, wherever the window draws one: a drawn text's code card, and a block open in a text's editor, whose language is chosen from its header.
- *
- * A block is headed by its language's file icon and the name a reader says
- * it by ("TypeScript"), its id in mono where this window has no name for
- * it, and "text" for a fence that names none (`@repo/features/code-fence`); a
- * change suggested to a review comment's lines is headed as GitHub heads
- * one, "Suggested change". The
- * drawn text's card (`transcript-markdown.tsx`) and the editor's block
- * (`EditorCodeHeader`) are headed by this one reading, through `@repo/ui`'s
- * one code card header, so a block reads the same edited as drawn, and a
- * text opened to be edited moves no block.
- */
-
-/** What the language menu is, for a reader, and what its search says. */
 const LANGUAGE_MENU = {
   LABEL: "Language",
   PLACEHOLDER: "Search languages",
   NO_MATCH: "No language matches",
 } as const;
 
-/** How a fenced block is headed: its language's glyph where it has a name here, the title, and whether that title is a name or words. */
 export interface FenceHeading {
   readonly glyph: ReactNode;
   readonly title: string;
   readonly titleIs: CodeCardTitle;
 }
 
-/** The heading of a block fenced in `language`; a suggestion's under its name, which names no language of its own. */
 export function fenceHeading(language: string): FenceHeading {
   if (suggests(language)) {
     return { glyph: undefined, title: fenceTitle(language), titleIs: CODE_CARD_TITLE.WORDS };
@@ -64,21 +47,12 @@ export function fenceHeading(language: string): FenceHeading {
   };
 }
 
-/** The languages the menu lists, each by its name and its file icon. */
 const LANGUAGE_ROWS: readonly MenuRow[] = CODE_LANGUAGE_CHOICES.map(({ id, name }) =>
   id === ""
     ? { id, label: name }
     : { id, label: name, icon: <FileTypeIcon name={`code.${id}`} />, terms: [id] },
 );
 
-/**
- * The header of a block open in a text's editor: the drawn card's own
- * header (`fenceHeading`), its Copy copying the block's lines as they stand,
- * and its title a press opening the languages under it, as a Notion code
- * block's is, a pick setting the block's language. The menu closes on a pick, on
- * Escape, and on focus leaving it, and a close hands the keyboard back to
- * the title.
- */
 export function EditorCodeHeader({ block }: { block: EditorCodeBlock }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const drawn = useDisclosure(open);

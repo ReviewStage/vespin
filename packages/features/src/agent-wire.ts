@@ -108,6 +108,8 @@ export const AGENT_BOUNDS = {
   MAX_LINE_ID_CHARS: 128,
   /** The most characters an agent's title may spell, generated or renamed: a tab's width of words. */
   MAX_TITLE_CHARS: 80,
+  /** The most characters a Manager's instructions may spell, trimmed: a guard against a paste gone wrong, never a limit anyone writing them meets. */
+  MAX_INSTRUCTIONS_CHARS: 20_000,
   /** The most characters the reason an agent was archived for may spell: a line of the archived agent's banner, never a report. */
   MAX_ARCHIVE_REASON_CHARS: 500,
   /** The most characters the words a workspace's agents are found by may spell. */
@@ -119,6 +121,8 @@ export const AGENT_BOUNDS = {
   MAX_SERVER_CHARS: 64,
   /** The most messages one page of a transcript carries; a page with fewer holds everything past its cursor as the transcript stood when it was read. */
   MESSAGES_PAGE: 200,
+  /** The most messages a transcript's newest page carries, the page a tab opens on, below which every page carries `MESSAGES_PAGE`; a device keeps no fewer of a transcript's newest messages than this across a launch, so the page that replaces them draws nothing above them. */
+  NEWEST_PAGE: 50,
   /**
    * The most characters a tool part's output, as JSON text, or a reasoning
    * part's words may spell on a transcript page a reader asked cut: past it
@@ -1176,6 +1180,22 @@ export const agentRenameRequestSchema = EffectSchema.Struct({
 
 export type AgentRenameRequest = typeof agentRenameRequestSchema.Type;
 
+/** A Manager's instructions as its team writes them, trimmed and bounded; empty clears them. */
+export const managerInstructionsSchema = EffectSchema.Trim.check(
+  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS),
+);
+
+/**
+ * A Manager's instructions written whole (PATCH), which every turn's
+ * instructions carry from its next on; empty clears them. Refused for a
+ * coder, which keeps none.
+ */
+export const agentInstructionsRequestSchema = EffectSchema.Struct({
+  instructions: managerInstructionsSchema,
+});
+
+export type AgentInstructionsRequest = typeof agentInstructionsRequestSchema.Type;
+
 /**
  * Changing a Manager's face (PATCH), which every place it is drawn then
  * draws; refused as invalid for a coder, which wears none. A face another
@@ -1714,6 +1734,8 @@ const agentPageSchema = EffectSchema.Struct({
   repository: EffectSchema.NullOr(EffectSchema.String),
   /** Every repository it works in as `owner/name`, `repository` first and the rest it was started in after it; none for one with none, and absent from a service before it. */
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  /** A Manager's instructions, as its team wrote them; absent where it has none, for a coder, and from a service before it. */
+  instructions: EffectSchema.optionalKey(EffectSchema.String),
   /** The branch checked out in its sandbox as its last turn ended, pushed or not; absent before a turn ends, where the checkout stood detached, and from a service before it. */
   branch: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -1840,8 +1862,8 @@ export type ListedAgent = typeof listedAgentSchema.Type;
  * a surface that draws an agent the list doesn't hold, such as one a link
  * names, draws it as it draws a listed one. Note that a page names no
  * automation by null where the list leaves the key out, and carries the run
- * that started it, its branch, and every repository it works in, which the
- * list's row doesn't.
+ * that started it, its branch, every repository it works in, and a
+ * Manager's instructions, which the list's row doesn't.
  */
 export function listedAgentOfPage(page: AgentPage): ListedAgent {
   const {
@@ -1849,6 +1871,7 @@ export function listedAgentOfPage(page: AgentPage): ListedAgent {
     origin: _origin,
     branch: _branch,
     repositories: _repositories,
+    instructions: _instructions,
     ...agent
   } = page;
 

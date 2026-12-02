@@ -333,6 +333,8 @@ export const agentTable = pgTable(
     servesUserId: text("serves_user_id").references((): AnyPgColumn => user.id, {
       onDelete: "cascade",
     }),
+    /** A Manager's instructions, as its team wrote them, which every turn's instructions carry; null for none, and for a coder. */
+    instructions: text("instructions"),
     /** When the developer archived the agent; null while it is not. */
     archivedAt: timestamptz("archived_at"),
     /** Who archived the agent, and why; null while it is not, and for an archive no one was recorded for. */

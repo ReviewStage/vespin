@@ -1258,7 +1258,7 @@ const REFUSED_WRITES: ReadonlyMap<
 > = new Map<PortActKind, (payload: PortActPayload<PortActKind>) => PortActResult<PortActKind>>([
   // Note that a memory's save and a version's restore are refused too, so their notices and Try again show.
   [ACT_KIND.MEMORIES_SAVE, () => MEMORY_SAVE_REFUSED],
-  [ACT_KIND.TASKS_RESTORE, () => false],
+  [ACT_KIND.TASKS_RESTORE, () => ({ restored: false })],
   // SAFETY: the payload is the kind's, which the map's key names.
   [
     ACT_KIND.TASKS_EDIT,

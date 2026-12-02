@@ -73,6 +73,7 @@ import {
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
+  managerInstructionsSchema,
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
@@ -101,6 +102,7 @@ import {
   taskStatusSchema,
 } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
 import { describeWire } from "@repo/wire/effect";
 import { isTextUIPart } from "ai";
@@ -132,7 +134,7 @@ import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
 import { archivedAgent, changedAgent } from "./agent-change.js";
-import { agentStarterName, startsFromAgent } from "./agent-reach.js";
+import { agentStarterName, controlsAgent, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";
 import {
@@ -1239,11 +1241,15 @@ export const UPDATE_AGENT_REFUSAL = {
     `Not changed: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered and at least one ` +
     `change: a title of at most ${AGENT_BOUNDS.MAX_TITLE_CHARS} characters (empty clears ` +
     "it), a model with its effort, both or neither, a contextWindow only with them, pinned, " +
-    "disabledServers as connection names, or a Manager's face; archive it with " +
+    "disabledServers as connection names, or a Manager's face or instructions; archive it with " +
     `${AGENT_TOOL.ARCHIVE_AGENT}.`,
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
-    "Not changed: only a Manager wears a face, and that agent is a coding agent; leave face out.",
+    "Not changed: only a Manager wears a face or keeps instructions, and that agent is a coding agent; leave face and instructions out.",
+  CHIEF_OF_STAFF_NAME:
+    "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
+  INSTRUCTIONS_NOT_PERMITTED:
+    "Not changed: that Manager runs on its starter's own Mac or GitHub token, so only its starter and their agents may change its instructions; leave instructions out.",
   SWITCH_NOT_PERMITTED:
     "Not changed: only its starter and their agents can move that agent to another provider's model.",
   SWITCH_BUSY:
@@ -1265,6 +1271,7 @@ export const ARCHIVE_AGENT_REFUSAL = {
     `why it is archived as reason, a sentence of at most ${AGENT_BOUNDS.MAX_ARCHIVE_REASON_CHARS} ` +
     "characters, such as its pull request having merged.",
   UNREADABLE_UNARCHIVE: `Not brought back: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered as agentId.`,
+  CHIEF_OF_STAFF: "Not archived: a member's Chief of Staff is never archived.",
   SELF: "Not archived: that id is your own, and an agent does not archive itself; say you are done, and the developer archives you.",
   NOT_READY:
     "Not archived: that agent's turn is still coming up, so there is no turn to stop yet; call " +
@@ -1316,9 +1323,12 @@ function updateNamesAChange(update: {
   readonly pinned?: boolean;
   readonly disabledServers?: readonly string[];
   readonly face?: ManagerFace;
+  readonly instructions?: string;
 }): boolean {
-  const { title, model, effort, contextWindow, pinned, disabledServers, face } = update;
-  const changes = [title, model, pinned, disabledServers, face];
+  const { title, model, effort, contextWindow, pinned, disabledServers, face, instructions } =
+    update;
+
+  const changes = [title, model, pinned, disabledServers, face, instructions];
 
   if ((model === undefined) !== (effort === undefined)) return false;
 
@@ -1331,8 +1341,8 @@ function updateNamesAChange(update: {
  * A change names the agent and at least one of: a title, the model with its
  * effort and, at most, its context window, which the catalog then checks,
  * whether the member pins it, the MCP servers switched off for it, the
- * whole list, and a Manager's face, as `create_manager` and the face picker
- * take it. Each is the change a member makes from the agent's own menu, model
+ * whole list, a Manager's face, as `create_manager` and the face picker
+ * take it, and a Manager's instructions, written whole. Each is the change a member makes from the agent's own menu, model
  * chip, or composer, or from a Manager's Settings › General.
  */
 const UPDATE_AGENT_INPUT = Schema.Struct({
@@ -1385,6 +1395,13 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
         "place, or neither. Refused for a coding agent.",
     ),
   ),
+  instructions: Schema.optionalKey(
+    describeWire(
+      managerInstructionsSchema,
+      "A Manager's instructions, the whole text, which replaces what stands and which it " +
+        "follows from its next turn; empty clears them. Refused for a coding agent.",
+    ),
+  ),
 }).check(Schema.makeFilter(updateNamesAChange));
 
 const readUpdateAsked = Schema.decodeUnknownResult(UPDATE_AGENT_INPUT);
@@ -1396,7 +1413,7 @@ export const UPDATE_AGENT_TOOL = {
     "composer would, for the developer you work for: rename it, move it to another model, effort, " +
     "and context window from its next step, the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it, or change a Manager's face as its Settings would; the changes land " +
+    "switched off for it, or change a Manager's face or instructions as its Settings would; the changes land " +
     "together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
     "choices. Then say which agent you changed and how.",
@@ -3501,6 +3518,10 @@ const archiveOrBringBack = (
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent, task } = found.value;
 
+      if (archived && isChiefOfStaff(agent)) {
+        return agentToolRejected(ARCHIVE_AGENT_REFUSAL.CHIEF_OF_STAFF);
+      }
+
       const written = yield* Effect.result(
         archivedAgent(
           deploymentSandboxDeletes,
@@ -3566,9 +3587,9 @@ export function runUnarchiveAgent(
  * One call of `update_agent`: an agent of the caller's workspace renamed,
  * moved to another choice the catalog takes, pinned or unpinned for the
  * caller's member, given another list of servers switched off, or, a
- * Manager alone, given another face, by the one operation the app's menu and
- * a Manager's Settings run (`agent-change.ts`), written as the member who
- * asked (`askingMember`); a choice is checked against the catalog
+ * Manager alone, given another face or other instructions, by the one
+ * operation the app's menu and a Manager's Settings run (`agent-change.ts`),
+ * written as the member who asked (`askingMember`); a choice is checked against the catalog
  * `list_models` reads. A choice and a face are checked before anything is
  * written, so one refused changes nothing, and every change asked is written
  * in one transaction, so none stands where another failed.
@@ -3586,6 +3607,7 @@ export function runUpdateAgent(
   const { agentId, title, model, effort, contextWindow, pinned, disabledServers, face } =
     asked.success;
 
+  const { instructions } = asked.success;
   const { caller } = call;
 
   return orStoreRefusal(
@@ -3595,8 +3617,15 @@ export function runUpdateAgent(
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { task } = found.value;
 
-      // Note that only a Manager wears a face, so a coder asked for one is refused rather than not found.
-      if (face !== undefined && found.value.agent.kind !== AGENT_KIND.MANAGER) {
+      if (title !== undefined && isChiefOfStaff(found.value.agent)) {
+        return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
+      }
+
+      // Note that only a Manager wears a face or keeps instructions, so a coder asked for either is refused rather than not found.
+      if (
+        (face !== undefined || instructions !== undefined) &&
+        found.value.agent.kind !== AGENT_KIND.MANAGER
+      ) {
         return agentToolRejected(UPDATE_AGENT_REFUSAL.NOT_A_MANAGER);
       }
 
@@ -3661,6 +3690,11 @@ export function runUpdateAgent(
       const choice = accepted === undefined ? undefined : Result.getOrUndefined(accepted);
       const member = yield* askingMember(caller);
 
+      // Note that instructions are words the Manager acts on, so one on its starter's Mac or token takes them from its starter alone, as a message.
+      if (instructions !== undefined && !controlsAgent(member, found.value.agent)) {
+        return agentToolRejected(UPDATE_AGENT_REFUSAL.INSTRUCTIONS_NOT_PERMITTED);
+      }
+
       // Note that a switch is written on its own, before the rest, so one refused changes nothing, and the
       // rest is written on the agent as it moved, which the answer names.
       let standingAgent = found.value.agent;
@@ -3680,6 +3714,7 @@ export function runUpdateAgent(
         pinned,
         disabledServers,
         face,
+        instructions,
       });
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
@@ -3707,6 +3742,7 @@ export function runUpdateAgent(
           ...(face === undefined
             ? undefined
             : { face: agent.face == null ? null : { ...agent.face } }),
+          ...(instructions === undefined ? undefined : { instructions: agent.instructions ?? "" }),
         },
       };
     }),

@@ -1,7 +1,3 @@
-/**
- * install.test.ts -- a `vespin` Homebrew installed told apart from one npm installed.
- */
-
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +14,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The kind of install a bundle at `prefix`'s npm package folder reads as. */
 function kindUnder(root: string, ...prefix: string[]) {
   const folder = join(root, ...prefix, ...PACKAGE);
   const bundle = join(folder, "vespin.mjs");
@@ -29,8 +24,6 @@ function kindUnder(root: string, ...prefix: string[]) {
   return installKind();
 }
 
-// Note that the regression this catches is Homebrew's keg, which holds the npm package, read
-// as an npm install, so `vespin update` tells a brew user to run `npm i -g` over it.
 it.effect("reads a bundle in Homebrew's keg as Homebrew's and one in npm's prefix as npm's", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped("vespin-install-");

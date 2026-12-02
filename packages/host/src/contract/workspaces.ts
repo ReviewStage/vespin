@@ -54,24 +54,8 @@ import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * workspaces.ts -- the panel's asks of the host about the account's workspaces: its plain acts and live follows declared, and the procedures of the opened addresses beside them.
- *
- * Only a panel draws a workspace, so every act is the panel's alone. Each
- * plain act answers the value the panel reads, or is refused: a write the
- * account's role does not allow, an address already invited, or a slug
- * refused, each in words that say so, and anything else, the closed gate
- * among it, in the act's own sentence (`compose-workspaces.ts`'s
- * `workspaceAnswered`). A write that answers nothing the panel reads answers
- * `void`. A connection's handler answers the install address the service
- * named, which its procedure, written by hand, opens (`act-port/workspace-procedures.ts`),
- * answering the window nothing. Each per-workspace read is a live follow,
- * declared once (`live-follow.ts`).
- */
-
 const members = EffectSchema.Array(workspaceMemberSchema);
 
-/** The workspaces' plain acts, each answered by the tasks' composer. */
 export const WORKSPACE_ACTS = declaredActs({
   WORKSPACE_CREATE: hostAct({
     input: tasksWorkspaceCreateParamsSchema,
@@ -347,7 +331,6 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
-/** A workspace's people, invitations, own integrations, Slack channels, and token repositories, each followed for the panel while it draws them. */
 export const WORKSPACE_FOLLOWS = liveFollows({
   WORKSPACE_MEMBERS_FOLLOW: liveFollow({
     slice: LIVE_READ.WORKSPACE_MEMBERS,

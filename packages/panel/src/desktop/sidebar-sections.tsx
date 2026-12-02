@@ -28,6 +28,7 @@ import {
 } from "@repo/features/task-sections-model";
 import { countWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -749,7 +750,8 @@ export function AgentRowsSkeleton({ widths }: { widths: readonly string[] }): Re
 
 /**
  * What a section draws in place of its rows while it holds none: a row's
- * skeleton while the list is first read, nothing where it could not be read,
+ * skeleton while a list this device never read is first read, nothing where
+ * it could not be read,
  * which the list's own line says, and once read a word that agents are
  * dragged in; nothing while it draws rows. Note that under a finger, which
  * drags no row in, an empty section stands as its header alone, as the iOS
@@ -766,7 +768,9 @@ function SectionFoot({
 
   if (drawn.managers.length > 0 || tasks.listFailed) return null;
 
-  if (!tasks.listRead) return <AgentRowsSkeleton widths={SECTION_SKELETON} />;
+  if (tasks.listStanding === HELD_STANDING.NEVER) {
+    return <AgentRowsSkeleton widths={SECTION_SKELETON} />;
+  }
 
   if (coarse) return null;
 

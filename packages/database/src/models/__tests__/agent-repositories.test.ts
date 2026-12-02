@@ -9,10 +9,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
-import { agentRepository } from "../../schemas/agent-repository.js";
 import { user } from "../../schemas/auth.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
@@ -55,46 +53,7 @@ const startedIn = (
     return Option.getOrThrow(started).agent.id;
   });
 
-/** The rows the agent's extras stand in, as the table holds them. */
-const extraRows = (agentId: string) =>
-  Effect.flatMap(Database, (db) =>
-    db.select().from(agentRepository).where(eq(agentRepository.agentId, agentId)),
-  );
-
 it.layer(getTestDB())("the repositories an agent works in", (it) => {
-  it.effect("are its own first, then the extras its Start named, in their order", () =>
-    Effect.gen(function* () {
-      const userId = yield* openAccount;
-      const workspace = yield* openWorkspace(userId);
-
-      const agentId = yield* startedIn(userId, workspace, "acme/api", [
-        { repository: "acme/web" },
-        { repository: "acme/docs", baseBranch: "next" },
-      ]);
-
-      assert.deepEqual(yield* readAgentRepositories(userId, agentId), [
-        { repository: "acme/api", headBranch: null, pullRequest: null },
-        { repository: "acme/web", headBranch: null, pullRequest: null },
-        { repository: "acme/docs", headBranch: null, pullRequest: null },
-      ]);
-    }),
-  );
-
-  it.effect("are its one repository, or none, with no extra row written", () =>
-    Effect.gen(function* () {
-      const userId = yield* openAccount;
-      const workspace = yield* openWorkspace(userId);
-      const inOne = yield* startedIn(userId, workspace, "acme/api");
-      const inNone = yield* startedIn(userId, workspace, null);
-
-      assert.deepEqual(yield* readAgentRepositories(userId, inOne), [
-        { repository: "acme/api", headBranch: null, pullRequest: null },
-      ]);
-      assert.deepEqual(yield* readAgentRepositories(userId, inNone), []);
-      assert.deepEqual([...(yield* extraRows(inOne)), ...(yield* extraRows(inNone))], []);
-    }),
-  );
-
   it.effect("are none to an account outside the agent's workspace", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

@@ -869,9 +869,16 @@ export function resumeInLock(agentId: string, because: QueuePause): AgentQueueEf
   });
 }
 
-/** Whether the queue holds any message, inside a caller's lock. */
-export function queueHoldsInLock(agentId: string): AgentQueueEffect<boolean> {
-  return Effect.map(findTail({ agentId }), ([tail]) => (tail?.size ?? 0) > 0);
+/** Whether the queue holds a message it may hand on, inside a caller's lock: any at all, and no pause standing over them. */
+export function queueHandsOnInLock(agentId: string): AgentQueueEffect<boolean> {
+  return Effect.gen(function* () {
+    const [tail] = yield* findTail({ agentId });
+
+    if ((tail?.size ?? 0) === 0) return false;
+    const [row] = yield* findQueueRow({ agentId });
+
+    return (row?.pausedBecause ?? null) === null;
+  });
 }
 
 /** The files a message keeps as its row writes them, each minted an id: null where it keeps none. */

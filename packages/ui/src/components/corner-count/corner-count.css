@@ -1,7 +1,3 @@
-/* corner-count.css -- a glyph with a count hung at its top end corner, on
-   the accent inside a ring of the window's ground, so it reads as standing
-   over the glyph rather than cut into it. */
-
 @layer components {
   .ui-corner-count {
     position: relative;
@@ -26,11 +22,6 @@
     text-align: center;
   }
 
-  /* A dot cut into a filled mark's own top end corner
-     (`CORNER_DOT_PLACE.CUTOUT`): the mark is cut away a hair wider than the
-     dot, as a status glyph's is (`status-dot.css`), so the dot reads apart
-     on any ground, a lit row's fill and a dark sidebar alike, and stands in
-     the mark's own box, where an ancestor's clip never cuts it. */
   .ui-corner-dot[data-place="cutout"] {
     --corner-dot-radius: calc(var(--spacing-corner-dot-cutout) / 2);
     --corner-dot-hole: calc(var(--corner-dot-radius) + 1.5px);

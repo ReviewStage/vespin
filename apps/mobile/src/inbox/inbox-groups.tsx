@@ -378,13 +378,17 @@ export function useInboxGroupsRead(
 ): InboxGroupsRead {
   const store = useContext(InboxAttention);
   const shared = reach === INBOX_ATTENTION && store !== UNSHARED;
+  // Note that what asks for attention with one thread picked beside it, as an iPad's pick reads it, holds every row the app's one read holds, so its own read stands on that one until it answers rather than drawing a list of none (`own.read`).
+  const covered = shared || (reach.kind === INBOX_REACH.ATTENTION && store !== UNSHARED);
   const own = useGroupsOf(workspaceId, shared ? undefined : reach, place);
 
   const held = useHeldValue(store, (attention) =>
-    shared ? inWorkspaceOf(attention, workspaceId) : undefined,
+    covered ? inWorkspaceOf(attention, workspaceId) : undefined,
   );
 
-  return held ?? own;
+  if (shared || !own.read) return held ?? own;
+
+  return own;
 }
 
 /** Whether `holder` is what `row` stands under: its task, or its agent where it stands on no task. */

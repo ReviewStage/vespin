@@ -1,10 +1,18 @@
 import { TASK_COMMENTS_READ, threadsOfLiveRows } from "@repo/features/description-comment-live";
-import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
+import {
+  type DescriptionCommentThread,
+  descriptionCommentThreadSchema,
+} from "@repo/features/description-comment-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { COMMENT_SUBJECT, type TasksCommentsFollow } from "@repo/features/tasks-view";
+import {
+  COMMENT_SUBJECT,
+  TASK_CALL_FAILURE,
+  type TasksCommentsFollow,
+} from "@repo/features/tasks-view";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
-import { Data, Effect } from "effect";
+import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -36,7 +44,9 @@ import {
  * the moment it is asked, and stands until that subject's read carries its
  * transaction, through the wait its follow hands, or is taken back where
  * the service refused it. Nothing is drawn of a subject until its read
- * first answers.
+ * first answers, but the threads kept from an earlier launch: each subject
+ * a window opened keeps its threads on disk (`held-kept.ts`), drawn as a
+ * window holds it until its read first answers in their place.
  */
 
 /** A thread as the pool holds it: the wire's thread and the task it is on, by which a subject's read knows a thread made under it. */
@@ -85,6 +95,72 @@ export interface DescriptionCommentReadsDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppDescriptionComments) => void;
+  /** Where the account keeps each subject's threads a window opened across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many tasks' description threads, and how many pages' threads, keep their last read across a launch, the oldest opened let go first. */
+const KEPT_THREADS = { DESCRIPTION: 40, PAGE: 20 } as const;
+
+/** The threads of one subject as they are kept across a launch. */
+const keptThreadsSchema = Schema.Array(descriptionCommentThreadSchema);
+
+/** The threads of one kind of subject, kept in `store` under `read`, by the id `idOf` names it by. */
+function keptThreadsOf(
+  store: HeldKeptStore,
+  read: string,
+  entries: number,
+  idOf: (subject: CommentSubjectKey) => string,
+): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
+  return keptHeld(store, {
+    read,
+    version: 1,
+    entries,
+    keyOf: idOf,
+    schema: keptThreadsSchema,
+    keptOf: (threads: readonly DescriptionCommentThread[]) => threads,
+    rowsOf: (threads): readonly DescriptionCommentThread[] => threads,
+  });
+}
+
+/**
+ * Each subject's threads a window opened, kept in `store` across a launch:
+ * a description's under its task, and a page's under the page, each read
+ * apart, so neither's keys are built of the other's. Note that what is kept
+ * is the threads as the service last answered them (`confirmed`), never the
+ * threads drawn with a write standing over them, so a reply the service
+ * then refuses is never drawn as posted on the next launch.
+ */
+function keptThreads(
+  store: HeldKeptStore,
+  confirmed: (subject: CommentSubjectKey) => readonly DescriptionCommentThread[] | undefined,
+): HeldKept<CommentSubjectKey, readonly DescriptionCommentThread[]> {
+  const description = keptThreadsOf(
+    store,
+    "descriptionComments",
+    KEPT_THREADS.DESCRIPTION,
+    (subject) => subject.taskId,
+  );
+
+  const page = keptThreadsOf(
+    store,
+    "pageComments",
+    KEPT_THREADS.PAGE,
+    (subject) => subject.pageId ?? subject.taskId,
+  );
+
+  const kindOf = (subject: CommentSubjectKey) =>
+    subject.pageId === undefined ? description : page;
+
+  return {
+    loaded: (subject) => kindOf(subject).loaded(subject),
+    keep: (subject) => {
+      const threads = confirmed(subject);
+
+      return threads === undefined ? Effect.void : kindOf(subject).keep(subject, threads);
+    },
+    forget: (subject) => kindOf(subject).forget(subject),
+  };
 }
 
 /**
@@ -101,6 +177,9 @@ export interface DescriptionCommentReadsDependencies {
  * moves.
  */
 export function descriptionCommentReads(dependencies: DescriptionCommentReadsDependencies) {
+  /** Each subject's threads as the service last answered them, no write drawn over them, which is what is kept of it across a launch. */
+  const confirmed = MutableHashMap.empty<CommentSubjectKey, readonly DescriptionCommentThread[]>();
+
   const follow = (
     subject: CommentSubjectKey,
     answers: HeldAnswers<readonly DescriptionCommentThread[]>,
@@ -125,7 +204,9 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         });
 
         const drawn = () => {
-          if (answered && open) answers.answered(threads.rows().map(drawnThread));
+          if (!answered || !open) return;
+          MutableHashMap.set(confirmed, subject, threads.synced().map(drawnThread));
+          answers.answered(threads.rows().map(drawnThread));
         };
 
         // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
@@ -140,8 +221,10 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         const attempt = Effect.gen(function* () {
           const first = yield* seal(false);
 
+          // Note that a subject the account no longer reaches lets go of what the device kept of its threads, so they are never drawn again.
           if ("failure" in first) {
-            answers.unanswered();
+            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
+            else answers.unanswered();
 
             return first.gone !== true;
           }
@@ -183,5 +266,11 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
     gate: dependencies.gate,
     follow,
     tell: dependencies.tell,
+    kept:
+      dependencies.held === undefined
+        ? undefined
+        : keptThreads(dependencies.held, (subject) =>
+            Option.getOrUndefined(MutableHashMap.get(confirmed, subject)),
+          ),
   });
 }

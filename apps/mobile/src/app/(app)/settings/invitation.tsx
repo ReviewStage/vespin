@@ -7,6 +7,7 @@ import { INVITATION_WORDS, WORKSPACE_READ_FAILED } from "@repo/features/workspac
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ActionRow,
   BUZZ,
@@ -28,8 +29,9 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useHeld } from "../../../host/use-held.js";
 import { useWrite } from "../../../use-write.js";
-import { heldPeople, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
+import { heldInvitations, ROLE_LABEL, useBackWhenGone } from "../../../workspace-people.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -67,12 +69,8 @@ function InvitationPage({
     acts[ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]({ workspaceId: id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldPeople(workspaceId), [workspaceId]),
-  });
-
-  const invitations = held?.invitations?.rows;
+  const invitationsHeld = useHeld(useCallback(heldInvitations(workspaceId), [workspaceId]));
+  const invitations = heldValue(invitationsHeld);
   const invitation = invitations?.find((each) => each.id === invitationId);
 
   // Note that an invitation canceled or accepted, or a reader who no longer manages the workspace, has no page left, so it goes back to the list.
@@ -89,7 +87,8 @@ function InvitationPage({
       <>
         <Stack.Screen options={{ title: NO_BAR_TITLE }} />
         <Screen ground={SCREEN_GROUND.GROUPED}>
-          {invitations !== undefined ? null : held?.invitations?.failed === true ? (
+          {invitations !== undefined ? null : invitationsHeld.standing ===
+            HELD_STANDING.NEVER_FAILED ? (
             <EmptyState
               title={WORKSPACE_READ_FAILED.INVITATIONS}
               symbol={GLYPH.FAILED}

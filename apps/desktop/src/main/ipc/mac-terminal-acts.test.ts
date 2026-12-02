@@ -7,14 +7,6 @@ import { Effect } from "effect";
 import type { WebContents } from "electron";
 import { macTerminalProcedures } from "./mac-terminal-acts";
 
-/**
- * A local agent's Terminal as main carries it, over a file system that
- * answers from a set: it opens the agent's worktree in the Mac's own
- * Terminal once the host made it, refuses before then, and answers only a
- * panel. Synthetic names throughout.
- */
-
-/** Every act port a fixture opened, closed once its test is done. */
 const ports: TestActPort<WebContents>[] = [];
 
 afterEach(() => {

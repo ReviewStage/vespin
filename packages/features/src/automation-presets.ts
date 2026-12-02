@@ -14,46 +14,6 @@ import { SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "./trigger-catalog.js";
 
 export { AUTOMATION_PRESET, type AutomationPresetName } from "./automation-preset-name.js";
 
-/**
- * automation-presets.ts -- the automations the Automations list suggests: each preset's fields filled in, and the one door that names them.
- *
- * A preset is nothing but the fields of an ordinary automation filled in.
- * The list suggests it as a card, and a press opens a new automation's page
- * filled in from it (`automation-draft-model.ts`'s `presetDraft`), to look
- * over, change, and Create. It runs on the one path every automation runs
- * on (`automation-runs.ts`), and nothing reads a preset's fields after it is
- * saved, so the member's edits are the automation and no second copy of what
- * it does is kept; an automation made from a card keeps only the preset's
- * key. Which presets a list suggests, such as one only while the workspace
- * has an experiment on, or what one needs connected first, is the list's to
- * say, since the experiments and the workspace's integrations are a package
- * above this one.
- *
- * Memory digest has an agent post the memories the workspace kept or
- * corrected that week as one Inbox thread every Monday, and forget those
- * the member marks (`list_memories` and `forget_memory`,
- * `packages/service/src/agents/memory-tools.ts`), so what the agents
- * learned quietly is seen, and what is wrong goes.
- *
- * Triage a red main has an agent find why a check failed on the default
- * branch and post it as one Inbox thread, with a fix where it is small and
- * clear. Its trigger keeps to each repository's default branch, whatever
- * it is called (`automation-github.ts`'s `triggerMatches`). Every run goes to the
- * one agent, which holds the threads it posted (an agent posts on its own
- * threads alone), so a check that fails again is a message on the thread
- * that reported it rather than a thread of its own.
- *
- * Investigate Sentry alerts has an agent read the issue an alert fired on,
- * and open a fix or post what it found. It listens for an alert rule
- * firing, never for a new issue, which fires on every new error, and each
- * issue fires it as often as the alert rule's own action interval allows.
- */
-
-/**
- * What fires a preset's automation: a schedule, as five-field cron read in
- * the member's own zone; a GitHub event, kept to the repository's default
- * branch where it says so; or an integration's event, unfiltered.
- */
 type AutomationPresetTrigger =
   | { readonly kind: typeof AUTOMATION_TRIGGER.SCHEDULE; readonly cron: string }
   | {
@@ -63,26 +23,19 @@ type AutomationPresetTrigger =
     }
   | IntegrationTrigger;
 
-/** A preset as the list suggests it: the automation's own fields, filled in. */
 export interface AutomationPreset {
   readonly name: string;
-  /** What the Automations list says the preset does, on its card. */
   readonly description: string;
   readonly trigger: AutomationPresetTrigger;
   readonly prompt: string;
-  /** Where its runs land: a new agent each, or the one agent every run goes to. */
   readonly target: AutomationTargetKind;
   readonly archiveSuccessful: boolean;
-  /** Whether its runs work in a repository; one that needs none starts with none chosen. */
   readonly inRepository: boolean;
-  /** Whether it is the workspace's where the workspace is shared, since what it watches is everyone's; the maker's own otherwise. */
   readonly forWorkspace: boolean;
 }
 
-/** The days a digest looks back over, as its weekly schedule spaces its runs. */
 const DIGEST_DAYS = 7;
 
-/** What the Memory digest's agent is told: the week's memories posted as one thread, and the ones the member marks forgotten. */
 const MEMORY_DIGEST_PROMPT = `Post the memories this workspace kept or corrected in the last ${DIGEST_DAYS} days as one Inbox thread, so its members see what the agents learned, and delete the ones they mark.
 
 1. Call \`${AGENT_TOOL.LIST_MEMORIES}\` with \`since\` set to ${DIGEST_DAYS} days before now, as a time with its offset, and read every page through \`nextOffset\`. A memory whose \`keptAt\` is before that time was corrected this week; every other one is new.
@@ -93,7 +46,6 @@ const MEMORY_DIGEST_PROMPT = `Post the memories this workspace kept or corrected
 
 Change no memory but the ones a member chose to delete, and post nothing else.`;
 
-/** What Triage a red main's agent is told: the failure's cause found and posted once, a repeat said on the thread that reported it. */
 const RED_MAIN_TRIAGE_PROMPT = `A check failed on this repository's default branch. Find out why and tell the workspace once.
 
 1. Read the failed check's logs at the commit this run names. If the check has since passed on a newer commit of the branch, stop here and post nothing.
@@ -104,7 +56,6 @@ const RED_MAIN_TRIAGE_PROMPT = `A check failed on this repository's default bran
 
 Post nothing else.`;
 
-/** What Investigate Sentry alerts' agent is told: the issue read, then a fix opened or what was found posted. */
 const SENTRY_ALERT_INVESTIGATION_PROMPT = `A Sentry alert fired on the issue this run names. Find out what broke and fix it where the fix is clear.
 
 1. Read the issue: its error, its stack trace, and its latest events, with the Sentry tools you have. Where you have none, work from what this run says of the issue.
@@ -114,7 +65,6 @@ const SENTRY_ALERT_INVESTIGATION_PROMPT = `A Sentry alert fired on the issue thi
 
 Post nothing else.`;
 
-/** The memories kept or corrected each week, posted to the Inbox every Monday at nine in the member's zone, the ones the member marks forgotten. */
 function memoryDigestPreset(): AutomationPreset {
   return {
     name: "Memory digest",
@@ -123,14 +73,12 @@ function memoryDigestPreset(): AutomationPreset {
     trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: SCHEDULE_PRESET.WEEKLY },
     prompt: MEMORY_DIGEST_PROMPT,
     target: AUTOMATION_TARGET.NEW_AGENT,
-    // Note that a run whose thread still asks is held back from its archive until it is answered (`run-archive.ts`).
     archiveSuccessful: true,
     inRepository: false,
     forWorkspace: false,
   };
 }
 
-/** A failed check on the default branch, its cause posted to the Inbox once by the one agent every run goes to. */
 function redMainTriagePreset(): AutomationPreset {
   return {
     name: "Triage a red main",
@@ -143,14 +91,12 @@ function redMainTriagePreset(): AutomationPreset {
     },
     prompt: RED_MAIN_TRIAGE_PROMPT,
     target: AUTOMATION_TARGET.SAME_AGENT,
-    // Note that the one agent every run goes to is kept, since it holds the threads a repeat failure is said on.
     archiveSuccessful: false,
     inRepository: true,
     forWorkspace: true,
   };
 }
 
-/** A Sentry alert's issue read, then a fix opened or what was found posted, by a new agent each. */
 function sentryAlertInvestigationPreset(): AutomationPreset {
   return {
     name: "Investigate Sentry alerts",
@@ -163,14 +109,12 @@ function sentryAlertInvestigationPreset(): AutomationPreset {
     },
     prompt: SENTRY_ALERT_INVESTIGATION_PROMPT,
     target: AUTOMATION_TARGET.NEW_AGENT,
-    // Note that a run with a pull request open or a thread still asking is held back from its archive (`run-archive.ts`).
     archiveSuccessful: true,
     inRepository: true,
     forWorkspace: true,
   };
 }
 
-/** The preset a suggestion names, its fields filled in afresh. */
 export function automationPreset(name: AutomationPresetName): AutomationPreset {
   switch (name) {
     case AUTOMATION_PRESET.MEMORY_DIGEST:

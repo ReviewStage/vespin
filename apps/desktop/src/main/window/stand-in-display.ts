@@ -1,10 +1,5 @@
-/**
- * stand-in-display.ts -- one display, as Electron's screen describes it, for the window tests that stand Electron's doors in.
- */
-
 import type { Display } from "electron";
 
-/** A 1600×1000 built-in display at the origin, laid out whole for windows. */
 export const STAND_IN_DISPLAY: Display = {
   accelerometerSupport: "unknown",
   bounds: { x: 0, y: 0, width: 1600, height: 1000 },
