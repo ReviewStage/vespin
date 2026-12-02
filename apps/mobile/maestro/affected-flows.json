@@ -36,6 +36,7 @@
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
+          "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
