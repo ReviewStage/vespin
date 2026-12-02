@@ -210,7 +210,8 @@ export function showPlaceList(): void {
  * nothing found opened, as Mail opens a mailbox on its messages rather than
  * on an empty message: as the page first stands empty, as when the app
  * opens on it, as it comes back to empty, and as the window turns upright
- * over it, but never again while the reader keeps the page alone after
+ * over it, or as the split view expands from one column, but never again
+ * while the reader keeps the page alone after
  * putting the list away. Note that an ask made while the empty page is
  * covered, such as a turn upright under a person opened from Search, waits
  * until the page is in front again, since the list then came over the page
@@ -221,18 +222,20 @@ export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
   const upright = width < height;
   const inFront = useIsFocused();
+  const expanded = useContext(SplitExpandedContext);
   const asked = useRef(false);
 
+  // Note that the split view expanding from one column, as a narrow window widens, asks as a turn upright does, since a list asked while it was collapsed was never shown.
   useEffect(() => {
-    asked.current = empty && upright;
-  }, [empty, upright]);
+    asked.current = empty && upright && expanded;
+  }, [empty, upright, expanded]);
 
   useEffect(() => {
     if (!asked.current || !inFront) return;
 
     asked.current = false;
     showPlaceList();
-  }, [empty, upright, inFront]);
+  }, [empty, upright, expanded, inFront]);
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
@@ -312,6 +315,9 @@ const PageButtonContext = createContext<BarAction | undefined>(undefined);
 
 /** Whether the root split view stands its list beside the page, holding New task's compose (`ListComposeContext`); false wherever none stands, while it is collapsed to one column, and while the list stands over the page, aside, or folded away. */
 const ListStandsContext = createContext(false);
+
+/** Whether the root split view stands its columns rather than collapsed to one, as in Slide Over; true wherever none stands. */
+const SplitExpandedContext = createContext(true);
 
 /**
  * The least width the page is held at while nothing is widened, once a
@@ -454,6 +460,8 @@ export function useSplitSidebar(listAside: boolean) {
     showSidebar: !collapsed && listAlone(mode, upright) ? SHOW_SIDEBAR : undefined,
     /** The system's sidebar button as the page column's bar would hold it, for its pages to lead with; none while collapsed. */
     pageButton: collapsed ? undefined : pageButton(mode, listAside),
+    /** Whether the split view stands its columns rather than collapsed to one. */
+    expanded: !collapsed,
     /** Whether the list stands beside the page with New task in its bar, rather than over it, aside, folded away, or the split view collapsed to one column. */
     listStands: !collapsed && !listAside && LIST_BESIDE_MODES.has(mode),
     /** How the split view stands its sidebar and list beside the page, by the window's shape. */
@@ -490,13 +498,15 @@ export function SplitSidebarProvider({
   readonly children: ReactNode;
 }) {
   return (
-    <ListStandsContext value={sidebar.listStands}>
-      <PageButtonContext value={sidebar.pageButton}>
-        <ShowSidebarContext value={sidebar.showSidebar}>
-          <ListComposeContext value={compose}>{children}</ListComposeContext>
-        </ShowSidebarContext>
-      </PageButtonContext>
-    </ListStandsContext>
+    <SplitExpandedContext value={sidebar.expanded}>
+      <ListStandsContext value={sidebar.listStands}>
+        <PageButtonContext value={sidebar.pageButton}>
+          <ShowSidebarContext value={sidebar.showSidebar}>
+            <ListComposeContext value={compose}>{children}</ListComposeContext>
+          </ShowSidebarContext>
+        </PageButtonContext>
+      </ListStandsContext>
+    </SplitExpandedContext>
   );
 }
 
