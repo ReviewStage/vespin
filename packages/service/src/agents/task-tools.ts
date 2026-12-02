@@ -3,6 +3,7 @@ import {
   readTask,
   type TaskAssigneeNotMember,
   type TaskIdTaken,
+  type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -233,6 +234,9 @@ export const CREATE_TASK_REFUSAL = {
   NOT_MEMBER:
     "Not made: that assignee is no member of the workspace, or names no person; name a member by " +
     `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
+  NOT_MANAGER:
+    "Not made: that Manager is no unarchived Manager of the workspace; name one by its agent id, " +
+    "or leave it out for none.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
   PARENT_REPOSITORY:
     "Not made: a child task always works in its parent's repository; leave repository out to " +
@@ -493,6 +497,7 @@ const madeRefusal =
     failure:
       | HostedRefusal
       | TaskAssigneeNotMember
+      | TaskManagerRefused
       | TaskIdTaken
       | TaskCreateRelationRefused
       | StoreFailure,
@@ -501,6 +506,7 @@ const madeRefusal =
 
     return Match.value(failure).pipe(
       Match.tag("TaskAssigneeNotMember", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MEMBER)),
+      Match.tag("TaskManagerRefused", () => Effect.succeed(CREATE_TASK_REFUSAL.NOT_MANAGER)),
       Match.tag("TaskParentHeld", () => Effect.succeed(CREATE_TASK_REFUSAL.PARENT_HELD)),
       Match.tag("TaskParentRepositoryDiffers", () =>
         Effect.succeed(

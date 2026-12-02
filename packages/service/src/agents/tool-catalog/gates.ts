@@ -139,15 +139,26 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
 };
 
 /**
- * Whether the agent's own starter, where an agent started it, is a Manager.
- * Note that only the direct starter counts, and that a starter which cannot
- * be read is taken as none, logged for the operator.
+ * Whether the agent's own starter, where an agent started it, is a Manager
+ * it can still reach: unarchived, in the agent's own workspace. Note that
+ * only the direct starter counts, that a Manager archived since, its owner's
+ * leaving among the ways, or left behind by a task's move, opens the agent's
+ * own doors to people again, since `message_agent` reaches it no more, and
+ * that a starter which cannot be read is taken as none, logged for the
+ * operator.
  */
 function startedByManager(agent: Agent): Effect.Effect<boolean, never, DatabaseServices> {
   if (agent.startedByAgentId === null) return Effect.succeed(false);
 
   return readAgent(agent.userId, agent.startedByAgentId).pipe(
-    Effect.map(Option.exists((starter) => starter.kind === AGENT_KIND.MANAGER)),
+    Effect.map(
+      Option.exists(
+        (starter) =>
+          starter.kind === AGENT_KIND.MANAGER &&
+          starter.archivedAt === null &&
+          starter.organizationId === agent.organizationId,
+      ),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => false),
   );

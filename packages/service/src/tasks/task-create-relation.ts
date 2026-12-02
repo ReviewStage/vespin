@@ -41,6 +41,7 @@ import {
   setTaskParent,
   type TaskAssigneeNotMember,
   type TaskIdTaken,
+  type TaskManagerRefused,
   type TaskParentCycle,
   TaskParentRepositoryDiffers,
   type TaskParentUnreached,
@@ -233,7 +234,7 @@ function taskStarted(
   holding: readonly string[],
 ): Effect.Effect<
   TaskStartCommitted,
-  StoreFailure | TaskAssigneeNotMember | TaskIdTaken,
+  StoreFailure | TaskAssigneeNotMember | TaskManagerRefused | TaskIdTaken,
   DatabaseServices
 > {
   const { id } = started;
@@ -267,7 +268,11 @@ function createTaskRelated(
   asked: readonly TaskCreateRelationAsked[],
 ): Effect.Effect<
   TaskStartCommitted,
-  StoreFailure | TaskAssigneeNotMember | TaskIdTaken | TaskCreateRelationRefused,
+  | StoreFailure
+  | TaskAssigneeNotMember
+  | TaskManagerRefused
+  | TaskIdTaken
+  | TaskCreateRelationRefused,
   DatabaseServices
 > {
   if (asked.length === 0) return taskStarted(userId, started, []);
@@ -308,12 +313,17 @@ function createTaskRelated(
 type RevisionWriter = Parameters<typeof recordRevision>[0]["writer"];
 
 /** A task as a door asks for it: `NewTask`'s fields, the repository as named, the assignee null for no one, and the relations it starts in. */
-export type TaskCreateAsked = Omit<NewTask, "repository" | "githubAccess" | "assigneeId"> & {
+export type TaskCreateAsked = Omit<
+  NewTask,
+  "repository" | "githubAccess" | "assigneeId" | "managerAgentId"
+> & {
   readonly id?: string;
   /** The repository named, null for none; left out where none is named, which a task in a tree takes from the tree. */
   readonly repository?: string | null;
   /** The member it is assigned to, null for no one; left out for its parent's, or no one at the top. */
   readonly assigneeId?: string | null;
+  /** The Manager it is under, null for none; left out for its parent's, or none at the top. */
+  readonly managerAgentId?: string | null;
   readonly relations: readonly TaskCreateRelation[];
   /** Who the description's text is written by, as its first revision names them, where the task starts with text. */
   readonly writer?: RevisionWriter;
@@ -329,7 +339,7 @@ export interface TaskCreated extends TaskStartCommitted {
  * Makes the task `userId` asked for, the make every door shares, each door
  * holding who may ask for what first. A child, by `parentTaskId` or a
  * sub-task relation, takes its parent's repository and, where it names no
- * assignee, its parent's (`taskParentOf`); a parent of others takes theirs
+ * assignee or Manager, its parent's (`taskParentOf`); a parent of others takes theirs
  * (`relationsAsked`); a repository is reached as the workspace reaches it.
  * The task, its description's first revision, and every relation are one write
  * (`createTaskRelated`). A make under an id that made its task answers it,
@@ -341,7 +351,12 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
   source: (typeof SERVER_TASK_SOURCE)[keyof typeof SERVER_TASK_SOURCE],
 ): Effect.fn.Return<
   TaskCreated,
-  StoreFailure | HostedRefusal | TaskAssigneeNotMember | TaskIdTaken | TaskCreateRelationRefused,
+  | StoreFailure
+  | HostedRefusal
+  | TaskAssigneeNotMember
+  | TaskManagerRefused
+  | TaskIdTaken
+  | TaskCreateRelationRefused,
   GitHubApp | HttpClient.HttpClient | DatabaseServices
 > {
   const {
@@ -350,6 +365,7 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
     organizationId,
     repository,
     assigneeId: assigneeAsked,
+    managerAgentId: managerAsked,
     ...fields
   } = asked;
 
@@ -390,12 +406,20 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
         }));
 
   const assigneeId = assigneeAsked === undefined ? parent?.assigneeId : assigneeAsked;
+  // Note that the parent's Manager is handed on as inherited, so the write drops it where it was archived meanwhile rather than refusing the child.
+  const inherited = managerAsked === undefined ? parent?.managerAgentId : undefined;
 
   const started = {
     ...fields,
     organizationId,
     ...reached,
     ...(assigneeId === null || assigneeId === undefined ? undefined : { assigneeId }),
+    ...(managerAsked === null || managerAsked === undefined
+      ? undefined
+      : { managerAgentId: managerAsked }),
+    ...(inherited === null || inherited === undefined
+      ? undefined
+      : { inheritedManagerAgentId: inherited }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
   };
 
