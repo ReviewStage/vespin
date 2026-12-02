@@ -59,6 +59,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -155,6 +156,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
+import { useHandAgent } from "../agents/handed-agent.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -994,7 +996,7 @@ const AgentConversation = memo(function AgentConversation({
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
-  const chatPage = chatHeld?.rows;
+  const chatPage = heldValue(chatHeld);
   // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
   const reacting = useChatReact(id);
 
@@ -1066,7 +1068,7 @@ const AgentConversation = memo(function AgentConversation({
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title)
+                ? managerGreeting(shown.title, shown.managerRole)
                 : undefined,
           })
         : undefined,
@@ -1296,7 +1298,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const failed = chat
-    ? chatHeld?.failed === true
+    ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
     : held?.failed === true || transcript?.failure !== undefined;
 
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
@@ -1410,7 +1412,13 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
   const overviewShown = shown !== undefined && chat;
 
-  const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
+  const handAgent = useHandAgent();
+
+  // Note that Settings is handed the Manager as the chat draws it, so it stands on its first frame (`useHandAgent`).
+  const openSettings = () => {
+    if (shown !== undefined) handAgent(shown);
+    router.push({ pathname: "/manager-settings", params: { agent: id } });
+  };
 
   // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown

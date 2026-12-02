@@ -245,6 +245,7 @@ function PressedRow({
   testId,
   clear = false,
   selected = false,
+  disabled: off = false,
 }: {
   readonly label: string;
   /** The row's other words, read after its name. */
@@ -256,6 +257,8 @@ function PressedRow({
   readonly clear?: boolean | undefined;
   /** Whether its list stands it selected, as the page open beside the list, which VoiceOver hears. */
   readonly selected?: boolean | undefined;
+  /** Whether it stands dimmed and takes no press. */
+  readonly disabled?: boolean | undefined;
 }) {
   const colors = useColors();
 
@@ -267,6 +270,7 @@ function PressedRow({
         ...spokenValue(...(value ?? [])),
         ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
         listRowBackground(clear ? "clear" : colors.RAISED),
+        disabled(off),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -555,8 +559,11 @@ export function PictureRow({
   detail,
   onPress,
   testId,
+  disabled: off = false,
 }: {
   readonly label: string;
+  /** Whether it stands dimmed and takes no press. */
+  readonly disabled?: boolean | undefined;
   /** The picture of what stands picked, drawn at the side it is handed; none while nothing does. */
   readonly picture?: ((side: number) => ReactElement) | undefined;
   /** What stands picked, in words, such as "Blue planet". */
@@ -570,7 +577,13 @@ export function PictureRow({
   const side = useScaledSize(ROW_PICTURE_SIDE);
 
   return (
-    <PressedRow label={label} value={[heard ?? detail]} onPress={onPress} testId={testId}>
+    <PressedRow
+      label={label}
+      value={[heard ?? detail]}
+      onPress={onPress}
+      testId={testId}
+      disabled={off}
+    >
       <HStack
         spacing={SPACE.ROW}
         modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}

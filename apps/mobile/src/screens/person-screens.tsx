@@ -30,6 +30,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { INBOX_FEED, selectAccount, selectInboxFeed } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -56,6 +57,7 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useInboxGroupsIn } from "../inbox/inbox-groups.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -71,7 +73,7 @@ import {
   useListingAsks,
   useTasksListing,
 } from "../tasks/use-tasks.js";
-import { heldPeople } from "../workspace-people.js";
+import { heldMembers } from "../workspace-people.js";
 import { useRemind } from "./inbox-remind.js";
 import { InboxItemRows } from "./inbox-screens.js";
 import {
@@ -218,16 +220,13 @@ function PersonPage({
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldPeople(workspaceId), [workspaceId]),
-  });
+  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
   const you = userId === readerId;
   const pictureOf = useMemberPictures();
-  const rows = held?.members?.rows;
+  const rows = heldValue(membersHeld);
   const members = rows?.members;
   // Note that a read naming nobody who left omits them, so who left stands as nobody once the members are read, as the panel's directory reads it.
   const former = rows === undefined ? undefined : (rows.former ?? NOBODY_LEFT);
@@ -380,7 +379,7 @@ function PersonPage({
 
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const membersRead = members !== undefined && former !== undefined;
-  const failed = held?.members?.failed === true;
+  const failed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
 
   const bar = (
     <>
@@ -390,7 +389,8 @@ function PersonPage({
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      {menu === undefined || name === undefined ? null : (
+      {/* Note that the ⋯ stands while their name is still looked up, and goes once the page says they are not in the workspace, whose link would open that same missing page. */}
+      {menu === undefined || (name === undefined && membersRead) ? null : (
         <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
       )}
     </>
@@ -409,6 +409,11 @@ function PersonPage({
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
               readFailed
+              retry={() =>
+                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
+                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                )
+              }
             />
           ) : (
             <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
@@ -418,7 +423,7 @@ function PersonPage({
     );
   }
 
-  // Note that the page is said to hold nothing of theirs only once the task list and the Inbox have answered, since either may yet name something; until then an empty page stands the system's bare spinner under the head.
+  // Note that the page is said to hold nothing of theirs only once the task list and the Inbox have answered, since either may yet name something; until then it stands its head alone, with no spinner and no claim, as what the phone kept names nothing of theirs.
   const empty = personPageEmpty(page) && waiting.length === 0;
 
   const answered = listRead && inboxRead;
@@ -447,15 +452,6 @@ function PersonPage({
           onRefresh={async () => {
             await Promise.all([refresh(), refreshTasks()]);
           }}
-          empty={
-            empty && !answered ? (
-              <EmptyState
-                title={readingWords(you ? "your tasks" : "their tasks")}
-                symbol={GLYPH.TASK}
-                loading
-              />
-            ) : undefined
-          }
         >
           <ListSection
             footer={empty && answered ? personWords(PERSON_SECTION_WORDS.NOTHING, you) : undefined}

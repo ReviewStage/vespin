@@ -181,6 +181,8 @@ export function FeedList<Entry>({
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
+  // Note that the list's place is held by its cards' keys only while it draws them, since the empty state stands in their place.
+  const shown = empty === undefined || empty === null;
 
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => (
@@ -202,7 +204,7 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge(),
-            holdsPlace(),
+            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
@@ -212,7 +214,7 @@ export function FeedList<Entry>({
               <ScopeControl {...scopes} />
             </HStack>
           )}
-          {empty !== undefined && empty !== null ? (
+          {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
               <InsidePageScroll>{empty}</InsidePageScroll>
             </HStack>

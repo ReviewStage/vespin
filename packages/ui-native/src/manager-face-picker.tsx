@@ -210,12 +210,15 @@ export function ManagerFaceRow({
   unpicked,
   onPress,
   testId,
+  disabled = false,
 }: {
   readonly label: string;
   readonly face: ManagerFace | undefined;
   readonly unpicked: string;
   readonly onPress: () => void;
   readonly testId?: string | undefined;
+  /** Whether it stands dimmed and takes no press. */
+  readonly disabled?: boolean | undefined;
 }) {
   return (
     <PictureRow
@@ -229,6 +232,7 @@ export function ManagerFaceRow({
       detail={unpicked}
       onPress={onPress}
       testId={testId}
+      disabled={disabled}
     />
   );
 }

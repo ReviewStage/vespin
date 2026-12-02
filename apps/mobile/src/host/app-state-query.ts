@@ -49,6 +49,8 @@ export const appStateQuery = queryOptions({
 /** The document followed into the client, and the task list's collections fed from the same readings. */
 export interface FollowedAppStateInto extends FollowedAppState {
   readonly taskList: TaskListCollections;
+  /** Builds the indexes a task's page reads the task list by, once (`TaskListFollowing.index`). */
+  readonly indexTaskList: () => void;
 }
 
 /**
@@ -87,6 +89,7 @@ export function followAppStateInto(
   return {
     ...followed,
     taskList: taskList.collections,
+    indexTaskList: taskList.index,
     stop: () => {
       followed.stop();
       taskList.stop();

@@ -9,6 +9,7 @@ import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
   EmptyState,
@@ -325,7 +326,7 @@ function TaskPage({
       {...opened}
       workspaceId={workspace?.id ?? chosen?.id}
       taskId={found.taskId}
-      lost={found.taskId === undefined && !found.seeking}
+      lost={found.taskId === undefined && found.standing !== HELD_STANDING.NEVER}
     />
   );
 }

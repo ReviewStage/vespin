@@ -15,10 +15,10 @@
  * screen's hooks stand in one order.
  */
 
-import type { AgentStatus, ListedAgent } from "@repo/features/agent-wire";
+import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
+import { pullRequestsOfRow, TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
   ListedPullRequest,
   TaskPullRequests,
@@ -582,6 +582,30 @@ export function useAgentPullRequestRow(agentId: string | undefined): ListedPullR
   return useAgentPullRequestsOf(agentId === undefined ? NO_IDS : [agentId]).find(
     (listed) => listed.agentId === agentId,
   );
+}
+
+/**
+ * The task list's lines for every pull request the agent `agentId` names
+ * opened, newest first, not only the one its row marks
+ * (`useAgentPullRequestRow`), so a page opened from any of them finds its
+ * line, by its address or its number, and draws its head from it at once;
+ * none where it opened none, or none is named. Note that where the list is
+ * not kept on disk, as a fixture run stages it, only the marked one is held.
+ */
+export function useAgentPullRequestLines(agentId: string | undefined): readonly AgentPullRequest[] {
+  const { stored } = useTaskListRowsSource();
+  const named = agentId === undefined || agentId === "" ? undefined : agentId;
+  const marked = useAgentPullRequestRow(stored ? undefined : named);
+
+  const agents = useKeptAgentRows(
+    stored && named !== undefined ? { kind: AGENT_WINDOW.IDS, ids: [named] } : undefined,
+  );
+
+  return useMemo(() => {
+    if (stored) return agents.flatMap(pullRequestsOfRow);
+
+    return marked === undefined ? NO_ROWS : [marked.pullRequest];
+  }, [stored, agents, marked]);
 }
 
 /**

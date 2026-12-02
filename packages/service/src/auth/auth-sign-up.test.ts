@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
+import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { personalWorkspace } from "@repo/database/schemas/personal-workspace";
 import { openMigratedPglite, sqlClientOverPglite } from "@repo/database/testing";
+import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import type { WireRecord, WireValue } from "@repo/wire";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -28,8 +30,8 @@ import { DISABLED_AUTH_PATHS, ORGANIZATION_OPTIONS } from "./auth-policy.js";
 /**
  * A new account, signed up through the auth route over Better Auth's own
  * hooks and organization plugin as `auth.ts` configures them, on a migrated
- * PGlite: it comes away owning its personal workspace, with nothing else
- * asked of the service, and is sent one welcome email and started on the
+ * PGlite: it comes away owning its personal workspace, with its Chief of
+ * Staff there, with nothing else asked of the service, and is sent one welcome email and started on the
  * onboarding emails, which signing in again does not repeat. Email and
  * password sign-up stands in for the Google or GitHub sign-in, whose provider
  * this test cannot be. Synthetic account throughout.
@@ -49,7 +51,7 @@ const decodeSignedUp = Schema.decodeUnknownSync(
 );
 
 it.effect(
-  "a new account signed up through the auth route owns its personal workspace and is welcomed once",
+  "a new account signed up through the auth route owns its personal workspace, with its Chief of Staff there, and is welcomed once",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(SIGNED_UP_AT);
@@ -174,6 +176,29 @@ it.effect(
               .where(eq(member.userId, userId)),
           ),
           [{ organizationId: personal.organizationId, role: WORKSPACE_ROLE.OWNER }],
+        );
+        assert.deepEqual(
+          yield* Database.use((db) =>
+            db
+              .select({
+                organizationId: agentTable.organizationId,
+                userId: agentTable.userId,
+                servesUserId: agentTable.servesUserId,
+                managerRole: agentTable.managerRole,
+                title: agentTable.title,
+              })
+              .from(agentTable)
+              .where(eq(agentTable.userId, userId)),
+          ),
+          [
+            {
+              organizationId: personal.organizationId,
+              userId,
+              servesUserId: userId,
+              managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+              title: "Chief of Staff",
+            },
+          ],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)));
     }),

@@ -297,7 +297,10 @@ function fakeService() {
     scope: polledLive(SCOPE_PARTS),
     account: polledLive(ACCOUNT_PARTS),
     items: polledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>(ITEMS_PARTS),
-    memories: polledLive(MEMORIES_PARTS),
+    // A workspace's memories, which the service may refuse for good, as it does a workspace the account left.
+    memories: polledLive<(typeof MEMORIES_PARTS)[number], { readonly failure: string }>(
+      MEMORIES_PARTS,
+    ),
     origin: polledLive(["origin"]),
     // A Manager's chat: its newest page, followed; and the older page a read before a `seq` is answered at once, whatever `seq` it names.
     managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
@@ -337,6 +340,8 @@ function fakeService() {
   let pagesNow: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[] = [];
   let pageGate: Effect.Effect<void> = Effect.void;
   let newestGate: Effect.Effect<void> = Effect.void;
+  /** What a write of the account's default waits on before the service answers it; nothing from the start. */
+  let defaultGate: Effect.Effect<void> = Effect.void;
 
   // The newest page, as the follow opens with it; none answers one with something on it.
   let newestPage:
@@ -493,11 +498,14 @@ function fakeService() {
         ),
       ),
     writeDefault: (choice) =>
-      Effect.sync(() => {
-        asked.push(`default:${choice.model}:${choice.effort}`);
+      Effect.andThen(
+        Effect.suspend(() => defaultGate),
+        Effect.sync(() => {
+          asked.push(`default:${choice.model}:${choice.effort}`);
 
-        return { choice };
-      }),
+          return { choice };
+        }),
+      ),
     writeChaptersProvider: (provider) =>
       Effect.sync(() => {
         asked.push(`chapters-provider:${provider}`);
@@ -1165,6 +1173,10 @@ function fakeService() {
       pageGate = gate;
     },
     /** What the newest page waits on before the service answers it; nothing from the start. */
+    /** What a write of the account's default waits on from now on before the service answers it. */
+    holdDefault: (gate: Effect.Effect<void>) => {
+      defaultGate = gate;
+    },
     holdNewest: (gate: Effect.Effect<void>) => {
       newestGate = gate;
     },
@@ -1539,6 +1551,7 @@ export function subject(
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
+    keptManagerThreads?: HeldKeptStore;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
     /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
@@ -1573,6 +1586,7 @@ export function subject(
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       held: options.held,
+      keptManagerThreads: options.keptManagerThreads,
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1612,6 +1626,7 @@ export function subject(
       focus,
       client: service.client,
       pool,
+      held: options.held,
       modelsMoved: composer.modelsMoved,
       ...(options.repositoriesMoved === undefined
         ? undefined
@@ -1658,6 +1673,8 @@ export function subject(
 
     return {
       call,
+      /** The windows coming forward, as a window brought back raises them. */
+      focus,
       /** Both composers' declared acts, each handed its input as the port reads it. */
       acts: { ...composer.acts, ...accountAsks.acts },
       /** The composer's row writes that may wait, as a relaunch lays its queue back by. */
@@ -1688,6 +1705,7 @@ export function subject(
       pageNow: service.pageNow,
       holdPages: service.holdPages,
       holdNewest: service.holdNewest,
+      holdDefault: service.holdDefault,
       pageNewest: service.pageNewest,
       sendTxid: service.sendTxid,
       holdChanges: service.holdChanges,
@@ -1763,7 +1781,7 @@ export function subject(
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       /** The account gate opening, as the host opens it. */
-      open: Effect.andThen(composer.open, accountAsks.open),
+      open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       /** The account gate closing, as the host closes it. */
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

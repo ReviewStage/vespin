@@ -93,6 +93,30 @@ export const RUNNER_ENV = {
   PLACE: "APP_RUNNER_PLACE",
 } as const;
 
+/**
+ * The documented variables that point a harness at an LLM gateway, which a
+ * host hands its runners from its user's own shell, as plain Claude Code and
+ * Codex read them there: Claude Code's base URL, its bearer credential, and
+ * the headers it adds
+ * (https://code.claude.com/docs/en/llm-gateway-connect), and the base URL of
+ * Codex's built-in OpenAI provider. A host's Claude Code also reads the first
+ * three from its user's `~/.claude/settings.json` `env` block (`launch.ts`'s
+ * `withUserGateway`). An API key is never among them: a host's harnesses run
+ * on the machine's own login (`harnessEnvOf`).
+ */
+export const GATEWAY_ENV = {
+  ANTHROPIC_BASE_URL: "ANTHROPIC_BASE_URL",
+  ANTHROPIC_AUTH_TOKEN: "ANTHROPIC_AUTH_TOKEN",
+  ANTHROPIC_CUSTOM_HEADERS: "ANTHROPIC_CUSTOM_HEADERS",
+  OPENAI_BASE_URL: "OPENAI_BASE_URL",
+} as const;
+
+/** The gateway variables that may carry a credential, which the runner keeps out of every event it posts. */
+export const GATEWAY_CREDENTIALS: readonly string[] = [
+  GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN,
+  GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS,
+];
+
 /** The places a runner's starter names in `RUNNER_ENV.PLACE`. */
 export const RUNNER_PLACE = {
   /**

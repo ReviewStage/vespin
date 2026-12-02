@@ -22,10 +22,13 @@ import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import { readNativeSequence } from "@repo/database/models/native-projection-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
+import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { githubWakesOffFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
+import { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import {
   type ConnectionDoorServices,
@@ -88,6 +91,44 @@ const managerRepositories = (userId: string, agent: Agent) =>
       );
 
 /**
+ * The repositories a member's Chief of Staff may offer to read: its
+ * workspace's own, those its installations reach and those its members
+ * added on their tokens, each once whatever its case, never another its
+ * member's GitHub reaches; none read for every other agent, nor where
+ * GitHub or the store does not answer, and its instructions say so
+ * generally.
+ */
+const chiefOfStaffRepositories = (userId: string, agent: Agent) =>
+  !isChiefOfStaff(agent)
+    ? Effect.succeed(undefined)
+    : Effect.gen(function* () {
+        const app = yield* GitHubApp;
+
+        const [throughApp, onTokens] = yield* Effect.all(
+          [
+            app.workspaceRepositories(agent.organizationId),
+            listWorkspaceTokenRepositories(userId, agent.organizationId),
+          ],
+          { concurrency: "unbounded" },
+        );
+
+        const names = [
+          ...Option.getOrElse(throughApp, () => []).map((one) => one.fullName),
+          ...onTokens.map((row) => row.repository),
+        ];
+
+        return names.filter(
+          (name, at) =>
+            names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === at,
+        );
+      }).pipe(
+        Effect.tapError((failure) =>
+          Effect.logWarning(`a Chief of Staff's repositories were not read: ${failure._tag}`),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+
+/**
  * Our coder instructions for an agent on the harness given, composed on
  * what its row names (`instructions.ts`'s `agentCoderInstructions`): whose its commits are and the
  * co-author trailer where its starter's choice credits one, the workspace its links are written under, the number
@@ -103,26 +144,35 @@ const nativeCoderInstructions = (
     const target = { userId, conversationId: agent.conversationId };
 
     // Note that we read these together, because none waits on another.
-    const [authorship, workspace, taskNumber, developerName, standing, preferences, repositories] =
-      yield* Effect.all(
-        [
-          hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
-          workspaceStepOf(userId, agent.organizationId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => agent.organizationId),
-          ),
-          agentTaskNumber(userId, agent),
-          agentDeveloperName(agent),
-          standingOfAgent(Option.some(agent)),
-          // A read that fails leaves every kind on, as an account that chose nothing has them.
-          readAccountPreferences(agent.userId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => undefined),
-          ),
-          managerRepositories(userId, agent),
-        ],
-        { concurrency: "unbounded" },
-      );
+    const [
+      authorship,
+      workspace,
+      taskNumber,
+      developerName,
+      standing,
+      preferences,
+      repositories,
+      workspaceRepositories,
+    ] = yield* Effect.all(
+      [
+        hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
+        workspaceStepOf(userId, agent.organizationId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => agent.organizationId),
+        ),
+        agentTaskNumber(userId, agent),
+        agentDeveloperName(agent),
+        standingOfAgent(Option.some(agent)),
+        // A read that fails leaves every kind on, as an account that chose nothing has them.
+        readAccountPreferences(agent.userId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => undefined),
+        ),
+        managerRepositories(userId, agent),
+        chiefOfStaffRepositories(userId, agent),
+      ],
+      { concurrency: "unbounded" },
+    );
 
     return agentCoderInstructions(agent, {
       authorship,
@@ -133,6 +183,7 @@ const nativeCoderInstructions = (
       harness,
       place,
       repositories,
+      workspaceRepositories,
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
     });
   });

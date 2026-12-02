@@ -288,6 +288,16 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
    * not named answers none gone.
    */
   readonly own: Readonly<Partial<Record<PartOf<Read>, OwnSource | readonly OwnSource[]>>>;
+  /**
+   * Of each own part's rows what moved names, the ones the reader may never
+   * be told of, each statement selecting their keys as `id`: such as another
+   * member's Chief of Staff, which a teammate never held, so its key is never
+   * answered gone to them. A part not named withholds none.
+   */
+  withheld?(
+    params: LiveReadParams<Read>,
+    moved: SyncMoved,
+  ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
   /** The read's statements, each narrowed to the rows what moved could move. */
   statements(params: LiveReadParams<Read>, moved: SyncMoved): PartStatements<Read>;
   /** How its whole answer comes in pages to a build that reads them (`./live-pages.ts`); in one answer where left out. */
@@ -341,6 +351,10 @@ interface BoundDelta<Read extends AnyLiveRead> {
   readonly anyTopic: readonly SyncTable[];
   reach?(params: LiveReadParams<Read>): LiveTopics;
   readonly own: ReadonlyMap<PartOf<Read>, OwnPart>;
+  withheld?(
+    params: LiveReadParams<Read>,
+    moved: SyncMoved,
+  ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
   statements(
     params: LiveReadParams<Read>,
     moved: SyncMoved,
