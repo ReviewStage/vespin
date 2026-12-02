@@ -175,7 +175,6 @@
     "packages/panel/src/tasks/inbox-pane.tsx": ["NewThreadRefused"],
     "packages/panel/src/tasks/mac-apps.ts": ["MachineAllowedApps"],
     "packages/panel/src/tasks/no-repositories-banner.tsx": ["GitHubState"],
-    "packages/panel/src/tasks/starter-tasks.ts": ["StarterNeed"],
     "packages/panel/src/tasks/task-mentions.tsx": ["SharedMentions"],
     "packages/panel/src/tasks/use-agent-composer.ts": ["ComposerHeld"],
     "packages/panel/src/tasks/use-agents.ts": [

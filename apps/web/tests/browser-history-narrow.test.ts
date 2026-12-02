@@ -9,7 +9,7 @@ import { drawPanel, installPanelDoors, openAt, unmountPanels } from "./support/w
 
 /**
  * On a phone's width the task's header leads with the way back to the page
- * it was opened from, Home where the tab opened on the task
+ * it was opened from, the Chief of Staff where the tab opened on the task
  * (`browser-history-narrow-panel.test.ts` holds a tab of the side panel
  * pushed over it). Its own file, because the panel's state lives as long as the page does, as a tab's
  * does.
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 it.effect(
-  "on a phone's width a task the tab opened on, with no page behind it, leads with the way to Home",
+  "on a phone's width a task the tab opened on, with no page behind it, leads with the way to the Chief of Staff",
   () =>
     Effect.gen(function* () {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
@@ -51,7 +51,7 @@ it.effect(
         await drawPanel();
         assert.equal(await panelPushed(), false);
         // Note that the press is not taken here, because a fixture run keeps its task open (`use-tasks-tab.ts`'s `leaveTask`); `use-tasks-tab.test.ts` leaves it.
-        assert.equal(back().textContent, "Home");
+        assert.equal(back().textContent, "Chief of Staff");
       });
     }),
 );
