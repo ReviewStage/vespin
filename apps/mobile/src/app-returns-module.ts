@@ -8,7 +8,7 @@
 import { type NativeModule, requireNativeModule } from "expo";
 
 /** The app's last return from the background, as UIKit told it. */
-export interface AppReturn {
+interface AppReturn {
   /** How many times the app came back since it launched, so a return read twice is told from a newer one. */
   readonly returns: number;
   /** How long the app was away, in milliseconds on the wall clock. */
