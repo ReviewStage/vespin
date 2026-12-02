@@ -56,7 +56,8 @@ env:
           id: "tasks-tab"
       - takeScreenshot: tab-bar-swipe-canceled
       # Back returns to the list, where the bar stands again.
-      - tapOn: "Back"
+      - tapOn:
+          id: "BackButton"
       - extendedWaitUntil:
           visible:
             id: "tasks-tab"
@@ -95,7 +96,8 @@ env:
       # Back returns to the Activity list still in Select mode, known by its
       # Done, whose own bar stands in the tab bar's place, so the tab bar stays
       # aside through the pop.
-      - tapOn: "Back"
+      - tapOn:
+          id: "BackButton"
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Done"
