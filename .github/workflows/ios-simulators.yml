@@ -247,6 +247,14 @@ jobs:
         run: |
           apps/mobile/scripts/simulator-build.sh "$RUNNER_TEMP/derived-data"
           tar -czf "$RUNNER_TEMP/Vespin.app.tgz" -C "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator" Vespin.app
+      # Only on a native build, since one that took its base's app over
+      # changed no native input, and before the build is kept, so a pull
+      # request never takes over a build that failed it. Note that a
+      # failure skips the flows, since an app iOS 26 cannot launch is to be
+      # fixed first.
+      - name: Check the app against iOS 26.5's frameworks
+        if: ${{ steps.base.outputs.run == '' }}
+        run: apps/mobile/scripts/ios26-audit.sh "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator/Vespin.app"
       # Kept from a push or a run by hand, never a pull request's run, so a
       # pull request into the branch finds it.
       - name: Keep the build for pull requests
@@ -266,13 +274,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-      # Only on a native build, since one that took its base's app over
-      # changed no native input, and last, so a push to `main` keeps its
-      # build even where the check fails. Note that a failure skips the
-      # flows, since an app iOS 26 cannot launch is to be fixed first.
-      - name: Check the app against iOS 26.5's frameworks
-        if: ${{ steps.base.outputs.run == '' }}
-        run: apps/mobile/scripts/ios26-audit.sh "$RUNNER_TEMP/derived-data/Build/Products/Release-iphonesimulator/Vespin.app"
 
   mobile:
     name: iOS app on ${{ matrix.label }} (${{ matrix.shard }}/${{ matrix.count }})
