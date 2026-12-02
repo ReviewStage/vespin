@@ -316,8 +316,22 @@ env:
     timeout: 5000
 - takeScreenshot: managers-repositories
 # Note that the back button is named for the page under it, Manager settings, so it is found by its id.
-- tapOn:
-    id: "BackButton"
+# On an iPad it is the last BackButton, since the chat's own stands first in
+# the tree behind the sheet, and the press on it put the sheet away (run
+# 46965723820, both themes).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - tapOn:
+          id: "BackButton"
+          index: -1
 # Emoji offers every emoji by category, the bar of categories across its
 # top, and the filter finds one by its name, drawn in the swatch's color
 # once picked, on that color's disc.
