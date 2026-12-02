@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list keeping the field holding the keyboard over it as the field's row grows, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -25,6 +25,7 @@ private enum ModifierName {
   static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
   static let floatingFieldRoom = "vespinFloatingFieldRoom"
+  static let keepsFieldInView = "vespinKeepsFieldInView"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
   static let dropLink = "vespinDropLink"
@@ -34,7 +35,7 @@ private enum ModifierName {
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
     cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
-    floatingFieldRoom, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
+    floatingFieldRoom, keepsFieldInView, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
 
@@ -83,6 +84,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.floatingFieldRoom) { params, appContext, _ in
         return try FloatingFieldRoomModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.keepsFieldInView) { params, appContext, _ in
+        return try KeepsFieldInViewModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.dragLink) { params, appContext, _ in
         return try DragLinkModifier(from: params, appContext: appContext)
@@ -1214,6 +1218,192 @@ private final class HoldsPlaceView: UIView {
     list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
     moving = false
     NSLog("[Vespin] holdsPlace moved the offset %.1f pt for rows above", moved)
+  }
+}
+
+// MARK: - Keeping the focused field in view
+
+/// A list that keeps the field holding the keyboard where it stood over the keyboard as the row it stands in grows, as the system keeps a focused field in view, such as a feed card's box over which an `@` offers its list.
+///
+/// Note that a `List` scrolls a field into view as it takes the keyboard,
+/// but not as the row around it grows afterwards: a feed card whose box
+/// stands an `@`'s list over its field grows above the field and pushes it
+/// down, under the keyboard. So the list carries a probe that keeps the
+/// focused field and how far above the visible bottom it stood, the
+/// keyboard's top where it covers the list; as the content's size changes,
+/// it moves the offset so a field pushed under that bottom stands where it
+/// stood again, the list it grew above standing over it. A field the reader
+/// scrolled out of view is theirs: it is left until they bring it back.
+internal struct KeepsFieldInViewModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(KeepsFieldInViewProbe())
+  }
+}
+
+/// The probe a list carries: an empty view behind it that watches the list's collection view each time it's placed.
+private struct KeepsFieldInViewProbe: UIViewRepresentable {
+  func makeUIView(context: Context) -> KeepsFieldInViewView {
+    KeepsFieldInViewView()
+  }
+
+  func updateUIView(_ view: KeepsFieldInViewView, context: Context) {
+    view.watch()
+  }
+}
+
+/// How far above the visible bottom a field the keyboard came up over is kept, where it never stood in view.
+private let fieldMargin: CGFloat = 8
+
+private extension UIResponder {
+  /// The responder that answered the last ask for the first one.
+  nonisolated(unsafe) private static weak var answered: UIResponder?
+
+  /// The app's first responder, such as the field holding the keyboard; none where nothing holds it.
+  static func vespinFirst() -> UIResponder? {
+    answered = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.vespinAnswerFirst), to: nil, from: nil, for: nil)
+    return answered
+  }
+
+  /// Note that an action sent to no target goes to the first responder, which answers it here.
+  @objc private func vespinAnswerFirst() {
+    UIResponder.answered = self
+  }
+}
+
+private final class KeepsFieldInViewView: UIView {
+  /// The collection view watched, and what watches its offset and its content's size.
+  private weak var list: UICollectionView?
+  private var watches: [NSKeyValueObservation] = []
+  /// What hears the keyboard come, move and go.
+  private var keyboardWatches: [NSObjectProtocol] = []
+  /// The keyboard's frame on the screen as it was last told, none while it is down.
+  private var keyboard: CGRect?
+  /// The field kept, and how far above the visible bottom its bottom stood while in view; no gap once the reader scrolled it out of view.
+  private weak var field: UIView?
+  private var fieldGap: CGFloat?
+  /// Whether the offset is being moved here, so the move isn't read as a scroll.
+  private var moving = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    let center = NotificationCenter.default
+    // Note that both are handed the main queue, where UIKit's views live, so each runs on the main actor.
+    keyboardWatches = [
+      center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+        let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        MainActor.assumeIsolated { self?.keyboard = frame }
+      },
+      center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.keyboard = nil }
+      },
+      // Note that the field is marked where it stands once the keyboard has settled, since the list need not scroll for a field the keyboard came up under.
+      center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      },
+    ]
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  deinit {
+    watches.forEach { $0.invalidate() }
+    keyboardWatches.forEach { NotificationCenter.default.removeObserver($0) }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watch()
+    // Note that the list's own collection view may be placed after its background, so the probe looks again once this pass settles.
+    DispatchQueue.main.async { [weak self] in self?.watch() }
+  }
+
+  /// Watches the list's collection view, where it isn't watched already, only where exactly one collection view stands beside the probe.
+  func watch() {
+    guard window != nil else { return }
+    let found = nearestScrollViews().compactMap { $0 as? UICollectionView }
+    guard found.count == 1, let found = found.first else { return }
+    if found === list { return }
+    watches.forEach { $0.invalidate() }
+    list = found
+    watches = [
+      found.observe(\.contentOffset) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.mark() }
+      },
+      found.observe(\.contentSize) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.keepNowAndSettled() }
+      },
+    ]
+  }
+
+  /// Keeps the field in view as the content's size changes, and again once this pass settles, since the field inside a row may be placed after the list hands its new size.
+  private func keepNowAndSettled() {
+    keep()
+    DispatchQueue.main.async { [weak self] in self?.keep() }
+  }
+
+  /// The field holding the keyboard inside the list; none where the keyboard is held elsewhere or not at all.
+  private func focusedField(in list: UICollectionView) -> UIView? {
+    guard let field = UIResponder.vespinFirst() as? UIView, field.isDescendant(of: list) else { return nil }
+    return field
+  }
+
+  /// The bottom of what the reader sees of the list, in its content's points: over its bar's and the keyboard's insets, and over the keyboard where it covers the list.
+  private func visibleBottom(of list: UICollectionView) -> CGFloat {
+    let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
+    guard let keyboard, let screen = list.window?.screen else { return bottom }
+    let covering = list.convert(keyboard, from: screen.coordinateSpace)
+    guard covering.intersects(list.bounds) else { return bottom }
+    return min(bottom, covering.minY)
+  }
+
+  /// Where the field stands in the list's content, and how far above the visible bottom its bottom stands, which is less than zero under it; none where it stands above the visible top.
+  private func gap(of field: UIView, in list: UICollectionView) -> (rect: CGRect, gap: CGFloat)? {
+    let rect = field.convert(field.bounds, to: list)
+    guard rect.minY >= list.contentOffset.y + list.adjustedContentInset.top else { return nil }
+    return (rect, visibleBottom(of: list) - rect.maxY)
+  }
+
+  /// Takes up the field holding the keyboard as it changes: kept where it stands while in view, else just over the visible bottom, since a field that takes the keyboard is meant to be seen.
+  private func take(_ focused: UIView?, in list: UICollectionView) {
+    guard focused !== field else { return }
+    field = focused
+    guard let focused else {
+      fieldGap = nil
+      return
+    }
+    let stands = gap(of: focused, in: list)
+    fieldGap = stands.map { $0.gap >= 0 ? $0.gap : fieldMargin } ?? fieldMargin
+  }
+
+  /// Keeps how far above the visible bottom the field stands as the list scrolls, and lets it go once the reader scrolls it out of view.
+  private func mark() {
+    guard !moving, let list else { return }
+    take(focusedField(in: list), in: list)
+    guard let field else { return }
+    if let stands = gap(of: field, in: list), stands.gap >= 0 {
+      fieldGap = stands.gap
+    } else if list.isTracking || list.isDragging || list.isDecelerating {
+      fieldGap = nil
+    }
+  }
+
+  /// Moves the offset so a field the content's growth pushed under the visible bottom stands where it stood over it again.
+  private func keep() {
+    guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
+    take(focusedField(in: list), in: list)
+    guard let field, let kept = fieldGap, let stands = gap(of: field, in: list), stands.gap < 0 else { return }
+    let top = -list.adjustedContentInset.top
+    let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let moved = kept - stands.gap
+    moving = true
+    list.contentOffset.y = min(max(list.contentOffset.y + moved, top), bottom)
+    moving = false
+    NSLog("[Vespin] keepsFieldInView moved the offset %.1f pt to keep the focused field over the keyboard", moved)
   }
 }
 
