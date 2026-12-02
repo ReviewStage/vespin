@@ -504,7 +504,7 @@
         "apps/mobile/src/tab-",
         "packages/ui-native/src/split-view.tsx"
       ],
-      "flows": ["navigation", "portrait-detail", "related", "sidebar"]
+      "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off"]
     },
     {
       "paths": [

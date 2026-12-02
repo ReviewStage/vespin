@@ -538,9 +538,12 @@ function Column({
         background(colors.GROUND),
         // Note that the list column is drawn at its own width, which a person drags its divider within, rather than the system's fixed one.
         ...(ruled ? [navigationSplitViewColumnWidth(LIST_COLUMN_WIDTH)] : []),
-        // Note that the list stands its title large under its bar, collapsing into it as the list scrolls, as Mail's list column does, rather than leading the bar (`inlineLarge`), because its 320 pt bar also holds the switcher, ⋯ and the sidebar button, and a leading title folds them into an overflow. A column with no title, such as a page under its path, keeps its bar inline, because iPadOS 26 otherwise holds an empty large-title band under it.
+        // Note that a SwiftUI split view's list stands its title large under its bar, collapsing into it as the list scrolls, as Mail's list column does, rather than leading the bar (`inlineLarge`), because its 320 pt bar also holds the switcher, ⋯ and the sidebar button, and a leading title folds them into an overflow. An iPad's list column (`system`) stands its title inline on the bar's row, the same in every place, because a large title in the hosted column stood large in some lists and inline in others with no scroll between (the iOS engineer, Dec 1, 2026). A column with no title, such as a page under its path, keeps its bar inline, because iPadOS 26 otherwise holds an empty large-title band under it.
         ...(bar.title !== undefined
-          ? [navigationTitle(bar.title), toolbarTitleDisplayMode(sidebar ? "large" : "inlineLarge")]
+          ? [
+              navigationTitle(bar.title),
+              toolbarTitleDisplayMode(system ? "inline" : sidebar ? "large" : "inlineLarge"),
+            ]
           : [toolbarTitleDisplayMode("inline")]),
       ]}
     >
