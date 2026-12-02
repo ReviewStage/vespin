@@ -3,7 +3,7 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { type ChatThreadAsk, chatThreadAsk } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { ChatInboxReply, MessageParts } from "@repo/ui-native";
 import { type ReactNode, useCallback, useMemo } from "react";
@@ -159,11 +159,10 @@ export function useChatAskDrawing({
   const asks = useMemo(
     () =>
       thread === undefined
-        ? [...rows.values()].map((item) => ({
-            item,
-            thread: inboxThreadOfRow(item.digest, chatKept.get(item.id)),
-          }))
-        : asked.laid.map(({ item, messages }) => ({ item, thread: messages })),
+        ? [...rows.values()].map((item) =>
+            chatThreadAsk(item, inboxThreadOfRow(item.digest, chatKept.get(item.id))),
+          )
+        : asked.laid.map(({ item, messages }) => chatThreadAsk(item, messages)),
     [asked, thread, rows, chatKept],
   );
 

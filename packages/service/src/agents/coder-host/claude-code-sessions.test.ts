@@ -2603,6 +2603,57 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a turn's delivery whose sandbox's get-or-create Vercel answers as gone in passing leaves its turn queued, and the delivery after it launches",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const target = { userId, conversationId: agent.conversationId };
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* runnerTook(agent.id);
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* runnerIdled({ target, sessionId: opened.sessionId, sequence: 41 }).pipe(
+          Effect.provide(api.layer),
+        );
+        // The stopped sandbox is made again on its own drive, and Vercel answers that create as not found once.
+        api.failCreate.remaining = 1;
+        // Note that the clock moves on, so the message's turn is the agent's newest.
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        const first = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(Result.isFailure(first), "the delivery is failed for the queue to deliver again");
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.QUEUED);
+
+        const again = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(again, TURN_HANDOVER.HANDED);
+        assert.equal(sandboxOfAgent(api, agent)?.status, "running");
+        assert.equal(api.commands.length, 2);
+      }),
+  );
+
+  it.effect(
     "a message sent while a turn's-end stop is under way is never taken by the runner the stop ends, and its turn's delivery resumes the sandbox and launches a runner on it",
     () =>
       Effect.gen(function* () {

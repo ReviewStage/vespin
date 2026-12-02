@@ -460,9 +460,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* keysAnswer(context, undefined, !confirmed);
       }
 
-      // Note that a Google AI plan's logins go first, so none still standing connects the plan again.
+      // Note that the logins that would connect this Google AI plan again go first, while one adding a plan or reconnecting another stands.
       if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
-        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId));
+        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId, subscriptionId));
       }
 
       yield* hostedStoreOrUnavailable(
@@ -609,8 +609,8 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
     }),
 
-    /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's, braked with saves: the login to wait on. */
-    startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context }) {
+    /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's, braked with saves: the login to wait on. A start that adds keeps the plan it connects at the bottom of the account's order, one that names a plan connects in its place, and one that names neither replaces the first. */
+    startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context, input }) {
       const { userId } = context;
       yield* geminiOffered(userId);
 
@@ -624,7 +624,9 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-      return yield* hostedStoreOrUnavailable(startGeminiPlanLogin(userId, image.value));
+      return yield* hostedStoreOrUnavailable(
+        startGeminiPlanLogin(userId, image.value, input ?? {}),
+      );
     }),
 
     /** One check of the account's Google AI plan login, braked: the address to sign in at while it waits for the code, and once connected, the account's keys as they then stand. */

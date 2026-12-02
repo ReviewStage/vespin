@@ -644,29 +644,51 @@ const findNewestAgentPlace = SqlSchema.findOneOption({
     ),
 });
 
-const findOwnAgentId = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+const findStarterId = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    agentId: Schema.String,
+  }),
   Result: IdRowSchema,
-  execute: ({ userId, agentId }) =>
+  execute: ({ userId, organizationId, agentId }) =>
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(and(eq(agentTable.id, agentId), eq(agentTable.userId, userId))),
+        .where(
+          and(
+            eq(agentTable.id, agentId),
+            or(
+              eq(agentTable.userId, userId),
+              and(
+                eq(agentTable.kind, AGENT_KIND.MANAGER),
+                eq(agentTable.organizationId, organizationId),
+              ),
+            ),
+          ),
+        ),
     ),
 });
 
 /**
- * The starter a Start records: the account's own agent under the id it
- * names, and none for no id or another account's agent. Note that only the
- * account's own agent is recorded, because the starter is told how this
- * agent's run ends, and no account's agent is told of another's.
+ * The starter a Start records: the agent under the id it names, where it is
+ * the account's own or a Manager of the workspace the new agent stands in,
+ * and none for no id or any other agent. Note that only these are recorded,
+ * because the starter is told how this agent's run ends, and no account's
+ * agent is told of another's; a Manager is shared by its workspace, and
+ * starts work under the account of the member who asked it, so the work it
+ * started is its own to hear of whichever account it runs under.
  */
-const ownStarterOf = Effect.fnUntraced(function* (userId: string, agentId: string | undefined) {
+const starterOf = Effect.fnUntraced(function* (
+  userId: string,
+  organizationId: string,
+  agentId: string | undefined,
+) {
   if (agentId === undefined) return null;
-  const own = yield* findOwnAgentId({ userId, agentId });
+  const found = yield* findStarterId({ userId, organizationId, agentId });
 
-  return Option.isSome(own) ? own.value.id : null;
+  return Option.isSome(found) ? found.value.id : null;
 });
 
 /** A runtime as a conversation's row holds it. */
@@ -2526,7 +2548,7 @@ export function createAgent(
           automationRunId: started.automationRunId ?? null,
           startedFrom: started.startedFrom ?? null,
           source: started.source ?? null,
-          startedByAgentId: yield* ownStarterOf(userId, started.startedByAgentId),
+          startedByAgentId: yield* starterOf(userId, organizationId, started.startedByAgentId),
           title: started.title ?? null,
           idempotencyKey: started.idempotencyKey,
           model: started.model,

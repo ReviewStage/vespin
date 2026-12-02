@@ -25,3 +25,8 @@ export function windowSizeClass(width: number, height: number): WindowSizeClass 
     ? WINDOW_SIZE_CLASS.REGULAR
     : WINDOW_SIZE_CLASS.COMPACT;
 }
+
+/** The size class of a window `height` points tall, alone: compact for an iPhone on its side, whose keyboard leaves about a hundred points over it, as iOS's vertical size class reads it. */
+export function heightClass(height: number): WindowSizeClass {
+  return height >= REGULAR_MIN_POINTS ? WINDOW_SIZE_CLASS.REGULAR : WINDOW_SIZE_CLASS.COMPACT;
+}

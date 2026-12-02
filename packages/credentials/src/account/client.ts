@@ -9,7 +9,7 @@ import {
   wireRecord,
 } from "@repo/wire";
 import { webResponseFromClientResponse } from "@repo/wire/effect";
-import { Data, Duration, Effect, type Layer, Predicate } from "effect";
+import { Clock, Data, Duration, Effect, type Layer, Predicate } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -407,9 +407,19 @@ export class AccountClient {
     });
   }
 
+  /**
+   * A token grant and the read of its answer under one deadline. Note that
+   * the body streams in after the headers, and a renewal has only as long
+   * as the platform holds the app to keep its answer, so a body that stalls
+   * past the deadline fails rather than holding the grant open: as the
+   * refusal its headers already named, or as a timeout where they named
+   * success and the answer itself was lost.
+   */
   #token(fields: Record<string, string>): Effect.Effect<WireRecord, AccountClientFailure> {
-    return Effect.flatMap(
-      timedRequest(
+    return Effect.gen({ self: this }, function* () {
+      const deadline = (yield* Clock.currentTimeMillis) + this.#timeoutMs;
+
+      const response = yield* timedRequest(
         this.#client,
         HttpClientRequest.post(`${this.#baseUrl}/oauth2/token`, {
           body: HttpBody.raw(new URLSearchParams(fields).toString(), {
@@ -417,9 +427,25 @@ export class AccountClient {
           }),
         }),
         this.#timeoutMs,
-      ),
-      responseRecord,
-    );
+      );
+
+      const left = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
+
+      return yield* responseRecord(response).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(left),
+          orElse: () =>
+            Effect.fail(
+              response.ok
+                ? transportError(new DOMException("The request timed out", "TimeoutError"))
+                : new AccountClientError({
+                    message: `Account service returned ${response.status}`,
+                    status: response.status,
+                  }),
+            ),
+        }),
+      );
+    });
   }
 }
 
@@ -447,6 +473,24 @@ export function accountFailureAction(error: AccountClientFailure): AccountFailur
   return Predicate.isTagged(error, "AccountClientError") && error.oauthError === "invalid_grant"
     ? ACCOUNT_FAILURE_ACTION.SIGN_OUT
     : ACCOUNT_FAILURE_ACTION.KEEP_ACCOUNT;
+}
+
+/**
+ * Whether a grant failed without the service's verdict on it: no status, a
+ * server error, a success whose body would not read, or the rate limit's
+ * 429, which Better Auth answers before it reads the token. Such a grant may
+ * have rotated the refresh token on the service all the same, or left an
+ * earlier grant's rotation unanswered, since the service's own refusal is
+ * any other 4xx.
+ */
+export function grantUnanswered(error: AccountClientFailure): boolean {
+  return !(
+    Predicate.isTagged(error, "AccountClientError") &&
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== HTTP_STATUS.TOO_MANY_REQUESTS
+  );
 }
 
 /** Whether the pinned auth provider has definitively rejected an access token. */

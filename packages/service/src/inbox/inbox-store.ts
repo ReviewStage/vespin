@@ -47,6 +47,7 @@ import {
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -117,6 +118,7 @@ import {
   notExists,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
@@ -1333,23 +1335,97 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
+/** The agents and tasks whose threads a coding agent's read beyond its own keeps to: the App's, itself and its own task, and those reached on its own token, by that token's owner and repository, lowercased. */
+const PostersSchema = Schema.Struct({
+  ownAgentId: Schema.String,
+  ownTaskId: Schema.NullOr(Schema.String),
+  token: Schema.optionalKey(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+});
+
+/** The posters a coding agent's read beyond its own threads keeps to (`PostersSchema`). */
+export type InboxPosters = typeof PostersSchema.Type;
+
 const ScopeSchema = Schema.Struct({
   userId: Schema.String,
   scope: Schema.Literals(Object.values(INBOX_SCOPE)),
   id: Schema.String,
   /** The one workspace the read keeps to, where a coding agent reads beyond its own threads; none for a member's read, which `itemVisibleTo` bounds. */
   workspaceId: Schema.optionalKey(Schema.String),
+  /** The agents whose threads it keeps to, where a coding agent reads beyond its own; every poster for a member's read. */
+  posters: Schema.optionalKey(PostersSchema),
 });
 
 type InboxScope = typeof ScopeSchema.Type;
 
-/** The rows a scope names, kept to its workspace where it names one. */
-function inScope(scope: InboxScope) {
-  const named = scopeRows(scope);
+/** The condition that a row reached on GitHub as its columns say is one the posters admit (`PostersSchema`): the App's, the reader's own, or one of its token's. */
+function reachedWithin(
+  { token }: InboxPosters,
+  row: { readonly access: SQLWrapper; readonly owner: SQLWrapper; readonly repository: SQLWrapper },
+  own: SQL | undefined,
+) {
+  return or(
+    eq(row.access, GITHUB_ACCESS.APP),
+    own,
+    token === undefined
+      ? undefined
+      : and(eq(row.owner, token.ownerId), eq(sql`lower(${row.repository})`, token.repository)),
+  );
+}
 
-  return scope.workspaceId === undefined
-    ? named
-    : and(named, eq(inboxItem.organizationId, scope.workspaceId));
+/** The condition that the task a column names is none, or one the posters admit (`reachedWithin`). */
+function taskWithin(posters: InboxPosters, taskId: SQLWrapper) {
+  const admitted = queryBuilder
+    .select({ one: task.id })
+    .from(task)
+    .where(
+      and(
+        eq(task.id, taskId),
+        reachedWithin(
+          posters,
+          { access: task.githubAccess, owner: task.userId, repository: task.repository },
+          posters.ownTaskId === null ? undefined : eq(task.id, posters.ownTaskId),
+        ),
+      ),
+    );
+
+  return or(isNull(taskId), exists(admitted));
+}
+
+/**
+ * The condition that an item was posted by an agent the posters admit, on a
+ * task they admit, and stands on such a task itself (`PostersSchema`), read
+ * in the statement that selects the items, so a read's settled bound counts
+ * only those, and a task's or an agent's reach moving between a check and
+ * the read never lets one through.
+ */
+function postedBy(posters: InboxPosters): SQL {
+  const poster = reachedWithin(
+    posters,
+    {
+      access: agentTable.githubAccess,
+      owner: agentTable.userId,
+      repository: agentTable.repository,
+    },
+    eq(agentTable.id, posters.ownAgentId),
+  );
+
+  const admitted = queryBuilder
+    .select({ one: agentTable.id })
+    .from(agentTable)
+    .where(
+      and(eq(agentTable.id, inboxItem.agentId), poster, taskWithin(posters, agentTable.taskId)),
+    );
+
+  return sql`(${exists(admitted)} and ${taskWithin(posters, inboxItem.taskId)})`;
+}
+
+/** The rows a scope names, kept to its workspace and its posters where it names them. */
+function inScope(scope: InboxScope) {
+  return and(
+    scopeRows(scope),
+    scope.workspaceId === undefined ? undefined : eq(inboxItem.organizationId, scope.workspaceId),
+    scope.posters === undefined ? undefined : postedBy(scope.posters),
+  );
 }
 
 /** The rows a scope names: the task's, the agent's, or the workspace's where the account may read them (`itemVisibleTo`), or the agent's own under the account that started it, which its tools read as it acts as itself. */
@@ -3458,11 +3534,16 @@ export function memberAgentInboxItems(
  * The threads a coding agent reads beyond its own: one other agent's, or
  * one task's, of the agent's own workspace alone, as the member it acts for
  * may read them (`itemVisibleTo`), every open one and then the latest
- * settled as many as its own read is told (`MAX_SETTLED_TOLD`). Note that
- * it is handed no member's key, since the reader is no window that sent one.
+ * settled as many as its own read is told (`MAX_SETTLED_TOLD`), each posted
+ * by one of the posters named. Note that it is handed no member's key, since
+ * the reader is no window that sent one.
  */
 export function agentReachedInboxItems(
-  reader: { readonly userId: string; readonly workspaceId: string },
+  reader: {
+    readonly userId: string;
+    readonly workspaceId: string;
+    readonly posters: InboxPosters;
+  },
   of: { readonly agentId: string } | { readonly taskId: string },
   standing?: InboxStatus,
 ): InboxStoreEffect<readonly InboxItem[]> {
@@ -3472,7 +3553,7 @@ export function agentReachedInboxItems(
       : { scope: INBOX_SCOPE.TASK, id: of.taskId };
 
   return scopeItems(
-    { userId: reader.userId, workspaceId: reader.workspaceId, ...named },
+    { userId: reader.userId, workspaceId: reader.workspaceId, posters: reader.posters, ...named },
     INBOX_BOUNDS.MAX_SETTLED_TOLD,
     undefined,
     standing,

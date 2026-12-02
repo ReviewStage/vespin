@@ -51,6 +51,7 @@ import {
   leaveWorkspace,
   openedPullRequest,
   openInboxItem,
+  openManagerAgent,
 } from "../../testing/index.js";
 import { recordAgentPullRequests } from "../agent-pull-requests.js";
 import { recordAgentRepositoryHead } from "../agent-repositories.js";
@@ -1679,7 +1680,7 @@ it.layer(getTestDB())("the coding-agent store's agent started from another", (it
   );
 
   it.effect(
-    "an agent another of its account's agents started keeps that agent as its starter, read by a teammate as by its account and by no outsider, and a Start naming another account's agent keeps none",
+    "an agent another of its account's agents, or a Manager of its workspace, started keeps that agent as its starter, read by a teammate as by its account and by no outsider, and a Start naming another account's coder or another workspace's Manager keeps none",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -1716,6 +1717,14 @@ it.layer(getTestDB())("the coding-agent store's agent started from another", (it
         );
         assert.ok(Option.isNone(yield* readAgent(outsider, worker.id)));
         assert.equal(teammates.startedByAgentId, null);
+
+        const manager = (yield* openManagerAgent(owner, workspace)).id;
+        const elsewhere = (yield* openManagerAgent(outsider)).id;
+        const managed = Option.getOrThrow(yield* createAgent(teammate, start(manager))).agent;
+        const stranger = Option.getOrThrow(yield* createAgent(teammate, start(elsewhere))).agent;
+
+        assert.equal(managed.startedByAgentId, manager);
+        assert.equal(stranger.startedByAgentId, null);
       }),
   );
 

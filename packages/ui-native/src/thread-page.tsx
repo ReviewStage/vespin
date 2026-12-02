@@ -480,7 +480,7 @@ function AnswerStamp({
  * they did and when, in the muted ink, and an agent's why for a
  * withdrawn ask under it, where the messages' words start.
  */
-function EventLine({
+export function EventLine({
   event,
   now,
 }: {
@@ -1039,7 +1039,7 @@ export function ThreadPage(props: ThreadPageProps) {
       <Toolbar>
         <VStack spacing={0}>
           <Scroll
-            bar={SCROLL_BAR.APART}
+            bar={SCROLL_BAR.FOLLOWS}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),

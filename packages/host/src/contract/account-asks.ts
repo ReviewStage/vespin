@@ -13,6 +13,7 @@ import {
   geminiPlanLoginParamsSchema,
   geminiPlanPollAnswerViewSchema,
   geminiPlanStartAnswerViewSchema,
+  geminiPlanStartParamsSchema,
   geminiPlanWaitParamsSchema,
   githubTokenAnswerViewSchema,
   githubTokenSaveParamsSchema,
@@ -156,7 +157,7 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     unanswered: UNANSWERED,
   }),
   GEMINI_PLAN_START: hostAct({
-    input: EffectSchema.Undefined,
+    input: geminiPlanStartParamsSchema,
     output: geminiPlanStartAnswerViewSchema,
     refusal: "Couldn't start connecting Gemini on this system.",
     panelOnly: true,

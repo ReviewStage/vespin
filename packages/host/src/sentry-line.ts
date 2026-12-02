@@ -5,8 +5,12 @@
  * a warning at each try, so a failure that heals on its own opens no issue,
  * and an error once, at its `ESCALATES_AT`th try, so one that persists
  * still does. A line that says something failed and is not tried again is
- * an error, and any other line is a log line. Why and which try go beside
- * the line as data, so one kind of failure stays one issue.
+ * an error, and any other line is a log line. Note that a line reported
+ * while the service refused this build as older than it serves
+ * (`ReportAttributes.updateNeeded`) is never an error, only a warning where
+ * it would have been one, because the member is already asked to update and
+ * only the update fixes it. Why and which try go beside the line as data, so
+ * one kind of failure stays one issue.
  *
  * Only the line's own words leave: what a command or a file printed after
  * them stays where the line was written.
@@ -50,6 +54,15 @@ function levelOf(ours: string, attempt: number | undefined): LineLevel {
   return FAILING.test(ours) ? LINE_LEVEL.ERROR : LINE_LEVEL.INFO;
 }
 
+/** The level a line is sent at, an error held to a warning where it was reported while this build needed an update. */
+function sentLevelOf(ours: string, attributes: ReportAttributes | undefined): LineLevel {
+  const level = levelOf(ours, attributes?.attempt);
+
+  return level === LINE_LEVEL.ERROR && attributes?.updateNeeded === true
+    ? LINE_LEVEL.WARNING
+    : level;
+}
+
 /** A line sent to Sentry: an error event, a warning log, or an info log, with its attributes beside it. */
 export function sendLineToSentry(
   sentry: SentryLineSink,
@@ -58,7 +71,7 @@ export function sendLineToSentry(
 ): void {
   const ours = ownWords(message);
   const data = { ...attributes };
-  const level = levelOf(ours, attributes?.attempt);
+  const level = sentLevelOf(ours, attributes);
 
   if (level === LINE_LEVEL.ERROR) sentry.captureMessage(ours, { level: "error", extra: data });
   else if (level === LINE_LEVEL.WARNING) sentry.logger.warn(ours, data);

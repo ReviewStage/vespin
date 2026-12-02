@@ -10,7 +10,7 @@ import { MetaReason } from "./meta-reason.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, MESSAGE_FOOT, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 import type { ChatThreadMark } from "./transcript-model.js";
 
@@ -24,24 +24,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "stretch",
     minHeight: PRESS_SIZE,
-    gap: 6,
+    gap: GLYPH_GAP.REGULAR,
   },
-  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.TIME },
-  faces: { flexDirection: "row", gap: 2 },
+  summaryWords: { flex: 1, minWidth: 0, fontSize: ROLE_SIZE.ROW_LINE },
+  summaryCount: { fontWeight: "700" },
+  faces: { flexDirection: "row", gap: MESSAGE_FOOT.FACE_GAP },
   rule: { flexDirection: "row", alignItems: "center", gap: SPACE.ROW },
   ruleLine: { flex: 1, height: StyleSheet.hairlineWidth },
 });
 
 /**
- * A thread's summary under the message it hangs on, as the panel's thread
- * bar stands at rest: a quiet row across the column, no outline, that opens
- * the thread wherever it is pressed (`onOpen`), holding up to three of its
- * repliers' faces, how many replies it holds in the accent's ink, and why it
- * needs the reader or where its asks stand (`MetaReason`); Reply in thread
- * in the count's place where no one answered yet, and none where no one
- * answered and it says nothing. Note that a touch screen has no hover to
- * show the panel's outline and last reply on, so the last reply's time is
- * heard by VoiceOver alone.
+ * A thread's summary under the message it hangs on, as round 4's Manager
+ * chat stands it under the reactions (the developer, Nov 27, 2026): a quiet
+ * row across the column, no outline, that opens the thread wherever it is
+ * pressed (`onOpen`), holding up to three of its repliers' faces, how many
+ * replies it holds in bold in the ink, never copper, which is kept for what
+ * needs the reader, why it needs the reader or where its asks stand
+ * (`MetaReason`), both in the subheadline style; Reply in thread in the
+ * count's place where no one answered yet, and none where no one answered
+ * and it says nothing. Note that a touch screen has no hover to show the
+ * panel's last reply on, so the last reply's time is heard by VoiceOver
+ * alone (Dean, Nov 30, 2026).
  */
 export function ThreadReplies({
   thread,
@@ -82,7 +85,7 @@ export function ThreadReplies({
       )}
       {/* Note that the count and the reason are one text that shrinks beside the faces, so it wraps inside the row at the largest sizes rather than running off its edge. */}
       <Text style={[styles.summaryWords, { color: colors.TEXT_MUTED }]}>
-        <Text style={{ fontWeight: "600", color: colors.ACCENT_TEXT }}>{thread.words}</Text>
+        <Text style={[styles.summaryCount, { color: colors.TEXT }]}>{thread.words}</Text>
         {thread.reason === undefined ? null : <MetaReason reason={thread.reason} />}
       </Text>
     </Press>
