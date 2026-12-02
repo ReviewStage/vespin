@@ -789,6 +789,44 @@ export function productResumeCounted(leftAt: number, launchWindowEnd: number): b
   return leftAt >= launchWindowEnd;
 }
 
+/** A long task the JavaScript thread ran, as React Native reports one (`longtask`): when it began and how long it ran, in milliseconds on the performance clock. */
+export interface ProductLongTask {
+  readonly startTime: number;
+  readonly duration: number;
+}
+
+/**
+ * What `tasks` held the JavaScript thread for over a return's window, from
+ * `from`, the moment the app came back, to `until`, the moment it came back
+ * from its next trip away where it already has, each on the performance
+ * clock. Note that a task still running at `until` is left out, because iOS
+ * suspended the app while it ran, and a task's time is read on a clock that
+ * runs on while the app is suspended, so it reads as the whole time away; a
+ * task begun before `from` is the trip's before it, and one begun after
+ * `until` is the next return's. Answers how many tasks it held, their time
+ * in all, and the longest.
+ */
+export function productReturnHeld(
+  tasks: readonly ProductLongTask[],
+  from: number,
+  until?: number,
+): { readonly count: number; readonly ms: number; readonly longest: number } {
+  let count = 0;
+  let ms = 0;
+  let longest = 0;
+
+  for (const task of tasks) {
+    if (task.startTime < from) continue;
+
+    if (until !== undefined && task.startTime + task.duration > until) continue;
+    count += 1;
+    ms += task.duration;
+    longest = Math.max(longest, task.duration);
+  }
+
+  return { count, ms, longest };
+}
+
 /** The rungs a launch's held time travels on, in milliseconds summed over its first minutes (`launch:load`), each the least that reaches it: from a quarter second to two minutes, the range between a launch nobody felt and one that took no touch for minutes. */
 const PRODUCT_LOAD_MS = {
   UNDER_250: 0,

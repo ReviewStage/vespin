@@ -1,18 +1,21 @@
-// resume-load.ts -- counts each return from the background by its first minute, once a return, as `resume:load`: how many times the JS thread was held over 50 ms, for how long in all and at most, how many documents the host delivered to the screens meanwhile, and how long the app was away, each on a rung; never what ran or what was delivered.
+// resume-load.ts -- counts each return from the background by its first minute, once a return, as `resume:load`: how many times the JS thread was held over 50 ms, for how long in all and at most, how many documents the host delivered to the screens meanwhile, and how long the app was away, each on a rung, the return timed as UIKit told it; never what ran or what was delivered.
 
 import {
   PRODUCT_LOAD_WINDOW,
   PRODUCT_SURFACE_EVENT,
   type ProductLoadWindow,
+  type ProductLongTask,
   productElapsedSeconds,
   productLoadCount,
   productLoadMilliseconds,
   productResumeCounted,
+  productReturnHeld,
   productSessionCountBucket,
 } from "@repo/features/analytics";
 import Constants from "expo-constants";
 import { useEffect } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { appReturnsModule } from "./app-returns-module.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchLoadWindowEnd } from "./launch-load.js";
 import { launchDelivered } from "./launch-phases.js";
@@ -23,15 +26,31 @@ const RESUME_WINDOW_MS = 60_000;
 /** The build number this build was released as (`CFBundleVersion`), which a return is read beside; none where the build names none. */
 const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
 
-/** A return being counted: when it came back and how long it was away, the deliveries before it, and the long tasks heard since, with how a batch of them is taken in. */
+/** A return being counted: when it came back, on the performance clock, and how long it was away, which of UIKit's returns it is, the deliveries before it, and the long tasks heard since. */
 interface Returning {
   readonly at: number;
   readonly awayMs: number;
+  readonly returns: number;
   readonly deliveredBefore: number;
   readonly watch: PerformanceObserver;
-  readonly hold: (entries: readonly PerformanceEntry[]) => void;
-  readonly held: { count: number; ms: number; longest: number };
+  readonly tasks: ProductLongTask[];
   readonly over: ReturnType<typeof setTimeout>;
+}
+
+/** The app's last return as UIKit told it: which it is, how long the app was away, and the moment it came back on the performance clock; none before the first. */
+function lastReturn():
+  | { readonly returns: number; readonly awayMs: number; readonly at: number }
+  | undefined {
+  const last = appReturnsModule.lastReturn();
+
+  return last === null
+    ? undefined
+    : { returns: last.returns, awayMs: last.awayMs, at: performance.now() - last.sinceMs };
+}
+
+/** Each long task of `entries` as a window holds it. */
+function tasksOf(entries: readonly PerformanceEntry[]): readonly ProductLongTask[] {
+  return entries.map((entry) => ({ startTime: entry.startTime, duration: entry.duration }));
 }
 
 /**
@@ -43,8 +62,12 @@ interface Returning {
  * delivered to the screens meanwhile (`launchDelivered`), and how long the
  * app was away. A return from a trip away that began inside the launch's
  * own load window counts nothing, since `launch:load` already holds it.
- * Note that the time away is read on the wall clock, since the performance
- * clock may stand still while iOS suspends the app.
+ * Note that when the app came back and how long it was away are read as
+ * UIKit told them (`modules/app-returns/`), because `AppState`'s events
+ * wait behind a task holding the JavaScript thread: a task running as the
+ * app left is suspended with it and ends only once it is back, so both
+ * events were heard at once, the trip read as none, and the task as long as
+ * the trip. Such a task is left out of its window (`productReturnHeld`).
  */
 export function useResumeLoadCount(): void {
   const count = useHostCount();
@@ -52,6 +75,8 @@ export function useResumeLoadCount(): void {
   useEffect(() => {
     let wentAwayAt: number | undefined;
     let returning: Returning | undefined;
+    /** How many of UIKit's returns a window began on, so a return read again is told from a newer one. */
+    let seenReturns = 0;
 
     const finish = (window: ProductLoadWindow) => {
       const done = returning;
@@ -60,13 +85,17 @@ export function useResumeLoadCount(): void {
       returning = undefined;
       clearTimeout(done.over);
       // Note that a long task the observer still holds is taken before counting, because React Native hands them over at idle priority, after the very event that ends the window.
-      done.hold(done.watch.takeRecords());
+      done.tasks.push(...tasksOf(done.watch.takeRecords()));
       done.watch.disconnect();
+      // Note that where the app already came back from a later trip away, as a window cut short by a task the trip suspended is heard to end only after it, the window ends at that return.
+      const last = lastReturn();
+      const until = last !== undefined && last.returns > done.returns ? last.at : undefined;
+      const held = productReturnHeld(done.tasks, done.at, until);
 
       count(PRODUCT_SURFACE_EVENT.RESUME_LOAD, {
-        long_tasks: productLoadCount(done.held.count),
-        long_task_ms: productLoadMilliseconds(done.held.ms),
-        longest_task_ms: productLoadMilliseconds(done.held.longest),
+        long_tasks: productLoadCount(held.count),
+        long_task_ms: productLoadMilliseconds(held.ms),
+        longest_task_ms: productLoadMilliseconds(held.longest),
         deliveries: productSessionCountBucket(launchDelivered() - done.deliveredBefore),
         away_seconds: productElapsedSeconds(done.awayMs),
         load_window: window,
@@ -74,27 +103,29 @@ export function useResumeLoadCount(): void {
       });
     };
 
+    /** Opens a return's window, timed by UIKit's return where it told a newer one, and by this event where it told none, as `awayMs` reads it. */
     const begin = (awayMs: number) => {
-      const held = { count: 0, ms: 0, longest: 0 };
-      const at = performance.now();
+      const last = lastReturn();
+      const told = last !== undefined && last.returns > seenReturns ? last : undefined;
 
-      // Note that only long tasks that began after the return count, so one the app ran before it went away is never this return's.
-      const hold = (entries: readonly PerformanceEntry[]) => {
-        for (const entry of entries) {
-          if (entry.startTime < at) continue;
-          held.count += 1;
-          held.ms += entry.duration;
-          held.longest = Math.max(held.longest, entry.duration);
-        }
-      };
+      if (told !== undefined) seenReturns = told.returns;
+      const tasks: ProductLongTask[] = [];
+      const watch = new PerformanceObserver((list) => tasks.push(...tasksOf(list.getEntries())));
 
-      const watch = new PerformanceObserver((list) => hold(list.getEntries()));
-
-      watch.observe({ type: "longtask" });
+      // Note that the tasks React Native held before the observer are read too, as a return heard late came back before its event ran; one begun before the return is left out as the window is counted.
+      watch.observe({ type: "longtask", buffered: true });
       const over = setTimeout(() => finish(PRODUCT_LOAD_WINDOW.WHOLE), RESUME_WINDOW_MS);
-      returning = { at, awayMs, deliveredBefore: launchDelivered(), watch, hold, held, over };
-    };
 
+      returning = {
+        at: told?.at ?? performance.now(),
+        awayMs: told?.awayMs ?? awayMs,
+        returns: told?.returns ?? seenReturns,
+        deliveredBefore: launchDelivered(),
+        watch,
+        tasks,
+        over,
+      };
+    };
     const change = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next === "background") {
         finish(PRODUCT_LOAD_WINDOW.CUT_SHORT);
