@@ -252,7 +252,9 @@ boot_simulator() {
     said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
-    if [[ "$(simulator_migrates "$1")" != true ]]; then
+    # Note that only a lookup that answers `false` skips the erase, so a
+    # failed lookup erases as before.
+    if [[ "$(simulator_migrates "$1")" == false ]]; then
         echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
         return 0
     fi
