@@ -56,6 +56,7 @@ import {
   type ListedAgent,
   listedAgentOfPage,
 } from "@repo/features/agent-wire";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { agentHolder, type InboxHolderAgent } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
@@ -114,7 +115,7 @@ import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
-import { unreadShown } from "../failure-report.js";
+import { readFailedShown } from "../failure-report.js";
 import { FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { HERE } from "../places/pressed-address.js";
@@ -123,7 +124,7 @@ import { useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
-import { agentPageQueryOptions } from "../tasks/agent-reads.js";
+import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
@@ -245,7 +246,12 @@ type AgentFound =
   | { readonly agent: ListedAgent }
   | { readonly missing: true }
   | { readonly reading: true }
-  | { readonly failed: true; readonly onRetry: () => void };
+  | {
+      readonly failed: true;
+      /** What failed beneath the read, as the host named it, which its report carries. */
+      readonly beneath: FailureFacts | undefined;
+      readonly onRetry: () => void;
+    };
 
 /** The agent found on its task, or on none, where its page draws it. */
 function placeFound(agent: ListedAgent): AgentFound {
@@ -272,7 +278,7 @@ function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
     return { missing: true };
   }
 
-  return { failed: true, onRetry: () => void read.refetch() };
+  return { failed: true, beneath: agentPageFailure(read), onRetry: () => void read.refetch() };
 }
 
 /**
@@ -1201,7 +1207,7 @@ export function AgentRoutePage({
               <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
             )}
             <ErrorState
-              failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
+              failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, found.beneath)}
               onRetry={found.onRetry}
               placement={ERROR_STATE_PLACEMENT.CENTERED}
             >
