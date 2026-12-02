@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
@@ -9,6 +9,7 @@ import { afterEach } from "vitest";
 import { agyPath } from "./agy-install.js";
 import {
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_UPDATE,
   type GeminiConfig,
   INPUT_LINE,
@@ -235,6 +236,52 @@ it.effect(
         { type: RUNNER_EVENT.END, reason: RUNNER_END.IDLED },
       ]);
       assert.ok(!service.bodies.join("").includes(GEMINI_KEY));
+    }),
+);
+
+it.effect(
+  "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy reads none it can use, at its open or at a prompt",
+  () =>
+    Effect.gen(function* () {
+      const planEnv = sandboxEnv();
+      const folder = join(planEnv.HOME, ".gemini/antigravity-cli");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "settings.json"), '{"modelProvider":"gemini","theme":"kept"}');
+
+      const ran = yield* launch([{ prompts: [{}] }], fakeService(), planEnv);
+      yield* ran.write({ ...CONFIG, plan: true });
+      yield* ran.write(message("Go on.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(ran.run), RUNNER_END.TURN_ENDED);
+      const process = ran.agy.spawned[0];
+      assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
+      assert.equal(process?.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, "true");
+
+      assert.deepEqual(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")), {
+        theme: "kept",
+      });
+
+      const refusedOn = (script: FakeAgyScript) =>
+        Effect.gen(function* () {
+          const service = fakeService();
+          const refused = yield* launch([script], service, planEnv);
+          yield* refused.write({ ...CONFIG, plan: true });
+          yield* refused.write(message("Go on.", LINE.FIRST));
+
+          return [yield* Fiber.join(refused.run), messagesOf(service.applied).at(-1)];
+        });
+
+      const signedOut = [
+        RUNNER_END.FAILED,
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
+        },
+      ];
+
+      assert.deepEqual(yield* refusedOn({ signedOut: true, prompts: [] }), signedOut);
+      assert.deepEqual(yield* refusedOn({ prompts: [{ signedOut: true }] }), signedOut);
     }),
 );
 

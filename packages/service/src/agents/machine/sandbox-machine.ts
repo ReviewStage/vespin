@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
@@ -122,6 +123,8 @@ import {
   ATTACHMENT_FILE_MODE,
   type DeliveredCredentials,
   type FoundPlace,
+  HOME_FILE_MODE,
+  type HomeFile,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -296,6 +299,8 @@ const workspaceVcpusOf = (
   );
 
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
+
+const HOME_NOT_WRITTEN = "the agent's home files could not be written";
 
 const OWNER_NOT_RECORDED = "the sandbox's workspace could not be recorded";
 
@@ -510,6 +515,102 @@ function readFileCommand(path: string, maxBytes: number) {
   };
 }
 
+const AGENT_HOME = `/home/${AGENT_USER}`;
+
+const HOME_STAGING = "/tmp/vespin-home-";
+
+const HOME_STAGING_MODE = 0o640;
+
+const HOME_FILE_ACTION = { WRITE: "write", REMOVE: "remove" } as const;
+
+const HOME_NOT_STAGED_EXIT = 3;
+
+const HOME_OUTSIDE_EXIT = 4;
+
+const HOME_COPY_SCRIPT = [
+  "set -eu",
+  "umask 077",
+  'home="$1"; staging="$2"; shift 2',
+  "index=0",
+  'while [ "$#" -gt 0 ]; do',
+  '  action="$1"; target="$home/$2"; shift 2',
+  '  folder="$(dirname -- "$target")"',
+  `  case "$(realpath -m -- "$folder")/" in "$home"/*) ;; *) exit ${HOME_OUTSIDE_EXIT} ;; esac`,
+  '  case "$action" in',
+  `    ${HOME_FILE_ACTION.WRITE})`,
+  `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
+  '      mkdir -p -- "$folder"',
+  '      rm -f -- "$target"',
+  `      install -m ${HOME_FILE_MODE.toString(8)} -- "$staging/$index" "$target"`,
+  "      ;;",
+  `    ${HOME_FILE_ACTION.REMOVE}) rm -f -- "$target" ;;`,
+  `    *) exit ${HOME_NOT_STAGED_EXIT} ;;`,
+  "  esac",
+  "  index=$((index + 1))",
+  "done",
+].join("\n");
+
+const HOME_WRITE_SCRIPT = [
+  'staging="$1"; shift',
+  'mkdir -p -- "$staging"',
+  'chmod 0750 -- "$staging"',
+  `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
+  "copied=$?",
+  'rm -rf -- "$staging"',
+  'exit "$copied"',
+].join("\n");
+
+const HOME_COPY_STDERR_CHARS = 500;
+
+const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
+  Effect.gen(function* () {
+    if (files.length === 0) return;
+    const staging = `${HOME_STAGING}${randomUUID()}`;
+
+    const staged = files.flatMap((file, index) =>
+      file.contents === undefined
+        ? []
+        : [
+            {
+              path: `${staging}/${index}`,
+              contents: new TextEncoder().encode(Redacted.value(file.contents)),
+              mode: HOME_STAGING_MODE,
+            },
+          ],
+    );
+
+    const written = Effect.gen(function* () {
+      if (staged.length > 0) yield* api.writeFiles(place, staged);
+
+      const ran = yield* api.run(place, {
+        command: "bash",
+        args: [
+          "-c",
+          HOME_WRITE_SCRIPT,
+          "home-write",
+          staging,
+          ...files.flatMap((file) => [
+            file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
+            file.path,
+          ]),
+        ],
+      });
+
+      if (ran.exitCode === 0) return;
+      yield* Effect.logWarning(
+        `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${ran.stderr.slice(-HOME_COPY_STDERR_CHARS)}`,
+      );
+
+      return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
+    });
+
+    yield* written.pipe(
+      Effect.onError(() =>
+        Effect.ignore(api.run(place, { command: "rm", args: ["-rf", "--", staging] })),
+      ),
+    );
+  });
+
 export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
   const firewall = sandboxFirewall(api);
 
@@ -557,6 +658,8 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
       }),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
+
+    writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
 
     writeLine: () => Effect.die(new Error("a sandbox's runner reads its lines from the service")),
 

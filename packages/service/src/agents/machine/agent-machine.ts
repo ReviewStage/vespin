@@ -208,6 +208,13 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
 
 export const ATTACHMENT_FILE_MODE = 0o644;
 
+export const HOME_FILE_MODE = 0o600;
+
+export interface HomeFile {
+  readonly path: string;
+  readonly contents: Redacted.Redacted<string> | undefined;
+}
+
 export interface AgentMachineService {
   readonly layout: (
     agent: Agent,
@@ -255,6 +262,10 @@ export interface AgentMachineService {
   readonly writeFiles: (
     place: MachinePlace,
     files: readonly SandboxFile[],
+  ) => Effect.Effect<void, SandboxError | LaunchRefused>;
+  readonly writeHomeFiles: (
+    place: MachinePlace,
+    files: readonly HomeFile[],
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
   readonly checkOutMissing: (
     place: MachinePlace,

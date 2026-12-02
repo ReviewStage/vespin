@@ -1014,6 +1014,10 @@ function documentRetryLost(cause: unknown): void {
 
 const listedOnce = new Set<string>();
 
+export function taskListedOnce(taskId: string): boolean {
+  return listedOnce.has(taskId);
+}
+
 function idNamed(named: string | undefined): string | undefined {
   if (named === undefined) return undefined;
 
