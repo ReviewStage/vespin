@@ -20,7 +20,12 @@ import {
   iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
 import { pullRequestActivity } from "@repo/features/ios-system-activity";
-import { GITHUB_PAGE, gitHubPageLink, pullRequestAddressOf } from "@repo/features/link-grammar";
+import {
+  GITHUB_PAGE,
+  gitHubPageLink,
+  pullRequestAddressOf,
+  samePullRequest,
+} from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import {
@@ -131,7 +136,7 @@ import {
 import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { useAgentPullRequests, useFollowedAgent, useShownAgent } from "../agents/use-agent.js";
+import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePullRequestDrawnCount } from "../pull-requests/pull-request-drawn.js";
@@ -149,7 +154,7 @@ import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapte
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { useAgentPullRequestLine } from "../tasks/task-windows.js";
+import { useAgentPullRequestLines } from "../tasks/task-windows.js";
 
 /** What the bar's ⋯ menu and the state chip are named, in the panel's words. */
 const MENU_WORDS = {
@@ -817,21 +822,29 @@ export function PullRequestScreen() {
 /**
  * An agent's pull request by the agent and its number, as an older link,
  * handoff, or launch names it (`iosPullRequestRoute`): opened by its
- * repository and number once the agent is read, as every other way in
- * opens one, so it shows exactly the pull request the agent's repository
- * holds under that number.
+ * repository and number, as every other way in opens one, from the agent's
+ * row and its line for the pull request under that number, which the phone
+ * keeps, so an agent it holds opens the page at once, and the line names
+ * the repository even where it is not the agent's own. Only an agent the
+ * phone never held waits on its own read, and one that read names no pull
+ * request, or failed, says it could not be read rather than reading on for
+ * good.
  */
 export function AgentPullRequestScreen() {
   const { id = "", number = "" } = useLocalSearchParams<{ id: string; number: string }>();
   const pulled = Number(number);
-  const agent = useShownAgent(id);
-  const [listed] = useAgentPullRequests(id);
-  const key = iosAgentPullRequestOf(agent, listed, pulled);
+  const { agent, settled } = useShownAgentRead(id);
+  const line = useAgentPullRequestLines(id).find((each) => each.number === pulled);
+  const key = iosAgentPullRequestOf(agent, line, pulled);
 
   if (key === undefined) {
     return (
       <Screen>
-        <EmptyState title={PULL_REQUEST_READ_WORDS.READING} symbol={GLYPH.PULL_REQUEST} loading />
+        {settled ? (
+          <EmptyState title={PULL_REQUEST_READ_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed />
+        ) : (
+          <EmptyState title={PULL_REQUEST_READ_WORDS.READING} symbol={GLYPH.PULL_REQUEST} loading />
+        )}
       </Screen>
     );
   }
@@ -860,7 +873,9 @@ function PullRequestPage({
   const openLink = useOpenLink(key.workspaceId);
   const agent = useFollowedAgent(id);
 
-  const listed = useAgentPullRequestLine(id, gitHubPullRequestUrl(key));
+  const listed = useAgentPullRequestLines(id).find((line) =>
+    samePullRequest(line.url, gitHubPullRequestUrl(key)),
+  );
 
   const parts = usePullRequestParts(key);
   const retry = usePullRequestRetry(key);

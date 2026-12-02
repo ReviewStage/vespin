@@ -17,7 +17,6 @@
 
 import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
-import { samePullRequest } from "@repo/features/link-grammar";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { pullRequestsOfRow, TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
@@ -586,18 +585,14 @@ export function useAgentPullRequestRow(agentId: string | undefined): ListedPullR
 }
 
 /**
- * The task list's line for the pull request at `url`, found by its
- * repository and number among every pull request the agent `agentId` names
- * opened, not only the one its row marks (`useAgentPullRequestRow`), so a
- * page opened from any of the agent's lines draws its head from it at once;
- * none where the agent opened none there, or none is named. Note that where
- * the list is not kept on disk, as a fixture run stages it, only the marked
- * one is held to find it among.
+ * The task list's lines for every pull request the agent `agentId` names
+ * opened, newest first, not only the one its row marks
+ * (`useAgentPullRequestRow`), so a page opened from any of them finds its
+ * line, by its address or its number, and draws its head from it at once;
+ * none where it opened none, or none is named. Note that where the list is
+ * not kept on disk, as a fixture run stages it, only the marked one is held.
  */
-export function useAgentPullRequestLine(
-  agentId: string | undefined,
-  url: string,
-): AgentPullRequest | undefined {
+export function useAgentPullRequestLines(agentId: string | undefined): readonly AgentPullRequest[] {
   const { stored } = useTaskListRowsSource();
   const named = agentId === undefined || agentId === "" ? undefined : agentId;
   const marked = useAgentPullRequestRow(stored ? undefined : named);
@@ -606,13 +601,11 @@ export function useAgentPullRequestLine(
     stored && named !== undefined ? { kind: AGENT_WINDOW.IDS, ids: [named] } : undefined,
   );
 
-  const lines = stored
-    ? agents.flatMap(pullRequestsOfRow)
-    : marked === undefined
-      ? NO_ROWS
-      : [marked.pullRequest];
+  return useMemo(() => {
+    if (stored) return agents.flatMap(pullRequestsOfRow);
 
-  return lines.find((line) => samePullRequest(line.url, url));
+    return marked === undefined ? NO_ROWS : [marked.pullRequest];
+  }, [stored, agents, marked]);
 }
 
 /**
