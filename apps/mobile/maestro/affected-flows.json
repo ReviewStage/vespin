@@ -106,6 +106,10 @@
       "flows": ["managers", "settings"]
     },
     {
+      "paths": ["packages/ui-native/src/icon-picker"],
+      "flows": ["managers", "tasks-headers"]
+    },
+    {
       "paths": [
         "apps/mobile/src/app/(app)/settings/agents",
         "apps/mobile/src/agent-keys/",
