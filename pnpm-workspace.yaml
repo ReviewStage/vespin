@@ -332,7 +332,9 @@ patchedDependencies:
 # order as native reads them, because slots assigned by position handed every
 # mounted row its neighbor's item each time one landed above them, so an
 # Inbox answer that moved one thread drew about 31 rows again (STAG-6480's
-# vjinboxid); upstream: an Expo issue, to be linked here once filed. It
+# vjinboxid), and each task landing at the top of a Tasks group rebuilt every
+# row of it until the main thread froze (STAG-8803, `lists-new-above.yaml`);
+# upstream: an Expo issue, to be linked here once filed. It
 # patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.

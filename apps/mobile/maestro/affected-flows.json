@@ -517,6 +517,19 @@
       "flows": ["sidebar", "skeleton", "navigation", "transcript-open"]
     },
     {
+      "paths": ["patches/@expo__ui@"],
+      "flows": [
+        "lists-new-above",
+        "inbox",
+        "inbox-feed",
+        "tasks",
+        "large-titles",
+        "skeleton",
+        "navigation",
+        "transcript-open"
+      ]
+    },
+    {
       "paths": [
         "packages/ui-native/src/scroll.tsx",
         "packages/ui-native/src/page-header.tsx",
