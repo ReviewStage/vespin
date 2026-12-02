@@ -24,7 +24,7 @@ import { isManager } from "@repo/features/workspace-managers-model";
 import type { ListRowFold, ListRowNest } from "@repo/ui";
 import { agentTab, changesTab, sameTab } from "@repo/ui/tab-strip-model";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
-import { createContext, memo, useContext, useMemo } from "react";
+import { createContext, memo, useContext, useMemo, useRef } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
@@ -337,31 +337,48 @@ export function AgentRun({
   const nests = nestsOf(depths);
   const topAt = new Map(tops.map((agent, at) => [agent.id, at]));
 
-  // Note that a drag counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among.
+  // The rows as they stood when a row was pressed, so a drop acts on the agent picked even where a live update moved the rows since.
+  const pressed = useRef<readonly SidebarAgentEntry[]>(entries);
+
+  // Note that a move counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among.
+  const moveAgent = (agentId: string | undefined, to: number) => {
+    const from = entries.findIndex((entry) => entry.agent.id === agentId);
+    const beside = from < 0 ? undefined : movedBeside(depths, from, to);
+    const by = beside === undefined ? undefined : entries[beside];
+    const fromTop = agentId === undefined ? undefined : topAt.get(agentId);
+    const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
+
+    if (onMove !== undefined && fromTop !== undefined && toTop !== undefined)
+      onMove(fromTop, toTop);
+  };
+
   const move =
     onMove === undefined
       ? undefined
-      : (from: number, to: number) => {
-          const beside = movedBeside(depths, from, to);
-          const moved = entries[from];
-          const by = beside === undefined ? undefined : entries[beside];
-          const fromTop = moved === undefined ? undefined : topAt.get(moved.agent.id);
-          const toTop = by === undefined ? undefined : topAt.get(by.agent.id);
+      : (from: number, to: number) => moveAgent(entries[from]?.agent.id, to);
 
-          if (fromTop !== undefined && toTop !== undefined) onMove(fromTop, toTop);
+  const drag = useRunRowDrag(
+    onMove === undefined ? undefined : (from, to) => moveAgent(pressed.current[from]?.agent.id, to),
+    {
+      onDropOut:
+        onDropOut === undefined
+          ? undefined
+          : (from, zone, at) => {
+              const entry = pressed.current[from];
+
+              if (entry !== undefined) onDropOut(entry.agent, zone, at);
+            },
+      onCarried,
+    },
+  );
+
+  const press =
+    drag === undefined
+      ? undefined
+      : (event: React.PointerEvent<HTMLElement>) => {
+          pressed.current = entries;
+          drag(event);
         };
-
-  const drag = useRunRowDrag(move, {
-    onDropOut:
-      onDropOut === undefined
-        ? undefined
-        : (from, zone, at) => {
-            const entry = entries[from];
-
-            if (entry !== undefined) onDropOut(entry.agent, zone, at);
-          },
-    onCarried,
-  });
 
   const moveKeys = useRowMoveKeys(move);
   const keptPlace = useRowPlaces();
@@ -376,7 +393,7 @@ export function AgentRun({
   };
 
   return (
-    <SidebarRun place={runs} keys={keys} drops={drops} onPointerDown={drag} block={moveKeys}>
+    <SidebarRun place={runs} keys={keys} drops={drops} onPointerDown={press} block={moveKeys}>
       {(index, place) => {
         const entry = entries[index];
         const key = keys[index];

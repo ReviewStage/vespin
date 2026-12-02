@@ -14,7 +14,7 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { type MacOffer, MODEL_PROVIDER } from "@repo/features/models-wire";
-import type { ListedPullRequest, TaskRunsOnRequest } from "@repo/features/task-wire";
+import type { ListedPullRequest, TaskRunsOnRequest, TaskSummary } from "@repo/features/task-wire";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-managers-model";
@@ -143,6 +143,8 @@ const SONNET = "anthropic/claude-sonnet-5.5";
 interface ManagerWork {
   readonly agents: readonly ListedAgent[];
   readonly pullRequests: readonly ListedPullRequest[];
+  /** The tasks the agents stand on, where a test reads them. */
+  readonly tasks?: readonly TaskSummary[];
 }
 
 /** No work of a Manager's beyond what the list carries already. */
@@ -197,6 +199,7 @@ async function mountSidebar(
   fakeActPort(fakeActPortCalls());
 
   const tasks = tasksControl({
+    tasks: work.tasks ?? [],
     workspaces: [WORKSPACE],
     workspace: WORKSPACE,
     listedAgents: [MANAGER, ...NOT_MANAGERS, BILLING, ...work.agents],
@@ -941,4 +944,35 @@ test("an open agent stands nested under the Manager that started it, which folds
 
   act(() => fold.click());
   assert.ok(!managers?.textContent?.includes("Invitations"), "folded, its agent stands no more");
+});
+
+test("a finished agent on a task marked unread stands, its row in the unread weight", async () => {
+  const task: TaskSummary = {
+    id: "0a1b2c3d-0000-4000-8000-000000000031",
+    workspaceId: WORKSPACE.id,
+    name: "Release notes",
+    createdAt: 1,
+    updatedAt: 2,
+    repository: RELAY,
+    markedUnread: true,
+  };
+
+  const finished: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000030",
+    taskId: task.id,
+    title: "Release notes draft",
+  };
+
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
+    agents: [finished],
+    pullRequests: [],
+    tasks: [task],
+  });
+
+  const row = [...sidebar.querySelectorAll('nav[aria-label="Other agents"] [data-unread]')].find(
+    (each) => each.textContent?.includes("Release notes draft"),
+  );
+
+  assert.ok(row, "the agent's row stands unread");
 });

@@ -273,7 +273,7 @@ export function SidebarManagers({
                 onClick={() => askNewManager.current()}
               />
             </Tooltip>
-            {newSection === undefined || phone ? null : (
+            {newSection === undefined ? null : (
               <Tooltip label={NEW_SECTION}>
                 <IconButton
                   ref={newSection.ref}
