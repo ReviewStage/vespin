@@ -101,14 +101,23 @@ env:
 # drew the new item into the paragraph after it, which a list at the
 # document's end never shows.
 - pressKey: Enter
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Text"
-- tapOn: "Turn into"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Turn into"
 - tapOn: "Bulleted list"
 - inputText: "Plan"
 - pressKey: Enter
 - inputText: "Model"
-- tapOn: "Indent"
+- runFlow:
+    file: subflows/keyboard-act.yaml
+    env:
+      ACT: "Indent"
 - assertVisible: "Outdent"
 - waitForAnimationToEnd
 - takeScreenshot: description-edit-nested
