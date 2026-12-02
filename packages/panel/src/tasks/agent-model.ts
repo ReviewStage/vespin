@@ -103,24 +103,8 @@ import {
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { Predicate } from "effect";
 
-/**
- * agent-model.ts -- what the agent tabs, a Start, and an agent's transcript draw, decided from what the service answered.
- *
- * Pure decisions over the wire's shapes: how an agent is named on its tab,
- * what its tab's glyph says of where it stands, what line ends a transcript whose turn failed
- * or was stopped, whether its transcript is still followed, how a stored message's parts
- * are read for drawing, which of its rows wait above the composer rather
- * than in the transcript, what its working line says it is doing, when a
- * line the developer sent has been read back, what a Start or a message
- * that did not land says, and what its
- * pull request's row says and opens, and how what an agent or a turn cost is told.
- * Nothing here asks anything.
- */
-
-/** The words that separate the parts of a line. */
 const LINE_SEPARATOR = " · ";
 
-/** Each payer as its line names it, after whose it is; a key's line goes on to what the agent has cost. */
 const PAYER_WORDS = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
@@ -129,7 +113,6 @@ const PAYER_WORDS = {
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
 
-/** The kind of plan each plan payer runs on. */
 const PLAN_PAYER_KIND = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
@@ -142,15 +125,6 @@ function planPayer(payer: AgentPayer | undefined): payer is PlanPayer {
   return payer !== undefined && payer in PLAN_PAYER_KIND;
 }
 
-/**
- * The reader's own plan that pays for the agent, for the model menu's last
- * line: the subscription the page named, or, for one a new agent would
- * start on (`next`), the first of the payer's kind in the reader's order
- * with room left, as a turn picks it. Nothing for a plan the reader does not
- * hold or a teammate's agent (`teammate`), whose starter's plan pays and
- * whose page may name none yet, since the reader's own next plan is never
- * the one that pays there.
- */
 export function payerPlanOf(
   payer: AgentPayer | undefined,
   subscriptions: readonly SubscriptionKeySummary[] | undefined,
@@ -175,7 +149,6 @@ export function payerPlanOf(
       : undefined;
 }
 
-/** The reader's own plan that pays (`payerPlanOf`) by its name: the one the reader gave it, else the ChatGPT account it signed in as; nothing for one with neither. */
 export function payerPlanName(
   payer: AgentPayer | undefined,
   subscriptions: readonly SubscriptionKeySummary[] | undefined,
@@ -186,23 +159,18 @@ export function payerPlanName(
   return planNameOf(payerPlanOf(payer, subscriptions, subscriptionId, next, teammate));
 }
 
-/** A plan by its name: the one the reader gave it, else the ChatGPT account it signed in as. */
 export function planNameOf(plan: SubscriptionKeySummary | undefined): string | undefined {
   return plan?.label ?? plan?.email;
 }
 
-/** The member's own API key, named by the provider it is for. */
 export function apiKeyWords(provider: ModelProvider): string {
   return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
 }
 
-/** A key whose provider the choice does not say. */
 const ANY_API_KEY = "API key";
 
-/** The payers billed by the token, whose line says what the agent has cost so far. */
 const PRICED_PAYERS: ReadonlySet<AgentPayer> = new Set([AGENT_PAYER.API_KEY, AGENT_PAYER.APP]);
 
-/** How a payer's line marks it: its plan's harness, a key, or the Mac it signed in on. */
 export const PAYER_MARK = {
   PLAN: "plan",
   KEY: "key",
@@ -211,33 +179,17 @@ export const PAYER_MARK = {
 
 export type PayerMark = (typeof PAYER_MARK)[keyof typeof PAYER_MARK];
 
-/** Who pays for an agent, as its line draws it: the mark, whether a member owns it, and the words after whose. */
 export interface PayerParts {
   readonly mark: PayerMark;
-  /** Whether it is a member's own, so the line says whose: "Your", or the teammate who started the agent. */
   readonly owned: boolean;
-  /** "Claude plan", the plan by its name, "Codex plan (ana@work.com)", or a key and what the run has cost on it: "Anthropic API key · $0.42 so far". */
   readonly words: string;
-  /** Whether the words name the plan, whose name may be its account's email, so a screen recording masks them. */
   readonly masked: boolean;
 }
 
-/**
- * Who pays for the agent, in parts for its line: "Claude plan", "ChatGPT
- * plan", or a key by its provider and what the run has cost on it,
- * "Anthropic API key · $0.42 so far", the key alone where the service could
- * not price every step; nothing where no payer is named. Every payer but the
- * app's own key is a member's, the agent's starter's, so its line says whose
- * before the words. Note that a plan's line names no tokens, since the
- * composer's context ring already says how full the window is and a
- * subscription has no bill per token, and that the price is the whole run's,
- * the agent's own turns and its workers', at the catalog's list prices.
- */
 export function agentPayerParts(
   payer: AgentPayer | undefined,
   provider: ModelProvider | undefined,
   costUsd: number | undefined,
-  /** The plan that pays, by its name, where the reader's own keys name it (`payerPlanName`). */
   planName?: string | undefined,
 ): PayerParts | undefined {
   if (payer === undefined) return undefined;
@@ -265,14 +217,6 @@ export function agentPayerParts(
   return { mark, owned: payer !== AGENT_PAYER.APP, words, masked: named !== plan };
 }
 
-/**
- * The teammate who started an agent, by name, whose key pays for it and whose
- * Mac its commands run on; none for the reader's own agent, one whose starter
- * the service names nobody for, or one read with no account id. Note that an
- * agent read with no id names nobody, because whose it is cannot be told,
- * and taking the reader's own for a teammate's would hide the Settings that
- * mend the reader's own key.
- */
 export function teammateStarter(
   startedBy: DescriptionEditor | undefined,
   readerId: string | undefined,
@@ -280,7 +224,6 @@ export function teammateStarter(
   return teammateRef(startedBy, readerId)?.name;
 }
 
-/** The teammate who started an agent, as the wire names them, for a card to draw; none where `teammateStarter` names nobody. */
 export function teammateRef(
   startedBy: DescriptionEditor | undefined,
   readerId: string | undefined,
@@ -292,12 +235,6 @@ export function teammateRef(
   return startedBy;
 }
 
-/**
- * Whose Mac an agent's Mac commands ran on, as their row names it: its
- * starter, the reader's own among them; none where the service names
- * nobody or the reader's id is not known, when the row says the reader's
- * own as it always has, for the reason `teammateStarter` gives.
- */
 export function macOwnerOf(
   startedBy: DescriptionEditor | undefined,
   members: readonly WorkspaceMember[] | undefined,
@@ -309,29 +246,19 @@ export function macOwnerOf(
   return personActor(startedBy, members, readerId, former);
 }
 
-/** Where an actor's work stands, as a tab's glyph state says it. */
 const ACTOR_STATE_OF_GLYPH = {
   [GLYPH_STATE.WORKING]: ACTOR_STATE.WORKING,
   [GLYPH_STATE.FAILED]: ACTOR_STATE.FAILED,
   [GLYPH_STATE.REST]: ACTOR_STATE.REST,
 } as const satisfies Record<GlyphState, ActorState>;
 
-/** Who archived an agent, and why, as its card and its archived banner say it. */
 export interface ArchivedByReading {
-  /** "Archived by Dean", "Archived by ${PRODUCT_NAME} for you", "Archived by Bill by seat for Dean", "Archived with its task by Dean". */
   readonly words: string;
   readonly reason: string | undefined;
 }
 
-/** What names an agent that archived another whose title the service kept empty. */
 const UNNAMED_ARCHIVER = "another agent";
 
-/**
- * Who archived an agent, as the reader reads it: the member who did, or
- * the app or the archiving agent and the member they acted for, "you" for the
- * reader's own account, the member left out once their account is gone;
- * and the reason they gave. An agent archived along with its task says so.
- */
 export function archivedByReading(
   by: AgentArchivedBy,
   readerId: string | undefined,
@@ -356,11 +283,6 @@ export function archivedByReading(
   };
 }
 
-/**
- * A subagent or a brain's worker as its card's tile draws it: the harness
- * its model runs in, or the muted hard hat where the model is not known, giving
- * way to the working mark while it works, as an agent's tile does.
- */
 export function subagentActor(model: string | undefined, state: GlyphState, name: string): Actor {
   return {
     kind: ACTOR_KIND.AGENT,
@@ -370,16 +292,10 @@ export function subagentActor(model: string | undefined, state: GlyphState, name
   };
 }
 
-/** Where an agent's work stands, as its tile wears it, read off its status. */
 export function agentActorState(status: AgentStatus): ActorState {
   return ACTOR_STATE_OF_GLYPH[agentGlyphState(status)];
 }
 
-/**
- * An agent as its tile draws it: its harness, read off its model, or a
- * Manager's face, wearing where it stands (at rest where that is not known),
- * under the name it goes by.
- */
 export function agentActor(
   agent: {
     readonly model: string;
@@ -400,21 +316,6 @@ export function agentActor(
   };
 }
 
-/**
- * What sent one of the developer's messages to an agent, as the actor named
- * over it: a teammate read against the workspace's `members` for their
- * face, a former member, the app, an automation, another coding agent of the
- * workspace by its name on its harness's mark, read off the model the
- * service answers it runs on, and the mark of no known harness where it
- * answers none, or the GitHub login GitHub
- * told the agent of, a person's circle by their avatar or an App's bot's
- * square by whether the login is a bot's (`githubLoginActor`); none for the reader's own,
- * a message whose sender was not kept, or a member's read with no account
- * id, for the reason `teammateStarter` gives. A service older than the
- * sender's kind names the app, an automation, and a former member alike by a
- * name with no account, which the window cannot tell apart, so such a
- * sender stands by its name on the outline of someone it cannot place.
- */
 export function lineSender(
   sentBy: AgentSender | undefined,
   readerId: string | undefined,
@@ -459,11 +360,6 @@ export function lineSender(
   }
 }
 
-/**
- * Who sent a transcript line, as `lineSender` names them, a GitHub login
- * wearing the avatar its line carries where GitHub named one (`by_avatar`),
- * since an App's bot's picture lives at an address its login does not name.
- */
 export function messageSender(
   message: AgentTranscriptMessage,
   readerId: string | undefined,
@@ -478,7 +374,6 @@ export function messageSender(
     : sender;
 }
 
-/** Whether a refusal a note keeps is the plan's usage limit's (`AGENT_PLAN_LIMIT_REACHED`). */
 export function refusedAtLimit(cause: unknown): boolean {
   return (
     Predicate.hasProperty(cause, "failure") &&
@@ -486,49 +381,30 @@ export function refusedAtLimit(cause: unknown): boolean {
   );
 }
 
-/**
- * Whether the agent's tab offers Stop: only while a turn of its runs that a
- * Stop can cancel (`turnUnderWay`). Note that we offer none while the agent
- * starts or its line awaits a runner to take it, as while its machine is set
- * up, because the service has no turn to cancel there yet and a press would
- * only be answered that nothing was stopped.
- */
 export function offersStop(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
   return turnUnderWay(agent);
 }
 
-/** Whether a turn of the agent's runs that a message steers, rather than one it opens: it runs, and its service has not said its turn is stopped or not open yet (`stoppable`). */
 export function turnUnderWay(agent: Pick<AgentSummary, "status" | "stoppable">): boolean {
   return agent.status === AGENT_STATUS.RUNNING && agent.stoppable !== false;
 }
 
-/** Why a Start cannot run where no task is open, which no draft is drawn without. */
 export const START_NEEDS_TASK = "Open a task to start an agent";
 
-/** What a message no answer came back for says while the app does not reach the service, in place of `NOT_HEARD_BACK`: in the composer, whose Retry stands again once the app does (`ServiceReached`), and alone where only the words are drawn, as an Inbox answer's are. */
 export const UNHEARD_OFFLINE = {
   BESIDE_RETRY: "You're offline.",
   ALONE: "You're offline. Try again once you're back online.",
 } as const;
 
-/** What a box says of an archived agent, beside the press that brings it back: an Inbox card's after a send it refused, and a Manager thread's box while the Manager stands archived. */
 export const ARCHIVED_AGENT_WORDS = {
   NOTE: "This agent is archived.",
   UNARCHIVE: "Unarchive",
 } as const;
 
-/** What the agent's own box says once a message closed it on an ended agent, beside the press that continues it in a new one (`ContinueAgent`), which says the rest. */
 const BOX_RETIRED = "This agent has ended.";
 
-/** What the line naming the agents that continued another says before their chips. */
 export const CONTINUED_IN = "Continued in";
 
-/**
- * Whether the failed end line's row ends on the offer to continue on another
- * model (`RefusalContinue`): where the model refused the turn, so a message
- * only meets the refusal again, and until another agent continued it, when
- * Continue again stands in its place (`endLineOffersContinue`).
- */
 export function endLineOffersOtherModel(input: {
   readonly status: AgentStatus;
   readonly endReason: FailureReason;
@@ -541,57 +417,46 @@ export function endLineOffersOtherModel(input: {
   return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
 }
 
-/** What the toast says when a Start the developer left the task behind did not start; the task's own note says why. */
 export const START_FAILED_AWAY = "The agent could not be started.";
 
-/** What the toast says when the service took no Try again on a failed turn's end line, which then offers it again. */
 export const RETRY_FAILED = "The message could not be sent again.";
 
-/** What the toast says when the service did not rename an agent, whose old name is drawn again. */
 export const RENAME_FAILED = "The agent could not be renamed. Try again.";
 
-/** What the toast says when the service did not switch an agent's MCP servers, whose switches fall back. */
 export const SERVERS_FAILED = "The agent's MCP servers could not be changed. Try again.";
 
-/** What an agent's archive says once it landed, and what it says refused. */
 const ARCHIVED_WORDS = {
   done: "Agent archived",
   named: "Archived",
   refused: "The agent could not be archived. Try again.",
 } as const;
 
-/** What an agent's unarchive says once it landed, and what it says refused. */
 const UNARCHIVED_WORDS = {
   done: "Agent unarchived",
   named: "Unarchived",
   refused: "The agent could not be unarchived. Try again.",
 } as const;
 
-/** What the toast says once an agent's archive, or its undoing, landed or was refused, by which way it was asked. */
 export function archiveWords(archived: boolean): {
   readonly done: string;
-  /** What the toast says before the one agent it names as a pill: "Archived [agent]". */
   readonly named: string;
   readonly refused: string;
 } {
   return archived ? ARCHIVED_WORDS : UNARCHIVED_WORDS;
 }
 
-/** What the toast says once `count` agents' archive, or its undoing, landed: one agent's words for one, else how many. */
 export function archivedManyWords(count: number, archived: boolean): string {
   if (count === 1) return archiveWords(archived).done;
 
   return `${countWords(count, TERM.AGENT)} ${archived ? "archived" : "unarchived"}`;
 }
 
-/** A model nothing pays for, as a failure whose press connects its provider at its harness's row. */
 export interface ConnectFailure {
   readonly reason: typeof FAILURE_REASON.CONNECT_AGENTS;
   readonly text: string;
   readonly provider: ModelProvider;
 }
 
-/** What would run a provider's models, as the connect note names it: the harness's plan or the provider's API key. */
 const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
@@ -599,12 +464,6 @@ const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
-/**
- * The press a model menu's row holds for a model whose provider no
- * plan or API key of the account's pays for: "Connect Claude" at
- * the row's end (`remedyLabel`), landing on its harness's row in Settings ›
- * Agents (`useRepositoryRemedy`); none for a model something pays for.
- */
 export function modelConnectFailure(model: CatalogModel): ConnectFailure | undefined {
   if (model.credentialMissing !== true) return undefined;
 
@@ -615,24 +474,12 @@ export function modelConnectFailure(model: CatalogModel): ConnectFailure | undef
   };
 }
 
-/** What a model's row says at its end where nothing pays for it: the press that connects its harness, which its pick is. */
 export function modelConnectWords(model: CatalogModel): string | undefined {
   const connect = modelConnectFailure(model);
 
   return connect === undefined ? undefined : remedyLabel(connect);
 }
 
-/**
- * The catalog as a Start on `device` in a workspace meets it. Gemini's
- * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
- * A model no credential of the account's pays for (`credentialMissing`) runs
- * there all the same where the Mac lists its provider (`MacOffer.providers`,
- * the service's `macRunsProvider`), since a local agent runs on the Mac's own
- * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
- * cloud, and for a provider the Mac runs no harness of, it stands as read.
- * The same array where nothing changes. Every surface that offers a Start reads its
- * catalog through this, so its menu, its banner, and its hold agree.
- */
 export function modelsRunOn(
   read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
@@ -650,15 +497,6 @@ export function modelsRunOn(
   return models.map((model) => (runsThere(model) ? { ...model, credentialMissing: false } : model));
 }
 
-/**
- * Why a choice cannot run, and the press that connects what would run it:
- * the note a model menu and Settings' Model row stand under the choice
- * where no plan or API key of the account's pays for its model, as
- * an account finds the Claude default it stored once its Claude credential
- * is gone; none for a choice something pays for, a Mac's own sign-in among
- * them where the caller read the catalog for that Mac (`modelsRunOn`), or
- * one the catalog no longer lists.
- */
 export function unrunnableChoice(
   models: readonly CatalogModel[],
   choice: ModelChoice,
@@ -677,14 +515,12 @@ export function unrunnableModel(
   return model === undefined ? undefined : modelConnectFailure(model);
 }
 
-/** What a Start refused by the plan that would pay says, to its own member, beside the press that opens Settings. */
 const START_PLAN_REFUSAL = {
   [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]: "Your plan is signed out. Connect it again.",
   [AGENT_CALL_FAILURE.AGENT_PLAN_INELIGIBLE]:
     "Your plan isn't eligible to run this agent. Choose your API key.",
 } as const;
 
-/** The same refusals where no press beside them opens Settings, so the words name it. */
 const START_PLAN_REFUSAL_ALONE = {
   [AGENT_CALL_FAILURE.AGENT_PLAN_SIGNED_OUT]:
     "Your plan is signed out. Connect it again in Settings to start an agent.",
@@ -692,15 +528,8 @@ const START_PLAN_REFUSAL_ALONE = {
     "Your plan isn't eligible to run this agent. Choose your API key in Settings to start one.",
 } as const;
 
-/** What an unreadable API key says beside the press that opens Settings. */
 const KEY_UNREADABLE_NOTE = "Your saved API key can't be read. Save it again.";
 
-/**
- * The note of a refusal Settings › Agents mends, whose press opens it: a
- * missing credential, an API key saved but unreadable, and, on a Start,
- * whose caller is the plan's own member, a plan signed out or ineligible.
- * None else; Retry alone answers every other.
- */
 function settingsFailure(
   refused: RefusedCall,
   action: (typeof ACTION)[keyof typeof ACTION],
@@ -720,7 +549,6 @@ function settingsFailure(
   }
 }
 
-/** A missing credential's note, whose press opens Settings › Agents at the harness's row. */
 function credentialMissingFailure(
   refused: RefusedCall,
   action: (typeof ACTION)[keyof typeof ACTION],
@@ -732,7 +560,6 @@ function credentialMissingFailure(
   };
 }
 
-/** Who pays for the agent: the page's payer, then the settled turns', then the plan its harness runs on where neither names one. */
 export function paidByOf(
   payer: AgentPayer | undefined,
   usage: AgentUsage | undefined,
@@ -741,33 +568,20 @@ export function paidByOf(
   return payer ?? usage?.payer ?? planPayerOf(runtime);
 }
 
-/**
- * The plan that pays for an agent on a provider's own harness, which only
- * its plan runs, or a Cursor agent's API key (`agent-runtime-choice.ts`);
- * none for an agent on the retired runtime, which a key paid for.
- */
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
   return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
     ? undefined
     : planPayerOfHarness(runtime);
 }
 
-/** What a message refused by the Claude plan that pays for its agent says. */
 const CLAUDE_PLAN_REFUSAL = {
   SIGNED_OUT: "Signed out of Claude. Connect your Claude plan again in Settings.",
 } as const;
 
-/** The plan's reached limit said with when it resets, in place of waiting for a reset no one named. */
 function limitResetsWords(resetsAt: number): string {
   return `${LIMIT_REACHED_WORDS} · Resets ${dayAndTimeText(resetsAt)}`;
 }
 
-/**
- * The words of a refusal by the plan that pays for the agent, by its plan
- * where the words say which, and with when a reached limit resets where
- * the provider said; none for any other refusal. The agent waits on its
- * plan, never turning to another payer.
- */
 function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): string | undefined {
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_PLAN_LIMIT_REACHED) {
     return refused.resetsAt === undefined ? undefined : limitResetsWords(refused.resetsAt);
@@ -783,11 +597,6 @@ function planRefusalWords(refused: RefusedCall, payer: AgentPayer | undefined): 
   return undefined;
 }
 
-/**
- * A cloud agent's Start billing refused: its sentence, and for an owner or
- * admin of the task's workspace, the press that sets billing up, or manages
- * it where an invoice was given up on.
- */
 function billingFailure(refused: RefusedCall, taskId: string | null): Failure {
   const text = billingRequiredWords(refused.billingRefusal, refused.billingManager);
 
@@ -803,7 +612,6 @@ function billingFailure(refused: RefusedCall, taskId: string | null): Failure {
   };
 }
 
-/** What a Start that did not start says beside the button, and what mends it, naming the task's device where it refused and the panel knows it. */
 export function startFailureNote(
   refused: RefusedCall,
   taskId: string | null,
@@ -829,10 +637,6 @@ export function startFailureNote(
   );
 }
 
-/**
- * What a Continue in new agent that did not start says beside its own press,
- * which offers no remedy, so a refusal Settings › Agents mends names Settings.
- */
 export function continueFailureNote(refused: RefusedCall, taskId: string | null): Failure {
   const note = startFailureNote(refused, taskId);
 
@@ -847,22 +651,10 @@ export function continueFailureNote(refused: RefusedCall, taskId: string | null)
   }
 }
 
-/** A refused call's words, which trying again mends. */
 function callFailure(text: string): Failure {
   return { reason: FAILURE_REASON.OTHER, text };
 }
 
-/**
- * A repository out of reach, said by why with the repository named, and
- * the press that mends it: GitHub connected, or connected again, in
- * Settings; the repository given to our GitHub App; another repository
- * chosen; the task moved to the workspace whose GitHub reaches it; or the
- * member's own token replaced in Settings › Profile, or authorized on
- * GitHub for the organization's SAML SSO. A service that said nothing more
- * says the bare sentence, which Retry answers, and so does an agent with no
- * task wherever the remedy is pressed on the task: only giving the
- * repository to our GitHub App, and a token's remedies, are not.
- */
 function unreachedFailure(
   unreached: RepositoryUnreached | undefined,
   taskId: string | null,
@@ -876,7 +668,6 @@ function unreachedFailure(
     };
   }
 
-  // A token's remedy is the member's own, in Settings or on GitHub, so it needs no task.
   if (unreached?.reason === REPOSITORY_UNREACHED.TOKEN_INVALID) {
     return { reason: FAILURE_REASON.GITHUB_TOKEN, text: "Your GitHub token was refused." };
   }
@@ -892,7 +683,6 @@ function unreachedFailure(
     };
   }
 
-  // The member's token is theirs to replace in Settings, so each of its cases carries that remedy and needs no task. NO_TOKEN is a saved token the deployment cannot open; a member with none saved never reaches it.
   if (unreached?.reason === REPOSITORY_UNREACHED.NO_TOKEN) {
     return {
       reason: FAILURE_REASON.GITHUB_TOKEN,
@@ -958,7 +748,6 @@ function unreachedFailure(
   }
 }
 
-/** What a teammate's agent says to a message its starter's own key refused: theirs to save in their Settings, which the reader's mend nothing of. */
 function starterKeyWords(failure: AgentCallFailure, starter: string): string | undefined {
   if (failure === AGENT_CALL_FAILURE.AGENT_API_KEY_UNREADABLE) {
     return `${starter}'s saved API key can't be read. They save it again in Settings to unblock this agent.`;
@@ -971,13 +760,6 @@ function starterKeyWords(failure: AgentCallFailure, starter: string): string | u
   return undefined;
 }
 
-/**
- * What a message that did not reach the agent says under the composer, and
- * what mends it, on a task or, for an agent with none, where the remedy needs
- * no task. A teammate's agent (`starter`, `teammateStarter`) runs on its
- * starter's credentials, so a refusal of theirs names them and offers the
- * reader no Settings of their own.
- */
 export function messageFailureNote(
   refused: RefusedCall,
   taskId: string | null,
@@ -988,12 +770,10 @@ export function messageFailureNote(
     return unreachedFailure(refused.unreached, taskId);
   }
 
-  // Note that the box's note stands beside Continue in new agent, so it tells no one to continue.
   if (refused.failure === AGENT_CALL_FAILURE.AGENT_RETIRED) return callFailure(BOX_RETIRED);
 
   if (refused.failure === AGENT_CALL_FAILURE.DEVICE_REMOVED) return callFailure(HOST_REMOVED);
 
-  // Note that a device that refuses a message for another reason says it in the words it refuses a Start in.
   if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
     const refusal = refused.localAgentRefusal ?? LOCAL_AGENT_REFUSAL.MAC_AWAY;
 
@@ -1014,12 +794,6 @@ export function messageFailureNote(
   );
 }
 
-/**
- * A composer's note as it reads while the app does not reach the service:
- * one for a message no answer came back for says the developer is offline,
- * its words still in the box, and its Retry stands again once the app
- * reaches the service; any other note, or any note while connected, as it is.
- */
 export function noteWhileOffline<Note extends Failure & { readonly cause?: unknown }>(
   note: Note | undefined,
   connected: boolean,
@@ -1033,7 +807,6 @@ export function noteWhileOffline<Note extends Failure & { readonly cause?: unkno
   return unheard ? { ...note, text: UNHEARD_OFFLINE.BESIDE_RETRY } : note;
 }
 
-/** What a message that did not reach the agent says beside the composer's Retry, which says to try again for it. */
 function messageNoteWords(failure: AgentCallFailure): string {
   switch (failure) {
     case AGENT_CALL_FAILURE.NO_REPOSITORY:
@@ -1049,37 +822,21 @@ function messageNoteWords(failure: AgentCallFailure): string {
   }
 }
 
-/** Whether a refusal is for good, so the composer closes on it rather than offering Retry: the agent's session has ended, or the host it ran on was removed. */
 export function closesComposer(failure: AgentCallFailure): boolean {
   return (
     failure === AGENT_CALL_FAILURE.AGENT_RETIRED || failure === AGENT_CALL_FAILURE.DEVICE_REMOVED
   );
 }
 
-/**
- * A model, and an agent, as a tab or a menu names it, shared with the main
- * process's notifications so neither is ever named two ways
- * (`@repo/features/model-label`).
- */
 export { agentName, modelLabel, providerOf };
 
-/** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
-/** Where an organization asks Anthropic for fast mode, which it grants organization by organization. */
 export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 
-/** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
 
-/**
- * What a choice says after its model's name: the effort, Fast or Ultrafast
- * where that version is on, and the standard window's size where it runs on that,
- * so the model's whole window, which every choice runs on unless it says,
- * says nothing.
- */
 function choiceDetail(effort: string, speed: ModelSpeed, standardTokens?: number): string {
-  // A model with no effort of its own says none, so Composer 2.5 never reads "Default".
   const words = effort === NO_EFFORT ? [] : [effortLabel(effort)];
 
   if (speed !== MODEL_SPEED.STANDARD) words.push(SPEED_WORD[speed]);
@@ -1089,31 +846,20 @@ function choiceDetail(effort: string, speed: ModelSpeed, standardTokens?: number
   return words.join(CHOICE_WORD_SEPARATOR);
 }
 
-/** The word the menu's pinned row and the settings row say for the context window. */
 export const CONTEXT_WORD = "Context";
 
-/** The steps a window's size is cut down to before it is said: a thousand below a million, a tenth of a million from it. */
 const WINDOW_CUT = { THOUSAND: 1_000, TENTH_OF_A_MILLION: 100_000, MILLION: 1_000_000 } as const;
 
-/** A window's size as a choice says it, cut to the thousand or the tenth of a million below, not rounded: 272K, 1M for 1,050,000. */
 export function windowLabel(tokens: number): string {
   const step = tokens >= WINDOW_CUT.MILLION ? WINDOW_CUT.TENTH_OF_A_MILLION : WINDOW_CUT.THOUSAND;
 
   return formatCompact(Math.floor(tokens / step) * step);
 }
 
-/** A price multiple as a note says it: 2×, 1.5×, to the hundredth. */
 function factorLabel(factor: number): string {
   return `${Number(factor.toFixed(2))}×`;
 }
 
-/**
- * What the long window costs, as the catalog prices it, said of the long
- * window by name since only a prompt on it can grow past the standard one:
- * the multiple of the standard price a prompt past the standard window is
- * billed at, input and output each where the catalog says, else that it
- * costs more.
- */
 export function longWindowNote(windows: ContextWindows): string {
   const past = `On ${windowLabel(windows.longTokens)}, prompts over ${windowLabel(windows.standardTokens)} tokens cost`;
   const parts: string[] = [];
@@ -1127,7 +873,6 @@ export function longWindowNote(windows: ContextWindows): string {
   return parts.length === 0 ? `${past} more.` : `${past} ${andList(parts)}.`;
 }
 
-/** A choice as the words it is drawn in: the base model's name, and the detail drawn dimmed after it. */
 export interface ChoiceWords {
   readonly model: string;
   readonly detail: string;
@@ -1147,39 +892,24 @@ export function choiceWords(choice: ModelChoice, models: readonly CatalogModel[]
   };
 }
 
-/** A choice as one line, for a hint that holds no markup: "Opus 5.5 High Fast", "GPT-5.5 High 272K". */
 export function choiceLabel(choice: ModelChoice, models: readonly CatalogModel[]): string {
   const words = choiceWords(choice, models);
 
   return `${words.model}${CHOICE_WORD_SEPARATOR}${words.detail}`;
 }
 
-/** Where a worker stands as a page of its transcript read it: its status, and when the run under way began where the service said. */
 export type AgentRun = Pick<AgentSummary, "status" | "runStartedAt">;
 
-/** What an agent is doing while it may still write, as its newest turn's record says it and its working line words it. */
 export const WORKING_PHASE = {
-  /** It is being taken back to an earlier line (`rewind-action.tsx`), and stopped first where it ran. */
   REWINDING: "rewinding",
-  /**
-   * No runner has opened its newest turn yet: its first is still to be
-   * queued, the line that opens the next is on its way, or the turn is
-   * queued while a runner or a host's launch gets to it. Note that the steps
-   * of that wait are never worded, only traced on the service
-   * (`web/claimRunnerLease`, `web/runnerLaunchPrepared`, a host's `lineStep`).
-   */
   STARTING: "starting",
-  /** Its newest turn runs. */
   WORKING: "working",
-  /** A Stop was asked of its newest turn, which runs until its runner ends it. */
   STOPPING: "stopping",
-  /** Its newest turn is held open until a usage limit resets, its starter's every subscription at one and no API key to pay, and runs again then (`AgentTurn`'s `waitsUntil`). */
   WAITING: "waiting",
 } as const;
 
 export type WorkingPhase = (typeof WORKING_PHASE)[keyof typeof WORKING_PHASE];
 
-/** What the working line says in each phase. */
 const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.REWINDING]: "Rewinding…",
   [WORKING_PHASE.STARTING]: "Starting…",
@@ -1188,7 +918,6 @@ const WORKING_PHASE_WORDS = {
   [WORKING_PHASE.WAITING]: "Waiting for your usage limit to reset…",
 } as const satisfies Record<WorkingPhase, string>;
 
-/** What the working line says in a phase, a wait naming when the limit it waits on resets, as of `now`: "3:40 PM" today. */
 export function workingLineWords(
   phase: WorkingPhase,
   waitsUntil?: number,
@@ -1200,46 +929,22 @@ export function workingLineWords(
   return `Waiting for your usage limit to reset at ${dueText(waitsUntil, now)}`;
 }
 
-/** What a tab reads its agent standing by (`tabTurnOf`). */
 export interface TabTurn {
-  /** The turn whose status the tab draws, where one has been queued. */
   readonly turnId: string | undefined;
-  /** Whether the working line stands: the turn is open, a line sent has not been answered, or a rewind is out. */
   readonly working: boolean;
-  /** Whether the working line is drawn: the turn is open or a rewind is out. A line sent and not yet answered draws none, because the turn it queued is not known until its answer names it, though it holds `working`. */
   readonly drawsLine: boolean;
-  /** What the working line says the agent is doing. */
   readonly phase: WorkingPhase;
-  /** When the usage limit its open turn waits on resets; none where it waits on none. */
   readonly waitsUntil: number | undefined;
-  /** Where the agent stands by that turn, which the end row is drawn from once it no longer works. */
   readonly status: AgentStatus;
-  /** Why that turn failed, in the wire's word; none where it did not. */
   readonly failure: AgentFailure | undefined;
 }
 
-/** What of the composer a tab's standing is read from. */
 export interface TabSends {
-  /** The newest turn a send's answer named (`HeldComposer`'s `turn`). */
   readonly turn: AgentTurn | undefined;
-  /** Whether a line sent has not been answered yet, which only its call's deadline bounds. */
   readonly unanswered: boolean;
-  /** Whether a rewind is out, an edit's or a revert's, until its call answers. */
   readonly rewinding: boolean;
 }
 
-/**
- * Where an agent's tab reads it standing, from one record: its newest
- * turn's, the summary's, or the one a send's answer named where that is
- * newer, as the live list catches up with it (`newerTurn`), the summary's
- * where both name one turn. It works while that turn is open, which only
- * its row's deadlines end, and while a line sent or a rewind has not been
- * answered, which their calls' own deadlines end. How it ended, and why it
- * failed, are that turn's. With no turn it reads as its summary's status:
- * starting before its first, and, past the grace, failed as one that never
- * started. Note that nothing here reads the transcript, which says what the
- * turn wrote and never whether it runs.
- */
 export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: TabSends): TabTurn {
   const turn = newerTurn(agent.turn, sends.turn);
   const open = turn === undefined ? agentStillWriting(agent.status) : turnOpen(turn);
@@ -1260,7 +965,6 @@ export function tabTurnOf(agent: Pick<AgentSummary, "status" | "turn">, sends: T
   };
 }
 
-/** What the working line says of the turn a tab reads: rewinding while a rewind is out, starting while no turn is open or it is still queued, waiting while it is held open for a limit's reset, then the open turn's state. */
 function workingPhaseOf(
   turn: AgentTurn | undefined,
   open: boolean,
@@ -1277,65 +981,39 @@ function workingPhaseOf(
   return turn.status === TURN_STATUS.QUEUED ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }
 
-/** What the working line says of a worker, which has no turn record of its own: starting until its own session reads running. */
 export function workerWorkingPhase(status: AgentStatus): WorkingPhase {
   return status === AGENT_STATUS.STARTING ? WORKING_PHASE.STARTING : WORKING_PHASE.WORKING;
 }
 
-/**
- * When the working line counts from, read off the lines themselves: the
- * press of the developer's line that opened the turn under way, or opens
- * the one on its way, and the turn's own start where no such line stands.
- * Note that the task list's run is not read, because a line sent does not
- * wake the list, which until then still holds the turn before it, ended
- * however long ago, and holds no start at all while the line awaits its
- * turn; none where the lines say nothing, as before a first turn.
- */
 export function agentWorkingSince(lines: readonly AgentTranscriptMessage[]): number | undefined {
-  // Note that the voice's lines on a call are no turn, so the journal is the agent's newest turn whatever the voice said after it.
   const at = lines.findLastIndex(isAgentTurn);
   const journal = lines[at];
 
-  // Note that a line said on a call opens a turn only where a delegation handed it on, so the talk before an ask counts nothing.
   const opens = (line: AgentTranscriptMessage) =>
     opensTurn(line) && line.arrivedIn === undefined && line.sentAt !== undefined;
 
-  // A closed journal, or none, is followed by the line that opens the next turn, where one was sent.
   if (journal === undefined || journal.finishedAt !== undefined) {
     return lines.slice(at + 1).find(opens)?.sentAt;
   }
 
-  // An open journal was opened by the first line after the journal before it.
   const before = lines.slice(0, at).findLastIndex(isAgentTurn);
 
   return lines.slice(before + 1, at).find(opens)?.sentAt ?? journal.startedAt;
 }
 
-/** How many words a reply's lead holds at most, where its first sentence runs on. */
 const REPLY_LEAD_WORDS = 24;
 
-/** A sentence's end: its stop, then a space or the end of the words. */
 const SENTENCE_END = /[.!?](?=\s|$)/u;
 
-/**
- * What a turn that finished replied, as a reader hears it: its newest
- * reply's last stretch of words, after the turn's last call, cut to its
- * first sentence, or to its first words where that runs on; the summary of
- * its retired `end_turn`, where it ended with one. Nothing where
- * there is no reply, or no words follow its last call, as a turn that ended
- * on a call.
- */
 export function finishedReplyLead(
   messages: readonly AgentTranscriptMessage[],
 ): { readonly messageId: string; readonly lead: string } | undefined {
   const reply = messages.findLast(isAgentTurn);
 
   if (reply === undefined) return undefined;
-  // Note that only words after the turn's last call are its reply, because words before it were the turn under way.
   const parts = agentParts(reply);
   const lastCall = parts.findLastIndex((part) => part.kind === AGENT_PART.TOOL);
   const last = parts.slice(lastCall + 1).findLast((part) => part.kind === AGENT_PART.TEXT);
-  // Note that a turn ended with the retired `end_turn` replied in its summary, whatever it wrote around the call.
   const said = endTurnSummary(parts) ?? (last?.kind === AGENT_PART.TEXT ? last.text : "");
   const words = plainWords(said);
 
@@ -1350,62 +1028,32 @@ export function finishedReplyLead(
   return { messageId: reply.id, lead };
 }
 
-/** Where a line the developer sent stands, before the service's row for it lands. */
 export const SENT_LINE_STATE = {
-  /** On its way: sent, its row not yet read back. */
   PENDING: "pending",
-  /** Refused for now: the box has words of its own, so the line keeps its words where it went, with Retry. */
   FAILED: "failed",
-  /** Refused for good, its session ended: it stands where it went marked as not delivered, and no row will read it back. */
   UNDELIVERED: "undelivered",
 } as const;
 
 type SentLineState = (typeof SENT_LINE_STATE)[keyof typeof SENT_LINE_STATE];
 
-/**
- * A line the developer sent that the transcript has not read back yet, as
- * the host's record of their messages on their way draws it
- * (`AppTranscript.sending`): drawn as theirs the moment it goes, and let go
- * once its own row landed, or, refused, once it is sent again or let go.
- */
 export interface SentLine {
-  /**
-   * The id the service writes the line's row under, its send key's
-   * (`sentLineId`), which the line is drawn under until that row lands, so
-   * the row is drawn in its place (`transcriptRowKey`).
-   */
   readonly id: string;
-  /** The key the line went under, which Retry sends it under again, so a send whose answer was lost reaches the agent once. */
   readonly clientKey: string;
-  /** The words as they went: trimmed, as the service keeps them. */
   readonly text: string;
-  /** The files that went with them, drawn on the line as the service's row will draw them. */
   readonly attachments: readonly AgentAttachment[];
-  /** Whether a turn ran as the line went, so it steers that turn rather than opening one. */
   readonly steers: boolean;
-  /** Epoch milliseconds the line was sent, drawn under it at once, as its row's own time will be. */
   readonly sentAt: number;
   readonly state: SentLineState;
-  /** The developer's line it was written in place of, by its message id, which the agent is taken back to just before as it goes; none for a line sent after the rest. */
   readonly rewinds?: string | undefined;
-  /** Whether the agent was already taken back to just before that line, which is gone, so the line's Retry only sends. */
   readonly rewound?: boolean | undefined;
-  /** Whether the agent's files go back too as it is taken back before that line, to the snapshot its runner took before the line's turn. */
   readonly restoresFiles?: boolean | undefined;
-  /** The comment line drawn in place of its words, where they are notes on a page, as the service's row will draw it; none for a typed line. */
   readonly comment?: MessageComment | undefined;
 }
 
-/**
- * The key a transcript's row is drawn and measured under: the id a
- * developer's line was written under, which the line drew under before
- * its row landed, so the row lands in its place; every other row's own id.
- */
 export function transcriptRowKey(message: AgentTranscriptMessage): string {
   return message.role === MESSAGE_ROLE.USER ? (message.clientId ?? message.id) : message.id;
 }
 
-/** A sent line as the tab draws it before the service's row lands: the developer's row. */
 function sentLineMessage(line: SentLine): AgentTranscriptMessage {
   const files = line.attachments.map((file) => ({
     type: "file",
@@ -1432,7 +1080,6 @@ function sentLineMessage(line: SentLine): AgentTranscriptMessage {
   };
 }
 
-/** The transcript's rows, with the lines sent and not yet read back at its end, in the order they went. */
 export function agentLines(
   messages: readonly AgentTranscriptMessage[],
   sent: readonly SentLine[],
@@ -1440,41 +1087,29 @@ export function agentLines(
   return [...messages, ...sent.map(sentLineMessage)];
 }
 
-/** The characters a branch name may hold and still stand bare in a shell; anything else is quoted. */
 const BARE_SHELL_WORD = /^[\w./-]+$/u;
 
-/** A word as a POSIX shell takes it whole: bare where every character is plain, else in single quotes, with a quote inside closed, escaped, and reopened. */
 function shellWord(word: string): string {
   return BARE_SHELL_WORD.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
-/** The command that brings the agent's branch onto a developer's machine, as Copy checkout command puts it on the clipboard; the branch quoted where a shell would read into it. */
 export function checkoutCommand(branch: string): string {
   const name = shellWord(branch);
 
   return `git fetch origin ${name} && git switch ${name}`;
 }
 
-/** What the agent's dock draws of a pull request: the parts its row reads, and its page. */
 type DockedPullRequestParts = Pick<
   AgentPullRequest,
   "number" | "title" | "state" | "checks" | "additions" | "deletions" | "queued"
 > & { readonly url: string };
 
-/** A pull request the agent's dock draws, the branch it is from where known, and whether it is the one the agent stands on now, which its tab's read answered. */
 export interface DockedPullRequest {
   readonly pullRequest: DockedPullRequestParts;
   readonly branch: string | null;
   readonly current: boolean;
 }
 
-/**
- * Every pull request the agent's dock draws: the one from the branch it
- * stands on, as its tab read it from GitHub, and every other one the task's
- * list names it as having opened (`lines`), each once by its page, those
- * still to be acted on first, then merged, then closed, the one it stands on
- * first within its rank; none before it opened one.
- */
 export function dockedPullRequests(
   published: AgentPullRequestAnswer | undefined,
   lines: readonly TaskPullRequestLine[],
@@ -1498,12 +1133,10 @@ export function dockedPullRequests(
   return inPullRequestOrder([...own, ...others], (each) => each.pullRequest);
 }
 
-/** The number as the chip and the row spell it. */
 export function pullRequestNumberLabel(pullRequest: Pick<AgentPullRequest, "number">): string {
   return `#${pullRequest.number}`;
 }
 
-/** The word the row says where the pull request stands, only where that changes what the developer would do: a draft, merged, closed, or open in GitHub's merge queue, queued; nothing for one open otherwise. */
 export function pullRequestStateWord(
   pullRequest: Pick<AgentPullRequest, "state" | "queued">,
 ): string | undefined {
@@ -1514,14 +1147,12 @@ export function pullRequestStateWord(
   return pullRequest.queued === true ? QUEUED_LABEL : undefined;
 }
 
-/** Where a pull request stands in one word, as its card heads it: Queued for an open one the merge queue holds, else its state's label. */
 export function pullRequestStateLabel(
   pullRequest: Pick<AgentPullRequest, "state" | "queued">,
 ): string {
   return pullRequestStateWord(pullRequest) ?? PULL_REQUEST_STATE_LABEL[pullRequest.state];
 }
 
-/** The chip's own words for a reader who cannot see it: the number and where it stands. */
 export function pullRequestPillLabel(
   pullRequest: Pick<AgentPullRequest, "number" | "state">,
 ): string {
