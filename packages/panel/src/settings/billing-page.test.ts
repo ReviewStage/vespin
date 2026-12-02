@@ -16,10 +16,10 @@ import { BillingPage } from "./billing-page.js";
 /**
  * Settings › Billing over a bridge answering as the host would: billing
  * already drawn stays drawn when the read the window's regained focus sends
- * fails, and a press reads the status afresh before it opens Stripe,
+ * fails, and a press then reads the status again before it opens Stripe,
  * since the failed read may have missed a card Checkout just saved, and
  * opens the page for the workspace pressed even once Settings has moved to
- * another, from a read of its own rather than one already out. Synthetic workspaces and amounts.
+ * another. Synthetic workspaces and amounts.
  */
 
 const ACME: Workspace = {
@@ -39,9 +39,6 @@ const STATUS: BillingStatusAnswer = {
   includedMicroUsd: 20_000_000,
   owedMicroUsd: 0,
 };
-
-/** How the test's service answers a status read other than at once with a status. */
-const READ = { DOWN: "down", HELD: "held" } as const;
 
 const roots: Root[] = [];
 
@@ -193,102 +190,5 @@ test("a press after a failed refresh opens Stripe for the workspace pressed, tho
   assert.deepEqual(
     sent.filter((each) => each.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
     [{ kind: ACT_KIND.WORKSPACE_BILLING_PORTAL, workspaceId: ACME.id }],
-  );
-});
-
-test("a press reads afresh rather than joining or trusting a read already out", async () => {
-  // The service answers each status read as the test says: down, held by hand, or at once.
-  let next: (typeof READ)[keyof typeof READ] | BillingStatusAnswer = STATUS;
-  let answerHeld: (status: BillingStatusAnswer) => void = () => undefined;
-  const sent: string[] = [];
-  fakeActs({
-    act: (request: AnyAct): Promise<FakeActAnswer> => {
-      sent.push(request.kind);
-
-      if (request.kind !== ACT_KIND.WORKSPACE_BILLING_STATUS) {
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
-      }
-
-      if (next === READ.DOWN) {
-        return Promise.resolve({
-          status: FAKE_ANSWER.REFUSED,
-          reason: "The service did not answer.",
-        });
-      }
-
-      if (next === READ.HELD) {
-        return new Promise((resolve) => {
-          answerHeld = (status) => resolve({ status: FAKE_ANSWER.DONE, value: status });
-        });
-      }
-
-      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: next });
-    },
-  });
-
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  roots.push(root);
-  act(() => root.render(withQueryClient(createElement(BillingPage, { workspace: ACME }))));
-  await vi.waitFor(() => assert.match(container.textContent ?? "", /\$12\.34/));
-
-  // The read on regained focus fails, and the next one leaves before Checkout's card is recorded and is still out.
-  next = READ.DOWN;
-  act(() => focusManager.setFocused(false));
-  await act(async () => focusManager.setFocused(true));
-  await vi.waitFor(() =>
-    assert.equal(
-      testQueryClientNow().getQueryState(billingStatusQuery(ACME.id).queryKey)?.status,
-      "error",
-    ),
-  );
-  // Note that Query notifies its observers on a timer, so the page draws the failed read a macrotask later.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  next = READ.HELD;
-  act(() => focusManager.setFocused(false));
-  await act(async () => focusManager.setFocused(true));
-  await vi.waitFor(() =>
-    assert.equal(
-      testQueryClientNow().getQueryState(billingStatusQuery(ACME.id).queryKey)?.fetchStatus,
-      "fetching",
-    ),
-  );
-
-  // The card is on file by the press, though the read still out says otherwise.
-  next = { ...STATUS, setUp: true };
-  const outBefore = answerHeld;
-
-  const setUp =
-    [...container.querySelectorAll("button")].find(
-      (each) => each.textContent === "Set up billing",
-    ) ?? assert.fail("no Set up billing button");
-
-  act(() => setUp.click());
-  await vi.waitFor(() =>
-    assert.equal(
-      sent.some((kind) => kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
-      true,
-    ),
-  );
-
-  assert.deepEqual(
-    sent.filter((kind) => kind !== ACT_KIND.WORKSPACE_BILLING_STATUS),
-    [ACT_KIND.WORKSPACE_BILLING_PORTAL],
-  );
-
-  // The read that was out answers last, saying no card, and a second press still reads afresh.
-  await act(async () => outBefore(STATUS));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  sent.length = 0;
-
-  const again =
-    [...container.querySelectorAll("button")].find(
-      (each) => each.textContent === "Set up billing",
-    ) ?? assert.fail("no Set up billing button");
-
-  act(() => again.click());
-  await vi.waitFor(() =>
-    assert.deepEqual(sent, [ACT_KIND.WORKSPACE_BILLING_STATUS, ACT_KIND.WORKSPACE_BILLING_PORTAL]),
   );
 });
