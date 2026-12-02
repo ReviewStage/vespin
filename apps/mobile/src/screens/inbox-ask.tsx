@@ -60,7 +60,13 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  CHAT_ASK_RESOLVED_WORDS,
+  type ChatAskResolve,
+  chatAskOf,
+  chatThreadAsk,
+} from "@repo/features/manager-chat-ask";
 import { cardTitle } from "@repo/features/plain-words";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -549,6 +555,12 @@ export function answeredParts(
 /** What a link or a chip in an Inbox message's words, or its ask's options, opens with. */
 export type RowMessageLinks = Pick<OptionMediaDoors, "repository" | "openLink">;
 
+/** One message of an item's thread as a surface away from its thread draws it (`rowMessageParts`): the message, and what its answer and words are drawn from. */
+interface RowMessage {
+  readonly message: InboxThreadMessage;
+  readonly parts: MessageParts;
+}
+
 /** An item's files as a surface away from its thread reads them, where a video the system's player cannot read opens, and what they are read under where the surface's pictures are another owner's (`pictureScope`). */
 export interface RowFiles {
   readonly files: ThreadFiles;
@@ -566,7 +578,11 @@ export interface RowFiles {
  * the latest answer is stamped, and its card read, by the ask its whole
  * thread holds (`digest.answeredAsk`), since its ask may stand before the
  * tail the row carries; `read` is the messages `thread` was read from, the
- * row's tail, or the whole thread where a page read it.
+ * row's tail, or the whole thread where a page read it. Each member's
+ * resolve of an ask without an answer stands as its resolver's own message,
+ * as an answer does, keyed by what it resolved (`ChatAskResolve.key`), after
+ * the last message written by then (`resolvedParts`), its note drawn in it
+ * rather than as a message of its own.
  */
 export function rowMessageParts(
   item: InboxRow,
@@ -574,7 +590,7 @@ export function rowMessageParts(
   links: RowMessageLinks,
   files: RowFiles,
   read: readonly InboxMessage[] = item.digest.tail,
-): readonly { readonly message: InboxThreadMessage; readonly parts: MessageParts }[] {
+): readonly RowMessage[] {
   const { answeredAsk } = item.digest;
   const tail = read;
   const latest = tail.at(-1);
@@ -594,7 +610,7 @@ export function rowMessageParts(
 
   const card = { title: cardTitle(item.title), links };
 
-  return thread.map((message) => {
+  const drawn = thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
 
     return {
@@ -608,6 +624,78 @@ export function rowMessageParts(
       },
     };
   });
+
+  const { resolves } = chatThreadAsk(item, tail);
+
+  if (resolves.length === 0) return drawn;
+
+  const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
+  const kept = drawn.filter(({ message }) => !notes.has(message.id));
+
+  const laid = resolves.map((resolve) => ({
+    resolve,
+    drawn: resolvedParts(resolve, tail, drawn, card),
+  }));
+
+  // Note that a resolve stands after the last message written by then, or after the first where none was.
+  return kept.flatMap((entry, index) => [
+    entry,
+    ...laid.flatMap(({ resolve, drawn: resolved }) => {
+      const stands = kept.findLastIndex(({ message }) => message.at <= resolve.at);
+
+      return Math.max(stands, 0) === index ? [resolved] : [];
+    }),
+  ]);
+}
+
+/**
+ * A member's resolve of an ask without an answer as its resolver's own
+ * message, as the panel's thread draws it (`AskResolvedMessage`): the ask's
+ * card stepped back with nothing picked at its head (`HeldAskCard`), where
+ * `read` still carries the ask and this build knows it, under a stamp saying
+ * it was resolved without an answer, then the note the close carried, its
+ * words and files as `drawn` drew it.
+ */
+function resolvedParts(
+  resolve: ChatAskResolve,
+  read: readonly InboxMessage[],
+  drawn: readonly RowMessage[],
+  card: { readonly title: string; readonly links: RowMessageLinks },
+): RowMessage {
+  const note = drawn.find(({ message }) => message.id === resolve.note?.id);
+  const ask = read.find((message) => message.id === resolve.key)?.ask;
+  const { at } = resolve;
+
+  const message: InboxThreadMessage = {
+    id: resolve.key,
+    writer: {
+      name: resolve.closer?.name ?? note?.message.writer.name ?? "",
+      agent: false,
+      userId: resolve.closer?.userId,
+    },
+    at,
+    words: note?.message.words ?? "",
+    typed: note?.message.typed ?? true,
+    media: note?.message.media ?? [],
+    named: note?.message.named ?? new Map(),
+    drawn: note?.message.drawn ?? [],
+  };
+
+  return {
+    message,
+    parts: {
+      words: message.words,
+      typed: message.typed,
+      media: [],
+      ...note?.parts,
+      stamp: { words: CHAT_ASK_RESOLVED_WORDS, ahead: false },
+      answered:
+        ask === undefined || !knownAsk(ask) ? undefined : (
+          <HeldAskCard ask={ask} title={card.title} links={card.links} />
+        ),
+      values: undefined,
+    },
+  };
 }
 
 /**

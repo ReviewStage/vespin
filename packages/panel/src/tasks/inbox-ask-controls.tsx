@@ -9,6 +9,7 @@ import {
   answeredDraft,
   askNumberedPick,
   doDecision,
+  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
@@ -24,6 +25,8 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
+  type InboxKnownAsk,
+  knownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { askHasControls } from "@repo/features/inbox-settled-asks";
@@ -43,6 +46,7 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
+import { CHAT_ASK_RESOLVED_WORDS } from "@repo/features/manager-chat-ask";
 import { FIELD_WORDS } from "@repo/features/words";
 import {
   BUTTON_SIZE,
@@ -64,6 +68,7 @@ import {
   QuietWords,
   ReadableControls,
   Stack,
+  SteppedBack,
   TEXT_ELEMENT,
   TEXT_FIELD_TYPE,
   TEXT_TONE,
@@ -1155,6 +1160,68 @@ export function AnsweredCard({
       data-inbox-answered=""
     >
       <HeldControls ask={ask} title={title} draft={answeredDraft(ask, answers)} />
+    </div>
+  );
+}
+
+/**
+ * What ends an agent's message whose ask was replaced or withdrawn: its
+ * controls as it offered them (`HeldControls`), stepped back to the muted
+ * ink (`SteppedBack`), nothing picked and taking nothing, so what it used to
+ * ask still reads in the thread and never as an answer; what became of it
+ * is the thread's own line (`ThreadEvent`). An `answer` of words alone,
+ * which has no controls, keeps none.
+ */
+export function HeldAsk({
+  ask,
+  title,
+}: {
+  ask: InboxKnownAsk;
+  /** The item's title, which stands as the one step of a to-do that names none. */
+  title: string;
+}): React.JSX.Element | null {
+  // A to-do naming no steps draws the item's title as its one step, and a later post may have renamed the item since, so the title it drew then is not known.
+  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
+
+  return (
+    <div
+      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
+      data-inbox-replaced=""
+    >
+      <div
+        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
+        aria-disabled="true"
+      >
+        <SteppedBack>
+          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
+        </SteppedBack>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What heads a member's resolve of an ask without an answer, in the place an
+ * answer's card stands (`AnsweredCard`): the ask's controls as it offered
+ * them, stepped back with nothing picked (`HeldAsk`), where the read still
+ * carries the ask and this build knows it, then the quiet words saying it
+ * was resolved without an answer.
+ */
+export function ResolvedCard({
+  ask,
+  title,
+}: {
+  ask: InboxReadAsk | undefined;
+  /** The item's title, which stands as the one step of a to-do that names none. */
+  title: string;
+}): React.JSX.Element {
+  return (
+    <div
+      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
+      data-inbox-resolved=""
+    >
+      {ask === undefined || !knownAsk(ask) ? null : <HeldAsk ask={ask} title={title} />}
+      <QuietWords>{CHAT_ASK_RESOLVED_WORDS}</QuietWords>
     </div>
   );
 }

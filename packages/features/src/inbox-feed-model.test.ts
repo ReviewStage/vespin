@@ -19,6 +19,7 @@ import {
   feedUnreads,
   inboxFeedEntries,
   itemMessageReminder,
+  managerThreadReason,
   threadAskStanding,
   threadMessageReminder,
 } from "./inbox-feed-model.js";
@@ -397,6 +398,18 @@ describe("threadAskStanding", () => {
     });
 
     expect(threadAskStanding([answered, agentsTurn], READER, NOW)).toBeUndefined();
+  });
+
+  it("says a thread whose ask a member resolved without an answer is resolved", () => {
+    const resolved = item("resolved", {
+      status: INBOX_STATUS.CLOSED,
+      closedBy: { userId: READER, name: "Ada" },
+    });
+
+    expect(managerThreadReason(undefined, [resolved], READER, NOW)).toEqual({
+      words: "Resolved",
+      needsReader: false,
+    });
   });
 });
 

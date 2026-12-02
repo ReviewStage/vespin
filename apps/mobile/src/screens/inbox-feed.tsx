@@ -40,6 +40,7 @@ import {
   CHAT_THREAD_LINE,
   chatAskMessage,
   chatAskOf,
+  chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
@@ -939,7 +940,7 @@ function ManagerThreadCard({
   // Note that each ask's Inbox replies, its answer among them, are laid among the thread's own messages by when each was written (`chatThreadLines`), read off its row's tail, each drawn as a task card draws its item's, the ask's card at its answer's head with its picks checked.
   const lines = chatThreadLines(
     [thread.root, ...thread.replies],
-    asks.map(({ item }) => ({ item, thread: item.digest.tail })),
+    asks.map(({ item }) => chatThreadAsk(item, item.digest.tail)),
   );
 
   const askLinks = { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink };
@@ -1026,7 +1027,9 @@ function ManagerThreadCard({
               removeDue,
             ),
           )
-        : inboxMessages.get(line.message.id);
+        : inboxMessages.get(
+            line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.key : line.message.id,
+          );
 
     const held =
       line.kind === CHAT_THREAD_LINE.CHAT

@@ -59,8 +59,10 @@ import { type InboxFields, type InboxRow, threadNeedsReader } from "./inbox-dige
 import {
   holderRepository,
   holderWorkspaceId,
+  INBOX_SETTLED_STANDING,
   type InboxAnyHolder,
   inboxItemAtNow,
+  inboxSettledStanding,
   isUnread,
   readersItem,
 } from "./inbox-list-model.js";
@@ -114,16 +116,20 @@ const THREAD_ASK = {
   WAITING_ON: "waiting-on",
   /** Its asks were answered. */
   ANSWERED: "answered",
+  /** Its asks were resolved by a member without an answer, none answered. */
+  RESOLVED: "resolved",
 } as const;
 
 export type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.NEEDS_YOU }
   | { readonly kind: typeof THREAD_ASK.WAITING_ON; readonly waitsOn: InboxPerson }
-  | { readonly kind: typeof THREAD_ASK.ANSWERED };
+  | { readonly kind: typeof THREAD_ASK.ANSWERED }
+  | { readonly kind: typeof THREAD_ASK.RESOLVED };
 
 /** What a thread's mark says of where its asks stand, on every client. */
 const THREAD_ASK_WORDS = {
   ANSWERED: "Answered",
+  RESOLVED: INBOX_SETTLED_STANDING.RESOLVED,
 } as const;
 
 /** Words for whom an ask waits on: "Waiting on Grace Hopper". */
@@ -331,7 +337,8 @@ function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: num
  * Where the asks among a thread's items stand for the reader at `now`, the
  * first that holds: one waits on them (the feed's needs-you ask, read by the
  * same rule, so the chat, the feed, and the Inbox's count agree); one stands
- * open and waits on another member; one was answered. None where the thread
+ * open and waits on another member; one was answered; one was resolved by
+ * a member without an answer, as the Inbox's row says it. None where the thread
  * holds no ask, or one still open is the reader's own but put off or its
  * agent's turn, which an earlier ask answered does not stand for.
  */
@@ -359,7 +366,17 @@ export function threadAskStanding(
   // Note that an ask still open, the reader's own but put off or its agent's turn, leaves the thread unanswered, whatever an earlier ask of it was answered.
   const answered = items.some((item) => item.status === INBOX_STATUS.ANSWERED);
 
-  return answered && open.length === 0 ? { kind: THREAD_ASK.ANSWERED } : undefined;
+  if (open.length > 0) return undefined;
+
+  if (answered) return { kind: THREAD_ASK.ANSWERED };
+
+  const resolved = items.some(
+    (item) =>
+      item.status === INBOX_STATUS.CLOSED &&
+      inboxSettledStanding(item) === INBOX_SETTLED_STANDING.RESOLVED,
+  );
+
+  return resolved ? { kind: THREAD_ASK.RESOLVED } : undefined;
 }
 
 /** Whether a Manager thread's message the read carries is unread for the reader and mentions them: someone else's, past their mark of the thread. */
@@ -504,6 +521,8 @@ export function managerThreadReason(
       return { words: waitingOnWords(standing.waitsOn.name), needsReader: false };
     case THREAD_ASK.ANSWERED:
       return { words: THREAD_ASK_WORDS.ANSWERED, needsReader: false };
+    case THREAD_ASK.RESOLVED:
+      return { words: THREAD_ASK_WORDS.RESOLVED, needsReader: false };
     default:
       return undefined;
   }

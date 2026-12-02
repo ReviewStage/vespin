@@ -123,6 +123,7 @@ import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integ
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   type ChatThreadAsk,
   type ChatThreadReplier,
   chatAskMessage,
@@ -3158,6 +3159,47 @@ function inboxReplyItem(
 }
 
 /**
+ * A member's resolve without an answer of an ask a Manager's thread
+ * carries, laid where it was resolved (`chatThreadLines`), as an answer is
+ * (`inboxReplyItem`): under the resolver as their own message, its card and
+ * the words saying it was resolved without an answer drawn by the page
+ * (`inbox`, keyed by what it resolved), as the panel's thread draws it.
+ */
+function resolvedReplyItem(
+  item: Pick<InboxItem, "id">,
+  resolve: ChatAskResolve,
+  reading: ItemsReading,
+): TranscriptItem {
+  const userId = resolve.closer?.userId;
+  const own = userId !== undefined && userId === reading.readerId;
+  const name = resolve.closer?.name ?? resolve.note?.member?.name ?? "";
+
+  return {
+    place: linePlace(resolve.key, resolve.key),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.SAID,
+    words: resolve.note?.text ?? "",
+    at: resolve.at,
+    stamp: undefined,
+    joinsAbove: false,
+    joinsBelow: false,
+    channel: {
+      name,
+      manager: false,
+      userId,
+      address:
+        userId === undefined
+          ? undefined
+          : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+    },
+    inbox: { itemId: item.id, messageId: resolve.key },
+    sender: own ? undefined : name,
+    received: !own,
+    by: own ? undefined : userId,
+  };
+}
+
+/**
  * One thread of a Manager's chat as its page's items, as the panel's
  * thread tab draws it: the message it hangs on (`root`, by its id), alone in
  * its run, then the rule counting its replies where anyone answered, its
@@ -3195,7 +3237,9 @@ export function managerThreadItems(
   // Note that a reply after a line laid in opens its own run, since another stands between it and the run it followed.
   const opened = new Set(
     laid.flatMap((line, index) =>
-      line.kind === CHAT_THREAD_LINE.CHAT && laid[index - 1]?.kind === CHAT_THREAD_LINE.INBOX
+      line.kind === CHAT_THREAD_LINE.CHAT &&
+      laid[index - 1] !== undefined &&
+      laid[index - 1]?.kind !== CHAT_THREAD_LINE.CHAT
         ? [line.message.id]
         : [],
     ),
@@ -3204,6 +3248,9 @@ export function managerThreadItems(
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.INBOX)
       return [inboxReplyItem(line.item, line.message, read)];
+
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED)
+      return [resolvedReplyItem(line.item, line.resolve, read)];
     const reply = byId.get(line.message.id);
 
     if (reply === undefined) return [];

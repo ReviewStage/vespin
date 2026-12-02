@@ -36,6 +36,7 @@ import {
   type ChatAsk,
   type ChatThreadReplies,
   chatAskOf,
+  chatThreadAsk,
   chatThreadReplies,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
@@ -139,7 +140,7 @@ export function useThreadReplies(
   const threadAsks = [root, ...messages.map(({ id }) => id)].flatMap((id) => {
     const item = asks?.byMessage.get(id);
 
-    return item === undefined ? [] : [{ item, thread: item.thread ?? [] }];
+    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
   });
 
   return chatThreadReplies(messages, threadAsks);
