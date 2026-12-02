@@ -297,10 +297,10 @@ function fakeService() {
     scope: polledLive(SCOPE_PARTS),
     account: polledLive(ACCOUNT_PARTS),
     items: polledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>(ITEMS_PARTS),
-    memories: polledLive<
-      (typeof MEMORIES_PARTS)[number],
-      { readonly failure: typeof AGENT_CALL_FAILURE.NOT_FOUND }
-    >(MEMORIES_PARTS),
+    // A workspace's memories, which the service may refuse for good, as it does a workspace the account left.
+    memories: polledLive<(typeof MEMORIES_PARTS)[number], { readonly failure: string }>(
+      MEMORIES_PARTS,
+    ),
     origin: polledLive(["origin"]),
     // A Manager's chat: its newest page, followed; and the older page a read before a `seq` is answered at once, whatever `seq` it names.
     managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
