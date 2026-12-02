@@ -39,6 +39,7 @@ import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analy
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { type ShownAgentStanding, shownAgentRead } from "@repo/features/shown-agent-read";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
@@ -91,10 +92,13 @@ const SENT_FILE_PREFIX = "sent";
 /** How far the task list's read has come, as the app state holds it. */
 type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
-/** The agent a page draws, and whether what names it is settled, as `useShownAgentRead` answers. */
+/** The agent a page draws, where its read stands, and whether what names it is settled, as `useShownAgentRead` answers. */
 export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
+  readonly standing: ShownAgentStanding;
   readonly settled: boolean;
+  /** Reads the agent by its own id again, for a page standing UNREAD. */
+  readonly retry: () => void;
 }
 
 /** Where each file the agent's sent lines carried was written, by the line's message, then the file's place on it; `null` where it could not be. */
@@ -170,7 +174,9 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
  * kind, such as a Manager's chat in place of a transcript, waits on it, since
  * a Manager opened cold reads its transcript before either read names it a
  * Manager; and that a failed list settles nothing alone, since its retry may
- * yet name the agent a Manager.
+ * yet name the agent a Manager. Where both reads ended without the agent it
+ * stands UNREAD (`shownAgentRead`), so a page offers Try again (`retry`)
+ * rather than reading with nothing behind it.
  */
 export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
@@ -178,11 +184,9 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
-  const read = listStatus === TASKS_READ.READY;
-  const listFailed = listStatus === TASKS_READ.FAILED;
+  const listAnswered = listStatus === TASKS_READ.READY || listStatus === TASKS_READ.FAILED;
 
-  const enabled =
-    (read || listFailed) && listed === undefined && agentId !== "" && accountId !== undefined;
+  const enabled = listAnswered && listed === undefined && agentId !== "" && accountId !== undefined;
 
   const page = useQuery({
     ...agentPageQuery(acts, accountId ?? "", agentId),
@@ -190,14 +194,17 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
     select: agentOfAnswer,
   });
 
-  const agent = listed ?? page.data;
+  const { agent, standing, settled } = shownAgentRead(listed, listStatus ?? TASKS_READ.IDLE, {
+    asked: enabled,
+    answered: page.isSuccess,
+    failed: page.isError,
+    agent: page.data,
+  });
 
-  const settled =
-    agent !== undefined ||
-    (read && (!enabled || page.isSuccess || page.isError)) ||
-    (listFailed && page.isSuccess);
+  const { refetch } = page;
+  const retry = useCallback(() => void refetch(), [refetch]);
 
-  return { agent, settled };
+  return { agent, standing, settled, retry };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
