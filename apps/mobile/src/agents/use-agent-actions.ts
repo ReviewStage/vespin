@@ -24,6 +24,7 @@ import { setStringAsync } from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
+import { heldNote } from "../refusal-place.js";
 import { useTaskListMarks } from "../tasks/task-windows.js";
 import { useWrite } from "../use-write.js";
 import { sendAgentPin, useAgentPinned } from "./agent-pins-drawn.js";
@@ -173,6 +174,14 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     if (broughtBack && listedBack) setBroughtBack(false);
   }, [broughtBack, listedBack]);
   const archiveAsk = useArchiveAsk(agentId);
+  // Note that a refusal landing after the screen that holds the note closed, as the Manager settings sheet's Done closes it, is said in the app's notice instead, never silently.
+  const [heldOwnNote] = useState(() => heldNote(setNote));
+  useEffect(() => {
+    heldOwnNote.hold();
+
+    return heldOwnNote.letGo;
+  }, [heldOwnNote]);
+  const { inPlace } = heldOwnNote;
 
   const send = (
     sent: () => Promise<{ readonly failure: string } | object>,
@@ -184,7 +193,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
     write(sent, {
       refused: (answer) => ("failure" in answer ? refusedAs(answer.failure) : undefined),
       unanswered: failed,
-      inPlace: setNote,
+      inPlace,
       went: BUZZ.SUCCESS,
     }).then((went) => {
       if (went) onTaken?.();

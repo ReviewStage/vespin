@@ -17,6 +17,7 @@ import {
   acknowledgedOnOpen,
   awaitsNod,
   holderTask,
+  holderWorkspaceId,
   type InboxAnyHolder,
   knownAsk,
 } from "@repo/features/inbox-list-model";
@@ -62,8 +63,9 @@ import {
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectAccount } from "@repo/host/app-state-reads";
+import { selectAccount, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BUZZ,
   buzz,
@@ -518,6 +520,14 @@ export function useThreadAnswer(
   const thread = item.thread ?? [];
   const reading = listed.reading === true;
   const glance = listed.glance === true;
+  const workspaceId = holderWorkspaceId(listed.holder);
+
+  const instantSelect = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
 
   const onDraft = useCallback(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) =>
@@ -754,11 +764,23 @@ export function useThreadAnswer(
     const at = undeliveredLine(key)?.at ?? Date.now();
     let startedId: string | undefined;
     let heard = true;
+    // Note that with Instant surfaces on, the start stands at the thread's end as Sending, as a reply on its way does, until the service answers.
     hold(itemId, (was) => ({
       ...was,
       note: undefined,
       started: { key, words: text, attachments },
       startOut: key,
+      ...(instant
+        ? {
+            sending: new Map(was.sending).set(key, {
+              kind: INBOX_SENDING.REPLY,
+              key,
+              text,
+              files: inboxSendingFiles(key, attachments),
+              at,
+            }),
+          }
+        : undefined),
     }));
     void write(
       () =>
@@ -803,7 +825,13 @@ export function useThreadAnswer(
       },
     ).then((went) => {
       starting.delete(itemId);
-      hold(itemId, ({ startOut: _out, ...was }) => was);
+      hold(itemId, ({ startOut: _out, ...was }) => {
+        if (!was.sending.has(key)) return was;
+        const sending = new Map(was.sending);
+        sending.delete(key);
+
+        return { ...was, sending };
+      });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
       hold(itemId, ({ started: _sent, ...was }) => ({ ...was, asNew: false }));

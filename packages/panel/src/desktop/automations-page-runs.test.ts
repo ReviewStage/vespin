@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { AUTOMATION_CALL_FAILURE } from "@repo/features/automation-view";
 import { AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { act } from "react";
 import { test } from "vitest";
@@ -13,6 +14,7 @@ import {
   pick,
   ROTATED_SECRET,
   rowOf,
+  SWEEP,
   settle,
   type,
   world,
@@ -20,6 +22,10 @@ import {
 } from "../testing/automations-page.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { appStateIn } from "../use-app-state.js";
+
+function runRows(page: HTMLElement): Element[] {
+  return [...(page.querySelector("aside[aria-label='Runs']")?.querySelectorAll("li") ?? [])];
+}
 
 function copyFieldValue(page: HTMLElement, what: string): HTMLElement | undefined {
   let at: Element | null | undefined = [...page.querySelectorAll("button")].find(
@@ -128,4 +134,30 @@ test("a new secret, asked for first, is shown once on the page that asked, and i
   await settle();
   assert.equal(copyFieldValue(page, "secret"), undefined, "never shown again");
   assert.ok(!(page.ownerDocument.body.innerHTML ?? "").includes(ROTATED_SECRET));
+});
+
+test("with Instant surfaces on, a Run now stands at once as a run, and a refusal takes it back and says why", async () => {
+  world.instant = true;
+  world.runHeld = true;
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: SWEEP.id });
+  await settle();
+
+  act(() => button("Run now").click());
+  await settle();
+  const drawn = runRows(page).length;
+  act(() => world.answerRun?.(AUTOMATION_CALL_FAILURE.NOT_PERMITTED));
+  await settle();
+
+  assert.deepEqual(
+    {
+      drawn,
+      after: runRows(page).length,
+      said: page.querySelector("[role='alert']")?.textContent,
+    },
+    {
+      drawn: 1,
+      after: 0,
+      said: "Only its creator, or the workspace's owners and admins, can run it.",
+    },
+  );
 });
