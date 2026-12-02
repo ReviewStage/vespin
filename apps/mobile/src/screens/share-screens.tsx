@@ -87,7 +87,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
         return;
       }
 
-      // Note that only the places it did not reach stay ticked, since a send again with the words edited goes under fresh keys and New task's fresh id, and would make a second task of one that went.
+      // Note that the places it reached are unticked, since a send again with the words edited goes under fresh keys and New task's fresh id, and would make a second task of one that went.
       leftTicked(failed);
       setNote(SHARE_PAGE_WORDS.notSent(failed.length));
     });

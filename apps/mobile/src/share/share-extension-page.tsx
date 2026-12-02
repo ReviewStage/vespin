@@ -251,7 +251,7 @@ export function ShareExtensionPage() {
       share.pictures.map(({ file }) => file),
     );
 
-    // Note that only the places it did not reach stay ticked, so a send again where the draft could not be kept never makes a second task of New task's.
+    // Note that the places it reached are unticked, so a send again where the draft could not be kept never makes a second task of New task's.
     leftTicked(failed);
     setNote(kept ? SHARE_EXTENSION_WORDS.kept(failed.length) : SHARE_EXTENSION_WORDS.NOT_KEPT);
     setPhase(kept ? PAGE_PHASE.KEPT : PAGE_PHASE.READY);

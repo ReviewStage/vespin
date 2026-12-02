@@ -178,7 +178,7 @@ export interface SharePageProps {
   /** What a send that did not go said, standing over the field; none while nothing did. */
   readonly note?: string | undefined;
   /**
-   * Sends the words to the places ticked, by their ids (`SHARE_NEW_TASK_ID` for New task); whether it took them. A send that went to some places and not others hands `leftTicked` the places it did not reach, which stay ticked alone, so a send again goes to them and never again to a place that took it.
+   * Sends the words to the places ticked, by their ids (`SHARE_NEW_TASK_ID` for New task); whether it took them. A send that went to some places and not others hands `leftTicked` the places it did not reach: the places it reached are unticked, so a send again never goes again to a place that took it, while those it did not reach, and any ticked while it was out, stay.
    */
   readonly onSend: (
     to: readonly string[],
@@ -238,11 +238,14 @@ export function SharePage(props: SharePageProps) {
             sendable={!held && holdsPictures}
             sendHeld={held}
             editable={props.held !== true}
-            onSend={(sent) =>
-              onSend(chosen, sent, (left) =>
-                setChosen((now) => now.filter((id) => left.includes(id))),
-              )
-            }
+            onSend={(sent) => {
+              const to = chosen;
+
+              // Note that only the places this send reached are unticked, so one ticked while it was out stays for the next.
+              return onSend(to, sent, (left) =>
+                setChosen((now) => now.filter((id) => !to.includes(id) || left.includes(id))),
+              );
+            }}
             tools={
               <ToChip
                 ticked={ticked}
