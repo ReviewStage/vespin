@@ -21,10 +21,13 @@ let characters: Intl.Segmenter | undefined;
 export const WORKSPACE_SWITCHER_WORDS = {
   /** What the menu of every workspace is heard as. */
   MENU: "Workspaces",
+  /** What the sidebar head's menu of the listed workspace's actions is heard as. */
+  HEAD_MENU: "Workspace",
   /** What the sidebar's head is heard as while the account's workspaces are not read. */
   UNREAD: "Your workspace",
   NEW_WORKSPACE: "New workspace",
   WORKSPACE_SETTINGS: "Workspace settings",
+  INVITE_PEOPLE: "Invite people",
   ADMIN: "Admin",
   /** What the account's own first workspace says in place of a count, while no one else is in it. */
   PERSONAL: "Personal workspace",
@@ -34,6 +37,11 @@ export const WORKSPACE_SWITCHER_WORDS = {
 
 /** What joins who shares a workspace and how many threads wait there, on its row's one line. */
 const LINE_JOIN = " · ";
+
+/** How many threads wait on the reader in a workspace, as its switcher row says it: "3 waiting". */
+function waitingWords(count: number): string {
+  return `${count} waiting`;
+}
 
 /**
  * The hue an identity is drawn in, from 1, read off its id alone, so a
@@ -71,11 +79,6 @@ export function workspaceSharedWords(
   if (count <= 1) return personal ? WORKSPACE_SWITCHER_WORDS.PERSONAL : "1 member";
 
   return `${count} members`;
-}
-
-/** How many threads wait on the reader in a workspace, as its switcher row says it: "3 waiting". */
-export function waitingWords(count: number): string {
-  return `${count} waiting`;
 }
 
 /** What waits on the reader in each workspace as the switcher shows it: each one's count, in the order its ids were handed, and whether any other than the chosen one holds a thread. */
