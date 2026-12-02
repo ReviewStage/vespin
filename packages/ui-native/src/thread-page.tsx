@@ -45,6 +45,7 @@ import { PENDING_WORD } from "@repo/features/pending-review";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -127,6 +128,9 @@ const RUN_GAP = SPACE.TIGHT * 2;
 
 /** How far a message's words stand in from the page's edge: past the writer's seat, under the name, as a Manager chat's message stands its words (`MessageRow`). */
 const WORDS_INSET = SPACE.EDGE + MESSAGE_SEAT;
+
+/** Between the pieces of a thread's page: its heading, each run of messages, and the rule counting the replies, as far apart as two writers' messages stand (`MessageRow`). */
+const PAGE_GAP = SPACE.MESSAGE;
 
 /** The id of the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`). */
 const THREAD_END = "thread-end";
@@ -1028,7 +1032,7 @@ export function ThreadPage(props: ThreadPageProps) {
   // Note that a page docked under a composer leaves room under its last message for the bar as tall as it stands; one in a split view's column leaves none.
   const footRoom = useDockRoom();
   // Note that the room at the thread's foot is a view of its own, the last of the stack, rather than the stack's padding, so Jump to latest scrolls to it and the newest message stands clear of the bar.
-  const endRoom = Math.max(0, SPACE.PAGE + footRoom - SPACE.EDGE);
+  const endRoom = Math.max(0, SPACE.PAGE + footRoom - PAGE_GAP);
   const reduceMotion = useReduceMotion();
   const bound = useFirstMeasureBound();
 
@@ -1109,7 +1113,7 @@ export function ThreadPage(props: ThreadPageProps) {
           >
             <VStack
               alignment="leading"
-              spacing={SPACE.EDGE}
+              spacing={PAGE_GAP}
               modifiers={[
                 // Note that a wide window centers the thread's column at the reading width, as Mail centers a message, rather than running its lines across the screen.
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
@@ -1135,25 +1139,24 @@ export function ThreadPage(props: ThreadPageProps) {
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
               {/* Note that a run's messages stand under its first one's head, a line of what happened after a message ends its run, so it stands between runs, and the rule counting the replies stands under the thread's first message, which stands in a run of its own (`threadRuns`'s `alone`). */}
-              <VStack alignment="leading" spacing={SPACE.MESSAGE}>
-                {shown.map((run) => (
-                  <VStack key={run[0]?.id} alignment="leading" spacing={SPACE.MESSAGE}>
-                    <VStack alignment="leading" spacing={RUN_GAP}>
-                      {run.map((message, index) => (
-                        <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
-                          <MessageView message={message} head={index === 0} {...drawing} />
-                          {(message.after ?? []).map((event) => (
-                            <EventLine key={event.key} event={event} now={drawing.now} />
-                          ))}
-                        </VStack>
-                      ))}
-                    </VStack>
-                    {replies !== undefined && replies.count > 0 && run[0]?.id === replies.root ? (
-                      <RepliesRule count={replies.count} />
-                    ) : null}
+              {/* Note that each run and the rule stand in the page's own stack, never one stack of their own, since each child of it is a place Jump to latest scrolls by (`scrollTargetLayout`), and one stack holding every run scrolled to the thread's top. */}
+              {shown.map((run) => (
+                <Fragment key={run[0]?.id}>
+                  <VStack alignment="leading" spacing={RUN_GAP}>
+                    {run.map((message, index) => (
+                      <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
+                        <MessageView message={message} head={index === 0} {...drawing} />
+                        {(message.after ?? []).map((event) => (
+                          <EventLine key={event.key} event={event} now={drawing.now} />
+                        ))}
+                      </VStack>
+                    ))}
                   </VStack>
-                ))}
-              </VStack>
+                  {replies !== undefined && replies.count > 0 && run[0]?.id === replies.root ? (
+                    <RepliesRule count={replies.count} />
+                  ) : null}
+                </Fragment>
+              ))}
               {more === undefined ? null : (
                 <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
                   <Button
