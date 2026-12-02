@@ -194,10 +194,12 @@ import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-w
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
+  SANDBOX_CALL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
   type SandboxFile,
+  SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
@@ -1017,10 +1019,13 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
  * Whether a turn's hand-over that failed may succeed if the turn is
  * delivered again: the store unreached or refusing a statement, a checkout
  * that could not read the store or GitHub (`CODER_REFUSAL.GITHUB_UNAVAILABLE`),
- * or the sandbox answering that it is busy or at fault (`retryable`). Any other failure
- * (a refusal, a repository no longer reached, a snapshot missing, a sandbox
- * that could not be readied, a row that does not decode) is the turn's, as
- * every launch's failure past a Start's answer is.
+ * the sandbox answering that it is busy or at fault (`retryable`), or its
+ * get-or-create finding what it named gone, which only something vanishing
+ * under the call explains, since the next call makes the sandbox afresh
+ * where none stands. Any other failure (a refusal, a repository no longer
+ * reached, a snapshot missing, a sandbox that could not be readied, a row
+ * that does not decode) is the turn's, as every launch's failure past a
+ * Start's answer is.
  */
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
@@ -1028,6 +1033,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
+
+  if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
