@@ -43,6 +43,16 @@ import { followTaskRecord } from "./task-record-follow.js";
  * store. A kept copy is read once from the service as its window holds it,
  * whatever its record says, since the copy may be older than any save the
  * record carries, and its fields beside the description too.
+ *
+ * A task the account no longer reaches, deleted here or by a teammate, or
+ * moved out of the account's reach, is gone: a delete the service answered,
+ * and a record or a read it answers not found once it answered the task
+ * this session, each lay it gone and let go of what the device kept of it,
+ * and of its other reads as `gone` asks, so no window draws it from what was
+ * held of it before. Note that a task the service never answered may be one
+ * a start laid before the service made it, so its not found leaves it as it
+ * stands, while a copy kept from an earlier launch is read once and gone on
+ * a read's not found.
  */
 
 /** A task the account no longer reaches, as its held description says it. */
@@ -86,6 +96,8 @@ interface Followed {
   txWait: TxWait | undefined;
   /** How many edits wait for the record to carry their transaction. */
   confirming: number;
+  /** Whether the service answered the task this follow, its record sealed or its description read, so a not found after it says it is gone rather than not yet made, as a start whose answer was lost is. */
+  seen: boolean;
   /** Asks the description read again, where it was saved past the copy held. */
   readonly ask: () => void;
 }
@@ -109,6 +121,8 @@ export interface HeldTaskReadsDependencies {
   readonly tell: (held: AppHeldTasks) => void;
   /** Where the account keeps each description a window opened across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Lets go of the task's other reads, held and kept, as it is found gone, so none of them is drawn again; none lets go of nothing more. */
+  readonly gone?: ((taskId: string) => Effect.Effect<void>) | undefined;
 }
 
 export interface HeldTaskReads {
@@ -136,6 +150,8 @@ export interface HeldTaskReads {
   readonly relisted: () => void;
   /** Waits for the edit's transaction to reach `taskId`'s record, no delivery reading its description meanwhile; at once where none is followed. */
   readonly confirmed: (taskId: string, txid: string | undefined) => Effect.Effect<void>;
+  /** Lays `taskId` gone and lets go of what was held and kept of it, and of its other reads (`HeldTaskReadsDependencies.gone`), as a delete the service answered asks. */
+  readonly gone: (taskId: string) => Effect.Effect<void>;
 }
 
 /** Each task's description the windows hold, followed and laid on their app state. */
@@ -166,12 +182,22 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     return entry.descriptionSavedAt !== undefined && entry.descriptionSavedAt > rows.task.updatedAt;
   }
 
+  /** Lays `taskId` gone as its follow found it, no read that left before landing over it, and lets go of its other reads. */
+  function foundGone(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
+    return Effect.suspend(() => {
+      entry.started += 1;
+      entry.laid = entry.started;
+      answers.answered(DESCRIPTION_GONE);
+
+      return dependencies.gone?.(taskId) ?? Effect.void;
+    });
+  }
+
   /**
    * Reads `taskId`'s description where it is wanted, asked again on
    * `FOLLOW_BACKOFF` while it stays wanted after a read that failed or was
    * overtaken, since the record delivers no other move for a mark that stood
-   * still. A task the account no longer reaches is gone where no copy is
-   * held, and keeps its copy otherwise.
+   * still. A task the account no longer reaches is gone.
    */
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
@@ -187,9 +213,10 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           return yield* Effect.fail(opened.failure);
         }
 
-        // Note that a copy kept from an earlier launch is the service's word on nothing, so a task gone since is gone.
-        if ((held.rowsOf(taskId) === undefined || answers.kept()) && laidNow(entry, read))
-          answers.answered(DESCRIPTION_GONE);
+        // Note that a task the service no longer finds is gone where it answered the task before, or the copy held is none or an earlier launch's, so a task deleted since is never drawn from it.
+        const gone = entry.seen || held.rowsOf(taskId) === undefined || answers.kept();
+
+        if (gone && laidNow(entry, read)) yield* foundGone(taskId, entry, answers);
 
         return;
       }
@@ -200,6 +227,8 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         standing !== undefined &&
         "task" in standing &&
         opened.answer.updatedAt < standing.task.updatedAt;
+
+      entry.seen = true;
 
       if (older || !laidNow(entry, read)) return yield* Effect.fail(OVERTAKEN);
       answers.answered({ task: dependencies.listed(opened.answer) });
@@ -216,9 +245,14 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
    * before it delivered, is sealed again on `FOLLOW_BACKOFF`; one that
    * delivered and then stopped is sealed again after `FOLLOW_RESEAL.FIRST`,
    * its backoff started over. A task the account no longer reaches, a
-   * session that is another's, or a gate that closed ends it.
+   * session that is another's, or a gate that closed ends it, each seal
+   * the service no longer finds running `notFound`.
    */
-  function followRecord(taskId: string, entry: Followed): Effect.Effect<void> {
+  function followRecord(
+    taskId: string,
+    entry: Followed,
+    notFound: Effect.Effect<void>,
+  ): Effect.Effect<void> {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
     const userId = dependencies.accountId();
 
@@ -228,15 +262,22 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     ): Effect.Effect<TaskRecordLiveAnswer | LiveFailure> =>
       userId === undefined
         ? Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true })
-        : Effect.map(dependencies.recordLive(taskId, userId, poll, after), (sealed) =>
-            !("failure" in sealed)
-              ? sealed
-              : {
-                  failure: sealed.failure,
-                  gone:
-                    sealed.failure === TASK_CALL_FAILURE.NOT_FOUND ||
-                    sealed.failure === LIVE_SIGNED_OUT.failure,
-                },
+        : Effect.flatMap(
+            dependencies.recordLive(taskId, userId, poll, after),
+            (sealed): Effect.Effect<TaskRecordLiveAnswer | LiveFailure> => {
+              if (!("failure" in sealed)) return Effect.succeed(sealed);
+
+              const failed: LiveFailure = {
+                failure: sealed.failure,
+                gone:
+                  sealed.failure === TASK_CALL_FAILURE.NOT_FOUND ||
+                  sealed.failure === LIVE_SIGNED_OUT.failure,
+              };
+
+              return sealed.failure === TASK_CALL_FAILURE.NOT_FOUND
+                ? Effect.as(notFound, failed)
+                : Effect.succeed(failed);
+            },
           );
 
     /** One seal followed until it stops: whether it delivered, or why it never did. */
@@ -244,6 +285,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
       const sealed = yield* seal(false);
 
       if ("failure" in sealed) return yield* Effect.fail(sealed);
+      entry.seen = true;
       let delivered = false;
 
       yield* followTaskRecord(
@@ -287,8 +329,8 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
    * Follows `taskId`'s description until it is let go: its record, and a read of
    * its description wherever the record moved it past the copy held, one at a
    * time, an ask meanwhile waiting for the read out. Note that a record
-   * that ends, as one of a task the account no longer reaches does, leaves
-   * the description held, since a read and the host's writes still lay on it.
+   * the service no longer finds lays the description gone (`foundGone`), as
+   * a read it no longer finds does.
    */
   function followDescription(taskId: string, answers: HeldAnswers<HeldTask>) {
     return Effect.scoped(
@@ -301,6 +343,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           laid: 0,
           txWait: undefined,
           confirming: 0,
+          seen: false,
           ask: () => {
             Queue.offerUnsafe(asked, true);
           },
@@ -316,7 +359,11 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           Effect.forever(Effect.andThen(Queue.take(asked), readWhereSaved(taskId, entry, answers))),
         );
         entry.ask();
-        yield* followRecord(taskId, entry);
+        yield* followRecord(
+          taskId,
+          entry,
+          Effect.suspend(() => (entry.seen ? foundGone(taskId, entry, answers) : Effect.void)),
+        );
 
         return yield* Effect.never;
       }),
@@ -393,6 +440,15 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         if (!Equal.equals(listed, task)) held.lay(taskId, { task: listed });
       }
     },
+    // Note that the description is forgotten for the session before it is laid gone, so no keep after it, a window's let-go among them, writes back what was deleted.
+    gone: (taskId) =>
+      Effect.andThen(
+        Effect.andThen(
+          held.forget(taskId),
+          Effect.sync(() => held.lay(taskId, DESCRIPTION_GONE)),
+        ),
+        Effect.suspend(() => dependencies.gone?.(taskId) ?? Effect.void),
+      ),
     confirmed: (taskId, txid) =>
       Effect.suspend(() => {
         const entry = followed.get(taskId);

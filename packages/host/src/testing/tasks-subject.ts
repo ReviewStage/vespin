@@ -1425,9 +1425,12 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (followed !== undefined) return followed;
 
-        return Effect.succeed(
-          read.name === TASK_RECORD_READ.name ? NOT_FOUND_LIVE : UNANSWERED_LIVE,
-        );
+        // Note that a task's record no test follows is not found only where the service no longer holds the task, as a deleted task's is.
+        const gone =
+          read.name === TASK_RECORD_READ.name &&
+          !service.tasks.some((each) => each.id === params.id);
+
+        return Effect.succeed(gone ? NOT_FOUND_LIVE : UNANSWERED_LIVE);
       })) as TasksClient["liveRead"],
     // Note that a poll past a sync id is not counted among the list's reads, as each is held until its rows move.
     listLive: (_userId, sync) =>

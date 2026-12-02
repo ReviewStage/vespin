@@ -167,7 +167,11 @@ import type {
 } from "./compose-workspaces.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, TASKS_FOLLOWS } from "./contract/index.js";
-import { commentSubjectOf, descriptionCommentReads } from "./description-comment-reads.js";
+import {
+  CommentSubjectKey,
+  commentSubjectOf,
+  descriptionCommentReads,
+} from "./description-comment-reads.js";
 import { descriptionCommentWrites } from "./description-comment-writes.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
@@ -1392,6 +1396,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
     held: dependencies.held,
+    // Note that a task found gone lets go of its history, its pages, and its description's threads too, held and kept, so no window draws any of them again.
+    gone: (taskId) =>
+      Effect.all(
+        [
+          heldHistories.forget(taskId),
+          heldPageReads.forget(new PageOwnerKey({ kind: PAGE_OWNER.TASK, id: taskId })),
+          comments.forget(new CommentSubjectKey({ taskId, pageId: undefined })),
+        ],
+        { discard: true },
+      ),
   });
 
   /** Each edit's waits for its transaction, on its task's record and on the list, by the task, a newer edit's replacing an older one's. */
@@ -2794,6 +2808,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               if (written === undefined) return { refused: false };
               yield* kept.forget(keptOfTask(taskId));
+              yield* documents.gone(taskId);
 
               if (view.activeTaskId === taskId) closeActive();
 
