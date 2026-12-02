@@ -23,6 +23,7 @@ import { billingRequiredDataSchema } from "./billing-refusal-wire.js";
 import { DEVICE_KIND, DEVICE_PLATFORM } from "./device-agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
+import { managerFaceSchema } from "./manager-face.js";
 import { modelProviderSchema } from "./models-wire.js";
 import { pinPositionSchema } from "./pin-order.js";
 import { type ReadMark, readMarkSchema } from "./read-mark.js";
@@ -381,7 +382,9 @@ function relationsEachOnce(request: {
  * is kept rather than refused, and goes unread until a call is opened on the
  * task, since that start opens none. A task starts to do and unweighed
  * unless `status` and `priority` say otherwise, and assigned to no one
- * unless `assigneeId` names a member of its workspace. A task holds no place
+ * unless `assigneeId` names a member of its workspace, and under no Manager
+ * unless `managerAgentId` names an unarchived Manager of its workspace, else
+ * refused as invalid. A task holds no place
  * to run: the agent the start asks for runs where its own `runsOn` names,
  * else where the start's `runsOn` names, which only a released desktop sends
  * and which is kept as the starter's last pick where no agent is asked for,
@@ -432,6 +435,8 @@ export const taskCreateRequestSchema = EffectSchema.Struct({
   status: EffectSchema.optionalKey(taskStatusSchema),
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(taskAssigneeIdSchema),
+  /** The Manager the task starts under; null, or none, for no Manager. */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
   parentTaskId: EffectSchema.optionalKey(wireUuidSchema),
   /** The old door, which released desktop builds send: one relation, read as `relations` of one. */
   relation: EffectSchema.optionalKey(taskCreateRelationSchema),
@@ -469,6 +474,7 @@ function updateNamesAChange(update: {
   status?: TaskStatus;
   priority?: TaskPriority;
   assigneeId?: string | null;
+  managerAgentId?: string | null;
   stopAgents?: boolean;
   runsOn?: TaskRunsOnRequest;
 }): boolean {
@@ -488,9 +494,13 @@ function positionIsPinned(update: { pinned?: boolean; pinPosition?: string }): b
  * whether it is archived, the workspace it moves to, where it stands, how
  * much it matters, who it is assigned to, or any of them at once. A rename is one of these; a repository is confirmed reachable by the
  * workspace before it is kept, and null clears it. An assignee is confirmed a
- * member of the task's workspace before it is kept, and null clears it. A move is the task's
+ * member of the task's workspace before it is kept, and null clears it. A
+ * Manager is confirmed an unarchived Manager of the task's workspace before
+ * it is kept, else refused as invalid, the one it is under already passing
+ * archived, and null clears it. A move is the task's
  * owner's alone, into a workspace they are a member of whose GitHub reaches
- * the task's repository, and lets its assignee go where they are no member there.
+ * the task's repository, and lets its assignee go where they are no member
+ * there, and its Manager go unless the move names one there.
  * A move to Done or Canceled archives the task's idle agents; with
  * `stopAgents`, which the member confirmed, it stops the running ones first
  * and archives them too, and a build from before it names none.
@@ -509,6 +519,8 @@ export const taskUpdateRequestSchema = EffectSchema.Struct({
   status: EffectSchema.optionalKey(taskStatusSchema),
   priority: EffectSchema.optionalKey(taskPrioritySchema),
   assigneeId: EffectSchema.optionalKey(EffectSchema.NullOr(taskAssigneeIdSchema)),
+  /** The Manager the task is under; null for none. */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(wireUuidSchema)),
   /** With a move to Done or Canceled, whether the task's running agents are stopped and archived with it. */
   stopAgents: EffectSchema.optionalKey(EffectSchema.Boolean),
   runsOn: EffectSchema.optionalKey(taskRunsOnRequestSchema),
@@ -706,6 +718,15 @@ const taskRunsOnSchema = EffectSchema.Struct({
 
 export type TaskRunsOn = typeof taskRunsOnSchema.Type;
 
+/** The Manager a task is under, as a task names it: the Manager's agent id, its name, and its face. */
+export const taskManagerRefSchema = EffectSchema.Struct({
+  agentId: wireUuidSchema,
+  name: EffectSchema.String,
+  face: managerFaceSchema,
+});
+
+export type TaskManagerRef = typeof taskManagerRefSchema.Type;
+
 const taskSummaryFields = {
   id: wireUuidSchema,
   /** The workspace the task belongs to. */
@@ -761,6 +782,12 @@ const taskSummaryFields = {
    * be assigned.
    */
   assignee: EffectSchema.optionalKey(memberRefSchema),
+  /**
+   * The Manager the task is under, apart from its assignee: its agent id,
+   * its name, and its face, as they stand now; absent while it is under
+   * none, and from a service before tasks had Managers.
+   */
+  manager: EffectSchema.optionalKey(taskManagerRefSchema),
   /**
    * Where the task's newest agent runs (`taskRunsOnSchema`), kept for
    * released desktops alone: absent for the cloud, for a task with no agent,

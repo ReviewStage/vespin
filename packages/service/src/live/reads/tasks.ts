@@ -134,6 +134,7 @@ type AgentRow = (typeof TASK_LIST_READ.parts.agents.row)["Encoded"];
 const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
+const manager = alias(agentTable, "manager");
 const subTask = alias(task, "sub_task");
 
 /**
@@ -221,6 +222,9 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
+        managerAgentId: task.managerAgentId,
+        managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
+        managerFace: outerJoined(manager.face),
         pinPosition: taskPin.position,
         status: task.status,
         priority: task.priority,
@@ -255,6 +259,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
+        .leftJoin(manager, eq(manager.id, task.managerAgentId))
         .where(and(taskReachableBy(userId), narrowed)),
   );
 }
@@ -576,8 +581,9 @@ const PENDING_APPROVALS_OF_AGENT = sql<
  * The tasks what moved could move: their own rows, the reader's pins and
  * read marks, a block either way, a follower, a plan a moved plan blocks,
  * a plan whose agent's pin moved, a plan a moved plan is or was the child
- * of, whose sub-task count it moves (`TOPIC.TASK_PARENT`), and a plan
- * naming a moved member.
+ * of, whose sub-task count it moves (`TOPIC.TASK_PARENT`), a plan
+ * naming a moved member, and a plan under a moved Manager, whose name or
+ * face it draws.
  */
 function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
@@ -609,6 +615,7 @@ function movedPlans(moved: SyncMoved): SQL {
       sql`${task.id} in ${ofPinnedAgent}`,
       liveKeysIn(task.userId, members),
       liveKeysIn(task.assigneeId, members),
+      liveKeysIn(task.managerAgentId, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );
 }

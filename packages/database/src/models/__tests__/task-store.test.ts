@@ -25,6 +25,7 @@ import {
   expectTopicsFire,
   getTestDB,
   joinWorkspace,
+  openManagerAgent,
   openTaskAgent,
   openWorkspace,
 } from "../../testing/index.js";
@@ -47,6 +48,7 @@ import {
   setTaskParent,
   TaskAssigneeNotMember,
   TaskIdTaken,
+  TaskManagerRefused,
   TaskParentRepositoryDiffers,
   type TaskStandingAgent,
   updateTask,
@@ -555,6 +557,7 @@ it.layer(getTestDB())("a plan's workspace", (it) => {
           parentTaskId: null,
           mode: TASK_MODE.AGENT,
           assigneeId: null,
+          managerAgentId: null,
           // The workspace's first task.
           number: 1,
         };
@@ -579,6 +582,7 @@ it.layer(getTestDB())("a plan's workspace", (it) => {
           parentTaskId: null,
           mode: whole.task.mode,
           assigneeId: whole.task.assignee?.userId ?? null,
+          managerAgentId: whole.task.manager?.agentId ?? null,
           number: whole.task.number,
         });
       }),
@@ -866,6 +870,97 @@ const assigneeReadBy = (userId: string, taskId: string) =>
 
     return listed;
   });
+
+/** The Manager the task is under, as the account reads it in the list and opened alike, which must agree. */
+const managerReadBy = (userId: string, taskId: string) =>
+  Effect.gen(function* () {
+    const listed = (yield* listedTask(userId, taskId)).manager;
+    const opened = yield* readTask(userId, taskId);
+    assert.deepEqual(Option.getOrUndefined(opened)?.task.manager, listed);
+
+    return listed?.agentId;
+  });
+
+/** Whether the effect failed refusing its Manager. */
+const refusedManager = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.map(
+    Effect.result(effect),
+    (result) => Result.isFailure(result) && result.failure instanceof TaskManagerRefused,
+  );
+
+it.layer(getTestDB())("a task's Manager", (it) => {
+  it.effect("starts under the Manager the start names, named and drawn as the Manager is", () =>
+    Effect.gen(function* () {
+      const { dean, charles, workspace: organizationId } = yield* openSharedTask;
+      const manager = yield* openManagerAgent(dean, organizationId);
+
+      const managed = yield* createTask(dean, { organizationId, managerAgentId: manager.id });
+      const plain = yield* createTask(dean, { organizationId });
+
+      assert.deepEqual(managed.manager, {
+        agentId: manager.id,
+        name: manager.model,
+        face: manager.face,
+      });
+      assert.equal(plain.manager, undefined);
+      assert.equal(yield* managerReadBy(charles, managed.id), manager.id);
+    }),
+  );
+
+  it.effect(
+    "refuses a Manager of another workspace, a coder, and an archived Manager, writing nothing",
+    () =>
+      Effect.gen(function* () {
+        const { dean, taskId, workspace: organizationId } = yield* openSharedTask;
+        const elsewhere = yield* openManagerAgent(dean);
+        const coder = yield* openTaskAgent(dean, organizationId, taskId);
+        const archived = yield* openManagerAgent(dean, organizationId);
+        yield* archiveAgent(dean, archived.id, true);
+
+        for (const managerAgentId of [elsewhere.id, coder, archived.id]) {
+          assert.ok(yield* refusedManager(createTask(dean, { organizationId, managerAgentId })));
+          assert.ok(yield* refusedManager(updateTask(dean, taskId, { managerAgentId })));
+        }
+
+        assert.equal((yield* listTasks(dean)).length, 1);
+        assert.equal(yield* managerReadBy(dean, taskId), undefined);
+      }),
+  );
+
+  it.effect(
+    "changes for every member, stays once its Manager is archived, and clears with null",
+    () =>
+      Effect.gen(function* () {
+        const { dean, charles, taskId, workspace } = yield* openSharedTask;
+        const manager = yield* openManagerAgent(dean, workspace);
+
+        yield* updateTask(charles, taskId, { managerAgentId: manager.id });
+        yield* archiveAgent(dean, manager.id, true);
+        yield* updateTask(dean, taskId, { managerAgentId: manager.id, name: "Renamed" });
+        assert.equal(yield* managerReadBy(charles, taskId), manager.id);
+
+        yield* updateTask(dean, taskId, { managerAgentId: null });
+        assert.equal(yield* managerReadBy(charles, taskId), undefined);
+      }),
+  );
+
+  it.effect("goes when the task moves to another workspace, unless the move names one there", () =>
+    Effect.gen(function* () {
+      const { dean, taskId, workspace } = yield* openSharedTask;
+      const initech = yield* openWorkspace(dean);
+      const here = yield* openManagerAgent(dean, workspace);
+      const there = yield* openManagerAgent(dean, initech);
+      const named = yield* createTask(dean, { organizationId: workspace, managerAgentId: here.id });
+      yield* updateTask(dean, taskId, { managerAgentId: here.id });
+
+      yield* updateTask(dean, taskId, { organizationId: initech });
+      yield* updateTask(dean, named.id, { organizationId: initech, managerAgentId: there.id });
+
+      assert.equal(yield* managerReadBy(dean, taskId), undefined);
+      assert.equal(yield* managerReadBy(dean, named.id), there.id);
+    }),
+  );
+});
 
 it.layer(getTestDB())("a task's assignee", (it) => {
   it.effect("starts with no one, or the member the start names, named as their account is", () =>
