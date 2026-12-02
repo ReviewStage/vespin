@@ -455,6 +455,7 @@ export function FeedCard({
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
+  const row = useRecycledRow();
 
   // Note that a card that needs the reader stands on a faint wash of the attention ink under its band, beside the words its head says, as the panel's feed card does; the band stands off the wash, since its tint over the wash would drop the copper words on it under 4.5:1.
   const body = [
@@ -508,7 +509,8 @@ export function FeedCard({
             ))}
           </VStack>
         ))}
-        {foot === undefined ? null : <CardFoot foot={foot} />}
+        {/* Note that whether a foot stands on screen is its entry's, heard as SwiftUI shows it, so a slot handed another entry draws its foot anew and hears it appear, rather than keeping the last entry's off-screen stand-in (`RecycledRow`). */}
+        {foot === undefined ? null : <CardFoot key={row} foot={foot} />}
       </VStack>
     </VStack>
   );
