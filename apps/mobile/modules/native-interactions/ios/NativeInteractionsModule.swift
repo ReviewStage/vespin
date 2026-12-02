@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -16,6 +16,8 @@ import UniformTypeIdentifiers
 /// The names the modifiers are registered under, which `interactions.ts` names too.
 private enum ModifierName {
   static let cellFocusRingOff = "vespinCellFocusRingOff"
+  static let prominentInk = "vespinProminentInk"
+  static let fillOffProminence = "vespinFillOffProminence"
   static let columnSubtitle = "vespinColumnSubtitle"
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
@@ -31,7 +33,7 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
+    cellFocusRingOff, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     floatingFieldRoom, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
@@ -54,6 +56,12 @@ public final class NativeInteractionsModule: Module {
       EditingField.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.prominentInk) { params, appContext, _ in
+        return try ProminentInkModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.fillOffProminence) { params, appContext, _ in
+        return try FillOffProminenceModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.columnSubtitle) { params, appContext, _ in
         return try ColumnSubtitleModifier(from: params, appContext: appContext)
@@ -183,6 +191,84 @@ private final class CellFocusEffectProbe: UIView {
       view = current.superview
     }
     (view as? UICollectionViewCell)?.focusEffect = nil
+  }
+}
+
+// MARK: - Prominent ink
+
+/// A mark's ink on a list's selection: the system's primary style while the row it stands in stands on a prominent selection, the sidebar's tint while its list holds the focus, and its own ink on the gray selection and everywhere else, the given color or the secondary style.
+///
+/// Note that it chooses between the two rather than standing the primary
+/// style inside the mark's own ink, since a hierarchical style resolves
+/// against the foreground style around it and took the mark's own copper,
+/// the tint's own color. It reads the prominence where the mark stands,
+/// inside the row, as SwiftUI sets it per row (`backgroundProminence`).
+internal struct ProminentInkModifier: ViewModifier, Record {
+  /// The mark's own ink off a prominent selection, where it takes no secondary style.
+  @Field var color: UIColor? = nil
+  /// Whether its own ink is the system's secondary style, such as a sidebar row's time.
+  @Field var secondary: Bool = false
+  /// Whether the ink stands as the view's tint, such as a gauge's, rather than its foreground.
+  @Field var tint: Bool = false
+
+  func body(content: Content) -> some View {
+    content.modifier(ProminentInk(own: ownInk, tint: tint))
+  }
+
+  private var ownInk: AnyShapeStyle {
+    if secondary { return AnyShapeStyle(HierarchicalShapeStyle.secondary) }
+    return AnyShapeStyle(Color(uiColor: color ?? .label))
+  }
+}
+
+/// The ink itself, chosen against the row's prominence where the mark stands.
+private struct ProminentInk: ViewModifier {
+  let own: AnyShapeStyle
+  let tint: Bool
+  @Environment(\.backgroundProminence) private var prominence
+
+  func body(content: Content) -> some View {
+    let ink = prominence == .increased ? AnyShapeStyle(HierarchicalShapeStyle.primary) : own
+    return content.modifier(InkStanding(ink: ink, tint: tint))
+  }
+}
+
+/// An ink stood as a view's tint or its foreground.
+private struct InkStanding: ViewModifier {
+  let ink: AnyShapeStyle
+  let tint: Bool
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if tint {
+      content.tint(ink)
+    } else {
+      content.foregroundStyle(ink)
+    }
+  }
+}
+
+/// A capsule of the given fill under a view, such as a needs-you count's, but on a prominent selection, where the fill vanished into the tint and the view stands in the selection's ink alone (`ProminentInkModifier`).
+internal struct FillOffProminenceModifier: ViewModifier, Record {
+  @Field var color: UIColor? = nil
+
+  func body(content: Content) -> some View {
+    content.modifier(FillOffProminence(fill: color.map { Color(uiColor: $0) }))
+  }
+}
+
+/// The capsule itself, left off against the row's prominence where the view stands.
+private struct FillOffProminence: ViewModifier {
+  let fill: Color?
+  @Environment(\.backgroundProminence) private var prominence
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let fill, prominence != .increased {
+      content.background(fill, in: Capsule())
+    } else {
+      content
+    }
   }
 }
 
