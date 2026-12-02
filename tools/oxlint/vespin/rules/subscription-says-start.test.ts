@@ -24,7 +24,6 @@ tester.run("subscription-says-start", subscriptionSaysStartRule, {
   valid: [
     { code: "tasks.subscribeChanges(heard, { includeInitialState: false });", filename: SOURCE },
     { code: "tasks.subscribeChanges(heard, { includeInitialState: true });", filename: SOURCE },
-    // A value handed in is the caller's to say.
     { code: "tasks.subscribeChanges(heard, options);", filename: SOURCE },
   ],
   invalid: [

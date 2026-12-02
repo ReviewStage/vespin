@@ -29,25 +29,20 @@ function view(code: string): { code: string; filename: string } {
 
 tester.run("scroll-names-bar", scrollNamesBarRule, {
   valid: [
-    // A row of chips scrolls sideways, which no bar follows.
     view('function A() { return <ScrollView axes="horizontal">{c}</ScrollView>; }'),
-    // A list the bar follows, its modifier spread on a condition or not.
     view(
       "function A() { return <List modifiers={[listStyle(l), ...(s ? [] : [stackScrollEdge()])]}>{c}</List>; }",
     ),
-    // The wrapper itself draws SwiftUI's scroll, naming the bar by its required prop.
     {
       code: `${SWIFT_UI} function Scroll() { return <ScrollView modifiers={m}>{c}</ScrollView>; }`,
       filename: WRAPPER_FILE,
     },
-    // A scroll of React Native's, drawn as React Native's own, is no SwiftUI scroll.
     {
       code: 'import { ScrollView } from "react-native"; function A() { return <ScrollView>{c}</ScrollView>; }',
       filename: VIEW_FILE,
     },
   ],
   invalid: [
-    // #11429's feed: a page's own scroll the bar never followed.
     {
       ...view("function A() { return <ScrollView modifiers={[refreshable(r)]}>{c}</ScrollView>; }"),
       errors: [{ messageId: "bareScroll" }],

@@ -41,7 +41,6 @@ function unlogged(code: string, recovery: string) {
 
 tester.run("store-failure-logged", storeFailureLoggedRule, {
   valid: [
-    // Tapped ahead of the recovery, piped or data-first, with either logger.
     service(
       [
         "readAgentContext(u, a).pipe(Effect.tapError(logStoreFailure), Effect.orElseSucceed(() => Option.none()));",
@@ -50,7 +49,6 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
         "Effect.orElseSucceed(hostedStoreOrUnavailable(readAgentContext(u, a)), () => undefined);",
       ].join("\n"),
     ),
-    // A recovery that writes the failure down itself, or recovers nothing.
     service(
       [
         "readAgentContext(u, a).pipe(Effect.catch((failure) => Effect.as(logStoreFailure(failure), undefined)));",
@@ -65,7 +63,6 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
         "readAgentContext(u, a).pipe(Effect.mapError(() => REFUSED), Effect.orElseSucceed(() => undefined));",
       ].join("\n"),
     ),
-    // A read of the service's own is not seen: the rule knows the store only by its models.
     service("readLocal(u).pipe(Effect.orElseSucceed(() => undefined));"),
   ],
   invalid: [
@@ -74,29 +71,24 @@ tester.run("store-failure-logged", storeFailureLoggedRule, {
       "orElseSucceed",
     ),
     unlogged("readAgentContext(u, a).pipe(Effect.ignore);", "ignore"),
-    // Effect's options log only where `log` is truthy.
     unlogged('Effect.ignore(readAgentContext(u, a), { message: "lost" });', "ignore"),
     unlogged("readAgentContext(u, a).pipe(Effect.ignore({ log: false }));", "ignore"),
     unlogged("readAgentContext(u, a).pipe(Effect.ignore({ log: undefined }));", "ignore"),
-    // Logging inside a function the handler only defines never runs.
     unlogged(
       "readAgentContext(u, a).pipe(Effect.catch((e) => { const later = () => logStoreFailure(e); return Effect.void; }));",
       "catch",
     ),
-    // `tapCause` hands its handler a Cause, which a store logger passes over.
     unlogged(
       "readAgentContext(u, a).pipe(Effect.tapCause(logStoreFailureAmong), Effect.ignore);",
       "ignore",
     ),
     unlogged("readAgentContext(u, a).pipe(Effect.orElseSucceed(constNone));", "orElseSucceed"),
     unlogged("Effect.option(readAgentContext(u, a).pipe(Effect.map(f)));", "option"),
-    // A tap after the recovery is too late: the failure is gone by then.
     unlogged(
       "readAgentContext(u, a).pipe(Effect.orElseSucceed(() => undefined), Effect.tapError(logStoreFailure));",
       "orElseSucceed",
     ),
     unlogged("Effect.catch(readAgentContext(u, a), () => Effect.succeed(undefined));", "catch"),
-    // An alias of the model's function is still the store's read.
     {
       code: `${IMPORTS.replace("{ readAgentContext }", "{ readAgentContext as context }")}\nEffect.result(context(u, a));`,
       filename: SERVICE_FILE,
