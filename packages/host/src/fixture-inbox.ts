@@ -3136,6 +3136,16 @@ let managerChatPresses: readonly ManagerChatReactionPress[] = [];
 /** The account's edits of its own messages of the release Manager's chat in this run, oldest saved first, which the chat stands with, as the service would. */
 let managerChatEdits: readonly ManagerChatEditPress[] = [];
 
+/** The instructions a fixture run wrote of its Managers, by agent, which their own read answers with. */
+const managerInstructions = new Map<string, string>();
+
+/** A Manager's instructions as its own read carries them, none where the run wrote none or emptied them. */
+function instructionsOf(agentId: string): { readonly instructions?: string } {
+  const instructions = managerInstructions.get(agentId);
+
+  return instructions === undefined || instructions === "" ? {} : { instructions };
+}
+
 /** The release Manager's chat with the account's edits and reactions in this run drawn on it. */
 function reactedManagerChat(): AppManagerChat {
   const edited = managerChatEdits.reduce(withEditPress, MANAGER_CHAT.messages);
@@ -5010,7 +5020,7 @@ const ANSWERS: StagedAnswers = {
 
     return held === undefined
       ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
-      : { agent: stagedAgentPage(held) };
+      : { agent: { ...stagedAgentPage(held), ...instructionsOf(agentId) } };
   },
   [ACT_KIND.AGENTS_STOP]: ({ agentId }) => {
     const held = stagedAgent(agentId);
@@ -5040,6 +5050,15 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { agent: { ...held, face } };
+  },
+  // Note that a Manager's instructions are kept for the run, so its own read answers with them as written.
+  [ACT_KIND.AGENTS_INSTRUCTIONS]: ({ agentId, instructions }) => {
+    const held = stagedAgent(agentId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+    managerInstructions.set(agentId, instructions);
+
+    return { agent: held };
   },
   [ACT_KIND.AGENTS_SERVERS]: ({ agentId, disabledServers }) => {
     const held = stagedAgent(agentId);

@@ -6,12 +6,13 @@
  * its machine starts rather than named here. Its name is its title from the start, which no generated title
  * replaces. It runs where `runsOn` says, on the model and effort named, and
  * the account that makes it is its owner. It wears the face the request
- * picks, or else one the service picks for it. The answer is a Start's
+ * picks, or else one the service picks for it, and keeps the instructions
+ * the request writes, if any. The answer is a Start's
  * (`agents.start`), so a panel that reads an agent on no task reads it.
  */
 
 import { Schema as EffectSchema } from "effect";
-import { AGENT_BOUNDS, agentRunsOnRequestSchema } from "./agent-wire.js";
+import { AGENT_BOUNDS, agentRunsOnRequestSchema, managerInstructionsSchema } from "./agent-wire.js";
 import { githubRepositoryFullNameSchema } from "./link-grammar.js";
 import { managerFacePickSchema } from "./manager-face.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -24,8 +25,9 @@ const MANAGER_BOUNDS = {
 
 /**
  * A Manager to make: the key a retry carries again, the workspace it stands
- * in, its name, where it runs, its model and effort, and the face it wears,
- * the service's pick where none is named. Note that `repositories` is still
+ * in, its name, where it runs, its model and effort, the face it wears,
+ * the service's pick where none is named, and its instructions, none where
+ * none are named or they are empty. Note that `repositories` is still
  * read, because released clients send the ones their New Manager picked,
  * but the service ignores it: every Manager works in its workspace's
  * repositories.
@@ -44,9 +46,10 @@ export const managerCreateRequestSchema = EffectSchema.Struct({
   model: trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS),
   effort: trimmedText(AGENT_BOUNDS.MAX_CHOICE_CHARS),
   face: EffectSchema.optionalKey(managerFacePickSchema),
+  instructions: EffectSchema.optionalKey(managerInstructionsSchema),
 });
 
 export type ManagerCreateRequest = typeof managerCreateRequestSchema.Type;
 
-/** A request names a key, a workspace, a name, a place, and a choice, and an older client's a few repositories: their bounds at JSON's widest escape, with room for the keys. */
-export const MANAGER_CREATE_BODY_BYTES = 6 * 4_096;
+/** A request names a key, a workspace, a name, a place, a choice, and instructions, and an older client's a few repositories: their bounds at JSON's widest escape, with room for the keys. */
+export const MANAGER_CREATE_BODY_BYTES = 6 * (4_096 + AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS);
