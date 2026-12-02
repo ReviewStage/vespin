@@ -27,12 +27,20 @@ appId: dev.vespin.ios
       id: "feed-card-composer-field"
     timeout: 10000
 # Note that the top card's field is the one typed in, whichever card it is, since a slow launch may already have landed threads over the cards it opened on and pushed their fields out of sight.
-- tapOn:
-    id: "feed-card-composer-field"
-    index: 0
-- extendedWaitUntil:
-    visible: "space|[Dd]elete"
-    timeout: 15000
+# Note that a first tap on a card's field has, now and then, raised no keyboard on the Duo and on a rebooted iPhone, so the field is tapped again until the keyboard stands, at most three times; what the flow checks is that the focus outlives a landing, which the words typed twice still say.
+- repeat:
+    while:
+      notVisible: "space|[Dd]elete"
+    times: 3
+    commands:
+      - tapOn:
+          id: "feed-card-composer-field"
+          index: 0
+      - extendedWaitUntil:
+          visible: "space|[Dd]elete"
+          timeout: 5000
+          optional: true
+- assertVisible: "space|[Dd]elete"
 - inputText: "Holding my place"
 # Note that a thread lands every eight seconds until all six have, so nine hold one while the field holds the keyboard on any launch that reaches it within forty seconds; nothing on screen says when one lands, so the wait runs out its time.
 - extendedWaitUntil:
