@@ -50,7 +50,15 @@ import {
 } from "@repo/ui-native";
 import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { cachedPlayed } from "./cached-media.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
@@ -163,7 +171,7 @@ function builtSource(
   header: PictureHeaderView | undefined,
   scope: PictureScope,
   pictureId: string,
-): PictureSourceView | undefined {
+): Extract<PictureSourceView, { readonly uri: string }> | undefined {
   if (header === undefined || "failure" in header) return undefined;
 
   return {
@@ -212,10 +220,15 @@ function usePictureById(pictureId: string | undefined): PictureSource | null | u
   const reads = held !== undefined && pictureId !== undefined && accountId !== undefined;
   const header = useQuery({ ...headerQuery(acts, accountId), enabled: reads });
 
-  const built = useMemo(
+  const fresh = useMemo(
     () => (pictureId === undefined ? undefined : builtSource(header.data, scope, pictureId)),
     [header.data, scope, pictureId],
   );
+
+  // Note that a mounted picture or recording keeps the source it was first built with until it stands for another one, because a header read again after another picture's renewal would hand a playing recording a new source, and the player starts it over; one refused renews through its own query.
+  const [built, setBuilt] = useState(fresh);
+
+  if (fresh?.uri !== built?.uri) setBuilt(fresh);
 
   // Note that the picture's own query runs only where the host answered no origin to build its address from, or could not answer, and otherwise holds what a renewal or a read failed for good wrote over the built address.
   const own = useQuery({
