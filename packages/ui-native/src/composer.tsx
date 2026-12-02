@@ -212,8 +212,15 @@ const FIELD_TRAILING = SPACE.TIGHT;
 /** The most lines the field grows to before it scrolls its words; fewer at an accessibility size, where six of its lines with the keyboard up left the transcript over it no room, and one on a box's one line (`useOneLine`), where a line more stood its row behind the keyboard. */
 const FIELD_LINES = { REGULAR: 6, LARGE: 3, ONE_LINE: 1 } as const;
 
-/** The most lines a start page's field grows to before it scrolls its words: as many as a phone's sheet holds between its bar and the capsules docked on the keyboard, and fewer at an accessibility size, so its last line stays in sight over them. */
-const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4 } as const;
+/** The most lines a start page's field grows to before it scrolls its words: as many as a phone's sheet holds between its bar and the capsules docked on the keyboard, fewer at an accessibility size, and three in a window short of height, such as an iPhone on its side, where about eighty points stand between the bar and the capsules over the keyboard, so its last line stays in sight over them. */
+const PAGE_FIELD_LINES = { REGULAR: 10, LARGE: 4, SHORT: 3 } as const;
+
+/** The most lines a start page's field grows to, the fewer where the window is short of height or the text is large. */
+function pageFieldLines(large: boolean, short: boolean): number {
+  if (short) return PAGE_FIELD_LINES.SHORT;
+
+  return large ? PAGE_FIELD_LINES.LARGE : PAGE_FIELD_LINES.REGULAR;
+}
 
 /** What the + is named by, whether it opens one act or a menu. */
 export const ADD_LABEL = "Add";
@@ -885,9 +892,15 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 
   const empty = words.trim() === "" && !sendable;
   const large = useAccessibilitySize();
+  const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
-  const counts = page ? PAGE_FIELD_LINES : FIELD_LINES;
-  const lines = oneLine ? FIELD_LINES.ONE_LINE : large ? counts.LARGE : counts.REGULAR;
+  const lines = oneLine
+    ? FIELD_LINES.ONE_LINE
+    : page
+      ? pageFieldLines(large, short)
+      : large
+        ? FIELD_LINES.LARGE
+        : FIELD_LINES.REGULAR;
 
   // Note that a press sends what the field holds, once (`pressSend`), read against the words this render drew Send over; words given back are what the field last held, never a paste, so they are read against themselves and stand as words whatever their length.
   const takeFor = (act: ComposerSend) => {
