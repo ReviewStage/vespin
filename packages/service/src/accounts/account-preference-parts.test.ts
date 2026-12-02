@@ -668,6 +668,9 @@ it.layer(getTestDB())("the preferences snapshot's setup finished", (it) => {
         ]);
 
         assert.equal(partOf(yield* ask(request(other)), "setupFinished"), true);
+        // Note that a write answers the snapshot a read would.
+        const written = yield* ask(request(other, { linkOpen: LINK_OPEN.MAC_APP }));
+        assert.equal(partOf(written, "setupFinished"), true);
         assert.equal(partOf(yield* ask(request(owner)), "setupFinished"), undefined);
       }),
   );

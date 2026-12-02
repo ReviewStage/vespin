@@ -207,14 +207,23 @@ function sameSurvey(one: OnboardingSurvey | undefined, other: OnboardingSurvey):
 }
 
 /**
- * The account's own stored snapshot, or the defaults for one with none
- * stored, the coding agents' the one its credentials pay for. Note that an
- * account a team invited into a workspace it does not own, which never
- * finished setup, reads setup as finished, because setup's Connect an agent
- * step cannot be skipped and an invited member messages agents its
- * teammates started, which their plans pay for; a Start of its own is still
- * refused until it connects one. Only the answer says so: nothing is stored.
+ * The snapshot as answered, with setup read as finished for an account a
+ * team invited into a workspace it does not own which never finished setup,
+ * because setup's Connect an agent step cannot be skipped and an invited
+ * member messages agents its teammates started, which their plans pay for; a
+ * Start of its own is still refused until it connects one. Only the answer
+ * says so: nothing is stored.
  */
+const withInvitedSetupFinished = /* @__PURE__ */ Effect.fnUntraced(function* <
+  Snapshot extends object,
+>(userId: string, row: AccountPreferencesRow | undefined, snapshot: Snapshot) {
+  if (row?.preferences.setupFinished !== undefined) return snapshot;
+  const invited = yield* hostedStoreOrUnavailable(memberOfWorkspaceNotOwned(userId));
+
+  return invited ? { ...snapshot, setupFinished: true } : snapshot;
+});
+
+/** The account's own stored snapshot, or the defaults for one with none stored, the coding agents' the one its credentials pay for. */
 export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: AccountPreferenceSeams,
   userId: string,
@@ -223,10 +232,7 @@ export const readOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
   const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
 
-  if (row?.preferences.setupFinished !== undefined) return snapshot;
-  const invited = yield* hostedStoreOrUnavailable(memberOfWorkspaceNotOwned(userId));
-
-  return invited ? { ...snapshot, setupFinished: true } : snapshot;
+  return yield* withInvitedSetupFinished(userId, row, snapshot);
 });
 
 /**
@@ -480,8 +486,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const createdAt = yield* hostedStoreOrUnavailable(seams.readCreatedAt(userId));
 
-  return {
-    ...snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt),
-    txid: row.txid,
-  };
+  const snapshot = snapshotAnswer(row, yield* snapshotAgent(userId, row), createdAt);
+
+  return { ...(yield* withInvitedSetupFinished(userId, row, snapshot)), txid: row.txid };
 });
