@@ -158,13 +158,17 @@ export function showPlaceList(): void {
  * nothing to show, such as the Inbox with no thread picked, or Search with
  * nothing found opened, as Mail opens a mailbox on its messages rather than
  * on an empty message: as the page first stands empty, as when the app
- * opens on it, and as it comes back to empty, but never again while the
- * reader keeps the page alone after putting the list away.
+ * opens on it, as it comes back to empty, and as the window turns upright
+ * over it, but never again while the reader keeps the page alone after
+ * putting the list away.
  */
 export function useListOverEmptyPage(empty: boolean): void {
+  const { width, height } = useWindowDimensions();
+  const upright = width < height;
+
   useEffect(() => {
-    if (empty) showPlaceList();
-  }, [empty]);
+    if (empty && upright) showPlaceList();
+  }, [empty, upright]);
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
