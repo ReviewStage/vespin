@@ -2,6 +2,7 @@ import { descriptionSections } from "@repo/features/description-sections";
 import { sectionAnchors } from "@repo/features/mention-link";
 import type { PagePlace } from "@repo/features/page-wire";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { DocumentIcon, HoverCard, HoverCardHead, HoverCardNote, useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
@@ -12,7 +13,7 @@ import {
   useAutomation,
   useAutomationsLanded,
 } from "../automation-directory.js";
-import { heldTaskQuery, pagesQuery } from "../live-reads.js";
+import { heldTaskQuery, pagesQuery, useHeld } from "../live-reads.js";
 import { MemberDirectory, useMemberDirectory, usePerson } from "../member-directory.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { useMentionedReader } from "./mentioned-place.js";
@@ -199,10 +200,10 @@ export function PageChipCard({
   reading?: ReactNode;
   fallback: ReactNode;
 }): ReactNode {
-  const read = useQuery(pagesQuery(place));
+  const read = useHeld(pagesQuery(place));
 
-  if (read.isPending) return reading ?? fallback;
-  const page = read.data?.find((each) => each.id === pageId);
+  if (read.standing === HELD_STANDING.NEVER) return reading ?? fallback;
+  const page = heldValue(read)?.find((each) => each.id === pageId);
 
   if (page === undefined) return fallback;
 
