@@ -6,6 +6,20 @@
 # the host's real `ios` client, its tokens sealed by the Keychain's cipher in
 # the settings file, without a network or the system's sign-in sheet.
 appId: dev.vespin.ios
+# Note that the flow puts away the system's "Open in “Vespin”?" however it
+# ends, and stops Safari, since the sign-in's hand back to the app by its
+# link left that alert standing over every flow after it on an iPad when the
+# flow stopped short (run 46763338728: accessibility-ax3 through
+# agent-workers on its shard).
+onFlowComplete:
+  - runFlow:
+      when:
+        visible: "Open in .Vespin.\\?"
+      commands:
+        - tapOn:
+            text: "Cancel"
+            below: "Open in .Vespin.\\?"
+  - stopApp: com.apple.mobilesafari
 ---
 - launchApp:
     clearState: true
