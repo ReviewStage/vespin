@@ -123,7 +123,8 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * and no earlier one listed the models, the card says so with Retry and
  * holds an agent's start on Cloud too, since nothing then tells whether
  * anything of the account's pays for its model, and the task it made could
- * not run; a bare task, which needs no agent, still starts. The repository chip starts on the one the press chose
+ * not run; a bare task, which needs no agent, still starts, and its refusal
+ * is said over that note. The repository chip starts on the one the press chose
  * (a repository group's +), else the one its draft kept beside its words, as
  * iOS's does, which the card writes there as the words or the pick change,
  * else the newest the workspace's tasks were about
@@ -617,6 +618,8 @@ export function NewTaskComposer({
   // Note that an agent is held too where the models' read failed and none was ever listed, because `unpaid` can't then be told and the task it made could not run.
   const catalogFailed = runsOnStands && newTask.models === undefined && newTask.modelsFailed;
   const agentHeld = unpaid !== undefined || catalogFailed;
+  // Note that a start's refusal is said over the models' failed read, because a bare task still starts and nothing else says why it was refused.
+  const catalogSaid = catalogFailed && starts.refusal === undefined;
 
   const canStart = !devicesUnread && !agentHeld && filled;
   // What an `@` and a `/` offer: the chosen repository's, read through the workspace, as on an agent's page no task holds.
@@ -839,12 +842,12 @@ export function NewTaskComposer({
     },
     sending: starting,
     // Note that a read of the last pick, the devices, or the models that failed is said over any note before it, and read again by its Retry.
-    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed || catalogFailed ? DEVICES_UNREAD : note,
+    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed || catalogSaid ? DEVICES_UNREAD : note,
     closed: undefined,
     send: start,
     retry: pickFailed
       ? runsOnPick.retry
-      : devicesFailed || catalogFailed
+      : devicesFailed || catalogSaid
         ? () => readModels.current()
         : start,
     sent: [],

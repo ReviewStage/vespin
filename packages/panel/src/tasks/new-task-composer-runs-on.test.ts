@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { DEVICE_KIND, DEVICE_SETUP } from "@repo/features/device-agent-wire";
+import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
 import { type MacOffer, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   TASK_CREATE_RELATION_KIND,
@@ -44,7 +45,8 @@ import type { NewTaskStart } from "./use-new-task.js";
  * saying so with a Retry that reads them again, while a member whose last pick
  * is the cloud is not held, the chip standing on Cloud alone, unless the read
  * failed with no models listed, where an agent on Cloud is held, saying so
- * with Retry, rather than making a task that can't run. The last pick is
+ * with Retry, rather than making a task that can't run, though a bare task's
+ * refusal is still said over it. The last pick is
  * the account's, where its last Start ran: nothing starts before it is read,
  * and one that failed holds it with Retry; a device picked in this window
  * gives way for good once a Start moves it. A card opened as a sub-task
@@ -149,6 +151,8 @@ interface Offered {
   devices: readonly MacOffer[] | undefined;
   reread?: readonly MacOffer[];
   reads?: Reads;
+  /** Why every start is refused; none where each starts. */
+  refusal?: Failure;
 }
 
 /**
@@ -231,7 +235,7 @@ async function mount(offered: Offered = { devices: devicesWith() }, relation?: N
         starts.push(from?.runsOn);
         named.push({ repository, relations: from?.relations });
 
-        return Promise.resolve(undefined);
+        return Promise.resolve(offered.refusal);
       },
     });
 
@@ -504,6 +508,20 @@ test("an agent on Cloud is held where the models' read failed with none listed, 
   await settle();
 
   assert.deepEqual(starts, [{ machine: AGENT_MACHINE.VERCEL }]);
+});
+
+test("a bare task refused while the models' read stands failed says why it was refused, over the read's note", async () => {
+  const { container, starts } = await mount({
+    devices: undefined,
+    reads: READS.FAIL,
+    refusal: { reason: FAILURE_REASON.OTHER, text: "The task service is unavailable." },
+  });
+
+  pressInComposer(container, "Enter", { metaKey: true });
+  await settle();
+
+  assert.deepEqual(starts, [{ machine: AGENT_MACHINE.VERCEL }]);
+  assert.match(container.textContent ?? "", /The task service is unavailable/);
 });
 
 test("a sub-task's card names no repository and starts on the device Runs on picked, as any card does", async () => {
