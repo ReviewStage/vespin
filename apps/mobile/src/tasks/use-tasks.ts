@@ -1012,12 +1012,6 @@ function documentRetryLost(cause: unknown): void {
   console.error("Reading the description again did not go.", cause);
 }
 
-const listedOnce = new Set<string>();
-
-export function taskListedOnce(taskId: string): boolean {
-  return listedOnce.has(taskId);
-}
-
 function idNamed(named: string | undefined): string | undefined {
   if (named === undefined) return undefined;
 
@@ -1134,14 +1128,8 @@ export function useTaskOverview(
   const listed = useMemo(() => withHeld(tasks, statuses, writes), [tasks, statuses, writes]);
   const listedTask = listedId === undefined ? undefined : listed.find(({ id }) => id === listedId);
 
-  useEffect(() => {
-    if (listedTask !== undefined) listedOnce.add(listedTask.id);
-  }, [listedTask]);
-
   const unlistedTask =
-    taskId !== undefined && !listedOnce.has(taskId) && read !== undefined && "task" in read
-      ? read.task
-      : undefined;
+    taskId !== undefined && read !== undefined && "task" in read ? read.task : undefined;
 
   const task = listedTask ?? unlistedTask;
   const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
