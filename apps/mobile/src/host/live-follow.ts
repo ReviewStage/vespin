@@ -52,11 +52,6 @@ export function useLiveFollows(
   useLiveFollowsOf(keys, Object.is, open, scope);
 }
 
-/**
- * Holds a follow for each of `keys`, as `useLiveFollows` does, for keys of
- * more than one part, such as a button by its agent and its id, which `same`
- * tells apart part by part rather than as one string built of them.
- */
 export function useLiveFollowsOf<Key>(
   keys: readonly Key[],
   same: (one: Key, other: Key) => boolean,

@@ -836,7 +836,6 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
-  /** Each suggestion's button the windows hold, by the agent whose reply holds it and then the button. */
   readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
 }
 
@@ -969,7 +968,6 @@ function fetchedReads(
         Effect.flatMap(asked(client.replyButton(key)), (answer) => {
           if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
 
-          // Note that a button the service no longer shows the account, its reply or its agent gone or out of reach, is refused for good, so what the device kept of it goes.
           return answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
             ? Effect.fail(buttonRefused(answer.cause))
             : unfetched(answer.cause);
