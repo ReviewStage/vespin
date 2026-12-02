@@ -8,6 +8,7 @@ import type { TaskSummary } from "@repo/features/task-wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Schema } from "effect";
 import { wireUuidSchema } from "../core.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { memberLinkWrittenSchema } from "./task-assignee.js";
 import { writtenMention } from "./written-mentions.js";
 
@@ -57,12 +58,14 @@ export function managerIdOf(written: string): string | undefined {
  * The Managers of these tasks an answer may name: for a coding agent's call,
  * by the member `agentStarter` names, those every member of the workspace
  * sees, reached through the App; for a member's own call, `undefined`, every
- * one they see.
+ * one they see. Note that a store failure names none rather than failing,
+ * because the answer is often of a write already committed, which a refusal
+ * would tell the caller never happened.
  */
 export const answerableManagers = (
   agentStarter: string | undefined,
   tasks: readonly Pick<TaskSummary, "manager">[],
-): Effect.Effect<ReadonlySet<string> | undefined, StoreFailure, DatabaseServices> =>
+): Effect.Effect<ReadonlySet<string> | undefined, never, DatabaseServices> =>
   Effect.gen(function* () {
     if (agentStarter === undefined) return undefined;
 
@@ -79,7 +82,9 @@ export const answerableManagers = (
     }
 
     return shared;
-  });
+  }).pipe(
+    Effect.catch((failure: StoreFailure) => Effect.as(logStoreFailure(failure), new Set<string>())),
+  );
 
 /** A task's Manager as a tool answers it: its agent mention link under the workspace's step, or null for none and for one `answerable` leaves out (`answerableManagers`). */
 export function managerMentionOf(
