@@ -451,6 +451,13 @@
     },
     {
       "paths": [
+        "apps/mobile/modules/native-interactions/",
+        "packages/ui-native/src/interactions.ts"
+      ],
+      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+    },
+    {
+      "paths": [
         "packages/ui-native/src/accessibility.ts",
         "packages/ui-native/src/font.ts",
         "packages/ui-native/src/text.tsx"
