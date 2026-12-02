@@ -423,7 +423,12 @@ for name in "$@"; do
     mkdir -p "$device_output"
     echo "==> $name ($udid)"
     # PROBE: two arms, each on a freshly erased simulator in light, apsd
-    # stopped before the app is installed only in the second.
+    # stopped before the app is installed only in the second. Note that the
+    # erase runs only on GitHub's throwaway runner, never on a Mac's own.
+    [[ "${GITHUB_ACTIONS:-}" == true ]] || {
+        echo "error: the apsd probe erases its simulator, so it runs only on GitHub Actions" >&2
+        exit 1
+    }
     for appearance in light light-apsd-stopped; do
         xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
         xcrun simctl erase "$udid"
