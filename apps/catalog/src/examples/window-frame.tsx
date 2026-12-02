@@ -2,8 +2,10 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AVATAR_SIZE,
   Avatar,
+  PlusIcon,
   Shortcut,
   TileColumn,
+  TileColumnAction,
   TitleSearch,
   WorkspaceTilePress,
 } from "@repo/ui";
@@ -13,7 +15,7 @@ import { CatalogSection } from "../section";
 
 /**
  * window-frame.tsx -- the frame a wide window's panel stands on: the
- * workspaces' column of tiles, the one shown ringed, and the title bar's
+ * workspaces' column of tiles, the one shown ringed and + under them, and the title bar's
  * search, its words muted and its chord at its end, short and cut short.
  */
 
@@ -38,6 +40,7 @@ function Tiles(): React.JSX.Element {
           <Avatar name={workspace.name} id={workspace.id} size={AVATAR_SIZE.CARD} />
         </WorkspaceTilePress>
       ))}
+      <TileColumnAction label="New workspace" icon={<PlusIcon />} onPress={() => undefined} />
     </TileColumn>
   );
 }

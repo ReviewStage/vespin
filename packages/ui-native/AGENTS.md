@@ -309,7 +309,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. In a
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
   compact window's stack, a bar's menu, such as View options or a page's ⋯,
   is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
   switcher stands, so its choices lead with their own marks (a status's ring
@@ -414,7 +418,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   short, the system's menu picker naming the scope chosen
   (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
   Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  scrolling sideways and fading out at an edge while more lies past it
+  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
   developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
@@ -498,8 +503,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   split view stands at the app's root (UISplitViewController, expo-router's
   `SplitView`), as Mail's does: its sidebar column the app's sidebar
   (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher with New task's glyph at its end,
-  `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
+  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
   `PlaceRow` for each place and the tasks), then the list of the place
   picked (`ListColumn`, reading what the place holds above the split view,
   as its page does), then the picked

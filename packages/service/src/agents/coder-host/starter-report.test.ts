@@ -6,6 +6,7 @@ import { archiveAgent, createAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
 import { SettledTurnListener } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
@@ -13,6 +14,7 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_STATUS } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { endedAt } from "../../testing/agent-turns.js";
@@ -169,6 +171,25 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
           limited ?? "nothing was sent",
         );
       }),
+  );
+
+  it.effect("nothing is handed to a starter that stands in another workspace", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { member, starter, agent } = yield* openStarted();
+      const elsewhere = yield* openWorkspace(member);
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ organizationId: elsewhere })
+        .where(eq(agentTable.id, starter.id));
+
+      yield* endedAt(agent, RUN_STATUS.FAILED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      assert.deepEqual(agentSessions.sent, []);
+    }),
   );
 
   it.effect("nothing is handed to a starter archived since", () =>

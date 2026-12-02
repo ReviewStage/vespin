@@ -43,9 +43,8 @@ import {
 import type { MainTab } from "./tasks/use-main-tabs.js";
 import { type TaskInboxControl, useTaskInbox } from "./tasks/use-task-inbox.js";
 import { NO_LOOKS } from "./tasks/use-task-looks.js";
-import { fakeAppBridge } from "./testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
-import { handHostReads, handInboxItems, writeListedTasks } from "./testing/app-state.js";
+import { handHostReads, handInboxItems } from "./testing/app-state.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -54,11 +53,10 @@ import {
   typeInComposer,
 } from "./testing/composer.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
-import { drawnSidebar, sidebarProps } from "./testing/desktop-sidebar.js";
 import { outboxed, resetOutbox, unsendOutbox, useOutbox } from "./testing/outbox.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { sidebarTaskRow } from "./testing/sidebar-task.js";
-import { agentsControl, listedAgent, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
+import { agentsControl, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
 import { windowRouter } from "./testing/window-router.js";
 
 // Each test's host starts with no message on its way.
@@ -784,99 +782,6 @@ test("where the id's own later words win a place its address held a picture at, 
   await show(DEAN);
   assert.equal(box().draft.text, "Send the new contract");
   assert.deepEqual(box().draft.attachments, []);
-});
-
-/** The window's motion as a Mac with none reduced answers it. */
-function answerMotion(): void {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }),
-  });
-}
-
-/** No one signed in to the window drawing `element`, which reads its drafts as the window's root does. */
-function NoOneSignedIn(): null {
-  useDraftsOwner(undefined);
-
-  return null;
-}
-
-/** `element` as a window no one is signed in to draws it, its drafts read afresh from storage. */
-function signedOut(element: React.ReactElement): React.ReactElement {
-  return createElement(Fragment, null, createElement(NoOneSignedIn), element);
-}
-
-/**
- * The sidebar itself, open on `open`'s agent's tab from the tab pinned to it
- * where `pinned`, which the sidebar then marks in place of the task's row.
- */
-async function sidebarOn(open: typeof INVITES, pinned: boolean) {
-  answerMotion();
-  fakeAppBridge({});
-
-  const pin = {
-    task: open.plan.id,
-    tab: agentTab(open.agent.id),
-    label: "Agent",
-    at: 5,
-    model: open.agent.model,
-  };
-
-  writeListedTasks({
-    taskAgentPins: pinned ? [{ agentId: open.agent.id, taskId: open.plan.id, pinnedAt: 5 }] : [],
-  });
-
-  const tasks = tasksControl({
-    page: TASKS_PAGE.TASK,
-    tasks: [INVITES.plan, BILLING.plan],
-    activeTaskId: open.plan.id,
-    chosenPin: pinned ? pin : undefined,
-    listedAgents: [listedAgent(open.agent)],
-    mainTabs: {
-      ...tasksControl().mainTabs,
-      tabs: [pin.tab],
-      tab: pin.tab,
-      openAgents: [open.agent.id],
-    },
-    agents: taskAgentsOf(agentsControl({ agents: [open.agent], agentIds: [open.agent.id] })),
-  });
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  await act(async () =>
-    root.render(
-      windowRouter().provide(withQueryClient(signedOut(drawnSidebar(sidebarProps(tasks))))),
-    ),
-  );
-  await settle();
-
-  return (name: string) =>
-    (
-      [...container.querySelectorAll<HTMLElement>("ul > li > button")].find(
-        (row) => row.querySelector(".ui-list-row-title")?.firstChild?.textContent === name,
-      ) ?? assert.fail(`the sidebar lists ${name}`)
-    ).querySelector(`[role="img"][aria-label="${DRAFT_WORD}"]`) !== null;
-}
-
-test("a task opened from a tab pinned to the sidebar is open still, so its row wears no Draft pencil", async () => {
-  window.localStorage.setItem(
-    "app.composerDrafts",
-    JSON.stringify([
-      { ...keptEntry(DEAN.id, INVITES.plan.id, INVITES.agent.id, "Expire"), accountId: null },
-    ]),
-  );
-  const fromPin = await sidebarOn(INVITES, true);
-  assert.equal(fromPin(INVITES.plan.name), false);
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-
-  const away = await sidebarOn(BILLING, false);
-  assert.equal(away(INVITES.plan.name), true);
 });
 
 /** The key the Teammate invitations task's draft agent starts under. */

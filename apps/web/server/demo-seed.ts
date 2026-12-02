@@ -1,20 +1,3 @@
-import { pathToFileURL } from "node:url";
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { sqlClientOverUrl } from "@repo/database/core/sql-client";
-import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
-import { writeHostDevice } from "@repo/host/daemon";
-import { demoDatabaseUrl } from "@repo/service/demo/demo-database";
-import {
-  DEMO_HOST,
-  type DemoCredential,
-  demoAuth,
-  demoHostSecret,
-  seedDemoWorld,
-} from "@repo/service/demo/demo-seed";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Config, Effect, Option, Redacted, Result } from "effect";
-import { Pool } from "pg";
-
 /**
  * demo-seed.ts -- `pnpm --filter @repo/web demo:seed`: the demo's acme world written into the freshly migrated Postgres on loopback that `DATABASE_URL` names.
  *
@@ -40,6 +23,23 @@ import { Pool } from "pg";
  * It prints what it wrote and never a credential. A database that holds
  * any account already is refused, so it runs once per fresh database.
  */
+
+import { pathToFileURL } from "node:url";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { sqlClientOverUrl } from "@repo/database/core/sql-client";
+import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
+import { writeHostDevice } from "@repo/host/daemon";
+import { demoDatabaseUrl } from "@repo/service/demo/demo-database";
+import {
+  DEMO_HOST,
+  type DemoCredential,
+  demoAuth,
+  demoHostSecret,
+  seedDemoWorld,
+} from "@repo/service/demo/demo-seed";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Config, Effect, Option, Redacted, Result } from "effect";
+import { Pool } from "pg";
 
 const DEMO_ENVIRONMENT = {
   DATABASE_URL: "DATABASE_URL",

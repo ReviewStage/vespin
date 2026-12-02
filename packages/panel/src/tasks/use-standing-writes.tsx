@@ -1,5 +1,5 @@
 /**
- * use-standing-writes.tsx -- where a task stands, its status, priority, or assignee, as each surface setting it sends it itself.
+ * use-standing-writes.tsx -- where a task stands, its status, priority, assignee, or Manager, as each surface setting it sends it itself.
  *
  * A change of where a task stands is drawn by main the moment it is asked
  * (`@repo/host`'s `task-list-collections.ts`), so the view already carries
@@ -9,6 +9,8 @@
  * agents are running at Done or Canceled asks first, in red, since it stops
  * them and the work they are in the middle of; confirmed, it is sent as a
  * settle that stops them, and the surface draws the question beside it.
+ * Moving a task off a Manager archived since asks first too, in red, since
+ * the service refuses to put it back under that Manager, so it takes no Undo.
  */
 
 import { ENTITY_KIND } from "@repo/features/entity-kind";
@@ -16,12 +18,12 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { agentStillWriting, agentsOfTask } from "@repo/features/task-agents-model";
 import {
   isTaskSettled,
+  type TaskManagerRef,
   type TaskStanding,
   type TaskStatus,
   type TaskSummary,
 } from "@repo/features/task-wire";
 import {
-  type SettledStatus,
   type StatusChange,
   type StopAgentsWords,
   settleChanges,
@@ -31,13 +33,15 @@ import {
   settleStopWords,
   type TaskNames,
 } from "@repo/features/tasks-model";
+import { isManager } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
-import { neverBusyAct } from "@repo/ui/confirm-state";
+import type { ConfirmAct } from "@repo/ui/confirm-state";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
 import { TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { confirmFailure } from "../failure-report.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { useToast } from "../toast.js";
 import { toastChip } from "../toast-chip.js";
 import { heldTask, pressRows, ROW_WRITE, type TaskRows } from "../undo-stack.js";
@@ -53,9 +57,21 @@ const ASSIGNEE_CHANGED_NOTES = {
   UNASSIGNED: "Task unassigned",
 } as const;
 
+/** What ⌘Z's toast calls a change of the Manager a task is under, by whether it names one. */
+const MANAGER_CHANGED_NOTES = {
+  SET: "Manager set",
+  CLEARED: "Manager removed",
+} as const;
+
 /** What ⌘Z's toast calls a change of where one task stands, by what it changed. */
 function standingNote(standing: TaskStanding): string {
   if (standing.status !== undefined) return settledNote(standing.status, 1, 0);
+
+  if (standing.managerAgentId !== undefined) {
+    return standing.managerAgentId === null
+      ? MANAGER_CHANGED_NOTES.CLEARED
+      : MANAGER_CHANGED_NOTES.SET;
+  }
 
   if (standing.assigneeId === undefined) return PRIORITY_CHANGED_NOTE;
 
@@ -67,14 +83,36 @@ function standingNote(standing: TaskStanding): string {
 /** What a question asks before it is asked, which no reader sees. */
 const NO_WORDS: StopAgentsWords = { title: "", body: "", verb: "" };
 
-/** What the act's button says while the stop goes out. */
-const STOPPING = "Stopping agents";
+/** What the act's button says while the stop goes out, or the Manager's change. */
+const RUNNING = {
+  STOPPING: "Stopping agents",
+  CHANGING_MANAGER: "Changing Manager",
+} as const;
 
-/** A settle held for its question while the tasks' agents run: the changes it sends once confirmed, and what it asks. */
-interface HeldSettle {
-  readonly changes: readonly StatusChange[];
-  readonly status: SettledStatus;
+/** What moving a task off a Manager archived since asks, naming that Manager. */
+function archivedManagerWords(name: string | undefined): StopAgentsWords {
+  return {
+    title: "Change an archived Manager?",
+    body: `${name ?? "Its Manager"} is archived, so the task can't be put back under it.`,
+    verb: "Change Manager",
+  };
+}
+
+/**
+ * What a change that asked first answers where its question was withdrawn:
+ * not kept, and refused by no one, so its caller puts back what it moved
+ * with it and says nothing (`useStandingDoor`).
+ */
+export const STANDING_WITHDRAWN = "standing-withdrawn";
+
+/** A change held for its question: what it asks, whether its words name someone, what its button says while it goes out, where a refusal is filed, what it sends once confirmed, answering whether the service kept it, and who hears it withdrawn. */
+interface HeldAsk {
   readonly words: StopAgentsWords;
+  readonly bodyMasked: boolean;
+  readonly running: string;
+  readonly surface: typeof FAILURE_SURFACE.TASK_SETTLE | typeof FAILURE_SURFACE.TASK_STANDING;
+  readonly run: () => Promise<Kept>;
+  readonly onWithdrawn?: (() => void) | undefined;
 }
 
 /** The tasks as the list holds them, or the open document where the list does not hold one yet. */
@@ -100,13 +138,19 @@ function workingAgents(rows: TaskRows, task: TaskSummary): number {
     : agentsOfTask(listed, task.id).filter((agent) => agentStillWriting(agent.status)).length;
 }
 
+/** What the window knows a standing's people by, which main draws them by until the list carries them: the member assigned's name, and the Manager picked. */
+interface StandingNames {
+  readonly assigneeName?: string | undefined;
+  readonly manager?: TaskManagerRef | undefined;
+}
+
 /** The standing writes a surface sends. */
 export interface StandingWrites {
-  /** Sets where a task stands, how much it matters, or who it is assigned to, drawn at once by the assignee's name where the caller knows it; answers whether the service kept it, with what refused it where it did not. */
+  /** Sets where a task stands, how much it matters, who it is assigned to, or the Manager it is under, drawn at once by the names the caller knows them by; answers whether the service kept it, with what refused it where it did not. */
   onSetTaskStanding: (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
   ) => Promise<Kept>;
   /**
    * Sets one task or several at a status, as Mark done, Cancel task, a
@@ -131,6 +175,17 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const fixture = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
   const standingDoors = useTaskRowDoors(ROW_WRITE.TASK_STANDING.kind, typedNames);
   const sendStandingRow = standingDoors.send;
+  const collections = useTaskListCollections();
+
+  // Whether the Manager a task is under now could be put back by Undo: none, or a Manager the list holds unarchived.
+  const managerRestorable = (taskId: string): boolean => {
+    const managerId = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.agentId;
+
+    if (managerId === undefined) return true;
+    const manager = collections.agents.get(managerId);
+
+    return manager !== undefined && isManager(manager) && manager.archivedAt === undefined;
+  };
 
   // A change of where a task stands, its status, priority, or assignee, is
   // sent, which main draws at once and puts back where the service refused
@@ -138,14 +193,22 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const sendStanding = (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
     stopAgents?: true,
   ): Promise<Kept> => {
-    // Note that the name the reader knows a member by goes with them, so main draws them by it until the list carries them.
+    // Note that the name the reader knows a member or a Manager by goes with them, so main draws them by it until the list carries them.
+    const assigneeName = names?.assigneeName;
     const named = standing.assigneeId && assigneeName !== undefined ? { assigneeName } : undefined;
+    const manager = names?.manager;
+
+    const managed =
+      standing.managerAgentId && manager?.agentId === standing.managerAgentId
+        ? { manager }
+        : undefined;
+
     const stopping = stopAgents === undefined ? undefined : { stopAgents };
 
-    return askKept(sendStandingRow({ taskId, ...standing, ...named, ...stopping }));
+    return askKept(sendStandingRow({ taskId, ...standing, ...named, ...managed, ...stopping }));
   };
 
   // Each status change is sent as one standing, stopping the tasks' agents
@@ -218,16 +281,41 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     });
   };
 
-  // A settle confirmed is sent as one that stops the tasks' agents; the question stands while the surface does.
-  const [held, setHeld] = useState<HeldSettle>();
+  // A settle confirmed is sent as one that stops the tasks' agents, and a change off an archived Manager as asked; the question stands while the surface does.
+  const [held, setHeld] = useState<HeldAsk>();
+  // Note that the question waits on what it sends, and goes, rather than showing its check, where the service refused it, whose caller then says so.
+  const [sending, setSending] = useState(false);
 
-  const confirm = useConfirmDialog(
+  const act: ConfirmAct = {
+    run: () => {
+      if (held === undefined) return Promise.resolve();
+      setSending(true);
+
+      return held.run().then((kept) => {
+        setSending(false);
+
+        if (!kept.kept) setHeld(undefined);
+      });
+    },
+    busy: sending,
+    refused: undefined,
+    reset: () => undefined,
+  };
+
+  const question = useConfirmDialog(
     { subject: held !== undefined, surfaceOpen: true },
-    neverBusyAct(() => {
-      if (held !== undefined) settled(held.changes, held.status, true);
-    }),
-    confirmFailure(FAILURE_SURFACE.TASK_SETTLE),
+    act,
+    confirmFailure(held?.surface ?? FAILURE_SURFACE.TASK_SETTLE),
   );
+
+  // Note that a question withdrawn, by Cancel, Escape, or a press outside it, tells the change that asked it, so it puts back what it moved with it.
+  const confirm = {
+    ...question,
+    keep: () => {
+      question.keep();
+      held?.onWithdrawn?.();
+    },
+  };
 
   // Done or Canceled asks first where an agent of a task it changes is running.
   // Answers whether it asked, which leaves the change to the answer.
@@ -241,7 +329,18 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     const working = changed.reduce((count, task) => count + workingAgents(rows, task), 0);
 
     if (working === 0) return false;
-    setHeld({ changes: asked, status, words: settleStopWords(status, working) });
+    setHeld({
+      words: settleStopWords(status, working),
+      bodyMasked: false,
+      running: RUNNING.STOPPING,
+      surface: FAILURE_SURFACE.TASK_SETTLE,
+      // Note that a settle says how it went in a toast of its own, so its question is done once it is sent.
+      run: () => {
+        settled(asked, status, true);
+
+        return Promise.resolve(KEPT);
+      },
+    });
     confirm.ask();
 
     return true;
@@ -261,7 +360,7 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const setTaskStanding = (
     taskId: string,
     standing: TaskStanding,
-    assigneeName?: string,
+    names?: StandingNames,
   ): Promise<Kept> => {
     if (fixture) return Promise.resolve(notKept(FAILURE_CONDITION.NOT_KEPT));
 
@@ -272,20 +371,54 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
       if (askedFirst(tasks, settleChanges(tasks, standing.status))) return Promise.resolve(KEPT);
     }
 
-    const { assigneeId, ...rest } = standing;
+    const { assigneeId, managerAgentId, ...rest } = standing;
+
+    // Note that a change from a Manager no longer offered, as one archived since, asks first and takes no Undo, since the service refuses to put a task back under it.
+    if (managerAgentId !== undefined && !managerRestorable(taskId)) {
+      const was = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.name;
+
+      // Note that the change answers once, as its question settles it: as the service answered once confirmed, the question going where it refused, or withdrawn.
+      return new Promise<Kept>((answer) => {
+        setHeld({
+          words: archivedManagerWords(was),
+          bodyMasked: true,
+          running: RUNNING.CHANGING_MANAGER,
+          surface: FAILURE_SURFACE.TASK_STANDING,
+          run: () =>
+            sendStanding(taskId, standing, names).then((kept) => {
+              answer(kept);
+
+              return kept;
+            }),
+          onWithdrawn: () => answer(notKept(STANDING_WITHDRAWN)),
+        });
+        question.ask();
+      });
+    }
 
     const assignee =
       assigneeId === undefined
         ? undefined
         : {
-            assignee: assigneeId === null ? null : { userId: assigneeId, name: assigneeName ?? "" },
+            assignee:
+              assigneeId === null ? null : { userId: assigneeId, name: names?.assigneeName ?? "" },
           };
 
+    // Note that a Manager the caller could not name is left out of what ⌘Z puts back, since its row could not draw it.
+    const manager =
+      managerAgentId === undefined
+        ? undefined
+        : managerAgentId === null
+          ? { manager: null }
+          : names?.manager?.agentId === managerAgentId
+            ? { manager: names.manager }
+            : undefined;
+
     const pressed = pressRows(ROW_WRITE.TASK_STANDING, standingDoors, [
-      { id: taskId, after: { ...rest, ...assignee } },
+      { id: taskId, after: { ...rest, ...assignee, ...manager } },
     ]);
 
-    return sendStanding(taskId, standing, assigneeName).then((kept) => {
+    return sendStanding(taskId, standing, names).then((kept) => {
       if (kept.kept) pressed.keep(standingNote(standing));
 
       return kept;
@@ -301,9 +434,11 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
         confirm={confirm}
         question={{
           ...(held?.words ?? NO_WORDS),
-          running: STOPPING,
+          running: held?.running ?? RUNNING.STOPPING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
           replayUnmasked: true,
+          // Note that the archived Manager's question names it, a member's words, so its body stays masked in a recording.
+          bodyReplayMasked: held?.bodyMasked === true,
         }}
       />
     ),

@@ -65,7 +65,13 @@ import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
-import { LATEST_REACH, useDockSent, useLandedBelow, useOfferLatest } from "./dock-latest.js";
+import {
+  DockLatestProvider,
+  LATEST_REACH,
+  useDockSent,
+  useLandedBelow,
+  useOfferLatest,
+} from "./dock-latest.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
@@ -134,6 +140,12 @@ const PAGE_GAP = SPACE.MESSAGE;
 
 /** The id of the room at the thread's foot, which Jump to latest scrolls to (`scrollPosition`). */
 const THREAD_END = "thread-end";
+
+/** The id of the rule counting the replies under the thread's first message, a scroll target as each run is. */
+const THREAD_REPLIES = "thread-replies";
+
+/** The id of the line under the messages that says how many more replies stand elsewhere, a scroll target as each run is. */
+const THREAD_MORE = "thread-more";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE.ROW },
@@ -488,7 +500,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
  * they did and when, in the muted ink, and an agent's why for a
  * withdrawn ask under it, where the messages' words start.
  */
-function EventLine({
+export function EventLine({
   event,
   now,
 }: {
@@ -564,6 +576,7 @@ function RepliesRule({ count }: { readonly count: number }) {
         padding({ horizontal: SPACE.EDGE }),
         accessibilityElement("ignore"),
         accessibilityLabel(words),
+        id(THREAD_REPLIES),
       ]}
     >
       {hairline}
@@ -1005,7 +1018,7 @@ export function MessageView({
  * thread's document moves; the open ask's controls stand in the box under
  * it (`foot`, or the composer the screen docks), as the panel's box holds them.
  */
-export function ThreadPage(props: ThreadPageProps) {
+function ThreadPageBody(props: ThreadPageProps) {
   const {
     path,
     status,
@@ -1069,7 +1082,7 @@ export function ThreadPage(props: ThreadPageProps) {
     jumpToLatest();
   }, [sent, jumpToLatest]);
 
-  // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page in a split view's column has no dock and offers none.
+  // Note that the page offers Jump to latest to the dock it stands in while the reader stands scrolled back, counting the messages landed below them, as an agent's transcript does; a page standing its own composer at its foot, as a split view's detail does, is that dock itself (`ThreadPage`).
   const offerLatest = useOfferLatest();
 
   useEffect(() => {
@@ -1101,7 +1114,7 @@ export function ThreadPage(props: ThreadPageProps) {
       <Toolbar>
         <VStack spacing={0}>
           <Scroll
-            bar={SCROLL_BAR.APART}
+            bar={SCROLL_BAR.FOLLOWS}
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
@@ -1115,10 +1128,11 @@ export function ThreadPage(props: ThreadPageProps) {
               alignment="leading"
               spacing={PAGE_GAP}
               modifiers={[
+                // Note that the stack itself is the scroll's target layout, its rows the targets, so the frames that center it wrap it rather than standing in as the layout.
+                scrollTargetLayout(),
                 // Note that a wide window centers the thread's column at the reading width, as Mail centers a message, rather than running its lines across the screen.
                 frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
                 frame({ maxWidth: Number.POSITIVE_INFINITY }),
-                scrollTargetLayout(),
                 // Note that a message landing, a reply's included, comes in on the system's default spring, as Messages' bubbles do; with Reduce Motion on it stands at once.
                 ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
               ]}
@@ -1139,26 +1153,37 @@ export function ThreadPage(props: ThreadPageProps) {
                 <EventLine key={event.key} event={event} now={drawing.now} />
               ))}
               {/* Note that a run's messages stand under its first one's head, a line of what happened after a message ends its run, so it stands between runs, and the rule counting the replies stands under the thread's first message, which stands in a run of its own (`threadRuns`'s `alone`). */}
-              {/* Note that each run and the rule stand in the page's own stack, never one stack of their own, since each child of it is a place Jump to latest scrolls by (`scrollTargetLayout`), and one stack holding every run scrolled to the thread's top. */}
-              {shown.map((run) => (
-                <Fragment key={run[0]?.id}>
-                  <VStack alignment="leading" spacing={RUN_GAP}>
-                    {run.map((message, index) => (
-                      <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
-                        <MessageView message={message} head={index === 0} {...drawing} />
-                        {(message.after ?? []).map((event) => (
-                          <EventLine key={event.key} event={event} now={drawing.now} />
-                        ))}
-                      </VStack>
-                    ))}
-                  </VStack>
-                  {replies !== undefined && replies.count > 0 && run[0]?.id === replies.root ? (
-                    <RepliesRule count={replies.count} />
-                  ) : null}
-                </Fragment>
-              ))}
+              {/* Note that each run is a scroll target by its first message's id, and the rule by its own, as the foot's room is by its own, so the position the scroll reports names the run the reader stands at rather than holding the foot's id while they read back, which a later write of the foot's id would then never move; each stands in the page's own stack, whose children are the targets. */}
+              {shown.map((run) => {
+                const first = run[0];
+
+                if (first === undefined) return null;
+
+                return (
+                  <Fragment key={first.id}>
+                    <VStack alignment="leading" spacing={RUN_GAP} modifiers={[id(first.id)]}>
+                      {run.map((message, index) => (
+                        <VStack key={message.id} alignment="leading" spacing={SPACE.EDGE}>
+                          <MessageView message={message} head={index === 0} {...drawing} />
+                          {(message.after ?? []).map((event) => (
+                            <EventLine key={event.key} event={event} now={drawing.now} />
+                          ))}
+                        </VStack>
+                      ))}
+                    </VStack>
+                    {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
+                      <RepliesRule count={replies.count} />
+                    ) : null}
+                  </Fragment>
+                );
+              })}
               {more === undefined ? null : (
-                <HStack modifiers={[padding({ leading: WORDS_INSET, trailing: SPACE.EDGE })]}>
+                <HStack
+                  modifiers={[
+                    padding({ leading: WORDS_INSET, trailing: SPACE.EDGE }),
+                    id(THREAD_MORE),
+                  ]}
+                >
                   <Button
                     onPress={more.onPress}
                     modifiers={[buttonStyle("plain"), accessibilityAddTraits(["isLink"])]}
@@ -1191,5 +1216,23 @@ export function ThreadPage(props: ThreadPageProps) {
         </BarContent>
       </Toolbar>
     </PictureSetProvider>
+  );
+}
+
+/**
+ * A thread's page (`ThreadPageBody`). Note that one standing its own
+ * composer at its foot, as a split view's detail stands it, is a dock of its
+ * own (`DockLatestProvider`), since no screen's dock stands around it: it
+ * offers Jump to latest over that composer while the reader stands scrolled
+ * back, as a compact window's docked composer stands it, and hears that
+ * composer's send to bring the reader to the foot, where the reply lands.
+ */
+export function ThreadPage(props: ThreadPageProps) {
+  if (props.foot === undefined) return <ThreadPageBody {...props} />;
+
+  return (
+    <DockLatestProvider>
+      <ThreadPageBody {...props} />
+    </DockLatestProvider>
   );
 }

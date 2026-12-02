@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "@effect/vitest";
-import { Option } from "effect";
+import { Option, Result, Schema } from "effect";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
-import { failureDetail } from "./failure-kind.js";
+import { failureDetail, failureKind } from "./failure-kind.js";
 
 /** A `SqlError` the way the pg client builds one it has no kind for: the driver's error beneath an `UnknownError`. */
 function unknownSqlError(cause: unknown): SqlError {
@@ -24,5 +24,24 @@ describe("failureDetail", () => {
 
   it("says nothing of a failure that is no SqlError", () => {
     assert.deepEqual(failureDetail(new Error("boom")), Option.none());
+  });
+});
+
+describe("failureKind", () => {
+  it("names where a SchemaError failed by its keys and indexes, and nothing of a value or a record's key", () => {
+    const Rows = Schema.Array(
+      Schema.Struct({ byName: Schema.Record(Schema.String, Schema.Struct({ at: Schema.Number })) }),
+    );
+
+    const read = Schema.decodeUnknownResult(Rows)([
+      { byName: {} },
+      { byName: { ExampleMember: { at: "secret-row" } } },
+    ]);
+
+    assert.ok(Result.isFailure(read));
+    assert.equal(
+      failureKind(read.failure),
+      "SchemaError: Composite at [1].byName[*].at (InvalidType)",
+    );
   });
 });
