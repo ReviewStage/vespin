@@ -2130,7 +2130,7 @@ function OpenedFeed({
 }: InboxFeedProps): React.JSX.Element {
   const now = useMinute();
   const readerId = tasks.me;
-  const { threads, pending: threadsPending } = useFeedThreads(readerId, workspaceId);
+  const { threads, pending: threadsPending } = useFeedThreads(readerId, workspaceId, managerId);
   const allFailed = useFailedAgents();
   const acts = useFeedActs(marks);
 

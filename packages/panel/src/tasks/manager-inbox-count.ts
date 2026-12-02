@@ -50,7 +50,7 @@ export function useManagerNeedsYouCount({
 }): number {
   const now = useMinute();
   // Note that the threads are read every workspace's, as the tab reads them, since narrowing to the Manager keeps its own alone.
-  const { threads } = useFeedThreads(on ? readerId : undefined, undefined);
+  const { threads } = useFeedThreads(on ? readerId : undefined, undefined, managerId);
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
   return useMemo(
