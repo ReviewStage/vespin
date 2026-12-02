@@ -21,7 +21,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { listedAgentOf } from "@repo/features/task-list-live";
-import { Duration, Effect, PubSub, Stream } from "effect";
+import { Deferred, Duration, Effect, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppHeldById, AppRepositoryPullRequestParts } from "./app-state.js";
 import type { HeldKeptStore } from "./held-kept.js";
@@ -319,6 +319,7 @@ function repositorySubject(
     readonly silent?: boolean;
     readonly denied?: { denied: boolean };
     readonly refusing?: ReadonlySet<PullRequestPart>;
+    readonly waiting?: ReadonlyMap<PullRequestPart, Deferred.Deferred<void>>;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -331,7 +332,14 @@ function repositorySubject(
       <Answer>(part: PullRequestPart, answer: Answer) =>
       (_key: RepositoryPullRequestKey) =>
         Effect.andThen(
-          Effect.sync(() => void asked.push(part)),
+          Effect.andThen(
+            Effect.sync(() => void asked.push(part)),
+            Effect.suspend(() => {
+              const gate = options.waiting?.get(part);
+
+              return gate === undefined ? Effect.void : Deferred.await(gate);
+            }),
+          ),
           options.silent === true
             ? Effect.never
             : Effect.succeed(
@@ -513,6 +521,45 @@ it.effect(
       });
 
       yield* Effect.scoped(Effect.andThen(refused.parts.hold(checks), settled));
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* after.parts.hold(conversation);
+      yield* settled;
+      assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
+    }),
+);
+
+it.effect(
+  "a part's answer asked before another part was refused lands as that refusal, drawn and kept as nothing read before, and the refused part asks no more",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const answering = yield* Deferred.make<void>();
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+
+      const open = yield* repositorySubject(new Set(), {
+        held,
+        refusing: new Set([PULL_REQUEST_PART.CHECKS]),
+        waiting: new Map([[PULL_REQUEST_PART.CONVERSATION, answering]]),
+      });
+
+      yield* open.parts.hold(conversation);
+      yield* open.parts.hold(checks);
+      yield* settled;
+      yield* Deferred.succeed(answering, undefined);
+      yield* settled;
+      yield* TestClock.adjust(Duration.seconds(30));
+      yield* settled;
+
+      assert.deepEqual(open.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), {
+        [WORKSPACE]: {
+          "acme/relay": {
+            "42": { rows: { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } },
+          },
+        },
+      });
+      assert.equal(open.asked.filter((part) => part === PULL_REQUEST_PART.CHECKS).length, 1);
 
       const after = yield* repositorySubject(new Set(), { held, silent: true });
       yield* after.parts.hold(conversation);

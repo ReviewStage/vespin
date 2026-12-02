@@ -249,6 +249,12 @@ const DENIED: ReadonlySet<unknown> = new Set([
   REPOSITORY_PULL_REQUEST_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
 ]);
 
+/** A pull request refused as out of the reader's reach, as each part's answer view spells it. */
+const REFUSED = { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } as const;
+
+/** Every part of a pull request, as a refusal asks them again. */
+const PARTS: readonly PullRequestPart[] = Object.values(PULL_REQUEST_PART);
+
 /** Whether an answer is a refusal that the reader may no longer read the pull request (`DENIED`). */
 export function isDenied<Answer extends object>(answer: Answer): boolean {
   return "failure" in answer && DENIED.has(answer.failure);
@@ -542,31 +548,60 @@ export function repositoryPullRequestParts(
     const store = dependencies.held;
     const kept = store === undefined ? undefined : keptParts(store);
 
-    /**
-     * Every kept part of `key`'s pull request let go of, and every part a
-     * window holds asked again, so each lays the refusal in its own place,
-     * as a refusal that the reader may no longer read it asks, whichever
-     * part or follow it came on. Note that `every` is read as a refusal
-     * lands, once every part stands.
-     */
-    const refusedAll = (key: RepositoryPullRequestKey): Effect.Effect<void> =>
-      Effect.andThen(
-        store === undefined ? Effect.void : forgetKeptPullRequest(store, key),
-        Effect.forEach(every, (fetch) => fetch.wake((other) => Equal.equals(other, key)), {
-          discard: true,
-        }),
-      );
+    /** The pull requests refused this session as no longer the reader's to read, until a Try again or the next session asks them anew. */
+    const refused = MutableHashMap.empty<RepositoryPullRequestKey, true>();
 
-    /** One ask of a part, laid as `deniedOrKeptOver` lays it, a refusal letting go of the whole pull request (`refusedAll`). */
-    const askedOver =
-      <View extends object>(ask: (key: RepositoryPullRequestKey) => Effect.Effect<View>) =>
-      (key: RepositoryPullRequestKey, held: View | undefined) =>
-        Effect.flatMap(ask(key), (answer) =>
-          Effect.as(
-            isDenied(answer) ? refusedAll(key) : Effect.void,
-            deniedOrKeptOver(answer, held),
+    /**
+     * `key`'s pull request refused, whichever part or follow said so: every
+     * part the device kept of it let go of, and every other part a window
+     * holds asked again, so each lays the refusal in its own place. Note
+     * that this runs once a session for a key, so the parts asked again,
+     * refused in turn, ask nothing more, and that `every` is read as a
+     * refusal lands, once every part stands.
+     */
+    const refusedAll = (
+      key: RepositoryPullRequestKey,
+      from?: PullRequestPart,
+    ): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (MutableHashMap.has(refused, key)) return Effect.void;
+        MutableHashMap.set(refused, key, true);
+        const named = (other: RepositoryPullRequestKey) => Equal.equals(other, key);
+
+        return Effect.andThen(
+          store === undefined ? Effect.void : forgetKeptPullRequest(store, key),
+          Effect.forEach(
+            PARTS.filter((part) => part !== from),
+            (part) => fetches[part].wake(named),
+            { discard: true },
           ),
         );
+      });
+
+    /**
+     * One ask of `part`, laid as `deniedOrKeptOver` lays it: a refusal
+     * refusing the whole pull request (`refusedAll`), and any answer after it
+     * this session, one asked before the refusal among them, laid as that
+     * refusal rather than as what it read, so nothing read before the
+     * reader's access went is drawn or kept again.
+     */
+    const askedOver =
+      <View extends object>(
+        part: PullRequestPart,
+        ask: (key: RepositoryPullRequestKey) => Effect.Effect<View>,
+        over: (answer: View, held: View | undefined) => Option.Option<View> = deniedOrKeptOver,
+      ) =>
+      (key: RepositoryPullRequestKey, held: View | undefined): Effect.Effect<Option.Option<View>> =>
+        Effect.flatMap(ask(key), (answer) => {
+          if (isDenied(answer)) return Effect.as(refusedAll(key, part), Option.some(answer));
+
+          if (MutableHashMap.has(refused, key)) {
+            // SAFETY: every part's answer view refuses a pull request out of the reader's reach as `not-found`, one of its own failures.
+            return Effect.succeed(Option.some(REFUSED as View));
+          }
+
+          return Effect.succeed(over(answer, held));
+        });
 
     const pullRequest = yield* heldFetch<
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
@@ -576,7 +611,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.pullRequest),
+      fetch: askedOver(PULL_REQUEST_PART.PULL_REQUEST, ask.pullRequest),
       denied: isDenied,
       kept: kept?.pullRequest,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
@@ -590,7 +625,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.checks),
+      fetch: askedOver(PULL_REQUEST_PART.CHECKS, ask.checks),
       denied: isDenied,
       kept: kept?.checks,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
@@ -604,7 +639,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.conversation),
+      fetch: askedOver(PULL_REQUEST_PART.CONVERSATION, ask.conversation),
       denied: isDenied,
       kept: kept?.conversation,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
@@ -618,7 +653,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.published),
+      fetch: askedOver(PULL_REQUEST_PART.PUBLISHED, ask.published),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED],
     });
 
@@ -630,7 +665,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.reviewOptions),
+      fetch: askedOver(PULL_REQUEST_PART.REVIEW_OPTIONS, ask.reviewOptions),
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
@@ -642,10 +677,8 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key) =>
-        Effect.flatMap(ask.viewed(key), (answer) =>
-          Effect.as(isDenied(answer) ? refusedAll(key) : Effect.void, Option.some(answer)),
-        ),
+      // Note that the viewed marks hold every answer, a failure among them, since marks a later read could not confirm are not drawn.
+      fetch: askedOver(PULL_REQUEST_PART.VIEWED, ask.viewed, (answer) => Option.some(answer)),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
     });
 
@@ -752,14 +785,24 @@ export function repositoryPullRequestParts(
           holdMoved(repositoryKeyOf(params)),
           fetches[params.part].hold(repositoryKeyOf(params)),
         ),
-      retry: (params) => fetches[params.part].retry(repositoryKeyOf(params)),
+      // Note that Try again asks a refused pull request anew, so access given back is read again; still refused, it is refused again.
+      retry: (params) =>
+        Effect.suspend(() => {
+          const key = repositoryKeyOf(params);
+          MutableHashMap.remove(refused, key);
+
+          return fetches[params.part].retry(key);
+        }),
       open: Effect.andThen(
         Effect.forEach(every, (fetch) => fetch.open, { discard: true }),
         reopen,
       ),
       end: Effect.andThen(
-        FiberMap.clear(follows),
-        Effect.forEach(every, (fetch) => fetch.end, { discard: true }),
+        Effect.sync(() => MutableHashMap.clear(refused)),
+        Effect.andThen(
+          FiberMap.clear(follows),
+          Effect.forEach(every, (fetch) => fetch.end, { discard: true }),
+        ),
       ),
     };
   });
