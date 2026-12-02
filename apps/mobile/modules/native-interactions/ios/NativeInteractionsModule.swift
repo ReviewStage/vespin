@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, the keyboard focus taken out of an iPad's sidebar as a touch lands in another column, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -16,6 +16,9 @@ import UniformTypeIdentifiers
 /// The names the modifiers are registered under, which `interactions.ts` names too.
 private enum ModifierName {
   static let cellFocusRingOff = "vespinCellFocusRingOff"
+  static let sidebarFocus = "vespinSidebarFocus"
+  static let prominentInk = "vespinProminentInk"
+  static let fillOffProminence = "vespinFillOffProminence"
   static let columnSubtitle = "vespinColumnSubtitle"
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
@@ -31,7 +34,7 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
+    cellFocusRingOff, sidebarFocus, prominentInk, fillOffProminence, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     floatingFieldRoom, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
@@ -54,6 +57,15 @@ public final class NativeInteractionsModule: Module {
       EditingField.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.sidebarFocus) { params, appContext, _ in
+        return try SidebarFocusModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.prominentInk) { params, appContext, _ in
+        return try ProminentInkModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.fillOffProminence) { params, appContext, _ in
+        return try FillOffProminenceModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.columnSubtitle) { params, appContext, _ in
         return try ColumnSubtitleModifier(from: params, appContext: appContext)
@@ -183,6 +195,233 @@ private final class CellFocusEffectProbe: UIView {
       view = current.superview
     }
     (view as? UICollectionViewCell)?.focusEffect = nil
+  }
+}
+
+// MARK: - Sidebar focus
+
+/// An iPad's sidebar that gives the keyboard focus up to the column a touch lands in, and takes it back as a touch lands on it, as Mail's does, so the system's own selection stands solid while the sidebar holds the focus and soft once another column does.
+///
+/// Note that SwiftUI fills a `List`'s selected row with the tint only while
+/// the list holds the focus, and with the system's gray otherwise, but a
+/// touch moves UIKit's focus only to a view that takes it, and nothing in a
+/// page or a list column of ours does, so the sidebar's row kept the focus,
+/// and the tint, however the reader worked in the page. So the sidebar
+/// carries a probe that watches its split view for taps, never claiming
+/// them, and after one in another column moves the focus, if the sidebar
+/// still holds it, to a clear anchor behind that column, which takes the
+/// focus and draws no ring; after one in the sidebar it hands the focus
+/// back to the selected row, if it went elsewhere. It moves the focus only
+/// where UIKit's focus system stands, an iPad with a keyboard or a pointer;
+/// without one the system draws the selection as it does, untouched.
+internal struct SidebarFocusModifier: ViewModifier, Record {
+  func body(content: Content) -> some View {
+    content.background(SidebarFocusProbeView())
+  }
+}
+
+/// The probe a sidebar carries, behind its list.
+private struct SidebarFocusProbeView: UIViewRepresentable {
+  func makeUIView(context: Context) -> SidebarFocusProbe {
+    SidebarFocusProbe()
+  }
+
+  func updateUIView(_ view: SidebarFocusProbe, context: Context) {}
+}
+
+private final class SidebarFocusProbe: UIView, UIGestureRecognizerDelegate {
+  private var watch: UITapGestureRecognizer?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    watchSplitView()
+  }
+
+  /// Stands the tap watch on the split view the sidebar stands in, moving it as the probe moves, and takes it off once the probe leaves the window.
+  private func watchSplitView() {
+    let target = window == nil ? nil : splitViewController()?.view
+    guard watch?.view !== target || target == nil else { return }
+
+    if let watch { watch.view?.removeGestureRecognizer(watch) }
+    watch = nil
+    guard let target else { return }
+
+    let recognizer = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+    recognizer.cancelsTouchesInView = false
+    recognizer.delaysTouchesBegan = false
+    recognizer.delaysTouchesEnded = false
+    recognizer.delegate = self
+    target.addGestureRecognizer(recognizer)
+    watch = recognizer
+  }
+
+  /// The system split view the sidebar is a column of, found up the responder chain, since the sidebar's hosting controller may stand in a column with no containment of its own.
+  private func splitViewController() -> UISplitViewController? {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if let split = current as? UISplitViewController { return split }
+      if let split = (current as? UIViewController)?.splitViewController { return split }
+      responder = current.next
+    }
+    return nil
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    true
+  }
+
+  @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+    guard recognizer.state == .ended, let split = splitViewController(), let window else { return }
+    let point = recognizer.location(in: split.view)
+    guard let hit = split.view.hitTest(point, with: nil) else { return }
+    let columns = split.children.compactMap { $0.viewIfLoaded }
+    guard
+      let sidebar = columns.first(where: { isDescendant(of: $0) }),
+      let column = columns.first(where: { hit.isDescendant(of: $0) })
+    else { return }
+
+    // Note that the focus moves once the tap has done what it does, so a field the tap began editing, or a row it selected, holds the focus first and is left with it.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let system = UIFocusSystem.focusSystem(for: window) else { return }
+      let inSidebar = Self.lies(system.focusedItem, in: sidebar)
+
+      if column === sidebar {
+        guard !inSidebar, let row = Self.selectedCell(in: sidebar) else { return }
+        system.requestFocusUpdate(to: row)
+      } else {
+        guard inSidebar else { return }
+        system.requestFocusUpdate(to: FocusAnchor.behind(column))
+      }
+    }
+  }
+
+  /// Whether a focus item stands in a view, found up its focus environments, since SwiftUI's own items are no views.
+  private static func lies(_ item: UIFocusEnvironment?, in root: UIView) -> Bool {
+    var environment = item
+    while let current = environment {
+      if let view = current as? UIView { return view.isDescendant(of: root) }
+      if let controller = current as? UIViewController {
+        return controller.viewIfLoaded?.isDescendant(of: root) ?? false
+      }
+      environment = current.parentFocusEnvironment
+    }
+    return false
+  }
+
+  /// The cell a list in the view stands selected, the one the focus goes back to, so the selection never moves with it.
+  private static func selectedCell(in root: UIView) -> UICollectionViewCell? {
+    var queue = [root]
+    while !queue.isEmpty {
+      let view = queue.removeFirst()
+      if let list = view as? UICollectionView,
+        let path = list.indexPathsForSelectedItems?.first,
+        let cell = list.cellForItem(at: path)
+      {
+        return cell
+      }
+      queue.append(contentsOf: view.subviews)
+    }
+    return nil
+  }
+}
+
+/// A clear view behind a split view's column that takes the keyboard focus for it, drawing no ring, and takes no touch, VoiceOver, or room.
+private final class FocusAnchor: UIView {
+  override var canBecomeFocused: Bool { true }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isAccessibilityElement = false
+    autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    focusEffect = nil
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    nil
+  }
+
+  /// The column's anchor, stood behind its views the first time the column takes the focus.
+  static func behind(_ column: UIView) -> FocusAnchor {
+    if let anchor = column.subviews.lazy.compactMap({ $0 as? FocusAnchor }).first { return anchor }
+    let anchor = FocusAnchor(frame: column.bounds)
+    column.insertSubview(anchor, at: 0)
+    return anchor
+  }
+}
+
+// MARK: - Prominent ink
+
+/// A mark that takes the system's primary style while the row it stands in stands on a prominent selection, the sidebar's tint while its list holds the focus, and its own ink, given outside it, on the gray selection and everywhere else.
+///
+/// Note that it sets no style at all off a prominent selection, so the ink
+/// the view takes outside this modifier stands, and the primary style it
+/// sets inside wins where it stands. It reads the prominence where the mark
+/// stands, inside the row, as SwiftUI sets it per row (`backgroundProminence`).
+internal struct ProminentInkModifier: ViewModifier, Record {
+  /// Whether the style stands as the view's tint, such as a gauge's, rather than its foreground.
+  @Field var tint: Bool = false
+
+  func body(content: Content) -> some View {
+    content.modifier(ProminentInk(tint: tint))
+  }
+}
+
+/// The ink itself, read against the row's prominence where the mark stands.
+private struct ProminentInk: ViewModifier {
+  let tint: Bool
+  @Environment(\.backgroundProminence) private var prominence
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if prominence != .increased {
+      content
+    } else if tint {
+      content.tint(HierarchicalShapeStyle.primary)
+    } else {
+      content.foregroundStyle(HierarchicalShapeStyle.primary)
+    }
+  }
+}
+
+/// A capsule of the given fill under a view, such as a needs-you count's, but on a prominent selection, where the fill vanished into the tint and the view stands in the selection's ink alone (`ProminentInkModifier`).
+internal struct FillOffProminenceModifier: ViewModifier, Record {
+  @Field var color: UIColor? = nil
+
+  func body(content: Content) -> some View {
+    content.modifier(FillOffProminence(fill: color.map { Color(uiColor: $0) }))
+  }
+}
+
+/// The capsule itself, left off against the row's prominence where the view stands.
+private struct FillOffProminence: ViewModifier {
+  let fill: Color?
+  @Environment(\.backgroundProminence) private var prominence
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let fill, prominence != .increased {
+      content.background(fill, in: Capsule())
+    } else {
+      content
+    }
   }
 }
 
