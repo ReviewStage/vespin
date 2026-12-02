@@ -232,9 +232,15 @@ builds a control of its own.
   panel's three lines (the task's status ring and name, then the thread's
   title and time, then the glyph and words of what it asks; an agent's own
   thread, with no task, in two), `TaskRow` a task on one line, as the
-  panel's sidebar row draws it (its status ring; its name,
-  set in semibold while it has news with no unread dot; and at its end the
-  stop sign of a blocked task, a thread that needs you, its sub-tasks as a
+  panel's sidebar row draws it in Home's look (`ROW_HEAD_LOOK.HOME`, round
+  4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
+  Slack's channel rows stand; its status ring, or a Manager's or an agent's
+  tile with its `KindBadge`, MANAGER or AGENT, after its name, but
+  without the badge under a heading that already names its kind, such as
+  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
+  set in bold while it has news with no unread dot; and at its end the
+  stop sign of a blocked task, the count of its threads that need you
+  (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
   ring and "2/5", one mark for its agents, the face of who is on it where
   that is someone other than the reader or the dashed mark where no one is,
   and when it last moved, the agents' mark and then the sub-tasks' progress
@@ -345,7 +351,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. One button leads every tab's root bar, as
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. One button leads every tab's root bar, as
   Notion's does: the workspace switcher (`WorkspaceSwitcher`, the tile alone
   at the photo's size in the bar's round glass, `SWITCHER_LOOK.TILE`, so the
   screen's title keeps its place beside it, as the App Store's photo does), whose menu, the
@@ -378,9 +388,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   marks do. An Inbox thread stands as Mail's message rows do, its three
   lines in Mail's type 8 pt from its top and bottom
   (`ROW_INSET.THREAD_VERTICAL`, `THREAD_LINE_GAP` between its lines), while
-  a task's row keeps one line 44 pt tall and draws no dot, its ring
-  standing where a dotted row's stands past the dot and the gutter
-  (`inset.lead`), so the two line up. A row a
+  a task's row keeps one line 44 pt tall and draws no dot, its 24 pt mark
+  standing at the layout margin (`LEAD_COLUMN.TASK`), where a section's
+  head over it stands its glyph. A row a
   split view's list keeps selected stands on a rounded `SELECTED` fill set in
   from the column's edges (`ROW_INSET.FILL`), its hairlines stepping aside, as
   Mail's selected message does; its words don't move.

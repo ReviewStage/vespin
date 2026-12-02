@@ -802,6 +802,7 @@ export function composeAgents(
       Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
 
     const accountFollow = yield* FiberHandle.make();
+    const mainThreadsHold = yield* FiberHandle.make();
     const fetched = yield* fetchedReads(dependencies, asked);
 
     const parts = yield* agentPullRequests({
@@ -850,7 +851,7 @@ export function composeAgents(
       http,
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
-      { accounts, followed: accountFollow },
+      { accounts, followed: accountFollow, threadsHeld: mainThreadsHold },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
       { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
       fetched,
@@ -879,6 +880,8 @@ interface ScopeFollows {
 interface AccountFollow {
   readonly accounts: AccountInboxes;
   readonly followed: FiberHandle.FiberHandle;
+  /** Main's own hold on the Manager chat threads, for the Dock. */
+  readonly threadsHeld: FiberHandle.FiberHandle;
 }
 
 /** The session's account reads, and the follow of every item the account reaches among them. */
@@ -1007,7 +1010,7 @@ function composed(
   { transcripts, slice: transcriptSlice, queues }: Transcripts,
   { inboxes, holders, accountWide }: ScopeFollows,
   /** What waits across the account, and main's one follow of it. */
-  { accounts, followed: accountFollow }: AccountFollow,
+  { accounts, followed: accountFollow, threadsHeld: mainThreadsHold }: AccountFollow,
   /** The session's account reads, every item the account reaches and its preferences among them. */
   {
     reads: sessionReads,
@@ -2057,6 +2060,17 @@ function composed(
       }),
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
       Effect.as(FiberHandle.clear(accountFollow), {}),
+    // Note that main's hold is one hold among the windows', taken under the account signed in and anew at each sign-in (`accountHeld`), so the Dock counts the threads with no window open.
+    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD]: () =>
+      Effect.as(
+        FiberHandle.run(
+          mainThreadsHold,
+          Effect.scoped(Effect.andThen(managerThreadsHold.hold, Effect.never)),
+        ),
+        {},
+      ),
+    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD]: () =>
+      Effect.as(FiberHandle.clear(mainThreadsHold), {}),
   };
 
   // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`).

@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -42,8 +42,13 @@ public final class NativeInteractionsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("NativeInteractions")
 
-    // Note that the modifiers are registered as the module is made, before any view draws, as the registry asks.
+    // A tap's lifting and a row's menu being built, timed by the touch watch on every window (`InputWatch.swift`).
+    Events(InputWatch.tappedEvent, InputWatch.menuShownEvent)
+
+    // Note that the modifiers are registered as the module is made, before any view draws, as the registry asks, and the touch watch stands on the windows from then on.
     OnCreate {
+      InputWatch.module = self
+      InputWatch.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -446,27 +451,37 @@ private final class StackSubtitleView: UIView {
 /// while the rows scrolled under it. So the list carries a probe that finds
 /// the scroll view it stands beside and sets it on the screen's controller
 /// (`setContentScrollView(_:for:)`). It acts only for a react-native-screens
-/// screen that stands a large title, so a SwiftUI split view's own columns,
-/// which SwiftUI follows itself, and a pushed page's inline bar are left as
-/// they were.
+/// screen, so a SwiftUI split view's own columns, which SwiftUI follows
+/// itself, are left as they were: a list's only where the screen stands a
+/// large title, and a page's own scroll (`inline`) on an inline bar too, so
+/// the bar draws the system's scroll edge over what scrolls under it rather
+/// than a thread's words running clear under its buttons' glass.
 internal struct StackScrollEdgeModifier: ViewModifier, Record {
+  @Field var inline: Bool = false
+
   func body(content: Content) -> some View {
-    content.background(StackScrollEdgeProbe())
+    content.background(StackScrollEdgeProbe(inline: inline))
   }
 }
 
 /// The probe a list carries: an empty view behind it that hands the list's scroll view to the stack's screen each time it's placed or laid out.
 private struct StackScrollEdgeProbe: UIViewRepresentable {
+  let inline: Bool
+
   func makeUIView(context: Context) -> StackScrollEdgeView {
     StackScrollEdgeView()
   }
 
   func updateUIView(_ view: StackScrollEdgeView, context: Context) {
+    view.inline = inline
     view.handOver()
   }
 }
 
 private final class StackScrollEdgeView: UIView {
+  /// Whether a screen whose bar stands an inline title takes the scroll too, as a page's own scroll does.
+  var inline = false
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
@@ -489,20 +504,20 @@ private final class StackScrollEdgeView: UIView {
     handOver()
   }
 
-  /// Sets the list's scroll view as the top edge's on the screen that stands a large title, where it isn't already.
+  /// Sets the scroll view as the top edge's on the screen whose bar follows it, where it isn't already.
   func handOver() {
-    guard window != nil, let screen = largeTitleScreen(), let scrollView = nearestScrollView() else { return }
+    guard window != nil, let screen = followingScreen(), let scrollView = nearestScrollView() else { return }
     if screen.contentScrollView(for: .top) === scrollView { return }
     screen.setContentScrollView(scrollView, for: .top)
   }
 
-  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar stands a large title.
-  private func largeTitleScreen() -> UIViewController? {
+  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar stands a large title, or any bar for a page's own scroll.
+  private func followingScreen() -> UIViewController? {
     var responder: UIResponder? = next
     while let current = responder {
       if let controller = current as? UIViewController, let stack = controller.parent as? UINavigationController {
         let native = NSStringFromClass(type(of: stack)).hasPrefix("RNS")
-        return native && controller.navigationItem.largeTitleDisplayMode == .always ? controller : nil
+        return native && (inline || controller.navigationItem.largeTitleDisplayMode == .always) ? controller : nil
       }
       responder = current.next
     }

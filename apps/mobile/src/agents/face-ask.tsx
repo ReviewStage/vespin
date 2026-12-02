@@ -17,7 +17,7 @@ import {
   useContext,
   useState,
 } from "react";
-import { keepRecentFace, useRecentFaces } from "./recent-faces.js";
+import { useRecentFaces } from "./recent-faces.js";
 import { useAgentRowActs } from "./use-agent.js";
 
 /** What a Manager's row and page menus call the act that opens its face picker, the panel's Change face, its ellipsis saying it asks more first. */
@@ -29,19 +29,19 @@ export type FaceAsk = (agentId: string, face: ManagerFace) => void;
 /** The picker the screen stands for its rows; none outside one. */
 const FaceAskContext = createContext<FaceAsk | undefined>(undefined);
 
-/** The face picker, offering the faces this phone picked last as Recent, and keeping each pick among them. */
+/** The face picker, offering the faces the account picked last as Recent, and keeping each pick among them. */
 export function FaceSheet({
   onPick,
   ...sheet
 }: Omit<ComponentProps<typeof ManagerFaceSheet>, "recent">) {
-  const recent = useRecentFaces();
+  const { recent, keep } = useRecentFaces();
 
   return (
     <ManagerFaceSheet
       {...sheet}
       recent={recent}
       onPick={(picked) => {
-        keepRecentFace(picked);
+        keep(picked);
         onPick(picked);
       }}
     />

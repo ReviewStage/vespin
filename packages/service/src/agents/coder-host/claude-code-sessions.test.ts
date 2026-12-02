@@ -18,7 +18,6 @@ import {
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
-import { writeAccountPreferences } from "@repo/database/models/account-store";
 import {
   agentBootBuilding,
   agentBootOf,
@@ -391,6 +390,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     mcpUrl: MCP_URL,
     transcriptsUrl: TRANSCRIPTS_URL,
     picturesUrl: PICTURES_URL,
+    tokenUrl: "https://app.test/api/agents/runner-token",
     integrations: () => Effect.succeed([LINEAR_SERVER]),
     instructions: () => Effect.succeed(INSTRUCTIONS),
     nextSequence: () => Effect.sync(() => sequence.next),
@@ -1150,8 +1150,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
-        // An installed skill is handed only to a member with the Skills experiment on.
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
 
         const skillFile =
           "---\nname: sentry-triage\ndescription: Triage a Sentry issue.\nallowed-tools: Bash\n---\nRun `scripts/triage.sh`.\n";
@@ -3576,7 +3574,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
           const api = runnerSandboxApi();
           const { userId, agent } = yield* openAgent;
-          yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
           yield* installSkill(userId, {
             owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
             name: "incident-notes",
@@ -4305,6 +4302,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           mcpUrl: MCP_URL,
           transcriptsUrl: TRANSCRIPTS_URL,
           picturesUrl: PICTURES_URL,
+          tokenUrl: "https://app.test/api/agents/runner-token",
           integrations: () => Effect.sync(() => handed.servers),
           instructions: () => Effect.succeed(INSTRUCTIONS),
           nextSequence: () => Effect.sync(() => sequence.next),
@@ -5277,7 +5275,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const api = runnerSandboxApi();
         const { userId, agent, sessions } = yield* repositoryAgent(api, ownInstallation());
         filledWorkspaceDrive(api, agent);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
         yield* installSkill(userId, {
           owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
           name: "incident-notes",

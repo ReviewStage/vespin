@@ -3113,18 +3113,6 @@ function SidebarColumn({
                   className="sidebar-section-body flex min-h-full flex-col p-ring-reach pe-column-inset [&_.sidebar-group+.sidebar-group]:mt-section-gap"
                 >
                   {places}
-                  {/* Managers stands above everything the workspace's tasks fill, where the workspace has them on. */}
-                  <SidebarManagers
-                    tasks={tasks}
-                    taskAgentPins={tasks.taskAgentPins}
-                    sectioned={sectioned.agentIds}
-                    drops={
-                      sectionsShown ? { onDropOut: dropManager, onCarried: setCarrying } : undefined
-                    }
-                    folds={folds}
-                    inSight={overlay.inSight}
-                    onOpen={chosen(openManager)}
-                  />
                   {/* Pinned stands once something is pinned, or, while the account keeps sections, as the place a carried row drops in, and goes once neither holds. */}
                   {tasks.signedIn && (pinnedSection.length > 0 || (sectionsShown && carrying)) ? (
                     <PinnedSection
@@ -3138,6 +3126,18 @@ function SidebarColumn({
                       carried={carrying}
                     />
                   ) : null}
+                  {/* Managers stands under Pinned and above everything else the workspace's tasks fill, where the workspace has them on. */}
+                  <SidebarManagers
+                    tasks={tasks}
+                    taskAgentPins={tasks.taskAgentPins}
+                    sectioned={sectioned.agentIds}
+                    drops={
+                      sectionsShown ? { onDropOut: dropManager, onCarried: setCarrying } : undefined
+                    }
+                    folds={folds}
+                    inSight={overlay.inSight}
+                    onOpen={chosen(openManager)}
+                  />
                   {tasks.signedIn && homedFollowing.length > 0 ? (
                     <FollowingSection tasks={homedFollowing} folds={folds} context={context} />
                   ) : null}

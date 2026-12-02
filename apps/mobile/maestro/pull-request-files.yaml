@@ -10,20 +10,17 @@ env:
 # request, #128, changes eight invented files (`@repo/host/fixture-inbox`'s
 # `fixtureChanges`): a change in place, files added, one deleted, one moved,
 # a picture, a lockfile, and a generated table of 5,000 lines. Nothing
-# reaches a server.
+# reaches a server. The pull request is opened by `-agent` and
+# `-pullRequest`, as `pull-request.yaml` opens #127, rather than by its
+# link, because a loaded runner's system took 37 seconds to hand the app a
+# link after its Open was pressed, past the wait for the page (run
+# 46764403329, iPhone 18 Pro, light).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-# The pull request opens by its link. The system asks before a custom scheme
-# opens the app.
-- runFlow:
-    file: subflows/open-link.yaml
-    env:
-      LINK: "vespin://tasks/pull/workspace-personal/ada/relay/128"
+      agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
+      pullRequest: "128"
 - extendedWaitUntil:
     visible: "Ready to merge"
     timeout: 30000

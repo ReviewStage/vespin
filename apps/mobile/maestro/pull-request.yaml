@@ -18,9 +18,11 @@ env:
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 # Note that each launch waits up to half a minute for its first words,
 # because a loaded runner has taken longer than Maestro's own wait to bring
-# the app to the front.
+# the app to the front. The page is known by its last row, the working line,
+# since it opens at its end, which on the folded iPhone Duo's short window
+# leaves the last turn's ask above the fold (run 46764403329).
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 # The card offers Merge beside Review, which asks first. Note that the
 # transcript is dragged at three quarters across the screen rather than at
@@ -175,9 +177,13 @@ env:
 - assertVisible: "Merge this pull request?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-merge-ask
+# Note that the ask's press is the highest below its question (`index: 0`),
+# since Maestro reads the page behind the ask too (`config.yaml`), whose own
+# Squash and merge comes first in the tree's order.
 - tapOn:
     text: "Squash and merge"
     below: "Merge this pull request?"
+    index: 0
 - extendedWaitUntil:
     visible: "Merged"
     timeout: 30000
@@ -207,7 +213,7 @@ env:
 # its line, opens the agent, never the pull request.
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 - assertNotVisible: "Ready to merge"
 - tapOn:
@@ -329,7 +335,9 @@ env:
 # now checked and its author left out, and its "+ Label" the repository's
 # labels, as the panel's pickers do.
 - tapOn: "Reviewer"
-- assertVisible: "web-team"
+# Note that a team's row is read as its name and the word "Team" under it,
+# so its name is found as where the row's words start.
+- assertVisible: "web-team.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reviewer-picker
 - runFlow:
@@ -575,9 +583,12 @@ env:
 - assertVisible: "Remove from the merge queue?"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-dequeue
+# Note that the ask's press is the highest below its question (`index: 0`),
+# as the merge's is.
 - tapOn:
     text: "Remove from queue"
     below: "Remove from the merge queue?"
+    index: 0
 - extendedWaitUntil:
     notVisible: "Queued #2"
     timeout: 30000

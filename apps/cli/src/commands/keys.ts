@@ -13,7 +13,9 @@
  * its device login in the app alone, so `set --plan` takes a Claude one.
  */
 
+import { AGENT_RUNTIME } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
+import { HARNESS_SPEC } from "@repo/features/harness-spec";
 import {
   MODEL_API_PROVIDERS,
   type ModelApiProvider,
@@ -31,14 +33,20 @@ import { askService, session } from "../session.js";
 
 /** Each provider's plan, the one subscription kind it takes. */
 const PLAN_KIND = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
-  [PROVIDER_KEY_PROVIDER.OPENAI]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].plan,
+  [PROVIDER_KEY_PROVIDER.OPENAI]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].plan,
 } as const satisfies Record<ModelApiProvider, string>;
 
 /** How each provider's key and plan are named in a sentence. */
 const PROVIDER_WORDS = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: { key: "Anthropic API key", plan: "Claude plan" },
-  [PROVIDER_KEY_PROVIDER.OPENAI]: { key: "OpenAI API key", plan: "ChatGPT plan" },
+  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
+    key: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].keyName,
+    plan: "Claude plan",
+  },
+  [PROVIDER_KEY_PROVIDER.OPENAI]: {
+    key: HARNESS_SPEC[AGENT_RUNTIME.CODEX].keyName,
+    plan: "ChatGPT plan",
+  },
 } as const satisfies Record<ModelApiProvider, { key: string; plan: string }>;
 
 /** The word for on and off that `for-agents` takes. */

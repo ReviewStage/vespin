@@ -3,11 +3,11 @@ import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
-  GOAL_REACH,
   goalConditions,
   goalControlLines,
   goalControlWords,
   goalReachOf,
+  goalRuns,
 } from "@repo/features/agent-goal-model";
 import { movedTo } from "@repo/features/agent-notice-words";
 import {
@@ -60,6 +60,7 @@ import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { DEVICE_LAUNCH_UNSTARTED } from "@repo/features/device-agent-wire";
 import { ENTITY_KIND, type KnownNames } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type FailureReason } from "@repo/features/failure-remedy";
+import { GOAL_REACH } from "@repo/features/harness-spec";
 import { threadLineWords } from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME } from "@repo/features/integration-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
@@ -2096,7 +2097,8 @@ export function AgentMessage({
           >
             {received ? <MessageHead sender={named}>{subject}</MessageHead> : subject}
             {body.files}
-            {shown !== "" ? (
+            {/* Note that a line of pictures alone draws them as their chips in its words (`SentMessage`), so its bubble stands wherever it draws words. */}
+            {body.words !== null ? (
               <ChatBubble
                 side={received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
                 run={CHAT_RUN.ALONE}
@@ -3997,7 +3999,18 @@ function AgentTabBody({
       ),
   });
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control });
+  const runtime = agent.runtime;
+
+  // Note that the goal is not known until the transcript's first page lands, an empty list before it reading as no goal.
+  const goalRunning = useMemo(
+    () =>
+      transcript.pages === 0
+        ? undefined
+        : goalRuns(transcript.messages, transcript.hasOlder, runtime),
+    [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
+  );
+
+  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
 
   const { published } = useAgentPullRequest({
     agentId: agent.id,

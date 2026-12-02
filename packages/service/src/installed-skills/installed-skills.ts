@@ -52,6 +52,7 @@ import {
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import type { SkillForm } from "@repo/features/skill-form";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -69,7 +70,6 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { madeFromMac } from "./skill-import.js";
-import { parseSkillPaste } from "./skill-paste.js";
 import {
   draftOfPaste,
   type InstallAsked,

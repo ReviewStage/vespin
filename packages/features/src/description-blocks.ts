@@ -8,7 +8,9 @@
  * the iOS app, reads it here from the shared parse (`markdown-tree.ts`).
  */
 
+import { diffChars } from "diff";
 import type { Nodes, Root } from "mdast";
+import { textChange } from "./description-comment-anchor.js";
 import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
 import { keptMarkdownTree, markdownTree } from "./markdown-tree.js";
 
@@ -143,4 +145,128 @@ function blocksIn(text: string, tree: Root): readonly DescriptionBlock[] {
 
       return { from, to, drawn: `${text.slice(from, to)}${after}`, quote: quote || undefined };
     });
+}
+
+/** The object character a rich field draws in the place of an inline thing that holds no words, such as a pill or a card. */
+const OBJECT_CHARACTER = "\uFFFC";
+
+/** The most letters a selection's letter-by-letter reading may find changed, past which it reads nothing, as the anchor's own fine reads stop. */
+const MOST_DRAWN_EDITS = 4000;
+
+/** Where a letter a reader sees is written in the Markdown, or none for the line a block ends on. */
+const NOWHERE = -1;
+
+/** The Markdown's words as a reader sees them, and each letter's offset in the Markdown. */
+interface SeenLetters {
+  readonly text: string;
+  readonly at: readonly number[];
+}
+
+/**
+ * The Markdown's words as a reader sees them, each letter beside its offset
+ * in the Markdown, each block ending on a line written nowhere. Note that a
+ * node whose words are not written letter for letter, an escape or an
+ * entity in them, places each of its letters at the node's start.
+ */
+function seenLetters(markdown: string): SeenLetters {
+  let text = "";
+  const at: number[] = [];
+
+  // Note that the parse counts no leading byte order mark, as `blocksIn` reads it.
+  const shift = markdown.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK.length : 0;
+
+  const visit = (node: Nodes) => {
+    if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
+      const start = (node.position?.start.offset ?? 0) + shift;
+      const written = markdown.slice(start, (node.position?.end.offset ?? 0) + shift);
+
+      const lead =
+        node.type === "text" && written !== node.value ? NOWHERE : written.indexOf(node.value);
+
+      for (let index = 0; index < node.value.length; index += 1) {
+        at.push(lead === NOWHERE ? start : start + lead + index);
+      }
+
+      text += node.value;
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child);
+    }
+
+    if (
+      node.type === "break" ||
+      node.type === "paragraph" ||
+      node.type === "heading" ||
+      node.type === "code"
+    ) {
+      text += "\n";
+      at.push(NOWHERE);
+    }
+  };
+
+  visit(markdownTree(markdown));
+
+  return { text, at };
+}
+
+/**
+ * Where `from` to `to` in `drawn` is written in `markdown`, read letter by
+ * letter against the words the Markdown shows, never its syntax; none where
+ * no letter of it is kept. Note that this is the selection's second reading,
+ * because the anchor's reading (`textChange`) takes a short word between two
+ * marks (`**OK**`) for an edit and keeps none of it, and that the syntax is
+ * left out, so a letter selected is never laid on a mark that spells the
+ * same letter, such as a ticked box's `[x]`.
+ */
+function drawnLetters(drawn: string, markdown: string, from: number, to: number) {
+  const seen = seenLetters(markdown);
+  const parts = diffChars(drawn, seen.text, { maxEditLength: MOST_DRAWN_EDITS }) ?? [];
+  const written: number[] = [];
+  let at = 0;
+  let there = 0;
+
+  for (const part of parts) {
+    const length = part.value.length;
+
+    // Note that each letter selected and kept is read where the Markdown writes it.
+    for (let index = 0; !part.added && !part.removed && index < length; index += 1) {
+      const place = seen.at[there + index] ?? NOWHERE;
+
+      if (at + index >= from && at + index < to && place !== NOWHERE) written.push(place);
+    }
+
+    if (!part.added) at += length;
+
+    if (!part.removed) there += length;
+  }
+
+  return written.length === 0
+    ? undefined
+    : { from: Math.min(...written), to: Math.max(...written) + 1 };
+}
+
+/**
+ * The words selected in a rich field, `from` to `to` in `drawn`, the field's
+ * words as it draws them (a line each, each pill and card the object
+ * character), as a span of `markdown`, the Markdown the field would save
+ * now, and the words a thread on them quotes; none where the Markdown keeps
+ * none of them. Note that the two texts are laid over each other
+ * (`textChange`), as the desktop's editor measures a selection, so the
+ * Markdown's syntax in between puts nothing off.
+ */
+export function drawnSpan(
+  drawn: string,
+  markdown: string,
+  from: number,
+  to: number,
+): { readonly from: number; readonly to: number; readonly quote: string } | undefined {
+  const quote = drawn.slice(from, to).replaceAll(OBJECT_CHARACTER, "").trim();
+
+  const span =
+    quote === ""
+      ? undefined
+      : (textChange(drawn, markdown)({ from, to }) ?? drawnLetters(drawn, markdown, from, to));
+
+  if (span === undefined) return undefined;
+
+  return { ...span, quote: quote.slice(0, DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS) };
 }

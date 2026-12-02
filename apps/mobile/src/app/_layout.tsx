@@ -10,6 +10,7 @@ import {
   ChipNamesProvider,
   FailureNoticeProvider,
   KeepingProvider,
+  KeyHeardContext,
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
@@ -23,6 +24,7 @@ import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
+import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
@@ -33,7 +35,7 @@ import { SidebarTasksProvider } from "../screens/task-screens.js";
 import { ServiceReachedByPhone } from "../service-reached.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { holdSplash } from "../splash.js";
-import { keepSplitHost, SidebarStandsContext, useSplitSidebar } from "../split-columns.js";
+import { keepSplitHost, SplitSidebarProvider, useSplitSidebar } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
 import { useChipNames } from "../tasks/chip-names.js";
 import { ThreadPanel, ThreadPanelProvider, useInspectorProps } from "../thread-panel.js";
@@ -106,12 +108,13 @@ function AppFrame() {
 }
 
 /**
- * The system's split view itself, telling the page columns whether its
- * sidebar stands (`useSplitSidebar`), its inspector at the trailing edge
- * holding the thread of a Manager's chat opened beside the chat
- * (`ThreadPanel`), as Slack stands a thread on an iPad. Note that the
- * inspector stands mounted always and only shows or hides, because the
- * split view is built again whenever its count of columns changes.
+ * The system's split view itself, telling its columns whether its sidebar
+ * stands and, while it is folded, Show Sidebar (`SplitSidebarProvider`),
+ * its inspector at the trailing edge holding the thread of a Manager's
+ * chat opened beside the chat (`ThreadPanel`), as Slack stands a thread on
+ * an iPad. Note that the inspector stands mounted always and only shows or
+ * hides, because the split view is built again whenever its count of
+ * columns changes.
  */
 function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   const sidebar = useSplitSidebar();
@@ -129,7 +132,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
   };
 
   return (
-    <SidebarStandsContext value={sidebar.stands}>
+    <SplitSidebarProvider sidebar={sidebar}>
       <SplitView
         ref={keepSplitHost}
         onDisplayModeWillChange={sidebar.props.onDisplayModeWillChange}
@@ -155,7 +158,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         <SplitView.Column>{signedIn ? <PlaceListColumn /> : null}</SplitView.Column>
         <SplitView.Inspector>{signedIn ? <ThreadPanel /> : null}</SplitView.Inspector>
       </SplitView>
-    </SidebarStandsContext>
+    </SplitSidebarProvider>
   );
 }
 
@@ -173,7 +176,7 @@ const COLUMN_WIDTHS = {
   maximumSupplementaryColumnWidth: 480,
 } as const;
 
-/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */
+/** The screens, under what their pictures', recordings', files', and messages' menus do, which says its failures in the notice above them, each row pick kept for the open it leads to (`row-picks.ts`) and each key a composer heard for its lag (`input-lag.ts`), an iPad's sidebar and list columns' rows as much as its pages', and the one source every composer's `@` offers from (`MentionSourceProvider`). */
 function KeptScreens() {
   return (
     <KeepingProvider keeping={useKeeping()}>
@@ -181,9 +184,11 @@ function KeptScreens() {
         <AppIconAskProvider useAsked={useAskedAppIcon}>
           <ChipNamesProvider useNames={useChipNames}>
             <RowPickContext value={notePick}>
-              <MentionSourceProvider>
-                <AppFrame />
-              </MentionSourceProvider>
+              <KeyHeardContext value={noteKey}>
+                <MentionSourceProvider>
+                  <AppFrame />
+                </MentionSourceProvider>
+              </KeyHeardContext>
             </RowPickContext>
           </ChipNamesProvider>
         </AppIconAskProvider>

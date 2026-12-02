@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import { APP_SETTING_ID, EXPERIMENT } from "@repo/settings";
+import { APP_SETTING_ID } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
-import { experimentsOn, settingsView } from "@repo/settings/testing";
+import { settingsView } from "@repo/settings/testing";
 import { test } from "vitest";
 import {
   type SettingsSearchEntry,
@@ -206,12 +206,13 @@ test("an experiment is found by its name, what it brings, and what other apps ca
   }
 
   const experiments = [
+    "Gemini",
+    "Switch harness mid-chat",
     "Inbox feed",
     "Turn changes",
     "Suggestions",
     "Rewind restores files",
     "Computer use",
-    "Skills",
   ];
 
   for (const query of ["beta", "labs"]) {
@@ -284,9 +285,9 @@ test("Escape and the keys that answer in place are found on the Keyboard shortcu
   assert.ok(shortcutsFound("link").includes("Link selected words"));
 });
 
-/** Every page's rows as a signed-in desktop reader of a workspace they administer sees them, Skills' among them. */
+/** Every page's rows as a signed-in desktop reader of a workspace they administer sees them. */
 const FULL_INPUT: SettingsSearchInput = {
-  settings: settingsView({ experiments: experimentsOn(EXPERIMENT.SKILLS) }),
+  settings: settingsView(),
   accountDrawn: true,
   capabilities: DESKTOP_CAPABILITIES,
   workspace: { ...TEAM, role: WORKSPACE_ROLE.ADMIN },
@@ -300,7 +301,7 @@ function labelsFound(query: string, input: SettingsSearchInput = FULL_INPUT): re
 }
 
 test("skills and rename each find the row the page draws", () => {
-  assert.ok(labelsFound("skills").includes("Add skill"));
+  assert.ok(labelsFound("skills").includes("New skill"));
   assert.deepEqual(labelsFound("rename"), ["Rename workspace"]);
 });
 
@@ -326,9 +327,9 @@ test("cli sign-in and set up the cli each find the CLI section's row", () => {
 
 test("renaming needs a workspace the reader manages that is not their own first", () => {
   assert.equal(
-    labelsFound("add skill", { ...FULL_INPUT, workspace: undefined }).includes("Add skill"),
+    labelsFound("new skill", { ...FULL_INPUT, workspace: undefined }).includes("New skill"),
     false,
-    "the Skills page draws no Add skill while its workspace is unread or failed",
+    "the Skills page draws no New skill while its workspace is unread or failed",
   );
   assert.deepEqual(labelsFound("rename", { ...FULL_INPUT, workspace: TEAM }), []);
   assert.deepEqual(

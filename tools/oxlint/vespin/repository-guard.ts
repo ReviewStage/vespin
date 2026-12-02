@@ -7,6 +7,7 @@ import { catalogExamplesGuard } from "./guards/catalog-examples.ts";
 import type { RepositoryGuard } from "./guards/guard.ts";
 import { launchBundleGuard } from "./guards/launch-bundle.ts";
 import { probeFixturesGuard } from "./guards/probe-fixtures.ts";
+import { standardRunnersGuard } from "./guards/standard-runners.ts";
 import { webPagesGuard } from "./guards/web-pages.ts";
 
 /**
@@ -31,6 +32,7 @@ const GUARDS: Readonly<Record<string, RepositoryGuard>> = {
   "catalog-examples": catalogExamplesGuard,
   "launch-bundle": launchBundleGuard,
   "probe-fixtures": probeFixturesGuard,
+  "standard-runners": standardRunnersGuard,
   "web-pages": webPagesGuard,
 };
 

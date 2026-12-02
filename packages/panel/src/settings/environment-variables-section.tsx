@@ -995,6 +995,7 @@ export function EnvironmentVariablesSection({
             <ReadFailed
               line={VARIABLE_WORDS.READ_FAILED}
               surface={FAILURE_SURFACE.WORKSPACE_ENVIRONMENT_READ}
+              error={environment.error}
               onRetry={() => void environment.refetch()}
             />
           </SettingsSection>

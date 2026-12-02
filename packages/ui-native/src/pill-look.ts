@@ -5,7 +5,12 @@ import { PILL_KIND, type Pill } from "@repo/features/pill-words";
 import { CHIP_MARK, type ChipMarkOf } from "./chip-mark-model.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { GLYPH, type Glyph } from "./glyph.js";
-import { managerFaceAsset, managerFaceEdge, managerFaceFill } from "./manager-face-look.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import {
   MARKDOWN_BLOCK,
   MARKDOWN_RUN,
@@ -40,9 +45,10 @@ function chipLead(
 
   if (mark?.kind !== CHIP_MARK.MANAGER) return { glyph: ENTITY_GLYPH[chip.entity] };
 
-  const glyph = managerFaceAsset(mark.face, false);
+  // Note that a Lucide face leads the pill as its glyph, in the pill's own ink, since a pill's glyph takes no color of its own.
+  const glyph = managerFaceGlyph(mark.face) ?? managerFaceAsset(mark.face, false);
 
-  if (mark.face.emoji === undefined) return { glyph };
+  if (mark.face.emoji === undefined || mark.face.glyph !== undefined) return { glyph };
 
   return {
     glyph,

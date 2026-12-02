@@ -29,17 +29,25 @@ import {
   type RefusedCall,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
 import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
+import { providerOf } from "@repo/features/model-label";
 import {
   modelSearchRows,
   pickedModelId,
   readModelChoice,
   speedRead,
 } from "@repo/features/model-search";
-import type { CatalogModel, MacOffer, ModelChoice, ModelsAnswer } from "@repo/features/models-wire";
+import {
+  type CatalogModel,
+  type MacOffer,
+  MODEL_PROVIDER,
+  type ModelChoice,
+  type ModelsAnswer,
+} from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
 import {
@@ -59,7 +67,9 @@ import {
   selectModels,
   selectRepositoryList,
   selectRunsOnPick,
+  selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
   type ModelOption,
@@ -202,22 +212,42 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
+/** Whether the workspace has Gemini on, so its models are offered there (`modelsInWorkspace`); off while none is named or read. */
+export function useGeminiOn(workspaceId: string | undefined): boolean {
+  const select = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
+    [workspaceId],
+  );
+
+  return useQuery({ ...appStateQuery, select }).data === true;
+}
+
 /**
- * The models the account may start an agent on, followed while the sheet
+ * The models the account may start an agent on in the workspace named,
+ * Gemini's only where it has Gemini on, followed while the sheet
  * stands, and the model and effort picked among them: the account's default
  * until a pick is made, and on a change of model the effort the panel's
  * menu keeps (`effortFor`). A sheet opened from a suggestion starts on the
  * suggestion's model and effort (`seed`), as the panel's draft lays them on
  * its chip.
  */
-export function useModelPick(seed?: ModelChoice): ModelPick {
+export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
   const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const catalog = read?.models ?? NO_MODELS;
+  const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
+  const geminiOn = useGeminiOn(workspaceId);
+
+  // Note that a pick of Gemini's stands only while the workspace has Gemini on, so a sheet moved to a workspace with it off stands on the default again.
+  const picked =
+    kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : kept;
+
+  const listed = read?.models ?? NO_MODELS;
+  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const shown = picked ?? fallback;
   const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
   const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);

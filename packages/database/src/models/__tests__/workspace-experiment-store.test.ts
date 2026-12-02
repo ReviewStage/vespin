@@ -9,6 +9,7 @@ import { user } from "../../schemas/auth.js";
 import { workspaceExperiment } from "../../schemas/workspace-experiment.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import {
+  experimentOnInAnyWorkspaceOf,
   graduatedOnSince,
   setWorkspaceExperiment,
   workspaceExperimentOn,
@@ -112,6 +113,41 @@ it.layer(getTestDB())("a workspace's experiments", (it) => {
           [Option.some(turnedOn), Option.none(), Option.none()],
         );
         assert.deepEqual(yield* workspaceExperimentsOf(acme), []);
+      }),
+  );
+
+  it.effect(
+    "read as on for a member of a workspace that turned one on, and for no one outside it",
+    () =>
+      Effect.gen(function* () {
+        const [ada, bob] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(ada);
+        yield* openWorkspace(bob);
+        const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI);
+        yield* setWorkspaceExperiment({
+          organizationId: acme,
+          experiment: EXPERIMENT.GEMINI,
+          on: true,
+          by: ada,
+        });
+
+        const read = {
+          ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI),
+          bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.GEMINI),
+          other: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS),
+        };
+
+        yield* setWorkspaceExperiment({
+          organizationId: acme,
+          experiment: EXPERIMENT.GEMINI,
+          on: false,
+          by: ada,
+        });
+        const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.GEMINI);
+
+        assert.equal(before, false);
+        assert.deepEqual(read, { ada: true, bob: false, other: false });
+        assert.equal(after, false);
       }),
   );
 });

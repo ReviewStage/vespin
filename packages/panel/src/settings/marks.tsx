@@ -1,14 +1,20 @@
+import { failureFactsSchema } from "@repo/features/failure-facts";
 import type { FailureAbout, FailureSurface } from "@repo/features/shown-failure";
 import { ErrorState, SettingsLine } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { unreadShown } from "../failure-report.js";
+import { Predicate, Schema } from "effect";
+import { actFailureFacts } from "../act.js";
+import { readFailedShown } from "../failure-report.js";
+
+const isFailureFacts = Schema.is(failureFactsSchema);
 
 /** A card's line where the read of its rows did not land: the read failure, then Retry, in the rows' place. */
 export function ReadFailed({
   line,
   surface,
   about,
+  error,
   onRetry,
 }: {
   line: string;
@@ -16,11 +22,23 @@ export function ReadFailed({
   surface: FailureSurface;
   /** The ids the read was about, which its report names too. */
   about?: FailureAbout;
+  /**
+   * What the read failed with (its act's refusal, its live read's failure,
+   * or the failure its act answered), whose report carries what failed
+   * beneath it where the host named it, and unread where it did not.
+   * Required, so no read's failure is reported without it; `undefined` only
+   * where the read holds nothing beneath it.
+   */
+  error: unknown;
   onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
+  // What failed beneath, as the host named it: an act's refusal's facts, or the facts a live read's failure (`LiveReadFailed`) or a failure answered in band carries as its cause.
+  const cause = Predicate.hasProperty(error, "cause") ? error.cause : undefined;
+  const beneath = actFailureFacts(error) ?? (isFailureFacts(cause) ? cause : undefined);
+
   return (
     <SettingsLine>
-      <ErrorState failure={unreadShown(surface, about)} onRetry={onRetry}>
+      <ErrorState failure={readFailedShown(surface, beneath, about)} onRetry={onRetry}>
         {line}
       </ErrorState>
     </SettingsLine>

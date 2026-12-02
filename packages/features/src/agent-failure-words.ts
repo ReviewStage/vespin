@@ -1,15 +1,11 @@
-import {
-  AGENT_FAILURE,
-  AGENT_RUNTIME,
-  type AgentFailure,
-  type NativeAgentRuntime,
-} from "./agent-wire.js";
+import { AGENT_FAILURE, type AgentFailure, type NativeAgentRuntime } from "./agent-wire.js";
 import {
   DEVICE_LAUNCH_STEP,
   DEVICE_LAUNCH_UNSTARTED,
   type DeviceLaunchStep,
   type DeviceLaunchUnstarted,
 } from "./device-agent-wire.js";
+import { HARNESS_SPEC } from "./harness-spec.js";
 
 /**
  * agent-failure-words.ts -- why an agent's turn failed, in the words the window says it in: one phrase per failure word the service answers.
@@ -86,13 +82,6 @@ const LAUNCH_STOPPED_WORDS = {
   [DEVICE_LAUNCH_STEP.STARTING]: "starting the agent",
 } as const satisfies Record<DeviceLaunchStep, string>;
 
-/** The harness a launch stopped starting, by name. */
-const HARNESS_NAMES = {
-  [AGENT_RUNTIME.CLAUDE_CODE]: "Claude Code",
-  [AGENT_RUNTIME.CODEX]: "Codex",
-  [AGENT_RUNTIME.CURSOR]: "Cursor",
-} as const satisfies Record<NativeAgentRuntime, string>;
-
 /** Why a host's launch never started, by the reason the host said, as the sentence that says it and how to mend it. */
 const LAUNCH_UNSTARTED_WORDS = {
   [DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN]:
@@ -115,7 +104,7 @@ export function launchStoppedWords(
 
   const doing =
     step === DEVICE_LAUNCH_STEP.STARTING && runtime !== undefined
-      ? `starting ${HARNESS_NAMES[runtime]}`
+      ? `starting ${HARNESS_SPEC[runtime].name}`
       : LAUNCH_STOPPED_WORDS[step];
 
   return `The machine couldn't start this agent: it failed while ${doing}. Send a message to try again.`;

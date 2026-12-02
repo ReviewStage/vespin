@@ -1464,17 +1464,12 @@ const findSettledStamps = SqlSchema.findAll({
 /**
  * The open items on the tasks of the account's workspaces, whichever
  * member's agent posted each, but those that are their agent's turn
- * (`AGENTS_TURN`): the rows the account's read of what waits names. Those
- * on no task, a Manager's, are among them only where `taskless`, for a
- * build that reads a null task (`tasklessLiveParam`).
+ * (`AGENTS_TURN`): the rows the account's live read of what waits names,
+ * those on no task, a Manager's, among them; the held reads drop those on
+ * no task, since their rows each name a task.
  */
-function accountWaiting(userId: string, taskless = false) {
-  return and(
-    taskless ? undefined : isNotNull(inboxItem.taskId),
-    itemVisibleTo(userId),
-    eq(inboxItem.status, INBOX_STATUS.OPEN),
-    not(AGENTS_TURN),
-  );
+function accountWaiting(userId: string) {
+  return and(itemVisibleTo(userId), eq(inboxItem.status, INBOX_STATUS.OPEN), not(AGENTS_TURN));
 }
 
 /**
@@ -1585,7 +1580,8 @@ const findWaitingItems = SqlSchema.findAll({
         })
         .from(inboxItem)
         .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
-        .where(accountWaiting(userId))
+        // Note that an item on no task is left out, because this read's rows each name a task.
+        .where(and(isNotNull(inboxItem.taskId), accountWaiting(userId)))
         .orderBy(...LATEST_FIRST),
     ),
 });
@@ -1600,7 +1596,13 @@ const findWaitingStamps = SqlSchema.findAll({
         .select(stampColumns(userId))
         .from(inboxItem)
         .leftJoin(task, eq(task.id, inboxItem.taskId))
-        .where(or(accountWaiting(userId), accountUnreadSettled(userId)))
+        .where(
+          or(
+            // Note that an item on no task is left out, because this read's rows each name a task.
+            and(isNotNull(inboxItem.taskId), accountWaiting(userId)),
+            accountUnreadSettled(userId),
+          ),
+        )
         .orderBy(...LATEST_FIRST),
     ),
 });
@@ -1663,15 +1665,14 @@ export function accountInboxTaskIds(userId: string): SQL {
  * in epoch milliseconds, so a row decodes as the held read's entry does. The order is the reader's to keep, since Realtime keeps none.
  * The account's failed runs are its binding's own (`../live/reads/account-inbox.ts`).
  * An item on no task, a Manager's thread, waits in `items` with a null
- * task only where `taskless`, the build reading reads one, so the Dock
- * counts it as a task's; an older build fails its whole answer on a null.
+ * task, so the Dock counts it as a task's.
  * The parts named for agents with no task, and the automations and agents
  * holding them (`taskless`, `automations`, `agents`), answer no rows, and
  * stand because a released desktop follows them: each still joins its
  * items' agents and their automations, so its columns read as they did,
  * and takes no row.
  */
-export function accountInboxLiveStatements(userId: string, served: { readonly taskless: boolean }) {
+export function accountInboxLiveStatements(userId: string) {
   const { parts } = ACCOUNT_INBOX_READ;
 
   const items = liveRowsStatement(
@@ -1703,7 +1704,7 @@ export function accountInboxLiveStatements(userId: string, served: { readonly ta
         .select(selection)
         .from(inboxItem)
         .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
-        .where(accountWaiting(userId, served.taskless)),
+        .where(accountWaiting(userId)),
   );
 
   const taskless = liveRowsStatement(
@@ -1986,34 +1987,28 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined) {
  * carries `channelId`, the item's workspace in its place, because a desktop
  * from before the inbox's channels were removed decodes a stamp without it
  * as no stamp: the key goes with the minimum supported desktop version.
- * An item on no task is carried only where `taskless`, for a build that
- * reads one.
  */
 export function accountItemsLiveStatements(reader: AccountItemsReader, since: Date) {
   return accountItemsOf(reader, sql`true`, gte(inboxItem.updatedAt, since));
 }
 
-/** Whose items an account-wide read carries: the reader's, settled ones since `settledSince`, and those on no task only where `taskless`. */
+/** Whose items an account-wide read carries: the reader's, settled ones since `settledSince`. */
 export interface AccountItemsReader {
   readonly userId: string;
   readonly settledSince: Date;
-  readonly taskless: boolean;
 }
 
 /**
  * Every item an account-wide read carries for its reader: those the account
- * may read, those on no task only where `taskless`, and the
- * settled ones by `settledSince`, as `accountItemsLiveStatements` reads
+ * may read, and the settled ones by `settledSince`, as `accountItemsLiveStatements` reads
  * them; where a whole answer in pages reads its parents
  * (`../live/reads/inbox-items.ts`).
  */
-export function accountItemsCarried({ userId, settledSince, taskless }: AccountItemsReader): SQL {
+export function accountItemsCarried({ userId, settledSince }: AccountItemsReader): SQL {
   return (
     and(
       // Every item the account may read, as its read of what waits names them (`accountWaiting`).
       itemVisibleTo(userId),
-      // Note that an item on no task is carried only where the build reads one, because a build before `HOSTED_API_VERSION` 6 fails its whole answer on one null task.
-      taskless ? undefined : isNotNull(inboxItem.taskId),
       withinWindow(userId, settledSince),
     ) ?? sql`true`
   );
@@ -2048,18 +2043,12 @@ export interface OlderItemsPast {
 
 /**
  * The items an account-wide read leaves out by the clock alone: those the
- * account may read, on no task only where `taskless`, that its window does
+ * account may read that its window does
  * not carry (`withinWindow`), so every item the reader may read stands in
  * exactly one of the two.
  */
-function accountOlderItems({ userId, settledSince, taskless }: AccountItemsReader): SQL {
-  return (
-    and(
-      itemVisibleTo(userId),
-      taskless ? undefined : isNotNull(inboxItem.taskId),
-      not(withinWindow(userId, settledSince)),
-    ) ?? sql`false`
-  );
+function accountOlderItems({ userId, settledSince }: AccountItemsReader): SQL {
+  return and(itemVisibleTo(userId), not(withinWindow(userId, settledSince))) ?? sql`false`;
 }
 
 /** The account's older items past `past`, where it names one. */
@@ -2376,16 +2365,9 @@ function itemHolding(token: string): SQL | undefined {
   return or(ilike(inboxItem.title, pattern), inThread, inTaskName, inAgentName);
 }
 
-/** Whose items an Inbox search finds: the reader's, those on no task only where `taskless`, as `AccountItemsReader` names them, of any age. */
-export interface InboxSearchReader {
-  readonly userId: string;
-  readonly taskless: boolean;
-}
-
 /**
  * The inbox items a search's `query` finds, by id, the latest changed first:
- * every item the account may read (`itemVisibleTo`), those on no task only
- * where `taskless`, of any age, every word of the query (`searchTokens`, as
+ * every item the account may read (`itemVisibleTo`), of any age, every word of the query (`searchTokens`, as
  * the client splits one) held by its title, its thread, or its holder's name
  * (`itemHolding`), each word by any of them, at most `INBOX_SEARCH_LIMIT`. A
  * query of no words finds none, and reads nothing. Note that the words are
@@ -2396,37 +2378,28 @@ export interface InboxSearchReader {
  * its parts' statements.
  */
 export function findInboxSearchHits(
-  { userId, taskless }: InboxSearchReader,
+  userId: string,
   query: string,
 ): InboxStoreEffect<readonly string[]> {
   const tokens = searchTokens(query);
 
   if (tokens.length === 0) return Effect.succeed([]);
 
-  return Effect.map(findSearchHits({ userId, taskless, tokens }), (rows) =>
-    rows.map((row) => row.id),
-  );
+  return Effect.map(findSearchHits({ userId, tokens }), (rows) => rows.map((row) => row.id));
 }
 
 const findSearchHits = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
-    taskless: Schema.Boolean,
     tokens: Schema.Array(Schema.String),
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, taskless, tokens }) =>
+  execute: ({ userId, tokens }) =>
     Database.use((db) =>
       db
         .select({ id: inboxItem.id })
         .from(inboxItem)
-        .where(
-          and(
-            itemVisibleTo(userId),
-            taskless ? undefined : isNotNull(inboxItem.taskId),
-            ...tokens.map(itemHolding),
-          ),
-        )
+        .where(and(itemVisibleTo(userId), ...tokens.map(itemHolding)))
         .orderBy(...LATEST_FIRST)
         .limit(INBOX_SEARCH_LIMIT),
     ),

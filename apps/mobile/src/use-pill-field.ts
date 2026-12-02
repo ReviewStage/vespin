@@ -182,7 +182,8 @@ export function usePillField(
       onPicturePress: (name) => {
         const source = thumbnails.get(name) ?? attached.find((each) => each.name === name)?.address;
 
-        if (source !== undefined) view?.([{ source, title: name, subtitle: undefined }], 0);
+        if (source !== undefined)
+          view?.([{ source, title: name, subtitle: undefined, caption: undefined }], 0);
       },
     },
     mentions: {

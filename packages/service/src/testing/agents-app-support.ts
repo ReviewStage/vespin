@@ -91,7 +91,6 @@ import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { type InboxTitleModelOf, inboxProcedures } from "../inbox/inbox-procedures.js";
 import type { postInboxThread } from "../inbox/inbox-store.js";
 import { type MemberMcpAuth, memberMcpApp } from "../member-mcp/app.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { PageLinks } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
@@ -121,6 +120,7 @@ import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
+import { hostedFetchAsClient } from "./hosted-client.js";
 
 export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
@@ -580,7 +580,7 @@ export const standing = (
     // One cache of the kept published answers for both resources that read them, as the hosted router hands it.
     const shared = { ...seams, published: instancePublishedCache() };
 
-    const routed = hostedFetch({
+    const routed = hostedFetchAsClient({
       agentPullRequests: agentPullRequestProcedures(shared),
       agents: agentsProcedures({
         ...shared,

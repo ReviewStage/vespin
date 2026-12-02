@@ -27,6 +27,7 @@ import type { GitHubPerson, ReactionGroup } from "@repo/features/agent-wire";
 import {
   ADD_REACTION_WORDS,
   REACTION_FACES,
+  reactedWho,
   reactedWords,
 } from "@repo/features/pull-request-model";
 import {
@@ -139,6 +140,9 @@ interface PillPress {
   readonly waiting: boolean;
 }
 
+/** The reader, as a reaction's givers name them. */
+const READER_WORDS = "You";
+
 /** One reaction, its tooltip naming who gave it: a press where it may be changed. */
 function ReactionPill({
   reaction,
@@ -153,15 +157,25 @@ function ReactionPill({
   const { members, readerId, former } = useMemberDirectory();
   const face = REACTION_FACES[reaction.content];
 
-  const names = (reaction.by ?? []).map((person, at) =>
-    actorName(githubActor(person, { members, readerId, former }), { sentence: at > 0 }),
+  const actors = (reaction.by ?? []).map((person) =>
+    githubActor(person, { members, readerId, former }),
   );
+
+  // Note that a read names no one where the reader alone gave it, so the reader stands first where their mark says they did and the names leave them out.
+  const named = actors.some((actor) => actor.kind === ACTOR_KIND.PERSON && actor.you);
+  const lead = mine && !named ? [READER_WORDS] : [];
+
+  const names = [
+    ...lead,
+    ...actors.map((actor, at) => actorName(actor, { sentence: lead.length + at > 0 })),
+  ];
 
   return (
     <ReactionChip
       emoji={face.emoji}
       count={reaction.count}
       label={reactedWords(names, reaction.count, face.name)}
+      card={{ who: reactedWho(names, reaction.count), what: `reacted with ${face.name}` }}
       reacted={mine}
       onPress={press?.onPress}
       busy={press?.busy}

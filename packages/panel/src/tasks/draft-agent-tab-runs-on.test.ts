@@ -134,7 +134,7 @@ async function mount(draft: AgentDraft, agents: readonly AgentSummary[] = AGENTS
       },
     });
 
-    return createElement(DraftAgentTab, { draft: held, control });
+    return createElement(DraftAgentTab, { draft: held, control, workspaceId: undefined });
   }
 
   await writeHandedAppState();

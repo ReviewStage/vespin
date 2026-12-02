@@ -63,6 +63,18 @@ export const ACCOUNT_ASK_ACT_KIND = {
   CHATGPT_DEVICE_WAIT: "chatGpt.device.wait",
   CHATGPT_DEVICE_CANCEL: "chatGpt.device.cancel",
   /**
+   * Settings › Agents › Gemini › Connect: a Google AI plan's login through
+   * `agy`'s own login, run by the service in a sandbox of the account's,
+   * begun, waited on while the host asks after it on its interval until it
+   * moves on, handed the code Google showed, and withdrawn. The answers
+   * carry the address to sign in at and, once connected, the keys as the
+   * service then holds them, never a token; the code crosses once, to `agy`.
+   */
+  GEMINI_PLAN_START: "gemini.plan.start",
+  GEMINI_PLAN_WAIT: "gemini.plan.wait",
+  GEMINI_PLAN_CODE: "gemini.plan.code",
+  GEMINI_PLAN_CANCEL: "gemini.plan.cancel",
+  /**
    * Settings › Integrations › GitHub: the member's own classic GitHub
    * personal access token held for the window while it holds the stream
    * open, asked again at once, saved, and removed. The hold's stream carries
@@ -785,15 +797,6 @@ export const MAC_PHOTO_ACT_KIND = {
 } as const;
 
 /**
- * The skills this Mac's own coding agents keep (`mac-skills.ts`), read from
- * their skills folders by the desktop's main, which Settings › Skills asks
- * as its Bring in from your Mac opens.
- */
-export const MAC_SKILLS_ACT_KIND = {
-  MAC_SKILLS_READ: "macSkills.read",
-} as const;
-
-/**
  * A shell on this Mac (`mac-shells.ts`): the developer's login shell opened
  * in a folder for the asking panel, attached, and closed, answered by the
  * desktop's main, which holds it; and a local agent's run action run in its
@@ -1081,7 +1084,6 @@ export const PORT_ACT_KIND = {
   ...MACHINE_COMMAND_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
@@ -1151,6 +1153,10 @@ export const PORT_ACT_USE = {
   CHATGPT_DEVICE_START: ACT_USE.WRITE,
   CHATGPT_DEVICE_WAIT: ACT_USE.WRITE,
   CHATGPT_DEVICE_CANCEL: ACT_USE.WRITE,
+  GEMINI_PLAN_START: ACT_USE.WRITE,
+  GEMINI_PLAN_WAIT: ACT_USE.WRITE,
+  GEMINI_PLAN_CODE: ACT_USE.WRITE,
+  GEMINI_PLAN_CANCEL: ACT_USE.WRITE,
   GITHUB_TOKEN_FOLLOW: ACT_USE.READ,
   GITHUB_TOKEN_RETRY: ACT_USE.READ,
   GITHUB_TOKEN_SAVE: ACT_USE.WRITE,
@@ -1335,8 +1341,6 @@ export const PORT_ACT_USE = {
 
   MAC_RESOURCES_READ: ACT_USE.FETCH,
 
-  MAC_SKILLS_READ: ACT_USE.FETCH,
-
   MAC_SHELL_MIRROR: ACT_USE.WRITE,
   MAC_SHELL_OPEN: ACT_USE.WRITE,
   MAC_SHELL_ATTACH: ACT_USE.WRITE,
@@ -1519,7 +1523,6 @@ export const PLATFORM_PORT_ACT_KIND = {
   ...MAC_APP_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...TERMINAL_ACT_KIND,

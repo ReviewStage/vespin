@@ -23,17 +23,33 @@ env:
     timeout: 5000
 - takeScreenshot: inbox-feed-large
 # A deep scroll lands on threads far down the feed, each card's box built as
-# it comes on screen.
-- repeat:
-    times: 8
+# it comes on screen. Note that an iPad's feed is the column beside the page
+# it opens, and a swipe at the window's middle lands on that page and never
+# moves the feed, so there the column is drawn up through
+# `subflows/to-row.yaml`, which knows where the column stands beside the
+# sidebar, rather than flicked here.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          direction: UP
-          duration: 200
-- scrollUntilVisible:
-    element: "Round to even, as the ledger does.*"
-    direction: DOWN
-    timeout: 20000
+      - repeat:
+          times: 8
+          commands:
+            - swipe:
+                direction: UP
+                duration: 200
+      - scrollUntilVisible:
+          element: "Round to even, as the ledger does.*"
+          direction: DOWN
+          timeout: 20000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/to-row.yaml
+          env:
+            ROW: "Round to even, as the ledger does.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-large-deep

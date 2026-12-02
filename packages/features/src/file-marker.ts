@@ -327,3 +327,94 @@ export function placedFiles<T>(
 
   return { unplaced, runs };
 }
+
+/** How `markedPictures` reads and renames a message's files, whatever shape its caller keeps them in. */
+export interface MarkedPicturesOf<T> {
+  readonly nameOf: (file: T) => string;
+  readonly isPicture: (file: T) => boolean;
+  readonly renamed: (file: T, name: string) => T;
+}
+
+/** A person's words and files as `markedPictures` answers them: every picture named by a marker in the words. */
+export interface MarkedPictures<T> {
+  readonly words: string;
+  readonly files: readonly T[];
+}
+
+/** Whether the words open on a Markdown block of their own, indented code, a heading, a list, a quote, a fence, a table, or a link's definition, which a marker written before it on its line would turn into words. */
+const OPENS_BLOCK = /^(?: {4}|\t|\s*(?:[#>*+|`~-]|\d+[.)]\s|\[[^\]\n]+\]:))/u;
+
+/**
+ * A person's words and files with each picture they put in named by a
+ * marker in the words, so every surface draws each as the chip its marker
+ * draws: a picture a marker already names stands where it is named, and one
+ * no marker names, as a Slack message's or a line of pictures alone, is
+ * marked at the start of the words, or alone where there are none, under
+ * the name the box would attach it as (`attachedPictureName`): its own file's
+ * name where it has one ("[File: invite-preview.png]"), and the next
+ * picture's for a nameless paste, Slack's "image.png" among them
+ * ("[Picture 2]"). Note that a new name is one no marker or other file of the
+ * message holds, so it never names another file; the files keep their order,
+ * and a file a marker names, or that is no picture, keeps its name.
+ */
+export function markedPictures<T>(
+  words: string,
+  files: readonly T[],
+  of: MarkedPicturesOf<T>,
+): MarkedPictures<T> {
+  const markers = fileMarkers(words);
+  const placed = new Set<number>();
+
+  // Note that a marker names the first file of its name alone, a picture's marker an image alone, as the panel's words place them, so a later file of that name is marked on its own.
+  for (const name of new Set(markers.map((marker) => marker.name))) {
+    const index = files.findIndex(
+      (file) => of.nameOf(file) === name && (!isPictureName(name) || of.isPicture(file)),
+    );
+
+    if (index !== -1) placed.add(index);
+  }
+
+  // Note that every name a marker, a placed file, or a file that is no picture holds is taken, and every picture's name the files hold, so a new one names nothing else.
+  const taken = new Set([
+    ...markers.map((marker) => marker.name),
+    ...files.flatMap((file, index) => {
+      const name = of.nameOf(file);
+
+      return placed.has(index) || isPictureName(name) || !of.isPicture(file) ? [name] : [];
+    }),
+  ]);
+
+  const lead: string[] = [];
+
+  const marked = files.map((file, index) => {
+    if (placed.has(index) || !of.isPicture(file)) return file;
+    const own = of.nameOf(file);
+
+    const placedOwn = files.some(
+      (other, at) => at !== index && placed.has(at) && of.nameOf(other) === own,
+    );
+
+    // Note that a picture keeps its own name where it is free, as the box names one (`attachedPictureName`): a real file's name, or the picture's it was attached as, and a nameless paste, "image.png", the next picture's.
+    const free = !placedOwn && !lead.includes(fileMarker(own));
+
+    const name = isPictureName(own)
+      ? free
+        ? own
+        : nextPictureName(taken)
+      : attachedPictureName(own, taken);
+
+    taken.add(name);
+    lead.push(fileMarker(name));
+
+    return name === own ? file : of.renamed(file, name);
+  });
+
+  if (lead.length === 0) return { words, files };
+
+  const led =
+    words.trim() === ""
+      ? lead.join(" ")
+      : `${lead.join(" ")}${OPENS_BLOCK.test(words) ? "\n\n" : " "}${words}`;
+
+  return { words: led, files: marked };
+}

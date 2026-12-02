@@ -16,6 +16,7 @@
  * window draws it at once while it is asked, and the ask's answer replaces it.
  */
 
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   Deferred,
   type Duration,
@@ -24,6 +25,7 @@ import {
   MutableHashMap,
   Option,
   Queue,
+  Result,
   Schedule,
   type Scope,
   Stream,
@@ -71,6 +73,13 @@ export interface HeldFetch<Key, Rows> {
 const landed = (waiting: readonly Deferred.Deferred<void>[]) =>
   Effect.forEach(waiting, (each) => Deferred.succeed(each, undefined), { discard: true });
 
+/** A fetch's ask that answered no rows, failing with what failed beneath it where the call said (`heldFetch`'s `fetch`), and none where it did not. */
+export function unfetched(
+  cause: FailureFacts | undefined,
+): Effect.Effect<Option.Option<never>, FailureFacts> {
+  return cause === undefined ? Effect.succeed(Option.none()) : Effect.fail(cause);
+}
+
 /**
  * A read the windows hold by key, fetched of the service as `fetch` asks it
  * and laid on its slice (`heldSlice`): asked as a window holds a key no
@@ -85,11 +94,16 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly gate: () => boolean;
   /** The windows coming forward, on each of which every key a window holds is asked again. */
   readonly focus: WindowFocus;
-  /** One ask of `key`'s read, given what it holds now: what it answered, or none where it was refused or not answered. */
+  /**
+   * One ask of `key`'s read, given what it holds now: what it answered, or
+   * none where it was refused or not answered; failing with the facts of
+   * what failed beneath an ask the service did not answer, which a window
+   * that draws the read failed reports.
+   */
   readonly fetch: (
     key: Key,
     held: AppHostReads[Slice] | undefined,
-  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>>;
+  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>, FailureFacts>;
   /** How often a key a window holds is asked again besides; never where it is not given. */
   readonly every?: Duration.Input;
   /** What `key` last answered as kept across a launch, which `seed` lays; none keeps nothing. */
@@ -140,13 +154,14 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
             loop.overtaken = false;
 
             return Effect.gen(function* () {
-              const rows = yield* options.fetch(key, answers.rows());
+              const fetched = yield* Effect.result(options.fetch(key, answers.rows()));
               loop.asking = false;
+              const rows = Result.getOrElse(fetched, () => Option.none<AppHostReads[Slice]>());
 
               // Note that an answer asked before a write that answered the read whole is older than what that write laid.
               if (loop.overtaken) loop.overtaken = false;
               else if (Option.isSome(rows)) answers.answered(rows.value);
-              else answers.unanswered();
+              else answers.unanswered(Result.isFailure(fetched) ? fetched.failure : undefined);
             }).pipe(Effect.ensuring(landed(landing)));
           });
 

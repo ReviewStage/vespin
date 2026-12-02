@@ -12,6 +12,16 @@ import {
   type AgentStatus,
   type AgentSummary,
 } from "@repo/features/agent-wire";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import {
+  FEED_BADGE,
+  type FeedAgent,
+  type FeedBadge,
+  type FeedBadgeAt,
+  type FeedSources,
+  feedBadge,
+  inboxFeedEntries,
+} from "@repo/features/inbox-feed-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { SOUND_WHEN, type SoundWhen } from "@repo/settings";
 import type { CompletionSound } from "@repo/wire/app-settings";
@@ -79,11 +89,16 @@ import type { ListMove } from "./list-moves.js";
  * agent. Of those, only the items of agents the account started wait on
  * it, since an agent runs on its starter's keys and asks its starter: each
  * answer is written whole as each task's open items of those, which the
- * sidebar counts, and the Dock's badge counts them as the Inbox's Open
- * lists them: every one, a question and a notice not yet acknowledged
- * alike, but those whose reminder is set for later than now, each counted
- * again the moment its reminder comes due; every task holding any
- * member's item is listed for the Inbox. The same read carries the newest
+ * sidebar counts; every task holding any member's item is listed for the
+ * Inbox. The Dock's badge is Slack's, while the account has the Inbox feed
+ * on: how many of the feed's threads need the developer, every workspace's,
+ * by the rule the sidebar's Inbox row counts each workspace's by, else a dot
+ * where one is unread, else nothing (`feedBadge`), read from the feed the
+ * windows draw (`inboxFeed`) and weighed again as each reminder in it comes
+ * due. While the account has the feed off, it counts what waits as the
+ * Inbox's Open lists it: every open item, a question and a notice not yet
+ * acknowledged alike, but those whose reminder is set for later than now,
+ * each counted again the moment its reminder comes due. The same read carries the newest
  * run of each of the account's own automations that failed to start lately,
  * which is written for the window's Automations to mark until that
  * automation is opened, and counts on no badge, since nothing answers it.
@@ -157,8 +172,8 @@ export interface AgentNotice {
  */
 export interface AgentNoticeDoorsSurface {
   post(notice: AgentNotice): void;
-  /** How many inbox items wait across the account as the Inbox's Open lists them, which the Dock's badge counts; none clears it. */
-  badge(count: number): void;
+  /** What the Dock's badge says of the account's Inbox, every workspace's: how many threads need the developer, a dot where none does but one is unread, or nothing (`agent-notices.ts`'s `badgeAt`). */
+  badge(badge: FeedBadge): void;
   /** Plays the sound once, in one window of the app: the desktop's focused panel or its main one, or the web's tab. */
   chime(sound: CompletionSound): void;
 }
@@ -191,7 +206,7 @@ function guardedDoors(
 
   return {
     post: guarded("post", (notice: AgentNotice) => doors.post(notice)),
-    badge: guarded("badge", (count: number) => doors.badge(count)),
+    badge: guarded("badge", (badge: FeedBadge) => doors.badge(badge)),
     chime: guarded("chime", (sound: CompletionSound) => doors.chime(sound)),
   };
 }
@@ -213,6 +228,8 @@ export interface AgentNoticesDependencies {
   accounts: Stream.Stream<string | undefined>;
   /** Where each task's waiting items, and every task holding an item, are written, for the window's Inbox. */
   onInboxChanged: (inbox: AppInboxSlice) => void;
+  /** The account's Inbox feed as the windows draw it, every workspace's, at each change, which the Dock's badge counts while the account has the feed on; none while it has it off, or nobody is signed in. */
+  inboxFeed: Stream.Stream<InboxFeedCounted | undefined>;
   /** When a sound plays as news is heard, and which, read as each piece of news lands. */
   sound: () => SoundChoice;
   /** Whether the account turned notifications on (`turnNotifications`), read as each piece of news lands and again as its notification is posted. */
@@ -223,6 +240,9 @@ export interface AgentNoticesDependencies {
   open: (place: LinkDestination) => void;
   report: (line: string) => void;
 }
+
+/** What the Dock counts of the account's Inbox feed: what the feed is read from, weighed at each instant the badge is drawn. */
+export type InboxFeedCounted = Omit<FeedSources<unknown, InboxRow, FeedAgent>, "now" | "managerId">;
 
 export interface AgentNotices {
   /** Agents as an answer carried them: a task's list, or the one a Start or a Stop answered. */
@@ -340,6 +360,9 @@ function dueBy(now: number): (item: { readonly remindAt?: number | null }) => bo
 
 /** What an answer of the inbox read carries that the window and the Dock are told of. */
 type InboxAnswered = Pick<AccountInboxAnswer, "items" | "tasks" | "failedRuns">;
+
+/** Nothing waiting, as the inbox stands before an account's first answer and after it signs out. */
+const NOTHING_WAITING: InboxAnswered = { items: [], tasks: [] };
 
 /** Whether two answers list the same tasks holding items, alike in order, count, To do count, and instant: a read mark moves the To do count alone. */
 function sameTasks(one: readonly AccountInboxTask[], other: readonly AccountInboxTask[]): boolean {
@@ -541,14 +564,39 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
     /** The wait for the next reminder of the answer last written to come due, which the next answer replaces. */
     const reminders = yield* FiberHandle.make<void>();
 
+    /** What waits on the account as the inbox read last answered it, which the Dock counts while the account has the feed off. */
+    let badged: InboxAnswered = NOTHING_WAITING;
+    /** The account's Inbox feed, which the Dock counts while the account has it on; none while it has it off. */
+    let feed: InboxFeedCounted | undefined;
+
     /**
-     * What waits in the inbox that the Dock counts, as the Inbox's Open lists
-     * it: every open item, a question or a notice not yet acknowledged, but
-     * one whose reminder is set for later than `now`. Note that it is the
+     * The Dock's badge as the Inbox's Open lists what waits, while the
+     * account has the feed off: a count of every open item, a question or a
+     * notice not yet acknowledged, but one whose reminder is set for later
+     * than `now`, until the next of those comes due. Note that it is the
      * whole app's, so every workspace's items count.
      */
-    function countedOf(answer: InboxAnswered, now: number): number {
-      return answer.items.filter(dueBy(now)).length;
+    function waitingBadgeAt(answer: InboxAnswered, now: number): FeedBadgeAt {
+      const count = answer.items.filter(dueBy(now)).length;
+      const changesAt = nextDueOf(answer, now);
+
+      const badge: FeedBadge =
+        count > 0 ? { kind: FEED_BADGE.COUNT, count } : { kind: FEED_BADGE.NONE };
+
+      return changesAt === undefined ? { badge } : { badge, changesAt };
+    }
+
+    /**
+     * The Dock's badge at `now`. While the account has the Inbox feed on, it
+     * is the feed's, every workspace's, read by the rule the sidebar's Inbox
+     * row counts each workspace's by (`feedBadge`): how many threads need the
+     * developer, else a dot where one is unread, else nothing, as Slack's
+     * badge does. While it has the feed off, it counts what Open lists.
+     */
+    function badgeAt(now: number): FeedBadgeAt {
+      if (feed === undefined) return waitingBadgeAt(badged, now);
+
+      return feedBadge(inboxFeedEntries({ ...feed, now }));
     }
 
     /** When the answer's next reminder later than `now` comes due; none where it holds none. */
@@ -564,24 +612,29 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return next;
     }
 
-    /** The Dock's badge for an answer, counted now and again as each reminder it holds comes due, on the Clock rather than a timer of its own. */
-    const badgeAsDue = (answer: InboxAnswered): Effect.Effect<void> =>
-      Effect.gen(function* () {
-        for (;;) {
-          const now = yield* Clock.currentTimeMillis;
-          doors.badge(countedOf(answer, now));
-          const due = nextDueOf(answer, now);
+    /** The Dock's badge, drawn now and again as each reminder it holds comes due, on the Clock rather than a timer of its own. */
+    const badgeAsDue: Effect.Effect<void> = Effect.gen(function* () {
+      for (;;) {
+        const now = yield* Clock.currentTimeMillis;
+        const { badge, changesAt } = badgeAt(now);
+        doors.badge(badge);
 
-          if (due === undefined) return;
-          yield* Effect.sleep(Duration.millis(due - now));
-        }
-      });
+        if (changesAt === undefined) return;
+        yield* Effect.sleep(Duration.millis(changesAt - now));
+      }
+    });
 
-    /** Writes what waits for the window, and its number, the account's own alone, for the Dock, whose wait for the last answer's reminders it replaces. */
+    /** The Dock's badge drawn again from what it counts now, its wait for the last reminders replaced. */
+    const rebadge: Effect.Effect<void> = Effect.asVoid(
+      Effect.suspend(() => FiberHandle.run(reminders, badgeAsDue)),
+    );
+
+    /** Writes what waits for the window, and, the account's own alone, for the Dock. */
     function publishWaiting(answer: InboxAnswered): Effect.Effect<void> {
       dependencies.onInboxChanged(sliceOf(answer));
+      badged = answer;
 
-      return Effect.asVoid(FiberHandle.run(reminders, badgeAsDue(answer)));
+      return rebadge;
     }
 
     /**
@@ -658,7 +711,7 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       Effect.suspend(() => {
         waiting = undefined;
         asking = undefined;
-        const letGo = publishWaiting({ items: [], tasks: [] });
+        const letGo = publishWaiting(NOTHING_WAITING);
 
         if (reader === undefined) return letGo;
 
@@ -857,6 +910,24 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       heard: (subject) => heard(subject),
     };
 
+    // The account's Inbox feed, as the windows draw it, counted on the Dock as it moves.
+    yield* Effect.forkScoped(
+      Stream.runForEach(dependencies.inboxFeed, (next) =>
+        Effect.catchDefect(
+          Effect.suspend(() => {
+            feed = next;
+
+            return rebadge;
+          }),
+          (defect) =>
+            Effect.sync(() =>
+              report(
+                `the Inbox feed could not be counted: ${defect instanceof Error ? defect.message : String(defect)}`,
+              ),
+            ),
+        ),
+      ),
+    );
     // Each account's inbox followed in turn, the follow for the last one
     // ended as the next is signed in, so nothing of one is told for another.
     yield* Effect.forkScoped(

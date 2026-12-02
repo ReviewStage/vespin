@@ -3,19 +3,29 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { markAgentRead } from "@repo/database/models/agent-chat-reads";
+import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { markThreadRead, markThreadUnread } from "@repo/database/models/thread-reads";
+import { storeWriter } from "@repo/database/models/writer";
+import { agentTable } from "@repo/database/schemas/agent";
 import { agentRead } from "@repo/database/schemas/agent-read";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { TOPIC } from "@repo/database/sync/notification";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
+import {
+  expectTopicsFire,
+  getTestDB,
+  joinWorkspace,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "@repo/database/testing";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
@@ -24,6 +34,8 @@ import { MANAGER_THREADS_READ, managerThreadsPageOf } from "@repo/features/manag
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { CODER_TOOL_SET } from "../../agents/coder-host/tool-set.js";
+import { TURN_ORIGIN } from "../../core.js";
 import { inboxWaitingCount } from "../../inbox/inbox-store.js";
 import { markInboxAndThreadsRead } from "../../inbox/manager-threads.js";
 import { managerThreadsRead } from "./manager-threads.js";
@@ -171,6 +183,10 @@ const unreadOf = (reader: string) =>
     threads.map((thread) => [thread.root.text, thread.unread] as const),
   );
 
+/** Whether a write that notified `fired` wakes the reader's read, its topics looked up as `looked`. */
+const wakes = (looked: readonly SyncTopic[], fired: readonly SyncTopic[]) =>
+  fired.some(([kind, id]) => looked.some((topic) => topic[0] === kind && topic[1] === id));
+
 it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   it.effect(
     "lists the threads they wrote in, are mentioned in, or are asked in, across their Managers, the latest active first, and none of a Manager they can't open",
@@ -224,6 +240,69 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const agentTopics = topics.flatMap(([kind, id]) => (kind === TOPIC.AGENT ? [id] : []));
 
         assert.deepEqual(agentTopics.toSorted(), [first, second].toSorted());
+      }),
+  );
+
+  it.effect(
+    "is woken by a message of a Manager made since its topics were looked up, and by none of a coding agent's turn, sandbox, or boot in the workspace",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const looked = managerThreadsRead.topics({ userId: reader, before: "" });
+        const topics = Effect.isEffect(looked) ? yield* looked : looked;
+
+        // Note that the Manager is made after the read looked its Managers up, so only its workspace's Manager chats can wake it.
+        const manager = yield* openManager(owner, workspace);
+
+        const chat: readonly SyncTopic[] = [
+          [TOPIC.AGENT, manager],
+          [TOPIC.WORKSPACE_MANAGER_CHATS, workspace],
+        ];
+
+        const root = yield* expectTopicsFire(say(owner, manager, "First", 0), chat);
+        yield* expectTopicsFire(say(owner, manager, "Reply", 1, root.value), chat);
+
+        assert.ok(wakes(topics, chat), "a new Manager's chat wakes the read");
+
+        const agentId = yield* openAgentOnOwnTask(owner, workspace);
+        const db = yield* Database;
+
+        const [row] = yield* db
+          .select({ conversationId: agentTable.conversationId, taskId: agentTable.taskId })
+          .from(agentTable)
+          .where(eq(agentTable.id, agentId));
+
+        const { conversationId, taskId } = row ?? assert.fail("the agent has no conversation");
+        assert.ok(taskId !== null, "the agent stands on a task");
+
+        const agent: readonly SyncTopic[] = [
+          [TOPIC.AGENT, agentId],
+          [TOPIC.TASK, taskId],
+          [TOPIC.WORKSPACE, workspace],
+        ];
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+
+        for (const [write, fired] of [
+          [
+            writer.enqueueTurn(
+              { userId: owner, conversationId },
+              { turnId: randomUUID(), origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" },
+            ),
+            [[TOPIC.CONVERSATION, conversationId], ...agent],
+          ],
+          [recordAgentSandboxBooting(agentId, `agent-sandbox-${randomUUID()}`, at(2)), agent],
+          [beginAgentBoot(agentId, at(3), undefined), agent],
+        ] as const) {
+          yield* expectTopicsFire(write, fired);
+          assert.ok(
+            !wakes(topics, fired),
+            "a coding agent's write wakes none of the read's topics",
+          );
+        }
       }),
   );
 

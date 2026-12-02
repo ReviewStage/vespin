@@ -22,7 +22,7 @@ import {
 import { Data, Effect, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * memory-follow.ts -- each workspace's memories the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a forget drawn gone over them the moment it is asked.
@@ -57,11 +57,6 @@ export class MemoriesKey extends Data.Class<{
   readonly managerId: string | undefined;
 }> {}
 
-/** A read the service did not answer, as the client and the gate tell it. */
-interface MemoriesUnanswered {
-  readonly failure: string;
-}
-
 export interface MemoriesFollowDependencies {
   /** One workspace's memories, or one Manager's in it, sealed for `userId`, its rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
@@ -69,7 +64,7 @@ export interface MemoriesFollowDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<WorkspaceMemoriesLiveAnswer | MemoriesUnanswered>;
+  ) => Effect.Effect<WorkspaceMemoriesLiveAnswer | LiveReadUnanswered>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */

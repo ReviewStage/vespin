@@ -760,7 +760,8 @@ export function WordFilesOf({
   sending?: boolean;
   children: ReactNode;
 }): ReactNode {
-  const shown = useWordFiles(useKeptChips(files), words, sending);
+  // Note that a picture its words draw opens with Add to description where the row's would, as the transcript is drawn on a task's page.
+  const shown = useWordFiles(useKeptChips(files), words, sending, useAddToDescription());
 
   if (shown.named === undefined) return children;
 

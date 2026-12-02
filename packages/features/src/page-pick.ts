@@ -21,7 +21,10 @@ import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
  * page, with where they stand and the element holding them, as a press or
  * a key lets them go, or a finger's rests, and that none are once they go;
  * and it says a press landed in the page that selected nothing, which
- * dismisses a card standing over it, as a press anywhere else does; and
+ * dismisses a card standing over it, as a press anywhere else does; that
+ * a press let go on the words a thread quotes, or in an element a thread is
+ * on whole, by the element's path, so a client with no pins opens the
+ * threads on it, as the iPhone does; and
  * which element marked the pointer is over, so the panel tells its
  * comments as it does over the element's pin.
  * The outline is a stylesheet the document adopts over an attribute set on
@@ -129,9 +132,11 @@ export type PagePicked = typeof pickedSchema.Type;
  * was let go, by Escape in the page; where each element marked stands, or
  * none where the page holds it no more; the words selected, in the shape
  * of an element picked whose quote they are, or none once they go; that
- * a press landed in the page, selecting nothing; or the element marked that
- * the pointer is over, the innermost where several hold it, or none as it
- * leaves them.
+ * a press landed in the page, selecting nothing; the element marked a
+ * press selecting nothing let go in, on the words a thread quotes where it
+ * quotes words, the innermost where several hold it, outside a link; or the
+ * element marked that the pointer is over, the innermost where several hold
+ * it, or none as it leaves them.
  */
 export const pagePickAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(PAGE_PICK_TYPE), picked: pickedSchema }),
@@ -152,6 +157,10 @@ export const pagePickAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({
     type: EffectSchema.Literal(PAGE_PICK_TYPE),
     pressed: EffectSchema.Literal(true),
+  }),
+  EffectSchema.Struct({
+    type: EffectSchema.Literal(PAGE_PICK_TYPE),
+    opened: elementPathSchema,
   }),
   EffectSchema.Struct({
     type: EffectSchema.Literal(PAGE_PICK_TYPE),
@@ -187,6 +196,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const CROP_SIDE = ${CROP_SIDE};
   const PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
   const WORDS = "ui-comment-words";
+  const SLOP = 6;
   const pick = { on: false, hovered: null, shown: null, hinted: null, styled: false };
   const painted = typeof CSS !== "undefined" && CSS.highlights !== undefined && typeof Highlight === "function";
 
@@ -364,8 +374,14 @@ export const PAGE_PICK_SCRIPT = `(() => {
     return range;
   };
 
-  const tint = () => {
+  // Note that a tint asked for anew is cleared and set on the next frame, because WebKit on a phone paints no tint set while a sheet covered the page, nor the same tint set again, until a press lands; a tint moved by a scroll is set at once, so it never flickers.
+  const tint = (anew = false) => {
     if (!painted) return;
+    if (anew) {
+      CSS.highlights.delete(WORDS);
+      // Note that the words are found again on the next frame, so a page drawn anew meanwhile is tinted as it then stands.
+      return (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => tint());
+    }
     style();
     const ranges = told.marks.flatMap((each) => {
       const element = typeof each.words === "string" ? find(each.path) : null;
@@ -511,6 +527,30 @@ export const PAGE_PICK_SCRIPT = `(() => {
     if (getSelection()?.isCollapsed !== false) post({ pressed: true });
   }, true);
 
+  // Whether a point stands on the words a range takes, as drawn, or within a finger's slop of them.
+  const onWords = (range, x, y) => [...range.getClientRects()].some((rect) => x >= rect.left - SLOP && x <= rect.right + SLOP && y >= rect.top - SLOP && y <= rect.bottom + SLOP);
+
+  // The element marked that a press let go on, the innermost, by its path: on the words a thread quotes where it quotes words, as they are tinted, and anywhere in it where a thread is on it whole; none where none is, or while picking.
+  const openedBy = (element, event) => {
+    let opened = null;
+    for (const each of pick.on || element === null ? [] : told.marks) {
+      const marked = find(each.path);
+      if (marked === null || !marked.contains(element) || (opened !== null && !opened.element.contains(marked))) continue;
+      const range = typeof each.words === "string" ? wordsIn(marked, each.words) : null;
+      if (typeof each.words === "string" && (range === null || !onWords(range, event.clientX, event.clientY))) continue;
+      opened = { path: each.path, element: marked };
+    }
+    return opened === null ? null : opened.path;
+  };
+
+  // Note that the element marked is told as a press lets go rather than on its click, because WebKit on a phone clicks no element that listens for none itself, and a finger that scrolls or selects lets go of nothing, its press canceled; one on a link is the link's, and follows it.
+  addEventListener("pointerup", (event) => {
+    const element = target(event);
+    if (element === null || element.closest("a[href]") !== null || getSelection()?.isCollapsed === false) return;
+    const opened = openedBy(element, event);
+    if (opened !== null) post({ opened });
+  }, true);
+
   addEventListener("keydown", (event) => {
     if (!pick.on || event.key !== "Escape") return;
     event.preventDefault();
@@ -533,7 +573,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
       told.marks = ask.marks.filter((each) => each !== null && typeof each === "object" && typeof each.path === "string");
       told.said = "";
       tell();
-      tint();
+      tint(true);
       // Note that an element newly marked under a pointer resting on it is told, as one the pointer arrives on is.
       tellOver(told.at);
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.SHOW)} && typeof ask.path === "string") {

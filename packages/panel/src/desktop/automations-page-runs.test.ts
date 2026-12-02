@@ -512,7 +512,7 @@ test("a new automation set to a GitHub event takes its settings as switches in t
   const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
   await settle();
 
-  pick(page, "Type", "GitHub event");
+  pick(page, "Type", "GitHub");
   act(() => switchNamed("From Vespin's agents").click());
   assert.equal(isOn("Skip drafts"), true);
   assert.equal(isOn("Include forks"), false);

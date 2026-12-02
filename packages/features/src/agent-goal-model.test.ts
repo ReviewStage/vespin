@@ -14,16 +14,16 @@ import {
   AGENT_GOAL_STATE,
   GOAL_ASK_WAIT_MS,
   GOAL_NOTICE_LOOK,
-  GOAL_REACH,
-  type GoalReach,
   goalAsShown,
   goalConditions,
   goalControlLines,
   goalNoticeShown,
+  goalRuns,
   goalVerdict,
   readGoal,
 } from "./agent-goal-model.js";
-import { AGENT_SENDER, type AgentTranscriptMessage } from "./agent-wire.js";
+import { AGENT_RUNTIME, AGENT_SENDER, type AgentTranscriptMessage } from "./agent-wire.js";
+import { GOAL_REACH, type GoalReach } from "./harness-spec.js";
 
 const CONDITION = "every billing test passes";
 
@@ -382,4 +382,21 @@ describe("goalControlLines", () => {
     // A line sent as words, as while Goals was an experiment its sender had off, which no goal's move answered, stands.
     expect(goalControlLines([own("/goal clear"), turn("words", [])]).size).toBe(0);
   });
+});
+
+it("a goal runs while set and active, and no longer once paused, met, or ended by a later turn", () => {
+  const set = turn("t1", [notice(GOAL_EVENT.SET)]);
+
+  expect(goalRuns([set], false, AGENT_RUNTIME.CODEX)).toBe(true);
+  expect(goalRuns([set, turn("t2", [notice(GOAL_EVENT.PAUSED)])], false, AGENT_RUNTIME.CODEX)).toBe(
+    false,
+  );
+  expect(goalRuns([set, turn("t2", [notice(GOAL_EVENT.MET)])], false, AGENT_RUNTIME.CODEX)).toBe(
+    false,
+  );
+  const settledTurn = { ...set, finishedAt: 2_000 };
+  const woken = { ...line("w"), sentBy: { kind: AGENT_SENDER.APP, name: "Vespin" } };
+
+  expect(goalRuns([settledTurn, woken], false, AGENT_RUNTIME.CLAUDE_CODE)).toBe(false);
+  expect(goalRuns([], false, AGENT_RUNTIME.CODEX)).toBe(false);
 });

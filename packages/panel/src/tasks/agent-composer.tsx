@@ -1,6 +1,5 @@
 import { DENIES_WAITING } from "@repo/features/agent-approval-model";
 import { runsGoal } from "@repo/features/agent-goal-model";
-import { runtimeOfProvider } from "@repo/features/agent-runtime-models";
 import { SERVER_HANDED } from "@repo/features/agent-servers-model";
 import {
   AGENT_BOUNDS,
@@ -13,6 +12,7 @@ import {
   hasWordsOrFiles,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel, retriesBesideRemedy } from "@repo/features/failure-remedy";
+import { harnessOfProvider } from "@repo/features/harness-spec";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
@@ -461,7 +461,7 @@ export function AgentComposer({
   const provider = model === undefined ? undefined : providerOf(model.choice.model);
 
   const runtime =
-    model?.runtime ?? (provider === undefined ? undefined : runtimeOfProvider(provider));
+    model?.runtime ?? (provider === undefined ? undefined : harnessOfProvider(provider));
 
   // Who pays, as the chip's menu names it, is the context popover's last line too.
   const paying = model === undefined ? payer : paidByOf(payer, usage, model.runtime);

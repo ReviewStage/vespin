@@ -71,6 +71,14 @@ export const TOPIC = {
    */
   WORKSPACE_AUTOMATIONS: "workspace-automations",
   /**
+   * A workspace's Manager chats, by organization id: narrower than the
+   * workspace's own topic, which every task, agent, turn, and sandbox write
+   * names, so a message written to any Manager's chat in it, a new
+   * Manager's first among them, wakes the open Manager thread reads of
+   * that workspace and no write of its work does.
+   */
+  WORKSPACE_MANAGER_CHATS: "workspace-manager-chats",
+  /**
    * A workspace's memories, by organization id: narrower than the
    * workspace's own topic, so an agent's `save_memory` wakes the open memory
    * reads of that workspace and never its members' task lists.

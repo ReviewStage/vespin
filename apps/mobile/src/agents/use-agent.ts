@@ -591,7 +591,8 @@ async function agentMediaSource(
   const kept = keptMedia(AGENT_MEDIA_PREFIX, pictureId);
 
   if (kept !== undefined) {
-    if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+    if (kept.kind === KEPT_MEDIA.PICTURE)
+      shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
 
     return kept.uri;
   }
@@ -608,7 +609,7 @@ async function agentMediaSource(
   // Note that a picture is written to the app's caches and drawn from its file, so the page holds its address rather than its bytes, and the system's image cache holds what it decodes; a type no file can be named for keeps its `data:` address.
   const written = await cachedPicture(AGENT_MEDIA_PREFIX, pictureId, read.contentType, read.base64);
 
-  shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(read.base64));
+  shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(read.base64) });
 
   return written ?? `data:${read.contentType};base64,${read.base64}`;
 }
@@ -894,7 +895,7 @@ export function useWholeParts(agentId: string, callId?: string): WholeParts {
 /** How a page's read stands: on its way, read with its HTML, or not answered. */
 type PageRead =
   | { readonly reading: true }
-  | { readonly html: string; readonly title: string }
+  | { readonly html: string; readonly title: string; readonly version: number }
   | { readonly failed: true };
 
 /** The version a page is read at where its opener named none, as a link opens it: the newest the service holds. */
@@ -943,7 +944,7 @@ export function usePageHtml(
         if ("page" in answer) standing.current = answer.page.version;
         setRead(
           "page" in answer
-            ? { html: answer.page.html, title: answer.page.title }
+            ? { html: answer.page.html, title: answer.page.title, version: answer.page.version }
             : { failed: true },
         );
       },

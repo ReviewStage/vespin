@@ -109,7 +109,7 @@ import {
   type FileReveal,
   type LineComments,
 } from "./agent-changes-tab.js";
-import { API_KEY_WORDS } from "./agent-model.js";
+import { apiKeyWords } from "./agent-model.js";
 import { typingInto } from "./changes-list.js";
 import {
   chapterMarks,
@@ -211,7 +211,7 @@ const CHAPTERS_WORDS = {
   none: (runsOn: ChaptersRunsOn | undefined) =>
     runsOn === undefined
       ? SHARED_CHAPTERS_WORDS.NO_CHAPTERS
-      : `${SHARED_CHAPTERS_WORDS.NO_CHAPTERS} Generating them runs on your ${API_KEY_WORDS[runsOn.provider]}.`,
+      : `${SHARED_CHAPTERS_WORDS.NO_CHAPTERS} Generating them runs on your ${apiKeyWords(runsOn.provider)}.`,
   /** What the Generate's chevron is named by, which opens the models to pick from. */
   PICK_MODEL: "Choose a model for chapters",
   /** What the Generate says while a pick is on its way, its press waiting on it. */

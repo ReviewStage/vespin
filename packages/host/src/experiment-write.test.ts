@@ -127,14 +127,21 @@ const writerOver = (
 it.effect("the service's answer is what the store keeps and the settings carry", () =>
   Effect.gen(function* () {
     const store = yield* signedInStore;
-    const { client, bodies } = serviceAnswering(async () => holding({ [EXPERIMENT.SKILLS]: true }));
 
-    const written = yield* writerOver(client, store).write(ACCOUNT.email, EXPERIMENT.SKILLS, true);
+    const { client, bodies } = serviceAnswering(async () =>
+      holding({ [EXPERIMENT.TURN_CHANGES]: true }),
+    );
+
+    const written = yield* writerOver(client, store).write(
+      ACCOUNT.email,
+      EXPERIMENT.TURN_CHANGES,
+      true,
+    );
 
     assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
-    assert.deepEqual(written.settings.experiments, { [EXPERIMENT.SKILLS]: true });
-    assert.deepEqual(bodies, [{ experiments: { [EXPERIMENT.SKILLS]: true } }]);
-    assert.deepEqual((yield* store.snapshot()).experiments, { [EXPERIMENT.SKILLS]: true });
+    assert.deepEqual(written.settings.experiments, { [EXPERIMENT.TURN_CHANGES]: true });
+    assert.deepEqual(bodies, [{ experiments: { [EXPERIMENT.TURN_CHANGES]: true } }]);
+    assert.deepEqual((yield* store.snapshot()).experiments, { [EXPERIMENT.TURN_CHANGES]: true });
   }).pipe(onDisk),
 );
 
@@ -156,11 +163,11 @@ it.effect(
       const writer = writerOver(client, store);
 
       const turnedOn = yield* Effect.forkChild(
-        writer.write(ACCOUNT.email, EXPERIMENT.SKILLS, true),
+        writer.write(ACCOUNT.email, EXPERIMENT.TURN_CHANGES, true),
       );
 
       const turnedOff = yield* Effect.forkChild(
-        writer.write(ACCOUNT.email, EXPERIMENT.SKILLS, false),
+        writer.write(ACCOUNT.email, EXPERIMENT.TURN_CHANGES, false),
       );
 
       yield* until(() => bodies.length > 0);
@@ -171,10 +178,10 @@ it.effect(
       yield* Fiber.join(turnedOff);
 
       assert.deepEqual(bodies, [
-        { experiments: { [EXPERIMENT.SKILLS]: true } },
-        { experiments: { [EXPERIMENT.SKILLS]: false } },
+        { experiments: { [EXPERIMENT.TURN_CHANGES]: true } },
+        { experiments: { [EXPERIMENT.TURN_CHANGES]: false } },
       ]);
-      assert.deepEqual((yield* store.snapshot()).experiments, { [EXPERIMENT.SKILLS]: false });
+      assert.deepEqual((yield* store.snapshot()).experiments, { [EXPERIMENT.TURN_CHANGES]: false });
     }).pipe(onDisk),
 );
 
@@ -183,7 +190,11 @@ it.effect("a write the service did not answer leaves the switch where it stood",
     const store = yield* signedInStore;
     const { client } = serviceAnswering(async () => new Response("unavailable", { status: 503 }));
 
-    const written = yield* writerOver(client, store).write(ACCOUNT.email, EXPERIMENT.SKILLS, true);
+    const written = yield* writerOver(client, store).write(
+      ACCOUNT.email,
+      EXPERIMENT.TURN_CHANGES,
+      true,
+    );
 
     assert.equal(written.status, ACTION_RESULT_STATUS.REJECTED);
     assert.equal(written.reason, EXPERIMENT_UNANSWERED);
@@ -201,11 +212,11 @@ it.effect(
       const { client, bodies } = serviceAnswering(async () => {
         await signedOut.opened;
 
-        return holding({ [EXPERIMENT.SKILLS]: true });
+        return holding({ [EXPERIMENT.TURN_CHANGES]: true });
       });
 
       const writing = yield* Effect.forkChild(
-        writerOver(client, store).write(ACCOUNT.email, EXPERIMENT.SKILLS, true),
+        writerOver(client, store).write(ACCOUNT.email, EXPERIMENT.TURN_CHANGES, true),
       );
 
       yield* until(() => bodies.length > 0);

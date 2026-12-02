@@ -1,5 +1,5 @@
 /**
- * sidebar-managers.tsx -- the workspace's Managers in the sidebar, above Pinned and Tasks: one flat list of agent rows, each opening the Manager's own page.
+ * sidebar-managers.tsx -- the workspace's Managers in the sidebar, under Pinned and above Tasks: one flat list of agent rows, each opening the Manager's own page.
  *
  * A Manager is an agent on no task that its workspace shares, so every
  * member's stands here, as the live task list carries them

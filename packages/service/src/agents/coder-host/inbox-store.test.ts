@@ -103,7 +103,6 @@ import { inboxItemsRead } from "../../live/reads/inbox-items.js";
 import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { wokenOnHub } from "../../testing/sync-woken.js";
-import { TASKLESS_LIVE } from "../taskless-reads.js";
 import { accountInboxPast, agentInboxPast, taskInboxPast } from "./inbox-page.js";
 
 /**
@@ -296,18 +295,13 @@ const runLive = <Row, Encoded>(statement: LiveStatement, schema: Schema.Codec<Ro
     return yield* Schema.decodeUnknownEffect(Schema.Array(schema))(rows);
   });
 
-/** What waits across the account as the desktop builds it from the live rows, at the instant the held read was read, for a build that reads items on no task or, by default, one that does not. */
-const liveAnswerOf = (
-  userId: string,
-  readAt: number,
-  taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE] = TASKLESS_LIVE.LEFT_OUT,
-) =>
+/** What waits across the account as the desktop builds it from the live rows, at the instant the held read was read. */
+const liveAnswerOf = (userId: string, readAt: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
       accountInboxRead.statements({
         userId,
         repositoryless: ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE,
-        taskless,
         outside: "",
         liveSince: String(readAt - TASK_LIVE_WINDOW_MILLIS),
         outsideCarried: "",
@@ -329,20 +323,14 @@ const liveAnswerOf = (
     );
   });
 
-/** The ids the account's items read carries as the desktop decodes its rows: those it stamps, and those it carries whole, read since the instants given, for a build that reads items on no task or one that does not. */
-const accountItemIdsOf = (
-  userId: string,
-  since: number,
-  settledSince: number,
-  taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE] = TASKLESS_LIVE.LEFT_OUT,
-) =>
+/** The ids the account's items read carries as the desktop decodes its rows: those it stamps, and those it carries whole, read since the instants given. */
+const accountItemIdsOf = (userId: string, since: number, settledSince: number) =>
   Effect.gen(function* () {
     const parts = Option.getOrThrow(
       inboxItemsRead.statements({
         userId,
         since: String(since),
         settledSince: String(settledSince),
-        taskless,
       }),
     );
 
@@ -457,7 +445,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
   );
 
   it.effect(
-    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries only to a build that reads it",
+    "an agent on no task posts a thread on no task, which waits on its starter, its workspace reads, another workspace does not, and the account-wide live read carries it",
     () =>
       Effect.gen(function* () {
         const userId = yield* openUser;
@@ -496,23 +484,18 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.ok(Option.isNone(yield* readInboxItem(outsider, posted.id)));
         assert.ok(Option.isNone(yield* readInboxItemHome(outsider, posted.id)));
         assert.deepEqual(yield* memberAgentInboxItems(outsider, agent.agentId), []);
-        // A build before HOSTED_API_VERSION 6 fails its whole answer on a null task, so only a build that reads one is carried it.
-        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0), { stamps: [], items: [] });
-        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0, TASKLESS_LIVE.CARRIED), {
+        assert.deepEqual(yield* accountItemIdsOf(teammate, 0, 0), {
           stamps: [posted.id],
           items: [posted.id],
         });
 
         // Note that what waits across the account, which the Dock and the tab's title count, waits on its starter as a task's thread does.
-        const waitingOf = (taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE]) =>
-          Effect.map(liveAnswerOf(userId, 0, taskless), ({ items }) =>
-            items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
-          );
+        const waiting = yield* liveAnswerOf(userId, 0);
 
-        assert.deepEqual(yield* waitingOf(TASKLESS_LIVE.LEFT_OUT), []);
-        assert.deepEqual(yield* waitingOf(TASKLESS_LIVE.CARRIED), [
-          { id: posted.id, taskId: null, waitsOn: userId },
-        ]);
+        assert.deepEqual(
+          waiting.items.map(({ id, taskId, waitsOn }) => ({ id, taskId, waitsOn })),
+          [{ id: posted.id, taskId: null, waitsOn: userId }],
+        );
       }),
   );
 

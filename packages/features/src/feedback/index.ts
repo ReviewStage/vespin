@@ -1,4 +1,9 @@
-export { feedbackDelivery, feedbackDeliveryFromEnvironment } from "./delivery.js";
+export {
+  FEEDBACK_MEMBER_HEADER,
+  FEEDBACK_MEMBER_SIGNATURE_PURPOSE,
+  feedbackDelivery,
+  feedbackDeliveryFromEnvironment,
+} from "./delivery.js";
 
 export {
   draftHasWords,

@@ -49,6 +49,7 @@ import { leftMark } from "../draft-mark.js";
 import { useMachineAsks } from "../machine-asks.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
 import { useSteadyDoors } from "../steady-door.js";
+import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { agentName } from "../tasks/agent-model.js";
 import { agentCardReading } from "../tasks/agent-ref.js";
 import { AgentTab } from "../tasks/agent-tab.js";
@@ -1056,12 +1057,22 @@ export function MainTabContent({
     tab.kind === STRIP_TAB_KIND.AGENT ? tab.agent : undefined,
   );
 
+  // The task's workspace, which a draft's models are offered by.
+  const taskId = "rows" in agentsSource ? agentsSource.rows.taskId : undefined;
+  const workspaceId = useTaskListRow(useTaskListCollections().tasks, taskId)?.workspaceId;
+
   switch (tab.kind) {
     case STRIP_TAB_KIND.DRAFT:
       // The tab stands for a draft the task no longer holds only until the
       // column moves back to the task, a render away.
       return agents.draft?.id === tab.draft ? (
-        <DraftAgentTab key={tab.draft} draft={agents.draft} control={agents} cards={cards.call} />
+        <DraftAgentTab
+          key={tab.draft}
+          draft={agents.draft}
+          control={agents}
+          cards={cards.call}
+          workspaceId={workspaceId}
+        />
       ) : (
         <AgentTabSkeleton />
       );

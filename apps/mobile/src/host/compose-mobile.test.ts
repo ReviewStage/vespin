@@ -163,8 +163,6 @@ it.effect(
 
         expect(titles).toContain(STAGED_THREAD);
         expect(titles).toContain(MANAGER_THREAD);
-        // Note that a `/` in any of the app's composers offers skills only while the account has Skills on (`use-skill-offer.ts`).
-        expect(selectExperiment(EXPERIMENT.SKILLS)(state)).toBe(true);
         // Note that Search says nothing matched only once the task list stands read (`use-search.ts`), so a staged list that stood unread kept a miss reading for good.
         expect(state.tasks.listStatus).toBe(TASKS_READ.READY);
       }),

@@ -30,7 +30,6 @@ export interface LaunchdJob {
   readonly lastSignal: number | undefined;
 }
 
-/** A number a print states, none where it states none. */
 const numberOf = (stated: string | undefined) =>
   stated === undefined ? undefined : Number(stated);
 

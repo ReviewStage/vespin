@@ -70,6 +70,8 @@ function linked(
       host: {
         agentAccountInboxFollow: () => Effect.void,
         agentAccountInboxUnfollow: () => Effect.void,
+        managerThreadsHold: () => Effect.void,
+        managerThreadsUnhold: () => Effect.void,
         onAccountInboxChanged: () => () => undefined,
         onAccountChanged: () => () => undefined,
         workspacesRefresh,
