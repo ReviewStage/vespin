@@ -115,6 +115,9 @@ const IOS = {
   FOLLOWERS: notYet(
     "iOS's Following sheet adds a follower but leaves taking one away to the desktop and the web for now",
   ),
+  MANAGER_INSTRUCTIONS: notYet(
+    "A Manager's instructions are written in its Settings on the desktop and the web; iOS has no field for them yet",
+  ),
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
@@ -296,6 +299,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_SERVERS]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_PERMISSION_MODE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_FACE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INSTRUCTIONS]: panel(IOS.MANAGER_INSTRUCTIONS),
   [PORT_ACT_KIND.AGENTS_FOLLOWERS]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_FOLLOW]: panel(IOS.MANAGER_PEOPLE),
   [PORT_ACT_KIND.AGENTS_UNFOLLOW]: panel(IOS.MANAGER_PEOPLE),

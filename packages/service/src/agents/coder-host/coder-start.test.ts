@@ -427,7 +427,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -446,6 +446,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           model: AGENT_DEFAULT_CHOICE.model,
           effort: "high",
           face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "Triage billing bugs first.",
         };
 
         const made = (userId: string) =>
@@ -470,6 +471,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.prompt,
             agent.face,
             agent.repository,
+            agent.instructions,
           ],
           [
             AGENT_KIND.MANAGER,
@@ -480,6 +482,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             null,
             { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
             null,
+            "Triage billing bugs first.",
           ],
         );
         assert.deepEqual(opened, [], "making a Manager opens no session");

@@ -670,8 +670,9 @@ function stopLine(launch: number): InputLine {
 /**
  * What a runner was launched with that it cannot take up while it runs: its
  * credential, the integrations it was handed, its permission mode where it
- * asks, and its workspace's variables as their names and when each was last
- * set (`workspaceVariableStampsOf`), never their values, as a digest. A warm
+ * asks, its workspace's variables as their names and when each was last
+ * set (`workspaceVariableStampsOf`), never their values, and a Manager's
+ * instructions, which its prompt carries, as a digest. A warm
  * runner whose fingerprint no longer matches is relaunched rather than
  * handed the next message (`sendHolding`). The digest is one-way and
  * truncated, so the record carries nothing of the credential. Note that a
@@ -682,7 +683,8 @@ function stopLine(launch: number): InputLine {
  * variables, as one the harness set there itself once was; that a launch
  * holding none digests what it did before any was held; and that a launch
  * whose workspace holds no variable digests what it did before they were
- * read, so its runner stays warm across the change.
+ * read, and one with no instructions what it did before they were kept, so
+ * its runner stays warm across the change.
  */
 function launchFingerprint(
   credential: HarnessLaunch,
@@ -690,6 +692,7 @@ function launchFingerprint(
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
+  instructions: string | null | undefined,
 ): string {
   const declared = credential.credentials ?? [];
   const isHeld = (each: RunnerCredential) => delivered.swaps.has(each.slot);
@@ -722,9 +725,10 @@ function launchFingerprint(
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
   const stamps = variables.length === 0 ? undefined : variables;
+  const told = instructions === null || instructions === "" ? undefined : instructions;
 
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps }))
+    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1286,6 +1290,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             integrations,
             permissionModeOf(agent),
             variables,
+            agent.instructions,
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -2170,8 +2175,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     /**
      * Whether the runner is warm, no turn of the agent's under way, and was
-     * launched with a credential, integrations, a permission mode, or
-     * workspace variables that have changed since,
+     * launched with a credential, integrations, a permission mode,
+     * workspace variables, or a Manager's instructions that have changed since,
      * which it cannot take up while it runs. A runner at work keeps going on
      * what it has, and one from before fingerprints were tagged is never
      * read as stale.
@@ -2194,6 +2199,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
+          agent.instructions,
         );
 
         return now !== runner.fingerprint;
