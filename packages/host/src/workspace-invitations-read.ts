@@ -137,13 +137,13 @@ export interface WorkspaceInvitationsReads {
 }
 
 /** An invite as it is drawn at once: what was asked, the id its pending row is drawn under, and when it was asked. */
-export interface InvitationAsked extends TasksWorkspaceInviteParams {
+interface InvitationAsked extends TasksWorkspaceInviteParams {
   readonly drawnId: string;
   readonly askedAt: number;
 }
 
 /** What an invite's service answered: the caller's answer and the invitation it made, or the caller's answer for a refusal. */
-export type InvitationMade<Answer> =
+type InvitationMade<Answer> =
   | { readonly answer: Answer; readonly made: WorkspaceInvitation }
   | { readonly refused: Answer };
 
