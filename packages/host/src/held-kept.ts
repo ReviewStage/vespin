@@ -63,13 +63,13 @@ export interface HeldKept<Key, Rows> {
 }
 
 /** How much of one read a store keeps: its newest `entries` keys, each answer at most `characters` of JSON, one past it not kept. */
-export interface HeldKeptBound {
+interface HeldKeptBound {
   readonly entries: number;
   readonly characters: number;
 }
 
 /** The most one kept answer may come to, in characters of JSON, where its read names no room of its own; a read trims its answer to fit, and one past it is not kept. */
-export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
+const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
 const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
