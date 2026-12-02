@@ -349,6 +349,20 @@ const findMemberWorkspaceIds = SqlSchema.findAll({
     ),
 });
 
+/** One workspace the account is a member of but does not own, such as one a team invited it into. */
+const findWorkspaceNotOwned = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ organizationId: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db
+        .select({ organizationId: member.organizationId })
+        .from(member)
+        .where(and(eq(member.userId, userId), ne(member.role, WORKSPACE_ROLE.OWNER)))
+        .limit(1),
+    ),
+});
+
 /**
  * The workspaces of the account holding a task it reaches, on the task
  * list's own rule of who reads a task (`taskReachableBy`), each at its
@@ -968,6 +982,11 @@ export function memberWorkspaceIds(userId: string): WorkspaceStoreEffect<readonl
   return Effect.map(findMemberWorkspaceIds(userId), (rows) =>
     rows.map((row) => row.organizationId),
   );
+}
+
+/** Whether the account is a member of any workspace it does not own, as one a team invited it into. */
+export function memberOfWorkspaceNotOwned(userId: string): WorkspaceStoreEffect<boolean> {
+  return Effect.map(findWorkspaceNotOwned(userId), Option.isSome);
 }
 
 /** The ids of the workspaces in which the account reaches any task, in no order: whether it has ever had a task there, whatever list a window holds. */
