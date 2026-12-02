@@ -144,6 +144,7 @@ function followPreferences(
   dependencies: AccountPreferencesFollowDependencies,
   userId: string,
   answers: HeldAnswers<AppHostReads[typeof LIVE_READ.ACCOUNT_PREFERENCES]>,
+  confirmed: (preferences: AccountPreferencesLive) => void,
 ): Effect.Effect<void> {
   const seal = (poll: boolean, after?: string) =>
     dependencies.gate()
@@ -199,7 +200,17 @@ function followPreferences(
         ACCOUNT_PREFERENCES_READ.rows,
         (rows) =>
           Effect.andThen(
-            row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
+            Effect.andThen(
+              Effect.sync(() =>
+                confirmed(
+                  accountPreferencesOfLiveRows(
+                    rows.preferences,
+                    accountSoundsOfLiveRows(rows.sounds, rows.soundChoices),
+                  ),
+                ),
+              ),
+              row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
+            ),
             Effect.suspend(() => {
               answered = true;
 
@@ -299,13 +310,32 @@ export function keptAccountPreferences(
 export function heldAccountPreferences(
   dependencies: AccountPreferencesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
+  /** Each account's choices as the service last answered them, without a write still standing drawn over them. */
+  const confirmed = new Map<string, AccountPreferencesLive>();
+  const kept = dependencies.kept;
+
   return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, string>({
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
-    follow: (userId, answers) => followPreferences(dependencies, userId, answers),
+    follow: (userId, answers) =>
+      followPreferences(dependencies, userId, answers, (preferences) =>
+        confirmed.set(userId, preferences),
+      ),
     tell: dependencies.tell,
-    kept: dependencies.kept,
+    // Note that what the device keeps is the service's own answer, never the rows drawn with a write still standing over them, so a write refused, or one a relaunch cut off before its answer, is never laid back as the account's choice.
+    kept:
+      kept === undefined
+        ? undefined
+        : {
+            loaded: kept.loaded,
+            forget: kept.forget,
+            keep: (userId) => {
+              const answered = confirmed.get(userId);
+
+              return answered === undefined ? Effect.void : kept.keep(userId, answered);
+            },
+          },
   });
 }
 

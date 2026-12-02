@@ -2569,6 +2569,12 @@ it.effect(
       before.live.preferences.set({ preferences: [preferencesRow("anthropic/claude-opus-5.5")] });
       yield* before.open;
       yield* settled;
+      // A default written but not yet answered is drawn at once, never kept: the device keeps only what the service answered.
+      before.holdDefault(Effect.never);
+      yield* Effect.forkChild(
+        before.acts.AGENTS_DEFAULT_WRITE({ model: "openai/gpt-6.1-luna", effort: "low" }),
+      );
+      yield* settled;
       // The answer is kept as its stretch ends, since the session holds the read for good.
       yield* TestClock.adjust("10 seconds");
       yield* settled;
