@@ -29,6 +29,11 @@
  * its backend keeps no queues, none are laid back and they are kept in
  * memory for that launch alone, as the waiting writes are.
  *
+ * The held reads' last answers (`held-kept.ts`) are kept beside them where
+ * the backend keeps them, so a launch draws a Manager's chat a window opened
+ * before the service answers; a browser tab's backend keeps none, and its
+ * held reads stand in memory for the tab's life, as they did before.
+ *
  * The words the kept Inbox messages say (`kept-words.ts`) stand beside the
  * kept collections, opened with them (`LocalStoreOpened.collections`), and
  * are kept in memory while no store is open, or where its backend keeps
@@ -45,6 +50,7 @@ import type {
   RowsStore,
 } from "@repo/sync";
 import { Context, Effect, Exit, Result, Scope, Stream } from "effect";
+import type { HeldKeptStore } from "./held-kept.js";
 import { type HeardWords, heardWords, type KeptWords, keptWordsInMemory } from "./kept-words.js";
 import type { KeptCollections, LocalDatabaseFailed } from "./local-database.js";
 import type { LocalOutbox, LocalQueueReadFailed, LocalRefused } from "./local-queues.js";
@@ -81,6 +87,8 @@ export interface LocalStoreOpened {
   readonly rows: RowsStore;
   /** The waiting writes and refused messages; none where the backend keeps them in memory, as a browser tab does. */
   readonly queues: LocalQueues | undefined;
+  /** The held reads' last answers; none where the backend keeps none, as a browser tab does. */
+  readonly held?: HeldKeptStore | undefined;
   /** Opens the database of collections kept on disk whole beside it, with the words their Inbox messages say, in the caller's scope; none where the platform keeps every kind in memory. */
   readonly collections: Effect.Effect<
     KeptCollections | undefined,
@@ -131,12 +139,15 @@ export interface LocalCopy {
   readonly keepsCollections: boolean;
   /** The words the kept Inbox messages say, as the follow writes them and a search reads them: the open store's, or held in memory while none stands, each write heard once it lands. */
   readonly words: HeardWords;
+  /** The held reads' last answers: the open store's, or none kept and none read while none stands or its backend keeps none. */
+  readonly held: HeldKeptStore;
 }
 
 /** The stores over one open store, and the scope it closes with. */
 interface Opened {
   readonly rows: RowsStore;
   readonly outbox: OutboxStore | undefined;
+  readonly held: HeldKeptStore | undefined;
   /** The database the stored kinds' collections are kept in beside it, where the platform keeps one and it opened. */
   readonly collections: CollectionsStore | undefined;
   /** The words beside those collections, or held in memory where none opened. */
@@ -183,6 +194,12 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       loaded: (name) => opened?.rows.loaded(name) ?? Effect.undefined,
     },
     collections: () => opened?.collections,
+  };
+
+  const held: HeldKeptStore = {
+    loaded: (name) => opened?.held?.loaded(name) ?? Effect.undefined,
+    kept: (name, value, entries) => opened?.held?.kept(name, value, entries) ?? Effect.void,
+    forgotten: (name) => opened?.held?.forgotten(name) ?? Effect.void,
   };
 
   const open = (accountId: string, refused: RefusedMessages) =>
@@ -243,6 +260,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
       opened = {
         rows,
         outbox: queues?.outbox,
+        held: store.success.held,
         collections: keep === undefined ? undefined : { keep: keep.keep, scope },
         words: keep?.words ?? keptWordsInMemory(),
         scope,
@@ -277,5 +295,5 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const words = heardWords(() => opened?.words ?? unopenedWords);
 
-  return { store, open, forget, keepsCollections, words } satisfies LocalCopy;
+  return { store, open, forget, keepsCollections, words, held } satisfies LocalCopy;
 });

@@ -115,6 +115,8 @@ const test = implement(testContract).$context<HostedContext>();
 const ITEM_PATH = "/api/test/item";
 const BEAT_PATH = "/api/test/beat";
 const FRAME_PATH = "/api/test/frame";
+const ACCESS_PATH = "/api/test/access";
+const SUPPORT_ACCESS_PATH = "/api/test/support-access";
 
 /** Procedures under the names the handler serves a request naming no client by, and one beside them it refuses one. */
 const unnamedContract = {
@@ -131,6 +133,16 @@ const unnamedContract = {
       .meta(openapi({ method: HTTP_METHOD.GET, path: FRAME_PATH }))
       .output(Schema.flip(itemSchema)),
   },
+  account: {
+    access: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: ACCESS_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
+  supportAccess: {
+    grant: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: SUPPORT_ACCESS_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
 };
 
 const unnamed = implement(unnamedContract).$context<HostedContext>();
@@ -139,6 +151,8 @@ const unnamedRouter = unnamed.router({
   item: unnamed.item.handler(() => ({ name: "item" })),
   deviceAgents: { beat: unnamed.deviceAgents.beat.handler(() => ({ name: "beat" })) },
   taskFiles: { pageFrame: unnamed.taskFiles.pageFrame.handler(() => ({ name: "frame" })) },
+  account: { access: unnamed.account.access.handler(() => ({ name: "access" })) },
+  supportAccess: { grant: unnamed.supportAccess.grant.handler(() => ({ name: "grant" })) },
 });
 
 const testRouter = test.router({
@@ -421,7 +435,7 @@ it.effect(
 );
 
 it.effect(
-  "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version and a page's frame",
+  "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version, a page's frame, and a call v0.45.0 makes unnamed",
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
@@ -443,10 +457,14 @@ it.effect(
           (yield* answered(BEAT_PATH)).status,
           (yield* answered(BEAT_PATH, { [HOST_WIRE.VERSION_HEADER]: "0.16.0" })).status,
           (yield* answered(FRAME_PATH)).status,
+          (yield* answered(ACCESS_PATH)).status,
+          (yield* answered(SUPPORT_ACCESS_PATH)).status,
           (yield* answered("/api/test/nowhere")).status,
         ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          HOSTED_HTTP_STATUS.OK,
+          HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.NOT_FOUND,

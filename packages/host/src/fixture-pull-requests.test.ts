@@ -1,9 +1,11 @@
+import { patchHunks } from "@repo/features/diff-hunks";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { expect, test } from "vitest";
 import type { AppStateSnapshot } from "./app-state.js";
 import { initialAppState } from "./client/app-state-store.js";
 import {
   FIXTURE_PULL_REQUEST,
+  fixtureChanges,
   fixtureGeneratedChapters,
   pullRequestPartsAppState,
 } from "./fixture-pull-requests.js";
@@ -67,4 +69,17 @@ test("a Generate answers chapters told for the head of the pull request asked", 
 
   expect(head).toBeDefined();
   expect(chapters).toHaveProperty("headSha", head);
+});
+
+// Note that the regression this catches is a hand-written patch whose hunk header miscounts its lines, which a client draws as a diff it could not read, so a flow opening that file finds no lines.
+test("every patch the ready pull request's files carry reads as a unified diff", () => {
+  const answer = fixtureChanges(FIXTURE_PULL_REQUEST.READY);
+  const files = "failure" in answer ? [] : (answer.pullRequest?.files ?? []);
+
+  const unreadable = files.filter(
+    (file) => file.patch !== null && patchHunks(file.patch) === undefined,
+  );
+
+  expect(files.length).toBeGreaterThan(0);
+  expect(unreadable.map((file) => file.path)).toEqual([]);
 });

@@ -142,6 +142,8 @@ export {
   ThreadRow,
 } from "./conversation-rows.js";
 
+export { DiffView } from "./diff-view.js";
+
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
@@ -476,6 +478,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,

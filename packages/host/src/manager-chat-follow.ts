@@ -15,17 +15,20 @@ import {
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
+  MANAGER_CHAT_PAGE,
   MANAGER_CHAT_READ,
   type ManagerChatPageView,
   managerChatPageOf,
+  managerChatPageViewSchema,
   withEditPress,
   withReactionPress,
 } from "@repo/features/manager-chat-live";
 import { Clock, Effect, Option, PubSub, Schema, type Scope, Stream } from "effect";
 import { type AppManagerChat, type AppManagerChats, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
 /**
  * manager-chat-follow.ts -- each Manager's chat the windows show, its newest page followed over the service's held poll and the older pages read past it laid after it, told whole on its app-state slice.
@@ -61,6 +64,11 @@ import { pushLive } from "./live-push.js";
  * which no window draws. One carrying files is kept in memory alone, since
  * its files' bytes stay out of the database and it would go again without
  * them.
+ *
+ * Each chat a window opened keeps its newest page on disk too, the 40
+ * opened last (`held-kept.ts`), so a launch draws a chat at once from what
+ * the phone or the Mac last read of it, as Slack opens a channel from its
+ * local store, and the chat's first read replaces it in place.
  *
  * A reaction the reader gives a message, or takes off it, is written into
  * the chat held as the service takes it (`reacting`), as a read would
@@ -106,6 +114,8 @@ export interface ManagerChatFollowDependencies {
   /** Epoch milliseconds now, which a message sent is stamped with. */
   readonly now: () => number;
   readonly tell: (held: AppManagerChats) => void;
+  /** Where the account keeps each chat's newest page across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 /** A person's message sent to a Manager's chat, as the service is asked it. */
@@ -192,18 +202,52 @@ function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending
   return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
 }
 
-/** A refusal that names nothing the account reaches, after which the read is followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
+/** A sealed answer as a follow reads it, a failure as `pushedFailure` reads it while the account still `stands` or not. */
+function sealedOrGone(
+  sealed: ChatSealed | ChatUnanswered,
+  stands: boolean,
+): ChatSealed | LiveFailure {
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
-/** A sealed answer as a follow reads it, a failure marked gone where it names nothing the account reaches, with what failed beneath it. */
-function sealedOrGone(sealed: ChatSealed | ChatUnanswered): ChatSealed | LiveFailure {
-  if (!("failure" in sealed)) return sealed;
-  const { failure, cause } = sealed;
-  const gone = goneAfter(failure);
+/** How many chats keep their newest page across a launch, the oldest opened let go first. */
+const KEPT_CHATS = 40;
 
-  return cause === undefined ? { failure, gone } : { failure, cause, gone };
+/** What a chat keeps across a launch: its newest page alone, and where the next older page stands before it, never its messages on their way, which the local database keeps apart. */
+function keptPage({ messages, before }: AppManagerChat): ManagerChatPageView {
+  const page = messages.slice(0, MANAGER_CHAT_PAGE);
+  const oldest = page.at(-1);
+
+  if (page.length < messages.length && oldest !== undefined) {
+    return { messages: page, before: oldest.seq };
+  }
+
+  return before === undefined ? { messages } : { messages, before };
+}
+
+/** Each chat's newest page kept in `store` across a launch, its messages on their way drawn on it as it is laid back (`drawn`). */
+function keptChats(
+  store: HeldKeptStore,
+  drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
+): HeldKept<string, AppManagerChat> {
+  const kept = keptHeld(store, {
+    read: "managerChat",
+    version: 1,
+    entries: KEPT_CHATS,
+    keyOf: (agentId: string) => agentId,
+    schema: managerChatPageViewSchema,
+    keptOf: keptPage,
+    rowsOf: (page): ManagerChatPageView => page,
+  });
+
+  return {
+    loaded: (agentId) =>
+      Effect.map(kept.loaded(agentId), (page) =>
+        page === undefined ? undefined : drawn(agentId, page),
+      ),
+    keep: kept.keep,
+    forget: kept.forget,
+  };
 }
 
 /** The page a delivery's rows stand for; none where a row does not decode. */
@@ -269,17 +313,31 @@ function followChat(
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
+  /** Whether that account still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+
+  /** Whether the service last refused the chat for good: an agent the account no longer reaches, or one that is no Manager. */
+  let refused = false;
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), sealedOrGone)
+        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) => {
+            refused = "failure" in sealed && sealed.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+
+            return sealedOrGone(sealed, stands());
+          })
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: pageOfRows,
+    // Note that a chat refused for good lets go of what the device kept of it, so a Manager deleted, or one the account no longer reaches, is never drawn again; and that the first page over a chat kept from an earlier launch takes its place whole, since a message of the kept page may since have been edited or let go, and only the service's pages say where the next older one stands.
     publish: (page, cause) =>
       Effect.sync(() => {
-        if (page === undefined) return answers.unanswered(cause);
-        answers.answered(drawn(agentId, withNewestPage(answers.rows(), page)));
+        if (page === undefined) {
+          return refused ? answers.refused(cause) : answers.unanswered(cause);
+        }
+
+        const held = answers.kept() ? undefined : answers.rows();
+        answers.answered(drawn(agentId, withNewestPage(held, page)));
       }),
   });
 }
@@ -344,6 +402,7 @@ export function heldManagerChats(
       follow: (agentId, answers) => followChat(dependencies, agentId, answers, drawn),
       tell: dependencies.tell,
       pause: true,
+      kept: dependencies.held === undefined ? undefined : keptChats(dependencies.held, drawn),
     });
 
     // Note that a chat not read yet draws its messages on their way with its first page, so nothing is laid over a chat that holds none.

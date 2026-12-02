@@ -3,8 +3,9 @@
 import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import { SHOWN_AGENT } from "@repo/features/shown-agent-read";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
-import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
+import { ACT_UNREACHED_WORDS, readFailedWords, readingWords } from "@repo/features/words";
 import {
   BAR_TITLE,
   CHOICE_MARK,
@@ -32,7 +33,12 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
-import { useAgentRepositories, useAgentTranscript, useFollowedAgent } from "../agents/use-agent.js";
+import {
+  useAgentRepositories,
+  useAgentTranscript,
+  useFollowedAgent,
+  useShownAgentRead,
+} from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
@@ -380,17 +386,21 @@ export function NewManagerScreen() {
  * changes after, several repositories named by the checkout and a count
  * whose press lists them all. Its face, picked from the same faces the desktop's card offers,
  * changes at once as picked (`AGENTS_FACE`), as its model does, the ring
- * moving once the change lands and a refusal saying why under it.
+ * moving once the change lands and a refusal saying why under it. The
+ * Manager is read as its chat reads it (`useShownAgentRead`): from the list,
+ * or by its own id where the list holds no row of it, so it reads only while
+ * a read of it runs, and says it could not be read, with Try again, once
+ * every read ended without it.
  */
 export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
-  const agent = useFollowedAgent(agentId);
+  const { agent, standing, retry } = useShownAgentRead(agentId);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
   // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
   useAgentTranscript(agentId);
-  const model = useAgentModelPick(agentId);
+  const model = useAgentModelPick(agentId, agent);
   const [name, setName] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);
   const named = agent === undefined ? "" : agentName(agent);
@@ -413,7 +423,15 @@ export function ManagerSettingsScreen() {
         <SettingsForm>
           {agent === undefined ? (
             <ListSection>
-              <LoadingRow words={readingWords("the Manager")} />
+              {standing === SHOWN_AGENT.UNREAD ? (
+                <FailedReadRow
+                  label={readFailedWords("the Manager")}
+                  act={TRY_AGAIN_WORDS}
+                  onPress={retry}
+                />
+              ) : (
+                <LoadingRow words={readingWords("the Manager")} />
+              )}
             </ListSection>
           ) : (
             <>

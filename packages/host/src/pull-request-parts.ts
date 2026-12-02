@@ -30,7 +30,6 @@
  */
 
 import {
-  AGENT_CALL_FAILURE,
   type AgentPullRequestAnswerView,
   PULL_REQUEST_PART,
   type PullRequestPart,
@@ -57,7 +56,7 @@ import { Data, Effect, Equal, FiberMap, MutableHashMap, Option, type Scope, Stre
 import { type AppHeldById, type AppRepositoryPullRequestParts, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /** Whose part: one pull request named by its repository and number, by the workspace whose installation reaches the repository, the repository's full name, and the number. */
@@ -187,11 +186,6 @@ export function repositoryKeyOf(params: RepositoryPullRequestParams): Repository
   const { workspaceId, repository, number } = params;
 
   return new RepositoryPullRequestKey({ workspaceId, repository, number });
-}
-
-/** A refusal that names nothing the account reaches, after which a pull request's moves are followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
 }
 
 /** Which of a pull request's parts a move asks again: the four that move with it, and its viewed marks. */
@@ -468,6 +462,8 @@ export function repositoryPullRequestParts(
     const followMoved = (key: RepositoryPullRequestKey): Effect.Effect<void> => {
       // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
       const userId = dependencies.moved.accountId();
+      /** Whether that account still stands signed in behind an open gate. */
+      const stands = () => gate() && dependencies.moved.accountId() === userId;
       const named = (other: RepositoryPullRequestKey) => Equal.equals(other, key);
       let last: PullRequestMoved | null | undefined;
 
@@ -475,9 +471,7 @@ export function repositoryPullRequestParts(
         seal: (poll, after) =>
           gate() && userId !== undefined
             ? Effect.map(dependencies.moved.seal(key, poll, userId, after), (sealed) =>
-                "failure" in sealed
-                  ? { failure: sealed.failure, gone: goneAfter(sealed.failure) }
-                  : sealed,
+                "failure" in sealed ? pushedFailure(sealed, stands()) : sealed,
               )
             : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
         decode: (parts) => pullRequestMovedOfLive(parts.moved),

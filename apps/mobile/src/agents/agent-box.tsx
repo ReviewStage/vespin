@@ -227,7 +227,7 @@ export interface AgentBox {
  */
 export function useAgentBox(id: string, agent: FollowedAgent | undefined): AgentBox {
   const mode = useAgentMode(id);
-  const pick = useAgentModelPick(id);
+  const pick = useAgentModelPick(id, agent);
   const servers = useAgentServers(id);
   const commands = useAgentCommandsPlace(id);
   const platform = useDevicePlatform(agent?.mac?.deviceId);
