@@ -72,6 +72,8 @@ command -v maestro >/dev/null 2>&1 || {
 }
 
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+# The app's process name, as the simulator's log names it (`sample_busy_app`).
+executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 
 # Prints the udid of the simulator `$1` names: a device's name, as `xcrun
 # simctl list devices` names it, with its iOS version after an `@` where it
@@ -362,12 +364,15 @@ run_suite() {
             --format junit --output "$2/report.xml" \
             "$APP_DIRECTORY/maestro" 2>&1 | tee "$2/console.log"
     } &
-    local suite=$! watcher status=0
+    local suite=$! watcher sampler status=0
     watch_suite "$suite" "$2" "$1" &
     watcher=$!
+    sample_busy_app "$1" "$2" &
+    sampler=$!
     wait "$suite" || status=$?
     kill "$watcher" 2>/dev/null || true
     wait "$watcher" 2>/dev/null || true
+    stop_sampler "$sampler"
     return "$status"
 }
 
@@ -444,6 +449,59 @@ watch_suite() {
             return 0
         fi
     done
+}
+
+# Samples every thread of the app on the simulator `$1` once a flow finds its
+# main thread busy, its output under `$2`: where XCTest says the app's main
+# run loop left a query unanswered for its 30 seconds ("MT did not respond
+# in time"), the app's process is sampled for five seconds with macOS's
+# `sample` into `$2/debug/<flow>/logs/main-thread-busy-sample.txt`, once a
+# flow, the flow as Maestro's log names it, and the sample is counted in the
+# job's summary. Note that a simulator's processes are the Mac's own, so the
+# pid the simulator's log names is the one `sample` reads. Note too that
+# every thread is kept, not the main thread's alone, because a main thread
+# that never answers again may be waiting on another, whose stack names the
+# other half: the iPhone Duo's stood busy from an agent's push until its
+# flow was stopped six minutes on, and the device log named no frame of it
+# (STAG-9380, run 46871980527), so a change to this script runs that push's
+# flows, tasks-search-open and sender, on the Duo (`maestro/affected-flows.json`).
+# `sample` is run as the runner's user, and through `sudo` where that is
+# refused and `sudo` asks no password, as on CI.
+sample_busy_app() {
+    local log="$2/debug/maestro.log" pattern='\[([0-9]+)[]:]' line pid flow file sampled=" "
+    xcrun simctl spawn "$1" log stream --style syslog \
+        --predicate "process == \"$executable\" AND eventMessage CONTAINS \"MT did not respond in time\"" 2>/dev/null |
+        while IFS= read -r line; do
+            [[ "$line" =~ $pattern ]] || continue
+            pid=${BASH_REMATCH[1]}
+            flow=$(grep -o 'Running flow .*' "$log" 2>/dev/null | tail -n 1 || true)
+            flow=${flow#Running flow }
+            [[ -n "$flow" && "$sampled" != *" $flow "* ]] || continue
+            sampled+="$flow "
+            file="$2/debug/$flow/logs/main-thread-busy-sample.txt"
+            mkdir -p "$(dirname "$file")"
+            echo "==> the app's main thread stood busy in $flow on $1 at $(date -u +%H:%M:%S); sampling its threads" >&2
+            if sample "$pid" 5 -mayDie -file "$file" >/dev/null 2>&1 ||
+                sudo -n sample "$pid" 5 -mayDie -file "$file" >/dev/null 2>&1; then
+                if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+                    printf '%s: the app'"'"'s main thread stood busy in %s; its threads were sampled into %s\n\n' \
+                        "${name:-simulator}" "$flow" "${file#"$output"/}" >>"$GITHUB_STEP_SUMMARY"
+                fi
+            else
+                echo "warning: the app's threads in $flow could not be sampled" >&2
+            fi
+        done
+}
+
+# Stops the sampler running as the process `$1` (`sample_busy_app`), the
+# log stream it reads included.
+stop_sampler() {
+    local pid
+    for pid in $(descendants "$1"); do
+        kill "$pid" 2>/dev/null || true
+    done
+    kill "$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
 }
 
 # Prints, one a line, each flow under the output `$1` that failed, by its
