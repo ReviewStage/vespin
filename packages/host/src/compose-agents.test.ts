@@ -102,6 +102,7 @@ import {
   WAITING,
   WORKSPACE_ID,
 } from "./testing/agents-subject.js";
+import { localPlatform, localStore } from "./testing/local-store.js";
 import type { PolledLive } from "./testing/polled-live.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
 import { HELD_TRANSCRIPTS } from "./transcript-follow.js";
@@ -1116,9 +1117,6 @@ it.effect(
     }),
 );
 
-/** The platform a local database stands on here: Node's SQLite over a disk of the test's own. */
-const localPlatform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer);
-
 /** Dana's local database over `stateRoot` opened as a sign-in opens it, laying back `harness`'s refused messages. */
 function signedInLocal(
   stateRoot: string,
@@ -1129,16 +1127,6 @@ function signedInLocal(
     const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
     yield* local.open("user-dana", harness.refused);
     yield* settled;
-
-    return { local, quit: Scope.close(scope, Exit.void) };
-  });
-}
-
-/** The account's local store on `stateRoot`, not yet opened, so a composer can be handed its held reads' store before its sign-in opens it. */
-function localStore(stateRoot: string) {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const local = yield* localCopy(yield* sqliteBackend(stateRoot)).pipe(Scope.provide(scope));
 
     return { local, quit: Scope.close(scope, Exit.void) };
   });

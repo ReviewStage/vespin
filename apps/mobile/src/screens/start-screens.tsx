@@ -76,6 +76,7 @@ import {
   saveNewTaskDraft,
 } from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
+import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
@@ -441,7 +442,10 @@ function RepositoryChip({
     return (
       <MenuChip
         look={MENU_CHIP_LOOK.DOCK}
-        label={labelOf(repository.options, repository.picked) ?? WORDS.REPOSITORY}
+        // Note that the repository a start will name is said even where the list the phone kept doesn't hold it, as one picked or started in since.
+        label={
+          labelOf(repository.options, repository.picked) ?? repository.picked ?? WORDS.REPOSITORY
+        }
         {...repositoryLead(repository.picked)}
         menu={{
           groups: [
@@ -815,7 +819,9 @@ export function NewAgentScreen({
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
-  const taskWorkspace = useTaskRow(taskId)?.workspaceId;
+  // Note that the task the page handed the sheet stands until the sheet's own read holds it (`useHandTask`), so its models and mentions read its workspace on the first frame.
+  const handedTask = useHandedTask(taskId);
+  const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
   const pick = useModelPick(
     taskWorkspace,
@@ -837,7 +843,9 @@ export function NewAgentScreen({
   const suggestedTask = suggester?.taskId;
   const placed = opened === undefined || suggestedTask !== undefined;
   // Note that the task it starts on is read by its id alone, so the page isn't drawn again as any other of the account's tasks moves while words are typed.
-  const startsOn = useTaskRow(suggestedTask ?? taskId);
+  const startsOnId = suggestedTask ?? taskId;
+  const startsOnRow = useTaskRow(startsOnId);
+  const startsOn = startsOnRow ?? (handedTask?.id === startsOnId ? handedTask : undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
@@ -1093,11 +1101,13 @@ const NO_PARENT: readonly string[] = [];
  * The relation New task starts its task in: none until one is picked from
  * the +, its kind and its task together, or Sub-task of `parent` where a
  * task's New sub-task opened it; the tasks offered are the workspace's not
- * yet settled, and the parent whatever its status.
+ * yet settled, and the parent whatever its status, standing as `parentRow`
+ * holds it while the window is on its way.
  */
 function useRelationPick(
   workspaceId: string | undefined,
   parent: string | undefined,
+  parentRow: TaskSummary | undefined,
 ): RelationPick {
   const [relation, setRelation] = useState<TaskCreateRelation | undefined>(
     parent === undefined
@@ -1116,9 +1126,14 @@ function useRelationPick(
         },
   );
 
+  // Note that the parent stands as its row was handed while the window is on its way, so the chip names it on the sheet's first frame.
+  const named =
+    tasks.find((task) => task.id === relation?.taskId) ??
+    (relation?.taskId === parent ? parentRow : undefined);
+
   return {
     relation,
-    task: tasks.find((task) => task.id === relation?.taskId),
+    task: named,
     tasks,
     pick: setRelation,
     clear: () => setRelation(undefined),
@@ -1245,6 +1260,19 @@ interface SectionStart {
   readonly pick: (section: string | undefined) => void;
 }
 
+/**
+ * Keeps `words` back as `workspaceId`'s New task draft, without the
+ * repository the service refused, where a start from the list the phone
+ * kept was refused, so New task opens on them again for another repository;
+ * nothing where a newer draft was saved since, which stands.
+ */
+function keptBackOnRefusal(workspaceId: string | undefined, words: string): void {
+  if (workspaceId === undefined || savedNewTaskDraft(workspaceId) !== undefined) return;
+  const kept = wordsWithoutMarkers(words).trim();
+
+  if (kept !== "") saveNewTaskDraft(workspaceId, { words: kept });
+}
+
 /** New task's draft as it is kept: where its pictures are held, and what lets it go once the task starts. */
 interface KeptNewTask {
   /** Where its pictures are held; none where no draft is kept. */
@@ -1364,8 +1392,10 @@ export function NewTaskScreen({
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
-  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone.
-  const parentIn = useTaskRow(parent)?.workspaceId;
+  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone, and the parent the page handed the sheet stands for it until then (`useHandTask`).
+  const handedParent = useHandedTask(parent);
+  const parentRow = useTaskRow(parent) ?? handedParent;
+  const parentIn = parentRow?.workspaceId;
   const workspaceId = parent === undefined ? own?.id : parentIn;
   const placed = workspaceId !== undefined || parent === undefined;
   // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
@@ -1378,7 +1408,7 @@ export function NewTaskScreen({
   // Note that the repository a saved draft was picked in comes back with its words, giving way to one the press chose, as a repository header's + does, and to the default where the workspace no longer reaches it.
   const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
-  const relation = useRelationPick(workspaceId, parent);
+  const relation = useRelationPick(workspaceId, parent, parentRow);
   const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
@@ -1405,10 +1435,13 @@ export function NewTaskScreen({
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files) && !pictures.opening;
   // Note that a draft kept closes the sheet at once, as the panel's New task closes with no question; one kept nowhere asks first.
   const kept = useKeptWords(drafted && keeping.pictures === undefined);
-  const { starting, go } = useClosingStart(kept, setNote, LANDING.TASK);
+  const closing = useClosingStart(kept, setNote, LANDING.TASK);
+  const { starting } = closing;
 
   const place = { repository: repository.picked, relation: relation.relation };
   const tree = inTree(relation.relation) ? relation.task : undefined;
+  // Note that a start naming a repository from the list the phone kept, before the service answered it this session, may be refused for one the member no longer reaches, so its words are kept back as the workspace's draft if it is (`keptBackOnRefusal`).
+  const fromKept = tree === undefined && place.repository !== undefined && !repository.live;
   // Note that a `/` offers the skills, and an `@` the files, of the repository the task starts in, its tree's where it joins one, as the panel's New task reads them.
   const skillsRepository = tree === undefined ? repository.picked : (tree.repository ?? undefined);
 
@@ -1434,7 +1467,7 @@ export function NewTaskScreen({
     tree !== undefined
       ? undefined
       : (repository.failed ??
-        (repository.read && repository.options.length === 0 ? WORDS.NO_REPOSITORIES : undefined));
+        (repository.live && repository.options.length === 0 ? WORDS.NO_REPOSITORIES : undefined));
 
   // Note that the relation picked, whose Swap task lists every open task, is drawn again only as the pick or the tasks change, never on a key typed; its acts set the pick, which never changes.
   const head = useMemo(
@@ -1465,7 +1498,7 @@ export function NewTaskScreen({
     // Note that a start a picture past its bound refuses keeps the draft, since the sheet stays with it.
     if (pictures.refusal === undefined) keeping.forget();
 
-    return go(
+    return closing.go(
       () =>
         startTask({
           prompt: asked,
@@ -1473,6 +1506,10 @@ export function NewTaskScreen({
           picked: pick.picked,
           runsOn,
           ...place,
+        }).then((answer) => {
+          if (fromKept && "refused" in answer) keptBackOnRefusal(workspaceId, words);
+
+          return answer;
         }),
       pictures.refusal,
       words,
@@ -1483,7 +1520,7 @@ export function NewTaskScreen({
   const talk = useNewAgentTalk(
     () =>
       new Promise<VoiceCallInto | undefined>((called) =>
-        go(
+        closing.go(
           // Note that a task made whose agent was refused is said as a refusal, with Try again, since Talk has no agent to call without one.
           () =>
             startTask({

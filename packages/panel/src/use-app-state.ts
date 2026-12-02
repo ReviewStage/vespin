@@ -49,6 +49,7 @@ export {
   selectNotifications,
   selectPortForwarding,
   selectRefusedAgents,
+  selectRepositoryList,
   selectRun,
   selectSessionReplay,
   selectSettingsHeld,
