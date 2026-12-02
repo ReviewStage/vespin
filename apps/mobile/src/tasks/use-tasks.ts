@@ -1243,9 +1243,12 @@ function usePageRows(
     taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
   );
 
-  // Note that until its rows are read, the page stands on the task and the tasks it names as the list holds them.
+  // Note that until its rows are read, the page stands on the task and the tasks it names as the list holds them, but for a sub-task among them, which would stand its Sub-tasks with that child alone until they are read.
   const held = useMemo(
-    () => (task === undefined ? NO_TASKS : [task, ...relatedRows]),
+    () =>
+      task === undefined
+        ? NO_TASKS
+        : [task, ...relatedRows.filter(({ parentTaskId }) => parentTaskId !== task.id)],
     [task, relatedRows],
   );
 
