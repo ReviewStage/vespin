@@ -185,13 +185,13 @@ export function floatingFieldRoom(): ModifierConfig {
 }
 
 /**
- * A list that keeps the field holding the keyboard where it stood over the
- * keyboard as the row it stands in grows, such as a feed card whose box
- * stands an `@`'s list over its field, as the system keeps a focused field in
- * view. Note that it is the app's own, since a `List` scrolls a field into
- * view only as it takes the keyboard, and SwiftUI's `scrollPosition(id:)`
- * never moves a `List`; a field the reader scrolled out of view is left
- * there.
+ * A list that keeps the field holding the keyboard over the keyboard as the
+ * row it stands in grows, lifting it just over the keyboard, such as a feed
+ * card whose box stands an `@`'s list over its field, as the system keeps a
+ * focused field in view. Note that it is the app's own, since a `List`
+ * scrolls a field into view only as it takes the keyboard, and SwiftUI's
+ * `scrollPosition(id:)` never moves a `List`; a field the reader scrolled out
+ * of view is left there.
  */
 export function keepsFieldInView(): ModifierConfig {
   return createModifier(MODIFIER.KEEPS_FIELD_IN_VIEW, {});

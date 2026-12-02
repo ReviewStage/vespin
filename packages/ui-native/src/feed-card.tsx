@@ -147,9 +147,10 @@ function FeedRow({
  * again. A card landing above a reader scrolled down leaves the card they
  * read where it stood, and "↑ N new" stands over the list's top until they
  * go up (`useListNewAbove`, over the list's own hold, on iOS 27 only); a
- * reader at the top sees it land there. A card's box holding the keyboard
- * stays where it stood over it as its card grows, such as while an `@`
- * stands its list over the field (`keepsFieldInView`).
+ * reader at the top sees it land there. While a card's box holds the
+ * keyboard, that card is the one held, and its box stays over the keyboard as
+ * the card grows, such as while an `@` stands its list over the field
+ * (`keepsFieldInView`).
  * Its pictures are one set the viewer swipes through, every card's
  * together.
  */
