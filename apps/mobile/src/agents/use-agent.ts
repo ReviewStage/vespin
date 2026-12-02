@@ -41,6 +41,7 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
+  isAgentGone,
   SHOWN_AGENT,
   type ShownAgentStanding,
   shownAgentRead,
@@ -205,11 +206,14 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   const page = heldValue(read);
   const named = useMemo(() => (page === undefined ? undefined : listedAgentOfPage(page)), [page]);
 
+  const gone = read.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(read.cause);
+
   const { agent, standing, settled } = shownAgentRead(listed, listStatus ?? TASKS_READ.IDLE, {
     asked: own,
     running: own && read.standing === HELD_STANDING.NEVER,
-    answered: page !== undefined,
-    failed: read.standing === HELD_STANDING.NEVER_FAILED,
+    // Note that an agent the service no longer finds is an answer without it, as the list read without it is, so a page settles on it even while the list's read fails.
+    answered: page !== undefined || gone,
+    failed: read.standing === HELD_STANDING.NEVER_FAILED && !gone,
     agent: named,
   });
 
