@@ -134,7 +134,7 @@ function RouteFailed({ reset }: ErrorComponentProps): React.JSX.Element {
 }
 
 /** A lazy route's options: its own frame stands at once while its chunk loads, as the `Suspense` it replaces did, and `RouteFailed` where it fails. */
-export const LAZY_ROUTE = {
+const LAZY_ROUTE = {
   pendingMs: 0,
   pendingMinMs: 0,
   errorComponent: RouteFailed,

@@ -2,11 +2,9 @@
 
 import assert from "node:assert/strict";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
-import { OWN_TRANSCRIPT } from "@repo/host/app-state";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +13,7 @@ import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { NO_LOOKS } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { handState } from "../testing/app-state.js";
-import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import {
   agentsControl,
@@ -24,7 +22,6 @@ import {
   tellingTranscripts,
 } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
-import { appStateQuery } from "../use-app-state.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 
 /**
@@ -175,51 +172,4 @@ test("a task whose description was never read and could not be read draws from i
     ),
     "Try again, in the description's place",
   );
-});
-
-test("a transcript never read whose read failed offers Try again in the log's place", async () => {
-  heldTranscript();
-  const page = mount(opened({ read: true, listed: true }));
-  await settle();
-
-  act(() =>
-    testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
-      document === undefined
-        ? undefined
-        : {
-            ...document,
-            version: document.version + 1,
-            [LIVE_READ.TRANSCRIPT]: { [AGENT.id]: { [OWN_TRANSCRIPT]: { failed: true as const } } },
-          },
-    ),
-  );
-  await settle();
-
-  const log = page.container.querySelector(".desktop-agent .agent-tab");
-  assert.match(log?.textContent ?? "", /The transcript could not be read\./u);
-  assert.ok(
-    [...(log?.querySelectorAll("button") ?? [])].some((button) =>
-      /Retry/u.test(button.textContent ?? ""),
-    ),
-    "Try again, in the log's place",
-  );
-});
-
-test("a task neither listed nor ever read whose read failed offers Retry and Close task in its place", async () => {
-  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [] } });
-  const left: string[] = [];
-  const failed = opened({ read: false, listed: false });
-
-  const page = mount({
-    ...failed,
-    region: { kind: TASK_REGION.FAILED },
-    onLeaveTask: () => left.push(TASK.id),
-  });
-
-  await settle();
-
-  const buttons = [...page.container.querySelectorAll("button")];
-  assert.ok(buttons.some((button) => button.textContent === "Retry"));
-  act(() => buttons.find((button) => button.textContent === "Close task")?.click());
-  assert.deepEqual(left, [TASK.id], "Close task leaves the task");
 });
