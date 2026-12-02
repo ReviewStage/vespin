@@ -154,9 +154,10 @@ function useMarks(key: PullRequestKey): Marks {
 
   // When the marks the screen holds were last read, so a press settled before it is the read's to say, and a refusal's words stand until the next read.
   const [readAt, setReadAt] = useState(0);
+  // Note that only a read that carried the marks moves it, because a read that failed says nothing of them, and a press GitHub took stands until one does.
   useEffect(() => {
-    if (rows !== undefined) setReadAt(Date.now());
-  }, [rows]);
+    if (files !== undefined) setReadAt(Date.now());
+  }, [files]);
 
   const mutationKey = [MUTATION_ROOT, accountId, repository.toLowerCase(), number];
 
