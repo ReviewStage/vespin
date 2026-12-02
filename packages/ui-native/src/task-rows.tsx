@@ -19,6 +19,7 @@ import {
   disabled,
   foregroundStyle,
   frame,
+  layoutPriority,
   lineLimit,
   listRowBackground,
   listRowInsets,
@@ -404,8 +405,9 @@ function PullRequestMark({
   const colors = useColors();
   const look = PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)];
 
+  // Note that the mark keeps its whole width ahead of the state's words, so a narrow line, such as the folded Duo's, cuts "Working" beside its mark rather than a count of lines.
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT}>
+    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[layoutPriority(1)]}>
       <ToneGlyph glyph={look.symbol} tone={look.tone} textStyle={TYPE_ROLE.ROW_LINE} hidden />
       <Text
         modifiers={[
@@ -576,6 +578,7 @@ export function AgentRow(props: AgentRowProps) {
               modifiers={[
                 font({ textStyle: TYPE_ROLE.ROW_LINE }),
                 foregroundStyle(colors.ACCENT_TEXT),
+                layoutPriority(1),
               ]}
             >
               {`${told && !stacked ? LINE_PART : ""}${needsYouWords(waiting)}`}
