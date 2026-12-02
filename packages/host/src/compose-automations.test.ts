@@ -200,6 +200,8 @@ type Live = {
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
   /** Whether every run of the workspace goes unanswered, as offline, so only what the device kept draws. */
   workspaceRunsUnanswered?: boolean;
+  /** What the workspace's runs' first answer waits on, as an answer slow to arrive; none answers at once. */
+  workspaceRunsAnswering?: Effect.Effect<void>;
 };
 
 /** The service as a script that writes down every ask it hears, as the ask runs. */
@@ -279,7 +281,9 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
 
             return poll !== undefined
               ? live.workspaceRuns.poll(poll.after)
-              : Effect.sync(() => live.workspaceRuns.first());
+              : Effect.map(live.workspaceRunsAnswering ?? Effect.void, () =>
+                  live.workspaceRuns.first(),
+                );
           default:
             return assert.fail(`no script answers the live read ${read.name}`);
         }
@@ -669,6 +673,30 @@ it.effect(
         drawn?.rows?.map((run) => run.automation.id),
         [AUTOMATION_ID],
       );
+    }),
+);
+
+it.effect(
+  "a workspace's runs read asked before an automation's refusal and answered after it gives none of its runs back",
+  () =>
+    Effect.gen(function* () {
+      const { hold, toldOf, live } = yield* subject();
+      const answering = yield* Deferred.make<void>();
+      live.workspaceRunsAnswering = Deferred.await(answering);
+
+      live.workspaceRuns.set({
+        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Late" }],
+      });
+
+      yield* hold(WORKSPACE_RUNS);
+      yield* settled;
+      yield* hold(RUNS);
+      yield* settled;
+      yield* Deferred.succeed(answering, undefined);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.deepEqual(drawn?.rows, []);
     }),
 );
 
