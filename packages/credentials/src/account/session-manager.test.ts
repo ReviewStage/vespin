@@ -684,6 +684,77 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a renewal whose token's grant is still unanswered sends it again past a refusal of the rotation still being written, so the account stays signed in",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      // Room for the first send and none for its resend, until the app comes back to the foreground.
+      let holdEndsAt = clock.currentTimeMillisUnsafe() + 20_500;
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(
+          () => {
+            grants += 1;
+
+            // The first grant loses its connection while the service rotates.
+            if (grants === 1)
+              return Promise.reject(new TypeError("The network connection was lost."));
+
+            // Better Auth marks the spent token revoked before it saves the answer it replays.
+            if (grants === 2) {
+              return Promise.resolve(
+                jsonResponse(
+                  { error: "invalid_grant", error_description: "invalid refresh token" },
+                  400,
+                ),
+              );
+            }
+
+            return Promise.resolve(
+              jsonResponse({ access_token: "access-1", refresh_token: "refresh-1" }),
+            );
+          },
+          (request) =>
+            request.headers.get("authorization") === "Bearer access-1"
+              ? jsonResponse({ sub: STORED.id, email: STORED.email })
+              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+        renewalWindow: {
+          open: () => true,
+          whileFinishing: (use) =>
+            use(Effect.sync(() => Duration.millis(holdEndsAt - clock.currentTimeMillisUnsafe()))),
+        },
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const first = yield* Effect.forkChild(subject.instance.refresh());
+
+      for (let second = 0; second < 5; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(first);
+
+      // Back in the foreground, a refused call renews at once.
+      holdEndsAt = Number.POSITIVE_INFINITY;
+      const later = yield* Effect.forkChild(subject.instance.refresh());
+
+      for (let second = 0; second < 5; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(later);
+
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
 it.effect("a refresh records the service's id for an account stored without one", () =>
   Effect.gen(function* () {
     const { id: _id, ...withoutId } = STORED;

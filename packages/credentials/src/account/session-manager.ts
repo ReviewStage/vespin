@@ -742,8 +742,8 @@ export class AccountSessionManager {
         return Effect.fromResult(sent);
       };
 
-      // The first send's refusal is the service's verdict; only a lost answer is sent again.
-      if (Result.isFailure(sent) && !sentAgainAfter(sent.failure, false)) return yield* settle();
+      // The first send's refusal is the service's verdict, unless its token's grant is still unanswered, when it is a resend.
+      if (Result.isFailure(sent) && !sentAgainAfter(sent.failure, lost)) return yield* settle();
 
       while (Result.isFailure(sent)) {
         lost = true;
