@@ -275,6 +275,16 @@ function heldOf(itemId: string): HeldValue<ThreadHeld> {
   return made;
 }
 
+/** Whether an answer to the ask the message `askId` carries is still on its way on the thread: a reply carrying one, neither taken nor let go. */
+function answerOut(held: ThreadHeld, askId: string): boolean {
+  return [...held.sending].some(
+    ([key, sending]) =>
+      sending.kind === INBOX_SENDING.REPLY &&
+      sending.answers?.ask === askId &&
+      held.taken?.has(key) !== true,
+  );
+}
+
 /** What the app holds of the thread now. */
 function heldNow(itemId: string): ThreadHeld {
   return threads.get(itemId)?.read() ?? NOTHING_HELD;
@@ -619,6 +629,8 @@ export interface ThreadAnswer {
   readonly note: string | undefined;
   /** Sends what the draft holds, or the draft given, such as one Mark done was just pressed on; or says what it lacks. Answers whether it sent. */
   readonly send: (pressed?: InboxDraft) => boolean;
+  /** Sends `answer` alone as the reply, such as a decide's option pressed in place, leaving the box's draft as it stands; or says what it lacks. Answers whether it sent. */
+  readonly sendAnswer: (answer: InboxDraft) => boolean;
   /** Resolves the thread without an answer, with Undo once it went. */
   readonly resolve: () => void;
   /** Settles the notice with Got it, messaging nobody, with Undo once it went; the empty box's Send. */
@@ -784,10 +796,10 @@ export function useThreadAnswer(
     );
   };
 
-  const send = (pressed?: InboxDraft) => {
+  // A reply of `sending`, the box's own draft emptied as it goes where `fromBox`, or an answer pressed in place, which leaves the box as it stands.
+  const sendDraft = (sending: InboxDraft, fromBox: boolean) => {
     // Note that a send pressed before the thread's messages load holds the box as it stands, since its ask, and what an answer to it must fill, stand among them.
     if (reading) return false;
-    const sending = pressed ?? heldNow(itemId).draft;
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {
@@ -810,16 +822,26 @@ export function useThreadAnswer(
       return false;
     }
 
+    // Note that an answer pressed in place while another to the same ask is on its way is let go, so a double press sends one answer, while an ask posted since stays answerable.
+    const asked = message.answers?.ask;
+
+    if (!fromBox && asked !== undefined && answerOut(heldNow(itemId), asked)) return false;
+
     const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
     // Note that the reply Edit took back, sent again as it was, goes under the key it went under, so one that landed unheard is taken once.
-    const edited = heldNow(itemId).edited;
+    const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
+
     // Note that the box lets go of what it sent at once and never takes it back.
-    hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+    if (fromBox)
+      hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
     sendReply(sent, key, Date.now());
 
     return true;
   };
+
+  const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldNow(itemId).draft, true);
+  const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
 
   const resolve = () => {
     const key = randomUUID();
@@ -1090,6 +1112,7 @@ export function useThreadAnswer(
     onDraft,
     note,
     send,
+    sendAnswer,
     resolve,
     acknowledge,
     asNew,

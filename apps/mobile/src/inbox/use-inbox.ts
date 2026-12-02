@@ -529,10 +529,10 @@ type UseInboxThreadResult = {
 export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const acts = useHostActs();
 
-  // Note that the thread is read whatever it is, beside what Open lists, so one long settled opens without reading every item kept.
+  // Note that the thread's own row is read alone, whatever it is, so one long settled opens without reading every item kept, and an open reads one row from disk rather than every row beside what Open lists, which SQLite cannot filter and the push waited on (STAG-9046).
   const reach = useMemo(
     (): InboxReach =>
-      id === undefined ? INBOX_ATTENTION : { kind: INBOX_REACH.ATTENTION, thread: id },
+      id === undefined ? INBOX_ATTENTION : { kind: INBOX_REACH.THREAD, thread: id },
     [id],
   );
 

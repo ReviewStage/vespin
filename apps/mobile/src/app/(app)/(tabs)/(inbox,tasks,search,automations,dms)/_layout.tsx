@@ -1,4 +1,4 @@
-// _layout.tsx -- the Inbox's, Tasks', Search's, and Automations' native stacks, each mounting the thread, task, and agent screens as its own, so one opened on a tab is pushed onto that tab's stack, and saying where its bars start to the failure notice.
+// _layout.tsx -- the Inbox's, Tasks', Search's, Automations', and DMs' native stacks, each mounting the thread, task, and agent screens as its own, so one opened on a tab is pushed onto that tab's stack, and saying where its bars start to the failure notice.
 
 import { iosTabOfGroup } from "@repo/features/ios-app-links";
 import { FailureNoticeBars } from "@repo/ui-native";
@@ -12,6 +12,7 @@ export const unstable_settings = {
   tasks: { anchor: "tasks" },
   search: { anchor: "search" },
   automations: { anchor: "automations" },
+  dms: { anchor: "dms" },
 };
 
 /** Note that the stack names its tab to its screens by its own route in the tabs (`(inbox)`), since the router reports only the tab shown. It tells the failure notice where the tab's bars start while it is shown, so a banner stands under them. */

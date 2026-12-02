@@ -26,6 +26,7 @@ import {
   productLoadMilliseconds,
   productOpenMilliseconds,
   productResumeCounted,
+  productReturnHeld,
 } from "./product-events.js";
 
 const AT = Date.parse("2026-08-19T12:00:00.000Z");
@@ -337,6 +338,21 @@ test("a launch's load travels its held thread and its one-by-one reads as counts
   // A return counts as its own only where the app left after the launch's load window closed; one that left inside it is the launch's, which `launch:load` already counts.
   assert.equal(productResumeCounted(20_000, 180_000), false);
   assert.equal(productResumeCounted(240_000, 180_000), true);
+
+  // A return's window holds the long tasks begun within its minute since it came back, but for one still running as the app came back from its next trip away, which iOS suspended mid-task, so its 90 s reads the time away rather than the thread held; one begun before the window, or past its minute, is another's.
+  assert.deepEqual(
+    productReturnHeld(
+      [
+        { startTime: 900, duration: 400 },
+        { startTime: 1_000, duration: 300 },
+        { startTime: 5_000, duration: 1_200 },
+        { startTime: 20_000, duration: 90_000 },
+        { startTime: 61_000, duration: 2_000 },
+      ],
+      { from: 1_000, to: 61_000, cameBack: 100_000 },
+    ),
+    { count: 2, ms: 1_500, longest: 1_200 },
+  );
 
   // A return from the background travels its first minute the same way, with how long it held at most, what was delivered, and how long the app was away.
   const resume = {

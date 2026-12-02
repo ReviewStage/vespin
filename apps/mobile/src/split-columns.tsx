@@ -22,7 +22,12 @@ import {
   useState,
 } from "react";
 import { Dimensions } from "react-native";
-import type { SplitColumnMetrics, SplitHostCommands } from "react-native-screens/experimental";
+import type {
+  SplitColumnMetrics,
+  SplitDisplayMode,
+  SplitHostCommands,
+  SplitNavigableColumn,
+} from "react-native-screens/experimental";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 import { StackColumnBar } from "./stack-column-bar.js";
 
@@ -31,6 +36,24 @@ const SIDEBAR_WIDTH = { min: 260, ideal: 320, max: 380 } as const;
 
 /** How wide the list stands up to the accessibility sizes, and how far a person drags it, as Mail's messages do: it can't be folded away, but its edge moves. */
 const LIST_WIDTH = { min: 280, ideal: 340, max: 480 } as const;
+
+/** The system split view's display modes the app names, as react-native-screens names UISplitViewController's. */
+const DISPLAY_MODE = {
+  /** The list beside the page, the sidebar folded. */
+  ONE_BESIDE: "oneBesideSecondary",
+  /** The list over the page, the sidebar folded. */
+  ONE_OVER: "oneOverSecondary",
+  /** The sidebar and the list beside the page. */
+  TWO_BESIDE: "twoBesideSecondary",
+  /** The page alone. */
+  PAGE_ALONE: "secondaryOnly",
+} as const satisfies Record<string, SplitDisplayMode>;
+
+/** The system split view's columns the app brings forward, as react-native-screens names them. */
+const SPLIT_COLUMN = {
+  SIDEBAR: "primary",
+  PAGE: "secondary",
+} as const satisfies Record<string, SplitNavigableColumn>;
 
 /** The system's split view at the root, once it stands, for the page to be brought forward. */
 let splitHost: SplitHostCommands | null = null;
@@ -72,11 +95,11 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
 export function showPickedPage(): void {
   if (!APP_SIDEBAR || sidebarBeside()) return;
 
-  splitHost?.show("secondary");
+  splitHost?.show(SPLIT_COLUMN.PAGE);
 }
 
 /** The display mode an upright iPad's sidebar steps aside to once a pick is made in it: the list beside the page, as Mail's mailboxes step aside once a mailbox is picked. */
-const SIDEBAR_ASIDE_MODE = "oneBesideSecondary" as const;
+const SIDEBAR_ASIDE_MODE = DISPLAY_MODE.ONE_BESIDE;
 
 /** Asks the root split view to stand in a display mode, once it stands (`useSplitSidebar`). */
 let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
@@ -101,7 +124,10 @@ export function stepSidebarAside(listStands: boolean): void {
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
-const LIST_ALONE_MODES: ReadonlySet<string> = new Set(["oneBesideSecondary", "oneOverSecondary"]);
+const LIST_ALONE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([
+  DISPLAY_MODE.ONE_BESIDE,
+  DISPLAY_MODE.ONE_OVER,
+]);
 
 /**
  * Show Sidebar, in the system's own words and symbol, asking the root split
@@ -113,7 +139,7 @@ const LIST_ALONE_MODES: ReadonlySet<string> = new Set(["oneBesideSecondary", "on
 const SHOW_SIDEBAR: BarAction = {
   label: "Show Sidebar",
   symbol: GLYPH.SHOW_SIDEBAR,
-  onPress: () => splitHost?.show("primary"),
+  onPress: () => splitHost?.show(SPLIT_COLUMN.SIDEBAR),
 };
 
 /** Whether the root split view stands its list beside or over the page, which holds New task's compose (`ListComposeContext`); false wherever none stands, and while it is collapsed to one column or stands the page alone. */
@@ -207,7 +233,7 @@ export function useColumnWidths(feedAlone: boolean) {
 
 /** The display mode a split view opens in, which no event reports: the sidebar beside the list where the window stands it there (`sidebarBeside`), and folded otherwise. */
 function openingMode(): string {
-  return sidebarBeside() ? "twoBesideSecondary" : "oneBesideSecondary";
+  return sidebarBeside() ? DISPLAY_MODE.TWO_BESIDE : DISPLAY_MODE.ONE_BESIDE;
 }
 
 /**
@@ -235,7 +261,7 @@ export function useSplitSidebar() {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
     showSidebar: !collapsed && LIST_ALONE_MODES.has(mode) ? SHOW_SIDEBAR : undefined,
     /** Whether the list stands beside or over the page, rather than the page alone or the split view collapsed to one column. */
-    listStands: !collapsed && mode !== "secondaryOnly",
+    listStands: !collapsed && mode !== DISPLAY_MODE.PAGE_ALONE,
     /** The display mode a pick asked for, or the system's own choice. */
     preferred: preferred ?? ("automatic" as const),
     props: {

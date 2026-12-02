@@ -517,6 +517,113 @@ export function inboxLineAsk(item: InboxRow): InboxKnownAsk | undefined {
   return itemLine(item).ask;
 }
 
+/** What an Activity row says its writer did, after their name in bold (`inboxActivity`): "Build invitations asked", "Fix digest sender needs you". */
+export const INBOX_DID = {
+  ASKED: "asked",
+  /** A do waiting on the reader, which asks them to act rather than to answer. */
+  NEEDS_YOU: "needs you",
+  ANSWERED: "answered",
+  RESOLVED: "resolved",
+  WROTE: "wrote",
+} as const;
+
+type InboxDid = (typeof INBOX_DID)[keyof typeof INBOX_DID];
+
+/** Who an Activity row names as doing what it says: the thread's agent, or a member, none where the item names none. */
+type InboxActor =
+  | { readonly agent: true }
+  | { readonly agent: false; readonly member: InboxMember | undefined };
+
+/** The most options a decide stands as presses on its Activity row; one with more is answered on its thread, where each option has a row. */
+const ACTIVITY_PRESSES_MOST = 4;
+
+/** The most characters a decide's options' labels hold together to stand as presses on one line of its Activity row, as round 4's "Sender · Admin · Both" do; longer ones are answered on its thread, where each option has a row. */
+const ACTIVITY_PRESS_CHARACTERS_MOST = 28;
+
+/**
+ * What an Activity row says of a thread: who did what, the glyph of its
+ * kind (`kind`, `inboxLineKind`'s), whether it needs the reader, its
+ * preview, and the decide it answers in place where it stands as presses.
+ */
+export interface InboxActivity {
+  readonly kind: InboxLineKind;
+  readonly by: InboxActor;
+  readonly did: InboxDid;
+  /** Whether an ask in it waits on the reader now, which alone draws its glyph in copper. */
+  readonly needsYou: boolean;
+  /** What its row says after the thread's title, which names the thread on every row whatever its latest message said: a do's steps left; none otherwise. */
+  readonly aside: string | undefined;
+  /** The decide its row answers in place, one option a press: open, the reader's, one pick of at most `ACTIVITY_PRESSES_MOST` short options with no detail and no media; none otherwise. */
+  readonly decide: InboxDecideAsk | undefined;
+}
+
+/** A do's steps still to tick, as its row's preview says them after the title. */
+function stepsLeft(steps: number): string {
+  return `${steps} ${steps === 1 ? "step" : "steps"} left`;
+}
+
+/** Whether a decide stands as presses on its row: one pick among a few short options, which stand on one line, none with a detail, which a capsule would leave unread before its press answered, and none carrying media, which None of these and their pictures would need. */
+function pressable(ask: InboxDecideAsk): boolean {
+  const characters = ask.options.reduce((sum, option) => sum + option.label.length, 0);
+
+  return (
+    ask.multiple !== true &&
+    ask.options.length <= ACTIVITY_PRESSES_MOST &&
+    characters <= ACTIVITY_PRESS_CHARACTERS_MOST &&
+    ask.options.every((option) => option.detail === undefined) &&
+    !optionsCarryMedia(ask)
+  );
+}
+
+/**
+ * An item as its Activity row says it (round 4, Nov 27, 2026): an open ask
+ * by its agent, "asked", or "needs you" for a do waiting on the reader; else
+ * the latest message by whoever wrote it, "answered" where it carries an
+ * answer, "wrote" where not; and a member's resolve by the member who
+ * resolved it; each over the thread's title, a do's steps left after it.
+ * Note that it reads the item's line once kept with it (`itemLine`), so a
+ * row drawn again says it from what was read.
+ */
+export function inboxActivity(item: InboxRow, readerId: string | undefined): InboxActivity {
+  const line = itemLine(item);
+  const { ask } = line;
+
+  if (ask !== undefined) {
+    const needsYou = needsReader(item, readerId);
+    const doing = ask.type === INBOX_ASK.DO;
+
+    return {
+      kind: line.kind,
+      by: { agent: true },
+      did: doing && needsYou ? INBOX_DID.NEEDS_YOU : INBOX_DID.ASKED,
+      needsYou,
+      aside: doing && ask.steps.length > 0 ? stepsLeft(ask.steps.length) : undefined,
+      decide: ask.type === INBOX_ASK.DECIDE && needsYou && pressable(ask) ? ask : undefined,
+    };
+  }
+
+  // Note that a member's resolve names the member who closed it, since its words are the standing's alone.
+  if (line.kind === INBOX_LINE.RESOLVED) {
+    return {
+      kind: line.kind,
+      by: { agent: false, member: item.closedBy },
+      did: INBOX_DID.RESOLVED,
+      needsYou: false,
+      aside: undefined,
+      decide: undefined,
+    };
+  }
+
+  return {
+    kind: line.kind,
+    by: line.byAgent ? { agent: true } : { agent: false, member: line.member },
+    did: line.kind === INBOX_LINE.SETTLED ? INBOX_DID.ANSWERED : INBOX_DID.WROTE,
+    needsYou: false,
+    aside: undefined,
+    decide: undefined,
+  };
+}
+
 /**
  * An item's row's second line as `inboxPreview` says it, with each file a
  * member's message names by its marker outside code placed where the marker

@@ -1,10 +1,11 @@
-// place-columns.tsx -- an iPad's middle column, the list of the place standing (the Inbox, Tasks, Search, or Automations), and what each place holds above the system's split view for its list and its page alike.
+// place-columns.tsx -- an iPad's middle column, the list of the place standing (the Inbox, Tasks, DMs, Search, or Automations), and what each place holds above the system's split view for its list and its page alike.
 
 import { IOS_TAB } from "@repo/features/ios-app-links";
 import type { ReactNode } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { usePlaceStanding } from "../place-standing.js";
 import { AutomationsListColumn, AutomationsSearchProvider } from "./automation-screens.js";
+import { DmsListColumn } from "./dms-screens.js";
 import { InboxHeldProvider, InboxListColumn } from "./inbox-screens.js";
 import { SearchListColumn, SearchWordsProvider } from "./search-screens.js";
 import { TasksListColumn } from "./task-screens.js";
@@ -34,6 +35,8 @@ function PlaceList() {
       return <InboxListColumn />;
     case IOS_TAB.TASKS:
       return <TasksListColumn />;
+    case IOS_TAB.DMS:
+      return <DmsListColumn />;
     case IOS_TAB.SEARCH:
       return <SearchListColumn />;
     case IOS_TAB.AUTOMATIONS:

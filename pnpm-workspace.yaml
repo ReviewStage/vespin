@@ -293,6 +293,19 @@ patchedDependencies:
 # dismissal, and the fourth once expo-router adopts react-native-screens'
 # Stack v5, whose `Stack.Host` owns its Split column's navigation controller
 # (react-native-screens#5215).
+# And a screen pushed on a tab's stack had no way to set its tab's bar aside:
+# the tab host offers only its whole `tabBarHidden`, set from JavaScript once
+# a pop has committed, so the bar came back half a second after Back, and
+# UIKit honors `hidesBottomBarWhenPushed` only for a navigation controller
+# that is the tab bar controller's own child, where a stack in a tab stands
+# nested in that tab's `RNSTabsScreenViewController`. The patch adds the
+# screen's `hidesBottomBarWhenPushed` prop and has the stack hide or show its
+# tab's bar along each push or pop; an interactive back swipe moves it only
+# once the finger lifts and the pop goes on, so a canceled one leaves it as it
+# stood. When the tab host clears its own `tabBarHidden`,
+# the bar stays hidden while a screen with `hidesBottomBarWhenPushed` is on
+# top (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
+# react-native-screens release moves a tab's bar for its stack's screens.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
@@ -326,13 +339,20 @@ patchedDependencies:
 # family's weight a step heavier under Bold Text (`font` reading SwiftUI's
 # `legibilityWeight`, in a modifier and in a joined Text alike), since Bold
 # Text thickens the system's faces on its own but never an embedded one, such
-# as the app's Geist. It patches `build/`, which
+# as the app's Geist. And it has a `List` take every selection React hands
+# it, however soon one returns to an earlier value (`selectionRevision`,
+# counted in `build/swift-ui/List/index.js`, which `ios/ListView.swift` takes
+# the selection on), because comparing the selection alone missed a pick
+# list's echo, the row tapped and then none landing in one pass, so the row
+# stood selected natively and a tap that ticked it again reached nothing
+# (STAG-8936, `share-page.yaml`). It patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.
 # 58.0.29 changes none of the files it patches. Delete it when an `@expo/ui`
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
-# binding, a toolbar spacer, and a custom face that answers Bold Text.
+# binding, a toolbar spacer, a custom face that answers Bold Text, and a
+# list that takes every selection handed it.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change

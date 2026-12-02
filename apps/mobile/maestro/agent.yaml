@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, the thread it posted whose ask waits on you as the ask's own card in the call's place, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -66,6 +66,31 @@ env:
       ELEMENT: "expired-invites.csv.*3 lines"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+# The thread a turn before them posted, asking whether to run the migration
+# on preview, waits on the account, so it stands as the ask's own card in the
+# call's place, answered there by its presses (round 4's chat), over the
+# account's lines.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+# Note that the card is drawn on clear under the agent's name in the bar
+# (`scroll-to.yaml`'s `BELOW`), since a scroll that stops once it shows left
+# it under the bar's glass on an iPad.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
+- assertVisible: "Approve"
+- assertVisible: "Decline"
+- assertNotVisible: "Posted"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-ask-in-place
 # Note that a scroll to the chip is undone by Jump to latest, which stands only
 # once the page has moved off its end, so the calls below stand where the page
 # opened them rather than behind the composer.
@@ -276,23 +301,13 @@ env:
 # Opus's fast version, then each model its harness runs, Opus 5.5 to start; its permission mode, Ask for approval to start, each
 # mode with what it does; and the MCP servers it is handed, each connected
 # one with its switch. A change is drawn on the agent at once, as the fixture
-# lays it. Note that a regular window's bar stands Pin and Archive beside ⋯
-# rather than in it (`bar-act.yaml`), so there they are found before ⋯ opens.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+# lays it. Note that Pin and Archive stand in ⋯ in every window, so they are
+# found once it opens.
 - tapOn: "More"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+- assertVisible: "Pin"
+- assertVisible: "Archive"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-menu
@@ -469,37 +484,38 @@ env:
 - inputText: "Invite by email"
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
-# Pinned, Unpin stands in its place. Note that an iPad's sidebar and list
-# lead their Pinned groups with a glyph heard as "Pin" too, so there the bar's
-# Pin is found by the Archive beside it, which only the bar holds; a compact
-# window's ⋯ holds one "Pin" alone.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Pin
+# Pinned, Unpin stands in its place. Note that Pin and Archive stand in the
+# page's ⋯ in every window, and that an iPad's sidebar and list lead their
+# Pinned groups with a glyph heard as "Pin" too, which stands above the ⋯'s
+# Archive as well in landscape, so there the ⋯'s Pin is found between its
+# Rename and its Archive, which only the ⋯ holds; a compact window's ⋯ holds
+# one "Pin" alone.
+- tapOn: "More"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
           text: "Pin"
-          rightOf: "Archive"
+          below: "Rename"
+          above: "Archive"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn: "Pin"
 - runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Unpin
+    when:
+      notVisible: "Unpin"
+    commands:
+      - tapOn: "More"
 - assertVisible: "Unpin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Note that a compact window's ⋯ still stands open from Unpin, where a
-# regular window's stands closed; a tap off it near the screen's foot, which
-# no menu reaches, puts it away, so the bar's own More can be reached again.
+# Note that the ⋯ still stands open on Unpin; a tap off it near the screen's
+# foot, which no menu reaches, puts it away, so the bar's own More can be
+# reached again.
 - runFlow:
     when:
       visible: "Permanently delete"
@@ -511,10 +527,7 @@ env:
 # Archive asks first, in the panel's words, since the agent still works and
 # archiving it stops it; putting the question away (its Cancel, on the
 # iPhone's action sheet and the iPad's alert alike) leaves it.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
 - waitForAnimationToEnd:
@@ -529,10 +542,7 @@ env:
 # Confirmed, the archive is taken, as the fixture takes it, with no refusal
 # said over the composer; launched straight onto the page, there is nothing
 # to go back to, so the page stays.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"

@@ -463,25 +463,35 @@ export function ManagerThread({
     [sending, composer.undelivered],
   );
 
-  // The thread's own messages by id, its replies the newest first and then its root, on which a Manager's ask may stand.
-  const threadMessages = useMemo(
-    () =>
-      (chatPage?.messages ?? [])
-        .filter((each) => each.id === root || each.threadRoot === root)
-        .toSorted((a, b) => b.seq - a.seq)
-        .map((each) => each.id),
-    [chatPage?.messages, root],
-  );
+  // The thread's own messages by id, its replies the newest first and then its root, on which a Manager's ask may stand. Note that the message the page was opened on comes first, so a thread opened for one ask's Inbox thread, as an answer taken back to edit opens it, holds that ask in its box while it waits on the reader, though a newer one stands in the thread too.
+  const threadMessages = useMemo(() => {
+    const ids = (chatPage?.messages ?? [])
+      .filter((each) => each.id === root || each.threadRoot === root)
+      .toSorted((a, b) => b.seq - a.seq)
+      .map((each) => each.id);
+
+    return message !== undefined && ids.includes(message)
+      ? [message, ...ids.filter((each) => each !== message)]
+      : ids;
+  }, [chatPage?.messages, root, message]);
 
   // Note that while an ask on one of the thread's messages waits on the reader the box is the Inbox's, which answers it, as the panel's thread box holds it.
-  const ask = useChatThreadAsk(id, threadMessages);
+  const { ask, reading: askReading } = useChatThreadAsk(id, threadMessages);
+  // Note that the thread's ask is known only once the chat holds the thread's root as well as the Manager's Inbox and the ask's own thread, since a thread opened before its chat is read names no message to find an ask on.
+  const askKnown = !askReading && threadMessages.includes(root);
 
-  // Note that what the reader typed goes with the box as one takes the other's place, both ways, so a swap drops nothing typed.
+  // Note that what the reader typed goes with the box as one takes the other's place, both ways, so a swap drops nothing typed; while the ask is not yet known no box is recorded as standing, so a box left on another screen carries into the one the ask turns out to hold, never through the chat's on the way.
   useThreadBoxCarry(
     id,
     root,
-    ask === undefined ? CHAT_STANDS : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
+    !askKnown
+      ? undefined
+      : ask === undefined
+        ? CHAT_STANDS
+        : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
     composer.carry,
+    // Note that the chat's box stands while the ask is read, so what was typed in it then goes into the ask's box once that takes its place on a first visit.
+    CHAT_STANDS,
   );
 
   const failed = chatHeld?.failed === true;
