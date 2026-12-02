@@ -1282,6 +1282,8 @@ private final class KeepsFieldInViewView: UIView {
   /// The field kept, and where on the screen its bottom stood while in view, in the list's own points from its top: infinite for a field that never stood in view, kept just over the visible bottom, and none once the reader scrolled it out of view.
   private weak var field: UIView?
   private var fieldAt: CGFloat?
+  /// The height of the field's row as last seen, so only that row's growth moves the field.
+  private var fieldRow: CGFloat?
   /// Whether the offset is being moved here, so the move isn't read as a scroll.
   private var moving = false
 
@@ -1366,25 +1368,44 @@ private final class KeepsFieldInViewView: UIView {
     return min(bottom, covering.minY)
   }
 
-  /// Where the field stands in the list's content, and where the visible bottom around it stands, in its content's points; none where it stands above the visible top.
-  private func standing(of field: UIView, in list: UICollectionView) -> (rect: CGRect, bottom: CGFloat)? {
-    let rect = field.convert(field.bounds, to: list)
+  /// Where the field stands in the list's content, the height of the row it stands in, and where the visible bottom around it stands; none where it stands in no row the list has laid out, or above the visible top.
+  ///
+  /// Note that the field's place is read from its row's layout, which the
+  /// list has already moved by the time it hands the content's new size,
+  /// rather than from its views, which it may not have placed yet in that
+  /// update: a place read from the views went stale as `holdsPlace` moved
+  /// the offset for rows above, and each probe then moved the list
+  /// thousands of points against the other. The field is read by how far
+  /// it stands over its row's foot, which the row's growth above it leaves
+  /// as it was.
+  private func standing(of field: UIView, in list: UICollectionView) -> (rect: CGRect, row: CGFloat, bottom: CGFloat)? {
+    var ancestor = field.superview
+    while let current = ancestor, !(current is UICollectionViewCell) { ancestor = current.superview }
+    guard let cell = ancestor as? UICollectionViewCell, let path = list.indexPath(for: cell),
+      let row = list.collectionViewLayout.layoutAttributesForItem(at: path)
+    else { return nil }
+    let inCell = field.convert(field.bounds, to: cell)
+    let overFoot = cell.bounds.maxY - inCell.maxY
+    // Note that a field standing past its row's foot was placed before its row was, so it is read again once the row is.
+    guard overFoot >= 0 else { return nil }
+    let rect = CGRect(
+      x: row.frame.minX + inCell.minX, y: row.frame.maxY - overFoot - inCell.height,
+      width: inCell.width, height: inCell.height)
     guard rect.minY >= list.contentOffset.y + list.adjustedContentInset.top else { return nil }
-    return (rect, visibleBottom(of: list, around: rect))
+    return (rect, row.frame.height, visibleBottom(of: list, around: rect))
   }
 
   /// Takes up the field holding the keyboard as it changes: kept where it stands while in view, else just over the visible bottom, since a field that takes the keyboard is meant to be seen.
   private func take(_ focused: UIView?, in list: UICollectionView) {
     guard focused !== field else { return }
     field = focused
-    guard let focused else {
-      fieldAt = nil
-      return
-    }
+    fieldAt = nil
+    fieldRow = nil
+    guard let focused else { return }
     fieldAt = .infinity
-    if let stands = standing(of: focused, in: list), stands.rect.maxY <= stands.bottom {
-      fieldAt = stands.rect.maxY - list.contentOffset.y
-    }
+    guard let stands = standing(of: focused, in: list) else { return }
+    fieldRow = stands.row
+    if stands.rect.maxY <= stands.bottom { fieldAt = stands.rect.maxY - list.contentOffset.y }
   }
 
   /// Keeps where on the screen the field's bottom stands as the list scrolls, and lets it go once the reader scrolls it out of view.
@@ -1392,6 +1413,7 @@ private final class KeepsFieldInViewView: UIView {
     guard !moving, let list else { return }
     take(focusedField(in: list), in: list)
     guard let field else { return }
+    // Note that the row's height is left to `keep`, since `holdsPlace` may move the offset within the very update that grew the row, before `keep` reads it.
     if let stands = standing(of: field, in: list), stands.rect.maxY <= stands.bottom {
       fieldAt = stands.rect.maxY - list.contentOffset.y
     } else if list.isTracking || list.isDragging || list.isDecelerating {
@@ -1399,17 +1421,21 @@ private final class KeepsFieldInViewView: UIView {
     }
   }
 
-  /// Moves the offset so a field the content's growth pushed under the visible bottom stands where it stood on the screen again, never under that bottom.
+  /// Moves the offset so a field its own row's growth pushed under the visible bottom stands where it stood on the screen again, never under that bottom.
   ///
-  /// Note that the place kept is on the screen rather than a distance from
-  /// the visible bottom, since that bottom moves from the list's foot to a
-  /// floating keyboard's top as the field grows into the keyboard, and a
-  /// distance kept from the one would be read against the other.
+  /// Note that only the field's own row growing moves it, since rows
+  /// landing or measured above are `holdsPlace`'s to hold. And the place
+  /// kept is on the screen rather than a distance from the visible bottom,
+  /// since that bottom moves from the list's foot to a floating keyboard's
+  /// top as the field grows into the keyboard, and a distance kept from the
+  /// one would be read against the other.
   private func keep() {
     guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     take(focusedField(in: list), in: list)
-    guard let field, let kept = fieldAt, let stands = standing(of: field, in: list), stands.rect.maxY > stands.bottom
-    else { return }
+    guard let field, let stands = standing(of: field, in: list) else { return }
+    let grew = fieldRow.map { stands.row > $0 + 0.5 } ?? false
+    fieldRow = stands.row
+    guard grew, let kept = fieldAt, stands.rect.maxY > stands.bottom else { return }
     let target = min(kept, stands.bottom - list.contentOffset.y - fieldMargin)
     let moved = stands.rect.maxY - list.contentOffset.y - target
     let top = -list.adjustedContentInset.top
