@@ -4253,6 +4253,20 @@ test("message_agent hands another member's Chief of Staff the words by its whole
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
   assert.ok(sentWords(agentSessions.sent.at(-1)?.body).includes(NOTE));
+
+  // On a plan its member's alone, the teammate's message is refused rather than spending it.
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ payer: AGENT_PAYER.GEMINI_SUBSCRIPTION })
+        .where(eq(agentTable.id, chief.id)),
+    ),
+  );
+  assert.deepEqual(
+    await directMessage(host, agents.caller, chief, agentSessions.services, "call-2"),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NOT_PERMITTED },
+  );
 });
 
 test("add_suggestion keeps the start or the send a suggestion runs, answers the link the agent writes it by, and refuses a send to the agent itself a field its kind does not take, or a start naming no model", async () => {

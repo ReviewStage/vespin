@@ -8,7 +8,7 @@ import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
 import { pointBrowserTab, upsertBrowserTab } from "@repo/database/models/agent-browser-tabs";
 import { followAgent } from "@repo/database/models/agent-follower-store";
 import { recordAgentSandboxBooting } from "@repo/database/models/agent-sandboxes";
-import { createAgent, pinAgent } from "@repo/database/models/agent-store";
+import { createAgent, pinAgent, renameAgent } from "@repo/database/models/agent-store";
 import { startDescriptionCommentThread } from "@repo/database/models/description-comments";
 import { notePullRequestsMoved } from "@repo/database/models/github-pull-request-moves";
 import { approveHostPairing, openHostPairing } from "@repo/database/models/host-pairing-store";
@@ -2907,11 +2907,13 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
         yield* joinWorkspace(workspaceId, eli);
         const danas = yield* openChiefOfStaff(dana, workspaceId);
-        const elis = yield* openChiefOfStaff(eli, workspaceId);
         const whole = yield* askTasks(dana, "");
         const past = whole.tasks.sync?.next;
         assert.ok(past !== undefined);
 
+        // Note that Eli's is made, renamed, and moves past Dana's sync id, so each write to its row names it to her topics.
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        yield* renameAgent(eli, elis.id, "Eli's own");
         yield* startTurn(dana, danas.id);
         yield* startTurn(eli, elis.id);
         const moved = yield* askTasks(dana, past);
@@ -3165,6 +3167,42 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
       assert.ok(answered.items.sync?.next !== undefined);
       assert.equal(answered.items.sync?.page, undefined);
     }),
+  );
+
+  it.effect(
+    "a thread another member's Chief of Staff posts past the reader's sync id is answered neither moved nor gone",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const danas = yield* openChiefOfStaff(dana, workspaceId);
+        const own = { key: "review", title: "Review the invite flow", body: "It is up." };
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: null, agentId: danas.id },
+          own,
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const whole = yield* askItems(dana, "");
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* postInboxThread(
+          { userId: eli, taskId: null, agentId: elis.id },
+          { key: "standup", title: "Standup notes?", body: "Want them?" },
+        );
+        yield* markInboxItemRead(dana, itemId);
+        const moved = yield* askItems(dana, past);
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
+          [[itemId], undefined, [itemId], undefined],
+        );
+      }),
   );
 
   it.effect(

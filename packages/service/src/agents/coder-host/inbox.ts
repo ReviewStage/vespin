@@ -1169,6 +1169,11 @@ function placeNamed(
     );
   }
 
+  // Note that a Chief of Staff's post waits on its member whoever its thread waited on before or opened its turn, since no one else sees it.
+  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+    return Effect.succeed(Result.succeed({ addresseeId: agent.userId }));
+  }
+
   const standingOf = key === undefined ? Effect.succeedNone : agentInboxItemOfKey(agent, key);
 
   return Effect.flatMap(
@@ -1186,11 +1191,6 @@ function placeNamed(
 
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
-
-      // Note that a Chief of Staff's ask waits on its member whoever opened its turn, since no one else sees it.
-      if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
-        return Effect.succeed(Result.succeed({ addresseeId: agent.userId }));
-      }
 
       const target = { userId: agent.userId, conversationId: agent.conversationId };
 

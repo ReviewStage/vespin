@@ -1,4 +1,4 @@
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -23,6 +23,7 @@ import {
 } from "../../core.js";
 import type { HostedRefusal } from "../../http/http-effect.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
+import { controlsAgent, writesToAgent } from "../agent-reach.js";
 import {
   type AgentCall,
   type AgentToolServices,
@@ -250,6 +251,21 @@ function handedAs(userId: string, target: Agent): string {
   return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? target.userId : userId;
 }
 
+/**
+ * Whether the sender may write to an agent the line is handed to under
+ * another account (`handedAs`): as a steer would ask it of the sender, its
+ * GitHub token and Mac (`controlsAgent`) and the plan it runs on
+ * (`writesToAgent`), the plan read as the agent's member, the sender being
+ * unable to read the agent at all. So a teammate's message never spends a
+ * plan that is its member's alone.
+ */
+const senderWrites = Effect.fnUntraced(function* (userId: string, target: Agent) {
+  if (!controlsAgent(userId, target)) return false;
+  const routing = yield* readAgentRouting(target.userId, target.id);
+
+  return Option.isSome(routing) && (yield* writesToAgent(userId, target, routing.value));
+});
+
 /** The line the other agent receives: who sent it, by its mention link, the words, and how to answer. */
 function messageLine(sender: Agent, senderMention: string, text: string): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${senderMention} to you:`;
@@ -401,6 +417,12 @@ export function runMessageAgent(
 
       // A tool never brings an archived agent back, so the caller unarchives it itself first; one archived meanwhile the steer refuses.
       if (target.archivedAt !== null) return agentToolRejected(MESSAGE_AGENT_REFUSAL.ARCHIVED);
+
+      // Note that a line handed under the agent's member is held to what the sender may write, which the steer then asks of its member.
+      if (handedAs(userId, target) !== userId && !(yield* senderWrites(userId, target))) {
+        return agentToolRejected(MESSAGE_AGENT_REFUSAL.NOT_PERMITTED);
+      }
+
       const sent = yield* steerAgentMessage(call, sender, target, workspace.value, text);
 
       if (Result.isFailure(sent)) return agentToolRejected(messageRefusalWords(sent.failure));

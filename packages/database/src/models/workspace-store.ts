@@ -860,6 +860,16 @@ function chiefOfStaffReadableBy(userId: string, agent: AgentReachColumns = agent
 }
 
 /**
+ * The condition that the agent row a statement reads is the Chief of Staff
+ * of a member other than the account: what `chiefOfStaffReadableBy` keeps
+ * from it, and so a row it never held, which a live read's delta never
+ * names to it, even as gone.
+ */
+export function chiefOfStaffOfAnother(userId: string): SQL {
+  return sql`(${agentTable.managerRole} = ${MANAGER_ROLE.CHIEF_OF_STAFF} and ${agentTable.servesUserId} is distinct from ${userId})`;
+}
+
+/**
  * The condition that the account sees the coding agent row: as its GitHub
  * access allows (`seenThroughGitHub`), and, for a member's Chief of Staff,
  * only as the member it serves (`chiefOfStaffReadableBy`); for a statement
