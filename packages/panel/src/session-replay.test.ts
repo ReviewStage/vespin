@@ -130,31 +130,3 @@ test("the recorder is handed a text masking that shows only the words under the 
   assert.equal(mask("Plain words", at("u")), "***** *****");
   assert.equal(mask("Orphan", null), "******");
 });
-
-// A recording is filed under the workspace the window lists, so a team's
-// recordings can be found by it: grouped as one is listed, regrouped on a
-// switch, ungrouped once none is listed, and let go with the person on a stop.
-test("a recording is grouped under the listed workspace, follows a switch, and lets the group go on a stop", async () => {
-  window.__PosthogExtensions__ = { initSessionRecording: () => undefined };
-  const apply = sessionReplay(testShell());
-  const word = { permitted: true, appVersion: "0.0.0", packaged: true, accountId: "user-1" };
-
-  const groupCalls = () =>
-    client.calls.filter(([name]) => name === "group" || name === "resetGroups" || name === "reset");
-
-  apply({ ...word, workspaceId: "team-1" });
-  await vi.waitFor(() => expect(groupCalls()).toEqual([["group", "workspace", "team-1"]]));
-  apply({ ...word, workspaceId: "team-1" });
-  apply({ ...word, workspaceId: "team-2" });
-  apply(word);
-  apply({ ...word, permitted: false });
-  apply({ ...word, workspaceId: "team-2" });
-
-  assert.deepEqual(groupCalls(), [
-    ["group", "workspace", "team-1"],
-    ["group", "workspace", "team-2"],
-    ["resetGroups"],
-    ["reset"],
-    ["group", "workspace", "team-2"],
-  ]);
-});

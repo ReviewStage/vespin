@@ -8,19 +8,6 @@ import { STATUS_ROWS } from "../tasks/task-standing.js";
 import type { StandingWrites } from "../tasks/use-standing-writes.js";
 import type { MenuAction, MenuSubmenu } from "./action-menu.js";
 
-/**
- * standing-submenus.tsx -- Status, Priority, Assignee, and Manager as a row menu's submenus, listing what the plan's chips list.
- *
- * A row draws no chips, so its menu stands for them, as Linear's right-click
- * does: each submenu lists the chip's own rows (`task-standing.tsx`), in its
- * order and with its marks, the value standing checked, and a pick of
- * another sets it as the chip's pick does. Status is set through the window's
- * one way of setting tasks at a status (`useStandingWrites`'s `onSettleTasks`), whose toast offers
- * Undo, so the same submenu acts on one task's row, a group's header, and a
- * selection of several tasks alike.
- */
-
-/** What a submenu says before its values. */
 export const STANDING_WORDS = {
   STATUS: "Status",
   PRIORITY: "Priority",
@@ -28,12 +15,6 @@ export const STANDING_WORDS = {
   MANAGER: MANAGER_WORDS,
 } as const;
 
-/**
- * A chip's rows as a submenu headed `label`: each row's words, mark, and
- * card, the one `value` names checked, and a pick of any other handed to
- * `onPick` by its id. Its mark is the value's own, so the closed item says
- * where the task stands, and a generic one where nothing is checked.
- */
 export function chipSubmenu(
   label: string,
   rows: readonly MenuRow[],
@@ -60,11 +41,6 @@ export function chipSubmenu(
   return mark === undefined ? { label, items } : { label, icon: mark, items };
 }
 
-/**
- * Status for `taskIds`, each of the five by its mark, the one they all stand
- * at checked, `current`; none checked where they stand apart. A pick sets
- * every one at it, said in one toast whose Undo puts each back.
- */
 export function statusSubmenu(
   standing: Pick<StandingWrites, "onSettleTasks">,
   taskIds: readonly string[],
@@ -85,7 +61,6 @@ export function statusSubmenu(
   );
 }
 
-/** Status for one task's row, printing S where the key opens it on `subject`, a focused sidebar row's (`useFocusedRowKeys`). */
 export function keyedStatusSubmenu(
   standing: Pick<StandingWrites, "onSettleTasks">,
   taskId: string,
@@ -97,7 +72,6 @@ export function keyedStatusSubmenu(
   return { ...submenu, command: APP_COMMAND.SET_STATUS, subject };
 }
 
-/** The status every task given stands at, Todo for one from a service before statuses; none where they stand apart or none is given. */
 export function sharedStatus(
   held: readonly { readonly status?: TaskStatus | undefined }[],
 ): TaskStatus | undefined {

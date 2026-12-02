@@ -239,6 +239,7 @@ import {
   ATTACHMENT_FILE_MODE,
   type DeliveredCredentials,
   type FoundPlace,
+  type HomeFile,
   LaunchRefused,
   type MachineLayout,
   type MachineLifecycle,
@@ -364,6 +365,14 @@ export interface HarnessLaunch {
   readonly env: Readonly<Record<string, string>>;
   /** The harness's credentials, which its machine hands over beside the bearer (`AgentMachineService`'s `deliverCredentials`). */
   readonly credentials?: readonly RunnerCredential[];
+  /**
+   * The harness's sign-in as files it reads under the agent's home, as
+   * `agy`'s on a Google AI plan: written there before the runner reads its
+   * config (`AgentMachineService`'s `writeHomeFiles`), and digested in the
+   * launch's fingerprint as they stand at the store, so a sign-in the
+   * member made anew relaunches a warm runner on it.
+   */
+  readonly homeFiles?: readonly HomeFile[];
 }
 
 /** The lines a message to a running runner goes behind. */
@@ -669,9 +678,10 @@ function stopLine(launch: number): InputLine {
 
 /**
  * What a runner was launched with that it cannot take up while it runs: its
- * credential, the integrations it was handed, its permission mode where it
- * asks, its workspace's variables as their names and when each was last
- * set (`workspaceVariableStampsOf`), never their values, and a Manager's
+ * credential, the harness's sign-in it was written as files, the
+ * integrations it was handed, its permission mode where it asks, its
+ * workspace's variables as their names and when each was last set
+ * (`workspaceVariableStampsOf`), never their values, and a Manager's
  * instructions, which its prompt carries, as a digest. A warm
  * runner whose fingerprint no longer matches is relaunched rather than
  * handed the next message (`sendHolding`). The digest is one-way and
@@ -681,7 +691,9 @@ function stopLine(launch: number): InputLine {
  * slot once named it by, so a digest reads as it did; that a declared
  * credential its machine hands the runner itself is read among the
  * variables, as one the harness set there itself once was; that a launch
- * holding none digests what it did before any was held; and that a launch
+ * holding none digests what it did before any was held; that a harness's
+ * sign-in written as files (`homeFiles`) is read by its words as the store
+ * holds them, not as the harness may since have renewed them; and that a launch
  * whose workspace holds no variable digests what it did before they were
  * read, and one with no instructions what it did before they were kept, so
  * its runner stays warm across the change.
@@ -727,8 +739,21 @@ function launchFingerprint(
   const stamps = variables.length === 0 ? undefined : variables;
   const told = instructions === null || instructions === "" ? undefined : instructions;
 
+  // Note that a launch writing no sign-in digests what it did before sign-ins were written, so its runner stays warm across the change.
+  const homeFiles = credential.homeFiles ?? [];
+
+  const signIn =
+    homeFiles.length === 0
+      ? undefined
+      : homeFiles.map((file) => [
+          file.path,
+          file.contents === undefined ? null : Redacted.value(file.contents),
+        ]);
+
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told }))
+    .update(
+      JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told, signIn }),
+    )
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1282,6 +1307,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           ...launch,
           delivered,
           sources,
+          homeFiles: credential.homeFiles ?? [],
           // Note that the workspace's variables go first, so ours win a name they share.
           env: { ...environment, ...credential.env, ...delivered.env },
           fingerprint: launchFingerprint(
@@ -1305,7 +1331,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * the place's policy; then the launch's record written and the caller's
      * own steps (`alongside`) run, which the runner's start waits on
      * (`started`), and beside them and the runner's start the place's whole
-     * policy written, the files its lines name, and an earlier launch's
+     * policy written, the harness's sign-in written under the agent's home
+     * where it reads one from files, the files its lines name, and an earlier launch's
      * lines cleared, which only its config line waits on (`ready`); then
      * the runner, recorded by the machine before it reads anything, handed
      * its config line and first message as its first lines. On a machine whose runner
@@ -1394,6 +1421,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             layout.linesRead ? waitingFilesWritten(agent, place.running) : Effect.void,
             // An earlier launch's lines go but its untaken messages in the window, which this launch is handed.
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
+            // The harness's sign-in, where it reads one from files, stands before it starts.
+            made.homeFiles.length === 0
+              ? Effect.void
+              : machine.writeHomeFiles(place.running, made.homeFiles),
             // Note that a post refused for want of its bearer is refused for good.
             made.sources === undefined
               ? Effect.void
