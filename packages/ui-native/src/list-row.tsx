@@ -1845,6 +1845,8 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
+  // Note that the fold leads a whole menu in a group of its own, right after Open, because a row handed its menu whole (`menu`, as every list of tasks hands it) leaves `menuActions` out, which dropped Show sub-tasks from a parent's long press from #10090 on.
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
   // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by how far its name stands from a list row's words (`inset.text`): its column's gutter and scaled width past a list row's.
   const indent =
@@ -1966,7 +1968,8 @@ export function TaskRow(props: TaskRowProps) {
       indent={indent}
       dot={false}
       column={look.column}
-      menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
+      menuActions={[...folds, ...(props.menuActions ?? [])]}
+      menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}
       now={minute}
     />

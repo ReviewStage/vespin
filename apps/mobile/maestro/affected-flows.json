@@ -37,6 +37,7 @@
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
@@ -61,6 +62,7 @@
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -579,7 +581,14 @@
         "packages/ui-native/src/selection-ink.ts",
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
-      "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
+      "flows": [
+        "sidebar",
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "share-page",
+        "parent-row-menu"
+      ]
     },
     {
       "paths": ["patches/@expo__ui@"],
