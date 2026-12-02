@@ -3,12 +3,13 @@
  *
  * An Inbox feed lists entries from many places, a Manager's chat and many
  * tasks, so each card's head names its place, as a channel's line heads a
- * thread in Slack's Threads: the place's name, small, drawn as the chip a
- * mention of it draws (`InlineRef`'s pill look), led by its mark (`glyph`),
- * the task's status or the Manager's face, a press that opens it, its name
- * in the muted ink. While something of the
- * entry is new to the reader (`unread`) the name stands in the emphasis
- * weight and the foreground ink. Where the entry needs the reader, an ask
+ * thread in Slack's Threads: the place's name, small, on a tinted band
+ * across the card's top, led by its mark (`glyph`), the task's status or
+ * the Manager's face, washing under the pointer as a byline does and
+ * opening the place on a press. The band is tinted in the attention ink
+ * while the card needs the reader and in the well's fill otherwise, so the
+ * head alone says which. While something of the entry is new to the
+ * reader (`unread`) the name stands in the emphasis weight. Where the entry needs the reader, an ask
  * waiting on them or a mention of them, as the Inbox's count counts it,
  * why stands right after the place's name in words (`need`, a
  * `MetaReason`), in the attention ink the count is drawn in, so the reader
@@ -28,7 +29,7 @@
 import type { ReactNode } from "react";
 import { STATUS_TONE } from "../../status-tone.js";
 import { CARD_ELEMENT, CARD_LOOK, CARD_PADDING, Card } from "../card/card.js";
-import { INLINE_REF_LOOK, INLINE_REF_TONE, InlineRef } from "../inline-ref/inline-ref.js";
+import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { REMINDER_MARK_TONE, ReminderMark } from "../message/reminder-mark.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
@@ -65,7 +66,9 @@ function FeedCardFrame({
         className={`ui-feed-card isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${current ? "shadow-selected-edge" : ""}`}
         aria-current={current ? "true" : undefined}
       >
-        <div className="ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap px-card-head-inline pt-card-head-block">
+        <div
+          className={`ui-feed-card-head relative z-2 flex min-w-0 items-center gap-icon-gap rounded-t-card border-b border-card-edge px-card-head-inline py-ui-6 ${washed ? "bg-attention-tint" : "bg-well"}`}
+        >
           {head}
         </div>
         <div className="ui-feed-card-body flex min-w-0 flex-col gap-tight-gap px-card-head-inline pt-ui-2 pb-card-head-block">
@@ -78,7 +81,7 @@ function FeedCardFrame({
 
 /**
  * One entry of a feed in its card: `place` (the Manager's or the task's
- * name) as its chip, led by `glyph`, which `onOpenPlace` opens, over `children`, the entry's messages;
+ * name) on its head's band, led by `glyph`, which `onOpenPlace` opens, over `children`, the entry's messages;
  * what it needs of the reader (`need`) after the place, which also washes
  * the card faintly in the attention ink, and `actions` at the head's end.
  */
@@ -118,11 +121,12 @@ export function FeedCard({
       current={current}
       head={
         <>
-          <span className="ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">
+          <span
+            className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
+          >
             <InlineRef
-              look={INLINE_REF_LOOK.PILL}
+              look={INLINE_REF_LOOK.WASH}
               fit={INLINE_REF_FIT.LINE}
-              tone={unread ? INLINE_REF_TONE.STRONG : INLINE_REF_TONE.QUIET}
               glyph={glyph}
               label={place}
               onPress={onOpenPlace}
