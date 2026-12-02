@@ -51,7 +51,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
-import { holdsPlace, stackScrollEdge } from "./interactions.js";
+import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
@@ -147,7 +147,9 @@ function FeedRow({
  * again. A card landing above a reader scrolled down leaves the card they
  * read where it stood, and "↑ N new" stands over the list's top until they
  * go up (`useListNewAbove`, over the list's own hold, on iOS 27 only); a
- * reader at the top sees it land there.
+ * reader at the top sees it land there. A card's box holding the keyboard
+ * stays where it stood over it as its card grows, such as while an `@`
+ * stands its list over the field (`keepsFieldInView`).
  * Its pictures are one set the viewer swipes through, every card's
  * together.
  */
@@ -205,6 +207,7 @@ export function FeedList<Entry>({
             background(colors.GROUND),
             stackScrollEdge(),
             holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
+            keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
