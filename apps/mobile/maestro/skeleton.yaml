@@ -33,7 +33,9 @@ env:
 # round over an iPhone's tab bar, an iPad bar's compose) in either window,
 # and Cancel puts the empty sheet away unasked. Note that it is opened here,
 # on the Inbox, since an iPad's Search tab turns its floating tabs into the search field, which
-# leaves no tab to go back by.
+# leaves no tab to go back by. The list settles before the press, as in
+# `new-task.yaml`.
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/relay"
