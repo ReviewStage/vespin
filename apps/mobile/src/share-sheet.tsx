@@ -6,7 +6,8 @@
  * (`@repo/features/ios-share-wire`). The sheet opens only over another app,
  * so its reads stand only while this one is out of front, and the snapshot
  * is written as they answer and again as what they hold moves; nothing of
- * it is read in front, a launch's first frames among it. Where it
+ * it is read in front, a launch's first frames among it, but the places it
+ * names, which the app's own share page draws until its lists answer. Where it
  * can't start the task itself (`@repo/host`'s `issued-token-account-source.ts`), it keeps
  * what the member wrote as a draft
  * the app opens New task on, prefilled, each time it comes forward with an
@@ -24,6 +25,7 @@ import {
   type ShareDraftPictureFile,
   shareDraftOf,
   shareSnapshotOf,
+  snapshotDestinationsOf,
 } from "@repo/features/ios-share-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectRepositoryList, selectWorkspaces } from "@repo/host/app-state-reads";
@@ -99,27 +101,74 @@ function useShareReads() {
     return [...recent.rows, ...windowRows(onTasks).filter(({ id }) => !ids.has(id))];
   }, [recent, chosenId, agentsRead.status, agentTaskIds.length, onTasks]);
 
-  const { groups: inbox } = useChosenInbox();
+  const { groups: inbox, read: inboxRead } = useChosenInbox();
 
+  // Note that nothing is offered until the Inbox's rows are read too, so a thread never drops out of the places while they load, nor a snapshot is written without it.
   const destinations = useMemo(
     () =>
-      chosenId === undefined || tasks === undefined
+      chosenId === undefined || tasks === undefined || !inboxRead
         ? undefined
         : shareDestinationsOf({ workspaceId: chosenId, agents, tasks, inbox }),
-    [chosenId, agents, tasks, inbox],
+    [chosenId, agents, tasks, inbox, inboxRead],
   );
 
-  return { chosenId, tasks, destinations };
+  return { chosenId, tasks, destinations, inboxRead };
 }
 
-/** Where a share may go in the workspace the phone works in, read as the snapshot reads it, for the share page the app opens a draft on. */
+/**
+ * Where a share may go in the workspace the phone works in, read as the
+ * snapshot reads it, for the share page the app opens a draft on. Note that
+ * until the lists it is read from answer, the page draws the places the
+ * snapshot last written names, as the share sheet itself does, so its places
+ * and Send stand on the first frame; one kept for another workspace than
+ * the phone now works in is left out.
+ */
 export function useShareDestinations(): ShareDestinations | undefined {
-  return useShareReads().destinations;
+  const { chosenId, destinations } = useShareReads();
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+
+  const kept = useKeptDestinations(
+    signedInAccountId(account),
+    chosenId,
+    destinations === undefined,
+  );
+
+  return destinations ?? kept;
 }
 
-/** The snapshot's JSON for `accountId`, read off the document as it changes; none until the tasks it names have been read. */
+/**
+ * Where a share might go as the snapshot last written for `accountId` says,
+ * read once while `wanted`, as the live places have not been read: none
+ * where it names another workspace than `chosenId` the phone works in, or
+ * none at all.
+ */
+function useKeptDestinations(
+  accountId: string | undefined,
+  chosenId: string | undefined,
+  wanted: boolean,
+): ShareDestinations | undefined {
+  const kept = useMemo(() => {
+    if (!wanted || accountId === undefined) return undefined;
+    const json = readAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
+
+    return json === undefined ? undefined : snapshotDestinationsOf(json, accountId);
+  }, [wanted, accountId]);
+
+  return chosenId === undefined || kept?.workspaceId === chosenId ? kept : undefined;
+}
+
+/**
+ * The snapshot's JSON for `accountId`, read off the document as it changes;
+ * none until the tasks it names have been read. Note that until the Inbox's
+ * rows are read too, it carries the places the snapshot last written named
+ * for the same account and workspace, so the account and its workspaces are
+ * written at once, as the share sheet needs them to start a task, and no
+ * thread drops out of its places meanwhile.
+ */
 function useSnapshotJson(accountId: string): string | undefined {
-  const { chosenId, tasks, destinations } = useShareReads();
+  const { chosenId, tasks, destinations, inboxRead } = useShareReads();
+  const kept = useKeptDestinations(accountId, chosenId, !inboxRead);
+  const places = inboxRead ? destinations : kept;
 
   const select = useCallback(
     (state: AppStateSnapshot) =>
@@ -136,10 +185,10 @@ function useSnapshotJson(accountId: string): string | undefined {
                   ({ fullName }) => fullName,
                 ),
               SHARE_SERVICE,
-              destinations,
+              places,
             ),
           ),
-    [accountId, chosenId, tasks, destinations],
+    [accountId, chosenId, tasks, places],
   );
 
   return useQuery({ ...appStateQuery, select }).data;

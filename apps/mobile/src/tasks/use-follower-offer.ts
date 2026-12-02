@@ -18,12 +18,14 @@ import type { WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot, AppWorkspaceMembersRead } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ, type PersonPickOption } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { useWrite } from "../use-write.js";
 
@@ -31,7 +33,7 @@ import { useWrite } from "../use-write.js";
 export interface FollowerOffer {
   /** Each member but the reader, one who already follows dimmed and saying so; none until the members are read. */
   readonly people: readonly PersonPickOption[] | undefined;
-  /** Whether the members could not be read. */
+  /** Whether the members were never read on the phone and their read failed, the one state that offers Try again. */
   readonly failed: boolean;
   /** Reads the members again, after a read that failed. */
   readonly retry: () => void;
@@ -98,12 +100,8 @@ export function useFollowerOffer(
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId }),
   );
 
-  const { data: read } = useQuery({
-    ...appStateQuery,
-    select: useMemo(() => selectMembersRead(task?.workspaceId), [task?.workspaceId]),
-  });
-
-  const members = read?.rows?.members;
+  const read = useHeld(useMemo(() => selectMembersRead(task?.workspaceId), [task?.workspaceId]));
+  const members = heldValue(read)?.members;
   const following = new Set((task?.followers ?? []).map((each) => each.userId));
 
   return {
@@ -112,7 +110,7 @@ export function useFollowerOffer(
       .map((member) =>
         offeredPerson(member, following, member.pictureUrl ?? pictureOf(member.userId)),
       ),
-    failed: members === undefined && read?.failed === true,
+    failed: read.standing === HELD_STANDING.NEVER_FAILED,
     retry: () => {
       if (task === undefined) return;
 

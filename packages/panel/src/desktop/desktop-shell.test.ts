@@ -12,6 +12,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
   ACCOUNT_ACT_KIND,
@@ -38,6 +39,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
 import { runAppCommand } from "../app-commands.js";
+import {
+  endWindowSpan,
+  installPanelSpanRecorder,
+  markWindowStart,
+  PANEL_SPAN,
+} from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { type PlaceLeave, usePlaceLeave } from "../places/place-leave.js";
 import type { StepTitle } from "../places/window-steps.js";
@@ -664,6 +671,35 @@ test("the window is called by what stands in it: the plan on screen in its own w
     region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
   });
   assert.equal(document.title, "Automations — Acme");
+});
+
+test("a window opening on the sign-in screen leaves its first usable screen untimed, as it waits on a person rather than on the launch", () => {
+  const timed: string[] = [];
+  const uninstall = installPanelSpanRecorder((span) => timed.push(span.name));
+
+  const opened = (account: SettingsPanelProps["account"]) => {
+    markWindowStart();
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const tasks = tasksControl({ signedIn: account.status === ACCOUNT_STATUS.SIGNED_IN });
+    const props = shellProps(tasks, PANEL_TAB.TASKS, ignore, {});
+
+    const shell = createElement(DesktopShell, {
+      ...props,
+      gates: { ...props.gates, accountRequired: true },
+      settings: { ...SETTINGS, account },
+    });
+
+    act(() => root?.render(withQueryClient(underRouter(overListedTasks(tasks, shell)))));
+    // The list's first read lands, as it would once the reader signs in.
+    endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    act(() => root?.unmount());
+  };
+
+  opened({ status: ACCOUNT_STATUS.SIGNED_OUT });
+  opened(SETTINGS.account);
+  uninstall();
+
+  assert.deepEqual(timed, [PANEL_SPAN.WINDOW_FIRST_USABLE]);
 });
 
 /** Lets every promise settled so far run its continuations. */
@@ -1354,6 +1390,34 @@ test("the side panel's toggle stands over a task's details while the panel is le
   act(() => root?.unmount());
   container.remove();
   assert.ok(toggled, "the toggle is the way out");
+});
+
+test("the side panel's toggle may be pressed beside a task's agents while its description's read failed, since the page draws from its row", async () => {
+  await handBridge();
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [DOCUMENT_TASK] } });
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const control = tasksControl();
+
+  const patch = {
+    region: { kind: TASK_REGION.FAILED },
+    activeTaskId: DOCUMENT_TASK.id,
+    mainTabs: { ...control.mainTabs, tabs: [MAIN_TAB.OVERVIEW, DRAFT_TAB], tab: DRAFT_TAB },
+  } as const;
+
+  const shell = createElement(PlacedShell, { place: PLACE.OTHER_TASK, patch });
+  act(() => root?.render(withQueryClient(underRouter(shell, SHELL_AT.TASK))));
+  await settle();
+
+  const toggle = [...container.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === "Show panel",
+  );
+
+  const disabled = toggle?.disabled;
+  act(() => root?.unmount());
+  container.remove();
+  assert.equal(disabled, false);
 });
 
 test("the side panel's toggle stands for the Inbox's chosen item", async () => {

@@ -65,6 +65,7 @@ import {
   DEVICE_LAYOUT,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openHostedStoreTestDatabase,
   openManagerAgent,
   openRunningTurn,
@@ -87,6 +88,7 @@ import {
   agentMessageReplyLine,
   CHECK_SUMMARY,
   CONTEXT_WINDOW,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import {
@@ -3823,6 +3825,28 @@ test("archive_agent stops the turn of an agent still working before it archives 
   }
 });
 
+test("archive_agent and update_agent leave a member's Chief of Staff unarchived and under its fixed name", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const chief = await database.run(openChiefOfStaff(agents.caller.userId, workspaceId));
+
+  assert.deepEqual(await call(AGENT_TOOL.ARCHIVE_AGENT, { agentId: chief.id, reason: "Done." }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: ARCHIVE_AGENT_REFUSAL.CHIEF_OF_STAFF,
+  });
+  assert.deepEqual(await call(AGENT_TOOL.UPDATE_AGENT, { agentId: chief.id, title: "Ops" }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME,
+  });
+
+  const read = Option.getOrThrow(await database.run(readAgent(chief.userId, chief.id)));
+  assert.deepEqual(
+    { archivedAt: read.archivedAt, title: read.title },
+    { archivedAt: null, title: chief.title },
+  );
+});
+
 test("update_task marks a task done as the member's menu does, withdrawing the asks still open on its threads", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
@@ -4215,6 +4239,57 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("message_agent hands another member's Chief of Staff the words by its whole id, though list_agents lists it not and read_agent reads it not", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const host = hostOf();
+  const chief = agents.teammates;
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({
+          kind: AGENT_KIND.MANAGER,
+          taskId: null,
+          managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+          servesUserId: chief.userId,
+        })
+        .where(eq(agentTable.id, chief.id)),
+    ),
+  );
+  const call = await peerCaller(host, agents.caller, agentSessions.services);
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  assert.ok(
+    !listed.agents.some((agent) => isRecord(agent) && agent.id === chief.id),
+    JSON.stringify(listed),
+  );
+  assert.deepEqual(await call(AGENT_TOOL.READ_AGENT, { agentId: chief.id }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: AGENT_TOOL_REFUSAL.NO_AGENT,
+  });
+
+  const sent = await directMessage(host, agents.caller, chief, agentSessions.services);
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).includes(NOTE));
+
+  // On a plan its member's alone, the teammate's message is refused rather than spending it.
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ payer: AGENT_PAYER.GEMINI_SUBSCRIPTION })
+        .where(eq(agentTable.id, chief.id)),
+    ),
+  );
+  assert.deepEqual(
+    await directMessage(host, agents.caller, chief, agentSessions.services, "call-2"),
+    { status: ACTION_RESULT_STATUS.REJECTED, reason: MESSAGE_AGENT_REFUSAL.NOT_PERMITTED },
+  );
 });
 
 test("add_suggestion keeps the start or the send a suggestion runs, answers the link the agent writes it by, and refuses a send to the agent itself a field its kind does not take, or a start naming no model", async () => {

@@ -775,6 +775,17 @@ export const AGENT_FOLLOWS = liveFollows({
       refusal: `Could not read the agent's ${PRODUCT_NAME} tools again on this system.`,
     },
   }),
+  AGENTS_SHOWN_FOLLOW: liveFollow({
+    slice: LIVE_READ.SHOWN_AGENTS,
+    hold: HOLD.WINDOW,
+    key: agentPageParamsSchema,
+    refusal: "Could not follow the agent on this system.",
+    panelOnly: true,
+    retry: {
+      name: "AGENTS_SHOWN_RETRY",
+      refusal: "Could not read the agent again on this system.",
+    },
+  }),
 });
 
 export const agentActsContract = {

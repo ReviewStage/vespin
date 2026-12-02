@@ -61,7 +61,7 @@ it.effect("opens a database the user alone may read, holding every table", () =>
       ),
     );
 
-    assert.deepEqual(tables, ["cursor", "held", "meta", "outbox", "refused", "row"]);
+    assert.deepEqual(tables, ["cursor", "held", "held_read", "meta", "outbox", "refused", "row"]);
     const info = yield* fileSystem.stat(yield* databaseFile(root, ACCOUNT));
     assert.equal(info.mode & 0o777, 0o600);
   }).pipe(Effect.scoped, Effect.provide(platform)),

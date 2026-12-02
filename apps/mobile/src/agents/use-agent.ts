@@ -37,8 +37,15 @@ import {
 } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_FROM, PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import {
+  isAgentGone,
+  SHOWN_AGENT,
+  type ShownAgentStanding,
+  shownAgentRead,
+} from "@repo/features/shown-agent-read";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
@@ -54,6 +61,7 @@ import {
   selectManagerChat,
   selectTranscript,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   BUZZ,
   latestStep,
@@ -70,6 +78,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cachedFile, cachedPicture, cachedPlayed, KEPT_MEDIA, keptMedia } from "../cached-media.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { type PictureShown, usePictureShownCount } from "../picture-shown.js";
 import { serviceFile } from "../service-file.js";
 import { useAgentPullRequestRow, useAgentRow } from "../tasks/task-windows.js";
@@ -91,10 +100,15 @@ const SENT_FILE_PREFIX = "sent";
 /** How far the task list's read has come, as the app state holds it. */
 type TasksReadStatus = (typeof TASKS_READ)[keyof typeof TASKS_READ];
 
-/** The agent a page draws, and whether what names it is settled, as `useShownAgentRead` answers. */
+/** The agent a page draws, where its read stands, and whether what names it is settled, as `useShownAgentRead` answers. */
 export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
+  readonly standing: ShownAgentStanding;
   readonly settled: boolean;
+  /** Whether it stands UNREAD: every read that could name it ended without it, and nothing reads it again until `retry`. */
+  readonly failed: boolean;
+  /** Reads the agent by its own id again, as a Try again asks. */
+  readonly retry: () => void;
 }
 
 /** Where each file the agent's sent lines carried was written, by the line's message, then the file's place on it; `null` where it could not be. */
@@ -111,32 +125,14 @@ function refused(what: string): (cause: unknown) => void {
   return (error) => console.error(`${what} did not land.`, error);
 }
 
-/** The key one agent's own read is held under, by its id. */
-const AGENT_PAGE_QUERY = "agent-page";
-
 /** Whether the host has read the task list once, so an agent it doesn't hold is one it never will, rather than one on its way. */
 function selectTasksListStatus(state: AppStateSnapshot): TasksReadStatus {
   return state.tasks.listStatus;
 }
 
-/** The account signed in, whose reads an agent's own read is kept under; none while signed out. */
+/** The account signed in, whose reads a one-off read of an agent is asked under; none while signed out. */
 function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
-}
-
-/**
- * One agent's own read (`AGENTS_PAGE`), as the panel's `agentPageQueryOptions`
- * asks it: every ask reads afresh, and a failure is never tried again on its
- * own. Note that it's kept under the account that read it, because the
- * session's one query client outlives a sign-out, and another account must
- * never be shown a page read for the last.
- */
-function agentPageQuery(acts: ReturnType<typeof useHostActs>, accountId: string, agentId: string) {
-  return {
-    queryKey: [AGENT_PAGE_QUERY, accountId, agentId],
-    queryFn: () => acts[ACT_KIND.AGENTS_PAGE]({ agentId }),
-    retry: false,
-  } as const;
 }
 
 /** The agent an answer to its own read carries, in the list's shape; none where it could not be read. */
@@ -162,42 +158,70 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
   return useShownAgentRead(agentId).agent;
 }
 
+/** The read of an agent the task list holds, which its own read is never followed for. */
+const notShown = (): undefined => undefined;
+
 /**
- * The agent a page draws, as `useShownAgent` reads it, and whether that read
- * is settled: the agent named, or the list and the agent's own read both
- * answered without it, or, where the list's read failed, the agent's own read
- * answered it absent. Note that a page whose conduct turns on the agent's
- * kind, such as a Manager's chat in place of a transcript, waits on it, since
- * a Manager opened cold reads its transcript before either read names it a
- * Manager; and that a failed list settles nothing alone, since its retry may
- * yet name the agent a Manager.
+ * The agent a page draws, as `useShownAgent` reads it, where its read stands
+ * (`shownAgentRead`), whether that is settled, and what reads it again. An
+ * agent the task list doesn't hold is followed by its own read
+ * (`LIVE_READ.SHOWN_AGENTS`) while the page is in focus, kept across a
+ * launch, so an archived agent or a teammate's a link names is drawn at once
+ * from what the phone last read of it, its kind among it, and the service's
+ * answer replaces it in place (`useHeld`). Note that a page whose conduct
+ * turns on the agent's kind, such as a Manager's chat in place of a
+ * transcript, waits on it, since a Manager opened cold reads its transcript
+ * before either read names it a Manager; that a failed list settles nothing
+ * alone, since its retry may yet name the agent a Manager; and that where
+ * both reads ended without the agent, its own read refused for good or
+ * failed with nothing kept, it stands UNREAD, so a page offers Try again
+ * (`retry`) rather than reading with nothing behind it.
  */
 export function useShownAgentRead(agentId: string): ShownAgentRead {
   const acts = useHostActs();
+  const follow = useHostFollow();
   const listed = useFollowedAgent(agentId);
   const { data: listStatus } = useQuery({ ...appStateQuery, select: selectTasksListStatus });
-  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const own = listed === undefined && agentId !== "";
 
-  const read = listStatus === TASKS_READ.READY;
-  const listFailed = listStatus === TASKS_READ.FAILED;
+  useFocusEffect(
+    useCallback(
+      () =>
+        own
+          ? follow(
+              () => acts[ACT_KIND.AGENTS_SHOWN_FOLLOW]({ agentId }),
+              () => undefined,
+            )
+          : undefined,
+      [acts, follow, agentId, own],
+    ),
+  );
 
-  const enabled =
-    (read || listFailed) && listed === undefined && agentId !== "" && accountId !== undefined;
+  const select = useMemo(
+    () => (own ? (state: AppStateSnapshot) => state[LIVE_READ.SHOWN_AGENTS][agentId] : notShown),
+    [agentId, own],
+  );
 
-  const page = useQuery({
-    ...agentPageQuery(acts, accountId ?? "", agentId),
-    enabled,
-    select: agentOfAnswer,
+  const read = useHeld(select);
+  const page = heldValue(read);
+  const named = useMemo(() => (page === undefined ? undefined : listedAgentOfPage(page)), [page]);
+
+  const gone = read.standing === HELD_STANDING.NEVER_FAILED && isAgentGone(read.cause);
+
+  const { agent, standing, settled } = shownAgentRead(listed, listStatus ?? TASKS_READ.IDLE, {
+    asked: own,
+    running: own && read.standing === HELD_STANDING.NEVER,
+    // Note that an agent the service no longer finds is an answer without it, as the list read without it is, so a page settles on it even while the list's read fails.
+    answered: page !== undefined || gone,
+    failed: read.standing === HELD_STANDING.NEVER_FAILED && !gone,
+    agent: named,
   });
 
-  const agent = listed ?? page.data;
+  const retry = useCallback(() => {
+    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(refused("Reading the agent again"));
+  }, [acts, agentId]);
 
-  const settled =
-    agent !== undefined ||
-    (read && (!enabled || page.isSuccess || page.isError)) ||
-    (listFailed && page.isSuccess);
-
-  return { agent, settled };
+  return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
@@ -259,20 +283,35 @@ export function useAgentRepositories(
   return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
 }
 
-/** Reads one agent afresh by its id, whether the list holds it or not; none where it could not be read. */
+/**
+ * Reads the agent's own read again once a model choice the service took,
+ * which the host already laid on that read as it took it, so a page of an
+ * agent the list doesn't hold shows the reader's pick at once and this read
+ * confirms it; a read already on its way is followed by this one
+ * (`heldFetch`'s `retry`). An agent the list holds moves with the list,
+ * which names it first.
+ */
+export function useKeepAgentChoice(agentId: string): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    acts[ACT_KIND.AGENTS_SHOWN_RETRY]({ agentId }).catch(
+      refused("Reading the agent again after its model changed"),
+    );
+  }, [acts, agentId]);
+}
+
+/** Reads one agent afresh by its id, whether the list holds it or not; none where it could not be read, or while signed out. */
 export function useReadAgent(): (agentId: string) => Promise<ListedAgent | undefined> {
   const acts = useHostActs();
-  const queryClient = useQueryClient();
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
   return useCallback(
     (agentId: string) =>
       accountId === undefined
         ? Promise.resolve(undefined)
-        : queryClient
-            .fetchQuery(agentPageQuery(acts, accountId, agentId))
-            .then(agentOfAnswer, () => undefined),
-    [acts, accountId, queryClient],
+        : acts[ACT_KIND.AGENTS_PAGE]({ agentId }).then(agentOfAnswer, () => undefined),
+    [acts, accountId],
   );
 }
 
@@ -468,16 +507,17 @@ export function useHeldTranscript(agentId: string): AppHostRead<AppTranscript> |
   return useQuery({ ...appStateQuery, select }).data;
 }
 
+/** The read of what a page holds none of, such as the chat of an agent that is no Manager. */
+const notHeld = (): undefined => undefined;
+
 /**
  * A Manager's chat as the host holds it (`ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW`),
  * held followed while the page is in focus and shows a Manager, as the
- * transcript is held; none before the host holds it, or for an agent that is
- * no Manager.
+ * transcript is held: the page the phone kept from an earlier launch until
+ * the service answers, then the service's (`useHeld`); never read for an
+ * agent that is no Manager.
  */
-export function useManagerChat(
-  agentId: string,
-  manager: boolean,
-): AppHostRead<AppManagerChat> | undefined {
+export function useManagerChat(agentId: string, manager: boolean): HeldRead<AppManagerChat> {
   const acts = useHostActs();
   const follow = useHostFollow();
   useFocusEffect(
@@ -493,10 +533,12 @@ export function useManagerChat(
     ),
   );
 
-  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
-  const held = useQuery({ ...appStateQuery, select }).data;
+  const select = useMemo(
+    () => (manager ? selectManagerChat(agentId) : notHeld),
+    [agentId, manager],
+  );
 
-  return manager ? held : undefined;
+  return useHeld(select);
 }
 
 /** What an agent's page held of its body as it first rendered (`useAgentBodyHeldAtFirst`). */

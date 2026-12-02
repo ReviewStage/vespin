@@ -16,15 +16,16 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { type DmsList, dmsListOf } from "@repo/features/dms-list-model";
 import { MANAGER_SORT } from "@repo/features/workspace-managers-model";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useAgentWindow } from "../tasks/task-windows.js";
+import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { useTasksWorkspace, useWaiting } from "../tasks/use-tasks.js";
 import { useDrawnAgentPins } from "./agent-pins-drawn.js";
 import { type ManagerSortControl, useManagerSort } from "./manager-sort.js";
-import { useWorkspaceManagers } from "./use-managers.js";
+import { useWorkspaceManagersRead } from "./use-managers.js";
 
 /** The account signed in, the reader whose agents the DMs list. */
 function selectAccountId(state: AppStateSnapshot): string | undefined {
@@ -38,20 +39,23 @@ export interface DmsShown {
   readonly workspaceId: string | undefined;
   /** The account's sort of the rows neither unread nor pinned, and the press that changes it. */
   readonly sorting: ManagerSortControl;
+  /** Whether the workspace and the windows its DMs stand on have been read, from the device or the service, before which a list of none says nothing. */
+  readonly read: boolean;
 }
 
 /** The chosen workspace's DMs, derived from the Managers, the reader's agents, their pins, and what waits on the reader. */
 export function useDms(): DmsShown {
   const workspaceId = useTasksWorkspace()?.id;
-  const managers = useWorkspaceManagers(workspaceId);
+  const { managers, read: managersRead } = useWorkspaceManagersRead(workspaceId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
-  const started = useAgentWindow(
+  const startedRead = useAgentWindowRead(
     workspaceId === undefined || readerId === undefined
       ? undefined
       : { kind: AGENT_WINDOW.STARTED_BY_MEMBER, workspaceId, userId: readerId },
   );
 
+  const started = windowRows(startedRead);
   const pins = useDrawnAgentPins();
   const { byAgent } = useWaiting(workspaceId);
   const sorting = useManagerSort(workspaceId, MANAGER_SORT.RECENT_ACTIVITY);
@@ -62,7 +66,9 @@ export function useDms(): DmsShown {
     [managers, started, pins, byAgent, sort],
   );
 
-  return { list, workspaceId, sorting };
+  const read = managersRead && startedRead.status !== WINDOW_READ.READING;
+
+  return { list, workspaceId, sorting, read };
 }
 
 /** How many of the chosen workspace's DMs read unread, which the DMs tab and an iPad's DMs place carry as their count. */

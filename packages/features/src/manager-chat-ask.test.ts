@@ -13,12 +13,13 @@ import {
   type InboxMessage,
 } from "./inbox-wire.js";
 import {
+  askSeededChat,
   type ChatThreadLine,
   chatThreadAsk,
   chatThreadLines,
   chatThreadReplies,
 } from "./manager-chat-ask.js";
-import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
 
 const ROOT = "0a1b2c3d";
 const LATER = "1b2c3d4e";
@@ -129,5 +130,61 @@ describe("chatThreadReplies", () => {
       lastAt: 3_000,
       repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: DEAN.userId, name: DEAN.name }],
     });
+  });
+});
+
+describe("askSeededChat", () => {
+  /** A Manager's chat message as its read lands it, by its id, its place, and the root of the thread it stands in. */
+  const chatMessage = (
+    id: string,
+    seq: number,
+    threadRoot: string | null,
+  ): ManagerChatLiveMessage => ({
+    id,
+    seq,
+    clientKey: "",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Release",
+    text: id,
+    attachments: [],
+    threadRoot,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: seq,
+    editedAt: null,
+  });
+
+  const digest = {
+    tail: [{ ...inbox("ask-copy", INBOX_MESSAGE_AUTHOR.AGENT, 5_000), text: "Ship it?" }],
+    openAsks: [],
+    allMember: false,
+    withdrawn: false,
+  };
+
+  // Note that the regression this catches is a push for an ask newer than the chat the phone kept landing on its chat's thread with nothing to draw until the chat answers.
+  it("lays an ask the chat doesn't hold yet from its Inbox row, in the thread the chat holds its root of, and leaves a chat that holds it", () => {
+    const kept = { messages: [chatMessage(ROOT, 7, null)] };
+    const seeded = askSeededChat(kept, ROOT, { id: LATER, digest, authorName: "Release" });
+
+    expect(seeded.root).toBe(ROOT);
+    expect(
+      seeded.page.messages.map(({ id, text, threadRoot, createdAt }) => ({
+        id,
+        text,
+        threadRoot,
+        createdAt,
+      })),
+    ).toEqual([
+      { id: LATER, text: "Ship it?", threadRoot: ROOT, createdAt: 5_000 },
+      { id: ROOT, text: ROOT, threadRoot: null, createdAt: 7 },
+    ]);
+    expect(askSeededChat({ messages: [] }, LATER, { id: LATER, digest, authorName: "" }).root).toBe(
+      LATER,
+    );
+    expect(askSeededChat(seeded.page, ROOT, { id: LATER, digest, authorName: "" }).page).toBe(
+      seeded.page,
+    );
   });
 });

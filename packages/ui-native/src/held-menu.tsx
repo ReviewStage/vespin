@@ -158,7 +158,8 @@ const LeadGroupsDoor = createContext<readonly LongPressGroup[]>([]);
  * Hands every picture, recording, and file under it the acts its long press
  * menu leads with, ahead of its own Copy, Save, and Share, as Messages leads
  * a photo's with Reply, such as a chat message's Reply in thread, and the
- * groups it ends with, such as a chat message's Add reaction, so a message
+ * groups it ends with, such as a chat message's reactions, whose quick row
+ * leads the menu all the same (`filledGroups`), so a message
  * of files alone offers what its words' menu would.
  */
 export function HeldLeadProvider({
@@ -424,7 +425,7 @@ export function MessageMenu({
   readonly link?: string | undefined;
   /** What it offers of its own after Copy link, in the panel's order, such as Edit. */
   readonly more?: readonly HeldAct[] | undefined;
-  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's Add reaction. */
+  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's reactions, whose quick row leads the menu (`filledGroups`). */
   readonly groups?: readonly LongPressGroup[] | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
@@ -614,7 +615,7 @@ export function HeldMenu({
   children,
 }: {
   readonly acts: readonly HeldAct[];
-  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's Add reaction; any its holder hands down (`HeldLeadProvider`) follow them. */
+  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's reactions, whose quick row leads the menu (`filledGroups`); any its holder hands down (`HeldLeadProvider`) follow them. */
   readonly groups?: readonly LongPressGroup[] | undefined;
   /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
@@ -623,7 +624,7 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
-  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as Add reaction.
+  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as its reactions, which lead it all the same.
   const groups = [...own, ...useContext(LeadGroupsDoor)];
   // Note that a width known up front bounds the views on their first layout, since one measured comes a frame later, and the views laid out unbounded in that frame stood one line wide past the screen, their host's height a step behind their words.
   const width = known ?? measured;

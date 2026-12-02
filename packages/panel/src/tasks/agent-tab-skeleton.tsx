@@ -1,17 +1,7 @@
 import { BOOT_WORDS } from "@repo/features/agent-boot-words";
 import { readingWords } from "@repo/features/words";
-import {
-  CHAT_RUN,
-  CHAT_SIDE,
-  ChannelMessage,
-  ChatBubble,
-  ComposerFoot,
-  SKELETON_KIND,
-  Skeleton,
-  SkeletonRegion,
-} from "@repo/ui";
+import { ChannelMessage, ComposerFoot, SKELETON_KIND, Skeleton, SkeletonRegion } from "@repo/ui";
 import { ConversationLead } from "@repo/ui/conversation";
-import { Message, MessageContent } from "../ai-elements/message.js";
 import { PromptInputCard } from "../ai-elements/prompt-input.js";
 import { BUTTON, ComposerCard, PLACEHOLDER } from "./agent-composer.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
@@ -21,26 +11,16 @@ import { ComposerActions, ComposerAttach } from "./message-box.js";
 import { WorkingLine } from "./working-time.js";
 
 /**
- * agent-tab-skeleton.tsx -- an agent's tab in the shape it lands in, while what it draws is on its way.
+ * agent-tab-skeleton.tsx -- an agent's tab in the shape it lands in, while its Start is under way or a Manager's chat is read.
  *
- * An agent's tab follows its transcript from the agent's id alone, while
- * the agent itself, its plan, its model, where it stands, is read beside it
- * (`AgentTab`). Until the agent is read the tab stands as this: the log's
- * last exchange over the composer, each where the tab will draw it. The
- * log stands as a conversation's foot does, the developer's bubble at the
- * right over the agent's reply and the line under it, drawn in the
- * transcript's own turns, and its lines stand on until its first page
- * lands. The composer stands as itself, held: its field asking for a follow
- * up, its + and its send as they land, and only the model's name, which the
- * agent alone knows, a block, so the composer lands without moving. So the
- * tab lands in place rather than through a spinner per read, on every
- * platform alike. The task's page stands its column as this too while the
- * task itself is read (`desktop-tasks.tsx`), so a task opened on an agent
- * shows one placeholder from the open to the transcript, never a chain of
- * them. A Start still under way has no transcript to stand in for, so its
- * log says only that the agent is starting, at its top where the agent's
- * tab goes on saying how its machine boots (`AgentBootLine`), rather than
- * an exchange that never took place. A Manager's chat is a channel, not a
+ * An agent's tab draws what the device kept of its agent and its
+ * transcript at once (`AgentTab`), so no placeholder stands in for them.
+ * A Start still under way has no agent yet, so its tab stands as this: its
+ * log saying only that the agent is starting, at its top where the agent's
+ * tab goes on saying how its machine boots (`AgentBootLine`), over the
+ * composer, which stands as itself, held: its field asking for a follow up,
+ * its + and its send as they land, and only the model's name, which the
+ * agent alone knows, a block, so the composer lands without moving. A Manager's chat is a channel, not a
  * transcript, so until its messages are read it stands as a channel's last
  * runs, each drawn as the chat draws a message (`ChannelMessage`): a
  * picture's disc in the gutter, a name and a time over the lines, and a run
@@ -48,20 +28,6 @@ import { WorkingLine } from "./working-time.js";
  * thread beside it stands its message and a reply from its top
  * (`ManagerThreadSkeleton`).
  */
-
-/** What the log's placeholder says to a reader. */
-const TRANSCRIPT_LOADING_LABEL = readingWords("the transcript");
-
-/**
- * How wide each line of the log's last exchange stands, the newest last: the
- * developer's two lines in their bubble, the agent's three in its reply, and
- * the short line under the reply that says how long it worked.
- */
-const LOG_LINE_WIDTHS = {
-  ASKED: ["208px", "132px"],
-  REPLY: ["94%", "86%", "58%"],
-  WORKED: "36%",
-} as const;
 
 /**
  * A channel message as its skeleton stands it: how wide each of its lines
@@ -107,37 +73,6 @@ const MODEL_NAME_WIDTH = "96px";
 
 /** Does nothing with files handed to the held composer's +, which takes no press. */
 function takeNoFiles(): void {}
-
-/** The log's last exchange, standing at its foot where the newest lines draw, which `label` names to a reader. */
-export function TranscriptSkeleton({
-  label = TRANSCRIPT_LOADING_LABEL,
-}: {
-  label?: string | undefined;
-}): React.JSX.Element {
-  return (
-    <div className="agent-log-skeleton-wait">
-      <SkeletonRegion label={label}>
-        <div className="agent-log-skeleton">
-          <Message from="user">
-            <ChatBubble side={CHAT_SIDE.SENT} run={CHAT_RUN.ALONE}>
-              {LOG_LINE_WIDTHS.ASKED.map((width) => (
-                <Skeleton key={width} width={width} />
-              ))}
-            </ChatBubble>
-          </Message>
-          <Message from="assistant">
-            <MessageContent>
-              {LOG_LINE_WIDTHS.REPLY.map((width) => (
-                <Skeleton key={width} width={width} />
-              ))}
-            </MessageContent>
-          </Message>
-          <Skeleton width={LOG_LINE_WIDTHS.WORKED} />
-        </div>
-      </SkeletonRegion>
-    </div>
-  );
-}
 
 /** A channel's messages, each drawn as the chat draws one: opening a run under its sender's disc, name, and time, or going on under the one before. */
 function ChannelMessagesSkeleton({
@@ -239,27 +174,19 @@ function StartingLog(): React.JSX.Element {
 }
 
 /**
- * A whole agent's tab before it can be drawn: the log's last exchange over
- * the composer, which `label` names to a reader, or, while the agent's
- * Start is still under way (`starting`), the log saying it starts; a
- * Manager's (`chat`) its chat's last messages over the composer.
+ * A whole agent's tab before it can be drawn: while the agent's Start is
+ * still under way, the log saying it starts, over the composer; a
+ * Manager's (`chat`) its chat's last messages, which `label` names to a
+ * reader, over the composer.
  */
 export function AgentTabSkeleton({
   label,
-  starting = false,
   chat = false,
 }: {
   label?: string | undefined;
-  starting?: boolean;
   chat?: boolean;
 }): React.JSX.Element {
-  const log = chat ? (
-    <ManagerChatSkeleton label={label} />
-  ) : starting ? (
-    <StartingLog />
-  ) : (
-    <TranscriptSkeleton label={label} />
-  );
+  const log = chat ? <ManagerChatSkeleton label={label} /> : <StartingLog />;
 
   return (
     <AgentTabFrame>

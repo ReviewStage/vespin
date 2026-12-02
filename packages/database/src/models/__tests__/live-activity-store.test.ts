@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT } from "@repo/features/push-device-wire";
 import { TURN_ORIGIN, TURN_STATUS, type TurnStatus } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { turns } from "../../schemas/storage.js";
+import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
-import { getTestDB, startTask } from "../../testing/index.js";
+import { getTestDB, openWorkspace, startTask } from "../../testing/index.js";
 import { archiveAgent, createAgent } from "../agent-store.js";
 import {
   claimLiveActivityStart,
@@ -19,6 +22,7 @@ import {
   listLiveActivityMembers,
   listLiveActivityPhones,
   listRunningAgentTurns,
+  readAgentManagers,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
   registerLiveActivityToken,
@@ -34,7 +38,7 @@ import { registerPushDevice } from "../push-device-store.js";
  * names, a gone token or an end forgets what it names, and a phone that
  * moves to another account leaves its activity behind; and what it shows is
  * the account's own unarchived agents whose turn runs, the newest turn
- * first. Synthetic accounts, agents, and tokens throughout.
+ * first, each under the Manager the account sees. Synthetic accounts, agents, and tokens throughout.
  */
 
 const BUNDLE_ID = "dev.vespin.ios";
@@ -60,6 +64,25 @@ const phoneOf = (userId: string) =>
     yield* registerPushDevice(userId, { ...phone, bundleId: BUNDLE_ID });
 
     return phone;
+  });
+
+/** A Manager of the account's in the workspace given; its id. */
+const managerIn = (userId: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+    });
+
+    return Option.getOrThrow(started).agent.id;
   });
 
 /** An agent of the account's on a task of its own, with a turn in the status given that started at the instant given; its id and the turn's. */
@@ -95,7 +118,7 @@ const agentWithTurn = (userId: string, status: TurnStatus, startedAt: Date) =>
 
     assert.ok(turn);
 
-    return { agentId: agent.id, turnId: turn.id };
+    return { agentId: agent.id, taskId: task.id, turnId: turn.id };
   });
 
 it.layer(getTestDB())("the live activity store", (it) => {
@@ -126,6 +149,50 @@ it.layer(getTestDB())("the live activity store", (it) => {
           (yield* listRunningAgentTurns(other)).map((each) => each.agentId),
           [theirs.agentId],
         );
+      }),
+  );
+
+  it.effect(
+    "an agent works under its task's Manager where the account sees it and reaches the task, and no account reads another's agents' Managers",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const { owner, other } = yield* openAccounts;
+        const seen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(1_000_000));
+        const unseen = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(2_000_000));
+        const unreached = yield* agentWithTurn(owner, TURN_STATUS.RUNNING, new Date(3_000_000));
+
+        const [ownTask] = yield* db
+          .select({ workspaceId: task.organizationId })
+          .from(task)
+          .where(eq(task.id, seen.taskId));
+
+        assert.ok(ownTask);
+        const ownManager = yield* managerIn(owner, ownTask.workspaceId);
+        const theirWorkspace = yield* openWorkspace(other);
+        const theirManager = yield* managerIn(other, theirWorkspace);
+        yield* db.update(task).set({ managerAgentId: ownManager }).where(eq(task.id, seen.taskId));
+        // Note that the store admits no Manager of another workspace, so the row is written as a stale one would stand.
+        yield* db
+          .update(task)
+          .set({ managerAgentId: theirManager })
+          .where(eq(task.id, unseen.taskId));
+
+        // Note that a task the account no longer reaches, here one moved to a workspace it is no member of, keeps naming a Manager the account sees.
+        yield* db
+          .update(task)
+          .set({ organizationId: theirWorkspace, managerAgentId: ownManager })
+          .where(eq(task.id, unreached.taskId));
+        const agentIds = [seen.agentId, unseen.agentId, unreached.agentId];
+
+        assert.deepEqual(
+          [...(yield* readAgentManagers(owner, agentIds))].map(([agentId, manager]) => [
+            agentId,
+            manager.id,
+          ]),
+          [[seen.agentId, ownManager]],
+        );
+        assert.equal((yield* readAgentManagers(other, agentIds)).size, 0);
       }),
   );
 

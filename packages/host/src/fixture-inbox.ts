@@ -29,6 +29,10 @@ import {
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
+import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
   type AgentPermissionMode,
@@ -52,6 +56,7 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
   type AgentSummary,
@@ -2329,6 +2334,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     tasks,
     listed: true,
     listStatus: TASKS_READ.READY,
+    listAnswered: true,
     taskAgents: [
       ...(list.taskAgents ?? []).filter(
         (agent) =>
@@ -3655,6 +3661,17 @@ export function inboxAppState(
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    // Note that the account stored no choices, so its default reads as the models' fallback, which is drawn only once the preferences are known (`selectAgentDefault`); where a run lays its own, they stand.
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...state[LIVE_READ.ACCOUNT_PREFERENCES],
+      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
+        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      },
+    },
+    // Note that every staged agent stands as its own read answers it, so a page of one the list doesn't hold, such as the fallbacks agent, names it as a live run's would.
+    [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
+      stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
+    ),
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
@@ -4252,6 +4269,11 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
+  return stagedAgents().find((each) => each.id === agentId);
+}
+
+/** Every agent the profiles stage, listed or not. */
+function stagedAgents(): readonly AgentSummary[] {
   return [
     ...AGENTS.values(),
     MANAGER,
@@ -4267,7 +4289,27 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
-  ].find((each) => each.id === agentId);
+  ];
+}
+
+/** A staged agent as its own read answers it: in the fixture's workspace, working in its task's repository, or in every repository a Manager works in. */
+function stagedAgentPage(held: AgentSummary): AgentPage {
+  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
+
+  const repositories: readonly string[] =
+    held.id === AGENT.MANAGER
+      ? MANAGER_REPOSITORIES
+      : task?.repository == null
+        ? []
+        : [task.repository];
+
+  return {
+    ...held,
+    automationId: null,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: repositories[0] ?? null,
+    repositories,
+  };
 }
 
 /* ----- The automations ----- */
@@ -4774,7 +4816,7 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => true,
+  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
   // Note that a note to the people who make the app is taken as the feedback service takes one, and goes nowhere, so a run that sends one mails no one.
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   // Note that a memory's words are kept as the service keeps them, by Ada, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).
@@ -4793,6 +4835,8 @@ const ANSWERS: StagedAnswers = {
     fixtureThinkingPart(agentId, messageId, index),
   // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
+  // Note that a fixture's pictures are each their own `data:` address, so the window asks for each rather than building it from the service's origin.
+  [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
   // Note that an answer to the invitations agent's held call is taken as the service takes one, the call settled as answered, though its row still holds it, so the window draws its own answer.
   [ACT_KIND.AGENTS_ANSWER_APPROVAL]: ({ approvalId, answer }) => ({
@@ -4936,25 +4980,9 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PAGE]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
-
-    const repositories: readonly string[] =
-      held.id === AGENT.MANAGER
-        ? MANAGER_REPOSITORIES
-        : task?.repository == null
-          ? []
-          : [task.repository];
-
-    return {
-      agent: {
-        ...held,
-        automationId: null,
-        workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: repositories[0] ?? null,
-        repositories,
-      },
-    };
+    return held === undefined
+      ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+      : { agent: stagedAgentPage(held) };
   },
   [ACT_KIND.AGENTS_STOP]: ({ agentId }) => {
     const held = stagedAgent(agentId);

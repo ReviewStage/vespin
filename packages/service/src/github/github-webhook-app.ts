@@ -645,6 +645,29 @@ type DeliveryReadServices =
 const NOTHING_READ: DeliveryReadCounts = { read: 0, told: 0 };
 
 /**
+ * Whether `deliveryReads` would act on a delivery at all: a mention to take,
+ * branches to read again, or a wake to tell. Most deliveries are none of
+ * these (a check run started, a workflow job queued, a push), and such a
+ * delivery is answered without being handed on, so it costs no queue message
+ * and no second function. Note that it asks the same readers `deliveryReads`
+ * runs, and `now` only dates a wake, so a read added there that this misses is
+ * never handed on, in a test as in production.
+ */
+function deliveryReadsAnything(
+  event: string,
+  payload: UnparsedWireValue,
+  agentLogin: string | undefined,
+  now: number,
+): boolean {
+  return (
+    githubMentionOf(event, payload, agentLogin) !== undefined ||
+    deliveryTarget(event, payload) !== undefined ||
+    agentWakeOf(event, payload, now) !== undefined ||
+    checksCompletedWakeOf(event, payload, now) !== undefined
+  );
+}
+
+/**
  * A delivery's reads of GitHub: a comment that mentions the App's bot acted
  * on as its writer (`github-mentions.ts`), what the agents on its branches
  * published read again, then the agents its review, comment, failure, or
@@ -846,6 +869,11 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/githubWebhookEndpoint")(
     const queued = yield* cadenceOrUnavailable(
       queueGithubRuns(request.headers[DELIVERY_HEADER.DELIVERY] ?? "", event, payload, agentLogin),
     );
+
+    // Note that a delivery its reads would not act on is answered here, since handing it on would only spend a queue message and a function.
+    if (!deliveryReadsAnything(event, payload, agentLogin, yield* Clock.currentTimeMillis)) {
+      return hostedJsonResponse(200, { ...NOTHING_READ, queued });
+    }
 
     const delivery = {
       event,

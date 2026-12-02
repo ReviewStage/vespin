@@ -42,7 +42,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureShown } from "../failure-report.js";
 import {
   repositoryListsQuery,
@@ -51,6 +51,7 @@ import {
   workspaceMembersQuery,
 } from "../live-reads.js";
 import { useOpenSettings } from "../open-settings.js";
+import { appStateQuery, selectRepositoryList } from "../use-app-state.js";
 
 /**
  * repository-chip.tsx -- the chip that names a task's GitHub repository, and the menu that picks one.
@@ -434,16 +435,26 @@ function useRepositoryListing(
   const list = useQuery(repositoryListsQuery(scope));
   const retry = useMutation(repositoryListsRetryMutation());
 
+  const keptSelect = useMemo(() => {
+    const read = selectRepositoryList(scope);
+
+    return (state: Parameters<typeof read>[0]) => read(state)?.kept === true;
+  }, [scope]);
+
+  // Note that a list the device kept from an earlier session is drawn but never taken as the service's word, so a pick or a draft's repository newer than it stands until the live list answers.
+  const { data: kept = false } = useQuery({ ...appStateQuery, select: keptSelect });
+
   const listed = list.data;
+  const live = kept ? undefined : listed;
   const failure = list.isError ? TASK_CALL_FAILURE.UNANSWERED : undefined;
-  // A pick the read does not list is handed back, so nothing out of reach stands chosen.
-  const unreached = value !== null && listed !== undefined && !listedIn(listed.repositories, value);
+  // A pick the live read does not list is handed back, so nothing out of reach stands chosen.
+  const unreached = value !== null && live !== undefined && !listedIn(live.repositories, value);
   useEffect(() => {
     if (unreached) onUnreached?.();
   }, [unreached, onUnreached]);
   useEffect(() => {
-    if (listed !== undefined) onListed?.(listed.repositories.map((each) => each.fullName));
-  }, [listed, onListed]);
+    if (live !== undefined) onListed?.(live.repositories.map((each) => each.fullName));
+  }, [live, onListed]);
 
   // A GitHub not connected, or reaching nothing, is mended on the workspace's GitHub page.
   const workspaceGitHub: SettingsLink = {

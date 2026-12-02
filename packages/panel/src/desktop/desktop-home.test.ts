@@ -366,7 +366,7 @@ test("a Recent row says its agents stopped once only its agents moved, Recent ho
   assert.deepEqual(sections(page).Recent, [CACHE.name, RETRIES.name]);
 });
 
-test("while the task list is read, Home greets the reader over the composer, asks for no repository, and says it is reading in place of its sections", async () => {
+test("while the task list is read, Home greets the reader over the composer, asks for no repository, and draws the rows it already holds with no wait", async () => {
   const base = tasksControl();
 
   const newTask = {
@@ -383,8 +383,11 @@ test("while the task list is read, Home greets the reader over the composer, ask
   assert.equal(page.querySelector("h1")?.textContent, "Welcome back, Dean");
   assert.ok(page.querySelector(".home-composer .new-task-composer"), "New task's composer stands");
   assert.doesNotMatch(page.textContent ?? "", /Choose a repository/u);
-  assert.equal(page.querySelector('[role="status"]')?.textContent, "Reading your tasks…");
-  assert.deepEqual(sections(page), {});
+  assert.equal(page.querySelector('[role="status"]'), null);
+  assert.deepEqual(sections(page), {
+    Inbox: ["Retry 429s too?"],
+    Recent: ["Edge cache keys", "Relay retries on 502", "Retry budget dashboard"],
+  });
 });
 
 test("a workspace that reaches no repository says so over Home's composer, telling a member whom to ask and sending one with no token known to be saved to save one", async () => {

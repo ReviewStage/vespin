@@ -80,6 +80,11 @@ bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.pl
 # runtime or else the newest that runs it, as CI's fresh runner needs. Note
 # that a name alone takes the first device of that name, which on GitHub's
 # image ran iOS 27.0, where 27.2 was meant, so CI pins every simulator.
+# Note too that on GitHub Actions (`GITHUB_ACTIONS`) a device of that name
+# is always created for the job rather than taken from the image, and its
+# udid recorded in `created_simulators`, so a device the script may erase
+# (`boot_simulator`) is only ever one it made itself; run anywhere else, a
+# developer's own device is taken, and never erased.
 simulator_udid() {
     local name=${1%@*} version="" runtime="" udid
     if [[ "$1" == *@* ]]; then
@@ -110,7 +115,8 @@ simulator_udid() {
             return 1
         }
     fi
-    udid=$(xcrun simctl list devices available --json |
+    udid=""
+    [[ "${GITHUB_ACTIONS:-}" == true ]] || udid=$(xcrun simctl list devices available --json |
         node -e '
           const [name, runtime] = process.argv.slice(1);
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -123,6 +129,7 @@ simulator_udid() {
     if [[ -z "$udid" ]]; then
         echo "creating a \"$1\" simulator" >&2
         udid=$(xcrun simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
+        [[ -z "$udid" ]] || printf '%s\n' "$udid" >>"$created_simulators"
     fi
     if [[ -z "$udid" ]]; then
         echo "error: no \"$1\" simulator exists and none could be created; an installed iOS runtime must support that device type" >&2
@@ -161,10 +168,29 @@ simulator_has_island() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1` turns the app with the device, read from
+# its device type as `simulator_has_island` reads it: `false` for the iPhone
+# Duo, whose folded window stood the app upright on its side while XCTest
+# read the screen as turned, so a flow found nothing past the upright
+# window's 466 pt (new-task-landscape, run 46859525145); else `true`.
+simulator_rotates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
-trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+# The udids of the simulators this run created (`simulator_udid`), which
+# alone may be erased (`boot_simulator`).
+created_simulators=$(mktemp)
+trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -f "$created_simulators"' EXIT
 
 # The appearances every flow is shot in, as `xcrun simctl ui` names them.
 APPEARANCES=(light dark)
@@ -193,12 +219,116 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 MAESTRO_SILENT_SECONDS=300
 MAESTRO_FLOW_SECONDS=2700
 
-# Boots the simulator `$1`, hands it the app, and warms its notification
-# stack (`warm_notifications`).
+# Boots the simulator `$1` and waits for it, erasing it and booting it again
+# where its first boot's data migration failed. Note that `bootstatus` ends
+# on a failed migration as on a finished one, saying only "Data Migration
+# Failed", and the lane booted so went on with the system's first-run state
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
+# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# Each such erase is counted in the job's summary, as the reruns are. Note
+# that only a device this run created on GitHub Actions is erased (see
+# `simulator_udid`), since an erase wipes every app and its data: anywhere
+# else, a developer's own simulator among them, the failure is only said.
+boot_simulator() {
+    local said
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    grep -q 'Data Migration Failed' <<<"$said" || return 0
+    if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
+        echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
+        return 0
+    fi
+    echo "==> the first boot's data migration failed on $1; erasing it and booting it again" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s: the first boot'"'"'s data migration failed on %s; erased and booted again\n\n' \
+            "${name:-simulator}" "$1" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl erase "$1" || return 1
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    if grep -q 'Data Migration Failed' <<<"$said"; then
+        echo "warning: the data migration failed again on $1 after an erase; going on" >&2
+    fi
+}
+
+# Boots the simulator `$1` (`boot_simulator`), hands it the app, warms its
+# notification stack (`warm_notifications`), and answers the system's
+# question before a link opens the app (`answer_link_consent`).
 prepare_simulator() {
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
+    answer_link_consent "$1" || return 1
+}
+
+# Runs maestro/warm/link-consent.yaml once on the booted simulator `$1`,
+# holding the app, under the suite's watchdog (`watch_suite`), so a driver
+# that hangs here is stopped as one that hangs in a flow is, rather than
+# holding the lane to its limit, and fails where it failed. A failed run's
+# output is kept under the device's own, as `link-consent/`, for the artifact
+# to carry; a run that went is not kept.
+run_link_consent() {
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/link-consent.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        rm -rf "$device_output/link-consent"
+        mv "$warm_output" "$device_output/link-consent" || true
+    fi
+    rm -rf "$warm_output"
+    return "$status"
+}
+
+# Whether the simulator `$1` stands booted, as `simctl` lists it.
+simulator_booted() {
+    xcrun simctl list devices | grep -F "$1" | grep -qF '(Booted)'
+}
+
+# Boots again the simulator `$1`, which went down (`boot_simulator`), hands
+# it the app where an erase took it, and warms its notification stack again,
+# since a cold notification daemon left sign-in.yaml's permission read
+# pending (STAG-8992).
+restore_simulator() {
+    echo "==> $1 went down during the link warm-up; booting it again" >&2
+    boot_simulator "$1" || return 1
+    if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+        xcrun simctl install "$1" "$app" || return 1
+    fi
+    warm_notifications "$1"
+}
+
+# Answers "Open in “Vespin”?" once on the booted simulator `$1`, holding the
+# app (`run_link_consent`), whose flow's header says why: as the simulator is
+# readied, and again after each reboot and `warm_notifications`' fresh
+# install. A failure is only said, since a flow can still answer the question
+# itself. Note that where the simulator went down meanwhile, as an iPad's
+# stood shut down after a warm-up whose driver never started in six minutes,
+# and the suite then failed every flow unread (run 46893965353), it is
+# restored (`restore_simulator`) and the question answered once more, since
+# an erase takes the answer too; where that leaves it down again, it is
+# restored once more and the question left to the first flow, so the lane
+# always goes on to its flows on a booted simulator. Note too that a
+# simulator still booted is never booted again, so a healthy one never risks
+# `boot_simulator`'s erase.
+answer_link_consent() {
+    echo "==> answering the link question at $(date -u +%H:%M:%S)" >&2
+    if ! run_link_consent "$1"; then
+        echo "warning: the link question was not answered; the first flow to open a link answers it" >&2
+    fi
+    simulator_booted "$1" && return 0
+    restore_simulator "$1" || return 1
+    if ! run_link_consent "$1"; then
+        echo "warning: the link question was not answered after the boot either; the first flow to open a link answers it" >&2
+    fi
+    simulator_booted "$1" && return 0
+    restore_simulator "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -264,10 +394,41 @@ run_maestro() {
         --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
+        --env "ROTATES=$rotates" \
         --test-output-dir "$2" \
         --debug-output "$2/debug" \
         --flatten-debug-output \
         "$3"
+}
+
+# Launches the app once on the booted simulator `$1` and waits out its first
+# draw, through maestro/warm/app-launch.yaml, whose header says why, before
+# a suite runs on it. Its output goes to a temporary directory, removed
+# after, and a failure is only said, since the suite's own launches wait as
+# they would without it. Note that it runs under the suite's watchdog
+# (`watch_suite`), so a driver that hangs here is stopped as one in a flow is.
+# Note too that a failed warm-up installs the app again where it is gone,
+# because its launch clears the app by reinstalling it, and a stop between
+# the uninstall and the install would leave the suite no app to launch.
+warm_app() {
+    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
+        if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+            xcrun simctl install "$1" "$app" ||
+                echo "warning: the app could not be installed again after the warm-up" >&2
+        fi
+    fi
+    rm -rf "$warm_output"
 }
 
 # Runs flows on the booted simulator `$1`, its output under `$2`: those
@@ -296,6 +457,7 @@ run_suite() {
         config=(--config "$2/flows.yaml")
     fi
     mkdir -p "$2"
+    warm_app "$1"
     # Note that Maestro runs in the background under `watch_suite`, its
     # console kept beside its output as well as printed, since the console
     # alone says each flow as it finishes, which a rerun after a hang reads.
@@ -307,6 +469,7 @@ run_suite() {
             ${config[@]+"${config[@]}"} \
             --env "FLOATING_TABS=$floating_tabs" \
             --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --env "ROTATES=$rotates" \
             --test-output-dir "$2" \
             --debug-output "$2/debug" \
             --flatten-debug-output \
@@ -451,9 +614,16 @@ rerun_switcher_hidden() {
         printf '%s, %s: the app switcher hid %s flows, run again after a reboot: %s\n\n' \
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
-    xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    # Note that each step of the reboot is checked, because this runs under
+    # `||`, where a failed command does not stop the script, as the rerun
+    # after a hang checks its own.
+    xcrun simctl shutdown "$1" || return 1
+    boot_simulator "$1" || return 1
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
@@ -517,8 +687,12 @@ rerun_hung() {
     # `||`, where a failed command does not stop the script, and a shutdown
     # that failed would leave the hung simulator booted for the rerun.
     xcrun simctl shutdown "$1" || return 1
-    xcrun simctl bootstatus "$1" -b || return 1
+    boot_simulator "$1" || return 1
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
     if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
@@ -625,6 +799,9 @@ for name in "$@"; do
     # A Live Activity's island presentations draw only on an iPhone with a
     # Dynamic Island (`maestro/live-activity.yaml`).
     dynamic_island=$(simulator_has_island "$udid")
+    # Whether the app turns with the device, which the folded Duo's does not
+    # (`maestro/new-task-landscape.yaml`).
+    rotates=$(simulator_rotates "$udid")
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"

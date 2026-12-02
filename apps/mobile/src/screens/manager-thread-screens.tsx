@@ -3,11 +3,14 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
+import { askSeededChat } from "@repo/features/manager-chat-ask";
 import { CHAT_THREAD_WORDS, managerChatView } from "@repo/features/manager-chat-view";
 import { agentName as agentNameOf } from "@repo/features/model-label";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
+import type { AppManagerChat } from "@repo/host/app-state";
 import { selectInboxReader } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
   ArchivedNote,
@@ -59,7 +62,11 @@ import { useAgentComposer } from "../agents/use-agent-composer.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
-import { useChatMessageResolve, useChatThreadAsk } from "../agents/use-chat-thread-ask.js";
+import {
+  useChatMessageResolve,
+  useChatThreadAsk,
+  useManagerAskRows,
+} from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
@@ -71,6 +78,9 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { InboxItemBox } from "./inbox-item-box.js";
+
+/** No chat message, which an ask's message is laid in on where nothing of the chat is held yet (`askSeededChat`). */
+const NO_CHAT: AppManagerChat = { messages: [] };
 
 /** No row, while the thread is not read yet, the same array every render so nothing read off the rows reads again. */
 const NO_ROWS: readonly TranscriptItem[] = [];
@@ -264,10 +274,35 @@ export function ManagerThread({
   const shown = useShownAgent(id);
   const onUnarchive = useUnarchive(id, shown);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const chatHeld = useManagerChat(id, shown?.kind === AGENT_KIND.MANAGER);
-  const chatPage = chatHeld?.rows;
+  // Note that the chat is followed at once, never waiting on the agent's kind, since only a Manager's chat holds threads, so a thread the phone kept draws on the page's first frame.
+  const chatHeld = useManagerChat(id, true);
+  const kept = heldValue(chatHeld);
+  const chatFaces = useChatFaces(shown, readerId);
+  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
+  // The Manager's ask the thread was opened on, as its Inbox row the phone kept holds it, a push's tap among them.
+  const askId = message ?? named;
+  const askRow = useManagerAskRows(id).get(askId);
+  const live = chatHeld.standing === HELD_STANDING.LIVE;
+
+  // Note that until the chat answers this session, the ask's message is laid in from its Inbox row where the chat the phone kept holds none, as for an ask newer than what was kept, so the thread draws at once and the chat's answer replaces it in place.
+  const seeded = useMemo(
+    () =>
+      live || askRow === undefined
+        ? undefined
+        : askSeededChat(kept ?? NO_CHAT, named, {
+            id: askId,
+            digest: askRow.digest,
+            authorName: managerName,
+          }),
+    [live, askRow, kept, named, askId, managerName],
+  );
+
+  const chatPage = seeded === undefined || seeded.page === NO_CHAT ? kept : seeded.page;
+
   // Note that a reply named as the root opens the thread it stands in, landed on it.
-  const root = chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
+  const root =
+    seeded?.root ?? chatPage?.messages.find((each) => each.id === named)?.threadRoot ?? named;
+
   // Note that the thread's page holds its one box while it stands, so its feed card stands its press meanwhile.
   useClaimThreadBox(id, root);
   const held = useAgentTranscript(id);
@@ -276,7 +311,6 @@ export function ManagerThread({
   const status = agent?.status ?? transcript?.word?.status ?? shown?.status;
   const writing = status !== undefined && agentStillWriting(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
-  const chatFaces = useChatFaces(shown, readerId);
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);
   const openLink = useOpenLink(shown?.workspaceId);
@@ -301,7 +335,6 @@ export function ManagerThread({
 
   // Note that the rule over the thread's replies says why it needs the reader, as the chat's summary of it does.
   const threadReasons = useChatThreadReasons(id, chatView);
-  const managerName = chatFaces?.managerName ?? (shown === undefined ? "" : agentNameOf(shown));
 
   // The thread's own messages, its root and its replies, on which a Manager's ask may stand.
   const threadIds = useMemo(
@@ -384,8 +417,8 @@ export function ManagerThread({
     ],
   );
 
-  // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, as the panel's thread tab reads for it.
-  const lacksRoot = chatPage !== undefined && items === undefined && older !== undefined;
+  // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, as the panel's thread tab reads for it; and that a chat the phone kept from an earlier launch that lacks the root is not read further, nor the thread called gone, since the root may be newer than what was kept, so the service's answer is waited on.
+  const lacksRoot = live && chatPage !== undefined && items === undefined && older !== undefined;
   const readOlder = older?.onRead;
   useEffect(() => {
     if (lacksRoot) readOlder?.();
@@ -494,8 +527,8 @@ export function ManagerThread({
     CHAT_STANDS,
   );
 
-  const failed = chatHeld?.failed === true;
-  const gone = chatPage !== undefined && items === undefined && older === undefined;
+  const failed = chatHeld.standing === HELD_STANDING.NEVER_FAILED;
+  const gone = live && chatPage !== undefined && items === undefined && older === undefined;
 
   const empty = gone
     ? { title: CHAT_THREAD_WORDS.GONE, symbol: GLYPH.THREAD }

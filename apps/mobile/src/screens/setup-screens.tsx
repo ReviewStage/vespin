@@ -1,10 +1,9 @@
 // setup-screens.tsx -- a new account's setup, alone in the app after sign-in, one screen per step of setup's stack: who it is for, a few questions about the person, a team's workspace where there is one, an agent, GitHub, and the tools, as the panel's setup walks them.
 
-import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
   SETUP_AUDIENCE,
@@ -22,7 +21,6 @@ import {
   ActionRow,
   EmptyState,
   FOOTER_TONE,
-  footerToneOf,
   GLYPH,
   glyphSymbol,
   ListSection,
@@ -55,12 +53,12 @@ import {
   letGoNewTaskAfterSetup,
   SETUP_STEP_ROUTE,
   type SetupPlaceRead,
+  useLivePlace,
   useSetupPlace,
 } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
 import { useSignOut } from "../sign-out.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
-import { useUsageDataSwitch } from "../usage-data-switch.js";
 import { useWrite } from "../use-write.js";
 
 /** Setup's words, as the panel's setup says them. */
@@ -80,10 +78,6 @@ const WORDS = {
   TOOLS: "Connect your tools",
   TOOLS_PURPOSE:
     "Agents read and update Linear, Slack, Sentry, and Notion with your own access. Connect them anytime in Settings › Integrations.",
-  USAGE_DATA: "Usage data",
-  // Note that these keep to `PRIVACY.md`'s words for the iOS app, which records nothing, so they name no recordings as the desktop's and the web's do.
-  USAGE_DATA_NOTE: `${PRODUCT_NAME} collects counts of the features you use, and error and crash reports. This app's counts and crash reports are anonymous: they never name your account.`,
-  PRIVACY_POLICY: "Privacy policy",
   CONTINUE: "Continue",
   SKIP: "Skip",
   FINISH: "Finish",
@@ -128,27 +122,6 @@ function useSetupWorkspace(read: SetupPlaceRead) {
   };
 }
 
-/**
- * What usage data the app sends, on setup's first step, with Settings ›
- * Account's own switch under it and a link to the privacy policy: a notice
- * rather than a question, as the panel's setup says it, so the switch stands
- * as it is set and turning it off here turns it off in Settings.
- */
-function UsageDataSection() {
-  const usage = useUsageDataSwitch();
-
-  return (
-    <ListSection
-      title={WORDS.USAGE_DATA}
-      footer={usage.refusal ?? WORDS.USAGE_DATA_NOTE}
-      footerTone={footerToneOf(usage.refusal)}
-      footerLink={{ label: WORDS.PRIVACY_POLICY, address: LINK_PAGE.PRIVACY }}
-    >
-      {usage.row}
-    </ListSection>
-  );
-}
-
 /** Sign out, alone at the foot of setup's first step, since setup stands with no Settings to sign out from. */
 function SignOutSection() {
   const signOut = useSignOut();
@@ -162,7 +135,7 @@ function SignOutSection() {
 
 /**
  * A step's frame: its title in the bar, its way on at the bar's end, and its
- * rows in a form, usage data and Sign out at the foot of the first, Welcome
+ * rows in a form, Sign out at the foot of the first, Welcome
  * or an invited account's survey alike. Back is the stack's own;
  * a step setup resumed at, with no step under it, offers a Back of its own,
  * which stands the step before in its place.
@@ -218,12 +191,7 @@ function StepFrame({
       <Screen ground={SCREEN_GROUND.GROUPED} subtitle={subtitle}>
         <SettingsForm>
           {children}
-          {at === 0 ? (
-            <>
-              <UsageDataSection />
-              <SignOutSection />
-            </>
-          ) : null}
+          {at === 0 ? <SignOutSection /> : null}
         </SettingsForm>
       </Screen>
     </>
@@ -362,7 +330,10 @@ function SurveyStep({ read, at, forward }: StepProps) {
  * place, so a reload or another device never makes it again, moves the phone
  * to it, and goes on; once made, the step coming back shows it and goes on.
  * Its teammates are invited from Workspace settings, as New workspace leaves
- * them. A refusal says why under the name and keeps the step.
+ * them. A refusal says why under the name and keeps the step. Note that
+ * Create waits on the account's preferences being read this launch, since a
+ * step drawn from the place the phone kept may not know of a workspace
+ * another device made meanwhile, and a second Create would make another.
  */
 function TeamStep({ read, at, forward }: StepProps) {
   const acts = useHostActs();
@@ -371,6 +342,7 @@ function TeamStep({ read, at, forward }: StepProps) {
   const [name, setName] = useState("");
   const create = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const { team } = read.place;
+  const placeRead = useQuery({ ...appStateQuery, select: selectAppSettingsView }).data?.accountRead;
 
   const make = () => {
     void create.run(() => {
@@ -417,7 +389,7 @@ function TeamStep({ read, at, forward }: StepProps) {
       press={{
         label: create.running ? WORDS.CREATING : WORDS.CREATE,
         onPress: make,
-        disabled: name.trim() === "" || create.running,
+        disabled: name.trim() === "" || create.running || placeRead !== true,
       }}
     >
       <ListSection title={WORDS.WORKSPACE} footer={create.refusal} footerTone={FOOTER_TONE.FAILURE}>
@@ -551,6 +523,7 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const read = useSetupPlace();
   const finish = useFinishSetup();
   const at = read.steps.indexOf(step);
+  useLivePlace(step);
 
   // Note that the place is read as the step comes into focus, not as it was when the screen first drew, since a step under another stood while that one moved the place on.
   const keep = useEffectEvent(() => {

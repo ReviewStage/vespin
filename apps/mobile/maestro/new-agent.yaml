@@ -1,4 +1,4 @@
-# new-agent.yaml -- New agent on a task: its page opened from the task page, the words typed, the model picked in the sheet its capsule under the composer's field opens, and the agent started, its page opened.
+# new-agent.yaml -- New agent on a task: its page opened from the task page, the words typed on the page, the model picked in the sheet its capsule docked on the keyboard opens, and the agent started from Start in the bar, its page opened.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -34,12 +34,13 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-sheet
 - inputText: "Add a Resend button beside each pending invite."
-# The keyboard is lowered by a drag on the page over the composer
-# (`StartPage`). Note that the drag is made a quarter of the way down the
-# window rather than at its middle, where `lower-keyboard.yaml` drags,
-# because the composer, docked on the keyboard with its row of capsules
-# under its field, now reaches the window's middle on the iPhone, and a drag
-# on it left the keyboard up.
+# The words, and the capsules docked on the keyboard under them, with the
+# keyboard up.
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-typed
+# The keyboard is lowered by a drag on the page under the words
+# (`StartPage`), a quarter of the way down the window, clear of the capsules
+# docked on the keyboard.
 - swipe:
     start: "50%, 25%"
     end: "50%, 15%"
@@ -105,7 +106,7 @@ appId: dev.vespin.ios
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked
-- tapOn: "Send"
+- tapOn: "Start"
 - extendedWaitUntil:
     notVisible: "Ask to make changes"
     timeout: 5000

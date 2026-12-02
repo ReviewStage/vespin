@@ -19,6 +19,7 @@ import {
 import type {
   AgentMessagesAnswer,
   AgentOrigin,
+  AgentPage,
   AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
@@ -304,7 +305,7 @@ export interface AppHostRead<Rows> {
   failed?: true;
   /** What failed beneath a read that never answered, where it said; only beside `failed`. */
   cause?: FailureFacts;
-  /** Whether the rows are the ones the phone kept on disk, drawn before the service's first answer took their place; only the account's Inbox sets it (`account-items-follow.ts`). */
+  /** Whether the rows are the ones the device kept on disk, drawn before the service's first answer took their place: the account's Inbox (`account-items-follow.ts`) and every held read that keeps its answers (`heldSlice`'s `kept`); a screen reads it through `heldRead`. */
   kept?: true;
 }
 
@@ -659,6 +660,9 @@ export type AppWorkspacePhotos = Readonly<Record<string, AppHostRead<AppWorkspac
 /** Each agent's own tools the windows hold, by the agent, as the host's read of them stands. */
 export type AppWorkspaceTools = Readonly<Record<string, AppHostRead<WorkspaceToolsAnswer>>>;
 
+/** Each agent the windows draw by its own read, by the agent, as the host's read of it stands: what the phone kept from an earlier launch until the service answers. */
+type AppShownAgents = Readonly<Record<string, AppHostRead<AgentPage>>>;
+
 /**
  * Where every one of the account's integrations stands, by the account, as
  * the host's read of them stands (`compose-integrations.ts`): its rows as
@@ -865,6 +869,7 @@ export interface AppHostReads {
   [LIVE_READ.TOKEN_REPOSITORIES]: readonly WorkspaceTokenRepository[];
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhoto;
   [LIVE_READ.WORKSPACE_TOOLS]: WorkspaceToolsAnswer;
+  [LIVE_READ.SHOWN_AGENTS]: AgentPage;
   [LIVE_READ.MCP_CLIENTS]: McpClientsAnswer;
   [LIVE_READ.AUTOMATIONS]: readonly AutomationSummary[];
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: readonly AutomationWorkspaceRun[];
@@ -1073,6 +1078,8 @@ export interface AppState {
   [LIVE_READ.WORKSPACE_PHOTOS]: AppWorkspacePhotos;
   /** Each agent's own tools the windows chose, held while its servers popover shows and a while after. */
   [LIVE_READ.WORKSPACE_TOOLS]: AppWorkspaceTools;
+  /** Each agent the task list doesn't hold that a window draws, by the agent, held while its page shows and a while after, and kept across a launch: what an agent's page, its Manager chat, and a thread of it name the agent by. */
+  [LIVE_READ.SHOWN_AGENTS]: AppShownAgents;
   /** The outside MCP clients the account allowed, held while Settings › MCP shows them and a while after. */
   [LIVE_READ.MCP_CLIENTS]: AppMcpClients;
   /** Each workspace's automations the windows chose, by the workspace, newest made first, held while a window holds them and a while after: what the Automations pages, a person's page, ⌘K, and an agent's card read. */
@@ -1304,6 +1311,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.TOKEN_REPOSITORIES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_PHOTOS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_TOOLS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.SHOWN_AGENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.MCP_CLIENTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.AUTOMATIONS]: {
     keys: READ_KEYS.ONE,

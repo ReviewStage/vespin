@@ -36,7 +36,11 @@ import { modelLabel, providerOf } from "@repo/features/model-label";
 import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { selectInboxReader, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import {
+  type FollowedAgent,
+  selectInboxReader,
+  selectWorkspaceExperiment,
+} from "@repo/host/app-state-reads";
 import { EXPERIMENT } from "@repo/settings";
 import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -45,7 +49,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent, useHeldTranscript } from "./use-agent.js";
+import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -98,15 +102,18 @@ function runningOption(
   };
 }
 
-/** The agent's model and effort, and the picks that change them from its next step. */
-export function useAgentModelPick(agentId: string): AgentModelPick {
+/** The agent's model and effort, `agent` as the page reads it, and the picks that change them from its next step. */
+export function useAgentModelPick(
+  agentId: string,
+  agent: FollowedAgent | undefined,
+): AgentModelPick {
   const acts = useHostActs();
   const send = useWrite();
-  const agent = useFollowedAgent(agentId);
   const read = useModelCatalog();
   const [note, setNote] = useState<string | undefined>(undefined);
   /** How many changes have been sent, so an answer to an earlier one is told apart from the latest. */
   const writes = useRef(0);
+  const keepChoice = useKeepAgentChoice(agentId);
   const geminiOn = useGeminiOn(agent?.workspaceId);
   const listed = read?.models ?? NO_MODELS;
   // Note that Gemini's models, its own harness's included, are offered only in a workspace with Gemini on.
@@ -172,6 +179,9 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
       inPlace: (words) => {
         if (write === writes.current) setNote(words);
       },
+    }).then((went) => {
+      // Note that the agent's own read is read again once the latest change is taken, so an agent the list doesn't hold picks on from it rather than from its first read.
+      if (went && write === writes.current) keepChoice();
     });
   };
 

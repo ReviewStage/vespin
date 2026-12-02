@@ -183,6 +183,8 @@ export function FeedList<Entry>({
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
+  // Note that the list's place is held by its cards' keys only while it draws them, since the empty state stands in their place.
+  const shown = empty === undefined || empty === null;
 
   // Note that a slot handed another entry as the feed scrolls keeps its views, SwiftUI's among them, as Slack's and UIKit's lists reuse a cell, and only what a card's pieces held of the entry they drew is let go (`RecycledRow`).
   const draw = useCallback(
@@ -207,7 +209,7 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge(),
-            holdsPlace(),
+            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
@@ -217,7 +219,7 @@ export function FeedList<Entry>({
               <ScopeControl {...scopes} />
             </HStack>
           )}
-          {empty !== undefined && empty !== null ? (
+          {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
               <InsidePageScroll>{empty}</InsidePageScroll>
             </HStack>

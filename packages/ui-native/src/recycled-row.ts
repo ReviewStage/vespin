@@ -1,7 +1,13 @@
 // recycled-row.ts -- which item a recycled list's cell draws now, so what a row's pieces hold of one item is let go as the cell is handed another, as a UIKit cell's prepareForReuse lets it go.
 
 import { useRecyclingState } from "@shopify/flash-list";
-import { createContext, type Dispatch, type SetStateAction, useContext } from "react";
+import {
+  createContext,
+  type DependencyList,
+  type Dispatch,
+  type SetStateAction,
+  useContext,
+} from "react";
 
 /**
  * The item a cell of a recycled list draws now, by its key; none outside
@@ -20,13 +26,16 @@ export function useRecycledRow(): string | undefined {
 
 /**
  * State a row's piece holds of the item its cell draws, which stands at
- * `initial` again as the cell is handed another item (FlashList's own
- * `useRecyclingState`), and holds as `useState` does outside a recycled
- * list. Note that a message streaming its words is the same item
- * throughout, so nothing it holds is let go as its words grow.
+ * `initial` again as the cell is handed another item, or as any of `also`
+ * moves (FlashList's own `useRecyclingState`), and holds as `useState` does
+ * outside a recycled list. Note that it is reset as it is read, never set
+ * while the row draws, so a reset tells the list nothing; and that a
+ * message streaming its words is the same item throughout, so nothing it
+ * holds is let go as its words grow.
  */
 export function useRecycledRowState<State>(
   initial: State | (() => State),
+  also: DependencyList = [],
 ): [State, Dispatch<SetStateAction<State>>] {
-  return useRecyclingState(initial, [useRecycledRow()]);
+  return useRecyclingState(initial, [useRecycledRow(), ...also]);
 }

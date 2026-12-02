@@ -1,6 +1,7 @@
 // manager-chat-ask.ts -- the ask a Manager's chat message carries: the Manager's own Inbox item whose key is the message's id, and where its ask stands for the reader.
 
 import { AGENT_KIND, type AgentKind } from "./agent-wire.js";
+import type { InboxDigest } from "./inbox-digest.js";
 import { answerOf } from "./inbox-draft.js";
 import {
   INBOX_THREAD_EVENT,
@@ -25,7 +26,12 @@ import {
   inboxWaitsOn,
   openAskOf,
 } from "./inbox-wire.js";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatAuthor } from "./manager-chat-live.js";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAuthor,
+  type ManagerChatLiveMessage,
+  type ManagerChatPageView,
+} from "./manager-chat-live.js";
 
 /**
  * A Manager's chat message id: eight lowercase hex digits, which is also a
@@ -446,4 +452,73 @@ export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAs
   return readersItem(item, readerId) || waitsOn === undefined
     ? { kind: CHAT_ASK.READER, item, ask }
     : { kind: CHAT_ASK.OTHER, item, ask, waitsOn };
+}
+
+/** The ask a chat thread's page lays in before its chat answers (`askSeededChat`): the chat message it stands on, its Inbox row's digest, and the Manager's name its message is drawn under. */
+export interface ChatAskSeed {
+  readonly id: string;
+  readonly digest: InboxDigest;
+  readonly authorName: string;
+}
+
+/** A chat page as a thread draws it before its chat answers (`askSeededChat`), and the root of the thread it opens on. */
+interface AskSeededChat<Page extends ManagerChatPageView> {
+  readonly page: Page;
+  readonly root: string;
+}
+
+/** The Manager's message a chat ask's Inbox thread opened with, which carries the chat message's words: the oldest of the agent's among those the row's digest holds; none where it holds none. */
+function askWordsOf(digest: InboxDigest): InboxMessage | undefined {
+  return [...digest.openAsks, ...digest.tail]
+    .filter((message) => message.author === INBOX_MESSAGE_AUTHOR.AGENT)
+    .toSorted((a, b) => a.createdAt - b.createdAt)[0];
+}
+
+/**
+ * A Manager's chat `page` as one of its threads draws it before the chat
+ * answers this session, and the root of the thread `named` opens on. Where
+ * the page holds no message `ask` stands on, such as an ask newer than what
+ * the phone kept, that message is laid in from the ask's Inbox row, its
+ * words and when it was written as the thread the ask opened says them, as
+ * the newest, so the thread draws at once and the chat's answer replaces it
+ * in place: in `named`'s thread where the page holds `named` and the ask is
+ * one of its replies, and as a thread's root otherwise. The root is
+ * `named`'s own thread where the page holds `named`, and `named` itself
+ * where nothing names it.
+ */
+export function askSeededChat<Page extends ManagerChatPageView>(
+  page: Page,
+  named: string,
+  ask: ChatAskSeed,
+): AskSeededChat<Page> {
+  const held = page.messages.find((message) => message.id === named);
+  const heldRoot = held === undefined ? undefined : (held.threadRoot ?? held.id);
+  const words = askWordsOf(ask.digest);
+
+  if (words === undefined || page.messages.some((message) => message.id === ask.id))
+    return { page, root: heldRoot ?? named };
+
+  const threadRoot = ask.id !== named && heldRoot !== undefined ? heldRoot : null;
+
+  const seeded: ManagerChatLiveMessage = {
+    id: ask.id,
+    seq: (page.messages[0]?.seq ?? 0) + 1,
+    clientKey: "",
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: ask.authorName,
+    text: words.text,
+    attachments: [],
+    threadRoot,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: words.createdAt,
+    editedAt: null,
+  };
+
+  return {
+    page: { ...page, messages: [seeded, ...page.messages] },
+    root: threadRoot ?? ask.id,
+  };
 }

@@ -8,6 +8,7 @@ import {
   getTestDB,
   joinWorkspace,
   openAgentOnOwnTask,
+  openChiefOfStaff,
   openWorkspace,
 } from "@repo/database/testing";
 import {
@@ -382,6 +383,41 @@ it.layer(getTestDB())("the memories procedures", (it) => {
         assert.deepEqual(yield* ask(readMemories(owner, randomUUID())), notFound);
 
         assert.deepEqual(wordsOf(yield* ask(readMemories(owner, workspaceId))), [DEPLOYS]);
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff's own memories are read, forgotten, and kept by that member alone, a teammate answered as a workspace that names nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, teammate, workspaceId, ask } = yield* openTeam;
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
+        const managerId = chief.id;
+        const scoped = `?workspaceId=${encodeURIComponent(workspaceId)}&managerId=${managerId}`;
+        const notFound = refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
+
+        assert.equal(
+          (yield* ask(save(owner, { workspaceId, managerId, text: DEPLOYS }))).status,
+          HOSTED_HTTP_STATUS.OK,
+        );
+        const [kept] = memoriesOf(yield* ask(request(`${MEMORIES_PATH}${scoped}`, owner))).memories;
+        assert.ok(kept !== undefined);
+
+        assert.deepEqual(yield* ask(request(`${MEMORIES_PATH}${scoped}`, teammate)), notFound);
+        assert.deepEqual(
+          yield* ask(
+            request(`${MEMORIES_PATH}${scoped}&id=${kept.id}`, teammate, HTTP_METHOD.DELETE),
+          ),
+          notFound,
+        );
+        assert.deepEqual(
+          yield* ask(save(teammate, { workspaceId, managerId, text: TESTS_RUN })),
+          notFound,
+        );
+
+        assert.deepEqual(wordsOf(yield* ask(request(`${MEMORIES_PATH}${scoped}`, owner))), [
+          DEPLOYS,
+        ]);
       }),
   );
 

@@ -32,6 +32,7 @@ import {
 import { workspaceOf } from "@repo/database/models/workspace-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { Effect, Option } from "effect";
@@ -104,7 +105,9 @@ const membersNow = (
  * every turn under way stopped under the member's own account, as a
  * workspace delete stops each (`everyTurnStoppedByStarter`), which cancels
  * their wakeups too, and their Managers archived, since a Manager stands
- * in every member's sidebar and nobody else can talk to it. Note that this
+ * in every member's sidebar and nobody else can talk to it; their Chief of
+ * Staff, which no one else sees and which is never archived, waits as it
+ * stands should they join again. Note that this
  * runs while they are still a member, because a Stop is reached through
  * the starter's account and a removal cuts that off, and that their task
  * agents are left unarchived, so a teammate can read one and continue it.
@@ -116,7 +119,7 @@ const leaverAgentsStopped = Effect.fn("web/leaverAgentsStopped")(function* (
   const agents = yield* hostedStoreOrUnavailable(listAgentsOfLeaver(workspaceId, leaverId));
   yield* everyTurnStoppedByStarter(STOPPER, agents);
   yield* Effect.forEach(
-    agents.filter((agent) => agent.kind === AGENT_KIND.MANAGER),
+    agents.filter((agent) => agent.kind === AGENT_KIND.MANAGER && !isChiefOfStaff(agent)),
     (manager) =>
       archivedAgent(deploymentSandboxDeletes, STOPPER, leaverId, manager, true, {
         by: AGENT_ARCHIVER.APP,

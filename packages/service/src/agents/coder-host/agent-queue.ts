@@ -55,6 +55,7 @@ import { MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { handedForOf } from "../agent-reach.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { agentStatusOf, startedBlank } from "./status.js";
@@ -158,6 +159,8 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
   agent: Agent,
   message: QueuedMessageRow,
 ) {
+  // Note that another agent's line held in a Chief of Staff's queue is held under its member's account, so the account it stands for goes with it, asked again as it goes.
+  const handedFor = yield* hostedStoreOrUnavailable(handedForOf(agent, message.line?.sender));
   const agentSessions = yield* sessionsFor(message.userId);
 
   const { sent } = yield* steerAgentWritten(
@@ -188,6 +191,7 @@ export const sendQueued = Effect.fn("web/sendQueued")(function* (
         : { mentionWords: message.line.mentionWords }),
       ...(message.line?.adopts === undefined ? undefined : { adopts: message.line.adopts }),
       ...(message.line?.chat === undefined ? undefined : { chat: message.line.chat }),
+      ...(Option.isSome(handedFor) ? { handedFor: handedFor.value } : undefined),
     },
     STEER_DELIVERY.NOW,
   );

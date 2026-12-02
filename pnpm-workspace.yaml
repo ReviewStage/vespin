@@ -14,7 +14,7 @@ catalog:
   tsx: 4.23.15
   react: 19.2.8
   react-dom: 19.2.8
-  ws: 8.21.3
+  ws: 8.23.1
   ai: 7.0.187
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
@@ -306,6 +306,12 @@ patchedDependencies:
 # the bar stays hidden while a screen with `hidesBottomBarWhenPushed` is on
 # top (`apps/mobile/src/tab-stack.tsx`). Delete the fifth once a
 # react-native-screens release moves a tab's bar for its stack's screens.
+# And a bar menu's item is handed to native by its place alone (`menuId`),
+# which a tap hands back and JavaScript looks up among the items as they stand
+# then, so a tap on a menu still open from before an update ran whatever item
+# stood at that place now, such as Run where the reader pressed Stop; the patch
+# puts the item's title in its id, so a stale tap matches nothing. Delete the
+# sixth when a release tells a menu's items apart by more than their place.
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
@@ -345,14 +351,27 @@ patchedDependencies:
 # the selection on), because comparing the selection alone missed a pick
 # list's echo, the row tapped and then none landing in one pass, so the row
 # stood selected natively and a tap that ticked it again reached nothing
-# (STAG-8936, `share-page.yaml`). It patches `build/`, which
+# (STAG-8936, `share-page.yaml`). And it keeps each item of a recycled
+# `List.ForEach` in the pooled slot it held while it stays in the window, however its index or
+# the pool's size moves (`assignSlotIds` in `build/recycling/`), handing the
+# slots to native in their ids' order, so no slot that stayed is ever moved and
+# detached, with native finding a row's slot by its key (the pool's
+# `slotKeys`, `ios/DataListForEachView.swift`) and keeping a listed row's
+# measured size across a change of the data, because slots assigned by
+# position handed every mounted row its neighbor's item each time one landed
+# above them, so an
+# Inbox answer that moved one thread drew about 31 rows again (STAG-6480's
+# vjinboxid), and each task landing at the top of a Tasks group rebuilt every
+# row of it until the main thread froze (STAG-8803, `lists-new-above.yaml`). It
+# patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.
 # 58.0.29 changes none of the files it patches. Delete it when an `@expo/ui`
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
-# binding, a toolbar spacer, a custom face that answers Bold Text, and a
-# list that takes every selection handed it.
+# binding, a toolbar spacer, a custom face that answers Bold Text, a list
+# that takes every selection handed it, and recycled rows that keep their
+# slots by item.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change
@@ -478,6 +497,8 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
   # GHSA-3g3m-2fjr-6pw4, through the Sentry bundler plugins and Expo
   "glob@>=13.0.0 <13.0.7": 13.0.7
+  # GHSA-37g9-w4hg-h9qr, through `@effect/platform-node-shared`
+  "@effect/platform-node-shared>ws": 8.23.1
 
 # A dependency is keyed by its peers' names alone, not by the peers' own peer
 # graphs, so one `vitest` serves every workspace. Keyed in full, a peer's own

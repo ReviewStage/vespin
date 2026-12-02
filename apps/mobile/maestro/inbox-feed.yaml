@@ -90,15 +90,10 @@ env:
 # the feed is drawn down in slow swipes until the card shows, as the
 # Manager's answer is below, since a scroll's swipes flung the list past the
 # card into the Manager's thread (run 46845389829, iPhone, light).
-- repeat:
-    times: 10
-    while:
-      notVisible: "The Resend button lands today.*"
-    commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 35%"
-          duration: 2000
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
 # Note that the card's last option is scrolled to the middle of the screen,
 # since an option standing behind the floating tab bar reads as visible to
 # a scroll that stops on it, and the one under it stays off screen. An
@@ -186,15 +181,10 @@ env:
 # already out of sight was any card's (runs 46811004301, 46824113833). Each
 # slow swipe moves the list less than the window, so the reply can't be
 # passed between reads, and the box is the first under it (`index: 0`).
-- repeat:
-    times: 10
-    while:
-      notVisible: "Merge it, the dialog looks right."
-    commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 35%"
-          duration: 2000
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Merge it, the dialog looks right."
 - repeat:
     times: 6
     while:
@@ -257,15 +247,10 @@ env:
 # the Resend card shows, and once more a quarter of the window, so the reader
 # stands scrolled down even where the card showed at once, the card still in
 # sight.
-- repeat:
-    times: 10
-    while:
-      notVisible: "The Resend button lands today.*"
-    commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 35%"
-          duration: 2000
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "The Resend button lands today.*"
 - swipe:
     start: "50%, 60%"
     end: "50%, 35%"

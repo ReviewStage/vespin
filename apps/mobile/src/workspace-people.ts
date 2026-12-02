@@ -8,12 +8,14 @@ import { useCallback, useEffect, useRef } from "react";
 /** The role row's name on a member's or an invitation's page, as the panel's member table heads the column. */
 export const ROLE_LABEL = "Role";
 
-/** The members and invitations the host holds for one workspace, as a `select`; each none until read. */
-export function heldPeople(workspaceId: string) {
-  return (state: AppStateSnapshot) => ({
-    members: state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId],
-    invitations: state[LIVE_READ.WORKSPACE_INVITATIONS][workspaceId],
-  });
+/** The members the host holds for one workspace, as a `select` for `useHeld`; none until held. */
+export function heldMembers(workspaceId: string) {
+  return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_MEMBERS][workspaceId];
+}
+
+/** The invitations the host holds for one workspace, as a `select` for `useHeld`; none until held. */
+export function heldInvitations(workspaceId: string) {
+  return (state: AppStateSnapshot) => state[LIVE_READ.WORKSPACE_INVITATIONS][workspaceId];
 }
 
 /**

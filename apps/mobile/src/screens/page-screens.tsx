@@ -9,6 +9,7 @@ import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
   EmptyState,
@@ -16,7 +17,7 @@ import {
   glyphSymbol,
   Screen,
   SealedPage,
-  StackBarMenu,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -27,6 +28,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { threadOpen, useTaskComments } from "../tasks/use-comments.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
@@ -128,6 +130,8 @@ type PageOpened = {
   readonly title: string;
   /** Whether the page's task was found nowhere, so the page can never be read. */
   readonly lost?: boolean;
+  /** What Try again asks besides the page's own read while no task is known, such as the read that finds its task, which the page cannot be read without. */
+  readonly seekAgain?: () => void;
 };
 
 /** A route's version as its screen opens it: the number it names, or none for a link, which names none. */
@@ -179,13 +183,20 @@ export function PageScreen({
   version: asked,
   title,
   lost = false,
+  seekAgain,
 }: PageOpened) {
   useSurfaceOpen(PRODUCT_SURFACE.PAGE, pageId);
   const { version, missing } = useVersionOf(taskId, pageId, asked);
   // Note that a link's page is read at its newest at once, beside the task's pages, which name a later version should one land while it stands.
   const readAt = version ?? (taskId === undefined ? undefined : PAGE_NEWEST);
   const html = usePageHtml(taskId, pageId, readAt);
-  const { again } = html;
+  const { again: readAgain } = html;
+
+  // Note that Try again reads the page's task again only where none is known, since a page whose task's read failed has nothing to read the page on, while a fresh read of a known one may fail and take its task away.
+  const again = () => {
+    if (taskId === undefined) seekAgain?.();
+    readAgain();
+  };
 
   // Note that a page read stands even where the task's pages could not be read.
   const read = "html" in html.read || !(missing || lost) ? html.read : { failed: true as const };
@@ -197,6 +208,7 @@ export function PageScreen({
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
   const comments = usePageCommenting({ taskId, pageId, version: drawn, title: named });
+  const rail = useSideRail();
 
   const actions = [
     ...(comments.onCommentPage === undefined
@@ -245,11 +257,7 @@ export function PageScreen({
               )}
             </Stack.Toolbar.Button>
           )}
-          <Stack.Toolbar.View>
-            <StackBarMenu
-              menu={{ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }}
-            />
-          </Stack.Toolbar.View>
+          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }, rail)}
         </Stack.Toolbar>
       )}
       {/* Note that the page stands as the screen's root, outside its SwiftUI host, since the web view sizes itself to the screen. */}
@@ -318,7 +326,7 @@ function TaskPage({
       {...opened}
       workspaceId={workspace?.id ?? chosen?.id}
       taskId={found.taskId}
-      lost={found.taskId === undefined && !found.seeking}
+      lost={found.taskId === undefined && found.standing !== HELD_STANDING.NEVER}
     />
   );
 }

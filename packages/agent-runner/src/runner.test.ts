@@ -760,6 +760,7 @@ it.effect.each([
     env: { ANTHROPIC_BASE_URL: "http://gateway.internal:8080/v1" },
     target: { host: "gateway.internal", port: 8080 },
   },
+  { env: { ANTHROPIC_BASE_URL: "http://[::1]:8317" }, target: { host: "::1", port: 8317 } },
 ])("probes where the CLI reaches the API, given $env", ({ env, target }) =>
   Effect.gen(function* () {
     const service = fakeService();
@@ -1464,6 +1465,65 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
       assert.ok(!posted.includes(JSON.stringify(secret).slice(1, -1)));
     }
   }),
+);
+
+it.effect(
+  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of every event",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      const token = "gateway-token-from-settings";
+      const headerKey = "gateway-header-credential";
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({
+          env: {
+            ANTHROPIC_BASE_URL: "http://127.0.0.1:8317",
+            ANTHROPIC_AUTH_TOKEN: token,
+            ANTHROPIC_CUSTOM_HEADERS: `X-Gateway-Key: ${headerKey}\nX-Org-Route: prod`,
+            CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          },
+          hooks: { Stop: [] },
+        }),
+      );
+
+      const leak: Step = {
+        emit: {
+          type: "assistant",
+          message: { content: [{ type: "text", text: `${token} ${headerKey} for prod` }] },
+          parent_tool_use_id: null,
+        },
+      };
+
+      const service = fakeService();
+
+      const { cli, write, run } = yield* launch([leak, ...SHORT_TURN], service, {
+        ...ENV,
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://shell.gateway.test",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.ANTHROPIC_BASE_URL, "http://127.0.0.1:8317");
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, token);
+      assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
+      assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
+      assert.deepEqual(cli.options?.settingSources, ["project"]);
+      // Note that a header's credential is taken out on its own, and a routing header's short value left in the words.
+      assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
+        type: "assistant",
+        message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
+        parent_tool_use_id: null,
+      });
+    }),
 );
 
 it.effect(
