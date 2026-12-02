@@ -158,7 +158,6 @@ test("a connection lost to the provider holds the turn open with a notice, count
   );
   assert.equal(turnProgressed(0, lost.state), true, "a heartbeat alone is progress while it waits");
 
-  // A loss told again while the wait stands adds no notice, so the restore settles the first.
   const lostTwice = projectMoments(
     lost.state,
     [{ kind: NATIVE_MOMENT.CONNECTION_LOST, host: "api.anthropic.com" }],
@@ -187,7 +186,6 @@ test("a connection lost to the provider holds the turn open with a notice, count
     [{ kind: NATIVE_WRITE.CARRY_ON, turnId: "turn-1", lostSequence: noticed[0]?.sequence }],
   );
 
-  // A second loss of the same turn asks for a carry-on of its own, keyed apart from the first.
   const lostAgain = projectMoments(
     restored.state,
     [
@@ -206,7 +204,6 @@ test("a connection lost to the provider holds the turn open with a notice, count
     "a heartbeat alone is no progress once it goes on",
   );
 
-  // A line the service sent meanwhile goes next instead, so no carry-on is asked for.
   const lineNext = projectMoments(
     lost.state,
     [{ kind: NATIVE_MOMENT.CONNECTION_RESTORED, host: "api.anthropic.com", carryOn: false }],
