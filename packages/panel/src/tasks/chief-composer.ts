@@ -19,6 +19,18 @@ function asksNow(): number {
   return asked;
 }
 
+// Note that the caret goes after the box's words, so words laid in for the reader to finish are finished where they stop.
+function caretAtEnd(field: HTMLElement): void {
+  const selection = field.ownerDocument.getSelection();
+
+  if (selection === null) return;
+  const end = field.ownerDocument.createRange();
+  end.selectNodeContents(field);
+  end.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(end);
+}
+
 export function askChiefComposer(): void {
   asked += 1;
   pendingUntil = performance.now() + ASK_WAITS_MS;
@@ -63,6 +75,7 @@ export function useChiefComposerAsks(box: RefObject<HTMLElement | null>, hears: 
       }
 
       field.focus();
+      caretAtEnd(field);
       pendingUntil = undefined;
     };
 

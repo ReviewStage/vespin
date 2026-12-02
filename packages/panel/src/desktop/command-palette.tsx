@@ -10,13 +10,7 @@ import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SEARCH_FOUND_KIND, SHOW_ALL } from "@repo/features/search-found-model";
-import {
-  GO_TO,
-  GO_TO_TITLE,
-  GO_TO_WORDS,
-  type GoTo,
-  startTaskLabel,
-} from "@repo/features/search-go-to-model";
+import { GO_TO, GO_TO_TITLE, GO_TO_WORDS, type GoTo } from "@repo/features/search-go-to-model";
 import { RECENT_WORDS, recentRows } from "@repo/features/search-recent-model";
 import {
   hitRangesIn,
@@ -35,7 +29,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { orderTasks, repositoryLabel } from "@repo/features/task-list-model";
 import {
-  TASK_CREATE_RELATION_KIND,
   TASK_RELATION_KIND,
   TASK_TREE_BOUNDS,
   TASK_TREE_ENTRY,
@@ -106,7 +99,7 @@ import {
   type CommandGroup,
   type CommandItem,
 } from "@repo/ui/command";
-import { GLYPH, PlusIcon } from "@repo/ui/icons";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
@@ -145,7 +138,6 @@ import {
   type PanelCommand,
   panelCommandOf,
 } from "../command-items.js";
-import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
@@ -309,7 +301,6 @@ const PAGE_GROUP = {
   RECENT: "recent",
   MANAGERS: "managers",
   GO_TO: "go-to",
-  START: "start",
 } as const;
 
 const MANAGER_WORD = "Manager";
@@ -1290,22 +1281,6 @@ function listedAgentRow(
   };
 }
 
-function startTaskRows(query: string, start: (prompt: string) => void): readonly PaletteRow[] {
-  const label = startTaskLabel(query);
-
-  if (label === undefined) return [];
-
-  return [
-    {
-      icon: <PlusIcon />,
-      label,
-      terms: [label],
-      replayMasked: true,
-      onChoose: () => start(query.trim()),
-    },
-  ];
-}
-
 type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
 function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
@@ -1407,10 +1382,6 @@ function taskCommandRows(
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
     { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
-    {
-      item: PANEL_COMMAND.NEW_CHILD_TASK,
-      run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
-    },
     {
       item: PANEL_COMMAND.ADD_RELATION,
       run: () => tasks.onAddRelation(task.id, TASK_RELATION_KIND.SUB_TASK),
@@ -2071,19 +2042,6 @@ export function CommandPalette({
     [workspaceAgents],
   );
 
-  const drafts = useDraftWriter();
-
-  const startTask = (prompt: string) =>
-    choose(() => {
-      drafts.update(
-        { kind: DRAFT_PLACE.NEW_TASK, workspaceId: tasks.newTask.workspaceId ?? null },
-        (was) => ({ ...was, text: prompt }),
-      );
-
-      if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
-      tasks.newTask.onOpen();
-    });
-
   const filesPlace =
     taskId === undefined || repository === null ? undefined : { taskId, repository };
 
@@ -2344,9 +2302,6 @@ export function CommandPalette({
             .map((kind) => ({ kind, rows: rowsFor(kind), notice: noticeFor(kind) }))
             .filter((section) => section.rows.length > 0 || section.notice !== undefined)
             .map(kindSection),
-          ...(phone
-            ? [{ id: PAGE_GROUP.START, label: undefined, rows: startTaskRows(sought, startTask) }]
-            : []),
         ];
 
     let place = 0;

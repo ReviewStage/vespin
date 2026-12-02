@@ -662,8 +662,8 @@ const FIELD_SELECTOR = EDITOR_ROOT_SELECTOR;
 const CARD_SELECTOR = '[aria-modal="true"]';
 
 /**
- * The card a memory's words are written in: New task's card over the
- * window (`new-task-dialog.tsx`), its head naming what it does, over the
+ * The card a memory's words are written in: a card over the
+ * window, its head naming what it does, over the
  * agent's box (`MessageBox` as `agent-composer.tsx` draws it), its words,
  * dictation, and round send, which saves. ⌘↩ saves, since a bare Return
  * writes a line; Esc in the words and a press outside put it away, which a

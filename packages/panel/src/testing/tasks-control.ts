@@ -411,30 +411,21 @@ const NO_LEAVE_ASK: PlaceLeave = {
   along: ignore,
 };
 
-/** New task as the Tasks tab hands it, its dialog put away and every press ignored, but where `overrides` say otherwise. */
+/** New task's reads as the Tasks tab hands them, listing nothing, but where `overrides` say otherwise. */
 function newTaskControl(overrides: Partial<NewTask> = {}): NewTask {
   return {
-    onOpen: ignore,
-    onOpenIn: ignore,
-    onOpenInSection: ignore,
-    onOpenRelated: ignore,
-    onOpenForAutomation: ignore,
     workspaces: [],
     workspaceId: undefined,
     repositoriesIn: () => NO_REPOSITORIES,
-    start: () => Promise.resolve(undefined),
     models: undefined,
     devices: undefined,
     modelsFailed: false,
     readModels: ignore,
-    onClose: ignore,
-    typedNames: new Map(),
-    onShowMention: ignore,
     ...overrides,
   };
 }
 
-/** `element` under New task's moving state as the window provides it (`NewTaskShownContext`): shown nowhere, but where `shown` says otherwise. */
+/** `element` under New task's moving state as the window provides it (`NewTaskShownContext`): no read of the models, but where `shown` says otherwise. */
 export function withNewTaskShown(
   shown: Partial<NewTaskShown>,
   element: ReactElement,
