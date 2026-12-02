@@ -180,6 +180,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-mention-folder
+# Note that the file is narrowed to before it is pressed, since on the
+# folded Duo the words wrapped to four lines and cut the list to two rows
+# and a half, resend-link.ts standing under the field, which took the press
+# (run 46871980527, light and dark).
+- inputText: "resend"
 - tapOn: "resend-link.ts"
 - assertNotVisible: "expiry.ts"
 - waitForAnimationToEnd:

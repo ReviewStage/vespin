@@ -56,6 +56,22 @@ env:
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
 - assertNotVisible: "Weekly digest email"
+# Note that a phone's results are swiped high in their list, since on the
+# folded Duo the window's middle is the search field over the keyboard,
+# where a swipe scrolled nothing (run 46871980527, light and dark).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 10
+          while:
+            notVisible: "Fix ledger rounding"
+          commands:
+            - swipe:
+                start: "40%, 42%"
+                end: "40%, 12%"
+                duration: 1200
 - scrollUntilVisible:
     element: "Fix ledger rounding"
     direction: DOWN

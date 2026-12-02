@@ -104,6 +104,14 @@ env:
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: sender-chat
+# Note that the person's name is scrolled to first, since the chat opens at
+# its newest message, which on the folded Duo stood the run's head above the
+# window (run 46871980527, light).
+- scrollUntilVisible:
+    element: "Ada Lovelace"
+    direction: UP
+    centerElement: true
+    timeout: 60000
 - tapOn: "Ada Lovelace"
 - extendedWaitUntil:
     visible: "Managers.*"
