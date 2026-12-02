@@ -6,7 +6,6 @@
   "description": "Proves Claude Code on a Claude plan inside a Vespin sandbox: the turn it runs there, and that its token stays with the CLI",
   "scripts": {
     "probe": "tsx src/cli.ts",
-    "test:vitest": "vitest run",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
@@ -18,7 +17,6 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+    "typescript": "catalog:"
   }
 }

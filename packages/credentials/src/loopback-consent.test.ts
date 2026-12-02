@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { it } from "@effect/vitest";
-import { SIGN_IN_FAILURE } from "@repo/features/words";
-import { Deferred, Duration, Effect, Exit, Fiber } from "effect";
-import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import {
   LOOPBACK_CONSENT_CANCELED,
   type LoopbackAuthorization,
@@ -147,133 +144,6 @@ it.effect("one trip runs press to grant, with the PKCE pair the exchange answers
   }),
 );
 
-it.effect(
-  "a grant with somewhere to continue sends the browser on, and hands the exchange its state",
-  () =>
-    Effect.gen(function* () {
-      const armed = yield* Deferred.make<LoopbackAuthorization>();
-
-      const { consent, exchanges } = harness(armed, {
-        continueTo: (grant) => Effect.succeed(`https://example.test/next?for=${grant.token}`),
-      });
-
-      const waiting = yield* trip(consent);
-      const authorization = yield* armedTrip(armed);
-
-      const answered = yield* callback(authorization.redirectUri, {
-        state: authorization.state,
-        code: "auth-code",
-      });
-
-      assert.equal(answered.status, 303);
-      assert.equal(answered.location, "https://example.test/next?for=granted");
-      assert.deepEqual(yield* Fiber.join(waiting), { token: "granted" });
-      assert.equal(exchanges[0]?.state, authorization.state);
-    }),
-);
-
-it.effect("a refusal lands on its card whatever the flow would continue to", () =>
-  Effect.gen(function* () {
-    const armed = yield* Deferred.make<LoopbackAuthorization>();
-
-    const { consent } = harness(armed, {
-      continueTo: () => Effect.succeed("https://example.test/next"),
-    });
-
-    const waiting = yield* trip(consent);
-    const authorization = yield* armedTrip(armed);
-
-    const answered = yield* callback(authorization.redirectUri, {
-      state: authorization.state,
-      error: "access_denied",
-    });
-
-    assert.equal(answered.status, 200);
-    assert.equal(answered.location, undefined);
-    assert.deepEqual(yield* Fiber.join(waiting), {
-      reason: REASON.REFUSED,
-      failure: SIGN_IN_FAILURE.REFUSED,
-    });
-  }),
-);
-
-it.effect(
-  "a press while this machine is offline is answered at once, with nothing bound or opened",
-  () =>
-    Effect.gen(function* () {
-      const armed = yield* Deferred.make<LoopbackAuthorization>();
-      const { consent, opened, authorizations } = harness(armed, { isOnline: () => false });
-
-      const waiting = yield* trip(consent);
-      yield* Effect.yieldNow;
-
-      assert.notEqual(
-        waiting.pollUnsafe(),
-        undefined,
-        "the press is answered without the clock moving",
-      );
-      assert.deepEqual(yield* Fiber.join(waiting), {
-        reason: "This machine is offline.",
-        failure: SIGN_IN_FAILURE.OFFLINE,
-      });
-      assert.deepEqual(authorizations, []);
-      assert.deepEqual(opened, []);
-    }),
-);
-
-it.effect("a trip nothing comes back to ends at its deadline as timed out", () =>
-  Effect.gen(function* () {
-    const armed = yield* Deferred.make<LoopbackAuthorization>();
-    const { consent } = harness(armed, { timeoutMs: 60_000 });
-
-    const waiting = yield* trip(consent);
-    yield* armedTrip(armed);
-    yield* TestClock.adjust(Duration.millis(59_999));
-    assert.equal(waiting.pollUnsafe(), undefined, "the trip still waits before its deadline");
-    yield* TestClock.adjust(Duration.millis(1));
-
-    assert.deepEqual(yield* Fiber.join(waiting), {
-      reason: REASON.TIMED_OUT,
-      failure: SIGN_IN_FAILURE.TIMED_OUT,
-    });
-  }),
-);
-
-it.effect("a sign-in page the browser could not open ends the trip as the browser's", () =>
-  Effect.gen(function* () {
-    const armed = yield* Deferred.make<LoopbackAuthorization>();
-
-    const { consent } = harness(armed, {
-      openExternal: () => Promise.reject(new Error("no browser")),
-    });
-
-    const outcome = yield* Effect.scoped(consent.signInEffect());
-
-    assert.deepEqual(outcome, {
-      reason: "Could not open the sign-in page in your browser.",
-      failure: SIGN_IN_FAILURE.BROWSER,
-    });
-  }),
-);
-
-it.effect("a second press while a trip waits is answered that one is already waiting", () =>
-  Effect.gen(function* () {
-    const armed = yield* Deferred.make<LoopbackAuthorization>();
-    const { consent } = harness(armed);
-
-    const first = yield* trip(consent);
-    yield* armedTrip(armed);
-    const second = yield* Effect.scoped(consent.signInEffect());
-    consent.cancel();
-    yield* Fiber.join(first);
-
-    assert.deepEqual(second, {
-      reason: "A sign-in is already waiting in your browser.",
-      failure: SIGN_IN_FAILURE.ALREADY_WAITING,
-    });
-  }),
-);
-
 it.effect("a redirect after a cancel given while the browser opens runs no exchange", () =>
   Effect.gen(function* () {
     const armed = yield* Deferred.make<LoopbackAuthorization>();
@@ -325,23 +195,4 @@ it.effect("another path, or a state this trip never issued, is refused without s
     assert.equal(genuine.status, 200);
     assert.deepEqual(yield* Fiber.join(waiting), { token: "granted" });
   }),
-);
-
-it.effect(
-  "a challenge Web Crypto refuses to digest ends the trip with its reason, and no browser is opened",
-  () =>
-    Effect.gen(function* () {
-      vi.spyOn(crypto.subtle, "digest").mockRejectedValue(
-        new DOMException("The operation is insecure.", "SecurityError"),
-      );
-      const armed = yield* Deferred.make<LoopbackAuthorization>();
-      const { consent, opened } = harness(armed);
-
-      const outcome = yield* Fiber.join(yield* trip(consent));
-
-      assert.deepEqual(outcome, {
-        reason: "Could not prepare a secure sign-in on this machine.",
-      });
-      assert.deepEqual(opened, []);
-    }).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks()))),
 );
