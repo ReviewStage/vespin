@@ -1,4 +1,4 @@
-// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source. And a picture's source asked renewed, answered by whether the header moved since the one the picture was refused under.
+// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source. And a picture's source asked renewed, answered by whether the header moved past the one the picture was refused under.
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
@@ -276,7 +276,7 @@ it.effect(
 );
 
 it.effect(
-  "a picture's source asked renewed answers no source while the account's renewal times out, the header another call renewed it to without a grant of its own, and its own renewed header once the endpoint answers",
+  "a picture's source asked renewed always renews, answering no source where the header it was refused under still stands, as after a renewal that timed out, and whichever header has moved past it otherwise",
   () => {
     /** Whether the token endpoint answers; until it does, each grant runs out its deadline and its resends their window. */
     let answering = false;
@@ -348,15 +348,15 @@ it.effect(
       assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_SOURCE(picture), under("access-1"));
       assert.deepEqual(yield* renewed, { failure: PICTURE_SOURCE_FAILURE.UNRENEWED });
 
-      // Another call renews the account while the endpoint answers, which then stops answering again.
+      // Another call renews the account, and the picture still renews, since that header may have lapsed since.
       answering = true;
       yield* phone.session.token.refreshAccount();
-      answering = false;
-      assert.deepEqual(yield* renewed, under("access-2"));
-
-      // The picture refused under that header renews it itself once the endpoint answers.
-      answering = true;
       assert.deepEqual(yield* renewed, under("access-3"));
+
+      // Another call renews it again, and the picture's own renewal times out: it is answered that header.
+      yield* phone.session.token.refreshAccount();
+      answering = false;
+      assert.deepEqual(yield* renewed, under("access-4"));
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
       Effect.provideService(FetchHttpClient.Fetch, service),
