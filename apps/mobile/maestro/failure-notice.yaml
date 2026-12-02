@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture with `-refuseWrites true`, so the
 # fixture refuses a task's status, its pin, its start, a follower added and a
@@ -116,14 +118,15 @@ appId: dev.vespin.ios
       ROW: Billing export
 - tapOn:
     id: "following-chip"
-# Note that Add a follower is scrolled to inside the sheet, because the
-# folded Duo opens it at half height, its list two pages long, and the row
-# stood below the window's foot under Unfollow (run 46871980527, light and
-# dark).
+# Note that a phone's sheet is drawn up to its full height first, because a
+# phone opens it at half height with Add a follower at or past its foot:
+# below the folded Duo's window (run 46871980527, light and dark), and on
+# the iPhone with only its top on screen, where a scroll from the window's
+# middle moved the page behind the sheet (#12072's run 46914415964, light).
 - runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "Add a follower"
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/full-sheet.yaml
 - tapOn: "Add a follower"
 - tapOn: "Alan Turing.*"
 - assertVisible: "Following could not be changed\\..*"
