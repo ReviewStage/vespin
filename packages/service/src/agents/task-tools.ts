@@ -39,6 +39,7 @@ import {
   type AgentReadCall,
   type AgentToolServices,
   agentToolRejected,
+  answerableManagersOf,
   callerAgent,
   callerTask,
   callerUserId,
@@ -190,12 +191,13 @@ export function runReadTask(
       const blocks = yield* taskBlockReadings(userId, task);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
+      const managers = yield* answerableManagersOf(call.caller, [task]);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         task: {
           id: task.id,
-          ...taskStandingOf(task, { step, name }),
+          ...taskStandingOf(task, { step, name, managers }),
           name: task.name,
           repository: task.repository ?? null,
           startedBy: task.createdBy?.name ?? null,
@@ -564,7 +566,7 @@ function createdAnswer(
     TaskSummary,
     "id" | "name" | "repository" | "number" | "status" | "priority" | "assignee" | "manager"
   >,
-  naming: { readonly step: string; readonly name: string },
+  naming: Parameters<typeof taskStandingOf>[1],
 ) {
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -641,7 +643,9 @@ export function runCreateTask(
       const before = yield* readTask(userId, id);
 
       if (Option.isSome(before) && before.value.task.workspaceId === workspace.value) {
-        return createdAnswer(before.value.task, naming);
+        const managers = yield* answerableManagersOf(call.caller, [before.value.task]);
+
+        return createdAnswer(before.value.task, { ...naming, managers });
       }
 
       // The tasks it names, each by its id or a key read in the caller's workspace alone.
@@ -682,7 +686,9 @@ export function runCreateTask(
 
       if (Predicate.isString(made)) return agentToolRejected(made);
 
-      return createdAnswer(made, naming);
+      const managers = yield* answerableManagersOf(call.caller, [made]);
+
+      return createdAnswer(made, { ...naming, managers });
     }),
   );
 }

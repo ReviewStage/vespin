@@ -175,7 +175,12 @@ import {
   tasksOfWrites,
   writeTaskBlocks,
 } from "./task-block-changes.js";
-import { managerIdOf, managerMentionOf, TASK_MANAGER_INPUT } from "./task-manager.js";
+import {
+  answerableManagers,
+  managerIdOf,
+  managerMentionOf,
+  TASK_MANAGER_INPUT,
+} from "./task-manager.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdOfInput } from "./task-ref.js";
 import { cutText } from "./text-cut.js";
 import {
@@ -2895,18 +2900,23 @@ function archiverOf(caller: AgentCaller, reason: string | undefined): StoredArch
  * (`workspace-key.ts`), its assignee by their mention link and its Manager
  * by its agent mention link under the workspace's step (`task-assignee.ts`,
  * `task-manager.ts`); null for any a service before them left out, for a
- * task no one is assigned to, and for one under no Manager.
+ * task no one is assigned to, and for one under no Manager or under one
+ * `naming.managers` leaves out (`answerableManagersOf`).
  */
 export function taskStandingOf(
   task: Pick<TaskSummary, "number" | "status" | "priority" | "assignee" | "manager">,
-  naming: { readonly step: string; readonly name: string },
+  naming: {
+    readonly step: string;
+    readonly name: string;
+    readonly managers: ReadonlySet<string> | undefined;
+  },
 ) {
   return {
     key: task.number === undefined ? null : taskKey(naming.name, task.number),
     status: task.status ?? null,
     priority: task.priority ?? null,
     assignee: assigneeMentionOf(task, naming.step),
-    manager: managerMentionOf(task, naming.step),
+    manager: managerMentionOf(task, naming.step, naming.managers),
   };
 }
 
@@ -2918,21 +2928,39 @@ interface TaskUpdateAnswered {
   readonly blocksNamed: boolean;
 }
 
+/**
+ * The Managers of these tasks the caller's answer may name
+ * (`answerableManagers`): for a coding agent, whose transcript its
+ * workspace's members read, only those every member sees; for a member's
+ * own call, every one.
+ */
+export function answerableManagersOf(
+  caller: AgentCaller,
+  tasks: readonly Pick<TaskSummary, "manager">[],
+) {
+  return answerableManagers(
+    callerAgent(caller) === undefined ? undefined : callerUserId(caller),
+    tasks,
+  );
+}
+
 /** A task's change as the model reads it: the task as it now stands, its parent and its blocks where the call named them, and whether every change named already stood before the call. */
 export const taskUpdateAnswer = (
-  userId: string,
+  caller: AgentCaller,
   task: StoredTask["task"],
   { already, section, parentNamed, blocksNamed }: TaskUpdateAnswered,
 ) =>
   Effect.gen(function* () {
+    const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
+    const managers = yield* answerableManagersOf(caller, [task]);
     const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id) : undefined;
 
     const answer: WireRecord = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       task: {
         id: task.id,
-        ...taskStandingOf(task, { step, name }),
+        ...taskStandingOf(task, { step, name, managers }),
         name: task.name,
         repository: task.repository,
         pinned: task.pinnedAt !== undefined,
@@ -3280,7 +3308,7 @@ export function runUpdateTask(
       if (updated !== undefined)
         yield* taskChangeSettled(deploymentSandboxDeletes, userId, updated);
 
-      return yield* taskUpdateAnswer(userId, task, {
+      return yield* taskUpdateAnswer(caller, task, {
         already: stands && !parentChanged && !blocksChanged,
         section: placing?.success.section,
         parentNamed: parentTaskId !== undefined,
@@ -3728,9 +3756,11 @@ export function runListTasks(
         page.map((task) => task.id),
       );
 
+      const managers = yield* answerableManagersOf(caller, page);
+
       const tasks = page.map((task) => ({
         id: task.id,
-        ...taskStandingOf(task, { step, name }),
+        ...taskStandingOf(task, { step, name, managers }),
         name: task.name,
         repository: task.repository ?? null,
         startedBy: task.createdBy?.name ?? null,

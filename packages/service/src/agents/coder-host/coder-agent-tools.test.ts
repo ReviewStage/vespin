@@ -5692,7 +5692,7 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
   );
 });
 
-test("update_task puts a task under a Manager by its agent link, which read_task and list_tasks answer back, and refuses any agent that is no Manager of the workspace", async () => {
+test("update_task puts a task under a Manager by its agent link, which read_task and list_tasks answer back unless the Manager is its starter's alone to see, and refuses any agent that is no Manager of the workspace", async () => {
   const { workspaceId, elsewhere, plans: tasks, agents } = await openWorkspaces();
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
@@ -5756,6 +5756,33 @@ test("update_task puts a task under a Manager by its agent link, which read_task
   );
 
   assert.deepEqual([cleared.already, taskOf(cleared).manager], [false, null]);
+
+  // A Manager reached through Alice's own GitHub token is hers to see, but not every teammate who reads this agent's transcript.
+  const own = await database.run(openManagerAgent(alice, workspaceId));
+  await database.run(
+    Effect.gen(function* () {
+      yield* (yield* Database)
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: RELAY_FULL_NAME })
+        .where(eq(agentTable.id, own.id));
+    }),
+  );
+
+  const privately = await call(
+    AGENT_TOOL.UPDATE_TASK,
+    { taskId: tasks.invitations, manager: agentLink(own.id) },
+    "call-private",
+  );
+
+  assert.equal(taskOf(privately).manager, null, JSON.stringify(privately));
+  assert.equal(
+    taskOf(await call(AGENT_TOOL.READ_TASK, { taskId: tasks.invitations })).manager,
+    null,
+  );
+  assert.equal(
+    Option.getOrThrow(await database.run(readTask(alice, tasks.invitations))).task.manager?.agentId,
+    own.id,
+  );
 });
 
 test("list_workspace_members answers the members of the agent's own workspace alone, each by a mention link update_task takes as its assignee", async () => {
