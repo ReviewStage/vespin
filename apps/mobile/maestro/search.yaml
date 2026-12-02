@@ -5,6 +5,10 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
 ---
 # Launched on the host's Inbox fixture, as `tasks.yaml` is, so the search
 # finds the fixture's tasks, the Inbox's threads, and the agents on the
@@ -100,15 +104,20 @@ env:
     above: "Fix ledger rounding"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
-# On an iPad the results stand beside the task, so an agent and a person
+# On a wide iPad the results stand beside the task, so an agent and a person
 # found open in the same detail column in its place, the row picked standing
 # selected; a person's row ends in no chevron, since nothing is pushed over
 # the list. The scopes, a row of chips that fades at the column's edge, narrow
-# the results beside what is open.
+# the results beside what is open. Note that the window is turned wide first,
+# because an upright one stands the page alone once a result opens, its list
+# stepping aside as Mail's does (`portrait-detail.yaml`), and the flow goes on
+# wide to its end.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
       - assertVisible: "Fix ledger rounding"
       - tapOn: "Fix ledger rounding"
       - waitForAnimationToEnd

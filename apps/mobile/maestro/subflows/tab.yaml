@@ -68,6 +68,24 @@ env:
           visible: "(Show|Hide) Sidebar"
           timeout: 30000
       - waitForAnimationToEnd
+# Note too that an upright iPad standing its page alone brings that place's
+# own list over it at the first Show Sidebar (`portrait-detail.yaml`), so the
+# place is left as it stands once its list does, rather than picked again
+# from the sidebar shown over it, which a pick of the same place leaves
+# standing (run 46914533565's skeleton lane).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        id: "${TAB}"
+      visible: "Show Sidebar"
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Hide Sidebar"
+          commands:
+            - tapOn: "Show Sidebar"
+            - waitForAnimationToEnd
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
