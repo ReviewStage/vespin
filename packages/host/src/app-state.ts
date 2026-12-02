@@ -66,10 +66,16 @@ import type {
 } from "@repo/features/pull-request-view";
 import type { ReplyButtonView } from "@repo/features/reply-button-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
-import type { DescriptionRevisionsAnswer, TaskSummary } from "@repo/features/task-wire";
+import type {
+  DescriptionRevisionsAnswer,
+  TaskSummary,
+  TaskTreeAnswer,
+} from "@repo/features/task-wire";
 import {
   COMMENT_SUBJECT,
   type HeldTask,
+  type RepositoryFileAnswer,
+  type RepositoryPathsFollow,
   type TaskListParts,
   type TasksView,
 } from "@repo/features/tasks-view";
@@ -420,6 +426,39 @@ export type AppRepositoryLists = Readonly<Record<string, AppHostRead<GitHubRepos
 
 export const EVERY_WORKSPACE = "every-workspace";
 
+export type RepositoryReadPlace = RepositoryPathsFollow;
+
+export const NO_REPOSITORY = "";
+
+export const AT_HEAD = "";
+
+export function repositoryPlaceIds(place: RepositoryReadPlace): readonly [string, string] {
+  return "taskId" in place
+    ? [place.taskId, place.repository ?? NO_REPOSITORY]
+    : [place.workspaceId, place.repository];
+}
+
+export function repositoryPlaceIn(follow: RepositoryReadPlace): RepositoryReadPlace {
+  if (!("taskId" in follow))
+    return { workspaceId: follow.workspaceId, repository: follow.repository };
+
+  return follow.repository === undefined
+    ? { taskId: follow.taskId }
+    : { taskId: follow.taskId, repository: follow.repository };
+}
+
+type AppRepositoryHeld<Below> = Readonly<Record<string, Readonly<Record<string, Below>>>>;
+
+type AppRepositoryPaths = AppRepositoryHeld<AppHostRead<TaskTreeAnswer>>;
+
+type AppRepositoryFolders = AppRepositoryHeld<
+  Readonly<Record<string, AppHostRead<TaskTreeAnswer>>>
+>;
+
+export type AppRepositoryFiles = AppRepositoryHeld<
+  Readonly<Record<string, Readonly<Record<string, AppHostRead<RepositoryFileAnswer>>>>>
+>;
+
 export interface AppGitHubToken {
   token: GitHubTokenSummary | null;
 }
@@ -504,6 +543,9 @@ export interface AppHostReads {
   [LIVE_READ.PAGES]: readonly PageLine[];
   [LIVE_READ.PROVIDER_KEYS]: AppProviderKeyList;
   [LIVE_READ.REPOSITORY_LISTS]: GitHubRepositoriesAnswer;
+  [LIVE_READ.REPOSITORY_FILE]: RepositoryFileAnswer;
+  [LIVE_READ.REPOSITORY_FOLDER]: TaskTreeAnswer;
+  [LIVE_READ.REPOSITORY_PATHS]: TaskTreeAnswer;
   [LIVE_READ.GITHUB_TOKEN]: AppGitHubToken;
   [LIVE_READ.ALLOWED_COMMANDS]: AppAllowedCommandList;
   [LIVE_READ.BROWSER_TABS]: readonly AgentBrowserTab[];
@@ -594,6 +636,9 @@ export interface AppState {
   [LIVE_READ.PAGES]: AppPages;
   [LIVE_READ.PROVIDER_KEYS]: AppProviderKeys;
   [LIVE_READ.REPOSITORY_LISTS]: AppRepositoryLists;
+  [LIVE_READ.REPOSITORY_FILE]: AppRepositoryFiles;
+  [LIVE_READ.REPOSITORY_FOLDER]: AppRepositoryFolders;
+  [LIVE_READ.REPOSITORY_PATHS]: AppRepositoryPaths;
   [LIVE_READ.GITHUB_TOKEN]: AppGitHubTokens;
   [LIVE_READ.ALLOWED_COMMANDS]: AppAllowedCommands;
   [LIVE_READ.BROWSER_TABS]: AppBrowserTabs;
@@ -664,6 +709,7 @@ export const READ_KEYS = {
   ONE: "one",
   TWO: "two",
   THREE: "three",
+  FOUR: "four",
   PARTS: "parts",
 } as const;
 
@@ -671,6 +717,7 @@ export const READ_KEY_DEPTH = {
   [READ_KEYS.ONE]: 1,
   [READ_KEYS.TWO]: 2,
   [READ_KEYS.THREE]: 3,
+  [READ_KEYS.FOUR]: 4,
   [READ_KEYS.PARTS]: 1,
 } as const satisfies Record<(typeof READ_KEYS)[keyof typeof READ_KEYS], number>;
 
@@ -726,6 +773,9 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.LINK_STANDINGS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPLY_BUTTONS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_LISTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_FILE]: { keys: READ_KEYS.FOUR, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_FOLDER]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_PATHS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.GITHUB_TOKEN]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.ALLOWED_COMMANDS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.PULL_REQUEST_PUBLISHED]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -796,11 +846,13 @@ export const HOST_READ_SLICE = {
 export type HostReadSlice = keyof typeof HOST_READ_SLICE;
 
 export type HostReadKeyPath<Slice extends HostReadSlice> =
-  (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.THREE
-    ? readonly [outer: string, middle: string, id: string]
-    : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.TWO
-      ? readonly [kind: string, id: string]
-      : readonly [id: string];
+  (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.FOUR
+    ? readonly [outer: string, upper: string, lower: string, id: string]
+    : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.THREE
+      ? readonly [outer: string, middle: string, id: string]
+      : (typeof HOST_READ_SLICE)[Slice]["keys"] extends typeof READ_KEYS.TWO
+        ? readonly [kind: string, id: string]
+        : readonly [id: string];
 
 const HOST_READ_SLICES: readonly HostReadSlice[] = EffectRecord.keys(HOST_READ_SLICE);
 

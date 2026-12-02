@@ -41,6 +41,7 @@ import {
   TASK_TREE_ENTRY,
   type TaskPullRequestLine,
   type TaskSummary,
+  type TaskTreeAnswer,
 } from "@repo/features/task-wire";
 import {
   SETTLED_STATUS,
@@ -48,7 +49,6 @@ import {
   sidebarTasks,
   TASK_REGION,
 } from "@repo/features/tasks-model";
-import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
@@ -57,6 +57,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
@@ -108,7 +109,7 @@ import {
 import { GLYPH, PlusIcon } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
-import { type UseQueryResult, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
   Fragment,
@@ -150,7 +151,13 @@ import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
 import { type CopyLink, inSidePanel, type LinkAtHand } from "../links-at-hand.js";
-import { workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
+import {
+  repositoryPathsQuery,
+  repositoryPathsRetryMutation,
+  useHeld,
+  workspaceMembersQuery,
+  workspaceMembersRetryMutation,
+} from "../live-reads.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
@@ -184,7 +191,6 @@ import { fileLook } from "../tasks/file-look.js";
 import { FileCard } from "../tasks/file-ref.js";
 import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
-import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
@@ -556,7 +562,7 @@ function leadingPaths(
   return [...lead, ...rest];
 }
 
-function filesOf(answer: TasksTreeAnswer): FilesRead {
+function filesOf(answer: TaskTreeAnswer): FilesRead {
   if ("folder" in answer) {
     return {
       read: FILES_READ.LISTED,
@@ -567,21 +573,15 @@ function filesOf(answer: TasksTreeAnswer): FilesRead {
     };
   }
 
-  if ("failure" in answer) return { read: FILES_READ.FAILED };
-
   return { read: FILES_READ.MISSED, notice: refusalLine(answer.refusal, answer.branch) };
 }
 
-function paletteFilesQueryOptions(taskId: string | undefined) {
-  return taskTreeQueryOptions(taskId === undefined ? undefined : { taskId }, "", true);
-}
+function filesHeld(files: HeldRead<TaskTreeAnswer>): FilesRead {
+  if (files.standing === HELD_STANDING.NEVER) return { read: FILES_READ.READING };
 
-function filesHeld(files: UseQueryResult<TasksTreeAnswer>): FilesRead | undefined {
-  if (files.isFetching) return { read: FILES_READ.READING };
+  if (files.standing === HELD_STANDING.NEVER_FAILED) return { read: FILES_READ.FAILED };
 
-  if (files.isError) return filesOf(refusedAnswer(files.error));
-
-  return files.data === undefined ? undefined : filesOf(files.data);
+  return filesOf(files.value);
 }
 
 function filesNotice(
@@ -1794,7 +1794,6 @@ export function CommandPalette({
   const [openings, setOpenings] = useState(0);
   const [query, setQuery] = useState("");
   const keystrokes = useKeystrokeSpans(PANEL_SPAN.KEYSTROKE_COMMAND_PALETTE);
-  const queryClient = useQueryClient();
   const [fromPanel, setFromPanel] = useState(false);
   const chosen = useRef<(() => void) | undefined>(undefined);
   const shown = useRef(false);
@@ -1809,10 +1808,6 @@ export function CommandPalette({
           setFilter(PALETTE_FILTER.ALL);
           setOpenings((count) => count + 1);
           setQuery("");
-          void queryClient.resetQueries({
-            queryKey: paletteFilesQueryOptions(tasks.activeTaskId).queryKey,
-            exact: true,
-          });
           setOpen(true);
         }
       : undefined,
@@ -2089,9 +2084,16 @@ export function CommandPalette({
       tasks.newTask.onOpen();
     });
 
-  const filesQuery = useQuery({ ...paletteFilesQueryOptions(taskId), enabled: filesAsked });
-  const held = filesOpen ? filesHeld(filesQuery) : undefined;
-  const retryFiles = () => void filesQuery.refetch();
+  const filesPlace =
+    taskId === undefined || repository === null ? undefined : { taskId, repository };
+
+  const filesRead = useHeld({ ...repositoryPathsQuery(filesPlace), enabled: filesAsked });
+  const held = filesOpen ? filesHeld(filesRead) : undefined;
+  const filesRetry = useMutation(repositoryPathsRetryMutation());
+
+  const retryFiles = () => {
+    if (filesPlace !== undefined) filesRetry.mutate(filesPlace);
+  };
 
   const paths = held?.read === FILES_READ.LISTED ? held.paths : undefined;
   const fileQuery = filter === PALETTE_FILTER.FILES || tokens.length > 0 ? sought : undefined;
