@@ -3560,18 +3560,17 @@ function useDetailDescriptionDrawn(taskId: string | undefined): DescriptionDrawn
 }
 
 /**
- * How much a pushed task's page draws of its description: all of it from
- * the push's first frame where the phone held the description as the page
- * opened, so it slides in with the page; otherwise its reading row, until
- * the push ends, and all of it then. Note that nothing of it mounts while
- * the push slides, since a description's mount mid-slide dropped the push's
- * frames; the reading row stands from the first frame so the section is in
- * place before its words are.
+ * How much a pushed task's page draws of its description: all of it as
+ * soon as the phone holds it, kept from an earlier session or answered,
+ * so a description the phone kept slides in with the page rather than
+ * waiting for the push to end; its reading row until then, standing from
+ * the first frame so the section is in place before its words are. Note
+ * that a description landing mid-slide mounts its head alone there
+ * (`useDescriptionRead`), the rest following slice by slice, and the
+ * comments under it with it.
  */
 function usePushedDescriptionDrawn(held: boolean, stood: boolean): DescriptionDrawn {
-  const [heldAtOpen] = useState(held);
-
-  return heldAtOpen || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
+  return held || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
 }
 
 /** The Description section while its words are read, or wait for its page's push to end: its words' own row standing their placeholder lines, so the page drawn around it never holds a lone spinner. */
@@ -3782,8 +3781,7 @@ function OverviewPage({
    * How much of its description and comments the page draws yet: a pushed
    * page's by its push (`usePushedDescriptionDrawn`), and a split view's
    * detail's one render after its head (`useDetailDescriptionDrawn`). Note
-   * that the sections above them are drawn with the push's first frame, so
-   * none mounts mid-slide.
+   * that the sections above them are drawn with the push's first frame.
    */
   readonly drawn: DescriptionDrawn;
 }) {
