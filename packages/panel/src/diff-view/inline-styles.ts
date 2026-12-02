@@ -60,8 +60,14 @@ function restyledContent(node: RootContent): RootContent {
   return node.type === "element" ? restyledElement(node) : node;
 }
 
-/** `toHtml`, with every inline style written in `INLINE_STYLE_ATTRIBUTE`. */
-function toHtml(tree: Tree, options?: Parameters<typeof writeHast>[1]): string {
+/**
+ * `toHtml`, with every inline style written in `INLINE_STYLE_ATTRIBUTE`.
+ * The panel's build answers Shiki's import of `hast-util-to-html` with this
+ * module (`scripts/build-table.mjs`), which no import graph shows.
+ *
+ * @public
+ */
+export function toHtml(tree: Tree, options?: Parameters<typeof writeHast>[1]): string {
   if (Array.isArray(tree)) return writeHast(tree.map(restyledContent), options);
 
   if (tree.type === "root") {
