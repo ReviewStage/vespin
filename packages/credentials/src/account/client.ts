@@ -449,6 +449,21 @@ export function accountFailureAction(error: AccountClientFailure): AccountFailur
     : ACCOUNT_FAILURE_ACTION.KEEP_ACCOUNT;
 }
 
+/**
+ * Whether a grant failed without the service's verdict on it: no status, a
+ * server error, or a success whose body would not read. Such a grant may
+ * have rotated the refresh token on the service all the same, since the
+ * service's own refusal is always a 4xx.
+ */
+export function grantUnanswered(error: AccountClientFailure): boolean {
+  return !(
+    Predicate.isTagged(error, "AccountClientError") &&
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+}
+
 /** Whether the pinned auth provider has definitively rejected an access token. */
 export function accessTokenNeedsRefresh(error: AccountClientFailure): boolean {
   return (

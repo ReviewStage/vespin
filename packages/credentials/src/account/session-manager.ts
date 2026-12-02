@@ -4,13 +4,16 @@ import { SIGN_IN_FAILURE, type SignInFailure } from "@repo/features/words";
 import { singleFlightEffect } from "@repo/runtime/effect";
 import {
   Cause,
+  Clock,
   Data,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
   PubSub,
   Result,
+  Schedule,
   type Scope,
   Stream,
 } from "effect";
@@ -28,11 +31,13 @@ import {
   type AccountClient,
   type AccountClientFailure,
   type AccountIdentity,
+  type AccountTokens,
   accessTokenNeedsRefresh,
   accountFailureAction,
   accountNotFound,
   deletionNeedsNewSession,
   deletionSessionRefused,
+  grantUnanswered,
   type StoredAccount,
   withIssuedAccountTokens,
 } from "./client.js";
@@ -41,6 +46,19 @@ import { ACCOUNT_STATUS, type AccountProvider, type AccountSnapshot } from "./sn
 
 /** Why a sign-in again that landed on another account is refused. */
 const OTHER_ACCOUNT = `That sign-in is a different ${PRODUCT_NAME} account.`;
+
+/**
+ * How long after a refresh grant was first sent the same token may be sent
+ * again for an answer that was lost. Note that the service answers a spent
+ * token again with the pair its rotation issued only for a minute after that
+ * rotation (`refreshTokenReuseInterval`), and that rotation came after the
+ * first send, so the last resend leaves before the minute is up with room for
+ * its own trip.
+ */
+const GRANT_RESEND_WINDOW = Duration.seconds(45);
+
+/** The wait before the first resend of a grant whose answer was lost, doubled before each one after. */
+const GRANT_RESEND_FIRST_WAIT = Duration.seconds(1);
 
 /** Why a session hand-off from a browser signed in as someone else is refused. */
 const OTHER_BROWSER_ACCOUNT = `That browser is signed in to a different ${PRODUCT_NAME} account.`;
@@ -553,7 +571,7 @@ export class AccountSessionManager {
       // The grant and the write that keeps its answer run as one, so the platform holds the app through both.
       const granted = yield* finishing(
         Effect.gen({ self: this }, function* () {
-          const renewed = yield* Effect.result(this.#options.client.refresh(stored.refreshToken));
+          const renewed = yield* Effect.result(this.#grant(stored.refreshToken));
 
           if (Result.isFailure(renewed)) return { failure: renewed.failure };
           const account = { ...stored, ...renewed.success };
@@ -607,6 +625,30 @@ export class AccountSessionManager {
         Effect.fail(next.failure),
         "Renewed account identity read failed",
         this.#options.report,
+      );
+    });
+  }
+
+  /**
+   * One refresh grant, sent again while its answer is lost (RFC 9700 section
+   * 4.14.2). A grant that failed without the service's verdict may have
+   * rotated the token all the same, and the service takes that spent token
+   * back with the rotated pair only for a minute; presented any later, as the
+   * next refused call would, it deletes every token of the account's chain.
+   * So the same token goes again, with growing waits, until the service
+   * answers it or the window closes, and the caller is left the last failure.
+   */
+  #grant(refreshToken: string): Effect.Effect<AccountTokens, AccountClientFailure> {
+    return Effect.gen({ self: this }, function* () {
+      const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
+
+      return yield* Effect.retry(this.#options.client.refresh(refreshToken), ($) =>
+        $(Schedule.exponential(GRANT_RESEND_FIRST_WAIT)).pipe(
+          Schedule.while(
+            ({ input, now, duration }) =>
+              grantUnanswered(input) && now + Duration.toMillis(duration) < deadline,
+          ),
+        ),
       );
     });
   }

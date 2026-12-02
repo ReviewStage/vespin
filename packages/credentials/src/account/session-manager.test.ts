@@ -7,7 +7,8 @@ import {
   HTTP_STATUS,
   jsonResponse,
 } from "@repo/wire/testing";
-import { Deferred, Effect, Exit, Fiber, type Scope, Stream } from "effect";
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, type Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { loopbackConsent } from "../loopback-consent.js";
 import { AccountClient, type StoredAccount } from "./client.js";
 import { type AccountRenewalWindow, AccountSessionManager } from "./session-manager.js";
@@ -299,6 +300,88 @@ it.effect(
       yield* subject.instance.refresh();
 
       assert.equal(subject.stored()?.refreshToken, "renewed-refresh");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+/**
+ * A token endpoint that rotates as Better Auth's provider does under
+ * `refreshTokenReuseInterval: 60`, timed on the test's clock: a spent
+ * token presented again within a minute of its rotation is answered with
+ * the pair that rotation issued, and past it deletes the account's whole
+ * chain. The first rotation commits and then loses its answer, as a
+ * connection dropped on the way back does.
+ */
+function rotatingTokenEndpoint(now: () => number) {
+  const spent = new Map<string, { readonly at: number; readonly answer: Response }>();
+  const service = { current: STORED.refreshToken, issued: 0, wiped: false };
+  let loseAnswer = true;
+
+  const refused = () =>
+    jsonResponse({ error: "invalid_grant", error_description: "invalid refresh token" }, 400);
+
+  const endpoint = async (request: Request): Promise<Response> => {
+    const presented = new URLSearchParams(await request.text()).get("refresh_token") ?? "";
+    const rotation = spent.get(presented);
+
+    if (service.wiped) return refused();
+
+    if (rotation !== undefined) {
+      if (now() - rotation.at < 60_000) return rotation.answer.clone();
+      service.wiped = true;
+
+      return refused();
+    }
+
+    if (presented !== service.current) return refused();
+    service.issued += 1;
+
+    const pair = {
+      access_token: `access-${service.issued}`,
+      refresh_token: `refresh-${service.issued}`,
+    };
+
+    spent.set(presented, { at: now(), answer: jsonResponse(pair) });
+    service.current = pair.refresh_token;
+
+    if (loseAnswer) {
+      loseAnswer = false;
+      throw new TypeError("The network connection was lost.");
+    }
+
+    return jsonResponse(pair);
+  };
+
+  return { endpoint, service };
+}
+
+it.effect(
+  "a grant whose answer was lost presents its token again within the service's minute, so the rotated pair is kept and the chain stands",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(tokens.endpoint, (request) =>
+          request.headers.get("authorization")?.startsWith("Bearer access-") === true
+            ? jsonResponse({ sub: STORED.id, email: STORED.email })
+            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* Fiber.join(renewing);
+
+      // The next refused call comes once the minute is long past, as after a launch.
+      yield* TestClock.adjust(Duration.minutes(5));
+      yield* subject.instance.refresh();
+
+      assert.equal(tokens.service.wiped, false);
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
       assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
     }),
 );
