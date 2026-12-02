@@ -33,11 +33,14 @@ env:
 - extendedWaitUntil:
     visible: "Invite email copy"
     timeout: 10000
+# Note that the menu is waited for by its Rename, which only a menu stands,
+# because every row's status ring is heard as Status too, so a menu's Status
+# was found on the ring behind it before the menu stood.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: "Invite email copy"
       SIDEBAR: "true"
-      ITEM: "Status"
+      ITEM: "Rename"
 - assertNotVisible: "Hide sub-tasks"
 - takeScreenshot: parent-row-menu-sub-task
