@@ -54,8 +54,8 @@ export interface AutomationsRead<Rows> {
   readonly retry: () => void;
 }
 
-/** The automations whose Delete is on its way, from each send, a Try again's too, until its answer lands (`useAutomationDeleting`). */
-const deleting = new Set<string>();
+/** How many sends of each automation's Delete are on their way, a Try again's too, each from its send until its answer lands (`useAutomationDeleting`). */
+const deleting = new Map<string, number>();
 
 /** Who hears an automation's Delete go out or its answer land. */
 const deletingListeners = new Set<() => void>();
@@ -68,9 +68,11 @@ function hearDeleting(listener: () => void): () => void {
   };
 }
 
-/** Marks an automation's Delete as on its way or answered, telling whoever hears it. */
+/** Counts one more send of an automation's Delete on its way, or one fewer as its answer lands, telling whoever hears it. Note that sends are counted rather than marked, so one answered while another, such as a Try again, is still on its way leaves the automation held. */
 function markDeleting(automationId: string, on: boolean): void {
-  if (on) deleting.add(automationId);
+  const sends = (deleting.get(automationId) ?? 0) + (on ? 1 : -1);
+
+  if (sends > 0) deleting.set(automationId, sends);
   else deleting.delete(automationId);
 
   for (const listener of deletingListeners) listener();
@@ -261,6 +263,8 @@ export function useAutomationActs(): AutomationActs {
           ).finally(() => markDeleting(automation.id, false));
         },
         {
+          // Note that the Delete is its automation's own subject, so a fresh Delete retires a refused one's Try again still standing in its notice.
+          subject: { kind: WRITE_SUBJECT.AUTOMATION_DELETE, id: automation.id },
           refused: (answer) =>
             "failure" in answer ? AUTOMATION_DELETE_REFUSAL_WORDS[answer.failure] : undefined,
           retry: true,
