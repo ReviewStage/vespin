@@ -10,7 +10,8 @@
  * moved, by name, or by when each was started, the default. The ones the
  * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
  * its pin stands. A member's Chief of Staff is their own Manager, never
- * one the workspace shares, so it is left out of the list.
+ * one the workspace shares, so it is left out of the list and found apart
+ * (`chiefOfStaffOf`).
  */
 
 import { AGENT_KIND, type AgentSummary, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
@@ -110,6 +111,33 @@ export function isChiefOfStaff(agent: {
   readonly managerRole?: AgentSummary["managerRole"] | null;
 }): boolean {
   return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+/** An agent as a member's Chief of Staff is found among: what it is, where, and whose. */
+type ServingManager = Pick<
+  ListedAgent,
+  "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
+>;
+
+/**
+ * The Chief of Staff of `workspaceId` among `listed` that serves `userId`,
+ * archived or not, or none. Note that the wire never says whom a Chief of
+ * Staff serves (`serves_user_id` stays in the service), so it is found by
+ * who owns it, since a Chief of Staff is made under the account of the
+ * member it serves; a workspace holds one per member (`agent_chief_of_staff`).
+ */
+export function chiefOfStaffOf<Agent extends ServingManager>(
+  listed: readonly Agent[],
+  workspaceId: string,
+  userId: string,
+): Agent | undefined {
+  return listed.find(
+    (agent) =>
+      isManager(agent) &&
+      agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+      agent.workspaceId === workspaceId &&
+      agent.startedBy?.userId === userId,
+  );
 }
 
 /** Whether a Manager's chat reads unread for the reader (`read-mark.ts`): marked so by hand (Mark as unread), or said something after their mark of it; never a coder's, whose row carries no mark. */
