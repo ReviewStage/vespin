@@ -402,9 +402,9 @@ export function ManagerSettingsScreen() {
   const leave = useCloseSheet();
   const read = useShownAgentRead(agentId);
   const { standing, retry } = read;
-  // Note that the sheet draws the Manager the chat handed it until its own read holds the Manager, so it never reads over a chat that already drew it; what it changes waits for that read (`settled`), each control dimmed until then.
+  // Note that the sheet draws the Manager the chat handed it only while its own read is on its way, so it never reads over a chat that already drew it, and a Manager deleted or refused since shows the read's failure, not the hand; what it changes waits for that read (`settled`), each control dimmed until then.
   const handed = useHandedAgent(agentId);
-  const agent = read.agent ?? handed;
+  const agent = read.agent ?? (read.settled ? undefined : handed);
   const settled = read.agent !== undefined;
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);

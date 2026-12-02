@@ -155,7 +155,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
-import { handAgent } from "../agents/handed-agent.js";
+import { useHandAgent } from "../agents/handed-agent.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -1408,7 +1408,9 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
   const overviewShown = shown !== undefined && chat;
 
-  // Note that Settings is handed the Manager as the chat draws it, so it stands on its first frame (`handAgent`).
+  const handAgent = useHandAgent();
+
+  // Note that Settings is handed the Manager as the chat draws it, so it stands on its first frame (`useHandAgent`).
   const openSettings = () => {
     if (shown !== undefined) handAgent(shown);
     router.push({ pathname: "/manager-settings", params: { agent: id } });
