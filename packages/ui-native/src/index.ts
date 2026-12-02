@@ -522,6 +522,7 @@ export {
   MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
+  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
   NoteRow,
