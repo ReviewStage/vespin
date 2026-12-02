@@ -13,6 +13,7 @@ import {
   recordPendingSwitch,
   updateAgentChoice,
 } from "@repo/database/models/agent-store";
+import { latestCompactSummary } from "@repo/database/models/claude-session-entries";
 import { DispatchClaimHeld, underDispatchClaim } from "@repo/database/models/dispatch-claim";
 import { latestTurnsOf, listMessagesBefore } from "@repo/database/models/message-reads";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -53,7 +54,6 @@ import { contextWindowOf } from "./context.js";
 import { harnessOf } from "./native-runtime.js";
 import { harnessTakesMode, permissionModeOf } from "./permission-mode.js";
 import { type SwitchHistory, switchHistoryOf } from "./replay.js";
-import { type SummaryModelOf, summarizeSteps } from "./replay-summary.js";
 import { runnerHalted } from "./runtime-sessions.js";
 import {
   asSummaryReads,
@@ -91,15 +91,18 @@ import { type AgentSwitched, handedToFreshSession, TurnHandedSchema } from "./tu
  * agent's queue for the new harness (`steer.ts`). The agent's own row keeps
  * the model its harness runs until then, so the old harness never runs the
  * new model, and its summary answers the pick at once. A later pick
- * replaces the one waiting, and one of the harness it runs on lets it go.
+ * replaces the one waiting, and one of the harness it runs on lets it go
+ * (`agent-change.ts`), under the conversation's lock this switch takes too,
+ * so that pick never lands on a harness that no longer runs it.
  * One due while a goal runs waits until the goal ends, the goal untouched.
  *
  * The history is fitted to the new model's window as the switch is picked,
- * before anything changes: where the oldest steps do not fit, they are
- * summarized on the account's own API key (`productionSummaryModel`), so a
- * summary that fails changes nothing; and at the next launch every step the
- * replay leaves out is written to a file in the agent's machine, outside the
- * checkout, which the note names, so no step is lost, whoever pays.
+ * with no model asked, so the pick is answered at once: whole where it
+ * fits; else the newest steps beside the summary the old harness wrote at
+ * its latest compaction, where it compacted and that summary reads and
+ * fits; else the newest steps that fit alone. At the next launch every step
+ * the replay leaves out is written to a file in the agent's machine,
+ * outside the checkout, which the note names, so no step is lost.
  *
  * It is refused, and counted so, where the caller does not control the
  * agent, a goal runs, the new harness takes no such permission mode (never
@@ -300,7 +303,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   account: string,
   agent: Agent,
   choice: ModelChoice,
-  summaryModel: SummaryModelOf | undefined,
 ): Effect.fn.Return<Agent, HostedRefusal, DatabaseServices> {
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -376,23 +378,31 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
   }
 
   // The history is fitted to the window the first launch on the new harness fits its replay to, the same
-  // the restart's replay is (`runner-sessions.ts`), and its oldest steps summarized, before anything changes.
+  // the restart's replay is (`runner-sessions.ts`), before anything changes, with no model asked.
   const windowTokens = contextWindowOf(
     [],
     choice.model,
     choice.contextWindow ?? agent.contextWindow,
   );
 
-  const model =
-    summaryModel === undefined
+  // Note that the oldest steps that do not fit stand as the summary the old harness wrote at its latest compaction,
+  // which the agent itself went on from; Claude Code's alone reads, since Codex keeps its own encrypted.
+  const session = Option.getOrUndefined(routing)?.nativeSession ?? null;
+
+  const compacted =
+    session === null
       ? undefined
-      : yield* summaryModel(agent.userId, choice, choice.effort);
+      : yield* hostedStoreOrUnavailable(
+          latestCompactSummary(agent.userId, agent.conversationId, session),
+        );
 
   const history = yield* hostedStoreOrUnavailable(
-    switchHistoryOf(agent, windowTokens, (dropped, earlier) =>
-      model === undefined
-        ? Effect.succeed(Option.none())
-        : summarizeSteps(model, dropped, windowTokens, earlier),
+    switchHistoryOf(agent, windowTokens, (dropped) =>
+      Effect.succeed(
+        compacted === undefined
+          ? Option.none()
+          : Option.some({ text: compacted, steps: dropped.length }),
+      ),
     ),
   );
 
@@ -426,11 +436,6 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 
   return asSummaryReads(agent, { to, choice });
 });
-
-/** The switch that waited on the agent's turn let go, as a pick of a model of the harness it runs on lets it go. */
-export function pendingSwitchLetGo(agent: Agent) {
-  return Effect.asVoid(recordPendingSwitch(targetOf(agent), null));
-}
 
 /**
  * The switch that waited on the agent's turn applied, now that the turn

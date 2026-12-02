@@ -154,12 +154,7 @@ import {
 } from "./coder-host/start.js";
 import { agentFailureOf, agentStatusOf, startedBlank } from "./coder-host/status.js";
 import { stoppedAgent, standingsOf as turnStandingsOf } from "./coder-host/stop.js";
-import {
-  harnessOfModel,
-  harnessSwitchOn,
-  pendingSwitchLetGo,
-  switchedAgent,
-} from "./coder-host/switch.js";
+import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
@@ -1286,6 +1281,10 @@ export const ARCHIVE_AGENT_REFUSAL = {
 
 /** The lead a refused choice of a change is said under. */
 const UPDATE_CHOICE_LEAD = "Not changed";
+
+/** Why a choice is refused where the agent moved to another provider's harness after it was read (`ChoiceOffHarness`). */
+const CHOICE_OFF_HARNESS_WORDS =
+  "that agent moved to another provider's harness while you asked; read it again with list_agents and choose again.";
 
 /**
  * Why a move to a model refuses the context window asked, or nothing: one
@@ -3700,14 +3699,13 @@ export function runUpdateAgent(
       let standingAgent = found.value.agent;
 
       if (switching && choice !== undefined) {
-        const moved = yield* Effect.result(
-          switchedAgent(member, standingAgent, choice, call.summaryModel),
-        );
+        const moved = yield* Effect.result(switchedAgent(member, standingAgent, choice));
 
         if (Result.isFailure(moved)) return agentToolRejected(switchRefusalWords(moved.failure));
         standingAgent = moved.success;
       }
 
+      // A model of the harness the agent runs on lets go of a switch that waited, in the change's own transaction (`agent-change.ts`).
       const written = yield* changedAgent(member, standingAgent, {
         title,
         choice: switching ? undefined : choice,
@@ -3715,15 +3713,14 @@ export function runUpdateAgent(
         disabledServers,
         face,
         instructions,
-      });
+      }).pipe(Effect.catchTag("ChoiceOffHarness", () => Effect.succeed(undefined)));
+
+      if (written === undefined) {
+        return agentToolRejected(`${UPDATE_CHOICE_LEAD}: ${CHOICE_OFF_HARNESS_WORDS}`);
+      }
 
       if (Option.isNone(written)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = written.value;
-
-      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
-      if (!switching && choice !== undefined && route?.switchPending === true) {
-        yield* pendingSwitchLetGo(agent);
-      }
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,

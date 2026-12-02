@@ -25,14 +25,17 @@
  * leaving its sandbox be.
  */
 
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
   type AgentArchiveCommitted,
   type AgentCommitted,
   archiveAgentCommitted,
   archiveUnmovedAgent,
+  lockedConversation,
+  nativeRouteOfReached,
   pinAgentCommitted,
+  recordPendingSwitch,
   renameAgentCommitted,
   updateAgentChoiceCommitted,
   updateAgentPermissionModeCommitted,
@@ -48,14 +51,19 @@ import {
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
 import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { Data, Effect, Option } from "effect";
+import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { discardedOrLogged } from "./device-discard.js";
@@ -89,6 +97,39 @@ export interface AgentChanges {
 /** A change that found no row to write: the agent left the account's reach as it was changed, which takes every change back. */
 class AgentChangeLost extends Data.TaggedError("AgentChangeLost") {}
 
+/**
+ * A choice the harness the agent's conversation runs on, read under its
+ * lock, does not run: a switch to another provider's harness landed after
+ * the caller read the harness it judged the choice by, which takes every
+ * change back, so the agent's model never names one its harness cannot run.
+ */
+export class ChoiceOffHarness extends Data.TaggedError("ChoiceOffHarness") {}
+
+/**
+ * The choice judged again against the harness the agent's conversation runs
+ * on, read under the conversation's lock, which a switch takes before it
+ * moves the harness and the model together (`switch.ts`), so none lands
+ * between this read and the choice's write in the same transaction; and a
+ * switch still waiting let go, as a pick of the harness it runs on lets it
+ * go. Fails where the harness no longer runs the choice.
+ */
+const choiceStandsOnHarness = (agent: Agent, choice: ModelChoice) =>
+  Effect.gen(function* () {
+    yield* lockedConversation(agent.conversationId);
+    const route = Option.getOrUndefined(yield* nativeRouteOfReached(agent.conversationId));
+
+    if (runtimeChoiceRefusal(route?.runtime, choice, route?.payer) !== undefined) {
+      return yield* new ChoiceOffHarness();
+    }
+
+    if (route?.switchPending === true) {
+      yield* recordPendingSwitch(
+        { userId: agent.userId, conversationId: agent.conversationId },
+        null,
+      );
+    }
+  });
+
 /** The settings a choice moved, each counted once. */
 function settingsMoved(agent: Agent, choice: ModelChoice) {
   return [
@@ -110,6 +151,9 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
         const { title, choice, pinned, position, disabledServers, permissionMode, face } = changes;
         const { instructions } = changes;
         let last: AgentCommitted = { agent };
+
+        // Note that the conversation is locked before the agent's row is written, in the order a switch takes them.
+        if (choice !== undefined) yield* choiceStandsOnHarness(agent, choice);
 
         if (title !== undefined) {
           last = yield* kept(
@@ -157,8 +201,9 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
 /**
  * The agent changed for what follows, every change asked or none, answered
  * as it then stands with the transaction it was written in; nothing where
- * the agent left the account's reach. A choice moved is handed to a native
- * runner that runs now.
+ * the agent left the account's reach, and `ChoiceOffHarness` where a choice
+ * asked is one its harness no longer runs. A choice moved is handed to a
+ * native runner that runs now, and lets go of a switch that waited.
  */
 export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -186,6 +231,19 @@ export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return written;
 });
+
+/** A change as the app's routes answer it: a choice its harness no longer runs refused as invalid, so the client takes it back, and a store failure as unavailable. */
+export function hostedChange<A, R>(
+  change: Effect.Effect<A, StoreFailure | ChoiceOffHarness, R>,
+): Effect.Effect<A, HostedRefusal, R> {
+  return Effect.flatMap(Effect.result(change), (result) => {
+    if (Result.isSuccess(result)) return Effect.succeed(result.success);
+
+    return result.failure instanceof ChoiceOffHarness
+      ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+      : hostedStoreOrUnavailable(Effect.fail(result.failure));
+  });
+}
 
 /**
  * The agent archived by who the stamp names, or brought back. An archived
