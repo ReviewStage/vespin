@@ -17,7 +17,7 @@ env:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 30000
 # Note that the line is scrolled to in short steps until it stands clear
 # under the agent's name in the bar, as `agent.yaml` reaches its cards, since
@@ -83,7 +83,7 @@ env:
     id: "thread-writer"
     text: "Build teammate invitations, .*"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: sender-thread-agent

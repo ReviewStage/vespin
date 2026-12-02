@@ -20,7 +20,7 @@ env:
 # because a loaded runner has taken longer than Maestro's own wait to bring
 # the app to the front.
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 30000
 # The card offers Merge beside Review, which asks first. Note that the
 # transcript is dragged at three quarters across the screen rather than at
@@ -211,7 +211,7 @@ env:
 # its line, opens the agent, never the pull request.
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 30000
 - assertNotVisible: "Ready to merge"
 - tapOn:

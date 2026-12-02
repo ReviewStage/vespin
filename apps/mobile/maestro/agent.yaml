@@ -33,10 +33,11 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
-# Note that the launch waits up to half a minute for its first words, as
-# `pull-request.yaml`'s do.
+# Note that the launch waits up to half a minute for its newest row, the
+# held call's answer card, as `pull-request.yaml`'s does: the reader's line
+# above the turn stands out of a short window's sight under its card of calls.
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting for approval"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -217,7 +218,7 @@ env:
 - takeScreenshot: agent-older
 # Read back, the list offers to jump to the newest row.
 - tapOn: "Jump to latest"
-- assertVisible: "Add a way to resend an invite that expired."
+- assertVisible: "Waiting for approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-jump
