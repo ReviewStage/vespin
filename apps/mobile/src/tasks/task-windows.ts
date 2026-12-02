@@ -377,6 +377,31 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
+/** The list's read of one task: its row where it holds it, and whether the read has answered, with the task or without it. */
+export interface TaskRowRead {
+  readonly row: TaskSummary | undefined;
+  readonly answered: boolean;
+}
+
+/** The task `taskId` names as the list draws it (`useTaskRow`), and whether the list's read of it has answered; never answered while none is named. */
+export function useTaskRowRead(taskId: string | undefined): TaskRowRead {
+  const { stored } = useTaskListRowsSource();
+  const { tasks } = useTaskListCollections();
+  const copied = useTaskListRow(tasks, stored ? undefined : taskId);
+
+  const kept = useKeptTasks(
+    stored && taskId !== undefined
+      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
+      : undefined,
+  );
+
+  // Note that the client copy is read at once, so it has always answered.
+  return {
+    row: stored ? windowRows(kept)[0] : copied,
+    answered: taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS),
+  };
+}
+
 /**
  * The agent `agentId` names as the list draws it, with the agents started
  * from it, drawn again only as it moves; none where the list holds no such

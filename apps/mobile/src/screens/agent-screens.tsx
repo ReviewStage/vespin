@@ -101,7 +101,6 @@ import {
   Screen,
   SettingsForm,
   SkillSuggestions,
-  StackBarMenu,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -121,6 +120,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -223,6 +223,7 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
@@ -296,6 +297,8 @@ type ComposerConversation = { readonly agentId: string; readonly chat: boolean }
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
   readonly overview: (() => void) | undefined;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu (`barMenuItem`). */
+  readonly rail: boolean;
 };
 
 /** A bar's act as the native stack's button: its glyph alone, heard by its words. */
@@ -324,12 +327,10 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
  * which reads no symbol set, and drew an empty capsule.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, overview } = look;
+  const { more, overview, rail } = look;
 
   return [
-    ...(more === undefined
-      ? []
-      : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
+    ...(more === undefined ? [] : [barMenuItem(more, rail)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
   ];
 }
@@ -349,6 +350,7 @@ const FIRST_MORE: BarMenu = {
 const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
   overview: undefined,
+  rail: false,
 };
 
 /** The agent's route's params the first bar reads: the agent, and the words a start sheet started it on, which name it until the list does. */
@@ -363,6 +365,7 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 /** What the first bar reads as the stack draws the push (`useAgentRouteBarReads`). */
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
+  readonly rail: boolean;
 };
 
 /**
@@ -389,6 +392,7 @@ function agentFirstBar(
       : {
           more: FIRST_MORE,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
+          rail: reads.rail,
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
@@ -756,8 +760,9 @@ function suggestedSendOf(
  */
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
+  const rail = useSideRail();
 
-  return useMemo(() => ({ agentOf }), [agentOf]);
+  return useMemo(() => ({ agentOf, rail }), [agentOf, rail]);
 }
 
 /**
@@ -878,6 +883,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const navigation = useNavigation();
   const colors = useColors();
+  const rail = useSideRail();
   const agent = useFollowedAgent(id);
   // Note that an agent the list doesn't hold is named and placed from its own read, while what acts on it reads the list alone.
   const { agent: shown, settled: shownSettled } = useShownAgentRead(id);
@@ -1729,7 +1735,7 @@ const AgentConversation = memo(function AgentConversation({
     </>
   );
 
-  // Note that the ⋯ is SwiftUI's own menu, as every bar's menu stands (`StackBarMenu`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
+  // Note that the ⋯ is SwiftUI's own menu, or the bar's own where the window stands a side rail (`barMenuItem`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
   const moreMenu =
     copyable || openable || openTask !== undefined
       ? menuOfGroups(MENU_WORDS.MORE, GLYPH.MORE, [
@@ -1878,6 +1884,7 @@ const AgentConversation = memo(function AgentConversation({
   const barLook: AgentBarLook = {
     more: moreMenu,
     overview: openOverview,
+    rail,
   };
 
   // Note that the page stands its bar as the stack's first bar stood it (`agentRouteBar`), from the one build of its items, so the bar the push slid in under is the bar it keeps.
@@ -1946,8 +1953,10 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const { agent, settled, retry } = useShownAgentRead(agentId);
+  const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
+  // Note that the page is lost, with Try again, once the reads are settled without the agent's task, or once both ended without the agent though nothing settles (`failed`), as where the list's read and the agent's own both failed, so it never stands on Loading with nothing read behind it.
+  const lost = (settled || failed) && taskId === undefined;
 
   return (
     <PageScreen
@@ -1956,7 +1965,7 @@ function AgentPage({
       pageId={pageId}
       version={version}
       title={title}
-      lost={settled && taskId === undefined}
+      lost={lost}
       seekAgain={retry}
     />
   );

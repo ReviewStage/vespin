@@ -36,7 +36,12 @@ import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/ta
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  heldValue,
+  taskListStanding,
+} from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
@@ -367,6 +372,8 @@ export interface TasksControl {
   listFailure?: FailureFacts;
   /** Whether the list drawn is one the service answered, rather than the empty one before the first read lands. */
   listRead: boolean;
+  /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
+  listStanding: HeldStanding;
   region: TaskRegion;
   /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
@@ -3488,6 +3495,7 @@ export function useTasksTab(input: {
       ? { listFailure: viewed.listFailure }
       : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
+    listStanding: taskListStanding(viewed),
     region,
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },
