@@ -41,13 +41,15 @@ let splitHost: SplitHostCommands | null = null;
  * sidebar over the list, as does a wide one whose list an accessibility
  * size widened (`listColumnWidth`) past where the sidebar and the page
  * still fit beside it, since the page holds its least width there
- * (`columnMetrics`).
+ * (`columnMetrics`). Note that a place standing no list, the Inbox feed
+ * alone (`feedAloneMetrics`), takes no room of the list's, so a wide
+ * window stands its sidebar beside the feed whatever the list's width.
  */
-function sidebarBeside(): boolean {
+function sidebarBeside(listStands = true): boolean {
   const { width, height, fontScale } = Dimensions.get("window");
   const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width);
   const list = listColumnWidth(LIST_WIDTH, fontScale, width);
-  const widened = list !== LIST_WIDTH;
+  const widened = list !== LIST_WIDTH && listStands;
 
   if (width < height) return false;
 
@@ -88,10 +90,12 @@ let preferMode: ((mode: typeof SIDEBAR_ASIDE_MODE) => void) | null = null;
  * `preferredDisplayMode`, since `show()` does nothing for a column already
  * visible under the overlay, which left the sidebar over the list after a
  * place was picked again (vjipadmain's failure-notice lane); a window
- * standing the sidebar beside the list leaves it standing there.
+ * standing the sidebar beside the list leaves it standing there, read for
+ * the place picked (`listStands`), so the Inbox feed, standing no list,
+ * keeps a wide window's sidebar beside it.
  */
-export function stepSidebarAside(): void {
-  if (!APP_SIDEBAR || sidebarBeside()) return;
+export function stepSidebarAside(listStands: boolean): void {
+  if (!APP_SIDEBAR || sidebarBeside(listStands)) return;
 
   preferMode?.(SIDEBAR_ASIDE_MODE);
 }
