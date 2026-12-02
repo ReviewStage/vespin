@@ -3,8 +3,9 @@
 # Launched on the host's Inbox fixture, whose Teammate invitations holds the
 # sub-task Invite email copy (`@repo/host/fixture-inbox`), so no server is
 # reached. A parent stands as the label of SwiftUI's disclosure
-# (`RowDisclosure`), whose menu stands on the disclosure itself; a menu there
-# also falls on the rows nested under it, so a sub-task's long press is
+# (`RowDisclosure`), its menu on the label as every row's is: a menu on the
+# disclosure falls on the rows nested under it too, so a sub-task's long
+# press opened its parent's menu (run 46920290337), and the sub-task is
 # checked for its own menu, which holds no Hide sub-tasks. Note that Show
 # sub-tasks leads the parent's menu after Open (`TaskRow`), because a menu
 # handed whole, as every list of tasks hands it, once left the fold out: the
