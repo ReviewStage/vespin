@@ -574,17 +574,17 @@ export function useKeeping(): Keeping | undefined {
 /** The washes the rows around a message lay over its page, bottom first, such as a reminded message's tint; none outside one. */
 const WashDoor = createContext<readonly string[]>([]);
 
-/** Lays `color` over the page under every message under it, as a reminded message's row is tinted, so a held message lifts on the row's color rather than cutting the page's out of it. */
+/** Lays `color` over the page under every message under it, as a reminded message's row is tinted or a feed card that needs the reader is washed, so a held message lifts on that color rather than cutting the page's out of it; nothing where it has none. */
 export function MessageWashProvider({
   color,
   children,
 }: {
-  readonly color: string;
+  readonly color: string | undefined;
   readonly children: ReactNode;
 }) {
   const under = useContext(WashDoor);
 
-  return <WashDoor value={[...under, color]}>{children}</WashDoor>;
+  return <WashDoor value={color === undefined ? under : [...under, color]}>{children}</WashDoor>;
 }
 
 /**
