@@ -2,11 +2,16 @@
 
 import { iosAgentRoute, iosRepositoryPullRequestRoute } from "@repo/features/ios-app-links";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
-import { type ManagerPullRequest, managerOverview } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_OVERVIEW_STANDING,
+  type ManagerPullRequest,
+  managerOverview,
+  managerOverviewStanding,
+} from "@repo/features/manager-overview-model";
 import { agentName } from "@repo/features/model-label";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import { pullRequestMarkLabel, pullRequestMarkState } from "@repo/features/pull-request-model";
-import { countWords, readingWords } from "@repo/features/words";
+import { countWords, readFailedWords, readingWords } from "@repo/features/words";
 import { AGENT_WINDOW, TASK_WINDOW } from "@repo/host/task-list-windows";
 import {
   BAR_TITLE,
@@ -23,7 +28,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
-import { useShownAgent } from "../agents/use-agent.js";
+import { useShownAgentRead } from "../agents/use-agent.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { openInSafari } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -39,6 +44,8 @@ const OVERVIEW_WORDS = {
   PULL_REQUESTS: "Pull requests",
   NOTHING_YET: "Nothing started yet",
   NOTHING_YET_HINT: "The agents this Manager starts and the pull requests they open stand here.",
+  READING: readingWords("the Manager"),
+  FAILED: readFailedWords("the Manager"),
 } as const;
 
 /** What stands between the counts in their line. */
@@ -89,7 +96,11 @@ function PullRequestRow({
  * first, each opening its own screen. Everything is read from what the phone
  * already holds of the task list (`@repo/features/manager-overview-model`),
  * as the desktop's overview reads what its window follows, so it reads
- * nothing of its own. A pull reads the list again.
+ * nothing of its own and draws what it keeps whether or not the Manager
+ * itself is named yet. Only with nothing kept does its list stand one state
+ * in place: nothing started, reading the Manager, or, once every read that
+ * could name it failed, that it could not be read, with Try again. A pull
+ * reads the list again.
  */
 export function ManagerOverviewScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
@@ -97,10 +108,11 @@ export function ManagerOverviewScreen() {
   const onOwnTab = useOnOwnTab();
   const colors = useColors();
   const now = useMinute();
-  const manager = useShownAgent(id);
-  const workspaceId = manager?.workspaceId;
+  const { agent: manager, failed, retry } = useShownAgentRead(id);
   // The agents it started and the tasks they are on, the tasks it made, and their pull requests, each a window of the list rather than the whole of it.
   const listedAgents = useAgentWindow({ kind: AGENT_WINDOW.STARTED_BY_AGENT, agentId: id });
+  // Note that the agents it started stand in its workspace, so they place it while the Manager itself is unread.
+  const workspaceId = manager?.workspaceId ?? listedAgents[0]?.workspaceId;
 
   const workedOn = useMemo(
     () => [...new Set(listedAgents.flatMap(({ taskId }) => (taskId === null ? [] : [taskId])))],
@@ -178,28 +190,36 @@ export function ManagerOverviewScreen() {
     />
   );
 
-  if (manager === undefined) {
-    return (
-      <>
-        {bar}
-        <Screen>
-          <EmptyState title={readingWords("the Manager")} symbol={GLYPH.AGENT} loading />
-        </Screen>
-      </>
-    );
-  }
+  const standing = managerOverviewStanding({
+    overview,
+    named: manager !== undefined,
+    failed,
+  });
 
-  const empty = overview.agents.length === 0 && overview.pullRequests.length === 0;
+  // Note that a Try again reads the list again beside the Manager's own read, since either may name it.
+  const tryAgain = () => {
+    retry();
+    void refreshTasks();
+  };
+
+  const empty =
+    standing === MANAGER_OVERVIEW_STANDING.READING ? (
+      <EmptyState title={OVERVIEW_WORDS.READING} symbol={GLYPH.AGENT} loading />
+    ) : standing === MANAGER_OVERVIEW_STANDING.FAILED ? (
+      <EmptyState title={OVERVIEW_WORDS.FAILED} symbol={GLYPH.FAILED} readFailed retry={tryAgain} />
+    ) : undefined;
 
   return (
     <>
       {bar}
       <Screen>
-        <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks}>
-          <ListSection title={OVERVIEW_WORDS.COUNTS} footer={countsWords(overview)}>
-            {null}
-          </ListSection>
-          {empty ? (
+        <RowList look={LIST_LOOK.DETAIL} onSelect={open} onRefresh={refreshTasks} empty={empty}>
+          {empty === undefined ? (
+            <ListSection title={OVERVIEW_WORDS.COUNTS} footer={countsWords(overview)}>
+              {null}
+            </ListSection>
+          ) : null}
+          {standing === MANAGER_OVERVIEW_STANDING.NOTHING_YET ? (
             <ListSection footer={OVERVIEW_WORDS.NOTHING_YET_HINT}>
               <EmptyState title={OVERVIEW_WORDS.NOTHING_YET} symbol={GLYPH.AGENT} />
             </ListSection>

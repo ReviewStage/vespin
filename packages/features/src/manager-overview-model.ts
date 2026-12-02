@@ -73,6 +73,17 @@ export interface ManagerOverview {
   readonly openPullRequests: number;
 }
 
+/** Where a Manager's overview stands: its rows drawn, nothing started under a Manager named, still reading what names it, or every read that could name it failed with nothing kept to draw. */
+export const MANAGER_OVERVIEW_STANDING = {
+  ROWS: "rows",
+  NOTHING_YET: "nothing-yet",
+  READING: "reading",
+  FAILED: "failed",
+} as const;
+
+export type ManagerOverviewStanding =
+  (typeof MANAGER_OVERVIEW_STANDING)[keyof typeof MANAGER_OVERVIEW_STANDING];
+
 /** What a Manager's card says, on the panel's hover card and the iPhone's long press preview alike: the word before how long ago it last moved, where its turn ended as a turn should, and its counts' labels. */
 export const MANAGER_CARD_WORDS = {
   IDLE: "Idle",
@@ -187,6 +198,32 @@ export function managerOverview({
     working: atWork.length,
     openPullRequests: open.length,
   };
+}
+
+/**
+ * Where a Manager's overview stands. Note that the rows it keeps draw
+ * whether or not the Manager itself is named, since they are read from the
+ * task list's kept windows rather than from the Manager's row, so a read of
+ * the Manager that failed never hides them; only with nothing kept does it
+ * say why, as reading while that read stands and as failed once it failed,
+ * never a spinner with no end.
+ */
+export function managerOverviewStanding({
+  overview,
+  named,
+  failed,
+}: {
+  overview: ManagerOverview;
+  named: boolean;
+  failed: boolean;
+}): ManagerOverviewStanding {
+  if (overview.agents.length > 0 || overview.pullRequests.length > 0) {
+    return MANAGER_OVERVIEW_STANDING.ROWS;
+  }
+
+  if (named) return MANAGER_OVERVIEW_STANDING.NOTHING_YET;
+
+  return failed ? MANAGER_OVERVIEW_STANDING.FAILED : MANAGER_OVERVIEW_STANDING.READING;
 }
 
 /**
