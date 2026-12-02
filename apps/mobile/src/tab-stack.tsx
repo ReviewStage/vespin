@@ -17,7 +17,6 @@ import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
-import { useTasksTitle } from "./screens/task-screens.js";
 import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 /**
@@ -165,7 +164,6 @@ export function TabStack() {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const choosing = useInboxChoosingOn();
   const feedLead = useFeedPagesLead();
-  const tasksTitle = useTasksTitle();
 
   return (
     <Stack
@@ -188,8 +186,6 @@ export function TabStack() {
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
           }),
-        // Note that Home's root is named from its first frame, because Home is the first tab, whose bar the tab bar lays out at launch before the root's own `Stack.Screen` names it, and iOS left its large title blank once its words changed under it (large-titles, run 46872240177).
-        ...(route.name === SPLIT_ROOT.TASKS && { title: tasksTitle }),
         // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
         ...(feedLead !== undefined &&
           !TAB_ROOTS.has(route.name) && {
