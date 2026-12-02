@@ -15,18 +15,31 @@
  * the Start reads its session from the service and its work from the branch
  * it pushed, and runs nothing on the Mac but the stop a continue sends.
  *
- * An agent its starter's Claude or ChatGPT plan pays for is read and forked
- * by every member who reaches it, a fork running on the forker's own payer,
- * but written to (messaged, steered, continued, or stopped) by those
- * `PLAN_AGENT_WRITER_POLICY` admits (`admitsPlanWriter`).
+ * An agent its starter's Claude, ChatGPT, or Google AI plan pays for is read
+ * and forked by every member who reaches it, a fork running on the forker's
+ * own payer, but written to (messaged, steered, continued, or stopped) by
+ * those its plan's `PLAN_AGENT_WRITER_POLICY` admits (`admitsPlanWriter`):
+ * every message reaches its agent through one steer (`steer.ts`), which
+ * reads the payer its last launch recorded, and for a plan its starter alone
+ * writes to, whether its next launch could spend that plan, so a teammate's
+ * line, and one from an agent, automation, or wake a teammate started, is
+ * refused there.
  */
 
+import { type Harness, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { type Agent, readAgentRouting, readVisibleAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  type AgentRouting,
+  readAgentRouting,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
+import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_MACHINE, AGENT_PAYER, type AgentPayer } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { HARNESS_SPEC, planPayerOfHarness } from "@repo/features/harness-spec";
 import { Effect, Option, type Scope } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -140,42 +153,78 @@ export function agentStarterName(
  *   act as the starter.
  * - `WORKSPACE`: any member who reaches it, as for an agent on any other payer.
  */
-export const PLAN_AGENT_WRITERS = {
+const PLAN_AGENT_WRITERS = {
   STARTER: "starter",
   WORKSPACE: "workspace",
 } as const;
 
-export type PlanAgentWriters = (typeof PLAN_AGENT_WRITERS)[keyof typeof PLAN_AGENT_WRITERS];
+type PlanAgentWriters = (typeof PLAN_AGENT_WRITERS)[keyof typeof PLAN_AGENT_WRITERS];
 
 /**
- * The switch: who writes to a plan-funded agent. The developer decided "same
- * as today": any member who reaches it messages, steers, continues, or stops
- * it, billed to its starter's plan, as with an agent on any other payer.
- * Changing it is this one line.
+ * The switch: who writes to an agent each plan funds. The developer decided
+ * "same as today" for a Claude or ChatGPT plan: any member who reaches it
+ * messages, steers, continues, or stops it, billed to its starter's plan, as
+ * with an agent on any other payer. A Google AI plan is its starter's alone
+ * (Charles, Dec 1, 2026), so no other member spends it, nor an agent,
+ * automation, or wake another member started. Changing one is its one line.
  */
-const PLAN_AGENT_WRITER_POLICY: PlanAgentWriters = PLAN_AGENT_WRITERS.WORKSPACE;
-
-/** The payers that are a member's own plan, which the policy above holds writers to. */
-const PLAN_PAYERS: ReadonlySet<AgentPayer> = new Set([
-  AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  AGENT_PAYER.CHATGPT_SUBSCRIPTION,
+const PLAN_AGENT_WRITER_POLICY: ReadonlyMap<AgentPayer, PlanAgentWriters> = new Map([
+  [AGENT_PAYER.CLAUDE_SUBSCRIPTION, PLAN_AGENT_WRITERS.WORKSPACE],
+  [AGENT_PAYER.CHATGPT_SUBSCRIPTION, PLAN_AGENT_WRITERS.WORKSPACE],
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION, PLAN_AGENT_WRITERS.STARTER],
 ]);
 
+/** The harness a conversation's runtime names, none for the retired runtime. */
+const RUNTIME_HARNESS: ReadonlyMap<string, Harness> = new Map(
+  Object.values(RUNNER_HARNESS).map((harness) => [harness, harness]),
+);
+
 /**
- * Whether the account may write to the agent, which its payer funds: any
- * member who reaches an agent on any other payer, or none recorded; and for
- * one a plan pays for, those the policy admits.
+ * The policy of the plan the agent's next launch could spend: its
+ * starter's alone where its last launch recorded such a plan, or where the
+ * plan its harness launches on is, and its starter keeps a subscription of
+ * it, since each launch chooses its payer afresh (`turnPayerOf`): one that
+ * fell back to a key, or that ran on another provider's plan before a
+ * switch moved the agent to this harness (`switch.ts`), may be followed by
+ * one on this plan; else the recorded plan's; none where no plan pays, as
+ * for a local agent on its Mac's own login. Note that a plan open to every
+ * member admits as any other payer does, so only a starter-only plan reads
+ * the starter's credentials.
  */
-export function writesToAgent(
+const planPolicyOf = Effect.fnUntraced(function* (
+  agent: Pick<Agent, "userId">,
+  routing: Pick<AgentRouting, "runtime" | "payer">,
+): Effect.fn.Return<PlanAgentWriters | undefined, StoreFailure, DatabaseServices> {
+  const { payer } = routing;
+  const recorded = payer === null ? undefined : PLAN_AGENT_WRITER_POLICY.get(payer);
+
+  if (recorded === PLAN_AGENT_WRITERS.STARTER || payer === AGENT_PAYER.MAC_SIGN_IN) return recorded;
+  const harness = RUNTIME_HARNESS.get(routing.runtime);
+  const plan = harness === undefined ? undefined : HARNESS_SPEC[harness].plan;
+
+  if (harness === undefined || plan === undefined) return recorded;
+  const policy = PLAN_AGENT_WRITER_POLICY.get(planPayerOfHarness(harness));
+
+  if (policy !== PLAN_AGENT_WRITERS.STARTER) return recorded;
+  const rows = yield* listAccountProviderKeyRows(agent.userId);
+
+  return rows.some((row) => row.kind === plan) ? policy : recorded;
+});
+
+/**
+ * Whether the account may write to the agent: any member who reaches an
+ * agent no plan could pay for (`planPolicyOf`); and for one a plan could,
+ * those its plan's policy admits.
+ */
+export const writesToAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agent: Pick<Agent, "userId">,
-  payer: AgentPayer | null,
-  policy: PlanAgentWriters = PLAN_AGENT_WRITER_POLICY,
-): boolean {
-  if (payer === null || !PLAN_PAYERS.has(payer)) return true;
+  routing: Pick<AgentRouting, "runtime" | "payer">,
+): Effect.fn.Return<boolean, StoreFailure, DatabaseServices> {
+  const policy = yield* planPolicyOf(agent, routing);
 
-  return policy === PLAN_AGENT_WRITERS.WORKSPACE || agent.userId === userId;
-}
+  return policy !== PLAN_AGENT_WRITERS.STARTER || agent.userId === userId;
+});
 
 /**
  * The account admitted to write to the agent (`writesToAgent`), its payer
@@ -190,7 +239,7 @@ export const admitsPlanWriter = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (Option.isNone(routing)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  if (!writesToAgent(userId, agent, routing.value.payer)) {
+  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
     return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   }
 });

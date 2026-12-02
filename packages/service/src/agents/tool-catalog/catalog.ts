@@ -145,6 +145,7 @@ import {
   runAgentEditDescription,
   runAgentLookAtPicture,
   runAgentOpenPullRequest,
+  runAgentPostPullRequestEvidence,
   runAgentShowMedia,
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
@@ -171,6 +172,7 @@ import {
 } from "../coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../coder-host/manager-create.js";
 import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
+import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
 import {
   MANAGER_POST_THREAD_TOOL,
@@ -209,6 +211,15 @@ import {
   SHARE_PORT_TOOL,
 } from "../port-tools.js";
 import { ADD_SUGGESTION_TOOL, runAddSuggestion } from "../reply-buttons/add-suggestion.js";
+import {
+  EDIT_RUN_ACTION_TOOL,
+  EDIT_SANDBOX_SETUP_TOOL,
+  READ_SANDBOX_SETUP_TOOL,
+  runEditRunAction,
+  runEditSandboxSetup,
+  runReadSandboxSetup,
+  type SetupReach,
+} from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   CREATE_SECTION_TOOL,
@@ -569,6 +580,36 @@ function portTool<const Name extends string>(
   return served(spec, door, { gates: [TOOL_GATE.SANDBOX] });
 }
 
+/**
+ * A tool on the workspace's cloud setup, run as the agent's starter on its
+ * own workspace and repository (`../sandbox-setup-tools.ts`), so it reads
+ * and saves by the same rule the starter's own Settings does. Note that it
+ * stands behind a repository and a sandbox of ours, since what it saves is
+ * what the repository's cloud sandboxes run, and that an agent whose row is
+ * gone is refused before the setup is asked.
+ */
+function setupTool<const Name extends string>(
+  spec: ToolSpec<Name>,
+  run: (
+    reach: SetupReach,
+    input: UnparsedWireValue,
+  ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpToolServices>,
+) {
+  const door: Door = (_admitted, input, { standing }) => {
+    if (Option.isNone(standing.agent)) {
+      return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
+    }
+
+    const { userId, organizationId, repository } = standing.agent.value;
+
+    if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
+
+    return run({ userId, workspaceId: organizationId, repository }, input);
+  };
+
+  return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX] });
+}
+
 /** Loaded from the first turn (`CatalogTool`'s `alwaysLoad`). */
 const LOADED: Served = { alwaysLoad: true };
 
@@ -612,6 +653,11 @@ const CATALOG = [
     gates: [TOOL_GATE.REPOSITORY],
     alwaysLoad: true,
   }),
+  served(
+    PULL_REQUEST_EVIDENCE_TOOL,
+    (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
+    { gates: [TOOL_GATE.REPOSITORY] },
+  ),
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
@@ -711,6 +757,10 @@ const CATALOG = [
   // The ports of the agent's sandbox, and the one it shares by link.
   portTool(LIST_PORTS_TOOL, runListPorts),
   portTool(SHARE_PORT_TOOL, runSharePort),
+  // The workspace's cloud setup, read and saved for the agent's starter on its own repository.
+  setupTool(READ_SANDBOX_SETUP_TOOL, runReadSandboxSetup),
+  setupTool(EDIT_SANDBOX_SETUP_TOOL, runEditSandboxSetup),
+  setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction),
   // Slack as the bot, where the workspace connected it: where the agent may act, a message, a read, and a reaction.
   agentTool(LIST_SLACK_CHANNELS_TOOL, runListSlackChannels, SLACK_BOT),
   // Note that an agent a Manager started sends none, since it reaches people through that Manager alone.

@@ -14,10 +14,14 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
-import { storeWriter } from "@repo/database/models/writer";
+import {
+  type SettledAgentTurn,
+  SettledTurnListener,
+  storeWriter,
+} from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import {
   AGENT_PERMISSION_MODE,
@@ -33,7 +37,8 @@ import {
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_ROLE, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART, SESSION_CLEARED_PART } from "@repo/wire/ui-messages";
 import { MockLanguageModelV4 } from "ai/test";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -63,13 +68,15 @@ import {
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
+import { queueAfterSettle } from "./agent-queue.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
-import { NativeAgentSessions } from "./runtime-sessions.js";
-import { switchedAgent } from "./switch.js";
+import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
+import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
+import { agentAfterPendingSwitch, switchedAgent } from "./switch.js";
 import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -122,6 +129,19 @@ const FINISHED = {
     { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
   ],
 } as const;
+
+/** A goal set, as a turn's notice keeps it. */
+const GOAL_SET = {
+  type: GOAL_PART,
+  data: {
+    event: "set",
+    condition: "Every invitation sends",
+    reason: null,
+    turns: null,
+    tokens: null,
+    tokenBudget: null,
+  },
+};
 
 /** The summary's model, answering one recap whatever it is asked. */
 const RECAP = "Recap of the oldest steps.";
@@ -304,30 +324,22 @@ const lineIds = (agent: Agent) =>
     return rows.map((row) => row.id);
   });
 
-/** The switch marks of the conversation, oldest first: the harnesses each moved between. */
-const switchMarks = (agent: Agent) =>
+/** The rows of the conversation a client draws as a session let go: none of a switch's, which no client draws. */
+const sessionClearedRows = (agent: Agent) =>
   Effect.gen(function* () {
     const db = yield* Database;
 
     const rows = yield* db
-      .select({ parts: messages.parts })
+      .select({ id: messages.id })
       .from(messages)
       .where(
         and(
           eq(messages.conversationId, agent.conversationId),
           sql`${messages.parts} @> ${JSON.stringify([{ type: SESSION_CLEARED_PART }])}::jsonb`,
         ),
-      )
-      .orderBy(asc(messages.seq));
+      );
 
-    return rows.flatMap((row) =>
-      row.parts.flatMap((part) => {
-        // SAFETY: every part the row holds is a JSON object, which a mark's `data` is a record of.
-        const data = (part as { readonly data?: WireRecord }).data;
-
-        return part.type === SESSION_CLEARED_PART && data !== undefined ? [data.switched] : [];
-      }),
-    );
+    return rows.length;
   });
 
 afterEach(() => {
@@ -350,7 +362,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
         const { api, sequence, claude, codex, reached, launches } = yield* harnessesOf(userId);
         const post = yield* eventsRoute(reached);
-        const writer = storeWriter({ tools: CODER_TOOL_SET });
 
         // A first turn on Claude Code, which its runner finishes.
         const sent = yield* writtenLine(agent, "Fix the invitations.");
@@ -374,13 +385,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           Effect.gen(function* () {
             const choice: ModelChoice = { model, effort: "high" };
 
-            return yield* switchedAgent(
-              writer,
-              userId,
-              yield* agentNow(agent),
-              choice,
-              summaryModel,
-            );
+            return yield* switchedAgent(userId, yield* agentNow(agent), choice, summaryModel);
           }).pipe(Effect.provide(Layer.merge(reached, analytics.layer)));
 
         /** The next message, sent on the harness the agent runs on now, and the launch its delivery started. */
@@ -487,16 +492,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
+        // Note that a switch leaves no row in the transcript, so no client, an older one included, draws a line for it.
         assert.deepEqual(
-          [turn?.status, routing.runtime, yield* switchMarks(agent)],
-          [
-            TURN_STATUS.SETTLED,
-            CONVERSATION_RUNTIME.CLAUDE_CODE,
-            [
-              { from: RUNNER_HARNESS.CLAUDE_CODE, to: RUNNER_HARNESS.CODEX },
-              { from: RUNNER_HARNESS.CODEX, to: RUNNER_HARNESS.CLAUDE_CODE },
-            ],
-          ],
+          [turn?.status, routing.runtime, yield* sessionClearedRows(agent)],
+          [TURN_STATUS.SETTLED, CONVERSATION_RUNTIME.CLAUDE_CODE, 0],
         );
         assert.deepEqual(
           analytics.recorded
@@ -505,6 +504,143 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           ["file", "summarized"],
         );
       }),
+  );
+
+  /** An agent on Claude Code whose turn is under way, its workspace's switch on, with what ends that turn and runs the queue's step at its end, as the settled-turn listener does. */
+  const midTurn = Effect.gen(function* () {
+    vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+
+    const { userId, agent } = yield* accountWith({
+      keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+      model: CLAUDE,
+      switchOn: true,
+    });
+
+    const { api, sequence, claude, codex, reached, launches } = yield* harnessesOf(userId);
+    const settled: SettledAgentTurn[] = [];
+
+    const listener = Layer.succeed(SettledTurnListener, {
+      heard: (turn) => Effect.sync(() => settled.push(turn)),
+    });
+
+    const post = yield* eventsRoute(reached, Layer.empty, listener);
+    const reach = Layer.mergeAll(reached, noNetwork);
+    const sent = yield* writtenLine(agent, "Fix the invitations.");
+    const opened = yield* claude.open(sent);
+    assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+    yield* claude.deliverTurn(opened.sessionId, agent.conversationId);
+    const [first] = yield* launches;
+    assert.ok(first !== undefined);
+
+    const pickGpt = Effect.gen(function* () {
+      return yield* switchedAgent(
+        userId,
+        yield* agentNow(agent),
+        { model: GPT, effort: "high" },
+        undefined,
+      ).pipe(Effect.provide(reach));
+    });
+
+    const turnEnds = Effect.gen(function* () {
+      const finished = numbered(first.firstSequence, FINISHED.claude_code(sent.lineId));
+      sequence.next = first.firstSequence + finished.length;
+      assert.equal(yield* post(first, finished), 200);
+      const ended = settled.at(-1);
+      assert.ok(ended !== undefined);
+      yield* queueAfterSettle(ended, agentAfterPendingSwitch).pipe(Effect.provide(reach));
+
+      return ended;
+    });
+
+    const runtimeNow = Effect.map(
+      readAgentRouting(userId, agent.id),
+      (routing) => Option.getOrThrow(routing).runtime,
+    );
+
+    return { userId, agent, api, codex, launches, reach, opened, pickGpt, turnEnds, runtimeNow };
+  });
+
+  // The regression: a switch picked mid-turn refused, applied to the old harness's runner, or the words sent meanwhile steered into it.
+  it.effect(
+    "picked while a turn runs, waits for the turn's end, then goes on in Codex with the words sent meanwhile",
+    () =>
+      Effect.gen(function* () {
+        const {
+          userId,
+          agent,
+          api,
+          codex,
+          launches,
+          reach,
+          opened,
+          pickGpt,
+          turnEnds,
+          runtimeNow,
+        } = yield* midTurn;
+
+        const picked = yield* pickGpt;
+
+        const meanwhile = yield* steerAgentWritten(
+          yield* routedSessions(userId),
+          storeWriter({ tools: CODER_TOOL_SET }),
+          userId,
+          yield* agentNow(agent),
+          {
+            text: "Also the emails.",
+            clientKey: randomUUID(),
+            sender: { kind: MESSAGE_SENDER.MEMBER, userId },
+          },
+        ).pipe(Effect.provide(reach));
+
+        const waiting = {
+          answered: picked.model,
+          row: (yield* agentNow(agent)).model,
+          runtime: yield* runtimeNow,
+          meanwhile: meanwhile.outcome,
+        };
+
+        const ended = yield* turnEnds;
+        yield* codex.deliverTurn(opened.sessionId, agent.conversationId);
+        const command = api.commands.at(-1) ?? assert.fail("Codex launched");
+        const opening = yield* openingOf(userId, command);
+
+        assert.deepEqual(
+          [
+            waiting,
+            ended.switchPending,
+            stdinRead(command, readCodexConfig).config.harness,
+            (yield* agentNow(agent)).model,
+          ],
+          [
+            {
+              answered: GPT,
+              row: CLAUDE,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              meanwhile: STEER_OUTCOME.QUEUED,
+            },
+            true,
+            RUNNER_HARNESS.CODEX,
+            GPT,
+          ],
+        );
+        assert.match(opening, /The developer switched you from Claude Code/u);
+        assert.match(((yield* launches).at(-1)?.texts ?? []).join("\n"), /Also the emails\./u);
+      }),
+  );
+
+  // The regression: a switch due at a turn's end applied over a goal that turn set, which would end the goal unasked.
+  it.effect("due while a goal the turn set still runs, waits, the goal untouched", () =>
+    Effect.gen(function* () {
+      const { agent, pickGpt, turnEnds, runtimeNow } = yield* midTurn;
+      yield* pickGpt;
+      yield* transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]);
+      yield* turnEnds;
+
+      assert.deepEqual(
+        [yield* runtimeNow, (yield* agentNow(agent)).model],
+        [CONVERSATION_RUNTIME.CLAUDE_CODE, CLAUDE],
+      );
+    }),
   );
 
   /** A refusal: what the account keeps, how its agent stands, and who asks for which model. */
@@ -557,30 +693,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
     },
     {
-      name: "a turn under way",
-      asked: { keys: KEYS, model: CLAUDE, switchOn: true },
-      to: GPT,
-      standing: (agent) => writtenLine(agent, "Fix the invitations."),
-      error: HOSTED_API_ERROR.AGENT_NOT_READY,
-    },
-    {
       name: "a goal running",
       asked: { keys: KEYS, model: GPT, switchOn: true },
       to: CLAUDE,
-      standing: (agent) =>
-        transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [
-          {
-            type: GOAL_PART,
-            data: {
-              event: "set",
-              condition: "Every invitation sends",
-              reason: null,
-              turns: null,
-              tokens: null,
-              tokenBudget: null,
-            },
-          },
-        ]),
+      standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
       error: HOSTED_API_ERROR.AGENT_NOT_READY,
     },
   ];
@@ -594,7 +710,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
       const switched = yield* Effect.result(
         switchedAgent(
-          storeWriter({ tools: CODER_TOOL_SET }),
           account,
           agent,
           {

@@ -1667,7 +1667,7 @@ test("a new automation with no repository is created to work in none, but not on
   await settle();
   type(page.querySelector("input[aria-label='Automation name']"), "Morning triage");
   writePrompt(page, "Triage the issues opened overnight.");
-  pick(page, "Type", "GitHub event");
+  pick(page, "Type", "GitHub");
   act(() => button("Create automation").click());
   await settle();
 

@@ -10,8 +10,6 @@ import { Option, Schema } from "effect";
  * behind fail to compile.
  */
 export const EXPERIMENT = {
-  /** Skills: the skills a member installs into the app for their agents, managed in Settings › Skills, and the `/` list of skills in a box written to an agent. */
-  SKILLS: "skills",
   /** Computer use: agents see and use the apps a member allows on their own Mac, in the background, through the `computer` tool. */
   COMPUTER_USE: "computer-use",
   /** Rewind restores files: a rewind or an edit of a message may put the agent's files back as they stood before it, from the checkout its runner records before each turn. */
@@ -26,6 +24,8 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   /** Harness switch: a model of another provider's chosen for an agent mid-chat moves it to that provider's harness, a fresh session there handed the chat so far as history. */
   HARNESS_SWITCH: "harness-switch",
+  /** Gemini: Gemini as a fourth harness, on Google's Antigravity CLI, its models in the picker and its API key in Settings › Agents, while it is being built. */
+  GEMINI: "gemini",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -42,6 +42,26 @@ export const GRADUATED_WORKSPACE_EXPERIMENT = {
 
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
+
+/**
+ * A graduated account experiment a released build still gates on, by the key
+ * it was stored under. The service answers each as on in every account's
+ * experiments (`account-preferences.ts`), so a build from before Skills left
+ * Experimental still draws Settings › Skills and the `/` list of skills; no
+ * gate of this build reads one.
+ */
+const GRADUATED_ACCOUNT_EXPERIMENT = {
+  SKILLS: "skills",
+} as const;
+
+type GraduatedAccountExperiment =
+  (typeof GRADUATED_ACCOUNT_EXPERIMENT)[keyof typeof GRADUATED_ACCOUNT_EXPERIMENT];
+
+/** Every graduated account experiment on, as the service answers them to a released build. */
+export const GRADUATED_ACCOUNT_EXPERIMENTS_ON: Readonly<Record<GraduatedAccountExperiment, true>> =
+  {
+    [GRADUATED_ACCOUNT_EXPERIMENT.SKILLS]: true,
+  };
 
 /**
  * The day Task descriptions left Experimental and stood in every workspace,
@@ -63,8 +83,8 @@ export const DESCRIPTIONS_GRADUATED_AT = Date.parse("2026-11-30T00:00:00Z");
  *   account's when it changes only what that member sees, or what the
  *   agents that member starts do, and what it leaves behind still reads
  *   well to a teammate who has it off. A gate on an agent's own behavior
- *   reads the choice of the account that started the agent (`agent.userId`,
- *   as Skills does); a gate on what a window draws, or on a request a member
+ *   reads the choice of the account that started the agent (`agent.userId`);
+ *   a gate on what a window draws, or on a request a member
  *   sends, reads the choice of the member asking.
  *
  * Choose the account where both could serve: it lets one member try a
@@ -117,10 +137,19 @@ export interface ExperimentEntry {
  */
 export const EXPERIMENTS = [
   {
+    key: EXPERIMENT.GEMINI,
+    // Note that Gemini is the workspace's choice, an exception to the rule above, since its admins decide which providers' agents run in it (Charles, Dec 1).
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: true,
+    name: "Gemini",
+    detail: "Run agents on Google's Gemini models, with your own Gemini API key.",
+    owner: "Charles",
+    since: "2026-12-01",
+  },
+  {
     key: EXPERIMENT.HARNESS_SWITCH,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
-    // Note that it is unlisted until the model chip offers another harness's models and draws the switch's divider (STAG-7881).
-    listed: false,
+    listed: true,
     name: "Switch harness mid-chat",
     detail:
       "Move an agent to another provider's model mid-chat; it goes on in a fresh session with the chat so far as history.",
@@ -184,15 +213,6 @@ export const EXPERIMENTS = [
       "Let agents see and use the apps you allow on your Mac, in the background, while you keep working.",
     owner: "Dean",
     since: "2026-11-09",
-  },
-  {
-    key: EXPERIMENT.SKILLS,
-    scope: EXPERIMENT_SCOPE.ACCOUNT,
-    listed: true,
-    name: "Skills",
-    detail: "Install skills for your agents, and use one by typing / in a message.",
-    owner: "Charles",
-    since: "2026-10-30",
   },
 ] as const satisfies readonly ExperimentEntry[];
 

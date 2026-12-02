@@ -24,6 +24,22 @@ const FEEDBACK_DEFAULTS = {
   REQUEST_TIMEOUT_MS: 30_000,
 } as const;
 
+/**
+ * The headers the service names the member an agent's note is from in, and
+ * its signature over that id, so the endpoint brakes such notes by member
+ * rather than by the service's own address. The signature is an HMAC-SHA256,
+ * in hex, keyed by the mail key the service and the endpoint both hold, over
+ * `MEMBER_SIGNATURE_PURPOSE`, a line break, and the id; the endpoint
+ * (`apps/web/server/feedback.mjs`) spells the same names.
+ */
+export const FEEDBACK_MEMBER_HEADER = {
+  ID: "vespin-feedback-member",
+  SIGNATURE: "vespin-feedback-member-signature",
+} as const;
+
+/** What a member's signature is made over ahead of the id, so no other MAC under the key could stand for one. */
+export const FEEDBACK_MEMBER_SIGNATURE_PURPOSE = "agent-feedback-member-v1";
+
 /** What the send failed as, in words the composer can put under its field. */
 const FEEDBACK_REFUSAL = {
   UNREACHABLE: "Could not reach the feedback service. Check the connection and try again.",
@@ -51,8 +67,10 @@ function report(message: string): void {
  * and status codes alone diagnose the path.
  */
 interface FeedbackDeliveryEffects {
+  /** `headers` are extra ones the sender fixes, such as the service's attestation of the member an agent's note is from. */
   deliver(
     submission: FeedbackSubmission,
+    headers?: Record<string, string>,
   ): Effect.Effect<FeedbackResult, never, HttpClient.HttpClient>;
 }
 
@@ -65,12 +83,13 @@ export function feedbackDelivery(options: FeedbackDeliveryOptions = {}): Feedbac
   });
 
   return {
-    deliver: (submission) =>
+    deliver: (submission, headers) =>
       Effect.map(
         call.send({
           method: HTTP_METHOD.POST,
           path: HOSTED_SERVICE_PATH.FEEDBACK,
           body: JSON.stringify(submission),
+          headers,
         }),
         (answer): FeedbackResult => {
           if (!callAnswered(answer)) {

@@ -276,6 +276,13 @@ it("a native harness's calls replay named as the retired runtime's are, its edit
           { path: "src/e.ts", kind: { type: "update", move_path: "src/f.ts" }, diff: "" },
         ],
       }),
+      settled("geminiCommand", { command: "pnpm build" }),
+      settled("geminiEdit", {
+        diffs: [
+          { path: "src/g.ts", oldText: "a", newText: "b" },
+          { path: "src/h.ts", newText: "h" },
+        ],
+      }),
       settled("ScheduleWakeup", { delaySeconds: 60 }),
       settled("open_pull_request", { head: "feat/export", title: "feat: export invoices" }),
     ],
@@ -287,6 +294,8 @@ it("a native harness's calls replay named as the retired runtime's are, its edit
       "Searched: invite",
       "Ran: pnpm lint",
       "Edited: src/c.ts, src/d.ts, src/e.ts, src/f.ts",
+      "Ran: pnpm build",
+      "Edited: src/g.ts, src/h.ts",
       "Used: ScheduleWakeup",
       "Opened pull request: feat: export invoices",
     ],

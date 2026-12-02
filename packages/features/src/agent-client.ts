@@ -72,6 +72,11 @@ import {
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
+  type GeminiPlanCodeParams,
+  type GeminiPlanLoginParams,
+  type GeminiPlanPollAnswerView,
+  type GeminiPlanStartAnswerView,
+  type GeminiPlanStartParams,
   type GitHubTokenAnswerView,
   type GitHubTokenSaveParams,
   type HostDoneAnswerView,
@@ -220,6 +225,9 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  geminiPlanLoginCodeRequestSchema,
+  geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -753,6 +761,55 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted);
+  }
+
+  /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's: the login to wait on. */
+  startGeminiPlanLogin(
+    params: GeminiPlanStartParams,
+  ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
+    // Note that a start that replaces the first sends no body, as every client before the plans' shared list did.
+    if (params === undefined || Object.keys(params).length === 0) {
+      return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
+    }
+
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginStartRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted);
+  }
+
+  /** How a Google AI plan's login stands, the address to sign in at while it waits for the code, and the keys once it connected; a login id the service would refuse by shape never travels. */
+  pollGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted);
+  }
+
+  /** The code Google showed handed to the login's `agy`, answering how the login then stands; a code the service would refuse by shape never travels. */
+  sendGeminiPlanLoginCode(
+    params: GeminiPlanCodeParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginCodeRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted);
+  }
+
+  /** A Google AI plan's login withdrawn with its sandbox, answering how it then stands; a login id the service would refuse by shape never travels. */
+  cancelGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted);
   }
 
   /**

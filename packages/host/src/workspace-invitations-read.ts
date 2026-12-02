@@ -195,7 +195,7 @@ function followInvitations(
         const first = yield* seal(false);
 
         if ("failure" in first) {
-          answers.unanswered();
+          answers.unanswered(first.cause);
 
           return first.gone !== true;
         }

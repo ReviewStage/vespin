@@ -28,8 +28,8 @@ import { HOSTED_ERRORS, type hostedContract } from "@repo/features/contract";
 import { CHAPTERS_BOUNDS } from "@repo/service/chapters/chapters-generator";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "@repo/service/http/http";
 import type { HostedContext } from "@repo/service/orpc/base";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import { POSTHOG_ENVIRONMENT } from "@repo/service/providers/posthog";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { recordingSentry } from "@repo/service/testing/sentry-transport";
 import { HTTP_METHOD } from "@repo/wire";
 import { Duration, Effect, Schema } from "effect";
@@ -94,7 +94,7 @@ const parts = implement(partContract).$context<HostedContext>();
 
 /** A test-only procedure on a path with two segments, answering the ones it was handed. */
 const partRoute = routeFromHostedFetch(
-  hostedFetch(
+  hostedFetchAsClient(
     parts.router({
       part: parts.part.handler(({ input }) => ({ id: input.id, part: input.part })),
     }),

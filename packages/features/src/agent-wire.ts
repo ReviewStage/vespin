@@ -210,6 +210,8 @@ export const AGENT_PAYER = {
   // Note that the stored spelling says "plan", the subscription's own word, not a task's document.
   CLAUDE_SUBSCRIPTION: "claude_plan",
   CHATGPT_SUBSCRIPTION: "chatgpt_plan",
+  /** A member's own Google AI plan, through the sign-in `agy`'s login wrote. */
+  GEMINI_SUBSCRIPTION: "gemini_plan",
   API_KEY: "api_key",
   APP: "app",
   /** A local agent's own machine, by its harness's login there, which every local agent runs on and no credential of the account's pays for. */
@@ -245,6 +247,7 @@ export const NATIVE_AGENT_RUNTIMES = [
   AGENT_RUNTIME.CLAUDE_CODE,
   AGENT_RUNTIME.CODEX,
   AGENT_RUNTIME.CURSOR,
+  AGENT_RUNTIME.GEMINI,
 ] as const;
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];

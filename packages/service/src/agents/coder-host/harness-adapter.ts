@@ -18,10 +18,12 @@ import type { LaunchRefused, MachineLayout } from "../machine/agent-machine.js";
 import { claudeCodeMoments } from "../native-events/claude-code-moments.js";
 import { codexMoments } from "../native-events/codex-moments.js";
 import { cursorMoments } from "../native-events/cursor-moments.js";
+import { geminiMoments } from "../native-events/gemini-moments.js";
 import type { NativeHeld, NativeMoment } from "../native-events/native-moments.js";
 import { claudeCodeAdapter } from "./claude-code-sessions.js";
 import { codexAdapter } from "./codex-sessions.js";
 import { cursorAdapter } from "./cursor-sessions.js";
+import { geminiAdapter } from "./gemini-sessions.js";
 import type { CommandRoute } from "./harness-commands.js";
 import type {
   HarnessAhead,
@@ -53,6 +55,18 @@ interface HarnessAdapter {
    * Cursor's SDK keeps its store in memory and at the service alone.
    */
   readonly sessionsOnDisk: boolean;
+  /**
+   * Whether it keeps its sessions on its place's drive alone, never at the
+   * store, as Gemini's `agy` does (`LINK_AGY_SESSIONS`), so a launch resumes
+   * one from there in a sandbox too wherever one is found, a stopped one
+   * made again on its drive included, and none found opens a fresh one
+   * handed the agent's steps so far; a session its runner finds gone, as on
+   * a sandbox made anew on an empty drive, it says lost, and the turn goes on
+   * in a fresh one handed them (`GEMINI_SESSION_LOST_DETAIL`).
+   */
+  readonly sessionsInPlace?: true;
+  /** Whether a launch may cut its session before a line a rewind dropped; one that cannot (Gemini's) opens afresh on a rewind, handed the conversation as the rewind cut it. None for one that can. */
+  readonly cutsSession?: false;
   /** The credential a launch on a machine of the layout given starts with, read afresh for every launch. */
   readonly launch: (
     agent: Agent,
@@ -118,5 +132,8 @@ export const HARNESS_ADAPTERS = {
   ),
   [RUNNER_HARNESS.CURSOR]: adapterOf(RUNNER_HARNESS.CURSOR, cursorMoments, (options) =>
     cursorAdapter(options),
+  ),
+  [RUNNER_HARNESS.GEMINI]: adapterOf(RUNNER_HARNESS.GEMINI, geminiMoments, (options) =>
+    geminiAdapter(options),
   ),
 } as const satisfies Record<Harness, HarnessAdapterOf>;

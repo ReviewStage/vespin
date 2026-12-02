@@ -94,12 +94,18 @@ export type BarTitleMark = {
  * title collapses into the bar as Mail's does, and a search field in the bar
  * tucks away and stands over the list's top edge effect as Settings' does,
  * which UIKit never finds on its own inside a hosting controller. Note that
- * it acts only under a stack bar standing a large title or a search field,
- * so every list may carry it, a pushed page's plain bar and a split view's
- * column standing as before.
+ * for a list it acts only under a stack bar standing a large title or a
+ * search field, so every list may carry it, a pushed page's plain bar and a
+ * split view's column standing as before; for a page's own scroll (`inline`)
+ * it acts under an inline bar too, so the bar draws the system's scroll edge
+ * over what scrolls under it.
  */
-export function stackScrollEdge(): ModifierConfig {
-  return createModifier(MODIFIER.STACK_SCROLL_EDGE, {});
+export function stackScrollEdge({
+  inline = false,
+}: {
+  readonly inline?: boolean;
+} = {}): ModifierConfig {
+  return createModifier(MODIFIER.STACK_SCROLL_EDGE, { inline });
 }
 
 /** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */

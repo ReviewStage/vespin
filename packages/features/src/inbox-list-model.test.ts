@@ -418,7 +418,6 @@ describe("inboxWaitingAt", () => {
       createdAt: 1,
       updatedAt: 1,
       repository: null,
-      openedAt: 1,
     };
 
     const manager = {

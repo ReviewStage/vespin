@@ -113,6 +113,8 @@ export const GLYPH = {
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
   NEW_TASK: system("square.and.pencil"),
+  /** Show Sidebar, by the symbol the system's own split view button draws, where a list's bar stands it in that button's place (`ShowSidebarContext`). */
+  SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
@@ -381,6 +383,8 @@ export const GLYPH = {
   BOX_TICKED: system("checkmark.square.fill"),
   ROUND_BOX: system("circle"),
   ROUND_BOX_TICKED: system("checkmark.circle.fill"),
+  /** A color offered by an icon picker's swatch, as a filled circle in that color. */
+  COLOR_SWATCH: system("circle.fill"),
   CHECK_RUNNING: system("circle.dotted"),
   FACE: system("person.crop.circle"),
   /** No one, as the panel's `UnassignedAvatar` draws it: its ring of eight dashes, over its seat drawn faint (`UNASSIGNED_UNDER`). */

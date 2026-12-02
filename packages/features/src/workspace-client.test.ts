@@ -89,7 +89,8 @@ it.effect("connects GitHub by answering the install address, and names each refu
     assert.deepEqual(JSON.parse(api.requests()[0]?.body ?? "{}"), { workspaceId: ACME.id });
     assert.deepEqual(member, { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED });
     assert.deepEqual(stranger, { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
-    assert.deepEqual(down, { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED });
+    // Note that an unanswered call also carries what failed beneath it, which only a report reads.
+    assert.equal(down.ok ? undefined : down.failure, WORKSPACE_CALL_FAILURE.UNANSWERED);
   }),
 );
 
@@ -368,10 +369,16 @@ it.effect(
 
       const refused = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
       const outside = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_FOUND };
-      const unanswered = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED };
+      const unanswered = WORKSPACE_CALL_FAILURE.UNANSWERED;
       assert.deepEqual(yield* both(notPermitted.layer), [refused, refused]);
       assert.deepEqual(yield* both(notFound.layer), [outside, outside]);
-      assert.deepEqual(yield* both(elsewhere.layer), [unanswered, unanswered]);
+
+      // Note that an unanswered call also carries what failed beneath it, which only a report reads.
+      const malformed = yield* both(elsewhere.layer);
+      assert.deepEqual(
+        malformed.map((result) => (result.ok ? undefined : result.failure)),
+        [unanswered, unanswered],
+      );
     }),
 );
 

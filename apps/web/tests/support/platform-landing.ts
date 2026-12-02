@@ -3,11 +3,14 @@
  *
  * The platform's half is the server's own replay of the rewrite table
  * (`server/platform-landing.ts`), which the local server answers through as
- * well; the grouped function's half is its dispatcher.
+ * well; the grouped function's half is its dispatcher. A request that
+ * names no client is sent as a current build's (`hosted-client.ts`), since
+ * the hosted router refuses one that names none.
  */
 
 import { join } from "node:path";
 import type { Route } from "@repo/service/route";
+import { namedAsClient } from "@repo/service/testing/hosted-client";
 import { dispatchRoutes } from "../../server/function-dispatch";
 import { type Rewrite, readApiRewritesTable } from "../../server/function-rewrites";
 import { landed, landingRule } from "../../server/platform-landing";
@@ -33,5 +36,5 @@ export function dispatchedBy(
 
   if (rule === undefined) throw new Error(`no rewrite serves ${pathname}`);
 
-  return dispatchRoutes(routes).fetch(landed(request, rule));
+  return dispatchRoutes(routes).fetch(landed(namedAsClient(request), rule));
 }

@@ -1,4 +1,4 @@
-import { FIRING_MARK, firingMark } from "@repo/features/automation-firing-mark";
+import { FIRING_MARK, type FiringMark, firingMark } from "@repo/features/automation-firing-mark";
 import type { AutomationFiring, AutomationTrigger } from "@repo/features/automation-wire";
 import React from "react";
 import { ClockIcon, PlayIcon, WebhookIcon } from "../icons/icons.js";
@@ -17,13 +17,11 @@ void React;
  * with it.
  */
 
-/** What fires an automation or fired a run, as its glyph: the mark `firingMark` names, drawn from the panel's icons. */
-export function FiringGlyph({
-  of,
-}: {
-  of: AutomationFiring | AutomationTrigger;
-}): React.JSX.Element {
-  const mark = firingMark(of);
+/** The glyph of what fires an automation or fired a run (the mark `firingMark` names), or of a mark given outright, such as a choice of the editor's Type menu, drawn from the panel's icons. */
+export function FiringGlyph(
+  props: { readonly of: AutomationFiring | AutomationTrigger } | { readonly mark: FiringMark },
+): React.JSX.Element {
+  const mark = "mark" in props ? props.mark : firingMark(props.of);
 
   switch (mark.kind) {
     case FIRING_MARK.PROVIDER:

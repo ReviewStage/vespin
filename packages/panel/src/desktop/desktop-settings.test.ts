@@ -44,12 +44,20 @@ import { SIDEBAR_OVERLAY } from "./sidebar-collapse.js";
 const ignore = () => undefined;
 const _accepted = () => Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED });
 
-/** The sidebar's groups and their rows, in the order the approved layout lists them, where no workspace is listed to head the first and no experiment is on. */
+/** The sidebar's groups and their rows, in the order the approved layout lists them, where no workspace is listed to head the first. */
 const PAGE_GROUPS = [
   { heading: "Workspace", rows: ["Workspace", "Cloud environment", "Memory"] },
   {
     heading: "Account",
-    rows: ["Account", "Preferences", "Agents", "Machines", "Integrations", "Vespin MCP & CLI"],
+    rows: [
+      "Account",
+      "Preferences",
+      "Agents",
+      "Machines",
+      "Integrations",
+      "Vespin MCP & CLI",
+      "Skills",
+    ],
   },
   {
     heading: "This Mac",

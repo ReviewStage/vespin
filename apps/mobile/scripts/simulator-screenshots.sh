@@ -12,9 +12,10 @@
 # appearance and once in the dark, and a device's screenshots land under
 # <output>/<device slug>/<appearance>/debug/<flow>/takeScreenshot/.
 # The simulator is named as `xcrun simctl list devices` names it, such as
-# "iPhone 18 Pro" or "iPhone Duo"; the first available device of that name
-# is used, and where none exists one is created from the device type of that
-# name on the newest runtime that runs it, as CI's fresh runner needs.
+# "iPhone 18 Pro" or "iPhone Duo", and pinned to an iOS version by an `@`
+# after it ("iPhone 18 Pro@27.2"); the first available device of that name,
+# on that version where one is pinned, is used, and where none exists one is
+# created from the device type of that name, as CI's fresh runner needs.
 set -euo pipefail
 
 APP_DIRECTORY=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -72,18 +73,56 @@ command -v maestro >/dev/null 2>&1 || {
 
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 
+# Prints the udid of the simulator `$1` names: a device's name, as `xcrun
+# simctl list devices` names it, with its iOS version after an `@` where it
+# is pinned to one ("iPad Pro 11-inch (M5)@26.5"). Where none exists, one of
+# that name is created from the device type of that name, on the pinned
+# runtime or else the newest that runs it, as CI's fresh runner needs. Note
+# that a name alone takes the first device of that name, which on GitHub's
+# image ran iOS 27.0, where 27.2 was meant, so CI pins every simulator.
 simulator_udid() {
-    local udid
+    local name=${1%@*} version="" runtime="" udid
+    if [[ "$1" == *@* ]]; then
+        version=${1##*@}
+        [[ -n "$version" ]] || {
+            echo "error: \"$1\" names no iOS version after its @" >&2
+            return 1
+        }
+    fi
+    if [[ -n "$version" ]]; then
+        # Note that a version may have several runtimes, each running only
+        # some device types: GitHub's image holds a 27.2 for the iPhone Duo
+        # alone beside the 27.2 for every other device, so the runtime taken
+        # is the one that runs the named device's type.
+        runtime=$(xcrun simctl list runtimes available --json |
+            node -e '
+              const [version, name] = process.argv.slice(1);
+              const { runtimes } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const runs = (runtime) =>
+                runtime.platform === "iOS"
+                && (runtime.supportedDeviceTypes ?? []).some((type) => type.name === name);
+              const found = runtimes.find((runtime) => runtime.version === version && runs(runtime))
+                ?? runtimes.find((runtime) => runtime.version.startsWith(`${version}.`) && runs(runtime));
+              process.stdout.write(found ? found.identifier : "");
+            ' "$version" "$name")
+        [[ -n "$runtime" ]] || {
+            echo "error: no installed iOS $version runtime runs the \"$name\"; \`xcrun simctl list runtimes\` lists those that are" >&2
+            return 1
+        }
+    fi
     udid=$(xcrun simctl list devices available --json |
         node -e '
-          const name = process.argv[1];
+          const [name, runtime] = process.argv.slice(1);
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-          const found = Object.values(devices).flat().find((device) => device.name === name);
+          const found = Object.entries(devices)
+            .filter(([key]) => runtime === "" || key === runtime)
+            .flatMap(([, list]) => list)
+            .find((device) => device.name === name);
           process.stdout.write(found ? found.udid : "");
-        ' "$1")
+        ' "$name" "$runtime")
     if [[ -z "$udid" ]]; then
         echo "creating a \"$1\" simulator" >&2
-        udid=$(xcrun simctl create "$1" "$1") || udid=""
+        udid=$(xcrun simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
     fi
     if [[ -z "$udid" ]]; then
         echo "error: no \"$1\" simulator exists and none could be created; an installed iOS runtime must support that device type" >&2
@@ -278,7 +317,8 @@ run_flows() {
 
 failed=0
 for name in "$@"; do
-    slug=$(printf '%s' "$name" | tr '[:upper:] ' '[:lower:]-')
+    # Note that the workflow names each simulator's artifact by this slug.
+    slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
     # An iPad's tab bar floats at the window's top and carries no ids, so
     # its flows open a tab by name (`maestro/subflows/tab.yaml`).

@@ -24,8 +24,8 @@ import { Clock, type Context, Effect, Layer, Option, Redacted, Schema } from "ef
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { hostedFetch } from "../../orpc/handler.js";
 import type { WebServices } from "../../runtime.js";
+import { hostedFetchAsClient } from "../../testing/hosted-client.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
 import { sentryInstallProcedures } from "./sentry-install-procedures.js";
@@ -139,7 +139,7 @@ const standing = (settings: SentryAppSettings | undefined) =>
     yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
     const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-    const procedures = hostedFetch({
+    const procedures = hostedFetchAsClient({
       workspaceSentry: sentryInstallProcedures({
         resolveUserId: (incoming) =>
           Effect.succeed(

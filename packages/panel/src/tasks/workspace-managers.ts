@@ -2,7 +2,7 @@
  * workspace-managers.ts -- the workspace's Managers, as the sidebar's Managers lists them: drawn from the window's live task list, newest started first.
  *
  * A Manager is an agent of kind `manager` on no task, which the live task
- * list carries beside the tasks' agents (`tasklessLiveParam`), so the list
+ * list carries beside the tasks' agents (`TASK_LIST_READ`), so the list
  * is the window's listed agents narrowed to the workspace's unarchived
  * Managers (`@repo/features/workspace-managers-model`, as the iOS app lists
  * them too), read as a live query of their own. It follows the live read, so a Manager made, renamed,

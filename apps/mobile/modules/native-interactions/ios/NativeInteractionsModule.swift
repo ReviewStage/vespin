@@ -499,9 +499,12 @@ private final class StackSubtitleView: UIView {
 /// while the rows scrolled under it. So the list carries a probe that finds
 /// the scroll view it stands beside and sets it on the screen's controller
 /// (`setContentScrollView(_:for:)`). It acts only for a react-native-screens
-/// screen that stands a large title or a search field in its bar, so a
-/// SwiftUI split view's own columns, which SwiftUI follows itself, and a
-/// pushed page's plain inline bar are left as they were.
+/// screen, so a SwiftUI split view's own columns, which SwiftUI follows
+/// itself, are left as they were: a list's only where the screen stands a
+/// large title or a search field in its bar, and a page's own scroll
+/// (`inline`) on an inline bar too, so the bar draws the system's scroll edge
+/// over what scrolls under it rather than a thread's words running clear
+/// under its buttons' glass.
 ///
 /// Note that a pushed page's search field under its inline title, such as a
 /// pull request's Find a file, is the system's own to tuck away as the list
@@ -509,23 +512,31 @@ private final class StackSubtitleView: UIView {
 /// only for the scroll view it follows: unfollowed, the field stood still
 /// over the rows, a row's words drawn clear through it.
 internal struct StackScrollEdgeModifier: ViewModifier, Record {
+  @Field var inline: Bool = false
+
   func body(content: Content) -> some View {
-    content.background(StackScrollEdgeProbe())
+    content.background(StackScrollEdgeProbe(inline: inline))
   }
 }
 
 /// The probe a list carries: an empty view behind it that hands the list's scroll view to the stack's screen each time it's placed or laid out.
 private struct StackScrollEdgeProbe: UIViewRepresentable {
+  let inline: Bool
+
   func makeUIView(context: Context) -> StackScrollEdgeView {
     StackScrollEdgeView()
   }
 
   func updateUIView(_ view: StackScrollEdgeView, context: Context) {
+    view.inline = inline
     view.handOver()
   }
 }
 
 private final class StackScrollEdgeView: UIView {
+  /// Whether a screen whose bar stands an inline title takes the scroll too, as a page's own scroll does.
+  var inline = false
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
@@ -548,21 +559,21 @@ private final class StackScrollEdgeView: UIView {
     handOver()
   }
 
-  /// Sets the list's scroll view as the top edge's on the screen whose bar follows a scroll, where it isn't already.
+  /// Sets the scroll view as the top edge's on the screen whose bar follows it, where it isn't already.
   func handOver() {
     guard window != nil, let screen = followingScreen(), let scrollView = nearestScrollView() else { return }
     if screen.contentScrollView(for: .top) === scrollView { return }
     screen.setContentScrollView(scrollView, for: .top)
   }
 
-  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar follows a scroll: it stands a large title or a search field.
+  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar follows a scroll: it stands a large title or a search field, or any bar for a page's own scroll.
   private func followingScreen() -> UIViewController? {
     var responder: UIResponder? = next
     while let current = responder {
       if let controller = current as? UIViewController, let stack = controller.parent as? UINavigationController {
         let native = NSStringFromClass(type(of: stack)).hasPrefix("RNS")
         let item = controller.navigationItem
-        let follows = item.largeTitleDisplayMode == .always || item.searchController != nil
+        let follows = inline || item.largeTitleDisplayMode == .always || item.searchController != nil
         return native && follows ? controller : nil
       }
       responder = current.next

@@ -205,7 +205,9 @@ builds a control of its own.
   panel's sidebar row draws it in Home's look (`ROW_HEAD_LOOK.HOME`, round
   4, Nov 27, 2026: its 24 pt mark at the layout margin, 44 pt tall, as
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
-  tile with its `KindBadge`, MANAGER or AGENT, after its name; its name,
+  tile with its `KindBadge`, MANAGER or AGENT, after its name, but
+  without the badge under a heading that already names its kind, such as
+  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -307,7 +309,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. In a
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
   compact window's stack, a bar's menu, such as View options or a page's ⋯,
   is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
   switcher stands, so its choices lead with their own marks (a status's ring

@@ -502,33 +502,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       }),
     );
 
-    const workspaces = yield* served(
-      composeWorkspaces({
-        kernel,
-        account,
-        accountId,
-        member,
-        kept,
-        focus,
-        pool,
-        githubMoved: integrations.githubMoved,
-        recordProductEvent: settings.recordProductEvent,
-        tasks: tasks.workspaces,
-        client: {
-          workspaces: workspaceClient,
-          github: new HostedGitHubConnectionClient({
-            serviceBaseUrl: kernel.hostedServiceBaseUrl,
-            credential: account.credential,
-            sessionCredential: account.sessionCredential,
-          }),
-          admin: new HostedAdminClient({
-            serviceBaseUrl: kernel.hostedServiceBaseUrl,
-            sessionCredential: account.sessionCredential,
-          }),
-        },
-      }),
-    );
-
     /** An agent as the task list holds it now; none where it lists no such agent. */
     const agentListed = (agentId: string) =>
       tasks.agentsListed()?.find((agent) => agent.id === agentId);
@@ -608,6 +581,34 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         tasksListed,
         pool,
         agentListed,
+      }),
+    );
+
+    const workspaces = yield* served(
+      composeWorkspaces({
+        kernel,
+        account,
+        accountId,
+        member,
+        kept,
+        focus,
+        pool,
+        githubMoved: integrations.githubMoved,
+        modelsMoved: agents.modelsMoved,
+        recordProductEvent: settings.recordProductEvent,
+        tasks: tasks.workspaces,
+        client: {
+          workspaces: workspaceClient,
+          github: new HostedGitHubConnectionClient({
+            serviceBaseUrl: kernel.hostedServiceBaseUrl,
+            credential: account.credential,
+            sessionCredential: account.sessionCredential,
+          }),
+          admin: new HostedAdminClient({
+            serviceBaseUrl: kernel.hostedServiceBaseUrl,
+            sessionCredential: account.sessionCredential,
+          }),
+        },
       }),
     );
 

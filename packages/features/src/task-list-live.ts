@@ -316,10 +316,7 @@ export function standsLive(
  * none of; beside them, the workspaces holding any task it reaches. It holds
  * the live tasks alone (`standsLive`), as of the instant the service binds
  * (`liveSince`), and their agents. Every agent on no task the account sees
- * stands beside them, unarchived or archived since `liveSince`, carried only
- * to a build that reads a null `taskId` (`HOSTED_API_VERSION` 6 on), which
- * the service binds as `taskless` from the headers the build names itself
- * in. Past a sync id it answers what moved alone (`LIVE_MODE.DELTA`).
+ * stands beside them, unarchived or archived since `liveSince`. Past a sync id it answers what moved alone (`LIVE_MODE.DELTA`).
  * The service answers `unavailable` where its deployment's Realtime is
  * misconfigured.
  */
@@ -329,7 +326,6 @@ export const TASK_LIST_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     liveSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -845,7 +841,6 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    openedAt: row.createdAt,
     ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
     ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
       ? undefined

@@ -45,6 +45,7 @@
 
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
+import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import type {
   AgentChatSendParams,
@@ -1026,7 +1027,18 @@ function useManagerChatBox({
     shown,
   });
 
-  const box = useAgentBox({ agentId: agent.id, agent, agents: control });
+  const runtime = agent.runtime;
+
+  // Note that the goal is not known until the transcript's first page lands, an empty list before it reading as no goal.
+  const goalRunning = useMemo(
+    () =>
+      transcript.pages === 0
+        ? undefined
+        : goalRuns(transcript.messages, transcript.hasOlder, runtime),
+    [transcript.pages, transcript.messages, transcript.hasOlder, runtime],
+  );
+
+  const box = useAgentBox({ agentId: agent.id, agent, agents: control, goalRuns: goalRunning });
   const pictures = useAgentPictureDoor(agent.id);
   const callRoute = useCallRoute(agent.id);
   const computerApps = useMemo(() => computerAppsOf(transcript.messages), [transcript.messages]);
@@ -1757,7 +1769,6 @@ export function ManagerThreadTab({
           item={row.item}
           message={row.message}
           images={asks.inbox.images}
-          clamp={false}
           onView={undefined}
         />
       );

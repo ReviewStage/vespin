@@ -17,6 +17,7 @@ import {
   SHARED_FAILURE_NOTE,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -123,6 +124,7 @@ const LINE_SEPARATOR = " · ";
 const PAYER_WORDS = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
@@ -131,6 +133,7 @@ const PAYER_WORDS = {
 const PLAN_PAYER_KIND = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
 } as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
 
 type PlanPayer = keyof typeof PLAN_PAYER_KIND;
@@ -593,6 +596,7 @@ const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
   [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
 /**
@@ -619,19 +623,23 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` meets it: a model no credential of the
- * account's pays for (`credentialMissing`) runs there all the same where the
- * Mac lists its provider (`MacOffer.providers`, the service's
- * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
- * its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the cloud, and
- * for a provider the Mac runs no harness of, the catalog as read, the same
- * array where nothing changes. Every surface that offers a Start reads its
+ * The catalog as a Start on `device` in a workspace meets it. Gemini's
+ * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
+ * A model no credential of the account's pays for (`credentialMissing`) runs
+ * there all the same where the Mac lists its provider (`MacOffer.providers`,
+ * the service's `macRunsProvider`), since a local agent runs on the Mac's own
+ * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
+ * cloud, and for a provider the Mac runs no harness of, it stands as read.
+ * The same array where nothing changes. Every surface that offers a Start reads its
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
+  read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
+  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
+  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
+
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>

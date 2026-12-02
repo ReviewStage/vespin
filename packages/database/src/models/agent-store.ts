@@ -89,6 +89,12 @@ import {
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { ArchivedByColumnSchema, InstantColumnSchema } from "./columns.js";
 import { deleteConversations } from "./conversation-delete.js";
+import {
+  HANDED_SWITCH_KEY,
+  keptSwitchKeys,
+  pendingSwitchSql,
+  switchPendingSql,
+} from "./handed-switch.js";
 import { settleAgentInboxItems } from "./inbox-settle.js";
 import { pickManagerFace } from "./manager-faces.js";
 import {
@@ -369,6 +375,8 @@ export interface AgentRouting {
   readonly payer: AgentPayer | null;
   /** The starter's subscription a plan payer names, as its latest launch recorded it; null for their first of its kind. */
   readonly subscriptionId: string | null;
+  /** The switch to another provider's harness waiting on the turn under way, as the service wrote it (`handed-switch.ts`); null where none waits. */
+  readonly pendingSwitch: WireValue | null;
 }
 
 /** The columns every read and every `returning` projects, so a row decodes one way whatever wrote it. */
@@ -1195,6 +1203,7 @@ const findAgentRouting = SqlSchema.findOneOption({
     runnerTokenHash: Schema.NullOr(Schema.String),
     payer: Schema.NullOr(PayerColumnSchema),
     subscriptionId: Schema.NullOr(Schema.String),
+    pendingSwitch: Schema.NullOr(WireValueSchema),
   }),
   execute: ({ userId, agentId }) =>
     Database.use((db) =>
@@ -1205,6 +1214,7 @@ const findAgentRouting = SqlSchema.findOneOption({
           runnerTokenHash: agentTable.runnerTokenHash,
           payer: agentTable.payer,
           subscriptionId: agentTable.subscriptionId,
+          pendingSwitch: pendingSwitchSql,
         })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
@@ -1293,8 +1303,46 @@ const updateNativeHanded = SqlSchema.void({
     Database.use((db) =>
       db
         .update(conversations)
-        .set({ nativeHanded: handed })
+        // Note that the switch's keys stand as they were, because only `handed-switch.ts`'s writes move them.
+        .set({ nativeHanded: keptSwitchKeys(handed) })
         .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId))),
+    ),
+});
+
+const updatePendingSwitch = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    pending: Schema.NullOr(WireValueSchema),
+  }),
+  Result: IdRowSchema,
+  execute: ({ userId, conversationId, pending }) =>
+    Database.use((db) =>
+      db
+        .update(conversations)
+        .set({
+          nativeHanded:
+            pending === null
+              ? sql`${conversations.nativeHanded} - ${HANDED_SWITCH_KEY.PENDING}::text`
+              : sql`coalesce(${conversations.nativeHanded}, '{}'::jsonb) || jsonb_build_object(${HANDED_SWITCH_KEY.PENDING}::text, ${JSON.stringify(pending)}::jsonb)`,
+        })
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
+        .returning({ id: conversations.id }),
+    ),
+});
+
+const updateSwitchedBefore = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Result: IdRowSchema,
+  execute: ({ userId, conversationId }) =>
+    Database.use((db) =>
+      db
+        .update(conversations)
+        .set({
+          nativeHanded: sql`(coalesce(${conversations.nativeHanded}, '{}'::jsonb) - ${HANDED_SWITCH_KEY.PENDING}::text) || jsonb_build_object(${HANDED_SWITCH_KEY.BEFORE}::text, ${conversations.nextMessageSeq})`,
+        })
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
+        .returning({ id: conversations.id }),
     ),
 });
 
@@ -1379,11 +1427,16 @@ const findNativeRuntimes = SqlSchema.findAll({
   Result: Schema.Struct({
     conversationId: Schema.String,
     runtime: Schema.Literals(NATIVE_RUNTIMES),
+    pendingSwitch: Schema.NullOr(WireValueSchema),
   }),
   execute: ({ conversationIds }) =>
     Database.use((db) =>
       db
-        .select({ conversationId: conversations.id, runtime: conversations.runtime })
+        .select({
+          conversationId: conversations.id,
+          runtime: conversations.runtime,
+          pendingSwitch: pendingSwitchSql,
+        })
         .from(conversations)
         .where(
           and(
@@ -1415,6 +1468,8 @@ const NativeRouteSchema = Schema.Struct({
   runtime: Schema.Literals(NATIVE_RUNTIMES),
   /** Null for an agent from before the column. */
   payer: Schema.NullOr(PayerColumnSchema),
+  /** Whether a switch to another provider's harness waits on the turn under way (`handed-switch.ts`). */
+  switchPending: Schema.Boolean,
 });
 
 const findNativeRoute = SqlSchema.findOneOption({
@@ -1423,7 +1478,11 @@ const findNativeRoute = SqlSchema.findOneOption({
   execute: ({ conversationId }) =>
     Database.use((db) =>
       db
-        .select({ runtime: conversations.runtime, payer: agentTable.payer })
+        .select({
+          runtime: conversations.runtime,
+          payer: agentTable.payer,
+          switchPending: switchPendingSql,
+        })
         .from(agentTable)
         .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
         .where(
@@ -1647,7 +1706,6 @@ const AgentsOfWorkspaceSchema = Schema.Struct({
   words: Schema.NullOr(Schema.String),
   includeArchived: Schema.Boolean,
   archivedOnly: Schema.Boolean,
-  onTaskOnly: Schema.Boolean,
   startedBy: Schema.NullOr(Schema.String),
   manager: Schema.NullOr(Schema.Boolean),
   automation: Schema.NullOr(Schema.Boolean),
@@ -1713,7 +1771,6 @@ function ofReachedWorkspace(request: typeof AgentsOfWorkspaceSchema.Type) {
   return and(
     agentVisibleTo(userId),
     eq(agentTable.organizationId, organizationId),
-    request.onTaskOnly ? isNotNull(agentTable.taskId) : undefined,
     request.startedBy === null ? undefined : eq(agentTable.userId, request.startedBy),
     // Note that a pilot stored before Pilot was removed reads as a coder, so only a Manager is matched by kind.
     request.manager === null
@@ -2633,8 +2690,6 @@ interface WorkspaceAgentsAsked {
   readonly includeArchived?: boolean;
   /** Only the archived agents; `includeArchived` must ask for them too. */
   readonly archivedOnly?: boolean;
-  /** Only the agents on a task, for a reader that reads none on no task; every agent where unsaid. */
-  readonly onTaskOnly?: boolean;
   /** Only the agents this member started, by their account's id; every member's where unsaid. */
   readonly startedBy?: string;
   /** Only the Managers where true, only the coding agents where false; both where unsaid. */
@@ -2666,7 +2721,6 @@ function workspaceRequest(userId: string, organizationId: string, options: Works
     words: options.words ?? null,
     includeArchived: options.includeArchived ?? false,
     archivedOnly: options.archivedOnly ?? false,
-    onTaskOnly: options.onTaskOnly ?? false,
     startedBy: options.startedBy ?? null,
     manager: options.manager ?? null,
     automation: options.automation ?? null,
@@ -3659,19 +3713,31 @@ export function readVisibleAgentWorkspace(
   );
 }
 
+/** A native conversation's runtime, and the switch to another provider's harness waiting on its turn, as the service wrote it; null where none waits. */
+export interface NativeRuntimeStanding {
+  readonly runtime: (typeof NATIVE_RUNTIMES)[number];
+  readonly pendingSwitch: WireValue | null;
+}
+
 /**
- * The native runtime of each conversation named, keyed by conversation;
- * one on the retired runtime, or from before the column, is absent. Only for ids a gate
- * already read, as above.
+ * The native runtime of each conversation named, with the switch waiting
+ * on its turn, keyed by conversation; one on the retired runtime, or from
+ * before the column, is absent. Only for ids a gate already read, as above.
  */
 export function nativeRuntimesOfReached(
   conversationIds: readonly string[],
-): AgentStoreEffect<ReadonlyMap<string, (typeof NATIVE_RUNTIMES)[number]>> {
+): AgentStoreEffect<ReadonlyMap<string, NativeRuntimeStanding>> {
   if (conversationIds.length === 0) return Effect.succeed(new Map());
 
   return Effect.map(
     findNativeRuntimes({ conversationIds }),
-    (rows) => new Map(rows.map((row) => [row.conversationId, row.runtime])),
+    (rows) =>
+      new Map(
+        rows.map((row) => [
+          row.conversationId,
+          { runtime: row.runtime, pendingSwitch: row.pendingSwitch },
+        ]),
+      ),
   );
 }
 
@@ -3759,12 +3825,31 @@ export function readNativeHanded(target: ConversationTarget): AgentStoreEffect<W
   );
 }
 
-/** What the turns' messages have handed the harness's session, written over whatever stood; nothing for a conversation the account does not hold. */
+/** What the turns' messages have handed the harness's session, written over whatever stood but a switch's own keys (`handed-switch.ts`); nothing for a conversation the account does not hold. */
 export function recordNativeHanded(
   target: ConversationTarget,
   handed: WireValue,
 ): AgentStoreEffect<void> {
   return updateNativeHanded({ ...target, handed });
+}
+
+/** The switch to another provider's harness that waits on the conversation's turn under way, written over any that waited, or none to let it go; answers whether the account holds the conversation. */
+export function recordPendingSwitch(
+  target: ConversationTarget,
+  pending: WireValue | null,
+): AgentStoreEffect<boolean> {
+  return Effect.map(updatePendingSwitch({ ...target, pending }), (rows) => rows.length > 0);
+}
+
+/**
+ * The conversation marked switched to another harness as it stands now:
+ * its next message's sequence kept as the one no rewind or fork reaches
+ * before (`standsBeforeSwitch`), and the switch that waited let go. Its
+ * write takes the conversation's row lock first, as every write of a
+ * conversation's does; answers whether the account holds the conversation.
+ */
+export function recordConversationSwitched(target: ConversationTarget): AgentStoreEffect<boolean> {
+  return Effect.map(updateSwitchedBefore(target), (rows) => rows.length > 0);
 }
 
 /** The digest of the runner's bearer recorded on the agent's conversation, as a launch of its runner numbered past every one before it (`agent.runner_launch`), or null to retire it; answers whether the account reached the agent. */

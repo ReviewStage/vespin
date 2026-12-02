@@ -32,7 +32,7 @@ import {
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { FaceSheet } from "../agents/face-ask.js";
-import { useAgentRepositories, useFollowedAgent } from "../agents/use-agent.js";
+import { useAgentRepositories, useAgentTranscript, useFollowedAgent } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
@@ -218,7 +218,7 @@ export function NewManagerScreen() {
   const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick();
+  const model = useModelPick(workspace?.id);
   const create = useCreateManager(workspace?.id);
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");
@@ -390,6 +390,8 @@ export function ManagerSettingsScreen() {
   const agent = useFollowedAgent(agentId);
   const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
+  // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
+  useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);

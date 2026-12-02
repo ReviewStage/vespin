@@ -554,6 +554,22 @@ export function readGoal(
 }
 
 /**
+ * Whether the agent's goal runs, as its transcript reads it (`readGoal`):
+ * set and active, and not marked ended by a later turn; a paused, settled,
+ * or cleared goal runs no more. While one runs, the model chip offers no
+ * other harness's models, since a switch is refused until it ends.
+ */
+export function goalRuns(
+  messages: readonly AgentTranscriptMessage[],
+  older: boolean,
+  runtime: AgentRuntime | undefined,
+): boolean {
+  const { goal } = readGoal(messages, older, goalReachOf(runtime));
+
+  return goal?.state === AGENT_GOAL_STATE.ACTIVE && goal.ended !== true;
+}
+
+/**
  * The goal as the row shows it: as the transcript leaves it, moved by the
  * newest ask the harness has not answered for `GOAL_ASK_WAIT_MS` after it
  * went, then by each goal line still on its way (`going`, their words). Note

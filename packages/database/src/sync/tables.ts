@@ -267,10 +267,20 @@ export const voiceCallSync = defineSyncTable(voiceCallTable, {
 
 /**
  * A message of a Manager's chat, on the Manager's topic, so the chat's live
- * read (`managerChat`) hears a message written, edited, or deleted.
+ * read (`managerChat`) hears a message written, edited, or deleted, and,
+ * through the Manager, on its workspace's Manager chats, so a member's
+ * threads hear a Manager made since their read looked its Managers up.
  */
 export const managerChatMessageSync = defineSyncTable(managerChatMessage, {
-  topics: [{ kind: TOPIC.AGENT, column: managerChatMessage.agentId }],
+  topics: [
+    { kind: TOPIC.AGENT, column: managerChatMessage.agentId },
+    {
+      through: agentTable,
+      key: agentTable.id,
+      by: managerChatMessage.agentId,
+      topics: [{ kind: TOPIC.WORKSPACE_MANAGER_CHATS, column: agentTable.organizationId }],
+    },
+  ],
 });
 
 /**

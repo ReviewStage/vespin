@@ -8,12 +8,13 @@ import {
   setPlanStatus,
   setPlanUsage,
 } from "@repo/database/models/provider-key-store";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import {
   accountChatGptDeviceLogin,
   accountProviderKey,
 } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -75,6 +76,9 @@ const KEY = {
   ANTHROPIC: "sk-ant-api03-test-key-0000000000000000wxyz",
   OPENAI: "sk-proj-test-key-00000000000000000000abcd",
   CURSOR: "crsr_test-key-0000000000000000000000000mnop",
+  // Note that Google's keys are built here, since a literal spelled as one reads as a leaked credential.
+  GOOGLE: `${"AIza"}${"0".repeat(31)}qrst`,
+  GOOGLE_UNKNOWN: `${"AIza"}${"0".repeat(31)}uvwx`,
 } as const;
 
 const PROVIDER_URL = {
@@ -164,11 +168,19 @@ const ACCEPTING: ProviderAnswers = new Map([
   [KEY.ANTHROPIC, HTTP_STATUS.OK],
   [KEY.OPENAI, HTTP_STATUS.OK],
   [KEY.CURSOR, HTTP_STATUS.OK],
+  [KEY.GOOGLE, HTTP_STATUS.OK],
+  // Note that Google answers a key it does not know with a 400, never a 401.
+  [KEY.GOOGLE_UNKNOWN, HTTP_STATUS.BAD_REQUEST],
 ]);
 
 /** The key a recorded check carried, read from whichever header its provider reads. */
 function keyOf(headers: Headers): string {
-  return headers.get("x-api-key") ?? headers.get("authorization")?.replace(/^Bearer /u, "") ?? "";
+  return (
+    headers.get("x-api-key") ??
+    headers.get("x-goog-api-key") ??
+    headers.get("authorization")?.replace(/^Bearer /u, "") ??
+    ""
+  );
 }
 
 /** What a fast check asks Anthropic for: the model, at fast speed, for one token. */
@@ -308,6 +320,10 @@ const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVer
 
 /** A build that reads a Cursor key: every build the floor serves. */
 const CURSOR_READ = HOSTED_API_VERSION;
+
+/** The first build that reads a Gemini key, and the one before it. */
+const GEMINI_READ = 12;
+const BEFORE_GEMINI = GEMINI_READ - 1;
 
 /** The account with its Cursor experiment on, as a builder of Cursor turns it on. */
 const turnCursorOn = (userId: string) =>
@@ -690,6 +706,75 @@ it.layer(getTestDB())("the provider keys route", (it) => {
   );
 
   it.effect(
+    "a Gemini key is refused unasked until a workspace the member is in turns Gemini on, and from a build before Gemini's; kept once checked with Google, and answered to Gemini's builds alone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask, checks } = yield* openAccounts({ ring: KEK.ONE });
+
+        const invalidRequest = refusal(
+          HOSTED_HTTP_STATUS.BAD_REQUEST,
+          HOSTED_API_ERROR.INVALID_REQUEST,
+        );
+
+        const refusedOf = (answered: Answer) => ({ status: answered.status, body: answered.body });
+
+        const off = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ));
+        // Note that another member's workspace turning it on opens nothing to the owner.
+        const elsewhere = yield* openWorkspace(other);
+        yield* setWorkspaceExperiment({
+          organizationId: elsewhere,
+          experiment: EXPERIMENT.GEMINI,
+          on: true,
+          by: other,
+        });
+
+        const notTheirs = yield* ask(
+          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ),
+        );
+
+        const workspace = yield* openWorkspace(owner);
+        yield* setWorkspaceExperiment({
+          organizationId: workspace,
+          experiment: EXPERIMENT.GEMINI,
+          on: true,
+          by: owner,
+        });
+
+        const olderBuild = yield* ask(
+          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, BEFORE_GEMINI),
+        );
+
+        assert.deepEqual(refusedOf(off), invalidRequest);
+        assert.deepEqual(refusedOf(notTheirs), invalidRequest);
+        assert.deepEqual(refusedOf(olderBuild), invalidRequest);
+        assert.equal(checks.length, 0, "Google is never asked about a key it may not keep");
+
+        const unknown = yield* ask(
+          save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE_UNKNOWN, GEMINI_READ),
+        );
+
+        const kept = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, KEY.GOOGLE, GEMINI_READ));
+
+        assert.equal(keysOf(unknown).rejected, PROVIDER_KEY_REJECTION.INVALID);
+        assert.deepEqual(
+          checks.map((check) => [new URL(check.url).origin, check.headers.get("x-goog-api-key")]),
+          [
+            ["https://generativelanguage.googleapis.com", KEY.GOOGLE_UNKNOWN],
+            ["https://generativelanguage.googleapis.com", KEY.GOOGLE],
+          ],
+        );
+        assert.deepEqual(
+          keysOf(kept).keys.map((key) => [key.provider, key.status]),
+          [[PROVIDER_KEY_PROVIDER.GOOGLE, PROVIDER_KEY_STATUS.VERIFIED]],
+        );
+        assert.deepEqual(
+          keysOf(yield* ask(request(owner, { apiVersion: BEFORE_GEMINI }))).keys,
+          [],
+        );
+      }),
+  );
+
+  it.effect(
     "a Cursor key is refused as an invalid request, unasked and unkept, until the account turns Cursor on, and kept once it has",
     () =>
       Effect.gen(function* () {
@@ -714,28 +799,6 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           keysOf(kept).keys.map((key) => [key.provider, key.status]),
           [[PROVIDER_KEY_PROVIDER.CURSOR, PROVIDER_KEY_STATUS.VERIFIED]],
         );
-      }),
-  );
-
-  it.effect(
-    "a build that names no API version, so cannot be known to read a Cursor key, is answered the account's other keys without it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts({ ring: KEK.ONE });
-        yield* turnCursorOn(owner);
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.ANTHROPIC, KEY.ANTHROPIC, CURSOR_READ));
-        yield* ask(save(owner, PROVIDER_KEY_PROVIDER.CURSOR, KEY.CURSOR, CURSOR_READ));
-
-        const providersFor = (apiVersion: number | undefined) =>
-          Effect.map(ask(request(owner, { apiVersion })), (answered) =>
-            keysOf(answered).keys.map((key) => key.provider),
-          );
-
-        assert.deepEqual(yield* providersFor(undefined), [PROVIDER_KEY_PROVIDER.ANTHROPIC]);
-        assert.deepEqual(yield* providersFor(CURSOR_READ), [
-          PROVIDER_KEY_PROVIDER.ANTHROPIC,
-          PROVIDER_KEY_PROVIDER.CURSOR,
-        ]);
       }),
   );
 
@@ -863,7 +926,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         assert.deepEqual(
           ofAnswer(
             yield* ask(
-              request(owner, { method: "PUT", body: { provider: "google", key: KEY.OPENAI } }),
+              request(owner, { method: "PUT", body: { provider: "mistral", key: KEY.OPENAI } }),
             ),
           ),
           invalid,
@@ -872,7 +935,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           ofAnswer(yield* ask(save(owner, PROVIDER_KEY_PROVIDER.OPENAI, "sk-short"))),
           invalid,
         );
-        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "google"))), invalid);
+        assert.deepEqual(ofAnswer(yield* ask(remove(owner, "mistral"))), invalid);
         assert.deepEqual(
           ofAnswer(yield* ask(request(undefined))),
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
