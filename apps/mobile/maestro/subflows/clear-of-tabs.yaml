@@ -1,4 +1,4 @@
-# clear-of-tabs.yaml -- moves the list up a quarter of the window where the row `ROW` stands no higher than the iPhone's tab bar, or New task's round floating over it, so a tap on it lands on the row rather than on a tab or the round.
+# clear-of-tabs.yaml -- moves the list up a quarter of the window where the row `ROW` stands no higher than the iPhone's tab bar, so a tap on it lands on the row rather than on a tab.
 #
 # Note that a scroll down stops as soon as the row shows, at the window's
 # foot, under the tab bar, where a tap opens the tab instead. The row is let
@@ -47,26 +47,4 @@ env:
                 start: "50%, 60%"
                 end: "50%, 35%"
                 duration: 800
-# Note that a tab root's list on a compact window stands New task's round
-# over its trailing foot, above the bar (`new-task-floating`), so a row
-# clear of the bar can still stand under the round, and a press at its
-# trailing end, such as a repository header's +, opened New task through
-# the round instead (tasks-headers' "New task in ledger", run 46764176803);
-# such a row is moved up too, measured against the round once the list
-# settles.
-- waitForAnimationToEnd
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-      visible:
-        id: "new-task-floating"
-      notVisible:
-        text: "${ROW}"
-        above:
-          id: "new-task-floating"
-    commands:
-      - swipe:
-          start: "50%, 60%"
-          end: "50%, 35%"
-          duration: 800
 - waitForAnimationToEnd
