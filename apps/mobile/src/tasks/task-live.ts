@@ -32,8 +32,3 @@ export function useTaskLive(taskId: string | undefined): boolean {
 
   return useQuery({ ...appStateQuery, select }).data === true;
 }
-
-/** Whether the task list stands as the service answered it this session, so a task it does not name is not there. */
-export function useTaskListLive(): boolean {
-  return useQuery({ ...appStateQuery, select: listLive }).data === true;
-}

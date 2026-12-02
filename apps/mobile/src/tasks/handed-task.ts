@@ -1,12 +1,12 @@
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListLive } from "./task-live.js";
-import { useTaskRowRead } from "./task-windows.js";
+import { useTaskRow } from "./task-windows.js";
 
 const HAND_LIFE_MILLIS = 3000;
 
@@ -47,8 +47,16 @@ export function useHandTask(): (task: TaskSummary) => void {
 
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
-  const read = useTaskRowRead(taskId);
-  const listLive = useTaskListLive();
+  const row = useTaskRow(taskId);
+
+  const { data: gone = false } = useQuery({
+    ...appStateQuery,
+    select: (state: AppStateSnapshot) => {
+      const held = taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows;
+
+      return held !== undefined && "gone" in held;
+    },
+  });
 
   const [taken] = useState(() =>
     taskId !== undefined &&
@@ -64,6 +72,5 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
     if (taken !== undefined && handed === taken) handed = undefined;
   }, [taken]);
 
-  // Note that only a list the service answered this session says the task is gone; a kept list without it is an earlier session's, which may predate the task.
-  return read.row ?? (read.answered && listLive ? undefined : taken?.task);
+  return row ?? (gone ? undefined : taken?.task);
 }
