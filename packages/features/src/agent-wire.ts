@@ -119,6 +119,8 @@ export const AGENT_BOUNDS = {
   MAX_SERVER_CHARS: 64,
   /** The most messages one page of a transcript carries; a page with fewer holds everything past its cursor as the transcript stood when it was read. */
   MESSAGES_PAGE: 200,
+  /** The most messages a transcript's newest page carries, the page a tab opens on, below which every page carries `MESSAGES_PAGE`; a device keeps no fewer of a transcript's newest messages than this across a launch, so the page that replaces them draws nothing above them. */
+  NEWEST_PAGE: 50,
   /**
    * The most characters a tool part's output, as JSON text, or a reasoning
    * part's words may spell on a transcript page a reader asked cut: past it

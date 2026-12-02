@@ -12,6 +12,9 @@ const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqlite
 
 const NAME = { read: "managerThreads", version: 1, key: "user-dana" };
 
+/** One answer kept per read, each at most a kept answer's room. */
+const BOUND = { entries: 1, characters: HELD_KEPT_CHARACTERS_EACH };
+
 it.effect(
   "an answer too large to keep lets go of the answer kept before it, so a launch never draws what the service has since replaced",
   () =>
@@ -20,10 +23,10 @@ it.effect(
         const root = yield* temporaryDirectoryScoped();
         const store = localHeldKept(yield* openLocalDatabase(root, "account-1"));
 
-        yield* store.kept(NAME, '{"threads":[]}', 1);
+        yield* store.kept(NAME, '{"threads":[]}', BOUND);
         assert.equal(yield* store.loaded(NAME), '{"threads":[]}');
 
-        yield* store.kept(NAME, `"${"x".repeat(HELD_KEPT_CHARACTERS_EACH)}"`, 1);
+        yield* store.kept(NAME, `"${"x".repeat(HELD_KEPT_CHARACTERS_EACH)}"`, BOUND);
         assert.equal(yield* store.loaded(NAME), undefined);
       }),
     ).pipe(Effect.provide(platform)),
