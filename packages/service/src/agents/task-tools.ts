@@ -50,6 +50,7 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
 } from "./agent-tools.js";
+import { answerReachOf, answers } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
@@ -185,10 +186,17 @@ export function runReadTask(
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, text, saved, brief } = stored.value;
+      const { task, ownerId, githubAccess, text, saved, brief } = stored.value;
+      const reach = yield* answerReachOf(callerAgent(call.caller));
+
+      // A task the readers of a coding agent's transcript could not all see reads as none, and so does a block on one.
+      if (!answers(reach, { id: task.id, githubAccess, ownerId, repository: task.repository })) {
+        return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
+      }
+
       const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
       const description = cutOnLine(text, DESCRIPTION_TEXT_READ_CHARS);
-      const blocks = yield* taskBlockReadings(userId, task);
+      const blocks = yield* taskBlockReadings(userId, task, reach);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
       const managers = yield* answerableManagersOf(call.caller, [task]);
