@@ -127,6 +127,17 @@ env:
           file: subflows/to-row.yaml
           env:
             ROW: Usage alerts
+      # Note that Usage alerts is the last task Home lists, so a scroll down
+      # stops with it low on the window, its top over the Search tab's
+      # while its row runs under it, which `to-row.yaml`'s check of top
+      # edges reads as clear, and its swipe's Mark done stood under the tab
+      # and opened Search (run 46961297240, dark); the list is drawn up to
+      # its end, where the room it keeps for the floating round stands the
+      # row over the bar.
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 30%"
+          duration: 800
       - waitForAnimationToEnd
       - swipe:
           from: "Usage alerts"
