@@ -196,6 +196,9 @@ export type RowChoosing = {
   readonly onChoose: (ids: readonly string[]) => void;
 };
 
+/** What a pick list hands the native list between taps: no row, one array kept so a render that hands it again changes nothing. */
+const NO_PICK_ECHO: readonly string[] = [];
+
 /**
  * A list a tap picks rows in rather than opening them, as iOS's own pick
  * lists check choices: the rows picked, by their ids, and what a tap on a
@@ -299,11 +302,6 @@ function selectedId(selection: readonly (string | number)[]): string | undefined
   const first = selection[0];
 
   return Predicate.isString(first) ? first : undefined;
-}
-
-/** The row a tap on a pick list ticked: the one row its selection names, past the number standing for its last tap, which a ⌘-click on an iPad's pointer may keep beside it. */
-function tappedId(selection: readonly (string | number)[]): string | undefined {
-  return selection.find(Predicate.isString);
 }
 
 /** What a list paints under itself: the brand's ground, never the system's grays. */
@@ -417,8 +415,12 @@ export function RowList({
 
   const holds = holdsRows || newAbove !== undefined;
 
-  // Note that a pick list hands the native list the count of its taps as its selection, a number no row's tag is, raised on every tap, because the native list keeps its own copy of the selection and takes ours only when what we hand it changes. A tap's row stands in that copy until we hand it something new, and a row standing there takes no second tap, so each tap must hand it one new value. Handing it the row and then none in two renders, as it once did, reached SwiftUI as one change from none to none whenever the two landed together, leaving the row standing there, so a tap on the row just unticked never ticked it again.
-  const [pickTaps, setPickTaps] = useState(0);
+  // Note that a pick list hands the list the row just tapped for one render and then none, because the native list keeps its own selection and lets it go only when the selection it is handed changes, so a second tap on the same row, or a tap on a row unpicked elsewhere, never reached the holder while it was handed none throughout.
+  const [pickEcho, setPickEcho] = useState<readonly string[]>(NO_PICK_ECHO);
+
+  useEffect(() => {
+    if (pickEcho !== NO_PICK_ECHO) setPickEcho(NO_PICK_ECHO);
+  }, [pickEcho]);
 
   const pickedIds = useMemo(
     () => (picking === undefined ? undefined : new Set(picking.picked)),
@@ -438,7 +440,7 @@ export function RowList({
         choosing !== undefined
           ? [...choosing.chosen]
           : picking !== undefined
-            ? [pickTaps]
+            ? [...pickEcho]
             : selected === undefined
               ? []
               : [selected]
@@ -464,10 +466,10 @@ export function RowList({
 
         // Note that a pick list holds no selection of the system's, so each tap reports its one row, which the holder picks or lets go.
         if (picking !== undefined) {
-          const id = tappedId(selection);
+          const id = selectedId(selection);
 
           if (id === undefined) return;
-          setPickTaps((taps) => taps + 1);
+          setPickEcho([id]);
           picking.onPick(id);
 
           return;
