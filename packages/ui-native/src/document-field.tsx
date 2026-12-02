@@ -714,6 +714,15 @@ export function DocumentField({
   const onMediaElsewhere = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) =>
     media?.videoAt(nativeEvent.address)?.onOpenElsewhere?.();
 
+  // Note that a recording the system's player could not read under its header is told to the page as the read rows' player tells it, which reads it once more under a renewed header and stands it unread after that.
+  const pictureEvents = usePictureEvents();
+
+  const onMediaFailed = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) => {
+    const file = shelf?.held.find((each) => each.address === nativeEvent.address)?.file;
+
+    if (file !== undefined) pictureEvents?.failed(file);
+  };
+
   const look = {
     text: colors.TEXT,
     placeholder: colors.TEXT_MUTED,
@@ -906,6 +915,7 @@ export function DocumentField({
         onLines={onLines}
         onFocusChange={onFocusChange}
         onMediaElsewhere={onMediaElsewhere}
+        onMediaFailed={onMediaFailed}
       />
       {shelf?.reads.map((each) => (
         <SourceReader key={each.address} read={each} onLanded={onLanded} />

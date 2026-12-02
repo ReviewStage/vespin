@@ -145,6 +145,8 @@ final class MediaShelf {
   var relay: ((String) -> Void)?
   /// Opens a recording the system's player cannot play where it plays, by its address.
   var elsewhere: ((String) -> Void)?
+  /// Tells that a recording read under a header could not be read, by its address, so the page reads it once more under a renewed header, as the read rows' player does.
+  var failed: ((String) -> Void)?
 
   func media(_ address: String) -> Media {
     held[address] ?? Media(kind: .reading)
@@ -190,8 +192,8 @@ final class MediaShelf {
 
   /// Reads a picture's size from its file's header, or a video's from its track, without decoding a frame; the lines standing it are laid out again where the size differs from the one they were laid at.
   private func readSize(of address: String, _ media: Media) {
-    // Note that only a file of the app's caches is read for its size, never an address on the web, whose read would wait on the network.
-    guard let file = media.file, file.isFileURL, media.kind == .picture || media.kind == .video else { return }
+    // Note that a picture is read for its size from a file of the app's caches alone, never from an address on the web, which a picture read under a header is landed as before it is handed here; a video is read from the service's address too, under the header its read carries, off the main thread, since the system's player reads it from there anyway.
+    guard let file = media.file, media.kind == .video || (media.kind == .picture && file.isFileURL) else { return }
 
     let landed: (CGSize?) -> Void = { [weak self] size in
       DispatchQueue.main.async {
@@ -207,7 +209,8 @@ final class MediaShelf {
       return
     }
 
-    Task.detached(priority: .userInitiated) { landed(await videoSize(file)) }
+    let asset = media.asset(file)
+    Task.detached(priority: .userInitiated) { landed(await videoSize(asset)) }
   }
 }
 
@@ -224,8 +227,7 @@ private func pictureSize(_ file: URL) -> CGSize? {
 }
 
 /// A video file's size as it plays, turned as its track turns it; none where it holds no video track.
-private func videoSize(_ file: URL) async -> CGSize? {
-  let asset = AVURLAsset(url: file)
+private func videoSize(_ asset: AVURLAsset) async -> CGSize? {
   guard let track = try? await asset.loadTracks(withMediaType: .video).first,
     let loaded = try? await track.load(.naturalSize, .preferredTransform)
   else { return nil }
@@ -511,8 +513,17 @@ final class MediaView: UIView {
     let wanted = media
     // Note that a frame asked for before the size was read lands after the one asked at that size only to be dropped, so it never draws over it.
     let sized = size
-    generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, _ in
-      guard let image else { return }
+    generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, error in
+      guard let image else {
+        // Note that a frame a header no longer opens, as one past its hour does, asks the page for a renewed one.
+        if error != nil, !wanted.headers.isEmpty {
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.media == wanted else { return }
+            self.shelf?.failed?(self.run.address)
+          }
+        }
+        return
+      }
       DispatchQueue.main.async {
         guard let self, self.media == wanted, self.size == sized, self.near else { return }
         self.picture.image = UIImage(cgImage: image)
@@ -537,8 +548,16 @@ final class MediaView: UIView {
     }
 
     Task { @MainActor [weak self] in
-      let playable = (try? await wanted.asset(file).load(.isPlayable)) ?? true
+      var playable = true
+      var unread = false
+      do { playable = try await wanted.asset(file).load(.isPlayable) } catch { unread = true }
       guard let self, self.media == wanted else { return }
+
+      // Note that a recording a header no longer opens, as one past its hour does, asks the page for a renewed header rather than playing nothing.
+      if unread, !wanted.headers.isEmpty {
+        self.shelf?.failed?(self.run.address)
+        return
+      }
 
       guard playable else {
         if wanted.elsewhere { self.shelf?.elsewhere?(self.run.address) }

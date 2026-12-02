@@ -194,6 +194,10 @@ interface NativeDocumentFieldProps {
   readonly onMediaElsewhere?:
     | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
     | undefined;
+  /** A recording read under a header could not be read, by its address, as one past its header's hour cannot, so the page reads it once more under a renewed one. */
+  readonly onMediaFailed?:
+    | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
+    | undefined;
   /** The caret's line around it, after each edit and each move of the caret. */
   readonly onCaret: (event: NativeSyntheticEvent<CaretLine>) => void;
   readonly onLines: (

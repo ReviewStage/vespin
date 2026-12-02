@@ -637,6 +637,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   let onFocusChange = EventDispatcher()
   let onLinkAsk = EventDispatcher()
   let onMediaElsewhere = EventDispatcher()
+  let onMediaFailed = EventDispatcher()
   let onCaret = EventDispatcher()
   let onComment = EventDispatcher()
 
@@ -762,6 +763,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     textView.delegate = self
     media.relay = { [weak self] address in self?.relayMedia(address) }
     media.elsewhere = { [weak self] address in self?.onMediaElsewhere(["address": address]) }
+    media.failed = { [weak self] address in self?.onMediaFailed(["address": address]) }
     // Note that each paragraph is laid out by a fragment that draws its item's mark, since the system's list markers draw in the words' full ink at their own size.
     textView.textLayoutManager?.delegate = self
     textView.addSubview(endMark)
