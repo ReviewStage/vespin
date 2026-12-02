@@ -2617,9 +2617,9 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-// Note that the regression this catches is a read of the agent asked before its delete, landing after it, drawing the deleted agent again in the page still standing.
+// Note that the regression this catches is a read of the agent asked before its delete, landing after it, drawing the deleted agent again in the page still standing, or that page left reading for good once that read is dropped.
 it.effect(
-  "an agent's own read asked before its delete and answered after it draws nothing of it",
+  "an agent's own read asked before its delete and answered after it draws nothing of it, and stands refused for good",
   () =>
     Effect.gen(function* () {
       const { acts, shownAgents, holdAgentPage } = yield* subject();
@@ -2638,6 +2638,8 @@ it.effect(
       const read = isRecord(told) ? told[AGENT_ID] : undefined;
 
       assert.equal(isRecord(read) ? read.rows : undefined, undefined);
+      // Note that the page still holding it stands refused for good, so it offers Try again rather than reading on with nothing to read.
+      assert.equal(isRecord(read) ? read.failed : undefined, true);
     }).pipe(Effect.scoped),
 );
 

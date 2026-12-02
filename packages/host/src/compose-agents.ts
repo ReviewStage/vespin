@@ -1535,7 +1535,7 @@ function composed(
         // Note that what the device kept of the agent's transcript, chat, and own read goes with it, so a link to it never draws the messages deleted, or names the agent.
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
-        yield* shownAgents.forget(agentId);
+        yield* shownAgents.forget(agentId, agentGoneFacts(undefined));
 
         return { answer, txid: answer.txid };
       }),
