@@ -30,7 +30,8 @@ import { DIFF_ROW, type DiffHunk, LOCKFILE_NAMES, patchHunks } from "./diff-hunk
  * is read as the newline it meant (`unescapeLiteralNewlines`). What a
  * chapter draws is its own hunks out of each file's patch
  * (`chapterPatches`), with the review threads on them (`threadInChapter`)
- * and the lines they change (`chapterLineCounts`).
+ * and the lines they change (`chapterLineCounts`); it is viewed once every
+ * file it draws is marked viewed on GitHub (`chapterViewed`).
  */
 
 /** What a chapter is: a step of the story a model told, or the fixed "Other changes" chapter that closes it. */
@@ -426,6 +427,22 @@ export function chapterPatches(
       },
     ];
   });
+}
+
+/** The paths of the files a chapter draws, in the order it first names each. */
+export function chapterPaths(
+  chapter: Chapter,
+  files: readonly AgentChangedFile[],
+): readonly string[] {
+  return chapterPatches(chapter, files).map((file) => file.path);
+}
+
+/** Whether every file of a chapter is marked viewed; never for a chapter that holds none. */
+export function chapterViewed(
+  paths: readonly string[],
+  viewed: (path: string) => boolean,
+): boolean {
+  return paths.length > 0 && paths.every(viewed);
 }
 
 /** Whether a line stands among the lines a hunk counts from `start`. */

@@ -8,6 +8,8 @@ import {
   chapterHunks,
   chapterLineCounts,
   chapterPatches,
+  chapterPaths,
+  chapterViewed,
   type LineRef,
   threadInChapter,
 } from "@repo/features/pull-request-chapters";
@@ -113,9 +115,7 @@ import { apiKeyWords } from "./agent-model.js";
 import { typingInto } from "./changes-list.js";
 import {
   chapterMarks,
-  chapterPaths,
   chapterThreadCount,
-  chapterViewed,
   drawnLines,
   firstLineRef,
   lineRefLabel,

@@ -15,7 +15,9 @@ import {
   chapterHunks,
   chapterLineCounts,
   chapterPatches,
+  chapterPaths,
   chapterSchema,
+  chapterViewed,
   coverHunks,
   HEADER_ONLY_OLD_START,
   type HunkRef,
@@ -290,6 +292,19 @@ test("a chapter holding one hunk of a file draws that hunk alone, and one naming
   assert.deepEqual([seats?.additions, seats?.deletions], [1, 0]);
   assert.deepEqual(chapterPatches(story("Assets", [logo, moved]), FILES), [LOGO, MOVED]);
   assert.deepEqual(chapterPatches(story("Wrong start", [{ ...logo, oldStart: 3 }]), FILES), []);
+});
+
+test("a chapter is viewed once every file it draws is, so a file two chapters share is viewed in both; one drawing no file is never viewed", () => {
+  const viewed = new Set([SEATS.path, LOGO.path]);
+  const isViewed = (path: string) => viewed.has(path);
+
+  assert.equal(chapterViewed(chapterPaths(story("First", [seatsFirst]), FILES), isViewed), true);
+  assert.equal(chapterViewed(chapterPaths(story("Second", [seatsSecond]), FILES), isViewed), true);
+  assert.equal(
+    chapterViewed(chapterPaths(story("Seats", [seatsSecond, added]), FILES), isViewed),
+    false,
+  );
+  assert.equal(chapterViewed(chapterPaths(story("Gone", []), FILES), isViewed), false);
 });
 
 /** A review thread on `src/seats.ts`, on the new side's line given unless told otherwise. */

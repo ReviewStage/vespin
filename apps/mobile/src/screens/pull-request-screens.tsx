@@ -28,6 +28,7 @@ import {
 } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
+import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import {
   CHAPTERS_SHOWN,
   CHAPTERS_WORDS,
@@ -150,7 +151,15 @@ import {
   usePullRequestWrites,
   useReviewOptions,
 } from "../pull-requests/use-pull-request.js";
-import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
+import {
+  type PullRequestChangesHeld,
+  usePullRequestChangesHeld,
+} from "../pull-requests/use-pull-request-changes.js";
+import {
+  type PullRequestChapters,
+  usePullRequestChapters,
+} from "../pull-requests/use-pull-request-chapters.js";
+import { usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -356,13 +365,54 @@ function methodsOffered(pullRequest: AgentOverviewPullRequest | undefined): read
   return chooses ? (pullRequest?.merging?.methods ?? []) : [];
 }
 
-/** What the Files changed row counts, as the panel's tab counts the files: how many, heard with its noun. */
-function filesRowCount(files: number): RowCount {
+/** The word after how many of how many a row counts viewed, as the panel's tabs say it. */
+const VIEWED_WORD = "viewed";
+
+/** No file viewed, as the rows count while Files changed has not read the files. */
+const NONE_VIEWED: (path: string) => boolean = () => false;
+
+/**
+ * What a row counts, as the panel's tabs count it (`viewedCount`): how
+ * many, heard as `heard`; and once any is viewed, how many of them, "1/4
+ * viewed", heard "1 of 4 files viewed".
+ */
+function viewedRowCount(viewed: number, total: number, heard: string): RowCount {
+  const words = formatCount(total);
+
+  if (viewed === 0) return { words, tone: STATUS_TONE.NEUTRAL, heard };
+
   return {
-    words: formatCount(files),
+    words: `${formatCount(viewed)}/${words} ${VIEWED_WORD}`,
     tone: STATUS_TONE.NEUTRAL,
-    heard: filesWords(files),
+    heard: `${formatCount(viewed)} of ${heard} ${VIEWED_WORD}`,
   };
+}
+
+/**
+ * What the Files changed row counts, as the panel's tab counts the files
+ * (`filesTabCount`): how many, heard with its noun, then how many of them
+ * are viewed once any is. How many is what the agent published until
+ * Files changed read the files, then theirs, but where the read stopped
+ * short of every file, which leaves the published count the whole unless
+ * the read already holds more; nothing while neither stands.
+ */
+function filesRowCount(
+  published: number | undefined,
+  held: PullRequestChangesHeld | undefined,
+  viewed: (path: string) => boolean,
+): RowCount | undefined {
+  // Note that a read cut short counts at least the files it holds, since a push after publishing can outgrow what was published.
+  const total =
+    held === undefined
+      ? published
+      : held.truncated
+        ? Math.max(published ?? 0, held.files.length)
+        : held.files.length;
+
+  if (total === undefined) return undefined;
+  const count = held?.files.filter((file) => viewed(file.path)).length ?? 0;
+
+  return viewedRowCount(count, total, filesWords(total));
 }
 
 /**
@@ -403,9 +453,14 @@ const CHAPTERS_ROW_HEARD = {
  * (`chaptersTabCount`): the wait's mark while they are made, a cross in
  * the danger tone where the generation failed, and once ready their count,
  * in the attention tone under a warning where new commits came since, as
- * `headKnown` lets it say; nothing while there are none.
+ * `headKnown` lets it say, else how many are viewed of how many where any
+ * is (`viewed`); nothing while there are none.
  */
-function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | undefined {
+function chaptersRowCount(
+  shown: ChaptersShown,
+  headKnown: boolean,
+  viewed: (chapter: Chapter) => boolean,
+): RowCount | undefined {
   switch (shown.kind) {
     case CHAPTERS_SHOWN.GENERATING:
       return {
@@ -422,7 +477,8 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
         heard: CHAPTERS_ROW_HEARD.FAILED,
       };
     case CHAPTERS_SHOWN.READY: {
-      const words = formatCount(shown.chapters.length);
+      const total = shown.chapters.length;
+      const words = formatCount(total);
 
       return shown.stale && headKnown
         ? {
@@ -431,12 +487,78 @@ function chaptersRowCount(shown: ChaptersShown, headKnown: boolean): RowCount | 
             glyph: GLYPH.FAILED,
             heard: `${words}, ${CHAPTERS_ROW_HEARD.STALE}`,
           }
-        : { words, tone: STATUS_TONE.NEUTRAL, heard: words };
+        : viewedRowCount(shown.chapters.filter(viewed).length, total, words);
     }
 
     default:
       return undefined;
   }
+}
+
+/** What the Chapters and Files changed rows count from. */
+interface ChangesRowsProps {
+  readonly chapters: PullRequestChapters;
+  /** The head the pull request stands at, which the chapters are judged stale by; none until it is read. */
+  readonly headSha: string | undefined;
+  /** How many files the agent published the pull request with, where it is the agent's. */
+  readonly published: number | undefined;
+  /** The files as Files changed last read them; none until it did. */
+  readonly held: PullRequestChangesHeld | undefined;
+  /** Whether the member marked the file at a path viewed. */
+  readonly viewed: (path: string) => boolean;
+}
+
+/**
+ * The Chapters and Files changed rows, each counting what it pushes as the
+ * panel's tabs do, and how much of it the member marked viewed once Files
+ * changed has read the files: a chapter viewed once every file it draws is.
+ */
+function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
+  const chapterIsViewed = (chapter: Chapter) =>
+    held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
+
+  return (
+    <>
+      <MarkRow
+        id={PAGE_ROW.CHAPTERS}
+        mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
+        title={PAGE_ROW_WORDS.CHAPTERS}
+        count={chaptersRowCount(
+          chaptersShown(chapters.answer, chapters.generating, {
+            pullRequest: headSha,
+            files: headSha,
+          }),
+          headSha !== undefined,
+          chapterIsViewed,
+        )}
+        pushes
+      />
+      <MarkRow
+        id={PAGE_ROW.FILES}
+        mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
+        title={PAGE_ROW_WORDS.FILES_CHANGED}
+        count={filesRowCount(published, held, viewed)}
+        pushes
+      />
+    </>
+  );
+}
+
+/**
+ * The same rows once Files changed has read the files, counting the
+ * member's marks on them, which are read while the page is in focus as
+ * Files changed reads them (`usePullRequestViewed`). Note that the page
+ * draws it only once the files are held, because the panel's tabs read the
+ * marks only once Files changed is opened, so the page reads no more on
+ * opening than it did.
+ */
+function ViewedChangesRows({
+  pullRequestKey,
+  ...rows
+}: Omit<ChangesRowsProps, "viewed"> & { readonly pullRequestKey: PullRequestKey }) {
+  const { viewed } = usePullRequestViewed(pullRequestKey);
+
+  return <ChangesRows {...rows} viewed={viewed} />;
 }
 
 /**
@@ -872,6 +994,8 @@ function PullRequestPage({
   const writes = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
+  // The files Files changed read, which the rows count viewed by once it has.
+  const held = usePullRequestChangesHeld(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
   // The conversation's entries and threads opened whole, by their row's id.
@@ -1371,26 +1495,23 @@ function PullRequestPage({
           reading={checks === undefined && !answerFailed(parts.checks)}
           pushes
         />
-        <MarkRow
-          id={PAGE_ROW.CHAPTERS}
-          mark={{ symbol: GLYPH.CHAPTERS, tone: STATUS_TONE.NEUTRAL }}
-          title={PAGE_ROW_WORDS.CHAPTERS}
-          count={chaptersRowCount(
-            chaptersShown(chapters.answer, chapters.generating, {
-              pullRequest: pullRequest?.merging?.headSha,
-              files: pullRequest?.merging?.headSha,
-            }),
-            pullRequest?.merging?.headSha !== undefined,
-          )}
-          pushes
-        />
-        <MarkRow
-          id={PAGE_ROW.FILES}
-          mark={{ symbol: GLYPH.CHANGES, tone: STATUS_TONE.NEUTRAL }}
-          title={PAGE_ROW_WORDS.FILES_CHANGED}
-          count={listed === undefined ? undefined : filesRowCount(listed.changedFiles)}
-          pushes
-        />
+        {held === undefined ? (
+          <ChangesRows
+            chapters={chapters}
+            headSha={pullRequest?.merging?.headSha}
+            published={listed?.changedFiles}
+            held={undefined}
+            viewed={NONE_VIEWED}
+          />
+        ) : (
+          <ViewedChangesRows
+            pullRequestKey={key}
+            chapters={chapters}
+            headSha={pullRequest?.merging?.headSha}
+            published={listed?.changedFiles}
+            held={held}
+          />
+        )}
       </ListSection>
       <ListSection
         title={CONVERSATION_WORDS}

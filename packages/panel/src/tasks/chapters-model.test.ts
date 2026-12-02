@@ -17,9 +17,7 @@ import {
 import { test } from "vitest";
 import {
   chapterMarks,
-  chapterPaths,
   chapterThreadCount,
-  chapterViewed,
   drawnLines,
   firstLineRef,
   lineRefLabel,
@@ -27,8 +25,8 @@ import {
 } from "./chapters-model.js";
 
 /**
- * chapters-model.test.ts -- a chapter is viewed once all its files are, and
- * marking it marks the rest or unmarks them all; a key change's press goes
+ * chapters-model.test.ts -- marking a chapter marks the rest of its files or
+ * unmarks them all; a key change's press goes
  * to its first lines in the chapter's order, lit where the chapter's diff
  * draws them and its file's header where it does not. Synthetic chapters
  * only.
@@ -76,17 +74,6 @@ const OTHER: Chapter = {
   kind: CHAPTER_KIND.OTHER,
   risk: null,
 };
-
-test("a chapter is viewed once every file it holds is, so a file two chapters share is viewed in both; one holding no file is never viewed", () => {
-  const files = [STORE, LOCK];
-  const viewed = new Set([STORE.path]);
-  const isViewed = (path: string) => viewed.has(path);
-
-  assert.equal(chapterViewed(chapterPaths(FIRST, files), isViewed), true);
-  assert.equal(chapterViewed(chapterPaths(SECOND, files), isViewed), true, "the file is shared");
-  assert.equal(chapterViewed(chapterPaths(OTHER, files), isViewed), false);
-  assert.equal(chapterViewed(chapterPaths(chapter("Gone", []), files), isViewed), false);
-});
 
 test("marking a chapter turns the files not yet viewed, and marking a viewed one turns them all back", () => {
   const paths = ["src/a.ts", "src/b.ts", "src/c.ts"];

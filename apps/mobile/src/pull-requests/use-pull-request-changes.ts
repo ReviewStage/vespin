@@ -17,7 +17,7 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import type { PullRequestKey } from "./use-pull-request.js";
@@ -80,4 +80,33 @@ export function usePullRequestChanges(key: PullRequestKey): PullRequestChanges {
       await read.refetch();
     },
   };
+}
+
+/** A pull request's changed files as an earlier read holds them, which the page's rows count. */
+export interface PullRequestChangesHeld {
+  /** The files GitHub lists, in its order, as the Files screen last read them. */
+  readonly files: readonly AgentChangedFile[];
+  /** Whether GitHub listed more files than the read carries. */
+  readonly truncated: boolean;
+}
+
+/**
+ * The changed files of the pull request `key` names as the Files screen's
+ * read holds them, reading none of its own, as the panel's tabs count
+ * the files only once Files changed has read them: none until that screen
+ * read them, and from then on its read, held while the calling screen is.
+ */
+export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChangesHeld | undefined {
+  const { data: accountId } = useQuery({
+    ...appStateQuery,
+    select: (state) => signedInAccountId(state.account),
+  });
+
+  // Note that the key is `usePullRequestChanges`'s own, so this sees its read, and `skipToken` starts none.
+  const read = useQuery<ReturnType<typeof landedOf>>({
+    queryKey: [QUERY_ROOT, accountId, key.repository.toLowerCase(), key.number],
+    queryFn: skipToken,
+  });
+
+  return read.data;
 }
