@@ -1577,20 +1577,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
 
-  if (unread !== undefined) {
-    return APP_SIDEBAR ? (
-      unread
-    ) : (
-      <RowList look={look} onSelect={open} onRefresh={onRefresh} empty={unread}>
-        <PartedSections>
-          <AutomationsRowSection />
-          {home.unread.length === 0 ? null : (
-            <UnreadSection unread={home.unread} listing={listing} hold={hold} />
-          )}
-        </PartedSections>
-      </RowList>
-    );
-  }
+  if (unread !== undefined && APP_SIDEBAR) return unread;
 
   return (
     <RowList
@@ -1599,8 +1586,18 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
+      empty={unread}
     >
-      <TreeSections listing={listing} hold={hold} home={home} />
+      {unread === undefined ? (
+        <TreeSections listing={listing} hold={hold} home={home} />
+      ) : (
+        <PartedSections>
+          <AutomationsRowSection />
+          {home.unread.length === 0 ? null : (
+            <UnreadSection unread={home.unread} listing={listing} hold={hold} />
+          )}
+        </PartedSections>
+      )}
       {treeEmpty(tree) && read === TASKS_READ.READY ? (
         <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
       ) : null}
