@@ -44,6 +44,7 @@ import { readMacResources } from "../native/mac-resources";
 import { spawnMacShell } from "../native/mac-shell";
 import { nativeHelperPath } from "../native/native-helper";
 import type { DesktopServices } from "../services/compose-desktop";
+import { endLaunchTrace } from "../services/launch-trace";
 import { windowPushes } from "../window/window-pushes";
 import { cliProcedures } from "./cli-acts";
 import { macAppProcedures } from "./mac-app-acts";
@@ -195,6 +196,7 @@ export function registerDesktopIpc(services: DesktopServices): void {
       // Note that only a panel's first frame is heard: the call window shows itself on its own terms.
       if (!panels.owns(context.sender)) return;
       panels.drawn(context.sender);
+      endLaunchTrace();
       windows.panelReady();
 
       if (!launch.captureOutput) return;
