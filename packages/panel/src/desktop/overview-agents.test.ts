@@ -20,23 +20,8 @@ import { item } from "../testing/desktop-inbox.js";
 import { agentsControl } from "../testing/tasks-control.js";
 import { OverviewAgents } from "./overview-agents.js";
 
-/**
- * overview-agents.test.ts -- the plan's agents list oldest started first,
- * whether waiting on the developer, each counting what needs them, or at
- * work, each saying where it runs itself; a row opens its agent, its ⋯ offers the
- * agent's menu, its pull request's chip opens
- * the pull request and not the agent, and a task with no agent draws no
- * group; New agent stands on the group's head, and on a phone the task's
- * Inbox follows the group only while something waits there that no listed
- * agent's row marks, on a task that starts no agent too; and the agents
- * are chosen together, a row chosen among several offering the acts on
- * every one chosen.
- * Synthetic agents throughout.
- */
-
 const PLAN = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
-/** An agent of the plan, started at `createdAt`, standing at `status`. */
 function agent(id: string, title: string, createdAt: number, status: AgentSummary["status"]) {
   return {
     id,
@@ -50,7 +35,6 @@ function agent(id: string, title: string, createdAt: number, status: AgentSummar
   } satisfies AgentSummary;
 }
 
-// Note that the oldest ran on a device since removed, and the one at work runs on the member's Studio.
 const OLDEST = {
   ...agent("1e3c5a7b-9d2f-4b6e-8a1c-3e5f7a9b1d21", "Research providers", 1, AGENT_STATUS.COMPLETED),
   machine: AGENT_MACHINE.DEVICE,
@@ -77,7 +61,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** `count` threads of the agent given waiting on the developer, by that agent, as `waitingByAgent` hands them. */
 function waitingOn(agentId: string, count: number): ReadonlyMap<string, readonly InboxItem[]> {
   const items = Array.from({ length: count }, (_, at) => ({
     ...item(`a1b2c3d4-0000-4000-8000-00000000000${at}`, `Which retry budget, ${at}?`, at),
@@ -89,7 +72,6 @@ function waitingOn(agentId: string, count: number): ReadonlyMap<string, readonly
 
 type Opened = { agents: string[]; pullRequests: NumberedAddress[]; phone: string[] };
 
-/** The group over `agents`, `NEWEST` holding a merged pull request, unfolded unless `folded` says, offering New agent on its head where `newAgent` says, a phone's where `phone` says; every agent, pull request, and start it opens recorded. */
 function mount(
   agents: readonly AgentSummary[],
   {
@@ -103,7 +85,6 @@ function mount(
     newAgent?: boolean;
     phone?: boolean;
     waiting?: ReadonlyMap<string, readonly InboxItem[]>;
-    /** The agents control's acts the test answers itself. */
     acts?: Partial<AgentsControl>;
   } = {},
 ) {
@@ -140,7 +121,6 @@ function mount(
   document.body.append(host);
   root = createRoot(host);
 
-  // Note that a redraw renders the same group over another list, as the task's agents move under it.
   const redraw = (listed: readonly AgentSummary[]) =>
     act(() =>
       root?.render(
@@ -173,7 +153,6 @@ function mount(
   return { host, opened, redraw };
 }
 
-/** What a row says but when it last moved, which the fixture's clock leaves at no time worth reading. */
 function rowWords(row: Element): string {
   const time = row.querySelector('[data-cell="updated"]')?.textContent ?? "";
 
@@ -322,7 +301,6 @@ test("New agent stands on the group's head, a task with no agent draws the group
   act(() => root?.unmount());
   document.body.innerHTML = "";
 
-  // Note that the threads are an agent's the group does not list, an archived one's, so no row marks them.
   const waiting = mount([OLDEST], {
     newAgent: true,
     phone: true,
@@ -334,7 +312,6 @@ test("New agent stands on the group's head, a task with no agent draws the group
   act(() => root?.unmount());
   document.body.innerHTML = "";
 
-  // A task whose agents are all archived starts none, and its waiting threads still stand.
   const archived = mount([], { phone: true, waiting: waitingOn(NEWEST.id, 1) });
   press(archived.host, "1 thread needs you");
   assert.deepEqual(archived.opened.phone, ["inbox"]);
