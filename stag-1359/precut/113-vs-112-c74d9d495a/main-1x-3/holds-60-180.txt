@@ -1,0 +1,35 @@
+JS thread: 18618 running samples from 60 to 180 s (after its first sample); holds over 50 ms: 128, total 16031 ms, longest 292 ms
+holds over 50 ms (start s after first JS sample, ms): 85.14s 292, 141.75s 260, 136.57s 186, 79.36s 186, 113.68s 180, 153.60s 177, 170.61s 176, 147.86s 176, 130.86s 169, 164.91s 169, 119.41s 167, 102.38s 162
+longest hold at 85.14s, 292 ms, 290 samples; top self:
+    124 hermes::vm::CallResult<hermes::vm::HermesValue, (hermes::vm::detail::CallResultSpecialize)2> hermes::vm::Interpreter::interpretFunction<fals
+     11 hermes::vm::strictEqualityTest(hermes::vm::HermesValue, hermes::vm::HermesValue)
+      7 _platform_memmove
+      6 void hermes::vm::HadesGC::scanDirtyCardsForSegment<false>(hermes::vm::HadesGC::EvacAcceptor<false>&, hermes::vm::FixedSizeHeapSegment&)
+      6 hermes::vm::FixedSizeHeapSegment::setCellHead(hermes::vm::GCCell const*, unsigned long)
+      6 hermes::vm::JSObject::getNamedDescriptorUnsafe(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::SymbolID, hermes:
+      6 hermes::vm::JSObject::getComputedWithReceiver_RJS(hermes::vm::Handle<hermes::vm::JSObject>, hermes::vm::Runtime&, hermes::vm::Handle<hermes:
+      4 void hermes::ManagedChunkedList<hermes::vm::WeakMapEntrySlot, 16ul>::forEach<unsigned long long hermes::vm::HadesGC::youngGenEvacuateImpl<fa
+      4 hermes::vm::HadesGC::EvacAcceptor<false>::accept(hermes::vm::GCHermesValueBaseImpl<hermes::vm::SmallHermesValueAdaptor>&)
+      4 hermes::vm::doGetByIdSlowPath_RJS(hermes::vm::Runtime&, hermes::vm::PinnedHermesValue*, hermes::inst::Inst const*, hermes::vm::CodeBlock*, u
+top inclusive (non-runtime first):
+    290 __CFRUNLOOP_IS_CALLING_OUT_TO_A_BLOCK__
+    290 hermes::vm::JSFunction::_callImpl(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&)
+    290 hermes::vm::Runtime::interpretFunctionImpl(hermes::vm::CodeBlock*)
+    290 facebook::react::RuntimeScheduler_Modern::runEventLoop(facebook::jsi::Runtime&)
+    290 +[RCTJSThreadManager runRunLoop]
+    290 facebook::react::RuntimeScheduler_Modern::runEventLoopTick(facebook::jsi::Runtime&, facebook::react::Task&)
+    290 facebook::react::tryAndReturnError(std::__1::function<void ()> const&)
+    281 hermes::vm::Callable::executeCall0(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+    280 hermes::vm::Runtime::drainJobs()
+    280 facebook::hermes::(anonymous namespace)::HermesRuntimeImpl::drainMicrotasks(int)
+    280 facebook::react::RuntimeScheduler_Modern::performMicrotaskCheckpoint(facebook::jsi::Runtime&)
+    114 hermes::vm::NativeFunction::_nativeCall(hermes::vm::NativeFunction*, hermes::vm::Runtime&)
+     46 hermes::vm::Callable::executeCall3(hermes::vm::Handle<hermes::vm::Callable>, hermes::vm::Runtime&, hermes::vm::Handle<hermes::vm::HermesValu
+     39 hermes::vm::HadesGC::youngGenCollection(std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, bool)
+     37 unsigned long long hermes::vm::HadesGC::youngGenEvacuateImpl<false>(bool)
+per minute (holds over 50 ms; count, median, p95, total ms):
+  60-120 s: 63 holds, median 118 ms, p95 167 ms, total 7661 ms
+  120-180 s: 65 holds, median 119 ms, p95 176 ms, total 8370 ms
+every hold over 50 ms (start s, ms): 61.18s 87, 62.44s 118, 64.81s 64, 65.01s 68, 66.27s 74, 68.10s 117, 69.83s 62, 69.94s 67, 70.04s 67, 71.29s 148, 73.21s 125, 73.33s 74, 73.45s 110, 74.85s 122, 74.98s 118, 75.11s 110, 76.33s 115, 76.46s 115, 79.36s 186, 79.86s 131, 80.01s 124, 80.15s 113, 81.35s 120, 81.48s 119, 84.88s 126, 85.01s 114, 85.14s 292, 86.36s 118, 86.50s 111, 89.90s 116, 90.03s 107, 90.32s 134, 91.38s 126, 91.51s 145, 94.91s 128, 95.05s 105, 95.36s 117, 96.38s 144, 96.55s 120, 96.67s 158, 99.92s 142, 100.08s 111, 100.38s 116, 101.42s 146, 101.65s 95, 102.38s 162, 104.95s 128, 105.10s 110, 105.40s 118, 106.44s 136, 106.60s 106, 109.95s 142, 110.11s 107, 110.41s 113, 111.46s 135, 111.61s 105, 113.68s 180, 114.98s 141, 115.15s 109, 115.43s 118, 116.50s 141, 116.66s 118, 119.41s 167, 120.00s 137, 120.15s 108, 120.43s 125, 121.53s 137, 121.70s 109, 123.41s 71, 125.05s 131, 125.19s 125, 125.46s 115, 126.58s 118, 126.71s 115, 130.05s 130, 130.23s 105, 130.46s 126, 130.86s 169, 131.58s 134, 131.75s 118, 135.09s 129, 135.26s 119, 135.50s 113, 136.57s 186, 136.76s 121, 140.13s 131, 140.28s 106, 140.54s 115, 141.75s 260, 145.15s 139, 145.31s 110, 145.58s 119, 146.80s 114, 146.96s 119, 147.86s 176, 150.19s 145, 150.35s 108, 150.60s 116, 151.80s 135, 151.98s 115, 153.60s 177, 155.22s 139, 155.38s 107, 155.61s 116, 156.84s 153, 157.05s 98, 160.25s 146, 160.41s 112, 160.63s 118, 161.87s 132, 162.03s 108, 164.91s 169, 165.30s 111, 165.43s 111, 165.65s 113, 166.90s 142, 167.06s 114, 170.30s 150, 170.46s 114, 170.61s 176, 170.80s 121, 171.93s 140, 172.10s 113, 175.34s 140, 175.50s 112, 175.80s 131, 176.97s 143, 177.13s 115
+holds over 16 ms: 150, total 16583 ms
+per minute over 16 ms: 60-120 s: 75 holds, 7990 ms; 120-180 s: 75 holds, 8593 ms
