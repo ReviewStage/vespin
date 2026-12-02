@@ -1,6 +1,8 @@
 // account.tsx -- Settings' Account page, as Apple Account's: who is signed in, centered at its head, the Privacy group (Share usage data and support access), Sign out, and Delete account last, asked first as the panel asks it.
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
+import { LINK_PAGE } from "@repo/features/link-home";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SOCIAL_PROVIDER_LABEL } from "@repo/features/sign-in-provider";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { ACT_UNREACHED_WORDS, IRREVERSIBLE_WORDS, VERB } from "@repo/features/words";
@@ -37,6 +39,9 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
 /** The act that ends the account, its row's words and the question's alike. */
 const DELETE_ACCOUNT = "Delete account";
+
+/** What the Privacy group says under it when nothing else stands there, in `PRIVACY.md`'s words for the iOS app, which records nothing; the privacy policy is linked after it. */
+const PRIVACY_NOTE = `${PRODUCT_NAME} collects counts of the features you use, and error and crash reports. This app's counts and crash reports are anonymous: they never name your account.`;
 
 type Said = { words?: string };
 
@@ -105,9 +110,13 @@ export default function AccountScreen() {
           <ListSection
             title="Privacy"
             footer={
-              usage.refusal ?? supportPress.refusal ?? (supportShown ? support?.words : undefined)
+              usage.refusal ??
+              supportPress.refusal ??
+              (supportShown ? support?.words : undefined) ??
+              PRIVACY_NOTE
             }
             footerTone={footerToneOf(usage.refusal ?? supportPress.refusal)}
+            footerLink={{ label: "Privacy policy", address: LINK_PAGE.PRIVACY }}
           >
             {usage.row}
             {support?.granted === true ? (

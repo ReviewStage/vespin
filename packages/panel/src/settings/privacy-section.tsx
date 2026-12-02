@@ -1,12 +1,22 @@
+import { LINK_PAGE } from "@repo/features/link-home";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
 } from "@repo/settings";
-import { BUTTON_VARIANT, Button, SettingsRow, SettingsSection } from "@repo/ui";
+import {
+  BUTTON_VARIANT,
+  Button,
+  SettingsRow,
+  SettingsSection,
+  TEXT_LINK_LOOK,
+  TextLink,
+} from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { pressMutation } from "../act-mutations.js";
+import { appPlatform } from "../app-platform.js";
+import { linkPressOf } from "../tasks/use-open-link.js";
 import { appStateQuery, supportAccessStanding } from "../use-app-state.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
@@ -19,6 +29,7 @@ import type { SettingsWrites } from "./writes.js";
  * the account, so it stands on Profile beside what is the account's. The
  * grant of support access is the account's on the service, read on its
  * access and written through the host under the account's own session.
+ * The group's caption links the privacy policy, the app's one way to it.
  */
 
 /**
@@ -79,7 +90,20 @@ export function PrivacySection({
   writes: SettingsWrites;
 }): React.JSX.Element {
   return (
-    <SettingsSection {...settingsSectionHead(SECTION.PRIVACY)}>
+    <SettingsSection
+      {...settingsSectionHead(SECTION.PRIVACY)}
+      caption={
+        <TextLink
+          href={LINK_PAGE.PRIVACY}
+          look={TEXT_LINK_LOOK.UNDERLINED}
+          external
+          newTab
+          onClick={linkPressOf((href) => appPlatform().openWeb(href), LINK_PAGE.PRIVACY)}
+        >
+          Privacy policy
+        </TextLink>
+      }
+    >
       <SchemaSettingRows
         page={SCHEMA_SETTINGS_PAGE.ACCOUNT}
         section={SETTING_SECTION.PRIVACY}
