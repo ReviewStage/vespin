@@ -1556,7 +1556,7 @@ test("the owner of a workspace no one else is in is told to invite someone or de
 
   assert.equal(
     leaveLine(group),
-    "You're its only member. Invite someone and make them the owner, or delete it.",
+    "You're its only member. Invite someone as an admin, then make them the owner, and you can leave. Or delete it.",
   );
 });
 
