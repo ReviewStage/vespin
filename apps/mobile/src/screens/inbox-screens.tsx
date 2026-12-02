@@ -71,7 +71,6 @@ import {
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { threadActivity } from "@repo/features/ios-system-activity";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName as agentNameOf, providerOf } from "@repo/features/model-label";
@@ -93,6 +92,7 @@ import {
 } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { INBOX_FEED, type InboxFeed, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldStanding, standingHolds } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -132,7 +132,6 @@ import {
   type Scope,
   type ScopeLook,
   Screen,
-  StackBarMenu,
   StackSubtitle,
   type ThreadMessage,
   ThreadPage,
@@ -140,6 +139,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -192,7 +192,7 @@ import {
   useStandFrontSteps,
   useThreadMedia,
 } from "../inbox/use-inbox.js";
-import { THREADS_READ, useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
+import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
 import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
@@ -222,6 +222,7 @@ import {
   useSplitPicked,
   useSplitSelection,
 } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -778,9 +779,9 @@ function sameInboxRow(
 const InboxRow = memo(InboxRowView, sameInboxRow);
 
 /**
- * What the list stands where it lists nothing: that the account's feed is
- * still on its first read, or could not be read, with Try again, rather than an
- * empty Inbox over threads not yet read; else nothing its search found, or
+ * What the list stands where it lists nothing: that the Inbox was never read
+ * on this device and still reads, or that first read failed, with Try again,
+ * rather than an empty Inbox over threads not yet read; else nothing its search found, or
  * nothing its scope holds, with the press to the scope that holds something
  * (`inboxScopeInstead`), as the panel's empty Inbox offers it, so an empty
  * scope is never a dead end.
@@ -789,8 +790,7 @@ function InboxEmpty({
   show,
   search,
   searching,
-  feed,
-  read,
+  held,
   counts,
   onRetry,
   onShow,
@@ -805,17 +805,16 @@ function InboxEmpty({
   readonly search: string;
   /** Whether the service is still asked for the items the search finds past what the phone holds. */
   readonly searching: boolean;
-  readonly feed: InboxFeed;
-  readonly read: boolean;
+  /** Where the Inbox the list draws from stands (`useInboxStanding`). */
+  readonly held: HeldStanding;
   readonly counts: InboxCounts;
   readonly onRetry: () => void;
   readonly onShow: (show: InboxShow) => void;
 }) {
-  // Note that a feed that failed stays failed, but one that answered still reads until the screen's own rows answered, since the kept rows load after the document says the feed stands.
-  if (feed !== INBOX_FEED.FAILED && (feed === INBOX_FEED.READING || !read))
+  if (held === HELD_STANDING.NEVER)
     return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
-  if (feed === INBOX_FEED.FAILED) {
+  if (held === HELD_STANDING.NEVER_FAILED) {
     return (
       <EmptyState
         title={words.notRead}
@@ -1101,6 +1100,8 @@ type ThreadBarItems = {
   readonly previous: (() => void) | undefined;
   readonly next: (() => void) | undefined;
   readonly menu: BarMenu;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu. */
+  readonly rail: boolean;
 };
 
 /**
@@ -1111,9 +1112,12 @@ type ThreadBarItems = {
  * stands dimmed rather than gone, so the other one never moves under the
  * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
  * is, because a top bar loads an `xcasset` as a React Native image, which
- * drew our Lucide symbol sets as empty glass.
+ * drew our Lucide symbol sets as empty glass. Note that ⋯ stands as every
+ * pushed page's does (`stackBarMenu`): SwiftUI's menu, or the bar's own where
+ * the window stands a side rail, as the folded iPhone Duo's, which drops a
+ * hosted view.
  */
-function threadBar({ previous, next, menu }: ThreadBarItems) {
+function threadBar({ previous, next, menu, rail }: ThreadBarItems) {
   return (
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Button
@@ -1132,9 +1136,7 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
       >
         {STEP_WORDS.NEXT}
       </Stack.Toolbar.Button>
-      <Stack.Toolbar.View>
-        <StackBarMenu menu={menu} />
-      </Stack.Toolbar.View>
+      {stackBarMenu(menu, rail)}
     </Stack.Toolbar>
   );
 }
@@ -1155,10 +1157,10 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
  * no press while a push slides and the page's own replace them as it
  * mounts, so a dimmed stand-in would only light up under the reader's eye.
  */
-export function threadRouteBar() {
+export function threadRouteBar(rail: boolean) {
   return (
     <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
-      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING })}
+      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING, rail })}
     </Stack.Screen>
   );
 }
@@ -1353,6 +1355,7 @@ function ThreadDetail({
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
   const focused = useIsFocused();
+  const rail = useSideRail();
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
@@ -1402,7 +1405,7 @@ function ThreadDetail({
 
   const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
 
-  // Note that a compact window's ⋯ is SwiftUI's own menu, as a split view's bar stands it, headed by the thread's path over its task and agent, then the thread's acts and menus.
+  // Note that a compact window's ⋯ is headed by the thread's path over its task and agent, then the thread's acts and menus, as a split view's bar stands them.
   const compactMenu: BarMenu = {
     label: menu.label,
     symbol: menu.symbol,
@@ -1606,6 +1609,7 @@ function ThreadDetail({
         previous: stepOf(place.steps.previous),
         next: stepOf(place.steps.next),
         menu: compactMenu,
+        rail,
       })}
       <GlassDock
         bar={
@@ -1691,21 +1695,13 @@ type InboxHeld = {
 
 /**
  * Lets the launch's splash go once the Inbox it landed on drew its first read
- * (`holdSplashForLanding`): its rows, the service's own answer of none, or
- * its failure; or as the Inbox goes before it drew, taken away by a guard or
- * turned off, so the splash never waits on a list no longer standing. A kept
- * read that held none lets it go by the splash's own bound (`splash.ts`).
- * Note that the feed reads as answered the moment the host tells the kept
- * rows (`kept`), before a row is placed under its task, so only the
- * service's answer stands for an Inbox holding none.
+ * (`holdSplashForLanding`): its rows, kept or live, an Inbox that holds none
+ * once its kept rows are read (`useInboxStanding`), or the failure of a first
+ * read; or as the Inbox goes before it drew, taken away by a guard or turned
+ * off, so the splash never waits on a list no longer standing.
  */
-function useInboxLandingDrawn(listed: boolean, feed: InboxFeed): void {
-  const { data: kept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state[LIVE_READ.INBOX_ITEMS].kept === true,
-  });
-
-  const drawn = listed || feed === INBOX_FEED.FAILED || (feed === INBOX_FEED.ANSWERED && !kept);
+function useInboxLandingDrawn(listed: boolean, held: HeldStanding): void {
+  const drawn = listed || held !== HELD_STANDING.NEVER;
 
   useEffect(() => {
     if (drawn) releaseSplashForLanding();
@@ -1739,9 +1735,9 @@ function useInboxScreen(
     searchPlace: agent === undefined ? INBOX_SEARCH_PLACE.INBOX : undefined,
   });
 
-  // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once the feed answered with none in this scope.
-  useAppReadyCount(listing.listed.length > 0 || listing.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(listing.listed.length > 0, listing.feed);
+  // Note that the Inbox shows the feed's answer once it lists rows, the kept ones drawn at launch among them, or once it holds none in this scope.
+  useAppReadyCount(listing.listed.length > 0 || standingHolds(listing.held));
+  useInboxLandingDrawn(listing.listed.length > 0, listing.held);
   const acts = useInboxActs();
   const scopes = scopeSegments(show, choose, look);
   const selecting = useInboxChoosing();
@@ -1814,6 +1810,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const router = useRouter();
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const rail = useSideRail();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
@@ -1907,10 +1904,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             {choosing.done.label}
           </Stack.Toolbar.Button>
         ) : (
-          // Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ and View options stand (`StackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
+          // Note that ⋯ stands as every bar's ⋯ and View options do (`stackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
+          stackBarMenu(menu, rail)
         )}
         {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone, where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
         {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
@@ -1992,8 +1987,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
                   whose={whose}
                   search={search}
                   searching={listing.searching}
-                  feed={listing.feed}
-                  read={listing.read}
+                  held={listing.held}
                   counts={listing.counts}
                   onRetry={() => void acts.refresh()}
                   onShow={choose}
@@ -2056,8 +2050,7 @@ function inboxListColumn(
             whose={whose}
             search={search}
             searching={listing.searching}
-            feed={listing.feed}
-            read={listing.read}
+            held={listing.held}
             counts={listing.counts}
             onRetry={() => void acts.refresh()}
             onShow={choose}
@@ -2181,8 +2174,8 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
   const hostActs = useHostActs();
 
   // Note that the splash waits on the feed drawing anything at all, never on the list chosen showing a card, so an empty Needs you lets it go as the cards it holds land.
-  useAppReadyCount(shown.held > 0 || shown.feed === INBOX_FEED.ANSWERED);
-  useInboxLandingDrawn(shown.held > 0, shown.feed);
+  useAppReadyCount(shown.held > 0 || standingHolds(shown.inbox));
+  useInboxLandingDrawn(shown.held > 0, shown.inbox);
 
   const markAll = () => {
     const items = shown.unread.flatMap((entry) =>
@@ -2245,32 +2238,21 @@ function useInboxFeedScreen(held: InboxHeld, look: ScopeLook) {
 }
 
 /**
- * What the feed stands where it lists nothing: still reading, failed with
- * Try again, or empty: caught up under Needs you, with a way on to the
- * unread, or nothing under Unread or All. Note that Needs you waits on the
- * Manager threads too before it says the reader is caught up, since a
- * mention in a thread needs them, and says the read failed where they did.
+ * What the feed stands where it lists nothing: never read on this device
+ * and still reading, that first read failed with Try again, or empty: caught
+ * up under Needs you, with a way on to the unread, or nothing under Unread
+ * or All. Note that Needs you stands on the Manager threads too
+ * (`InboxFeedShown`'s `standing`), since a mention in a thread needs them.
  */
 function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeedScreen> }) {
-  const { feed, read, threads, retryThreads } = screen.shown;
+  const { standing, retry } = screen.shown;
   const needsYou = screen.list === FEED_LIST.NEEDS_YOU;
   const words = LIST_WORDS.ACTIVITY;
-  const threadsFailed = needsYou && threads === THREADS_READ.FAILED;
-  const failed = feed === INBOX_FEED.FAILED || threadsFailed;
 
-  // Note that Try again reads again whichever read failed, the Inbox's and the Manager threads' alike.
-  const tryAgain = () => {
-    if (threadsFailed) retryThreads();
+  if (standing === HELD_STANDING.NEVER)
+    return <EmptyState title={words.reading} symbol={words.glyph} loading />;
 
-    if (feed === INBOX_FEED.FAILED) void screen.refresh();
-  };
-
-  const reading =
-    feed === INBOX_FEED.READING || !read || (needsYou && threads === THREADS_READ.READING);
-
-  if (!failed && reading) return <EmptyState title={words.reading} symbol={words.glyph} loading />;
-
-  if (failed) {
+  if (standing === HELD_STANDING.NEVER_FAILED) {
     return (
       <EmptyState
         title={words.notRead}
@@ -2278,7 +2260,7 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
         readFailed
         action={{
           label: TRY_AGAIN,
-          onPress: tryAgain,
+          onPress: retry,
           look: BUTTON_LOOK.BORDERED,
         }}
       />
@@ -2381,6 +2363,7 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
  */
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
@@ -2390,9 +2373,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={screen.menu} />
-        </Stack.Toolbar.View>
+        {stackBarMenu(screen.menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
@@ -2667,7 +2648,7 @@ type ChatAskPlace = {
 function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
-  const { page, failed } = useManagerThreads(message !== undefined);
+  const { page, standing } = useManagerThreads(message !== undefined);
 
   if (item === undefined || message === undefined) return undefined;
 
@@ -2675,7 +2656,7 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
     agentId: item.agentId,
     message,
     root: threadRootOf(page, item.agentId, message),
-    known: page !== undefined || failed,
+    known: standing !== HELD_STANDING.NEVER,
   };
 }
 
@@ -2712,6 +2693,7 @@ export function InboxThreadScreen() {
       : id;
 
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
+  const rail = useSideRail();
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);
 
@@ -2723,7 +2705,7 @@ export function InboxThreadScreen() {
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED })}
+          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
             <ThreadNotDrawn feed={feed} onRetry={retry} />
           </Screen>

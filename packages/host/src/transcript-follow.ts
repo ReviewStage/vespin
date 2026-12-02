@@ -16,6 +16,7 @@ import {
   type AgentNewestAnswer,
   type AgentOlderAnswer,
   type AgentTranscriptMessage,
+  agentOlderAnswerSchema,
   applyMessagesPage,
 } from "@repo/features/agent-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
@@ -39,6 +40,12 @@ import {
 } from "effect";
 import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
+import {
+  HELD_KEPT_CHARACTERS_EACH,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+} from "./held-kept.js";
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
@@ -457,11 +464,17 @@ export interface TranscriptReads {
 export interface HeldTranscript {
   readonly rows: () => AppTranscript | undefined;
   readonly answered: (rows: AppTranscript) => Effect.Effect<void>;
+  /** Rows laid from what stands rather than from a page the service answered, which stand as the kept window while that is what they were laid over (`HeldAnswers.redrawn`). */
+  readonly redrawn: (rows: AppTranscript) => Effect.Effect<void>;
 }
 
 /** A transcript's rows as its slice holds them, laid there as they are told. */
 export function heldTranscript(answers: HeldAnswers<AppTranscript>): HeldTranscript {
-  return { rows: answers.rows, answered: (rows) => Effect.sync(() => answers.answered(rows)) };
+  return {
+    rows: answers.rows,
+    answered: (rows) => Effect.sync(() => answers.answered(rows)),
+    redrawn: (rows) => Effect.sync(() => answers.redrawn(rows)),
+  };
 }
 
 /**
@@ -507,10 +520,11 @@ function toldTranscript(
   const held = was?.messages ?? [];
 
   // Note that a newest page that does not meet what is held replaces it, older pages and all, rather
-  // than leave a gap, and so does one read at another rewind, since the rewind dropped messages a join would keep.
+  // than leave a gap, and so does one read at another rewind, since the rewind dropped messages a join would keep,
+  // and one over a window kept from an earlier launch, which no page told this session (`keptTranscripts`) and which names no page below it.
   const replaces =
     newest === true &&
-    (held.length === 0 || !meets(held, page) || said.rewound !== was?.word?.rewound);
+    (held.length === 0 || pages === 0 || !meets(held, page) || said.rewound !== was?.word?.rewound);
 
   // Note that a newest page naming no older page holds the whole transcript, so nothing stands below it.
   const below = replaces || (newest === true && before === undefined) ? before : was?.before;
@@ -523,6 +537,66 @@ function toldTranscript(
     pages: pages + 1,
     ...(read === undefined ? undefined : { read }),
   };
+}
+
+/** How many agents' own transcripts keep their newest messages across a launch, the oldest opened let go first. */
+const KEPT_TRANSCRIPTS = 40;
+
+/** How much of a kept answer's room its messages may take, past which the oldest are left out, leaving the rest for the answer around them. */
+const KEPT_MESSAGES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 4 * 1024;
+
+/**
+ * What an agent's own transcript keeps across a launch: its newest messages
+ * that fit a kept answer's room, newest first counted, never its cursor, its
+ * word on the agent, or the messages on their way, which the local database
+ * keeps apart. Note that each message is measured alone, from the newest
+ * back, so a transcript past the room costs the JSON of what is kept and no
+ * more.
+ */
+function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
+  let room = KEPT_MESSAGES_CHARACTERS;
+  let from = messages.length;
+
+  while (from > 0) {
+    const message = messages[from - 1];
+    const size = message === undefined ? 0 : JSON.stringify(message).length;
+
+    if (size > room) break;
+    room -= size;
+    from -= 1;
+  }
+
+  return { messages: messages.slice(from) };
+}
+
+/**
+ * Each agent's own transcript a window opened, its newest messages kept in
+ * `store` across a launch and laid back as a window that names no page,
+ * where nothing older stands for the window to read (`toldTranscript`
+ * replaces it whole with the newest page read), so a kept window is never
+ * joined to what the service answers; a worker's transcript keeps nothing.
+ */
+export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, AppTranscript> {
+  const kept = keptHeld(store, {
+    read: "transcript",
+    version: 1,
+    entries: KEPT_TRANSCRIPTS,
+    keyOf: (agentId: string) => agentId,
+    schema: agentOlderAnswerSchema,
+    keptOf: keptMessages,
+    rowsOf: ({ messages }): AppTranscript => ({ messages, pages: 0 }),
+  });
+
+  return {
+    loaded: (key) => (key.callId === undefined ? kept.loaded(key.agentId) : Effect.undefined),
+    keep: (key, rows) => (key.callId === undefined ? kept.keep(key.agentId, rows) : Effect.void),
+    forget: (key) => (key.callId === undefined ? kept.forget(key.agentId) : Effect.void),
+  };
+}
+
+/** Whether a transcript's read says the account no longer reaches it, which lets go of what the device kept of it at once (`heldSlice`'s `denied`). */
+export function transcriptDenied(rows: AppTranscript): boolean {
+  return rows.failure?.failure === AGENT_CALL_FAILURE.NOT_FOUND;
 }
 
 /**
@@ -606,7 +680,7 @@ function forgetCursor(held: HeldTranscript): Effect.Effect<void> {
     if (rows?.cursor === undefined) return Effect.void;
     const { cursor: _cursor, ...rest } = rows;
 
-    return held.answered(rest);
+    return held.redrawn(rest);
   });
 }
 
@@ -622,7 +696,7 @@ function letGo(held: HeldTranscript): Effect.Effect<void> {
 
     if (rows?.word?.caughtUp !== true) return Effect.void;
 
-    return held.answered({ ...rows, word: { ...rows.word, caughtUp: false } });
+    return held.redrawn({ ...rows, word: { ...rows.word, caughtUp: false } });
   });
 }
 
@@ -667,8 +741,15 @@ export function followTranscript<Key>(
       /** The follow's newest page's read, once it was laid, which every page read after it carries. */
       let newest: AppTranscriptNewestRead | undefined;
 
+      // Note that a page that could not be read is laid over what stands as it stood, a window kept from an earlier launch still kept, while one the account no longer reaches is the service's word and replaces it (`keptTranscripts`' `denied`).
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
-        Effect.suspend(() => held.answered(toldTranscript(held.rows(), page, revision, read)));
+        Effect.suspend(() => {
+          const told = toldTranscript(held.rows(), page, revision, read);
+
+          return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
+            ? held.redrawn(told)
+            : held.answered(told);
+        });
 
       /** A page read now: what the service answered, and the read's times as it is laid, with the longest the process stood still since the follow began, where its platform hears that, and the newest page's read before it. */
       const timed = <Answer>(read: Effect.Effect<Answer>) =>

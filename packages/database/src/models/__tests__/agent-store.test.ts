@@ -49,6 +49,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openedPullRequest,
   openInboxItem,
   openManagerAgent,
@@ -75,6 +76,7 @@ import {
   listAgentsOnPullRequest,
   listPublishedAgents,
   listPublishedAgentsById,
+  listVisibleAgentsByIdPrefix,
   listWorkspaceAgentLines,
   listWorkspaceAgents,
   type NewAgent,
@@ -88,6 +90,7 @@ import {
   readAgentOfConversation,
   readAgentPublished,
   readAgentRouting,
+  readMessageableAgent,
   readNativeHanded,
   readNativeRunStanding,
   readRunnerTokenConversation,
@@ -830,6 +833,53 @@ it.layer(getTestDB())("the coding-agent store's agents read by id", (it) => {
             Option.isSome(yield* readAgent(teammate, agentId)),
           ],
           [true, true, [], true],
+        );
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff is read, listed, and found by its id's start by that member alone, while a teammate may still hand it a message by its id",
+    () =>
+      Effect.gen(function* () {
+        const ada = yield* openAccount;
+        const dean = yield* openAccount;
+        const outsider = yield* openAccount;
+        const workspace = yield* openWorkspace(ada);
+        yield* joinWorkspace(workspace, dean);
+        yield* openWorkspace(outsider);
+        const chief = yield* openChiefOfStaff(ada, workspace);
+
+        const listedBy = (userId: string) =>
+          Effect.map(listWorkspaceAgents(userId, workspace, { limit: 10 }), (agents) =>
+            agents.map((agent) => agent.id),
+          );
+
+        const prefix = chief.id.slice(0, 8);
+        const found = (read: Option.Option<Agent>) => Option.map(read, (agent) => agent.id);
+
+        assert.deepEqual(
+          {
+            read: [
+              found(yield* readVisibleAgent(ada, chief.id)),
+              found(yield* readVisibleAgent(dean, chief.id)),
+              found(yield* readAgent(dean, chief.id)),
+            ],
+            listed: [yield* listedBy(ada), yield* listedBy(dean)],
+            byPrefix: [
+              (yield* listVisibleAgentsByIdPrefix(ada, workspace, prefix, 5)).length,
+              (yield* listVisibleAgentsByIdPrefix(dean, workspace, prefix, 5)).length,
+            ],
+            messageable: [
+              found(yield* readMessageableAgent(dean, chief.id)),
+              found(yield* readMessageableAgent(outsider, chief.id)),
+            ],
+          },
+          {
+            read: [Option.some(chief.id), Option.none(), Option.none()],
+            listed: [[chief.id], []],
+            byPrefix: [1, 0],
+            messageable: [Option.some(chief.id), Option.none()],
+          },
         );
       }),
   );

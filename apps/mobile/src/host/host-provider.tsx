@@ -25,19 +25,22 @@ import {
 import { AppState } from "react-native";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
+  launchPhaseMs,
   noteHostStarting,
   noteHostStood,
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
-import { followAppStateInto } from "./app-state-query.js";
+import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
   launchBusyAccount,
   launchBusyAccountOrigin,
+  launchDescriptionDiagram,
   launchDueReminder,
   launchFixtureProfile,
   launchInboxFeed,
@@ -252,26 +255,83 @@ export function useTaskListRowsOf<Row extends object>(
   });
 }
 
+/** How long the launch's settled read waits on an idle moment at most, so a thread kept busy still begins it. */
+const LAUNCH_SETTLED_IDLE_MS = 2000;
+
+/** Whether this launch's Inbox has first drawn and its account gate opened, so the work it deferred may begin. */
+function launchDrawn(): boolean {
+  return (
+    launchPhaseMs(LAUNCH_PHASE.INBOX) !== undefined &&
+    launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) !== undefined
+  );
+}
+
+/** Whether this launch has settled (`useLaunchSettled`), once said for every reader. */
+const LAUNCH_SETTLED = { settled: false, waiting: false, hearers: new Set<() => void>() };
+
+/** Says the launch settled, once its Inbox has drawn and its gate opened and the JS thread is next idle, to every reader at once. */
+function settleWhenDrawn(): void {
+  if (LAUNCH_SETTLED.settled || LAUNCH_SETTLED.waiting || !launchDrawn()) return;
+  LAUNCH_SETTLED.waiting = true;
+
+  requestIdleCallback(
+    () => {
+      LAUNCH_SETTLED.settled = true;
+
+      for (const heard of LAUNCH_SETTLED.hearers) heard();
+    },
+    { timeout: LAUNCH_SETTLED_IDLE_MS },
+  );
+}
+
+/** Hears the launch settling, until the returned stop is called. */
+function hearLaunchSettled(heard: () => void): () => void {
+  LAUNCH_SETTLED.hearers.add(heard);
+  const stopPhases = hearLaunchPhases(settleWhenDrawn);
+  settleWhenDrawn();
+
+  return () => {
+    LAUNCH_SETTLED.hearers.delete(heard);
+    stopPhases();
+  };
+}
+
 /**
- * Whether a place reads the task list whole: once the tab it stands on has
- * come in front, and from then on. Note that every tab mounts at launch, so
+ * Whether this launch has settled: its Inbox first drawn, its account gate
+ * opened, and the JS thread then idle (or `LAUNCH_SETTLED_IDLE_MS` gone), as
+ * Slack reads its other channels from its local store once the first one
+ * stands, so a tab first brought forward finds them read. Note that a
+ * launch that never reaches either phase, as one signed out, never
+ * settles, leaving each tab to begin as it comes in front.
+ */
+export function useLaunchSettled(): boolean {
+  return useSyncExternalStore(hearLaunchSettled, () => LAUNCH_SETTLED.settled);
+}
+
+/**
+ * Whether a place reads the task list whole: once the launch has settled
+ * (`useLaunchSettled`) or the tab it stands on has come in front, and from
+ * then on, so a first visit draws the kept rows already read rather than
+ * saying it is reading. Note that every tab mounts at launch, so
  * a tab standing behind that read the list whole took each of an account's
  * thousands of rows through its sorted reads as they landed, and a first
  * read of all of them as they were drawn, both on the JS thread the Inbox
  * draws on in the launch's first seconds; behind, it reads nothing until
- * it is first brought forward. A read begun holds every row in its first
+ * the launch has settled or it is first brought forward. A read begun holds every row in its first
  * render, and stays, so a page pushed over the tab, or the tab left, never
  * drops what it read only to read it again. Note that the tab's coming in
  * front is read deferred (`useDeferredValue`), because a read's first render
  * builds its live queries over every row, about 0.3 s of JS at a busy
  * account's size, and inside the tap's own commit it held the tab's switch
  * that long: the tab now commits at once, saying it is reading, and React
- * renders the read right after.
+ * renders the read right after. The launch settling is read deferred too,
+ * so its first render gives way to a tap.
  */
 export function useWholeListRead(): boolean {
   const inFront = useDeferredValue(useIsFocused());
+  const settled = useDeferredValue(useLaunchSettled());
   const [begun, begin] = useState(false);
-  const reading = begun || inFront;
+  const reading = begun || inFront || settled;
 
   useEffect(() => {
     if (reading) begin(true);
@@ -311,6 +371,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureLongLists: launchLongLists(),
     fixtureLandRows: launchLandRows(),
     fixtureResetCredits: launchResetCredits(),
+    fixtureDescriptionDiagram: launchDescriptionDiagram(),
     fixtureRefusesWrites: launchRefusesWrites(),
     fixtureMediaOrigin: launchMediaOrigin(),
     fixtureStreamTurn: launchStreamTurn(),
@@ -328,6 +389,49 @@ function launchOptions(): MobileHostStartOptions {
       authSession: stubAuthSession,
       openSocket: () => Effect.succeed({ unreachable: true }),
     },
+  };
+}
+
+/** How long the task list's indexes wait for the JavaScript thread to stand idle, once they may be built, before they are built anyway. */
+const INDEX_IDLE_TIMEOUT_MS = 2_000;
+
+/**
+ * Builds the task list's indexes once (`indexTaskList`), when the
+ * JavaScript thread first stands idle after the account gate opened
+ * (`LAUNCH_PHASE.GATE_OPEN`) and the list holds its tasks: after the
+ * launch's own reads and draws, and before a task's page is opened, whose
+ * windows read by them. Note that they wait for the list's rows, since
+ * indexes standing over an empty list are updated row by row as its first
+ * answer lands, which slowed that answer's draw by half again. Answers how
+ * to stop waiting.
+ */
+function indexWhenListed(following: FollowedAppStateInto): () => void {
+  const { tasks } = following.taskList;
+  let idle: number | undefined;
+  let stopHearing = (): void => {};
+
+  const schedule = (): void => {
+    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+
+    if (tasks.size === 0) return;
+    stopHearing();
+    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
+  };
+
+  const stopPhases = hearLaunchPhases(schedule);
+  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
+
+  stopHearing = () => {
+    stopPhases();
+    rows.unsubscribe();
+  };
+
+  schedule();
+
+  return () => {
+    stopHearing();
+
+    if (idle !== undefined) cancelIdleCallback(idle);
   };
 }
 
@@ -381,7 +485,12 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        stopFollowing = following.stop;
+        const stopIndexing = indexWhenListed(following);
+
+        stopFollowing = () => {
+          stopIndexing();
+          following.stop();
+        };
 
         try {
           await following.written;

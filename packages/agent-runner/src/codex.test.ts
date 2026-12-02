@@ -32,6 +32,7 @@ import {
   CONNECTION_LOST_DETAIL,
   type CodexConfig,
   connectionLostFailure,
+  GATEWAY_ENV,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   INSTALLED_SKILLS,
@@ -1645,6 +1646,29 @@ it.effect(
         { type: "text", text: CARRY_ON, text_elements: [] },
       ]);
       assert.deepEqual(acceptedLines(service.applied), [LINE.FIRST, LINE.STEERED]);
+    }),
+);
+
+it.effect(
+  "on a host, sets the gateway its user's shell names as the OpenAI provider's base URL, which app-server reads from its config alone",
+  () =>
+    Effect.gen(function* () {
+      const gateway = "http://127.0.0.1:8317/v1";
+
+      const service = fakeService("sleep 600");
+
+      const { spawned, write, run } = yield* launch([STOPPED], service, {
+        ...ENV,
+        [GATEWAY_ENV.OPENAI_BASE_URL]: gateway,
+      });
+
+      yield* write(CONFIG);
+      yield* write(message("Run `sleep 600` and wait for it to finish."));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.STOP });
+      assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+      assert.equal(override(spawned[0], "openai_base_url"), JSON.stringify(gateway));
+      assert.equal(override(spawned[0], "model_provider"), undefined);
     }),
 );
 

@@ -15,10 +15,10 @@
  * screen's hooks stand in one order.
  */
 
-import type { AgentStatus, ListedAgent } from "@repo/features/agent-wire";
+import type { AgentPullRequest, AgentStatus, ListedAgent } from "@repo/features/agent-wire";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
+import { pullRequestsOfRow, TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import type {
   ListedPullRequest,
   TaskPullRequests,
@@ -377,6 +377,31 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
+/** The list's read of one task: its row where it holds it, and whether the read has answered, with the task or without it. */
+export interface TaskRowRead {
+  readonly row: TaskSummary | undefined;
+  readonly answered: boolean;
+}
+
+/** The task `taskId` names as the list draws it (`useTaskRow`), and whether the list's read of it has answered; never answered while none is named. */
+export function useTaskRowRead(taskId: string | undefined): TaskRowRead {
+  const { stored } = useTaskListRowsSource();
+  const { tasks } = useTaskListCollections();
+  const copied = useTaskListRow(tasks, stored ? undefined : taskId);
+
+  const kept = useKeptTasks(
+    stored && taskId !== undefined
+      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
+      : undefined,
+  );
+
+  // Note that the client copy is read at once, so it has always answered.
+  return {
+    row: stored ? windowRows(kept)[0] : copied,
+    answered: taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS),
+  };
+}
+
 /**
  * The agent `agentId` names as the list draws it, with the agents started
  * from it, drawn again only as it moves; none where the list holds no such
@@ -582,6 +607,30 @@ export function useAgentPullRequestRow(agentId: string | undefined): ListedPullR
   return useAgentPullRequestsOf(agentId === undefined ? NO_IDS : [agentId]).find(
     (listed) => listed.agentId === agentId,
   );
+}
+
+/**
+ * The task list's lines for every pull request the agent `agentId` names
+ * opened, newest first, not only the one its row marks
+ * (`useAgentPullRequestRow`), so a page opened from any of them finds its
+ * line, by its address or its number, and draws its head from it at once;
+ * none where it opened none, or none is named. Note that where the list is
+ * not kept on disk, as a fixture run stages it, only the marked one is held.
+ */
+export function useAgentPullRequestLines(agentId: string | undefined): readonly AgentPullRequest[] {
+  const { stored } = useTaskListRowsSource();
+  const named = agentId === undefined || agentId === "" ? undefined : agentId;
+  const marked = useAgentPullRequestRow(stored ? undefined : named);
+
+  const agents = useKeptAgentRows(
+    stored && named !== undefined ? { kind: AGENT_WINDOW.IDS, ids: [named] } : undefined,
+  );
+
+  return useMemo(() => {
+    if (stored) return agents.flatMap(pullRequestsOfRow);
+
+    return marked === undefined ? NO_ROWS : [marked.pullRequest];
+  }, [stored, agents, marked]);
 }
 
 /**

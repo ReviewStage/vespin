@@ -41,8 +41,6 @@ function PlaceList() {
       return <SearchListColumn />;
     case IOS_TAB.AUTOMATIONS:
       return <AutomationsListColumn />;
-    case undefined:
-      return null;
   }
 }
 

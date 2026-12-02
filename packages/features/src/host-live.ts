@@ -79,6 +79,20 @@ export type HostLine = Pick<
   "id" | "name" | "platform" | "machineId" | "model" | "update" | "setup" | "calledIn"
 > & { readonly joinedAt?: number; readonly away?: boolean };
 
+/** One host as a device keeps it to draw Settings › Machines again before the service answers (`HostLine`). */
+export const hostLineSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  platform: Schema.optionalKey(Schema.Literals(Object.values(DEVICE_PLATFORM))),
+  machineId: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  update: Schema.optionalKey(Schema.Literals(Object.values(HOST_UPDATE))),
+  setup: Schema.optionalKey(Schema.Literals(Object.values(DEVICE_SETUP))),
+  calledIn: Schema.optionalKey(Schema.Boolean),
+  joinedAt: Schema.optionalKey(Schema.Number),
+  away: Schema.optionalKey(Schema.Boolean),
+});
+
 const readPlatform = Schema.decodeUnknownOption(Schema.Literals(Object.values(DEVICE_PLATFORM)));
 const readUpdate = Schema.decodeUnknownOption(Schema.Literals(Object.values(HOST_UPDATE)));
 const readSetup = Schema.decodeUnknownOption(Schema.Literals(Object.values(DEVICE_SETUP)));

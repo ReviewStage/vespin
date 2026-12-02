@@ -59,6 +59,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -100,7 +101,6 @@ import {
   Screen,
   SettingsForm,
   SkillSuggestions,
-  StackBarMenu,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -120,6 +120,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -155,6 +156,7 @@ import {
   useAgentDock,
 } from "../agents/agent-dock.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
+import { useHandAgent } from "../agents/handed-agent.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -221,6 +223,7 @@ import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
@@ -258,7 +261,6 @@ const MENU_WORDS = {
   DELETE: "Permanently delete",
   OVERVIEW: "Overview",
   SETTINGS: "Settings…",
-  HIDE_THREAD: "Hide thread",
 } as const;
 
 /** What Copy transcript offers, in the panel's words: the transcript concise or whole, copied, and the same words handed to the share sheet. */
@@ -294,8 +296,9 @@ type ComposerConversation = { readonly agentId: string; readonly chat: boolean }
 /** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
-  readonly hideThread: (() => void) | undefined;
   readonly overview: (() => void) | undefined;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu (`barMenuItem`). */
+  readonly rail: boolean;
 };
 
 /** A bar's act as the native stack's button: its glyph alone, heard by its words. */
@@ -314,24 +317,20 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
  * The items an agent's bar ends with, the one build both the stack's first
  * bar and the page's own stand, so the two never differ in what they draw:
  * its ⋯, which holds the page's menu acts, Pin and Archive among them, in
- * every window, so a narrow column's bar keeps its title; Hide thread while
- * a thread stands open beside a Manager's chat, since the system draws no
- * close of its own on the inspector; and a Manager's Overview as a glyph,
- * since on the desktop it is never hidden beside the chat. Note that a right bar's first item stands at its edge,
- * so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since a top
- * bar loads an `xcasset` icon through React Native's image loader, which
- * reads no symbol set, and drew an empty capsule.
+ * every window, so a narrow column's bar keeps its title; and a Manager's
+ * Overview as a glyph, since on the desktop it is never hidden beside the
+ * chat. A thread open beside the chat closes from its own column's bar, the
+ * inspector's ✕ (the app's react-native-screens patch), so the chat's bar
+ * holds no toggle of its own. Note that a right bar's first item stands at
+ * its edge, so the ⋯ leads the list. Each glyph is named as the ⋯'s is, since
+ * a top bar loads an `xcasset` icon through React Native's image loader,
+ * which reads no symbol set, and drew an empty capsule.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, hideThread, overview } = look;
+  const { more, overview, rail } = look;
 
   return [
-    ...(more === undefined
-      ? []
-      : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
-    ...(hideThread === undefined
-      ? []
-      : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
+    ...(more === undefined ? [] : [barMenuItem(more, rail)]),
     ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
   ];
 }
@@ -350,8 +349,8 @@ const FIRST_MORE: BarMenu = {
 /** A bar that ends with nothing, as an agent the list doesn't hold stands until its page reads it. */
 const NO_BAR_ITEMS: AgentBarLook = {
   more: undefined,
-  hideThread: undefined,
   overview: undefined,
+  rail: false,
 };
 
 /** The agent's route's params the first bar reads: the agent, and the words a start sheet started it on, which name it until the list does. */
@@ -366,6 +365,7 @@ const readAgentRouteParams = Schema.decodeUnknownOption(agentRouteParams);
 /** What the first bar reads as the stack draws the push (`useAgentRouteBarReads`). */
 type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
+  readonly rail: boolean;
 };
 
 /**
@@ -391,8 +391,8 @@ function agentFirstBar(
       ? NO_BAR_ITEMS
       : {
           more: FIRST_MORE,
-          hideThread: undefined,
           overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
+          rail: reads.rail,
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
@@ -760,8 +760,9 @@ function suggestedSendOf(
  */
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
+  const rail = useSideRail();
 
-  return useMemo(() => ({ agentOf }), [agentOf]);
+  return useMemo(() => ({ agentOf, rail }), [agentOf, rail]);
 }
 
 /**
@@ -882,6 +883,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const navigation = useNavigation();
   const colors = useColors();
+  const rail = useSideRail();
   const agent = useFollowedAgent(id);
   // Note that an agent the list doesn't hold is named and placed from its own read, while what acts on it reads the list alone.
   const { agent: shown, settled: shownSettled } = useShownAgentRead(id);
@@ -965,10 +967,12 @@ const AgentConversation = memo(function AgentConversation({
   const memberFace = useMemberFaces(shown?.workspaceId);
   const memberName = useCallback((userId: string) => memberFace(userId)?.name, [memberFace]);
 
-  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read.
+  // Note that the run's card stands on the transcript's first line, so it waits until no older page is left to read, and stands over no window the phone kept from an earlier launch, which says nothing of where the transcript starts.
+  const keptWindow = held?.kept === true;
+
   const origin = useMemo(
     () =>
-      !automated || transcript?.before !== undefined
+      !automated || keptWindow || transcript?.before !== undefined
         ? undefined
         : transcriptOriginOf({
             automationId: shown?.automationId,
@@ -978,6 +982,7 @@ const AgentConversation = memo(function AgentConversation({
           }),
     [
       automated,
+      keptWindow,
       transcript?.before,
       shown?.automationId,
       shown?.automationName,
@@ -991,7 +996,7 @@ const AgentConversation = memo(function AgentConversation({
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
-  const chatPage = chatHeld?.rows;
+  const chatPage = heldValue(chatHeld);
   // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
   const reacting = useChatReact(id);
 
@@ -1063,7 +1068,7 @@ const AgentConversation = memo(function AgentConversation({
             // Note that the greeting stands over the chat's first message, so it waits until no older page is left to read, as the panel draws it above its first message.
             greeting:
               shown !== undefined && chatPage.before === undefined
-                ? managerGreeting(shown.title)
+                ? managerGreeting(shown.title, shown.managerRole)
                 : undefined,
           })
         : undefined,
@@ -1293,16 +1298,16 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const failed = chat
-    ? chatHeld?.failed === true
+    ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
     : held?.failed === true || transcript?.failure !== undefined;
 
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
+  // Note that the composer stands as soon as the page knows which conversation it writes to, the agent's kind, from the kept task list's row at once, as Slack's composer stands under a channel opened from its local store; it never waits on the chat or the transcript, which draw what the phone kept and are replaced in place. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
   const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
   const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || (shownSettled && (read || failed));
+  const composerStands = heldHere || shownSettled;
 
   if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
@@ -1407,7 +1412,13 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's overview stands beside its chat on the desktop; here it is pushed from the bar.
   const overviewShown = shown !== undefined && chat;
 
-  const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
+  const handAgent = useHandAgent();
+
+  // Note that Settings is handed the Manager as the chat draws it, so it stands on its first frame (`useHandAgent`).
+  const openSettings = () => {
+    if (shown !== undefined) handAgent(shown);
+    router.push({ pathname: "/manager-settings", params: { agent: id } });
+  };
 
   // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
@@ -1475,7 +1486,7 @@ const AgentConversation = memo(function AgentConversation({
 
   // Note that a chat message's thread opens beside the chat in an iPad's inspector, as Slack's iPad app stands a thread, and pushed over the chat in a compact window, as Slack's phone app does.
   const openChatThread = useOpenChatThread(id);
-  const threadPanel = useChatThreadPanel(id);
+  useChatThreadPanel(id);
 
   // Note that a worker opens on its own page pushed over the agent's, on its own stack in every window, as the panel opens its tab beside the agent's.
   const openWorker = ({ callId }: { readonly callId: string }) =>
@@ -1583,7 +1594,7 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a Manager's box sends to its chat, which it reads from the agent's kind, so where the page reads its chat from the agent's own read, as while the task list's read failed, the box is handed that read's row too, never the list's missing one, which sent a Manager's message to its transcript.
   const composerAgent = agent ?? (chat ? shown : undefined);
 
-  // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  // Note that no composer stands until the page knows the agent's kind; the foot still tells the dock its room meanwhile, so the transcript lays out as it would.
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : archived ? (
@@ -1724,7 +1735,7 @@ const AgentConversation = memo(function AgentConversation({
     </>
   );
 
-  // Note that the ⋯ is SwiftUI's own menu, as every bar's menu stands (`StackBarMenu`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
+  // Note that the ⋯ is SwiftUI's own menu, or the bar's own where the window stands a side rail (`barMenuItem`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
   const moreMenu =
     copyable || openable || openTask !== undefined
       ? menuOfGroups(MENU_WORDS.MORE, GLYPH.MORE, [
@@ -1872,8 +1883,8 @@ const AgentConversation = memo(function AgentConversation({
 
   const barLook: AgentBarLook = {
     more: moreMenu,
-    hideThread: threadPanel.open ? threadPanel.close : undefined,
     overview: openOverview,
+    rail,
   };
 
   // Note that the page stands its bar as the stack's first bar stood it (`agentRouteBar`), from the one build of its items, so the bar the push slid in under is the bar it keeps.

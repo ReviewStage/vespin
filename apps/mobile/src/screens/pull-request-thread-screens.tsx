@@ -14,7 +14,7 @@ import {
 } from "@repo/features/pull-request-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { threadLines } from "@repo/features/review-thread-lines";
-import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AskNote,
   BAR_TITLE,
@@ -157,7 +157,7 @@ export function PullRequestThreadScreen() {
   const parts = usePullRequestParts(key, THREAD_PARTS);
   const retry = usePullRequestRetry(key);
   const writes = usePullRequestWrites(key);
-  const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
+  const conversation = heldValue(parts.conversation)?.pullRequest ?? undefined;
   const path = [key.repository, `#${key.number}`];
 
   const drafts = conversation?.pendingReview?.drafts ?? [];
@@ -201,7 +201,7 @@ export function PullRequestThreadScreen() {
 
   const empty =
     conversation === undefined ? (
-      answerFailed(parts.conversation) ? (
+      parts.conversation.standing === HELD_STANDING.NEVER_FAILED ? (
         <EmptyState
           title={PULL_REQUEST_READ_WORDS.CONVERSATION_FAILED}
           symbol={GLYPH.FAILED}
@@ -215,6 +215,13 @@ export function PullRequestThreadScreen() {
           loading
         />
       )
+    ) : parts.conversation.standing === HELD_STANDING.KEPT ? (
+      // Note that a conversation the phone kept may hold only its newest entries, so a thread it lacks is read rather than said gone until the service answers.
+      <EmptyState
+        title={PULL_REQUEST_READ_WORDS.READING_CONVERSATION}
+        symbol={GLYPH.THREAD}
+        loading
+      />
     ) : (
       <EmptyState title={WORDS.NO_THREAD} symbol={GLYPH.THREAD} />
     );
@@ -289,7 +296,7 @@ export function PullRequestCommentScreen() {
   const openLink = useOpenLink(key.workspaceId);
   const parts = usePullRequestParts(key, THREAD_PARTS);
   const writes = usePullRequestWrites(key);
-  const title = landedAnswer(parts.pullRequest)?.pullRequest?.title ?? `#${key.number}`;
+  const title = heldValue(parts.pullRequest)?.pullRequest?.title ?? `#${key.number}`;
   const path = [key.repository, `#${key.number}`];
 
   const field = useField(

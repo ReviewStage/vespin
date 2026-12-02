@@ -690,8 +690,9 @@ export function agentQueues(
           const redraw = Effect.sync(() => {
             const rows = answers.rows();
 
+            // Note that the queue drawn over what stands is no answer of the service's, so a window kept from an earlier launch stays kept under it.
             if (rows !== undefined) {
-              answers.answered(laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()));
+              answers.redrawn(laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()));
             }
           });
 
@@ -735,7 +736,7 @@ export function agentQueues(
               const rows = answers.rows();
 
               if (rows === undefined || outboxes.pending().length === 0) return;
-              answers.answered(laid(rows, outboxes.synced()[0], refusedOf(agentId), accountId()));
+              answers.redrawn(laid(rows, outboxes.synced()[0], refusedOf(agentId), accountId()));
             }),
           );
 
@@ -759,6 +760,10 @@ export function agentQueues(
                 );
                 yield* waits.lines.answered;
               }),
+            redrawn: (rows) =>
+              Effect.sync(() =>
+                answers.redrawn(laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId())),
+              ),
           } satisfies HeldTranscript;
         });
 

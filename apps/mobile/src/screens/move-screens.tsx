@@ -39,6 +39,7 @@ import { chooseOver, useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -60,6 +61,7 @@ const MOVE_ROUTE = "/move-task";
  */
 export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefined {
   const router = useRouter();
+  const handTask = useHandTask();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
   const { data: me } = useQuery({
@@ -70,9 +72,12 @@ export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefin
   return useCallback(
     (task) =>
       mayMoveTask(task, me) && moveTargets(workspaces, task).length > 0
-        ? () => router.push({ pathname: MOVE_ROUTE, params: { task: task.id } })
+        ? () => {
+            handTask(task);
+            router.push({ pathname: MOVE_ROUTE, params: { task: task.id } });
+          }
         : undefined,
-    [router, workspaces, me],
+    [router, handTask, workspaces, me],
   );
 }
 
@@ -94,11 +99,13 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const acts = useHostActs();
   const write = useWrite();
   const overview = useTaskOverview(taskId);
+  // Note that the sheet draws the task its page handed it until its own read holds the task, so it never says Task not found of one the page under it draws.
+  const handed = useHandedTask(taskId);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const [picked, setPicked] = useState<string | undefined>(undefined);
 
-  const task = overview?.task;
+  const task = overview?.task ?? handed;
   const repository = task?.repository ?? null;
   const targets = task === undefined ? [] : moveTargets(workspaces, task);
   const chosen = moveChosen(targets, picked, repository);
@@ -110,8 +117,11 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const sent = useRef(false);
 
   // Note that the move is a declared write, drawn in the workspace it goes to at once, so the phone follows the task there and the sheet closes as it goes, as the panel's list follows it. A refusal is said by the app's failure notice with Try again, and the phone goes back to the workspace the task stands in.
+  // Note that a move turns on the workspace and repository the task stands in, so it waits while only the handed row stands, until the sheet's own read holds the task.
+  const settled = overview !== undefined;
+
   const move = () => {
-    if (task === undefined || chosen === undefined || sent.current) return;
+    if (!settled || task === undefined || chosen === undefined || sent.current) return;
     sent.current = true;
     choose(chosen.id);
     router.back();
@@ -153,7 +163,7 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button disabled={chosen === undefined} onPress={move}>
+        <Stack.Toolbar.Button disabled={!settled || chosen === undefined} onPress={move}>
           {moveVerb(chosen)}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>

@@ -265,7 +265,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f491f35806e 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..0bf9ac6bb710958a2010f337411f2479485f716d 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -328,7 +328,46 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
  }
  
  #pragma mark - Helpers
-@@ -469,11 +513,13 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -417,12 +461,38 @@ static const NSInteger maxNumberOfInspectors = 1;
+     if (inspector != nil) {
+       RNSSplitNavigationController *inspectorViewController =
+           [[RNSSplitNavigationController alloc] initWithRootViewController:inspector.controller];
++      [self vespinTitleInspector:inspector.controller];
+       [self setViewController:inspectorViewController forColumn:UISplitViewControllerColumnInspector];
+     }
+   }
+ #endif
+ }
+ 
++/**
++ * Vespin: the inspector's own bar, its one bar, titled and closed as an iPad's
++ * apps stand a thread beside its conversation: "Thread" inline, never large,
++ * and the system's close item at its trailing edge, which asks JavaScript to
++ * hide the column, as a drag that hides it tells JavaScript. Note that
++ * the bar is UIKit's, since the column's React Native content stands bare in
++ * it, and the same item serves the column standing beside the page and
++ * presented over it.
++ */
++- (void)vespinTitleInspector:(UIViewController *)controller
++{
++  UINavigationItem *item = controller.navigationItem;
++  item.title = @"Thread";
++  item.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
++  item.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
++                                                                          target:self
++                                                                          action:@selector(vespinCloseInspector)];
++}
++
++/** Vespin: hides the inspector from its bar's close item, through JavaScript's `showInspector`, since the hide it made in code never reached JavaScript through `didHideColumn:`, which left JavaScript holding it shown, so a thread picked next never showed it again. */
++- (void)vespinCloseInspector
++{
++  [[self reactEventEmitter] emitOnHideInspector];
++}
++
+ /**
+  * @brief Shows the inspector column when available.
+  * @remarks Inspector columns is available only on iOS 26 or higher.
+@@ -469,11 +539,13 @@ static const NSInteger maxNumberOfInspectors = 1;
  
  - (void)splitViewControllerDidCollapse:(UISplitViewController *)svc
  {
@@ -342,7 +381,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
    [[self reactEventEmitter] emitOnExpand];
  }
  
-@@ -524,6 +570,8 @@ static const NSInteger maxNumberOfInspectors = 1;
+@@ -524,6 +596,8 @@ static const NSInteger maxNumberOfInspectors = 1;
      [[self reactEventEmitter] emitOnDisplayModeWillChangeFrom:self.displayMode to:displayMode];
    }
  
@@ -441,3 +480,54 @@ index 3ec38fa0c19fc3aa444394e22737d23d4220e978..58cdcfd65a8bcf4cca643128b9fa4cf3
    /**
     * Whether the keyboard should hide when swiping to the previous screen. Defaults to `false`.
     *
+diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
+--- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
+--- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
+index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
+--- a/src/components/helpers/prepareHeaderBarButtonItems.ts
++++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
+@@ -48,7 +48,11 @@ const prepareMenu = (
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`,
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
+       };
+     }),
+   };

@@ -39,8 +39,10 @@ export interface AutomationFollowDependencies<Part extends string, Rows> {
   readonly live: (poll: boolean, after?: string) => Effect.Effect<Sealed<SealedRead<Part>>>;
   /** Takes the read's rows, decoded, as each poll answers them. */
   readonly take: (rows: Rows) => Effect.Effect<void>;
-  /** Tells that the read did not answer, or that the account no longer reaches it. */
+  /** Tells that the read did not answer, or that the account no longer reaches it where `gone` is not said. */
   readonly unanswered: () => void;
+  /** Tells that the account no longer reaches the read, so what it holds, kept from an earlier launch among it, is the account's no more; `unanswered` where none is said. */
+  readonly gone?: () => void;
   /** Hears the follow's wait for a write's transaction where it has one, and none once it is let go. */
   readonly onTxWait?: (wait: TxWait | undefined) => void;
 }
@@ -69,9 +71,16 @@ export function followAutomationRead<Part extends string, Rows>(
 
     if ("failure" in sealed) {
       if (sealed.failure === LIVE_SIGNED_OUT.failure) return false;
-      dependencies.unanswered();
 
-      return sealed.failure !== AUTOMATION_CALL_FAILURE.NOT_FOUND;
+      if (sealed.failure !== AUTOMATION_CALL_FAILURE.NOT_FOUND) {
+        dependencies.unanswered();
+
+        return true;
+      }
+
+      (dependencies.gone ?? dependencies.unanswered)();
+
+      return false;
     }
 
     /**
@@ -111,7 +120,9 @@ export function followAutomationRead<Part extends string, Rows>(
     );
 
     if (gone) {
-      if (endedBy === AUTOMATION_CALL_FAILURE.NOT_FOUND) dependencies.unanswered();
+      if (endedBy === AUTOMATION_CALL_FAILURE.NOT_FOUND) {
+        (dependencies.gone ?? dependencies.unanswered)();
+      }
 
       return false;
     }
