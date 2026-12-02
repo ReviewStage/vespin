@@ -25,14 +25,16 @@ import {
 import { AppState } from "react-native";
 import { crashReportsErrorReporting, reportHostFailure } from "../crash-reports.js";
 import {
+  hearLaunchPhases,
   LAUNCH_PHASE,
+  launchPhaseMs,
   noteHostStarting,
   noteHostStood,
   noteLaunchPhase,
 } from "../launch-phases.js";
 import { HostFailedScreen } from "../screens/host-failed.js";
 import { releaseSplashAfterFrame, releaseSplashForLanding } from "../splash.js";
-import { followAppStateInto } from "./app-state-query.js";
+import { type FollowedAppStateInto, followAppStateInto } from "./app-state-query.js";
 import { busyAccountAnswer, busyAccountAt } from "./busy-account-server.js";
 import { deviceSeams, hostStateRoot, onNetworkChanged } from "./device-seams.js";
 import {
@@ -331,6 +333,49 @@ function launchOptions(): MobileHostStartOptions {
   };
 }
 
+/** How long the task list's indexes wait for the JavaScript thread to stand idle, once they may be built, before they are built anyway. */
+const INDEX_IDLE_TIMEOUT_MS = 2_000;
+
+/**
+ * Builds the task list's indexes once (`indexTaskList`), when the
+ * JavaScript thread first stands idle after the account gate opened
+ * (`LAUNCH_PHASE.GATE_OPEN`) and the list holds its tasks: after the
+ * launch's own reads and draws, and before a task's page is opened, whose
+ * windows read by them. Note that they wait for the list's rows, since
+ * indexes standing over an empty list are updated row by row as its first
+ * answer lands, which slowed that answer's draw by half again. Answers how
+ * to stop waiting.
+ */
+function indexWhenListed(following: FollowedAppStateInto): () => void {
+  const { tasks } = following.taskList;
+  let idle: number | undefined;
+  let stopHearing = (): void => {};
+
+  const schedule = (): void => {
+    if (idle !== undefined || launchPhaseMs(LAUNCH_PHASE.GATE_OPEN) === undefined) return;
+
+    if (tasks.size === 0) return;
+    stopHearing();
+    idle = requestIdleCallback(following.indexTaskList, { timeout: INDEX_IDLE_TIMEOUT_MS });
+  };
+
+  const stopPhases = hearLaunchPhases(schedule);
+  const rows = tasks.subscribeChanges(schedule, { includeInitialState: false });
+
+  stopHearing = () => {
+    stopPhases();
+    rows.unsubscribe();
+  };
+
+  schedule();
+
+  return () => {
+    stopHearing();
+
+    if (idle !== undefined) cancelIdleCallback(idle);
+  };
+}
+
 /**
  * Starts the host once, follows its document into a Query client of the
  * app's own, and draws the screens once the first reading is in it: the
@@ -381,7 +426,12 @@ export function HostProvider({ children }: { readonly children: ReactNode }) {
 
         const client = new QueryClient();
         const following = followAppStateInto(host.bridge, client);
-        stopFollowing = following.stop;
+        const stopIndexing = indexWhenListed(following);
+
+        stopFollowing = () => {
+          stopIndexing();
+          following.stop();
+        };
 
         try {
           await following.written;
