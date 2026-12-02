@@ -2,12 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { ENTITY_KIND, entityWordHeard } from "./entity-kind.js";
 
-/**
- * entity-kind.test.ts -- a screen reader hears an entity's kind before its name,
- * unless the name already starts with it: a place named for its kind says it
- * once, and one labeled with words of its own still says what it is.
- */
-
 test("a place labeled with words of its own still says its kind", () => {
   assert.equal(entityWordHeard(ENTITY_KIND.INBOX, "my queue"), "Inbox");
   assert.equal(entityWordHeard(ENTITY_KIND.AUTOMATIONS, "the nightly jobs"), "automations");
