@@ -1,0 +1,53 @@
+# rig-pr-chip-message.yaml -- DO NOT MERGE, rig only (STAG-4404): the message held on its words beside a pull request's chip, on the chip's own line, opens the message's own menu and lifts no chip preview; and a tap on the chip opens the pull request.
+#
+# Launched on the Inbox fixture, whose "Recorded the invite flow" message
+# holds the #128 chip leading its own line, "#128 is ready for review.", so
+# no server is reached.
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
+- tapOn: "Recorded the invite flow"
+- extendedWaitUntil:
+    visible: ".*is ready for review.*"
+    timeout: 10000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is ready for review.*"
+# The line's words beside the chip held: the message's menu, not the chip's.
+# Note that the hold lands at the line's middle, on "is ready for review",
+# never on the chip at its leading edge.
+- longPressOn:
+    text: ".*is ready for review.*"
+    point: "45%, 50%"
+- extendedWaitUntil:
+    visible: "Copy message"
+    timeout: 5000
+- assertNotVisible: "Open link"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-message-menu
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "94%, 60%"
+- assertNotVisible: "Copy message"
+# A plain tap on the chip opens the pull request.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is ready for review.*"
+- tapOn:
+    text: ".*is ready for review.*"
+    point: "6%, 50%"
+- extendedWaitUntil:
+    visible: ".*Invite a teammate by email.*"
+    timeout: 10000
+- assertNotVisible: "Copy link"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-tapped

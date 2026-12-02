@@ -1,0 +1,29 @@
+# rig-pr-chip-task-row.yaml -- DO NOT MERGE, rig only (STAG-4404): the task page's agent row ends its pull request's mark with the lines it adds and removes, #128 +412 −37, as the desktop's task card ends its line.
+#
+# Launched on the Inbox fixture, whose Teammate invitations task holds the
+# Build teammate invitations agent and its #128, so no server is reached;
+# the task is opened from the Tasks tab as `tasks.yaml` opens it.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- assertVisible: "Pinned"
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
+- assertVisible: "Agents"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Build teammate invitations"
+- waitForAnimationToEnd
+- takeScreenshot: rig-chip-task-row
