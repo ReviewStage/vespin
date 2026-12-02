@@ -304,7 +304,10 @@ function fakeService() {
     ),
     managerChatOlder: polledLive(["messages"]),
     // The Manager chat threads the account is in: their newest page, followed.
-    managerThreads: polledLive(["threads", "messages"]),
+    managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
+      "threads",
+      "messages",
+    ]),
     hosts: polledLive(["hosts"]),
     // Note that the account stored no preferences and keeps no clip until a test sets a row, as a new account has none.
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({

@@ -25,7 +25,7 @@ import { Clock, Effect, Option, PubSub, Schema, type Scope, Stream } from "effec
 import { type AppManagerChat, type AppManagerChats, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
 /**
  * manager-chat-follow.ts -- each Manager's chat the windows show, its newest page followed over the service's held poll and the older pages read past it laid after it, told whole on its app-state slice.
@@ -192,18 +192,12 @@ function sendOfKept(kept: KeptSend, sentBy: string): [string, ManagerChatSending
   return "failure" in refused ? [agentId, { ...message, sentBy, refused }] : undefined;
 }
 
-/** A refusal that names nothing the account reaches, after which the read is followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
-}
-
-/** A sealed answer as a follow reads it, a failure marked gone where it names nothing the account reaches, with what failed beneath it. */
-function sealedOrGone(sealed: ChatSealed | ChatUnanswered): ChatSealed | LiveFailure {
-  if (!("failure" in sealed)) return sealed;
-  const { failure, cause } = sealed;
-  const gone = goneAfter(failure);
-
-  return cause === undefined ? { failure, gone } : { failure, cause, gone };
+/** A sealed answer as a follow reads it, a failure as `pushedFailure` reads it while the account still `stands` or not. */
+function sealedOrGone(
+  sealed: ChatSealed | ChatUnanswered,
+  stands: boolean,
+): ChatSealed | LiveFailure {
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
 }
 
 /** The page a delivery's rows stand for; none where a row does not decode. */
@@ -269,11 +263,15 @@ function followChat(
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
+  /** Whether that account still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), sealedOrGone)
+        ? Effect.map(dependencies.seal({ agentId, userId }, poll, after), (sealed) =>
+            sealedOrGone(sealed, stands()),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: pageOfRows,
     publish: (page, cause) =>
