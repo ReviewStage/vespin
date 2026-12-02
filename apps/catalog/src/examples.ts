@@ -156,6 +156,12 @@ import { SPLIT_BARS_EXAMPLE } from "./examples/split-bars";
 import { SPLIT_BUTTONS_EXAMPLE } from "./examples/split-buttons";
 import { STEPS_EXAMPLE } from "./examples/steps";
 import { SUGGESTION_CARDS_EXAMPLE } from "./examples/suggestion-cards";
+import {
+  STARTER_CHIEF_EXAMPLE,
+  STARTER_PICKED_EXAMPLE,
+  STARTER_PICKER_EXAMPLE,
+  STARTER_PICKER_LIST_EXAMPLE,
+} from "./examples/starter-managers";
 import { SUGGESTIONS_EXAMPLE } from "./examples/suggestions";
 import { SWATCHES_EXAMPLE } from "./examples/swatches";
 import { SWITCHES_EXAMPLE } from "./examples/switches";
@@ -266,6 +272,10 @@ export const EXAMPLES: readonly Example[] = [
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,
   SUGGESTION_CARDS_EXAMPLE,
+  STARTER_PICKER_EXAMPLE,
+  STARTER_PICKER_LIST_EXAMPLE,
+  STARTER_PICKED_EXAMPLE,
+  STARTER_CHIEF_EXAMPLE,
   SWATCHES_EXAMPLE,
   TEXT_BUTTONS_EXAMPLE,
   TEXT_FIELDS_EXAMPLE,
