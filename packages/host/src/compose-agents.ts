@@ -156,7 +156,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
-import type { HeldKeptStore } from "./held-kept.js";
+import type { HeldKept, HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -356,14 +356,10 @@ export type PullRequestClient = Pick<
 /**
  * The models the service last answered the account signed in, kept where
  * the host keeps that account's settings, so a launch draws the model and
- * Runs on pickers as they last stood while the service is asked again.
+ * Runs on pickers as they last stood while the service is asked again; a
+ * held read's kept answers (`heldSlice`'s `kept`), keyed by the account.
  */
-export interface KeptModels {
-  /** The models kept for `userId`, where that is who is signed in; none otherwise, or where none could be read. */
-  readonly read: (userId: string) => Effect.Effect<Option.Option<ModelsAnswer>>;
-  /** Keeps what the service answered `userId` in place of what was kept. */
-  readonly keep: (userId: string, answer: ModelsAnswer) => Effect.Effect<void>;
-}
+export type KeptModels = HeldKept<string, ModelsAnswer>;
 
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
@@ -974,30 +970,20 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
     });
 
-    const { keptModels } = dependencies;
-
-    /** The models the service answered `userId`, kept where the account that asked is still the one signed in. */
-    const modelsAsked = (userId: string) =>
-      Effect.gen(function* () {
-        const answer = yield* asked(client.models());
-
-        if ("failure" in answer) return Option.none();
-
-        if (keptModels !== undefined && accountId() === userId) {
-          yield* keptModels.keep(userId, answer);
-        }
-
-        return Option.some(answer);
-      });
+    /** The models the service answers, asked anew each time. */
+    const modelsAsked = Effect.suspend(() =>
+      Effect.map(asked(client.models()), (answer) =>
+        "failure" in answer ? Option.none() : Option.some(answer),
+      ),
+    );
 
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
-      fetch: (userId) =>
-        userId === accountId() ? modelsAsked(userId) : Effect.succeed(Option.none()),
-      kept: keptModels?.read,
+      fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
+      kept: dependencies.keptModels,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
@@ -2117,10 +2103,6 @@ function composed(
     yield* origins.open;
     yield* managerChats.open;
     yield* managerThreadsHold.open;
-    // Note that the models last kept are laid before any window holds them, so a launch's first picker draws them while they are asked again.
-    const userId = dependencies.accountId();
-
-    if (userId !== undefined) yield* models.seed(userId);
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;

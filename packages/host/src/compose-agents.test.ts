@@ -54,7 +54,6 @@ import {
   Exit,
   Fiber,
   Layer,
-  Option,
   Predicate,
   Scope,
   Stream,
@@ -4636,7 +4635,7 @@ it.effect(
 );
 
 it.effect(
-  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  "a relaunch lays the models the last launch kept as a picker holds them, marked kept, before the service answers, and the service's answer replaces them and is kept",
   () =>
     Effect.gen(function* () {
       const claude: CatalogModel = {
@@ -4657,7 +4656,7 @@ it.effect(
       const store = new Map<string, ModelsAnswer>();
 
       const keptModels: KeptModels = {
-        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        loaded: (userId) => Effect.sync(() => store.get(userId)),
         keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
       };
 
@@ -4674,12 +4673,11 @@ it.effect(
       relaunched.holdModels(Deferred.await(answers));
       relaunched.answerKeys([KEPT], [gpt]);
       yield* relaunched.open;
-      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
-
       yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+      assert.deepEqual(relaunched.models().at(-1), {
+        "user-dana": { rows: { models: [claude] }, kept: true },
+      });
 
       yield* Deferred.succeed(answers, undefined);
       yield* settled;

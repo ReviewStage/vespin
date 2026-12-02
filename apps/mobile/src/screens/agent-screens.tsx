@@ -59,6 +59,7 @@ import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
 import { selectInboxReader, selectWorkspaces, shareAppState } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
@@ -994,7 +995,7 @@ const AgentConversation = memo(function AgentConversation({
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
-  const chatPage = chatHeld?.rows;
+  const chatPage = heldValue(chatHeld);
   // The reader's reactions to the chat's messages, each drawn at once over the messages it reads.
   const reacting = useChatReact(id);
 
@@ -1296,7 +1297,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const failed = chat
-    ? chatHeld?.failed === true
+    ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
     : held?.failed === true || transcript?.failure !== undefined;
 
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
