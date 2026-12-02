@@ -2851,27 +2851,35 @@ export function transcriptItems(
 /** No thread's reason, for a chat read with none. */
 const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
 
-/** No rows, while a worker's page has read nothing yet, the same array each time so a page reading it reads no change. */
+/** No rows, while a worker's page has nothing to draw, the same array each time so a page reading it reads no change. */
 const NO_ITEMS: readonly TranscriptItem[] = [];
 
 /**
  * A worker's transcript as its own page's items: the task it was handed
  * first (`workerLines`), standing as the panel's Subagent task card, then
- * its own turns, read as an agent's are. Note that it holds nothing until a
- * page of it has been read, because the task's row would otherwise stand
- * alone over a first read that failed and hide the page's empty state,
- * which says so with Try again.
+ * its own turns, read as an agent's are. Note that the task, which its
+ * owner's transcript already holds, stands at once while the worker's own
+ * first page is read, as Slack draws a thread's root before its replies;
+ * and that nothing stands where that first read `failed` or no task is
+ * known yet, so the page's empty state says so, with Try again where it
+ * failed.
  */
 export function workerTranscriptItems(
   transcript:
     | { readonly messages: readonly AgentTranscriptMessage[]; readonly pages: number }
     | undefined,
   task: string,
+  failed: boolean,
   reading: Omit<TranscriptReading, "worker">,
 ): readonly TranscriptItem[] {
-  if (transcript === undefined || transcript.pages === 0) return NO_ITEMS;
+  const unread = transcript === undefined || transcript.pages === 0;
 
-  return transcriptItems(workerLines(task, transcript.messages), { ...reading, worker: true });
+  if (unread && (failed || task === "")) return NO_ITEMS;
+
+  return transcriptItems(workerLines(task, unread ? [] : transcript.messages), {
+    ...reading,
+    worker: true,
+  });
 }
 
 /** What a picture, a recording, or a sound clip a chat message carried is heard as where it has no caption or name. */
