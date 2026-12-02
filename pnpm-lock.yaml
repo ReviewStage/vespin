@@ -64,9 +64,6 @@ catalogs:
     '@orpc/shared':
       specifier: 2.0.0-beta.44
       version: 2.0.0-beta.44
-    '@playwright/test':
-      specifier: 1.64.1
-      version: 1.64.1
     '@sentry/esbuild-plugin':
       specifier: 5.4.1
       version: 5.4.1
@@ -184,9 +181,6 @@ catalogs:
     mermaid:
       specifier: 11.17.2
       version: 11.17.2
-    msw:
-      specifier: 3.0.8
-      version: 3.0.8
     pg:
       specifier: 8.23.1
       version: 8.23.1
@@ -589,49 +583,6 @@ importers:
       electron-liquid-glass:
         specifier: 1.1.1
         version: 1.1.1
-
-  apps/e2e:
-    dependencies:
-      '@repo/database':
-        specifier: workspace:*
-        version: link:../../packages/database
-      '@repo/features':
-        specifier: workspace:*
-        version: link:../../packages/features
-      '@repo/sandbox':
-        specifier: workspace:*
-        version: link:../../packages/sandbox
-      '@repo/service':
-        specifier: workspace:*
-        version: link:../../packages/service
-      drizzle-orm:
-        specifier: 'catalog:'
-        version: 1.0.0-rc.4(patch_hash=7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b)(@effect/sql-pg@4.0.4)(@effect/sql-pglite@4.0.4)(@electric-sql/pglite@0.5.17)(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(effect@4.0.4)(pg@8.23.1)(zod@4.6.7)
-      effect:
-        specifier: 'catalog:'
-        version: 4.0.4
-      msw:
-        specifier: 'catalog:'
-        version: 3.0.8(@types/node@26.6.11)(typescript@7.0.2)(vite@7.3.8)
-      pg:
-        specifier: 'catalog:'
-        version: 8.23.1
-    devDependencies:
-      '@playwright/test':
-        specifier: 'catalog:'
-        version: 1.64.1
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      '@types/pg':
-        specifier: 'catalog:'
-        version: 8.23.1
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.15
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
 
   apps/host:
     dependencies:
@@ -4639,11 +4590,6 @@ packages:
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
-
-  '@playwright/test@1.64.1':
-    resolution: {integrity: sha512-IaYGml/nSOiZWROfPtuIL7neuu9qDOZ3TNvNljUIrhDMxiGTgPjzj/g9p9RxpS2tSepPDRY+UwAaEeiKtUvIAg==}
-    engines: {node: '>=20'}
-    hasBin: true
 
   '@posthog/browser-common@0.5.0':
     resolution: {integrity: sha512-8DaxVZS1bQPbA514RePurLNbYjei3P4jhnC206DwVv5XThmZM3QdlsXenI2ujE3pLbgQ79hYn9o1Kda8I3WK/Q==}
@@ -9835,16 +9781,6 @@ packages:
     resolution: {integrity: sha512-V9kOzaItwDgqlryhXysQsAXUEKi5O7kqWUaP3dXI7MLvkPqWWMb4wVb1QAtmEDCKI+XIAINsZoNKMFF7sZb1eg==}
     engines: {node: '>=16.0.0'}
 
-  playwright-core@1.64.1:
-    resolution: {integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==}
-    engines: {node: '>=20'}
-    hasBin: true
-
-  playwright@1.64.1:
-    resolution: {integrity: sha512-HCrVhHr5QQuwYoswEUGTb7gGp522yflbv/ST8nF4sFWGuLjQCt17Q/EubpGGSNKYn1tsTCPZxqHhHCfVURu7UA==}
-    engines: {node: '>=20'}
-    hasBin: true
-
   plist@3.1.0:
     resolution: {integrity: sha512-uysumyrvkUX0rX/dEVqt8gC3sTBzd4zoWfLeS29nb53imdaXVvLINYXTI2GNqzaMuvacNx4uJQ8+b3zXR0pkgQ==}
     engines: {node: '>=10.4.0'}
@@ -13013,7 +12949,8 @@ snapshots:
       '@iconify/types': 2.0.0
       import-meta-resolve: 4.2.0
 
-  '@inquirer/ansi@2.1.1': {}
+  '@inquirer/ansi@2.1.1':
+    optional: true
 
   '@inquirer/confirm@6.4.1(@types/node@26.6.11)':
     dependencies:
@@ -13021,6 +12958,7 @@ snapshots:
       '@inquirer/type': 4.3.1(@types/node@26.6.11)
     optionalDependencies:
       '@types/node': 26.6.11
+    optional: true
 
   '@inquirer/core@12.1.1(@types/node@26.6.11)':
     dependencies:
@@ -13034,12 +12972,15 @@ snapshots:
       signal-exit: 4.1.0
     optionalDependencies:
       '@types/node': 26.6.11
+    optional: true
 
-  '@inquirer/figures@2.1.1': {}
+  '@inquirer/figures@2.1.1':
+    optional: true
 
   '@inquirer/type@4.3.1(@types/node@26.6.11)':
     optionalDependencies:
       '@types/node': 26.6.11
+    optional: true
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
@@ -13146,7 +13087,8 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
 
-  '@msw/url@0.1.3': {}
+  '@msw/url@0.1.3':
+    optional: true
 
   '@mswjs/interceptors@0.45.12':
     dependencies:
@@ -13158,6 +13100,7 @@ snapshots:
       rettime: 0.11.12
     transitivePeerDependencies:
       - supports-color
+    optional: true
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
@@ -13303,7 +13246,8 @@ snapshots:
     dependencies:
       '@octokit/openapi-types': 29.0.1
 
-  '@open-draft/until@3.0.1': {}
+  '@open-draft/until@3.0.1':
+    optional: true
 
   '@openapi-spec/downgrader@0.3.0':
     dependencies:
@@ -13727,10 +13671,6 @@ snapshots:
       - '@pierre/theme'
       - '@shikijs/themes'
       - shiki
-
-  '@playwright/test@1.64.1':
-    dependencies:
-      playwright: 1.64.1
 
   '@posthog/browser-common@0.5.0':
     dependencies:
@@ -15435,6 +15375,7 @@ snapshots:
   '@types/set-cookie-parser@2.4.10':
     dependencies:
       '@types/node': 26.6.11
+    optional: true
 
   '@types/tough-cookie@4.0.5': {}
 
@@ -15723,7 +15664,8 @@ snapshots:
 
   ansi-regex@5.0.1: {}
 
-  ansi-regex@6.6.0: {}
+  ansi-regex@6.6.0:
+    optional: true
 
   ansi-styles@3.2.1:
     dependencies:
@@ -15735,7 +15677,8 @@ snapshots:
 
   ansi-styles@5.2.0: {}
 
-  ansi-styles@6.2.3: {}
+  ansi-styles@6.2.3:
+    optional: true
 
   app-builder-lib@26.18.1(dmg-builder@26.18.1)(electron-builder-squirrel-windows@26.18.1):
     dependencies:
@@ -16205,7 +16148,8 @@ snapshots:
 
   cli-spinners@2.9.2: {}
 
-  cli-width@4.1.0: {}
+  cli-width@4.1.0:
+    optional: true
 
   client-only@0.0.1: {}
 
@@ -16220,6 +16164,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
       wrap-ansi: 9.0.2
+    optional: true
 
   clone-response@1.0.3:
     dependencies:
@@ -16800,7 +16745,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  emoji-regex@10.6.0: {}
+  emoji-regex@10.6.0:
+    optional: true
 
   emoji-regex@8.0.0: {}
 
@@ -17351,17 +17297,20 @@ snapshots:
 
   fast-sha256@1.3.0: {}
 
-  fast-string-truncated-width@3.0.3: {}
+  fast-string-truncated-width@3.0.3:
+    optional: true
 
   fast-string-width@3.0.2:
     dependencies:
       fast-string-truncated-width: 3.0.3
+    optional: true
 
   fast-uri@3.1.9: {}
 
   fast-wrap-ansi@0.2.2:
     dependencies:
       fast-string-width: 3.0.2
+    optional: true
 
   fastdom@1.0.12:
     dependencies:
@@ -17513,7 +17462,8 @@ snapshots:
 
   get-caller-file@2.0.5: {}
 
-  get-east-asian-width@1.7.0: {}
+  get-east-asian-width@1.7.0:
+    optional: true
 
   get-intrinsic@1.3.0:
     dependencies:
@@ -17746,6 +17696,7 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.1.2
+    optional: true
 
   hermes-compiler@260318099.0.5: {}
 
@@ -19055,10 +19006,12 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
       - supports-color
+    optional: true
 
   multitars@1.0.2: {}
 
-  mute-stream@3.0.0: {}
+  mute-stream@3.0.0:
+    optional: true
 
   nanoid@3.3.18: {}
 
@@ -19243,7 +19196,8 @@ snapshots:
 
   os-paths@4.4.0: {}
 
-  outvariant@1.4.3: {}
+  outvariant@1.4.3:
+    optional: true
 
   oxc-parser@0.152.0:
     dependencies:
@@ -19448,12 +19402,6 @@ snapshots:
       pvtsutils: 1.3.6
       pvutils: 1.2.0
       tslib: 2.8.1
-
-  playwright-core@1.64.1: {}
-
-  playwright@1.64.1:
-    dependencies:
-      playwright-core: 1.64.1
 
   plist@3.1.0:
     dependencies:
@@ -20063,7 +20011,8 @@ snapshots:
 
   retry@0.13.1: {}
 
-  rettime@0.11.12: {}
+  rettime@0.11.12:
+    optional: true
 
   rimraf@2.6.3:
     dependencies:
@@ -20326,7 +20275,8 @@ snapshots:
 
   signal-exit@3.0.7: {}
 
-  signal-exit@4.1.0: {}
+  signal-exit@4.1.0:
+    optional: true
 
   simple-plist@1.3.1:
     dependencies:
@@ -20438,11 +20388,13 @@ snapshots:
       emoji-regex: 10.6.0
       get-east-asian-width: 1.7.0
       strip-ansi: 7.2.0
+    optional: true
 
   string-width@8.3.0:
     dependencies:
       get-east-asian-width: 1.7.0
       strip-ansi: 7.2.0
+    optional: true
 
   string_decoder@1.1.1:
     dependencies:
@@ -20464,6 +20416,7 @@ snapshots:
   strip-ansi@7.2.0:
     dependencies:
       ansi-regex: 6.6.0
+    optional: true
 
   strip-final-newline@2.0.0: {}
 
@@ -20765,7 +20718,8 @@ snapshots:
   unstorage@2.0.0-alpha.10:
     optional: true
 
-  until-async@3.0.2: {}
+  until-async@3.0.2:
+    optional: true
 
   unzipper@0.12.5:
     dependencies:
@@ -20980,6 +20934,7 @@ snapshots:
       ansi-styles: 6.2.3
       string-width: 7.2.0
       strip-ansi: 7.2.0
+    optional: true
 
   wrappy@1.0.2: {}
 
@@ -21033,7 +20988,8 @@ snapshots:
 
   yargs-parser@21.1.1: {}
 
-  yargs-parser@22.0.0: {}
+  yargs-parser@22.0.0:
+    optional: true
 
   yargs@17.7.3:
     dependencies:
@@ -21053,6 +21009,7 @@ snapshots:
       string-width: 8.3.0
       y18n: 5.0.8
       yargs-parser: 22.0.0
+    optional: true
 
   yocto-queue@0.1.0: {}
 
