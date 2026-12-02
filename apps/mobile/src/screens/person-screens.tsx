@@ -387,7 +387,8 @@ function PersonPage({
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      {menu === undefined || name === undefined ? null : (
+      {/* Note that the ⋯ stands while their name is still looked up, and goes once the page says they are not in the workspace, whose link would open that same missing page. */}
+      {menu === undefined || (name === undefined && membersRead) ? null : (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.View>
             <StackBarMenu menu={menu} />
@@ -410,6 +411,11 @@ function PersonPage({
               title={personWords(PERSON_SECTION_WORDS.UNREAD, you)}
               symbol={GLYPH.FAILED}
               readFailed
+              retry={() =>
+                void acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch(
+                  (cause: unknown) => console.error("Reading the members again did not go.", cause),
+                )
+              }
             />
           ) : (
             <EmptyState title={readingWords("their profile")} symbol={GLYPH.PERSON} loading />
@@ -419,7 +425,7 @@ function PersonPage({
     );
   }
 
-  // Note that the page is said to hold nothing of theirs only once the task list and the Inbox have answered, since either may yet name something; until then an empty page stands the system's bare spinner under the head.
+  // Note that the page is said to hold nothing of theirs only once the task list and the Inbox have answered, since either may yet name something; until then it stands its head alone, with no spinner and no claim, as what the phone kept names nothing of theirs.
   const empty = personPageEmpty(page) && waiting.length === 0;
 
   const answered = listRead && inboxRead;
@@ -448,15 +454,6 @@ function PersonPage({
           onRefresh={async () => {
             await Promise.all([refresh(), refreshTasks()]);
           }}
-          empty={
-            empty && !answered ? (
-              <EmptyState
-                title={readingWords(you ? "your tasks" : "their tasks")}
-                symbol={GLYPH.TASK}
-                loading
-              />
-            ) : undefined
-          }
         >
           <ListSection
             footer={empty && answered ? personWords(PERSON_SECTION_WORDS.NOTHING, you) : undefined}
