@@ -719,21 +719,24 @@ it.effect(
 );
 
 it.effect(
-  "the window's rows drawing messages older than the newest page told never join them after its newest, so the window stays in order and a launch keeps the newest page",
+  "the window's rows drawing messages older than the newest page told never join them after its newest, so the window stays in order and a launch keeps the newest page, while one an older page laid on the transcript is still told as it moves",
   () =>
     Effect.gen(function* () {
       const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
       sealTranscript(LIVE_ANSWERED);
-      pageNewest({ ...newestPage("3:0", "", "3"), messages: [said(3, "Sending the invites.")] });
+      pageNewest({ ...newestPage("3:0", "", "40"), messages: [said(3, "Sending the invites.")] });
       script(pageNow("3:0", { holds: true }));
       yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
       transcriptRows(live, 3);
       yield* settled;
+      // The reader scrolls back, and an older page lays the first message on the transcript shown.
+      yield* acts.AGENTS_TRANSCRIPT_OLDER({ ...FOLLOWED, before: "40" });
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
 
       // The live read's first rows are the newest it holds, the page's message among them and two older than it.
       const rows = [
-        windowRow(1, "Reading the invites."),
+        windowRow(1, "Still reading the invites."),
         windowRow(2, "Writing the invites."),
         windowRow(3, "Sending the invites."),
       ];
@@ -744,7 +747,8 @@ it.effect(
       });
       yield* nextPoll;
 
-      assert.deepEqual(ids(held().at(-1)), ["m-3"]);
+      assert.deepEqual(ids(held().at(-1)), ["m-1", "m-3"]);
+      assert.deepEqual(held().at(-1)?.messages[0], said(1, "Still reading the invites."));
     }),
 );
 

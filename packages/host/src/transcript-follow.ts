@@ -948,7 +948,14 @@ export function followTranscript<Key>(
         const tellDrawn = (page: AgentTranscriptPage, state: TranscriptState) =>
           Effect.gen(function* () {
             if (state.kind !== LIVE_STATE.STANDING || "failure" in page) return;
-            const fresh = pastHeld(heardDrawn(state.drawn), state.drawn.messages, window.messages);
+            const drawn = heardDrawn(state.drawn);
+            const past = pastHeld(drawn, state.drawn.messages, window.messages);
+            // Note that a message older than the window that an older page laid on the transcript shown, such as a journal still streaming just past the newest page, is told as it moves, though the window never joins it.
+            const shown = new Set(held.rows()?.messages.map((message) => message.id));
+
+            const fresh = drawn.filter(
+              (message) => past.includes(message) || shown.has(message.id),
+            );
 
             if (fresh.length === 0) return;
             const { seq, revision } = cursorParts(window.cursor);
@@ -970,7 +977,7 @@ export function followTranscript<Key>(
               cursor,
               caughtUp: true,
             });
-            window = { ...window, messages: applyMessagesPage(window.messages, fresh), cursor };
+            window = { ...window, messages: applyMessagesPage(window.messages, past), cursor };
           });
 
         /** The live read's state, once its first read stands; none before. */
