@@ -37,7 +37,9 @@
 // hands JavaScript iOS's background time (`beginBackgroundTask`,
 // `endBackgroundTask`), which the account's renewal holds from its refresh
 // grant through the write that keeps it, so a move to the background
-// between the two can't lose the rotated tokens.
+// between the two can't lose the rotated tokens, and how much of it is left
+// (`backgroundTimeRemaining`), so no grant starts that the time can't see
+// through.
 
 import ActivityKit
 import ExpoModulesCore
@@ -229,6 +231,11 @@ public final class LiveActivityModule: Module {
       guard identifier != UIBackgroundTaskIdentifier.invalid.rawValue else { return }
       UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: identifier))
     }
+
+    // How many seconds iOS still keeps the app running, as large as a Double holds while it stands in the foreground. Note that it's read on the main thread, where UIKit answers it.
+    AsyncFunction("backgroundTimeRemaining") { () -> Double in
+      UIApplication.shared.backgroundTimeRemaining
+    }.runOnQueue(.main)
 
     // The Inbox widget's kind, as `InboxWidgetSnapshot.kind` names it in the widget extension.
     Function("reloadInboxWidget") { () -> Void in

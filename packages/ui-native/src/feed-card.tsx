@@ -57,6 +57,7 @@ import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
 import {
+  EventLine,
   MessageView,
   THREAD_WORDS_INSET,
   type ThreadDrawing,
@@ -391,6 +392,9 @@ export function FeedCard({
         reminder={reminder}
       />
       {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+      {(root?.after ?? []).map((event) => (
+        <EventLine key={event.key} event={event} />
+      ))}
       {earlier === 0 ? null : (
         <WordsLine>
           <Button
@@ -416,6 +420,9 @@ export function FeedCard({
         <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
           {at === newAt ? <NewRule /> : null}
           <MessageView message={reply} head {...drawing} />
+          {(reply.after ?? []).map((event) => (
+            <EventLine key={event.key} event={event} />
+          ))}
         </VStack>
       ))}
       {foot === undefined ? null : <CardFoot foot={foot} />}

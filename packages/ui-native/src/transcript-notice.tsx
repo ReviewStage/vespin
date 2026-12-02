@@ -39,6 +39,7 @@ const NOTICE_GLYPH = {
   [NOTICE_MARK.GOAL_MET]: GLYPH.GOAL_MET,
   [NOTICE_MARK.GOAL_PAUSED]: GLYPH.GOAL_PAUSED,
   [NOTICE_MARK.GOAL_RESUMED]: GLYPH.GOAL_RESUMED,
+  [NOTICE_MARK.RESOLVED]: GLYPH.RESOLVED,
 } as const satisfies Record<NoticeMark, Glyph>;
 
 const styles = StyleSheet.create({

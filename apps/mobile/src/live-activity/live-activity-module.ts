@@ -46,6 +46,8 @@ declare class LiveActivityModule extends NativeModule<LiveActivityEvents> {
   beginBackgroundTask(name: string): number;
   /** Gives back background time `beginBackgroundTask` answered; iOS ends one whose time ran out itself, so ending it again only logs that it is gone. */
   endBackgroundTask(identifier: number): void;
+  /** How many seconds iOS still keeps the app running, as large as a number holds while the app is in the foreground. */
+  backgroundTimeRemaining(): Promise<number>;
 }
 
 /** The module. */

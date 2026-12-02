@@ -10,23 +10,33 @@
  * ended keeps the app past its allowance and the system ends the app.
  */
 
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
 import type { AccountRenewalWindow } from "./session-manager.js";
 
-/** The platform's background time: `begin` asks for it and answers its handle, `end` gives that handle back. */
+/**
+ * The platform's background time: `begin` asks for it and answers its handle,
+ * or none where the platform refused it; `end` gives that handle back; and
+ * `timeLeft` reads how much longer the platform keeps the app running.
+ */
 export interface RenewalHold<Handle> {
-  readonly begin: () => Handle;
+  readonly begin: () => Handle | undefined;
   readonly end: (hold: Handle) => void;
+  readonly timeLeft: Effect.Effect<Duration.Duration>;
 }
 
-/** A window's `whileFinishing` that runs a renewal inside one hold of `hold`'s, given back however the renewal ends. */
+/**
+ * A window's `whileFinishing` that runs a renewal inside one hold of `hold`'s,
+ * given back however the renewal ends. Note that a hold the platform refused
+ * gives the renewal no time at all, since nothing then keeps the app running
+ * past the moment it leaves the foreground, whatever it reads now.
+ */
 export function renewalHeldBy<Handle>(
   hold: RenewalHold<Handle>,
 ): AccountRenewalWindow["whileFinishing"] {
-  return (effect) =>
+  return (use) =>
     Effect.acquireUseRelease(
       Effect.sync(() => hold.begin()),
-      () => effect,
-      (held) => Effect.sync(() => hold.end(held)),
+      (held) => use(held === undefined ? Effect.succeed(Duration.zero) : hold.timeLeft),
+      (held) => (held === undefined ? Effect.void : Effect.sync(() => hold.end(held))),
     );
 }

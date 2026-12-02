@@ -71,6 +71,19 @@
       ],
       "description": "The member the task is assigned to, who is on it now, by their mention link as list_tasks or another read names them, `[@Name](https://vespin.dev/<workspace>/person/<id>)`, or its address alone; a member of the task's workspace. null for no one."
     },
+    "manager": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The Manager the task is under, apart from its assignee, by its agent mention link as list_tasks or list_agents names it, `[@Name](https://vespin.dev/<workspace>/agent/<id>)`, or its address alone; an unarchived Manager of the task's workspace. null for none."
+    },
     "parentTaskId": {
       "type": "string",
       "minLength": 1,

@@ -12,10 +12,14 @@ appId: dev.vespin.ios
 
 # Resolve, from the thread's ⋯ menu or a wide window's bar: the thread
 # settles, says so with Undo, and Undo opens it again, Resolve offered anew.
+# Note that the notice is held until pressed (`-holdNotices true`), because a
+# loaded iPad reached its Undo as its six seconds ran out and the press found
+# it leaving (run 46763338728); how long a notice stands is its own model's.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
+      holdNotices: "true"
 - runFlow:
     file: subflows/open-row.yaml
     env:

@@ -56,11 +56,14 @@ import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
+import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import {
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   type ChatThreadAsk,
+  chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -160,7 +163,7 @@ import { useChatMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
-import { AskAnswerMessage } from "./feed-message.js";
+import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import {
   ChatMessageAsk,
@@ -688,6 +691,8 @@ const CHAT_ROW = {
   MESSAGE: "message",
   /** A member's answer on the Inbox thread of an ask the thread's messages carry, laid among them where it was written (`chatThreadLines`). */
   ANSWER: "answer",
+  /** A member's resolve without an answer of an ask the thread's messages carry, laid where an answer would be (`chatThreadLines`). */
+  RESOLVED: "resolved",
   RULE: "rule",
   SENDING: "sending",
 } as const;
@@ -701,6 +706,12 @@ type ChatRow =
       readonly key: string;
       readonly item: InboxItem;
       readonly message: InboxMessage;
+    }
+  | {
+      readonly kind: typeof CHAT_ROW.RESOLVED;
+      readonly key: string;
+      readonly item: InboxItem;
+      readonly resolve: ChatAskResolve;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
   | {
@@ -771,7 +782,7 @@ function threadAsksOf(
   return lines.flatMap((line) => {
     const item = asks?.byMessage.get(line.message.id);
 
-    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_INBOX_MESSAGES }];
+    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? NO_INBOX_MESSAGES)];
   });
 }
 
@@ -780,7 +791,8 @@ function threadAsksOf(
  * replies, its replies oldest first with each answer given in the Inbox to
  * one of its asks laid in where it was written, as the member's own
  * message (`chatThreadLines`), as a feed's card lays it, and the reader's
- * on their way after them. A plain reply on an ask's item stands as the
+ * on their way after them, each resolve of one without an answer laid in
+ * as an answer is. A plain reply on an ask's item stands as the
  * chat row the service writes beside it, never as its Inbox copy. Note
  * that the root stands first whatever was written before it.
  */
@@ -796,9 +808,15 @@ function threadRowsOf(
   const threadLines = chatThreadLines(
     lines.map((line) => line.message),
     threadAsksOf(lines, asks),
-  ).filter((line) => line.kind === CHAT_THREAD_LINE.CHAT || line.message.answers !== undefined);
+  ).filter((line) => line.kind !== CHAT_THREAD_LINE.INBOX || line.message.answers !== undefined);
 
   const laid = threadLines.flatMap((line, at): ChatRow[] => {
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
+      return [
+        { kind: CHAT_ROW.RESOLVED, key: line.resolve.id, item: line.item, resolve: line.resolve },
+      ];
+    }
+
     if (line.kind === CHAT_THREAD_LINE.INBOX) {
       return [
         { kind: CHAT_ROW.ANSWER, key: line.message.id, item: line.item, message: line.message },
@@ -810,7 +828,8 @@ function threadRowsOf(
     if (chatLine === undefined || chatLine === root) return [];
 
     // Note that a message laid after an answer opens a run of its own, under its sender's name, since the chat ran its sender's run past the answer unseen.
-    const afterAnswer = threadLines[at - 1]?.kind === CHAT_THREAD_LINE.INBOX;
+    const before = threadLines[at - 1];
+    const afterAnswer = before !== undefined && before.kind !== CHAT_THREAD_LINE.CHAT;
 
     return [
       messageRowOf(
@@ -820,7 +839,8 @@ function threadRowsOf(
   });
 
   // Note that the reader's first line on its way after an answer opens a run of its own too, since its sender's run was grouped past the answer unseen.
-  const opensAfterAnswer = laid.at(-1)?.kind === CHAT_ROW.ANSWER;
+  const last = laid.at(-1)?.kind;
+  const opensAfterAnswer = last === CHAT_ROW.ANSWER || last === CHAT_ROW.RESOLVED;
   const [first, ...rest] = sent;
 
   const going =
@@ -870,6 +890,10 @@ function findRowOf(row: ChatRow): FindRow {
 
   if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
 
+  if (row.kind === CHAT_ROW.RESOLVED) {
+    return { key: row.key, words: row.resolve.note?.text ?? INBOX_EVENT_WORDS.RESOLVED };
+  }
+
   return {
     key: row.key,
     words: row.kind === CHAT_ROW.MESSAGE ? row.line.message.text : row.line.text,
@@ -886,7 +910,10 @@ function ownLastOf(rows: readonly ChatRow[], readerId: string | undefined): stri
         row.line.message.authorUserId === readerId) ||
       (row.kind === CHAT_ROW.ANSWER &&
         readerId !== undefined &&
-        row.message.member?.userId === readerId),
+        row.message.member?.userId === readerId) ||
+      (row.kind === CHAT_ROW.RESOLVED &&
+        readerId !== undefined &&
+        row.resolve.closer?.userId === readerId),
   )?.key;
 }
 
@@ -1441,7 +1468,7 @@ export function ManagerChatTab({
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
 
     // Note that the chat's own log lays no answer, which a thread's alone lays (`threadRowsOf`).
-    if (row.kind === CHAT_ROW.ANSWER) return null;
+    if (row.kind === CHAT_ROW.ANSWER || row.kind === CHAT_ROW.RESOLVED) return null;
 
     // Note that the message under New opens a run of its own, under its sender's name, as a channel heads the first message past its New line.
     return row.key === newKey ? (
@@ -1798,6 +1825,12 @@ export function ManagerThreadTab({
           images={asks.inbox.images}
           onView={undefined}
         />
+      );
+    }
+
+    if (row.kind === CHAT_ROW.RESOLVED) {
+      return asks === undefined ? null : (
+        <AskResolvedMessage item={row.item} resolve={row.resolve} images={asks.inbox.images} />
       );
     }
 

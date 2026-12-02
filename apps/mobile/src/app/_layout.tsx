@@ -23,6 +23,7 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
+import { launchHoldsNotices } from "../host/launch-arguments.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
@@ -218,7 +219,7 @@ function RootLayout() {
     <ThemeProvider value={theme}>
       <HostProvider>
         <InboxAttentionProvider>
-          <FailureNoticeProvider>
+          <FailureNoticeProvider held={launchHoldsNotices()}>
             <ServiceReachedByPhone>
               <VoiceCallProvider>
                 <KeptScreens />
