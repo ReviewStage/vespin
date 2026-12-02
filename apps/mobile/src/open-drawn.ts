@@ -1,10 +1,11 @@
-// open-drawn.ts -- counts how long a page pushed open took to start its slide and to stand, once an open, on rungs, as `open:drawn`, with its kind, whether it was the first of its kind since launch, and the taps that led to it.
+// open-drawn.ts -- counts how long a page pushed open took to start its slide and to stand, once an open, on rungs, as `open:drawn`, with its kind, whether it was the first of its kind since launch, the taps that led to it, and what they were on.
 
 import {
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
   PRODUCT_SURFACE_EVENT,
   type ProductLoadCount,
+  type ProductOpenedFrom,
   type ProductOpenMilliseconds,
   type ProductSurface,
   productLoadCount,
@@ -37,20 +38,22 @@ interface LedWindow {
   readonly to: number;
 }
 
-/** The taps that led to an open its list's row picked, as `open:drawn` counts them. */
+/** The taps that led to an open a list's row or a dock capsule picked, as `open:drawn` counts them. */
 interface OpenLed {
   readonly tap_ms: ProductOpenMilliseconds;
   readonly presses: ProductLoadCount;
+  readonly opened_from: ProductOpenedFrom;
 }
 
 /**
  * The taps that led to a page, in the window laid as it first rendered,
- * where a row's pick reached JavaScript to open it: how long from the touch
- * that ended in the window just before the first pick to the render (from
- * the pick itself where event timing kept no such touch), and how many
- * picks reached JavaScript. A long wait from one pick is an open the app
- * was slow to answer; several picks are taps that queued behind it. None
- * where no pick led to it, such as a notification's open. Note that it is
+ * where a row's or a dock capsule's pick reached JavaScript to open it: how
+ * long from the touch that ended in the window just before the first pick
+ * to the render (from the pick itself where event timing kept no such
+ * touch), how many picks reached JavaScript, and what the first was on. A
+ * long wait from one pick is an open the app was slow to answer; several
+ * picks are taps that queued behind it. None where no pick led to it, such
+ * as a notification's open. Note that it is
  * read as the open is counted, not as the page renders, so a touch whose
  * entry event timing had not yet handed over is still found.
  */
@@ -59,11 +62,12 @@ function openLed({ from, to }: LedWindow): OpenLed | undefined {
   const firstPick = picks[0];
 
   if (firstPick === undefined) return undefined;
-  const tapAt = lastTouchBetween(from, firstPick) ?? firstPick;
+  const tapAt = lastTouchBetween(from, firstPick.at) ?? firstPick.at;
 
   return {
     tap_ms: productOpenMilliseconds(to - tapAt),
     presses: productLoadCount(picks.length),
+    opened_from: firstPick.from,
   };
 }
 
@@ -104,9 +108,10 @@ function heldBetween(tasks: readonly PerformanceEntry[], from: number, to: numbe
  * as its body, an agent's transcript or a Manager's chat, was held or still
  * to be read from the service (`transcript`), and how many of a Manager's
  * chat messages and of the transcript's messages it held, each on a rung
- * of `productLoadCount`, never what any of them says. Beside them, for an open a list's row picked, the taps that led to
- * it (`openLed`): from the touch that got through to the first render, and
- * how many picks reached JavaScript. Note that the slide's
+ * of `productLoadCount`, never what any of them says. Beside them, for an open a list's row or a dock capsule picked, the taps that led to
+ * it (`openLed`): from the touch that got through to the first render, how
+ * many picks reached JavaScript, and whether the first was on a row or on
+ * the dock's Inbox or pull request capsule. Note that the slide's
  * first frame falls between the push's start and its standing, once UIKit
  * has laid the page out for its transition, which no event marks. A page
  * that pushes nothing, such as one handing its item to a split view

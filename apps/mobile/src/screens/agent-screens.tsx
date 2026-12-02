@@ -17,7 +17,12 @@ import {
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import {
+  PRODUCT_OPENED_FROM,
+  PRODUCT_PICTURE_KIND,
+  PRODUCT_SURFACE,
+  type ProductOpenedFrom,
+} from "@repo/features/analytics";
 import { appsInUse } from "@repo/features/apps-in-use";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
 import { UNDELIVERED_FILES_LOST } from "@repo/features/inbox-undelivered";
@@ -213,6 +218,7 @@ import {
 } from "../pull-requests/use-pull-request.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
+import { notePick } from "../row-picks.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -1515,8 +1521,8 @@ const AgentConversation = memo(function AgentConversation({
     if (older !== undefined && !older.reading && !older.failed) older.onRead();
   }, [message, shown, chat, chatView, items, older, router, onOwnTab, id]);
 
-  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it.
-  const openPullRequest = (url: string) => {
+  // Note that a pull request the agent's workspace is not read for yet opens on GitHub, which reads it whoever opened it, and that only a page pushed keeps the press it came `from` for its `open:drawn`, since a page that never opens counts nothing a later open could take it for.
+  const openPullRequest = (url: string, from?: ProductOpenedFrom) => {
     const key = keyOf(url);
 
     if (key === undefined) {
@@ -1525,6 +1531,7 @@ const AgentConversation = memo(function AgentConversation({
       return;
     }
 
+    if (from !== undefined) notePick(from);
     router.push(onOwnTab(iosRepositoryPullRequestRoute(key, id)));
   };
 
@@ -1583,7 +1590,7 @@ const AgentConversation = memo(function AgentConversation({
         inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
       }
       pullRequest={pullRequests[0]}
-      onOpenPullRequest={openPullRequest}
+      onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
       agent={composerAgent}
       transcript={transcript}
       status={status}
@@ -1593,9 +1600,10 @@ const AgentConversation = memo(function AgentConversation({
       undeliveredActs={undeliveredActs}
       approvals={approvals}
       onShowWaiting={showWaiting}
-      onOpenInbox={() =>
-        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
-      }
+      onOpenInbox={() => {
+        notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } });
+      }}
       submenus={box.submenus}
       note={note}
       call={talk.call}

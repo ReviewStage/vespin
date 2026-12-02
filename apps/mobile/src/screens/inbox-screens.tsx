@@ -1836,6 +1836,11 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
 
   const { field, placement } = useListSearchField(search, setSearch);
   const words = heading === undefined ? LIST_WORDS.ACTIVITY : LIST_WORDS.AGENT_INBOX;
+  // Note that only an agent's own Inbox is a page pushed open, from the threads capsule over its composer, and the tab's own list a root that pushes nothing.
+  useOpenDrawnCount(
+    held.agent === undefined ? undefined : PRODUCT_SURFACE.INBOX,
+    listing.listed.length > 0,
+  );
 
   // Note that Select mode names how many are chosen in the title's place, stands Select all where the switcher stood and Done where ⋯ stood, and its acts in a bar at the foot, the tab bar stepping aside for it (`useInboxChoosingOn`), as Photos does. Done is the bar's plain word, as Mail's is, since ending a selection commits nothing.
   // Note that the count stands inline in the bar, as Photos' Select Items does, rather than in the large title, because iOS left the large title blank once its words changed under it.
