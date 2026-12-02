@@ -10,11 +10,6 @@ import { useTaskRow } from "./task-windows.js";
 
 const HAND_LIFE_MILLIS = 3000;
 
-const OWN_READ = {
-  HOLDS: "holds",
-  GONE: "gone",
-} as const;
-
 interface Handed {
   readonly accountId: string;
   readonly task: TaskSummary;
@@ -54,17 +49,14 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const row = useTaskRow(taskId);
 
-  // Note that the task's own read answers whether it holds the task or says it is gone, either of which ends the hand.
+  // Note that the task's own read answers the task, which stands in the hand's place as a link-opened task's page draws it, or that it is gone; either ends the hand.
   const { data: ownRead } = useQuery({
     ...appStateQuery,
-    select: (state: AppStateSnapshot) => {
-      const held = taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows;
-
-      if (held === undefined) return undefined;
-
-      return "gone" in held ? OWN_READ.GONE : OWN_READ.HOLDS;
-    },
+    select: (state: AppStateSnapshot) =>
+      taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
   });
+
+  const ownTask = ownRead !== undefined && "task" in ownRead ? ownRead.task : undefined;
 
   const [taken] = useState(() =>
     taskId !== undefined &&
@@ -83,7 +75,9 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
   // Whether a row of the sheet's own took over from the hand, kept in state set while rendering, so a row later dropped, as a deleted task's is, never brings the hand back.
   const [retired, setRetired] = useState(false);
 
-  if (!retired && (row !== undefined || ownRead === OWN_READ.HOLDS)) setRetired(true);
+  if (!retired && (row !== undefined || ownTask !== undefined)) setRetired(true);
 
-  return row ?? (retired || ownRead === OWN_READ.GONE ? undefined : taken?.task);
+  const gone = ownRead !== undefined && "gone" in ownRead;
+
+  return row ?? ownTask ?? (retired || gone ? undefined : taken?.task);
 }
