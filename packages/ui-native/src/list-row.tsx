@@ -1739,7 +1739,9 @@ export function StatusRing({
         // Note that on the sidebar's selection the menu is a plain button, which leaves its label's ink alone, since a borderless one inks its label in the tint, the selection's own fill, which the ring's selection ink resolved against and vanished into.
         buttonStyle(onSelection ? "plain" : "borderless"),
         menuIndicator("hidden"),
+        // Note that the ring says which status it stands on as its value, "Status, In progress", as the panel's ring says it, its label kept the menu's name, by which its row offers it among its actions.
         accessibilityLabel(STATUS_WORD),
+        accessibilityValue(TASK_STATUS_WORDS[status]),
         padding({
           leading: -reach.leading,
           trailing: -reach.trailing,
