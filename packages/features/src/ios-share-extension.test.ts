@@ -2,27 +2,21 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { fakeCloudApi, HTTP_STATUS } from "@repo/wire/testing";
 import { Effect } from "effect";
-import { expect, test } from "vitest";
+import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
 import { inboxPushOfRequest, inboxPushResponseOf } from "./inbox-push-wire.js";
-import {
-  keptShare,
-  type ShareStartedNotice,
-  sendShare,
-  sharedField,
-  shareStartedNotice,
-} from "./ios-share-extension.js";
+import { type ShareStartedNotice, sendShare, shareStartedNotice } from "./ios-share-extension.js";
 import { SHARE_NEW_TASK_ID } from "./ios-share-page-model.js";
 import { shareSendsOf } from "./ios-share-send.js";
 import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
 /**
- * ios-share-extension.test.ts -- the share extension lays what was shared
- * into the field as the app's page does, sends each place ticked under the
- * token it read, sends nothing without one, and notifies the task a share
- * made so a tap opens it. Synthetic ids throughout.
+ * ios-share-extension.test.ts -- the share extension sends each place ticked
+ * through the service's routes under the token it read, sends nothing
+ * without one, and notifies the task a share made so a tap opens it.
+ * Synthetic ids throughout.
  */
 
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -77,47 +71,6 @@ function tapped(payload: ShareStartedNotice["payload"]) {
 
   return inboxPushResponseOf(push, { actionId: "expo.modules.notifications.actions.DEFAULT" });
 }
-
-test("what was shared lands in the field: its words, the link as a pill unless the words hold it, then each picture", () => {
-  const field = sharedField({
-    texts: ["Can we adopt this?", " Can we adopt this? "],
-    links: ["https://www.swift.org/migration/"],
-    title: "Migration guide",
-    pictures: ["/tmp/shared-1.jpg", "/tmp/shared-2.jpg"],
-  });
-
-  expect(field.words).toBe(
-    "Can we adopt this?\n\n[@Migration guide](https://www.swift.org/migration/)\n\n[Picture 1] [Picture 2] ",
-  );
-  expect(field.pictures).toEqual([
-    { name: "Picture 1", file: "/tmp/shared-1.jpg" },
-    { name: "Picture 2", file: "/tmp/shared-2.jpg" },
-  ]);
-  expect(
-    sharedField({
-      texts: ["See https://example.com"],
-      links: ["https://example.com"],
-      title: undefined,
-      pictures: [],
-    }).words,
-  ).toBe("See https://example.com ");
-});
-
-test("a share kept after a picture was taken off names the rest as the app will reopen them, each marker still on its picture", () => {
-  const pictures = [
-    { name: "Picture 1", file: "file:///tmp/a.jpg" },
-    { name: "Picture 2", file: "file:///tmp/b.jpg" },
-    { name: "Picture 3", file: "file:///tmp/c.jpg" },
-  ];
-
-  expect(keptShare("Compare [Picture 2] with [Picture 3] ", pictures)).toEqual({
-    words: "Compare [Picture 1] with [Picture 2] ",
-    pictures: [
-      { name: "Picture 1", file: "file:///tmp/b.jpg" },
-      { name: "Picture 2", file: "file:///tmp/c.jpg" },
-    ],
-  });
-});
 
 it.effect(
   "a share that made a task notifies it, opening its agent, or the task where its agent was refused",
