@@ -304,7 +304,7 @@ export interface AppHostRead<Rows> {
   failed?: true;
   /** What failed beneath a read that never answered, where it said; only beside `failed`. */
   cause?: FailureFacts;
-  /** Whether the rows are the ones the phone kept on disk, drawn before the service's first answer took their place; only the account's Inbox sets it (`account-items-follow.ts`). */
+  /** Whether the rows are the ones the device kept on disk, drawn before the service's first answer took their place: the account's Inbox (`account-items-follow.ts`) and every held read that keeps its answers (`heldSlice`'s `kept`); a screen reads it through `heldRead`. */
   kept?: true;
 }
 

@@ -626,8 +626,8 @@ function readAt<Level extends object>(
 
 const encoder = new TextEncoder();
 
-/** How long a kept read's answer stands before it is kept, so a burst of answers is written once it rests. */
-const KEEP_SETTLE = Duration.seconds(2);
+/** How often at most a held read's answers are kept, the latest as each stretch ends, so a read answering as fast as a chat writes is written a few times a minute rather than on each answer. */
+const KEEP_EVERY = Duration.seconds(10);
 
 /**
  * The held lifetime over one read the windows hold by key (`heldReads`),
@@ -640,7 +640,8 @@ const KEEP_SETTLE = Duration.seconds(2);
  * is followed only once the gate opens (`open`). A read kept across a
  * launch (`kept`) lays a key's kept answer, marked kept, where a window
  * holds it and nothing stands, before its follow first answers, and keeps
- * each answer the service gives once it has stood a moment, and again as a
+ * the service's answers at most once every ten seconds, the latest as each
+ * stretch ends, and again as a
  * window lets it go, apart from the answer's own fiber. Note that the
  * slice is told as a statement, the moment it moves, so a follow that
  * answers from a callback tells it as one that answers from a fiber does.
@@ -668,7 +669,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const keptAnswers = options.kept;
     /** The keys whose answer is to be kept, or whose kept copy let go, written by a fiber of their own so no answer waits on the disk. */
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
-    /** Each key's keep waiting for its answer to stand `KEEP_SETTLE`, which a later answer puts off. */
+    /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */
     const settling = yield* FiberMap.make<Key>();
     /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more for the session, since what was deleted never answers again. */
     const forgotten = MutableHashMap.empty<Key, true>();
@@ -703,7 +704,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         return options.denied?.(rows) === true ? Effect.void : keptAnswers.keep(key, rows);
       });
 
-    // Note that each answer is kept once it has stood `KEEP_SETTLE`, a later one putting it off, so a read held for a whole session keeps what it last answered, and a read answering as fast as a chat writes is written once it rests rather than on each answer.
+    // Note that an answer starts a stretch of `KEEP_EVERY` where none runs, and the answer standing as it ends is kept, later answers riding along rather than putting it off, so a read held for a whole session keeps what it last answered and one that never rests still writes.
     // Note that a copy let go goes at once, its keep waiting to settle let go with it, so a refusal is never followed by the answer it replaced.
     const forgetNow = (key: Key) =>
       keptAnswers === undefined
@@ -713,11 +714,15 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     if (keptAnswers !== undefined) {
       yield* Effect.forkScoped(
         Effect.forever(
-          Effect.flatMap(Queue.take(keeping), ({ key, forget }) =>
-            forget
-              ? forgetNow(key)
-              : FiberMap.run(settling, key, Effect.delay(keepNow(key), KEEP_SETTLE)),
-          ),
+          Effect.flatMap(Queue.take(keeping), ({ key, forget }) => {
+            if (forget) return forgetNow(key);
+
+            return keptAnswers.shared === true
+              ? keepNow(key)
+              : FiberMap.run(settling, key, Effect.delay(keepNow(key), KEEP_EVERY), {
+                  onlyIfMissing: true,
+                });
+          }),
         ),
       );
     }
@@ -816,9 +821,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           }
 
           yield* reads.hold(key);
-          // Note that the answer is kept before the hold's own release, which a read that is not paused may close.
+          // Note that the answer is kept before the hold's own release, which a read that is not paused may close, except to a shared store, which kept each answer as it came.
           yield* Effect.addFinalizer(() =>
-            Effect.andThen(FiberMap.remove(settling, key), keepNow(key)),
+            Effect.andThen(
+              FiberMap.remove(settling, key),
+              keptAnswers.shared === true ? Effect.void : keepNow(key),
+            ),
           );
         }),
       held: reads.held,

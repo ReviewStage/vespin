@@ -54,7 +54,6 @@ import {
   Exit,
   Fiber,
   Layer,
-  Option,
   Predicate,
   Scope,
   Stream,
@@ -2524,7 +2523,7 @@ it.effect(
       yield* TestClock.adjust("30 seconds");
       yield* settled;
       assert.equal(opened(after)?.rows, undefined);
-      yield* TestClock.adjust("2 seconds");
+      yield* TestClock.adjust("10 seconds");
       yield* second.quit;
 
       const third = yield* localStore(stateRoot);
@@ -2611,6 +2610,51 @@ it.effect(
       yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
       yield* settled;
       assert.deepEqual(idsOf(later), []);
+      assert.equal(opened(later)?.kept, undefined);
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "an agent's transcript the account no longer reaches lets go of what the device kept of it, even as its window lets it go, so the next launch draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(newestPage("1:0", "Reading the invites."));
+      before.pageNow(pageNow("1:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const refused = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", refused.refused);
+      refused.sealTranscript({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* refused.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+          yield* settled;
+          assert.equal(opened(refused)?.rows?.failure?.failure, AGENT_CALL_FAILURE.NOT_FOUND);
+        }),
+      );
+      yield* settled;
+      yield* second.quit;
+
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.sealTranscript(LIVE_ANSWERED);
+      later.pageNewest(OFFLINE);
+      yield* later.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.deepEqual(opened(later)?.rows?.messages, []);
       assert.equal(opened(later)?.kept, undefined);
       yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
@@ -4688,7 +4732,7 @@ it.effect(
 );
 
 it.effect(
-  "a relaunch lays the models the last launch kept as the gate opens, before the service answers, and the service's answer replaces them and is kept",
+  "a relaunch lays the models the last launch kept as a picker holds them, marked kept, before the service answers, and each answer the service gives replaces them and is kept, one while the picker still holds them among them",
   () =>
     Effect.gen(function* () {
       const claude: CatalogModel = {
@@ -4709,8 +4753,9 @@ it.effect(
       const store = new Map<string, ModelsAnswer>();
 
       const keptModels: KeptModels = {
-        read: (userId) => Effect.sync(() => Option.fromUndefinedOr(store.get(userId))),
+        loaded: (userId) => Effect.sync(() => store.get(userId)),
         keep: (userId, answer) => Effect.sync(() => void store.set(userId, answer)),
+        forget: (userId) => Effect.sync(() => void store.delete(userId)),
       };
 
       const first = yield* subject({ keptModels });
@@ -4718,6 +4763,7 @@ it.effect(
       yield* first.open;
       yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
+      yield* TestClock.adjust("10 seconds");
       assert.deepEqual(store.get("user-dana"), { models: [claude] });
 
       // The next launch's service answers once let, offering another model.
@@ -4726,16 +4772,43 @@ it.effect(
       relaunched.holdModels(Deferred.await(answers));
       relaunched.answerKeys([KEPT], [gpt]);
       yield* relaunched.open;
-      // Note that the kept models stand as the gate opens, before any window holds them, so the first picker draws them.
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
-
       yield* relaunched.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
-      assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [claude] } } });
+      assert.deepEqual(relaunched.models().at(-1), {
+        "user-dana": { rows: { models: [claude] }, kept: true },
+      });
 
       yield* Deferred.succeed(answers, undefined);
       yield* settled;
       assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+
+      // Note that a refresh while the picker still holds them, as a window coming forward asks, is kept too, so a model the service took away stays away after a reload.
+      relaunched.answerKeys([KEPT], [claude]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // Note that a second tab keeping to the same store, as the web's tabs share the settings file, never lays an answer it read earlier over one this tab read after it, neither as its answers are kept nor as it lets them go.
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("3 seconds");
+      const tab = yield* subject({ keptModels });
+      tab.answerKeys([KEPT], [claude]);
+      yield* tab.open;
+      const tabHolds = yield* Scope.make();
+      yield* tab.acts.AGENTS_MODELS_FOLLOW.hold(undefined).pipe(Scope.provide(tabHolds));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+      yield* Scope.close(tabHolds, Exit.void);
+      yield* settled;
       assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );

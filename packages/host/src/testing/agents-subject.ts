@@ -1658,6 +1658,8 @@ export function subject(
 
     return {
       call,
+      /** The windows coming forward, as a window brought back raises them. */
+      focus,
       /** Both composers' declared acts, each handed its input as the port reads it. */
       acts: { ...composer.acts, ...accountAsks.acts },
       /** The composer's row writes that may wait, as a relaunch lays its queue back by. */

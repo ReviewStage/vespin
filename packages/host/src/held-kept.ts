@@ -4,8 +4,9 @@
  * A held read (`heldSlice`) answers what one window shows, such as a
  * Manager's chat, and lives in memory, so a launch drew none of them until
  * the service answered. A read that declares itself kept (`keptHeld`) has
- * its answer written here, trimmed to its own bound, once each answer has
- * stood a moment and again as a window lets it go; and a window
+ * its answer written here, trimmed to its own bound, at most once every ten
+ * seconds, the latest as each stretch ends, and again as a window lets it
+ * go; and a window
  * holding it where nothing stands has that answer laid first, marked kept
  * (`AppHostRead.kept`), until the service's answer takes its place, as
  * Slack opens a channel from its local store. The store is one table of the
@@ -51,6 +52,14 @@ export interface HeldKept<Key, Rows> {
   readonly keep: (key: Key, rows: Rows) => Effect.Effect<void>;
   /** Lets go of what was kept for `key`, as a thing deleted or refused for good asks. */
   readonly forget: (key: Key) => Effect.Effect<void>;
+  /**
+   * Whether other windows keep the same keys to the same store, as the
+   * web's tabs share the settings file, so each answer is kept at once in
+   * the order it was answered and nothing as a window lets it go, which
+   * would lay one window's earlier answer over another's later one; none
+   * keeps at most every few seconds (`heldSlice`).
+   */
+  readonly shared?: boolean | undefined;
 }
 
 /** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */
@@ -115,7 +124,13 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
     kept: ({ read, version, key }, json, entries) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
-          if (json.length > HELD_KEPT_CHARACTERS_EACH) return;
+          // Note that an answer past the bound lets go of the one kept before it, which would otherwise be drawn after a launch as though it were the latest.
+          if (json.length > HELD_KEPT_CHARACTERS_EACH) {
+            connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
+
+            return;
+          }
+
           connection
             .prepare(
               "INSERT OR REPLACE INTO held_read (read, key, version, at, json) VALUES (?, ?, ?, ?, ?)",
