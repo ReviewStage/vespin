@@ -38,27 +38,8 @@ import {
 import { useSettledPages } from "./use-settled-pages.js";
 import { VIEW_OPTIONS } from "./view-options.js";
 
-/**
- * tasks-page.tsx -- the window's Tasks page: the listed workspace's tasks as a List or as the Board, chosen by a switch beside its title, narrowed by its Filter and laid out by its View options.
- *
- * It stands in the plan's place, opened by the sidebar's Tasks row, and the
- * window's history treats it as the place the Board alone once was.
- *
- * Its toolbar ends in Filter and View options (`tasks-page-options.tsx`).
- * The filter is the page's, one for both views and one for each workspace,
- * since a creator and a repository are a workspace's own; each view keeps a
- * display of its own (`tasks-page-model.ts`). Which view it shows, the
- * filter, and both displays are kept on the account, so every device shows
- * the page alike (`tasks-page-choices.ts`); where it stood scrolled is the
- * router's to put back with the step it stood in (`panel-router.tsx`).
- *
- * The List is `tasks-list.tsx`, and the Board `tasks-board.tsx`.
- */
-
-/** What the page is called, on its toolbar and to a screen reader. */
 const TASKS = "Tasks";
 
-/** The List | Columns switch beside the page's title. */
 function ViewSwitch({
   view,
   onView,
@@ -81,7 +62,6 @@ function ViewSwitch({
   );
 }
 
-/** The Tasks page, in the plan's place: the List or the Board, as the reader last chose, under its Filter and View options. */
 export function TasksPage({
   tasks,
   room,
@@ -90,9 +70,7 @@ export function TasksPage({
 }: {
   tasks: TasksControl;
   room: ShellRoom;
-  /** Whether the run is a fixture's, whose choices keep nothing. */
   staged: boolean;
-  /** What the page holds across its visits, where something outlives it to hold it (`tasks-page-held.ts`). */
   held?: TasksPageHeld | undefined;
 }): React.JSX.Element {
   const pictures = useRepositoryPictures();
@@ -103,7 +81,6 @@ export function TasksPage({
   const onDisplay = (next: TasksDisplay) => choices.onDisplay(view, next);
   const choose = choices.onView;
 
-  // Note that settled tasks past those the list holds are read from the service a page at a time while the view shows them in full, once the list they stand beside is read.
   const settledPages = useSettledPages(
     workspaceId,
     tasks.shown && tasks.listRead && showsSettledInFull(filter, display),
@@ -114,9 +91,6 @@ export function TasksPage({
   const managers = useGroupedManagers(workspaceId, listed);
   const filterAsk = useMenuAsk();
   const optionsAsk = useMenuAsk();
-  // A phone heads the page as it heads every place (`phone-head.tsx`): its start corner empty where the places bar
-  // holds New task (`mobile-bar.tsx`), the title centered, and a ⋯ holding
-  // the view's switch and opening the Filter's and View options' own menus where it stands.
   const phone = room === SHELL_ROOM.NARROW;
 
   const viewItem = (value: TasksPageView, label: string, icon: React.JSX.Element) => ({
@@ -225,7 +199,6 @@ export function TasksPage({
     />
   );
 
-  // Note that the line stands while nothing is filtered, hidden, so the chips beside its first and its last glide as they come and go.
   const chips = (
     <TasksFilterChips tasks={listed} filter={filter} onFilter={onFilter} managers={managers} />
   );
@@ -243,10 +216,8 @@ export function TasksPage({
     column: held?.column,
   };
 
-  // Note that find's subject is the view shown, so a search in one view is let go as the other is chosen.
   return (
     <PageFind page={FIND_PAGE.BOARD} at={view} active={tasks.shown} held={held?.find}>
-      {/* A face names its assignee or its creator, and the Filter offers them, against the listed workspace's members. */}
       <ReplayUnmask>
         <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
           {view === TASKS_PAGE_VIEW.BOARD ? (

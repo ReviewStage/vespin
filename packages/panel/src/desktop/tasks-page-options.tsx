@@ -97,58 +97,21 @@ import type { GroupedManagers } from "./tasks-page-managers.js";
 import type { ChosenTasksStore } from "./tasks-selection.js";
 import { resetViewAction, ViewOptions } from "./view-options.js";
 
-/**
- * tasks-page-options.tsx -- the Tasks page's Filter and View options, the two buttons at its toolbar's end, and the chips under it saying what the filter keeps.
- *
- * Filter drops a submenu for each field a task can be narrowed by, Status,
- * Priority, Assignee and Creator in a shared workspace, Made by, and
- * Repository, each value led by its mark, a repository by its owner's
- * picture as the List's rows lead it, and checked while the filter keeps it;
- * a value toggles where it
- * stands and leaves the menu open, so several are chosen in one visit, as
- * Linear's and Stage's filters are. While the filter keeps anything the
- * button wears the sidebar's dot, and a chip under the toolbar says each
- * field's values, its × lifting the field, beside a Clear that lifts them
- * all, so a filtered page never passes for the whole of it.
- *
- * View options is the Inbox's and the sidebar's sliders: Group by and Order
- * by, each a submenu with its choice checked, the Board offered only the
- * groupings a dragged card can be sent, and by a person only in a shared
- * workspace; then the switches, the pins and
- * sections leading the List, empty groups, and Show sub-tasks, each
- * sub-task beside its parent, which both views start with off, so a parent
- * stands alone, its row or card counting its sub-tasks; Show completed, which of the
- * Done and Canceled tasks stand by when each was finished; then the
- * properties a row or a card draws; and Reset view while the view is not the
- * one it started as. A settled group the window leaves older tasks out of
- * ends on a muted "+ N older" line, which shows them all.
- */
-
-/** What both views are handed: the page's toolbar, its filter line's chips, and the filter and the view's display. */
 export interface TasksViewFrame {
   readonly toolbar: ReactNode;
-  /** The filter's chips, for the page's filter line; null while it keeps nothing. */
   readonly chips: ReactNode;
   readonly filter: TasksFilter;
   readonly display: TasksDisplay;
-  /** Changes the view's display, as the line under a settled group does. */
   readonly onDisplay: (display: TasksDisplay) => void;
-  /** What the view tells the paging of settled tasks past those the list holds, while it shows them in full: a run that may hold them at its end, and whether it draws any (`use-settled-pages.ts`); none pages none. */
   readonly settledPages?: SettledPages | undefined;
-  /** Whether the run is a fixture's, whose choices the view keeps nothing of. */
   readonly staged: boolean;
-  /** Where the view's chosen tasks are held across the page's visits; the view's own while nothing outlives it. */
   readonly chosen?: ChosenTasksStore | undefined;
-  /** What each run of the view's rows measured, by the run's key, held across the page's visits; none while nothing outlives the view. */
   readonly measured?: Map<string, VirtualRowMeasurements> | undefined;
-  /** Where the column a narrow room's Columns view shows is held across the page's visits; the view's own otherwise. */
   readonly column?: Store<string | undefined> | undefined;
 }
 
-/** What the Filter is called, on its tooltip and its menu alike. */
 export const FILTER = "Filter";
 
-/** What each field is called, on its submenu and its chip. */
 const FIELD_WORDS = {
   [TASKS_FILTER_FIELD.STATUS]: "Status",
   [TASKS_FILTER_FIELD.PRIORITY]: "Priority",
@@ -160,7 +123,6 @@ const FIELD_WORDS = {
   [TASKS_FILTER_FIELD.REPOSITORY]: "Repository",
 } as const satisfies Record<TasksFilterField, string>;
 
-/** Each field's glyph, on its submenu and its chip. */
 const FIELD_ICON = {
   [TASKS_FILTER_FIELD.STATUS]: <GLYPH.STATUS />,
   [TASKS_FILTER_FIELD.PRIORITY]: <SignalHighIcon />,
@@ -172,17 +134,11 @@ const FIELD_ICON = {
   [TASKS_FILTER_FIELD.REPOSITORY]: <GLYPH.REPOSITORY />,
 } as const satisfies Record<TasksFilterField, React.JSX.Element>;
 
-/**
- * What each maker is called in Made by. Note that an agent an automation's
- * run started makes its tasks as an agent, which the task names by the
- * automation, so Agents says both.
- */
 const MAKER_WORDS = {
   [TASK_MAKER.PERSON]: "People",
   [TASK_MAKER.AGENT]: "Agents and automations",
 } as const satisfies Record<TaskMaker, string>;
 
-/** The glyph each maker wears in Made by, drawn at the size of every other row's glyph in the menu. */
 const MAKER_ICON = {
   [TASK_MAKER.PERSON]: <UserIcon />,
   [TASK_MAKER.AGENT]: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
@@ -205,7 +161,6 @@ const ORDER_ICON = {
   [TASKS_ORDER.NAME]: <ArrowDownAZIcon />,
 } as const satisfies Record<TasksOrder, React.JSX.Element>;
 
-/** What a property is called in the menu. */
 const PROPERTY_WORDS = {
   [TASK_PROPERTY.PRIORITY]: "Priority",
   [TASK_PROPERTY.KEY]: "ID",
@@ -218,27 +173,19 @@ const PROPERTY_WORDS = {
   [TASK_PROPERTY.UPDATED]: "Last updated",
 } as const satisfies Record<TaskProperty, string>;
 
-/** What the List calls the creator of a task whose creator deleted their account since, which names none. */
 export const NO_CREATOR = actorName(DELETED_ACCOUNT_ACTOR);
 
-/** How many values a chip names before it counts the rest. */
 const CHIP_VALUES = 2;
 
-/** One value a field may keep: its words, its mark, and the value itself; a repository's owner or a person's detail, and a person's menu name and card, besides. */
 interface FieldValue {
   readonly value: string | null;
-  /** What the chip says of it, the reader as You. */
   readonly words: string;
-  /** What the menu names it where that is not its words: the reader by their name, whose detail says You. */
   readonly label?: string;
   readonly icon: React.JSX.Element;
-  /** Muted words beside the name in the menu, a repository's owner or a person's email or You; the chip names the value without them. */
   readonly detail?: string | undefined;
-  /** The card a person's or a repository's row hangs. */
   readonly card?: React.ReactNode;
 }
 
-/** Who a creator is, as the directory draws them, else as a listed task names them. */
 function creatorFor(
   creatorId: string,
   reader: ReturnType<typeof useMemberDirectory>,
@@ -252,7 +199,6 @@ function creatorFor(
   return creatorActor(named ?? { ownerId: creatorId }, reader, undefined);
 }
 
-/** A creator's name as the page says it: the directory's, else the one a task carries; the reader's own as You. */
 export function creatorWords(
   creatorId: string | null,
   reader: ReturnType<typeof useMemberDirectory>,
@@ -261,7 +207,6 @@ export function creatorWords(
   return creatorId === null ? NO_CREATOR : actorName(creatorFor(creatorId, reader, tasks));
 }
 
-/** Who an assignee is, as the directory draws them, else by the name a listed task assigned to them carries. */
 export function assigneeFor(
   assigneeId: string,
   reader: ReturnType<typeof useMemberDirectory>,
@@ -280,7 +225,6 @@ export function assigneeFor(
   );
 }
 
-/** Who a follower is, as the directory draws them, else by their account alone, since a task names its followers by id. */
 function followerFor(followerId: string, reader: ReturnType<typeof useMemberDirectory>): Actor {
   const member = reader.members?.find((each) => each.userId === followerId);
 
@@ -294,7 +238,6 @@ function followerFor(followerId: string, reader: ReturnType<typeof useMemberDire
   );
 }
 
-/** An assignee's name as the page says it, the reader's own as You; No assignee for the tasks with none. */
 export function assigneeWords(
   assigneeId: string | null,
   reader: ReturnType<typeof useMemberDirectory>,
@@ -305,11 +248,6 @@ export function assigneeWords(
     : actorName(assigneeFor(assigneeId, reader, tasks));
 }
 
-/**
- * The people a person's field offers: the members as every people menu lists
- * them (`memberRows`), then anyone else a task or the filter names, drawn
- * as `actorOf` reads them, each hanging their card.
- */
 function peopleValues(
   held: ReadonlySet<string | null>,
   reader: ReturnType<typeof useMemberDirectory>,
@@ -347,15 +285,6 @@ function peopleValues(
   ];
 }
 
-/**
- * The values a field offers: every status and priority, in their order; for
- * an assignee or a creator, the reader, then each member, then anyone else a
- * task names, and nobody where a task names no one; for a Manager, each of
- * the workspace's Managers, then any other a task is under, by face and
- * name, then No Manager where a task is under none; and each repository a task
- * is on, by name, led by its owner's picture, then none. A value the filter
- * keeps is offered though no task holds it now.
- */
 function fieldValues(
   field: TasksFilterField,
   tasks: readonly TaskSummary[],
@@ -453,7 +382,6 @@ function fieldValues(
           )
           .map((repository) => ({
             value: repository,
-            // Note that the chip says `owner/name` where two kept repositories share a name, as a header would; the menu's row names it apart by its owner.
             words: repositoryLabel(
               repository,
               [...held].map((each) => ({ repository: each })),
@@ -469,50 +397,41 @@ function fieldValues(
   }
 }
 
-/** What a searched field's field asks for: a person's, or a repository's. */
 const SEARCH_MEMBERS = "Search members";
 const SEARCH_REPOSITORIES = "Search repositories";
 
-/** The fields that name a person. */
 const PERSON_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
   TASKS_FILTER_FIELD.CREATOR,
   TASKS_FILTER_FIELD.FOLLOWER,
 ];
 
-/** The person fields a workspace nobody shares has no use for; Followed by stays, since its reader follows tasks there too. */
 const SHARED_FIELDS: readonly TasksFilterField[] = [
   TASKS_FILTER_FIELD.ASSIGNEE,
   TASKS_FILTER_FIELD.CREATOR,
 ];
 
-/** The groupings by a person, offered on the same terms. */
 const PERSON_GROUPINGS: readonly TasksGrouping[] = [
   TASKS_GROUPING.ASSIGNEE,
   TASKS_GROUPING.CREATOR,
 ];
 
-/** Whether a field's values name a person or a repository, which a screen recording keeps masked, and which a search panel lists. */
 function namesData(field: TasksFilterField): boolean {
   return PERSON_FIELDS.includes(field) || field === TASKS_FILTER_FIELD.REPOSITORY;
 }
 
-/** Whether a field's values are named by a member's words, a person's, a repository's, or a Manager's, which a screen recording keeps masked. */
 function masksValues(field: TasksFilterField): boolean {
   return namesData(field) || field === TASKS_FILTER_FIELD.MANAGER;
 }
 
-/** The fields the Filter offers: Assignee and Creator only where the workspace is shared. */
 function offeredFields(shared: boolean): readonly TasksFilterField[] {
   return Object.values(TASKS_FILTER_FIELD).filter(
     (field) => shared || !SHARED_FIELDS.includes(field),
   );
 }
 
-/** What the Filter says of itself while it keeps anything. */
 export const FILTERED = "Filtered";
 
-/** The filter's menu: a submenu for each field, its values toggled where they stand, and Clear filters at its foot. */
 function filterEntries(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
@@ -528,10 +447,8 @@ function filterEntries(
 
     const values = fieldValues(field, tasks, filter, reader, managers, pictures).map(
       ({ value, words, label, icon, detail, card }): MenuAction => ({
-        // Note that a value is keyed by itself, because two repositories, or two people, may be named alike.
         key: value ?? undefined,
         label: label ?? words,
-        // Note that a person's face draws their letter, so it is masked with their name; none, No assignee or No one, is the app's own.
         icon:
           PERSON_FIELDS.includes(field) && value !== null ? <ReplayMask>{icon}</ReplayMask> : icon,
         ...(detail !== undefined && { detail, detailPlace: MENU_DETAIL.BESIDE }),
@@ -543,7 +460,6 @@ function filterEntries(
       }),
     );
 
-    // Note that a field naming people or repositories may run to hundreds of values, so it is searched in a panel that draws only those near its view.
     if (namesData(field)) {
       const person = PERSON_FIELDS.includes(field);
 
@@ -552,7 +468,6 @@ function filterEntries(
         placeholder: person ? SEARCH_MEMBERS : SEARCH_REPOSITORIES,
         noMatch: noMatchWords(person ? TERM.MEMBER : TERM.REPOSITORY),
         actions: values,
-        // Note that the members are read for the people's fields alone, so no other field says it is reading or could not be read.
         note: person ? memberReadNote(reader) : undefined,
         replayUnmasked: true,
       });
@@ -574,7 +489,6 @@ function filterEntries(
   ];
 }
 
-/** The toolbar's Filter: its button, which wears a dot while the filter keeps anything, and the menu it drops. */
 export function TasksFilterButton({
   shown,
   tasks,
@@ -585,19 +499,13 @@ export function TasksFilterButton({
   pictures,
   managers,
 }: {
-  /** Whether the page is on screen, for the menu not to outlive it. */
   shown: boolean;
-  /** The workspace's tasks, whose creators and repositories the menu offers. */
   tasks: readonly TaskSummary[];
-  /** The workspace's Managers, which Manager offers (`useGroupedManagers`). */
   managers: GroupedManagers;
   filter: TasksFilter;
   onFilter: (filter: TasksFilter) => void;
-  /** Whether the workspace is shared, which alone filters by assignee or creator. */
   shared: boolean;
-  /** Where a phone's ⋯ stands for the button, the menu drawn under the ⋯ each time it asks (`phone-head.tsx`), and no button of its own; none elsewhere. */
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
-  /** Whether repositories' owners' pictures are drawn at all: not in a fixture run. */
   pictures: boolean;
 }): React.JSX.Element {
   const menu = useMenu(shown);
@@ -632,14 +540,12 @@ export function TasksFilterButton({
   );
 }
 
-/** One value a field's chip names, and whether it names a person or a repository, which a screen recording keeps masked. */
 interface ChipValue {
   readonly value: string | null;
   readonly words: string;
   readonly masked: boolean;
 }
 
-/** What a field's chip says of its values: up to two by name, a person or a repository masked, the rest counted. */
 function ChipValues({ values }: { values: readonly ChipValue[] }): React.JSX.Element {
   const more = values.length - CHIP_VALUES;
 
@@ -656,17 +562,14 @@ function ChipValues({ values }: { values: readonly ChipValue[] }): React.JSX.Ele
   );
 }
 
-/** What the filter line's last place holds, after a chip for each field: its Clear. */
 const FILTER_LINE = {
   CLEAR: "clear",
 } as const;
 
-/** One place on the filter line: a field's chip, with its words as last drawn, or the Clear after them. */
 type FilterLineEntry =
   | { readonly key: TasksFilterField; readonly values: readonly ChipValue[] }
   | { readonly key: typeof FILTER_LINE.CLEAR };
 
-/** The filter line's places: a chip for each field filtered, its values named in the menu's order, whatever order they were chosen in, and Clear after them; none while nothing is filtered. */
 function filterLineEntries(
   tasks: readonly TaskSummary[],
   filter: TasksFilter,
@@ -685,7 +588,6 @@ function filterLineEntries(
       .map((each) => ({
         value: each.value,
         words: each.words,
-        // Note that a field's none, No assignee or No repository, is the app's own words.
         masked: masksValues(field) && each.value !== null,
       }));
 
@@ -695,11 +597,6 @@ function filterLineEntries(
   return [...chips, { key: FILTER_LINE.CLEAR }];
 }
 
-/**
- * The chips on the page's filter line, a field a chip, its values named,
- * its × lifting it, and Clear lifting them all; the line stands, hidden,
- * while the filter keeps nothing.
- */
 export function TasksFilterChips({
   tasks,
   filter,
@@ -709,7 +606,6 @@ export function TasksFilterChips({
   tasks: readonly TaskSummary[];
   filter: TasksFilter;
   onFilter: (filter: TasksFilter) => void;
-  /** The workspace's Managers, which a Manager's chip names (`useGroupedManagers`). */
   managers: GroupedManagers;
 }): React.JSX.Element {
   const reader = useMemberDirectory();
@@ -748,7 +644,6 @@ export function TasksFilterChips({
   );
 }
 
-/** Whether a grouping draws a group for each of a fixed set of values, the workspace's members among them, which alone may stand empty. */
 function groupsFixed(grouping: TasksGrouping): boolean {
   return (
     grouping === TASKS_GROUPING.STATUS ||
@@ -758,7 +653,6 @@ function groupsFixed(grouping: TasksGrouping): boolean {
   );
 }
 
-/** Whether two displays lay the tasks out alike. */
 function sameDisplay(a: TasksDisplay, b: TasksDisplay): boolean {
   return (
     a.grouping === b.grouping &&
@@ -772,7 +666,6 @@ function sameDisplay(a: TasksDisplay, b: TasksDisplay): boolean {
   );
 }
 
-/** The view's menu for the List or the Board: Group by and Order by, the switches, the properties, and Reset view. */
 function displayEntries({
   board,
   display,
@@ -789,7 +682,6 @@ function displayEntries({
   const set = (change: Partial<TasksDisplay>) => onDisplay({ ...display, ...change });
   const grouping = board ? boardGrouping(display.grouping) : display.grouping;
 
-  // Note that a grouping by a person kept for a workspace nobody shares now stays offered while it is chosen, so it can be chosen away.
   const groupings = (board ? BOARD_GROUPINGS : Object.values(TASKS_GROUPING)).filter(
     (each) => shared || !PERSON_GROUPINGS.includes(each) || grouping === each,
   );
@@ -876,7 +768,6 @@ function displayEntries({
   ];
 }
 
-/** The toolbar's View options for the view shown (`ViewOptions`). */
 export function TasksViewOptions({
   shown,
   board,
@@ -887,15 +778,11 @@ export function TasksViewOptions({
   asked,
 }: {
   shown: boolean;
-  /** Whether the view is the Board, which offers only what its columns and cards can draw. */
   board: boolean;
   display: TasksDisplay;
-  /** The view as it started, which Reset view goes back to. */
   initial: TasksDisplay;
   onDisplay: (display: TasksDisplay) => void;
-  /** Whether the workspace is shared, which alone groups by assignee or creator. */
   shared: boolean;
-  /** Where a phone's ⋯ stands for the button, as the Filter's (`TasksFilterButton`); none elsewhere. */
   asked?: { readonly ask: MenuAsk | undefined } | undefined;
 }): React.JSX.Element {
   return (
@@ -907,7 +794,6 @@ export function TasksViewOptions({
   );
 }
 
-/** The foot of a settled group the completed window leaves older tasks out of, which shows them all; nothing where it leaves none. */
 export function OlderCompleted({
   older,
   onShow,

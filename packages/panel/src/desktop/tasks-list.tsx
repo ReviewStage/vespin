@@ -149,96 +149,26 @@ import { type ChosenRows, useTasksSelection } from "./tasks-selection.js";
 import { useHeldTasks } from "./use-held-tasks.js";
 import { useTaskDrag } from "./use-row-drag.js";
 
-/**
- * tasks-list.tsx -- the Tasks page's List: the listed workspace's tasks under their pins, the account's sections, and the grouping chosen, each group folding under its head, each row a line of columns that stand one under another down the page, changed where it stands and dragged from group to group.
- *
- * It is one of the Tasks page's two views (`tasks-page.tsx`). It runs the
- * pinned tasks first, then each of the account's sections while it keeps
- * them, then the rest under the grouping chosen, by status from the work
- * under way at first (`tasksListGroups`). Every row of the page is a row of
- * one grid, as Linear's list stands its rows: the task's priority, key, and
- * status before its name, and after it how many Inbox threads of it wait on
- * the reader, its repository led by its owner's picture, as the sidebar
- * draws one (`RepositoryPicture`), its assignee's face, or the dashed
- * unassigned mark, its creator's face, the one icon of how its agents
- * stand (`TaskAgentsMark`), when it last moved, and its ⋯, each
- * where the view draws it, so each column lines up down the whole page
- * whatever any one row holds.
- *
- * A row is changed where it stands, as a Board card is
- * (`task-row-parts.tsx`): its priority, status, and assignee are chips
- * dropping the menu that changes them, and the task's own menu, whose Rename makes
- * its name its field, which its ⋯, shown while the row is in hand, a right-click, and
- * the menu key open alike (`useRowMenu`). A press anywhere else on the row opens the
- * task. The row hangs no card for the whole task, which would say what its columns
- * already do; its assignee's face and its creator's hang their own instead.
- *
- * Each group draws only the rows near the view (`VirtualRows`), as the
- * Inbox's list does, so a long workspace's List draws as quickly as a short
- * one; every row while a find bar stands open over it, and the row holding
- * the keyboard wherever the page is scrolled. The keys, the choosing, and a
- * drag still reach the rows left undrawn, each brought in where it is
- * reached.
- *
- * A group's head folds it, kept on the account (`tasks-page-choices.ts`), its count
- * standing beside its name either way. A row is dragged by its press
- * (`use-row-drag.ts`): within Pinned or a section to a new place there; onto
- * another status's, priority's, or assignee's group, which sends it that
- * status or priority, or assigns it to that person, No assignee's assigning
- * it to no one, as the Board's columns do; onto Pinned, which pins it; and
- * onto a section, which keeps it there. As in the sidebar, a task stands in
- * one place, so a row dragged out of Pinned is unpinned and one dragged out
- * of a section leaves it. A group of a repository or of a creator takes no
- * drop, since a drag cannot say either. A row under an assignee's group
- * leaves its own assignee's cell empty, as the group's head says it, but on
- * a phone, whose rows are changed by their chips alone. A phone's List has no room for
- * most columns beside a name, nor a drag beside its scrolling,
- * so it draws only a row's chips, its name, and its time, its rows changed
- * by their chips and menus, the rest on its card. A wider List narrowed,
- * beside a side panel or in a small window, folds those same columns away
- * by its own width, one by one in a fixed order, before its names are
- * squeezed (`fitted-columns.ts`).
- *
- * Rows are chosen together (`SelectionRegion`): by the box in a row's gutter,
- * which comes in under the pointer and stays on every row while any is
- * chosen, by X on the row in hand, and as a Mac's list chooses them, ⌘-click
- * one in or out, ⇧-click a run, ⇧↑↓ grow it, ⌘A every row of an open group, and Esc
- * none, across every group, while a plain press still opens the task. While any is chosen, a bar floating at the foot of the page acts on
- * them all at once (`tasks-selection.tsx`): Status and Move to section,
- * each answered by one toast whose Undo puts every task back where it
- * stood, and Permanently delete, asked first.
- */
-
-/** What the page is called, to a screen reader. */
 const TASKS = "Tasks";
 
-/** What the page is read as while the tasks are. */
 const READING_LINE = readingWords(TERM.TASK.many);
 
-/** What the page says where the tasks could not be read. */
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
-/** What the List says where the filter and the view leave no task standing. */
 const NONE_STANDING = "No tasks match this view";
 
-/** What a group with no task says, and a section with none where rows are dragged into it, as the sidebar's says. */
 const NO_TASKS = "No tasks";
 const DRAG_HERE = "Drag tasks here";
 
-/** What a group of pinned tasks is called. */
 const PINNED = "Pinned";
 
-/** What a press must land on to carry a row: its press, which reaches every edge of the row but its chips and its ⋯. */
 const ROW_HANDLE = CARD_PRESS_SELECTOR;
 
-/** How tall a row is taken to be before it is drawn, in pixels: a control's height and its insets (`min-h-tasks-list-row`). */
 const ROW_ESTIMATE_PX = 36;
 
-/** A group's rows, and the lines its quick add draws over them: each a subgrid of the List's columns, its rows edge to edge. */
 const ROWS_GRID =
   "col-span-full m-0 grid list-none grid-cols-subgrid content-start gap-x-[normal] p-0";
 
-/** The drop zone Pinned is, the zone of the run of every task, No assignee's, and No Manager's; a section's is its id, a status's or a priority's its value, an assignee's their account id, and a Manager's its agent id. */
 const DROP_ZONE = {
   PINNED: "pinned",
   ALL: "all",
@@ -246,14 +176,12 @@ const DROP_ZONE = {
   NO_MANAGER: "no-manager",
 } as const;
 
-/** A set of folded values with one folded or opened. */
 function flipped<T>(held: readonly T[] | undefined, value: T): readonly T[] {
   const kept = held ?? [];
 
   return kept.includes(value) ? kept.filter((each) => each !== value) : [...kept, value];
 }
 
-/** Whether a group is folded; the run of every task has no head to fold it by. */
 function foldedIn(folds: ListFolds, head: TasksGroupHead): boolean {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
@@ -277,7 +205,6 @@ function foldedIn(folds: ListFolds, head: TasksGroupHead): boolean {
   }
 }
 
-/** The folds with a group folded or opened. */
 function toggledIn(folds: ListFolds, head: TasksGroupHead): ListFolds {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
@@ -306,7 +233,6 @@ type UseListFoldsResult = {
   toggle: (head: TasksGroupHead) => void;
 };
 
-/** Which groups are folded, and the press that folds or opens one, kept on the account as it is pressed, unless the run is `staged`. */
 function useListFolds(staged: boolean): UseListFoldsResult {
   const { folds, change } = useListFoldsChoice(staged);
 
@@ -316,7 +242,6 @@ function useListFolds(staged: boolean): UseListFoldsResult {
   };
 }
 
-/** The drop zone a group is, where a row may be dropped into it: none for a repository's, a creator's, or a Manager's archived since. */
 function zoneOf(head: TasksGroupHead): string | undefined {
   switch (head.kind) {
     case TASKS_GROUP.PINNED:
@@ -338,12 +263,10 @@ function zoneOf(head: TasksGroupHead): string | undefined {
   }
 }
 
-/** Whether a group keeps an order of its own, which a drag sets: Pinned's and a section's. */
 function ordered(head: TasksGroupHead): boolean {
   return head.kind === TASKS_GROUP.PINNED || head.kind === TASKS_GROUP.SECTION;
 }
 
-/** What keys a group among the List's: the value it stands for, a section by its id, and the pins and the run of every task by their kind, none of which another group's value can be. */
 function groupKey(head: TasksGroupHead): string {
   switch (head.kind) {
     case TASKS_GROUP.SECTION:
@@ -365,10 +288,8 @@ function groupKey(head: TasksGroupHead): string {
   }
 }
 
-/** The tab as the List reads it, the pins and sections beside it (`use-pin-writes.ts`). */
 type ListTasks = TasksControl & Pins;
 
-/** What the page stands: its read, or none of the workspace's tasks. */
 function listState(tasks: TasksControl, empty: boolean): CollectionState {
   if (tasks.listFailed && empty) return COLLECTION_STATE.ERROR;
 
@@ -377,7 +298,6 @@ function listState(tasks: TasksControl, empty: boolean): CollectionState {
   return empty ? COLLECTION_STATE.EMPTY : COLLECTION_STATE.READY;
 }
 
-/** The account's sections in the listed workspace, each with its tasks' ids in its own order; none while it keeps no sections. */
 function listSections(tasks: ListTasks): readonly TasksSection[] {
   const workspaceId = tasks.workspace?.id;
 
@@ -389,16 +309,13 @@ function listSections(tasks: ListTasks): readonly TasksSection[] {
   }));
 }
 
-/** What heads a group of the List: its glyph, its name, and its hint where the name does not say the whole of it. */
 interface GroupHead {
   readonly icon: ReactNode;
   readonly name: string;
   readonly hint?: string | undefined;
-  /** Whether its name is a person's, a repository's, or a section's, which a screen recording keeps masked. */
   readonly masked?: boolean | undefined;
 }
 
-/** How the List names and draws the people its groups stand for: by account id, null for no one; and a Manager by its agent id, none where neither the Managers nor a task names it. */
 interface GroupPeople {
   readonly creatorName: (creatorId: string | null) => string;
   readonly creatorMark: (creatorId: string) => ReactNode;
@@ -407,14 +324,11 @@ interface GroupPeople {
   readonly manager: (agentId: string) => NamedManager | undefined;
 }
 
-/** What heads a group: its glyph and its name. */
 function groupHead(
   head: TasksGroupHead,
   tasks: ListTasks,
-  /** Every repository a group or a row stands for, which a repository's name tells its own apart from. */
   repositories: readonly { readonly repository: string | null }[],
   people: GroupPeople,
-  /** Whether a repository is drawn by its owner's picture (`useRepositoryPictures`). */
   pictures: boolean,
 ): GroupHead {
   switch (head.kind) {
@@ -424,7 +338,6 @@ function groupHead(
       const section = tasks.taskSections.sections.find((each) => each.id === head.sectionId);
       const glyph = sectionGlyph(section?.icon) ?? <GLYPH.SECTION />;
 
-      // Note that a section's emoji is drawn as words, which a screen recording keeps masked, while a glyph is a picture.
       return {
         icon:
           section?.icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? (
@@ -499,48 +412,32 @@ function groupHead(
   }
 }
 
-/** Where a pin stands among the pins: its position, and when it was pinned. */
 const pinPlaceOf = (task: TaskSummary): PinPlace => ({
   position: task.pinPosition,
   at: task.pinnedAt ?? 0,
 });
 
-/** The pins' new places as the moves the account keeps. */
 function pinMoves(positions: ReadonlyMap<TaskSummary, string>) {
   return [...positions].map(([task, position]) => ({ agent: false, id: task.id, position }));
 }
 
-/** The write that takes a task out of the section it is kept in; none where it is in none. */
 function leaveSection(tasks: ListTasks, taskId: string): TaskSectionWrite[] {
   return sectionEntries(tasks.taskSections).has(taskId)
     ? [{ kind: TASK_SECTION_WRITE.PLACE, taskId, sectionId: null }]
     : [];
 }
 
-/** A section's entries for the tasks its group draws, in its own order. */
 function drawnEntries(tasks: ListTasks, group: TasksGroup, sectionId: string) {
   const drawn = new Set(group.tasks.map((task) => task.id));
 
   return sectionOrder(tasks.taskSections, sectionId).filter((entry) => drawn.has(entry.taskId));
 }
 
-/** What a group's drag does, each row heard by its task's id: its rows moved within it, where it keeps an order, and a row let go over another group's zone. */
 interface ListDrops {
   readonly move: (group: TasksGroup) => ((taskId: string, to: number) => void) | undefined;
   readonly dropOut: (group: TasksGroup, taskId: string, zone: string, at: number) => void;
 }
 
-/**
- * The List's drag: a row moved within Pinned or a section stands there at
- * its new place; let go over another group, it is pinned there, kept in
- * that section, or sent that group's status, priority, or assignee, and
- * leaves Pinned or its section where it came from one, as the sidebar keeps
- * a task in one place. Each lands at once; a status, priority, or assignee
- * the service refuses goes back, and so does the row, to Pinned or its
- * section, as the tab reads when the refusal comes (`latest`). A row put
- * back in Pinned is placed among every pin of `listed`, the listed
- * workspace's tasks.
- */
 function listDrops(
   tasks: ListTasks,
   listed: readonly TaskSummary[],
@@ -580,7 +477,6 @@ function listDrops(
     const onto = groups.find((each) => zoneOf(each.head) === zone)?.head;
 
     if (task === undefined || onto === undefined) return;
-    // A task stands in one place, so one carried out of Pinned is unpinned, and one carried out of its section leaves it.
     const fromPins = group.head.kind === TASKS_GROUP.PINNED;
 
     const leaving: TaskSectionWrite[] =
@@ -594,7 +490,6 @@ function listDrops(
       if (leaving.length > 0) tasks.onWriteSections(leaving);
     };
 
-    // Note that a row put back is pinned anew, so it is placed as a new pin dropped at its place among every pin of the workspace, the filter's hidden ones too, any neighbor its new pin instant would cross given a position, as a row dragged into Pinned is; and kept in its section under the rows it stood under.
     const before = tasks.taskSections;
 
     const allPins = inPinOrder(
@@ -629,7 +524,6 @@ function listDrops(
 
     switch (onto.kind) {
       case TASKS_GROUP.PINNED: {
-        // Note that the task lands as one pinned now, with no place of its own yet, as the sidebar pins one dragged into Pinned.
         const { pinPosition: _position, ...rest } = task;
         const moving: TaskSummary = { ...rest, pinnedAt: Date.now() };
         leave();
@@ -681,14 +575,6 @@ function listDrops(
   return { move, dropOut };
 }
 
-/**
- * One task's row on the page (`task-list-row.tsx`), and the cells only the
- * page draws, each in its own column where the view draws it: what waits on
- * the reader, and its creator's face, its maker named before it. Note
- * that it is held while what it is handed stands (`memo`), each prop a plain
- * value or a steady door, so a change to one task draws its row alone, and
- * the minute moves only its time.
- */
 const TasksPageRow = memo(function TasksPageRow({
   tasks,
   task,
@@ -708,27 +594,18 @@ const TasksPageRow = memo(function TasksPageRow({
 }: {
   tasks: TaskRowTab;
   task: TaskSummary;
-  /** The task the window has open, where it is this one (`openedTaskOf`). */
   opened: OpenedTask | undefined;
   workspaceName: string;
-  /** The task's repository as the row says it: its name alone, unless another repository the List draws shares it. */
   repositoryName: string;
-  /** How many of its threads wait on the reader, questions and updates alike, as the Inbox counts them (`useTasksWaiting`). */
   waiting: number;
   properties: readonly TaskRowCell[];
-  /** Whether its group's head says who it is assigned to, so its own assignee's cell stands empty. */
   assigneeHeld: boolean;
-  /** How many of its sub-tasks are finished, of all of them, `subTasksTotal`; none where it has none. */
   subTasksFinished: number;
   subTasksTotal: number;
-  /** The selection it stands in, where it is one of several chosen: how many, and what the bar does to them all. */
   chosen: ChosenRows | undefined;
-  /** Whether it draws its menu's ⋯, which a finger's List leaves out. */
   more: boolean;
-  /** Opens a task by its id. */
   onSelect: (taskId: string) => void;
   onStanding: (task: TaskSummary, standing: TaskStanding) => void;
-  /** Where it stands in its group's run of rows (`VirtualRows`). */
   place: VirtualRowPlace;
 }): React.JSX.Element {
   const maker = useTaskMaker(task);
@@ -753,7 +630,6 @@ const TasksPageRow = memo(function TasksPageRow({
       onStanding={(standing) => onStanding(task, standing)}
       content={{
         [TASK_PROPERTY.WAITING]: <WaitingCount count={waiting} />,
-        // Note that a task the app or an agent made names its maker before their square, the member it was made for worn on it, as every task surface does.
         [TASK_PROPERTY.CREATOR]: (
           <>
             {maker === undefined ? null : (
@@ -774,13 +650,6 @@ const TasksPageRow = memo(function TasksPageRow({
   );
 });
 
-/**
- * Where the List's runs of rows stand: the page's scroller they stand in,
- * the List's grid, whose resizing moves the runs below a group that grew or
- * folded, whether a find bar stands open, which draws every row so the find
- * covers them, and where each run is held while it stands, so a row out of
- * view can be brought in.
- */
 interface ListRunsPlace {
   readonly scroller: RefObject<HTMLElement | null>;
   readonly list: RefObject<HTMLElement | null>;
@@ -788,14 +657,6 @@ interface ListRunsPlace {
   readonly holdRun: VirtualRuns["hold"];
 }
 
-/**
- * One group: its head, a press that folds and opens it, its glyph, name,
- * and count, and the + that adds a task in it in place (`quick-add.tsx`),
- * its lines standing over the rows; and its rows, drawing only those near
- * the view (`VirtualRows`), or a line saying it holds none. The group is a
- * drop zone where a row may be let go in it, and its rows are dragged
- * within it, where it keeps an order, and out of it.
- */
 function TasksListGroup({
   group,
   head,
@@ -816,19 +677,13 @@ function TasksListGroup({
   folded: boolean;
   onToggle: () => void;
   drops: ListDrops;
-  /** Whether its rows are dragged at all: not on a phone, whose drag is its scroll. */
   draggable: boolean;
-  /** Shows every settled task, as the group's "+ N older" line asks. */
   onShowOlder: () => void;
-  /** Hears the list come to its end, where the group may hold settled tasks, which reads the next page of them (`use-settled-pages.ts`). */
   onSettledEnd: ((atEnd: boolean) => void) | undefined;
   tasks: TasksControl;
-  /** The cells the rows draw, which a quick add's line stands its own on. */
   properties: readonly TaskRowCell[];
   place: ListRunsPlace;
-  /** Draws a task's row, wearing its place in the run. */
   row: (task: TaskSummary, at: VirtualRowPlace) => ReactNode;
-  /** What each group's run measured, by the group's key, held across the page's visits. */
   measured: Map<string, VirtualRowMeasurements> | undefined;
 }): React.JSX.Element {
   const runKey = groupKey(group.head);
@@ -849,7 +704,6 @@ function TasksListGroup({
   const quick = useQuickAdd(tasks, into ?? {});
   const adding = quick.shown;
 
-  // A folded group opens as its + asks, so the draft stands in sight.
   const add = () => {
     if (folded) onToggle();
     quick.open();
@@ -868,7 +722,6 @@ function TasksListGroup({
       ) : null
     ) : (
       <>
-        {/* Note that the quick add's lines stand in a list of their own, over the run, because a run draws only its rows. */}
         {adding ? (
           <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.NONE} className={`tasks-list-adds ${ROWS_GRID}`}>
             <QuickAddLines quick={quick} line={rowQuickAddLine(properties)} />
@@ -917,7 +770,6 @@ function TasksListGroup({
       data-row-drop={draggable ? zone : undefined}
       data-folded={folded ? "true" : undefined}
     >
-      {/* Note that one run of every task, grouped by nothing, needs no head of its own, and no fold. */}
       {titled ? (
         <GroupHeader
           label={head.masked === true ? <ReplayMask>{head.name}</ReplayMask> : head.name}
@@ -943,7 +795,6 @@ function TasksListGroup({
   );
 }
 
-/** The List: the listed workspace's tasks under their pins, sections, and the grouping chosen, in one grid whose columns line up down the page. */
 export function TasksList({
   tasks,
   room,
@@ -953,7 +804,6 @@ export function TasksList({
   room: ShellRoom;
   frame: TasksViewFrame;
 }): React.JSX.Element {
-  // The tab with the pins and sections beside it, which the List's groups and drops read; its rows read the tab alone.
   const pins = usePins(tasks.typedNamesNow);
   const listTasks: ListTasks = { ...tasks, ...pins };
   const pictures = useRepositoryPictures();
@@ -963,13 +813,11 @@ export function TasksList({
   const folds = useListFolds(frame.staged);
   const waitingOn = useTasksWaiting(tasks);
   const narrow = room === SHELL_ROOM.NARROW;
-  // Note that a finger's rows draw no ⋯, as a phone's mail list draws none, so their names keep the room: a long press opens a row's menu.
   const more = !useCoarsePointer();
   const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const listed = useNamedTasks(tasks.typedNames, NAMED_ORDER.PINNED_FIRST, tasks.workspace?.id);
   const subTaskCounts = useMemo(() => childTaskCounts(listed), [listed]);
 
-  // The columns its display chose, and the sub-tasks' count beside them where any task has sub-tasks, folded for its own width (`fitted-columns.ts`).
   const chosen = useMemo(
     () =>
       subTaskCounts.size > 0 ? [...display.properties, LIST_COLUMN.SUB_TASKS] : display.properties,
@@ -1004,7 +852,6 @@ export function TasksList({
     manager: (agentId) => managers.named(agentId),
   };
 
-  // While the page is shown each task keeps the group and the place it was first drawn in, so one a teammate's change would move stays under the reader's eye.
   const groups = useHeldTasks(
     tasks,
     listed,
@@ -1024,7 +871,6 @@ export function TasksList({
       }),
   );
 
-  // Note that a view drawing no row a settled task may stand in has no run to come to its end, so it tells the paging so, which reads on until one draws or the last is read (`use-settled-pages.ts`).
   const drawsSettled = settledRowsDrawn(groups);
   const onDrawn = frame.settledPages?.onDrawn;
 
@@ -1032,7 +878,6 @@ export function TasksList({
     onDrawn?.(drawsSettled);
   }, [drawsSettled, groups, onDrawn]);
 
-  // Note that every door a row is handed stands across draws, so a row held while what it is handed does (`memo`) holds.
   const standingDoor = useStandingDoor(tasks);
   const setStanding = useSteadyDoor(standingDoor.set);
   const rowTab = useTaskRowTab(tasks);
@@ -1046,7 +891,6 @@ export function TasksList({
 
   const workspaceName = tasks.workspace?.name ?? "";
 
-  // What every task listed says in the columns before its name whose words differ row to row, which those columns stand as wide as (`taskRowFit`); read again only as those change, since it walks every task.
   const fit = useMemo(
     () =>
       taskRowFit(
@@ -1067,25 +911,21 @@ export function TasksList({
     [fit, properties, more],
   );
 
-  // The tab as it stands, which an Undo pressed or a refusal answered renders after its act reads.
   const latest = useRef(listTasks);
   latest.current = listTasks;
   const drops = listDrops(listTasks, listed, () => latest.current, groups, setStanding);
   const list = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
 
-  // Every open group's tasks, in the order drawn down the page, those its run leaves undrawn among them; a folded group's are not drawn.
   const order = useMemo(
     () => groups.flatMap((group) => (folds.folded(group.head) ? [] : group.tasks.map(taskIdOf))),
     [groups, folds],
   );
 
-  // Note that a task landing above a reader scrolled down the list leaves the row they read where it stood (`VirtualRows`), and "↑ N new" says how many landed, a change of what the list shows or how it groups counting none.
   const narrowing = useMemo(() => ({ filter, display }), [filter, display]);
   const newAbove = useMemo(() => ({ keys: order, narrowing }), [order, narrowing]);
 
   const runs = useVirtualRuns();
-  // Note that the runs draw only the rows near the view, and every row while a find bar stands open over the page.
   const finding = useFindOpen();
 
   const runsPlace = useMemo(
@@ -1096,8 +936,6 @@ export function TasksList({
   const pressIn = (row: Element | null | undefined) =>
     row?.querySelector<HTMLElement>(ROW_HANDLE) ?? undefined;
 
-  // The rows of every group are one Tab stop that ↑↓ walk, a folded group's passed by, as they are not drawn; a key
-  // reaching past the rows drawn goes on to the List's own first or last row, or the one after or before, brought in where it is not drawn.
   const roving = useRovingKeys<HTMLDivElement>({
     reach: (from, to) => {
       const inHand = from?.closest(`[${VIRTUAL_ROW_KEY_ATTRIBUTE}]`);
@@ -1125,7 +963,6 @@ export function TasksList({
   });
 
   const listRef = useMemo(() => joinRefs(list, roving.ref, setListElement), [roving.ref]);
-  // Note that only rows an open group lists stay chosen, so a task the filter or a fold took away is never acted on.
   const selection = useTasksSelection(tasks, new Set(order), frame.chosen);
   const { regionId, selected } = selection;
 
@@ -1159,7 +996,6 @@ export function TasksList({
         </ErrorState>
       }
     >
-      {/* A refresh that failed after the tasks were read leaves them drawn, with a line over them. */}
       {tasks.listFailed && listed.length > 0 ? (
         <ErrorState
           failure={readFailedShown(FAILURE_SURFACE.TASKS_REFRESH, tasks.listFailure)}
@@ -1181,7 +1017,6 @@ export function TasksList({
           data-row-drop-scope=""
           style={listStyle}
         >
-          {/* Note that an empty section stands as a place to drag into, so the view matches nothing where no group holds a task. */}
           {groups.every((group) => group.tasks.length === 0) ? (
             <Text
               variant={TEXT_VARIANT.CAPTION}
@@ -1191,7 +1026,6 @@ export function TasksList({
               {NONE_STANDING}
             </Text>
           ) : null}
-          {/* Note that the groups are keyed by the grouping, so changing it swaps every group at once. */}
           <Fragment key={display.grouping}>
             {groups.map((group) => {
               const named = groupHead(group.head, listTasks, repositories, people, pictures);
@@ -1249,7 +1083,6 @@ export function TasksList({
           </Fragment>
         </div>
       </SelectionRegion>
-      {/* Note that the bar floats at the page's foot rather than over the rows, so choosing a row moves none under the pointer. */}
       <div className="tasks-list-selection pointer-events-none sticky bottom-ui-16 z-4 flex justify-center *:pointer-events-auto">
         <SelectionBar
           count={selected.size}

@@ -27,49 +27,14 @@ import type { SidebarTasksControl } from "./sidebar-open.js";
 import { sharedStatus, statusSubmenu } from "./standing-submenus.js";
 import { useRefusalHeard } from "./use-refusal-heard.js";
 
-/**
- * tasks-selection.tsx -- the tasks chosen together on a page of them, the Tasks page's List and Board and the sidebar alike, and what the selection bar and a chosen row's menu do to them all.
- *
- * Each page keeps its own selection (`useTasksSelection`): which tasks are
- * chosen, only those it still draws, so a task the filter, a fold, or the
- * service took away is never acted on and is not chosen again once back;
- * and the acts the bar offers on them all, as a task row's menu offers them
- * for one: Status, answered by one toast whose Undo puts every task back
- * where it stood, and Permanently delete, which asks
- * first, naming how many. A row chosen
- * among several offers those same acts from its ⋯, a right-click, and the
- * menu key, under how many it acts on (`chosenRowMenu`), as a Mac's list
- * does; one chosen alone keeps its own menu. The sidebar, whose rows stand
- * deep under its groups and sections, hands each row its selection through
- * `ChosenTasksContext` rather than through every group between. Which rows
- * are chosen (`useChosen`) and what a row chosen among several reads
- * (`useChosenOf`) are any list's, which a list of agents chooses with too
- * (`agents-selection.tsx`).
- */
-
-/** What a delete of every task chosen answers once the service deleted them all. */
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/**
- * A selection of several rows as a chosen row's menu reads it: how many,
- * what each is called, and the acts on them all, read as the menu draws.
- * Note that it is the same while the count stands, so a row held while what
- * it is handed does (`memo`) holds as the selection moves, and reads the
- * acts newest.
- */
 export interface ChosenRows {
   readonly count: number;
   readonly noun: Noun;
   readonly acts: () => readonly SelectionAct[];
 }
 
-/**
- * What the selection bar offers the tasks chosen, as a task row's menu offers
- * them for one: Status, each status by its mark, the one they all stand at
- * checked; and Permanently delete, which asks first. Each acts on them all at
- * once, then lets the selection go. Note that the sidebar lists agents, so a
- * task is moved into no section of the reader's.
- */
 function selectionActs(
   rows: TaskListRows,
   taskIds: readonly string[],
@@ -93,10 +58,6 @@ function selectionActs(
   ];
 }
 
-/**
- * The question Permanently delete asks of the tasks chosen, naming how many,
- * which nothing in the app brings back.
- */
 function deleteChosenQuestion(count: number): DialogQuestion {
   const one = count === 1;
   const named = countWords(count, TERM.TASK);
@@ -111,25 +72,15 @@ function deleteChosenQuestion(count: number): DialogQuestion {
   };
 }
 
-/** The rows a page has chosen of those it draws, by key, as `useChosen` keeps them. */
 export interface Chosen {
-  /** The id its `SelectionRegion` and the bar that names it share. */
   readonly regionId: string;
-  /** The rows chosen, only those the page draws. */
   readonly selected: ReadonlySet<string>;
   readonly setChosen: (
     next: ReadonlySet<string> | ((was: ReadonlySet<string>) => ReadonlySet<string>),
   ) => void;
-  /** Chooses none. */
   readonly onClear: () => void;
 }
 
-/**
- * The rows a page has chosen of those it draws (`drawn`), by key. Note that
- * a row no longer drawn leaves the selection for good, so one coming back is
- * not chosen again unasked. The choice is held in `held` where the page
- * hands a store that outlives it, and in a store of the hook's own otherwise.
- */
 export function useChosen(drawn: ReadonlySet<string>, held?: ChosenTasksStore): Chosen {
   const regionId = useId();
   const own = useCreateStore<ReadonlySet<string>>(new Set<string>());
@@ -137,14 +88,11 @@ export function useChosen(drawn: ReadonlySet<string>, held?: ChosenTasksStore): 
   const chosen = useSelector(store);
   const kept = [...chosen].filter((id) => drawn.has(id));
   const stale = kept.length !== chosen.size;
-  // Note that while every row chosen is still drawn the store's own set is handed on, because each row reads it through `ListSelectionContext`, and a new one draws every row again.
   const selected: ReadonlySet<string> = stale ? new Set(kept) : chosen;
-  // Note that the rows no longer drawn are let go after the draw rather than during it, because a store's write redraws its readers.
   useEffect(() => {
     if (stale) store.setState((was) => new Set([...was].filter((id) => drawn.has(id))));
   });
   const onClear = () => store.setState(() => new Set<string>());
-  // Escape chooses none wherever the keyboard stands, while any is chosen and nothing nearer takes it (`window-escape.ts`).
   useAppCommand(APP_COMMAND.CLEAR_SELECTION, selected.size > 0 ? onClear : undefined);
 
   return {
@@ -155,16 +103,10 @@ export function useChosen(drawn: ReadonlySet<string>, held?: ChosenTasksStore): 
   };
 }
 
-/** Whether two sets hold the same members. */
 function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((member) => b.has(member));
 }
 
-/**
- * The selection a row keyed `key` stands in, where it is one of several
- * chosen, offering `acts` on them all under how many `noun`s; none
- * otherwise, as one chosen alone is the row's own menu already.
- */
 export function useChosenOf(
   selected: ReadonlySet<string>,
   noun: Noun,
@@ -178,7 +120,6 @@ export function useChosenOf(
     [count, noun, actsNow],
   );
 
-  // Note that the answer stands until the choice changes, because the rows read it through context, and a new one draws every row again.
   const chosen = useRef(selected);
 
   if (!sameMembers(chosen.current, selected)) chosen.current = selected;
@@ -190,52 +131,32 @@ export function useChosenOf(
   );
 }
 
-/** A page's selection of its tasks, as `useTasksSelection` keeps it. */
 export interface TasksSelection {
-  /** The id its `SelectionRegion` and the bar that names it share. */
   readonly regionId: string;
-  /** The tasks chosen, only those the page draws. */
   readonly selected: ReadonlySet<string>;
   readonly onChange: (selected: ReadonlySet<string>) => void;
-  /** Chooses none. */
   readonly onClear: () => void;
-  /** What the bar does to every task chosen. */
   readonly acts: readonly SelectionAct[];
-  /** The selection a row of the task stands in, where it is one of several chosen; none otherwise. */
   readonly chosenOf: (taskId: string) => ChosenRows | undefined;
-  /** The questions its acts ask, Permanently delete and Status's, which the page draws beside the bar. */
   readonly dialog: React.JSX.Element;
 }
 
-/** The tasks a page has chosen, by id, as a store holds them. */
 export type ChosenTasksStore = Store<ReadonlySet<string>>;
 
-/**
- * The tasks a page has chosen of those it draws (`drawn`), and what its bar
- * and its chosen rows do to them all. Note that a task no longer drawn leaves
- * the selection for good, so one coming back is not chosen again unasked.
- * The choice is held in `held` where the page hands a store that outlives
- * it, as the Tasks page does so its choice stands when it is drawn again,
- * and in a store of the hook's own otherwise.
- */
 export function useTasksSelection(
   tasks: SidebarTasksControl,
   drawn: ReadonlySet<string>,
   held?: ChosenTasksStore,
 ): TasksSelection {
   const standing = useStandingWrites(tasks.typedNamesNow);
-  // The tasks chosen, read by id from the list with the names being typed, so the bar draws again as one of them moves.
   const rows = useTaskListRows(tasks.typedNames);
   const { regionId, selected, setChosen, onClear } = useChosen(drawn, held);
-  // The tasks Permanently delete was asked of, held as it asks, so a selection changed meanwhile deletes none it never named.
   const [doomed, setDoomed] = useState<readonly string[]>([]);
 
-  // Note that a refusal said once the tab went away is said in a toast, since the question went with it.
   const heard = useRefusalHeard(doomed.length > 0 && tasks.shown, {
     surface: FAILURE_SURFACE.TASK_DELETE,
   });
 
-  // Note that a refusal leaves only the tasks refused asked of, so Retry sends none already deleted.
   const deleting = useMutation(useTasksDelete());
 
   const deletionAct = useConfirmAct(deleting, {
@@ -253,7 +174,6 @@ export function useTasksSelection(
       }
 
       setDoomed(refused);
-      // Note that the tasks refused are chosen again, since each left the selection as the host drew it gone, and the deleted stay out.
       setChosen((held) => new Set([...[...held].filter((id) => !doomed.includes(id)), ...refused]));
 
       return heard(
@@ -302,7 +222,6 @@ export function useTasksSelection(
   };
 }
 
-/** The menu a row chosen among several opens: the selection's acts on every row chosen, under how many. */
 export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean) {
   return {
     thing,
@@ -313,7 +232,6 @@ export function chosenRowMenu(thing: string, chosen: ChosenRows, shown: boolean)
   };
 }
 
-/** The selection a sidebar task row stands in, where it is one of several chosen (`TasksSelection.chosenOf`); none outside a choosing sidebar. */
 export const ChosenTasksContext = createContext<(taskId: string) => ChosenRows | undefined>(
   () => undefined,
 );
