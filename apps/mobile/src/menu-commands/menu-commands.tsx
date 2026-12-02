@@ -350,6 +350,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   ];
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
+  // Note that Mark Done's question holds the task it was asked over, so its answer settles that task even where the subject moved while it stood, as a refresh bringing a task of the same number does.
+  const [askedTaskId, setAskedTaskId] = useState<string>();
 
   // Note that Mark Done asks first while the task list is the one the phone kept, as every status set does (`useStatusAsk`), since the task may have moved since.
   const { data: kept = false } = useQuery({
@@ -357,7 +359,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
   });
 
-  const working = useWorkingAgents(asking === ASK.MARK_DONE ? subject.task?.id : undefined);
+  const working = useWorkingAgents(asking === ASK.MARK_DONE ? askedTaskId : undefined);
   // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
   const told = useRef<string>(undefined);
   useEffect(() => {
@@ -385,9 +387,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
     void signOut();
   };
 
-  const markDone = (stopAgents?: true) => {
-    const taskId = subject.task?.id;
-
+  const markDone = (taskId: string | undefined, stopAgents?: true) => {
     if (taskId === undefined) return;
     const stopping = stopAgents === undefined ? undefined : { stopAgents };
     write(
@@ -469,9 +469,12 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
       case MENU_COMMAND.MARK_DONE:
         // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
         if (task !== undefined && (task.agents?.working ?? 0) > 0) {
+          setAskedTaskId(task.id);
           setAsking(ASK.MARK_DONE);
-        } else if (kept) setAsking(ASK.MARK_DONE_KEPT);
-        else markDone();
+        } else if (task !== undefined && kept) {
+          setAskedTaskId(task.id);
+          setAsking(ASK.MARK_DONE_KEPT);
+        } else markDone(task?.id);
 
         return;
       case MENU_COMMAND.TOGGLE_READ:
@@ -589,7 +592,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         presented={asking === ASK.MARK_DONE}
         onAct={() => {
           dismiss();
-          markDone(true);
+          markDone(askedTaskId, true);
         }}
         onDismiss={dismiss}
       />
@@ -600,7 +603,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         presented={asking === ASK.MARK_DONE_KEPT}
         onAct={() => {
           dismiss();
-          markDone();
+          markDone(askedTaskId);
         }}
         onDismiss={dismiss}
       />
