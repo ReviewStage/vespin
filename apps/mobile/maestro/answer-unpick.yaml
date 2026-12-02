@@ -56,10 +56,13 @@ env:
     env:
       ROW: "How should a finished turn end\\?"
 # Note that the options' tiles load into the box's head and grow it, which
-# moves its rows, so the head is let settle before an option is pressed.
+# moves its rows, so the head is let settle before an option is pressed. The
+# wait is 15 s because on the folded Duo, in dark, the thread and its tiles
+# took past 5 s to stand on a CI runner, though the option stood once read
+# (#11946's run 46856736997).
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - tapOn: "A done card, Recommended.*"
 - assertVisible:
