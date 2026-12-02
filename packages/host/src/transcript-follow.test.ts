@@ -85,4 +85,22 @@ describe("withGapPage", () => {
     assert.equal(filled.before, "3");
     assert.equal(filled.gaps, undefined);
   });
+
+  it("lets go of the messages held under the gap that a page reaching them no longer carries, as a rewind elsewhere dropped them", () => {
+    const held: AppTranscript = {
+      messages: [...steps(1, 5), ...steps(10, 12)],
+      pages: 1,
+      gaps: [{ before: "10", below: "m-5" }],
+    };
+
+    const filled = withGapPage(held, held.gaps?.[0] ?? assert.fail("a gap"), {
+      messages: steps(1, 3),
+    });
+
+    assert.deepEqual(
+      ids(filled),
+      [...steps(1, 3), ...steps(10, 12)].map((message) => message.id),
+    );
+    assert.equal(filled.gaps, undefined);
+  });
 });

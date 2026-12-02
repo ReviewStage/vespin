@@ -734,10 +734,23 @@ export function withGapPage(
   const fill = page.messages.slice(reached + 1);
   const closes = page.before === undefined || reached >= 0;
 
+  // Note that the page runs unbroken up to the gap, so a message held under it, from the oldest the page carries or the transcript's start, that the page no longer carries is one a rewind elsewhere let go.
+  const carried = new Set(page.messages.map((message) => message.id));
+
+  const reachedHeld = held.messages.findIndex(
+    (message, at) => at <= under && carried.has(message.id),
+  );
+
+  const spanFrom = reachedHeld >= 0 ? reachedHeld : page.before === undefined ? 0 : under + 1;
+
+  const standing = held.messages
+    .slice(0, under + 1)
+    .filter((message, at) => at < spanFrom || carried.has(message.id));
+
   const messages =
     under < 0
       ? [...fill, ...held.messages]
-      : [...held.messages.slice(0, under + 1), ...fill, ...held.messages.slice(under + 1)];
+      : [...standing, ...fill, ...held.messages.slice(under + 1)];
 
   const gaps = (held.gaps ?? []).flatMap((each): readonly AppTranscriptGap[] => {
     if (each !== gap) return [each];

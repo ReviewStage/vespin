@@ -351,12 +351,22 @@ function withGapPage(
 
   const oldest = page.messages.at(-1)?.seq;
   const closes = page.before === undefined || oldest === undefined || oldest <= gap.below;
-  const under = held.messages.findIndex((message) => message.seq <= gap.below);
+  // Note that the page runs unbroken up to the gap, so a message held under it, from the page's oldest or the chat's start, that the page no longer carries is one a rewind elsewhere let go.
+  const carried = new Set(page.messages.map((message) => message.id));
+
+  const spanFrom =
+    page.before === undefined ? Number.NEGATIVE_INFINITY : (oldest ?? Number.POSITIVE_INFINITY);
+
+  const standing = held.messages.filter(
+    (message) => message.seq >= gap.above || message.seq < spanFrom || carried.has(message.id),
+  );
+
+  const under = standing.findIndex((message) => message.seq <= gap.below);
 
   const messages =
     under < 0
-      ? [...held.messages, ...between]
-      : [...held.messages.slice(0, under), ...between, ...held.messages.slice(under)];
+      ? [...standing, ...between]
+      : [...standing.slice(0, under), ...between, ...standing.slice(under)];
 
   const gaps = (kept.gaps ?? []).flatMap((each): readonly ManagerChatGap[] => {
     if (each !== gap) return [each];

@@ -29,7 +29,7 @@ import { feedbackDelivery } from "@repo/features/feedback";
 import type { LinkPlatform } from "@repo/features/link-open";
 import { TERMINAL_PORT_CHANNEL } from "@repo/features/terminal-acts";
 import { BUILD_TOO_OLD_WORDS } from "@repo/features/words";
-import { DrawsGaps, runModeFor } from "@repo/host";
+import { runModeFor } from "@repo/host";
 import {
   type ActPortDependencies,
   type AgentProceduresDependencies,
@@ -288,8 +288,6 @@ function localStoreLayer(): Layer.Layer<LocalStoreBackend> | Layer.Layer<never> 
 function seamLayers(storage: Storage, fixture: RunProfile | undefined) {
   return Layer.mergeAll(
     Layer.succeed(StateRoot, STATE_ROOT),
-    // The panel draws a chat's and a transcript's gaps where they stand.
-    Layer.succeed(DrawsGaps, true),
     Layer.succeed(RunMode, runModeFor({ capture: false, fixture: fixture !== undefined })),
     Layer.succeed(AppIdentity, {
       appVersion,

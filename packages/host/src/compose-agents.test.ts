@@ -5677,3 +5677,30 @@ it.effect(
       assert.equal(held().at(-1)?.gaps, undefined);
     }),
 );
+
+it.effect(
+  "a gap's page lets go of the messages held under the gap that it no longer carries, as a rewind elsewhere dropped them, every other message standing",
+  () =>
+    Effect.gen(function* () {
+      const { acts, live, managerChats } = yield* subject();
+
+      const held = () =>
+        managerChats()
+          .at(-1)
+          ?.[AGENT_ID]?.rows?.messages.map((message) => message.seq);
+
+      live.managerChat.set({ messages: chatRows(60, 10) });
+      yield* acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      // Another device rewinds the chat to message 40, dropping 41 to 60, and fifty messages are written after it.
+      live.managerChat.set({ messages: chatRows(111, 61) });
+      yield* nextPoll;
+      assert.deepEqual(managerChats().at(-1)?.[AGENT_ID]?.rows?.gaps, [{ above: 62, below: 60 }]);
+
+      live.managerChatOlder.set({ messages: [...chatRows(61, 61), ...chatRows(40, 1)] });
+      yield* acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 62 });
+      assert.deepEqual(held(), [...seqs(111, 61), ...seqs(40, 11)]);
+      assert.equal(managerChats().at(-1)?.[AGENT_ID]?.rows?.gaps, undefined);
+    }),
+);
