@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { AGENT_CALL_FAILURE, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import {
   AGENT_STATUS,
   type AgentSummary,
@@ -10,6 +10,7 @@ import {
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
+import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import {
   LINK_DESTINATION,
   type LinkDestination,
@@ -2486,6 +2487,58 @@ test("a Vespin link to an Inbox item by its id alone opens it where the service 
     inboxNow().chosen,
     { taskId: alerts, itemAgentId: AGENT_ID, itemId: unknownId, opened: true },
     "a link to the item standing missing asks the service again",
+  );
+});
+
+test("a Vespin link to an Inbox item by its id alone that the device keeps a row of opens it under its task at once, never waiting on the service", async () => {
+  const kept = {
+    id: ITEM_ID,
+    agentId: AGENT_ID,
+    key: "b5c6",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Retry failed emails?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    postedAt: 1_000,
+    updatedAt: 1_000,
+  };
+
+  handDocument(
+    stateWithCaseWorkspaces(NO_EXPERIMENTS, {
+      [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: { alerts: [kept] } } },
+    }),
+  );
+
+  const tab = mount(
+    { shown: true, tasks: { ...TWO_WORKSPACES, activeTaskId: "notes" } },
+    {
+      [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
+      // The service never answers, so only what the device keeps can open the item.
+      [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: () => new Promise(() => undefined),
+    },
+  );
+
+  await settle();
+  act(() =>
+    tab.control().onOpenLink({
+      workspace: "personal",
+      place: { kind: LINK_DESTINATION.INBOX_ITEM, itemId: ITEM_ID },
+    }),
+  );
+  await settle();
+
+  assert.equal(inboxNow().open, true);
+  assert.deepEqual(inboxNow().chosen, {
+    taskId: "alerts",
+    itemAgentId: AGENT_ID,
+    itemId: ITEM_ID,
+    opened: true,
+  });
+  assert.equal(
+    tab.control().workspace?.id,
+    ACME.id,
+    "it opens in its task's workspace, whatever the slug",
   );
 });
 

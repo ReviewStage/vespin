@@ -76,7 +76,7 @@ import type { AgentRoute } from "../agent-route.js";
 import { useAutomationsRoute } from "../automations-route.js";
 import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
-import { type InboxAt, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { type InboxAt, keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
 import {
   heldTaskQuery,
   historyQuery,
@@ -116,7 +116,7 @@ import {
 } from "../task-list-collections.js";
 import type { TaskRoute } from "../task-route.js";
 import { useToast } from "../toast.js";
-import { selectExperiment, useAppStateSlice } from "../use-app-state.js";
+import { appStateIn, selectExperiment, useAppStateSlice } from "../use-app-state.js";
 import { useVersionHistoryRoute } from "../version-history-route.js";
 import {
   type HomeRoute,
@@ -2759,12 +2759,15 @@ export function useTasksTab(input: {
   };
 
   /**
-   * An Inbox item opened by its id alone, as a link written so names it: the
-   * service says where it stands, its agent, task, and workspace, for an item
-   * the account may read, and it then opens as a link under its agent does;
-   * one it may not read, or that does not exist, opens on the Inbox saying it
-   * is missing. Note that the workspace is the service's, never the link's
-   * slug, which may name a workspace by a slug it has since given up.
+   * An Inbox item opened by its id alone, as a link written so names it, or a
+   * notification of a thread on no task: at once where the Inbox's kept rows
+   * hold it, under the task they hold it on, in the workspace of that task or
+   * of its agent; else the service says where it stands, its agent, task, and
+   * workspace, for an item the account may read, and it then opens as a link
+   * under its agent does; one it may not read, or that does not exist, opens
+   * on the Inbox saying it is missing. Note that the workspace is the task's,
+   * the agent's, or the service's, never the link's slug, which may name a
+   * workspace by a slug it has since given up.
    */
   const openInboxItemById = (place: InboxItemPlace) => {
     // Note that the item the Inbox already stands on, once asked after, stands again at once, so the door keeps it standing rather than waiting on the service while the window leaves it;
@@ -2777,6 +2780,21 @@ export function useTasksTab(input: {
       standInbox(at, { ...standing, opened: true });
 
       if ("taskId" in standing) return;
+    }
+
+    const kept = keptItemHome(appStateIn(queryClient), place.itemId);
+
+    if (kept !== undefined) {
+      const found = {
+        kind: LINK_DESTINATION.INBOX_ITEM,
+        agentId: kept.agentId,
+        itemId: place.itemId,
+      };
+      const agentHome = listedAgentIn(listCollections, kept.agentId)?.workspaceId;
+      // Note that a thread on no task opens in the Inbox by its id alone, as its agent holds it there.
+      openInboxItemOn(agentHome ?? "", found, kept.taskId ?? undefined);
+
+      return;
     }
 
     const current = linkRead();
