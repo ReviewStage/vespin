@@ -31,7 +31,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { pageFrameUrl } from "@repo/features/page-frame";
 import { TASK_TREE_ENTRY, type TaskSummary } from "@repo/features/task-wire";
-import type { TasksFileParams } from "@repo/features/tasks-view";
 import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type {
@@ -277,8 +276,6 @@ class InboxWorld {
   readMarkRefused = false;
   /** The listed workspace's members, as the host holds them read once the window holds them. */
   members: readonly WorkspaceMember[] = [];
-  /** Every read of a file's lines, in order, each answered with as many numbered lines as it asks for. */
-  fileReads: TasksFileParams[] = [];
 }
 
 /** One page of the account's older items as the host reads it in: its items by task, and the page after it where one stands. */
@@ -549,7 +546,6 @@ beforeEach(() => {
   world.readMarks = [];
   world.readMarkRefused = false;
   world.members = [];
-  world.fileReads = [];
   world.main = heldInboxes();
   world.deliverHolders = () => undefined;
   world.olderPages = new Map();
@@ -594,30 +590,6 @@ beforeEach(() => {
               branch: "main",
               entries: [{ name: "apps/web/rollout-store.ts", kind: TASK_TREE_ENTRY.FILE }],
               truncated: false,
-            },
-          },
-        });
-      }
-
-      if (request.kind === ACT_KIND.TASKS_FILE) {
-        world.fileReads.push(request.payload);
-        const { path, firstLine, lastLine } = request.payload;
-
-        const lines = Array.from(
-          { length: lastLine - firstLine + 1 },
-          (_, at) => `line ${firstLine + at}`,
-        );
-
-        return Promise.resolve({
-          status: FAKE_ANSWER.DONE,
-          value: {
-            file: {
-              path,
-              repository: "acme/relay",
-              branch: "main",
-              firstLine,
-              lineCount: 40,
-              lines,
             },
           },
         });

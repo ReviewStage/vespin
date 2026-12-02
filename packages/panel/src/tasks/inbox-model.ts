@@ -10,9 +10,10 @@ import {
   type InboxItem,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
-import type { TaskFileRequest } from "@repo/features/task-wire";
-import type { TasksFileAnswer } from "@repo/features/tasks-view";
+import { TASK_FILE_BOUNDS } from "@repo/features/task-wire";
+import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 import type { AppInboxWaitingItem } from "@repo/host/app-state";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { ARCHIVED_AGENT_WORDS, UNHEARD_OFFLINE } from "./agent-model.js";
 import type { SnippetLines } from "./code-snippet-model.js";
 import { refusalLine, refusalPasses } from "./file-tab-model.js";
@@ -113,14 +114,11 @@ export type CodeRead =
 
 const CODE_UNREAD = "These lines could not be read.";
 
-export function codeWindow(block: InboxCodeBlock): TaskFileRequest {
-  return {
-    path: block.path,
-    firstLine: Math.max(1, block.startLine - CODE_CONTEXT_LINES),
-    lastLine: block.endLine + CODE_CONTEXT_LINES,
-    ref: block.sha,
-  };
-}
+export const CODE_READ_FAILED: CodeRead = {
+  kind: CODE_READ.NOTICE,
+  line: CODE_UNREAD,
+  again: true,
+};
 
 export function codeNotice(block: InboxCodeBlock, repository: string | null): string | undefined {
   if (repository === null || repository.toLowerCase() !== block.repo.toLowerCase()) {
@@ -132,7 +130,12 @@ export function codeNotice(block: InboxCodeBlock, repository: string | null): st
   return undefined;
 }
 
-export function codeReadOf(block: InboxCodeBlock, answer: TasksFileAnswer): CodeRead {
+export function codeReadOf(block: InboxCodeBlock, held: HeldRead<RepositoryFileAnswer>): CodeRead {
+  if (held.standing === HELD_STANDING.NEVER) return { kind: CODE_READ.READING };
+
+  if (held.standing === HELD_STANDING.NEVER_FAILED) return CODE_READ_FAILED;
+  const answer = held.value;
+
   if ("refusal" in answer) {
     return {
       kind: CODE_READ.NOTICE,
@@ -141,10 +144,14 @@ export function codeReadOf(block: InboxCodeBlock, answer: TasksFileAnswer): Code
     };
   }
 
-  if (!("file" in answer)) return { kind: CODE_READ.NOTICE, line: CODE_UNREAD, again: true };
-  const { file } = answer;
+  const firstLine = Math.max(1, block.startLine - CODE_CONTEXT_LINES);
 
-  if (file.firstLine + file.lines.length <= block.endLine) {
+  const lines = answer.text.text
+    .split(/\r?\n/u)
+    .slice(firstLine - 1, block.endLine + CODE_CONTEXT_LINES)
+    .map((line) => line.slice(0, TASK_FILE_BOUNDS.MAX_LINE_CHARS));
+
+  if (firstLine + lines.length <= block.endLine) {
     return {
       kind: CODE_READ.NOTICE,
       line: "The file ends before these lines do at this commit.",
@@ -156,14 +163,8 @@ export function codeReadOf(block: InboxCodeBlock, answer: TasksFileAnswer): Code
     kind: CODE_READ.READY,
     code: {
       ref: { path: block.path, startLine: block.startLine, endLine: block.endLine },
-      firstLine: file.firstLine,
-      lines: file.lines,
+      firstLine,
+      lines,
     },
   };
 }
-
-export const CODE_READ_FAILED: CodeRead = {
-  kind: CODE_READ.NOTICE,
-  line: CODE_UNREAD,
-  again: true,
-};
