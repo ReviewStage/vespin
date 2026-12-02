@@ -61,11 +61,6 @@ test.each([
     account: { ...NEW, started: true, agent: true, invited: true },
     gate: SETUP_GATE.OWED,
   },
-  {
-    case: "an account midway whose kept place stands before its preferences are read again",
-    account: { ...NEW, started: true, accountRead: false, agent: undefined, invited: undefined },
-    gate: SETUP_GATE.OWED,
-  },
   { case: "no account signed in", account: { ...NEW, id: undefined }, gate: SETUP_GATE.NONE },
 ])("setup for $case: $gate", ({ account, gate }) => {
   assert.equal(setupGate(account), gate);

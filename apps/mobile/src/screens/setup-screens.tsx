@@ -55,6 +55,7 @@ import {
   letGoNewTaskAfterSetup,
   SETUP_STEP_ROUTE,
   type SetupPlaceRead,
+  useLivePlace,
   useSetupPlace,
 } from "../setup/setup-place.js";
 import { useSurvey } from "../setup/use-survey.js";
@@ -551,6 +552,7 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const read = useSetupPlace();
   const finish = useFinishSetup();
   const at = read.steps.indexOf(step);
+  useLivePlace(step);
 
   // Note that the place is read as the step comes into focus, not as it was when the screen first drew, since a step under another stood while that one moved the place on.
   const keep = useEffectEvent(() => {
