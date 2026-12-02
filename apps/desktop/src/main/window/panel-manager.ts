@@ -81,6 +81,14 @@ interface PanelManagerOptions {
 }
 
 /**
+ * How long a panel window waits, hidden, for its page to say it drew its
+ * first frame before it is shown anyway: a launch's first draw takes about
+ * a second, and a page that crashed or hung before its root would otherwise
+ * leave the window unseen.
+ */
+const FIRST_DRAW_WAIT_MS = 3_000;
+
+/**
  * Checklist: scripts/evidence.sh validates every capture at WIDTH by HEIGHT.
  *
  * The window the app first opens in: large enough to read a description beside its
@@ -323,17 +331,21 @@ export class PanelManager {
 
   /**
    * Shows the panel window whose page has drawn its first frame, the first
-   * time it does, its surface or the failure drawn in its place. Note that a
-   * page that never draws leaves its window unshown until the Dock, ⌘N, or a
-   * second launch brings it forward, which shows it whatever it holds.
+   * time it does, its surface or the failure drawn in its place. A page that
+   * never says it drew is shown anyway (`FIRST_DRAW_WAIT_MS`, or at its
+   * renderer's failure).
    */
   drawn(webContents: WebContents): void {
     for (const window of this.#windows.values()) {
-      if (window.isDestroyed() || window.webContents !== webContents) continue;
-      const show = this.#showOnDraw.get(window);
-      this.#showOnDraw.delete(window);
-      show?.();
+      if (!window.isDestroyed() && window.webContents === webContents) this.#showFirst(window);
     }
+  }
+
+  /** Shows `window` as its page's first frame does, once, whatever asks first: the frame, the wait for it, or its renderer's failure. */
+  #showFirst(window: BrowserWindow): void {
+    const show = this.#showOnDraw.get(window);
+    this.#showOnDraw.delete(window);
+    show?.();
   }
 
   /** Whether the panel window's renderer is asking. */
@@ -461,7 +473,14 @@ export class PanelManager {
 
     window.webContents.on("did-finish-load", drew);
     // Note that the window is shown on its page's first frame drawn rather than on `ready-to-show`, which fires on the empty page before its surface draws, so a launch never stands blank.
+    // A page that never says it drew, its renderer gone or hung or its load failed, is shown anyway after a short wait or at its failure, so the window never stays unseen.
+    const unseen = setTimeout(() => this.#showFirst(window), FIRST_DRAW_WAIT_MS);
+    onRendererDeath(page, "panel", () => this.#showFirst(window));
     this.#showOnDraw.set(window, () => {
+      clearTimeout(unseen);
+
+      if (window.isDestroyed()) return;
+
       if (placement.zoomed) window.maximize();
 
       // A capture run is a camera, not a person: it shows the window without

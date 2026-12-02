@@ -156,6 +156,19 @@ test("a panel window stands hidden over its loaded, empty page and is shown once
   expect(window.shown).toBe(true);
 });
 
+test.each([
+  { case: "says nothing of its first frame", fails: () => undefined, waited: 3_000 },
+  { case: "loses its renderer before it draws", fails: crash, waited: 0 },
+])("a panel window whose page $case is shown anyway, $waited ms on", ({ fails, waited }) => {
+  const { window } = drawnPanel();
+  fails(window);
+  vi.advanceTimersByTime(Math.max(waited - 1, 0));
+  expect(window.shown).toBe(waited === 0);
+
+  vi.advanceTimersByTime(1);
+  expect(window.shown).toBe(true);
+});
+
 test("a panel whose renderer goes loads its page again after the pause, and says why", () => {
   const { window, gone } = drawnPanel();
   expect(window.loads).toBe(1);
