@@ -1,3 +1,8 @@
+-- Note that "user" is locked before anything touches "agent", because an account's delete locks "user" and then
+-- "agent" through agent.user_id's cascade, while this migration's foreign key from agent.serves_user_id locks
+-- "agent" and then "user": taking "user" first keeps both in the one order, so neither deadlocks on the other.
+LOCK TABLE "user" IN SHARE ROW EXCLUSIVE MODE;
+--> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_update" ON "agent";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "agent";
