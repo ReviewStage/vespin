@@ -162,7 +162,7 @@ import {
   useOlderChatPages,
   useOlderPages,
   useSentFiles,
-  useShownAgent,
+  useShownAgentRead,
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
@@ -878,7 +878,7 @@ const AgentConversation = memo(function AgentConversation({
   const colors = useColors();
   const agent = useFollowedAgent(id);
   // Note that an agent the list doesn't hold is named and placed from its own read, while what acts on it reads the list alone.
-  const shown = useShownAgent(id);
+  const { agent: shown, settled: shownSettled } = useShownAgentRead(id);
 
   // Note that a Manager's chat counts apart from a coding agent's page, once the read names which it is.
   const surface =
@@ -1289,10 +1289,10 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, since a Manager opened cold reads its transcript before the list names it a Manager, and its chat's first read is what the composer waits on then.
+  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, and waits on what names the agent, since a Manager opened cold reads its transcript before the list names it a Manager, and a composer opened on that transcript would give way to the chat's with the pictures held in it.
   const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
   const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
-  const composerStands = heldHere || read || failed;
+  const composerStands = heldHere || (shownSettled && (read || failed));
 
   if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 

@@ -252,7 +252,10 @@
       ],
       "flows": ["tasks", "tasks-headers"]
     },
-    { "paths": ["apps/mobile/src/screens/task-screens.tsx"], "flows": ["tasks", "tasks-headers", "search"] },
+    {
+      "paths": ["apps/mobile/src/screens/task-screens.tsx"],
+      "flows": ["tasks", "tasks-headers", "search"]
+    },
     {
       "paths": [
         "apps/mobile/src/tasks/tree-",
