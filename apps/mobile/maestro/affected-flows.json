@@ -39,6 +39,7 @@
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
           "apps/mobile/maestro/tasks.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
@@ -57,6 +58,7 @@
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/app/(app)/_layout.tsx",
@@ -96,7 +98,10 @@
       ],
       "flows": []
     },
-
+    {
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
