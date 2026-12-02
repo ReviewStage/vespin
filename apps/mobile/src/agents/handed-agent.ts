@@ -35,6 +35,20 @@ interface Handed {
 /** The last hand; none before any door handed an agent. */
 let handed: Handed | undefined;
 
+/** Whether a hand made at `at` is still waiting for its sheet; never one the clock stands before, as after the device's clock was set back. */
+function handedLately(at: number): boolean {
+  const age = Date.now() - at;
+
+  return age >= 0 && age <= HAND_LIFE_MILLIS;
+}
+
+/** Lets go of any hand as the session ends, beside the app's other sign-out clears, so no sheet of a later session draws it. */
+export function useHandedAgentSignOut(signedIn: boolean): void {
+  useEffect(() => {
+    if (!signedIn) handed = undefined;
+  }, [signedIn]);
+}
+
 /** The account signed in, which a hand is held for; none while signed out. */
 function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
@@ -66,7 +80,7 @@ export function useHandedAgent(agentId: string): FollowedAgent | undefined {
     handed !== undefined &&
     handed.accountId === accountId &&
     handed.agent.id === agentId &&
-    Date.now() - handed.at <= HAND_LIFE_MILLIS
+    handedLately(handed.at)
       ? handed
       : undefined,
   );
