@@ -38,6 +38,8 @@ export interface NativeMedia {
   readonly kind: MediaKind;
   readonly file?: string | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** How many times the field read this source anew, as a renewed header replaces it, which a failure is told with, so one of a replaced source is known for it. */
+  readonly generation?: number | undefined;
   readonly label: string;
   readonly detail?: string | undefined;
   readonly elsewhere?: boolean | undefined;
@@ -196,7 +198,9 @@ interface NativeDocumentFieldProps {
     | undefined;
   /** A recording read under a header could not be read, by its address, as one past its header's hour cannot, so the page reads it once more under a renewed one. */
   readonly onMediaFailed?:
-    | ((event: NativeSyntheticEvent<{ readonly address: string }>) => void)
+    | ((
+        event: NativeSyntheticEvent<{ readonly address: string; readonly generation: number }>,
+      ) => void)
     | undefined;
   /** The caret's line around it, after each edit and each move of the caret. */
   readonly onCaret: (event: NativeSyntheticEvent<CaretLine>) => void;

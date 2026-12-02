@@ -165,7 +165,7 @@ const UNNAMED_FILE = "Attachment";
 const FILE_SCHEME = "file://";
 
 /** No picture's or recording's source landed yet. */
-const NOTHING_LANDED: ReadonlyMap<string, LandedSource> = new Map();
+const NOTHING_LANDED: Landed = new Map();
 
 /** A picture's words in its Markdown, `![words](address)`, its escapes read. */
 const PICTURE_WORDS = /^!\[((?:\\.|[^\\\]])*)\]/u;
@@ -310,6 +310,9 @@ type LandedSource = {
   readonly headers?: Readonly<Record<string, string>> | undefined;
 } | null;
 
+/** The sources the field reads itself, by address, each with how many times its source has landed anew, so a failure told of a source since replaced, as one a renewed header replaced, is known for its own. */
+type Landed = ReadonlyMap<string, { readonly source: LandedSource; readonly generation: number }>;
+
 /** A source the field reads where it stands rather than as the page hands it: one kept by its id, or a picture read under a header, which the view draws from its file. */
 interface SourceRead {
   readonly address: string;
@@ -366,7 +369,7 @@ function sourceRead(address: string, media: DocumentMedia): SourceRead | undefin
 function drawnSource(
   address: string,
   media: DocumentMedia,
-  landed: ReadonlyMap<string, LandedSource>,
+  landed: Landed,
 ): LandedSource | undefined {
   const { ref } = namedSource(address, media);
 
@@ -374,7 +377,9 @@ function drawnSource(
 
   if (Predicate.isString(ref)) return { uri: ref };
 
-  if ("pictureId" in ref || sourceRead(address, media) !== undefined) return landed.get(address);
+  if ("pictureId" in ref || sourceRead(address, media) !== undefined) {
+    return landed.get(address)?.source;
+  }
 
   return ref;
 }
@@ -384,7 +389,7 @@ function heldMedia(
   address: string,
   alt: string,
   media: DocumentMedia,
-  landed: ReadonlyMap<string, LandedSource>,
+  landed: Landed,
 ): NativeMedia {
   const file = media.fileAt(address);
 
@@ -413,6 +418,7 @@ function heldMedia(
       kind,
       file: source.uri,
       headers: source.headers,
+      generation: landed.get(address)?.generation,
       label,
       elsewhere: video.onOpenElsewhere !== undefined,
     };
@@ -520,7 +526,7 @@ function SourceReader({
 function blocksMedia(
   blocks: readonly DocumentBlock[],
   media: DocumentMedia,
-  landed: ReadonlyMap<string, LandedSource>,
+  landed: Landed,
 ): MediaShelf {
   const held = new Map<string, NativeMedia>();
   const reads: SourceRead[] = [];
@@ -698,11 +704,13 @@ export function DocumentField({
   const [landed, setLanded] = useState(NOTHING_LANDED);
 
   const onLanded = useCallback((address: string, source: LandedSource) => {
-    setLanded((before) =>
-      before.has(address) && sameSource(before.get(address), source)
+    setLanded((before) => {
+      const held = before.get(address);
+
+      return held !== undefined && sameSource(held.source, source)
         ? before
-        : new Map(before).set(address, source),
-    );
+        : new Map(before).set(address, { source, generation: (held?.generation ?? 0) + 1 });
+    });
   }, []);
 
   // What each picture the document draws holds, handed apart from the words, so a picture landing draws only that picture again.
@@ -717,8 +725,18 @@ export function DocumentField({
   // Note that a recording the system's player could not read under its header is told to the page as the read rows' player tells it, which reads it once more under a renewed header and stands it unread after that.
   const pictureEvents = usePictureEvents();
 
-  const onMediaFailed = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) => {
-    const file = shelf?.held.find((each) => each.address === nativeEvent.address)?.file;
+  // Note that a failure is told once for each source, and only for the source the field holds now, so one told of a header since renewed never stands the renewed one unread.
+  const failedOnce = useRef(new Map<string, number>());
+
+  const onMediaFailed = ({
+    nativeEvent,
+  }: NativeSyntheticEvent<{ readonly address: string; readonly generation: number }>) => {
+    const { address, generation } = nativeEvent;
+    const current = landed.get(address)?.generation ?? 0;
+    const file = shelf?.held.find((each) => each.address === address)?.file;
+
+    if (generation !== current || failedOnce.current.get(address) === generation) return;
+    failedOnce.current.set(address, generation);
 
     if (file !== undefined) pictureEvents?.failed(file);
   };

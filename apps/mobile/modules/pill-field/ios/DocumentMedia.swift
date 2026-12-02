@@ -39,6 +39,7 @@ struct MediaRecord: Record {
   @Field var kind: String = MediaKind.reading.rawValue
   @Field var file: String? = nil
   @Field var headers: [String: String]? = nil
+  @Field var generation: Int = 0
   @Field var label: String = ""
   @Field var detail: String? = nil
   @Field var elsewhere: Bool = false
@@ -73,6 +74,8 @@ struct Media: Equatable {
   let file: URL?
   /// The header a read of a recording on the service's address carries, which the system's player sends.
   let headers: [String: String]
+  /// How many times JavaScript read this source anew, which a failure is told with, so one of a source since replaced is known for it.
+  let generation: Int
   let label: String
   let detail: String?
   /// Whether a recording the system's player cannot play opens where it plays, as the read rows' Open in Safari does.
@@ -82,6 +85,7 @@ struct Media: Equatable {
     kind = MediaKind(rawValue: record.kind) ?? .reading
     file = record.file.flatMap { URL(string: $0) }
     headers = record.headers ?? [:]
+    generation = record.generation
     label = record.label
     detail = record.detail
     elsewhere = record.elsewhere
@@ -91,6 +95,7 @@ struct Media: Equatable {
     self.kind = kind
     file = nil
     headers = [:]
+    generation = 0
     label = ""
     detail = nil
     elsewhere = false
@@ -145,8 +150,8 @@ final class MediaShelf {
   var relay: ((String) -> Void)?
   /// Opens a recording the system's player cannot play where it plays, by its address.
   var elsewhere: ((String) -> Void)?
-  /// Tells that a recording read under a header could not be read, by its address, so the page reads it once more under a renewed header, as the read rows' player does.
-  var failed: ((String) -> Void)?
+  /// Tells that a recording read under a header could not be read, by its address and the generation of the source that failed, so the page reads it once more under a renewed header, as the read rows' player does.
+  var failed: ((String, Int) -> Void)?
 
   func media(_ address: String) -> Media {
     held[address] ?? Media(kind: .reading)
@@ -513,17 +518,9 @@ final class MediaView: UIView {
     let wanted = media
     // Note that a frame asked for before the size was read lands after the one asked at that size only to be dropped, so it never draws over it.
     let sized = size
-    generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, error in
-      guard let image else {
-        // Note that a frame a header no longer opens, as one past its hour does, asks the page for a renewed one.
-        if error != nil, !wanted.headers.isEmpty {
-          DispatchQueue.main.async { [weak self] in
-            guard let self, self.media == wanted else { return }
-            self.shelf?.failed?(self.run.address)
-          }
-        }
-        return
-      }
+    generator.generateCGImageAsynchronously(for: .zero) { [weak self] image, _, _ in
+      // Note that a first frame that could not be drawn asks for nothing, since a format the system cannot draw, as a WebM's, fails so too, and only Play tells a header past its hour, which leaves the WebM's way to Safari standing.
+      guard let image else { return }
       DispatchQueue.main.async {
         guard let self, self.media == wanted, self.size == sized, self.near else { return }
         self.picture.image = UIImage(cgImage: image)
@@ -555,7 +552,7 @@ final class MediaView: UIView {
 
       // Note that a recording a header no longer opens, as one past its hour does, asks the page for a renewed header rather than playing nothing.
       if unread, !wanted.headers.isEmpty {
-        self.shelf?.failed?(self.run.address)
+        self.shelf?.failed?(self.run.address, wanted.generation)
         return
       }
 
