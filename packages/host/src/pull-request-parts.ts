@@ -303,6 +303,8 @@ export interface KeptPullRequests {
   readonly refused: (key: RepositoryPullRequestKey) => boolean;
   /** Lets go of the mark on `key`'s pull request, as a Try again asks it anew. */
   readonly asked: (key: RepositoryPullRequestKey) => void;
+  /** Lets go of every mark, as the session ends, so the next account signed in reads every pull request anew. */
+  readonly ended: () => void;
 }
 
 /**
@@ -337,6 +339,7 @@ export function keptPullRequests(store: HeldKeptStore): KeptPullRequests {
       }),
     refused: (key) => refused.has(keptKeyOf(key)),
     asked: (key) => void refused.delete(keptKeyOf(key)),
+    ended: () => refused.clear(),
   };
 }
 
@@ -580,9 +583,27 @@ export function repositoryPullRequestParts(
     const keeping = dependencies.kept;
     const kept = keeping === undefined ? undefined : keptParts(keeping.store);
 
-    /** `key`'s pull request refused, whichever part or follow said so (`KeptPullRequests.refuse`). */
-    const refuse = (key: RepositoryPullRequestKey) =>
-      keeping === undefined ? Effect.void : keeping.refuse(key);
+    /**
+     * `key`'s pull request refused, whichever part or follow said so
+     * (`KeptPullRequests.refuse`), and, as the mark is first set, every part
+     * a window holds asked again, so what each draws stands as the refusal.
+     * Note that `fetches` is read as a refusal lands, once every part stands.
+     */
+    const refuse = (key: RepositoryPullRequestKey): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (keeping === undefined) return Effect.void;
+        const marked = keeping.refused(key);
+        const named = (other: RepositoryPullRequestKey) => Equal.equals(other, key);
+
+        return Effect.andThen(
+          keeping.refuse(key),
+          marked
+            ? Effect.void
+            : Effect.forEach(Object.values(fetches), (fetch) => fetch.wake(named), {
+                discard: true,
+              }),
+        );
+      });
 
     /** One ask of a part, laid as `over` lays it: a refusal refusing the whole pull request, and any answer while it stands refused laid as that refusal. */
     const askedOver =
@@ -796,8 +817,11 @@ export function repositoryPullRequestParts(
         reopen,
       ),
       end: Effect.andThen(
-        FiberMap.clear(follows),
-        Effect.forEach(every, (fetch) => fetch.end, { discard: true }),
+        Effect.sync(() => keeping?.ended()),
+        Effect.andThen(
+          FiberMap.clear(follows),
+          Effect.forEach(every, (fetch) => fetch.end, { discard: true }),
+        ),
       ),
     };
   });

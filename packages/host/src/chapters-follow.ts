@@ -157,12 +157,23 @@ function followChapters(
 export function heldRepositoryChapters(
   dependencies: ChaptersFollowDependencies,
 ): Effect.Effect<HeldSlice<RepositoryPullRequestKey>, never, Scope.Scope> {
-  return heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
-    empty: NO_KEYS_HELD,
-    path: (key) => [key.workspaceId, key.repository, String(key.number)],
-    gate: dependencies.gate,
-    follow: (key, answers) => followChapters(dependencies, key, answers),
-    tell: dependencies.tell,
-    kept: dependencies.kept === undefined ? undefined : keptChapters(dependencies.kept.store),
-  });
+  return Effect.map(
+    heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.workspaceId, key.repository, String(key.number)],
+      gate: dependencies.gate,
+      follow: (key, answers) => followChapters(dependencies, key, answers),
+      tell: dependencies.tell,
+      kept: dependencies.kept === undefined ? undefined : keptChapters(dependencies.kept.store),
+    }),
+    // Note that a Try again asks a pull request refused this session anew, as its parts' does.
+    (slice) => ({
+      ...slice,
+      retry: (key: RepositoryPullRequestKey) =>
+        Effect.andThen(
+          Effect.sync(() => dependencies.kept?.asked(key)),
+          slice.retry(key),
+        ),
+    }),
+  );
 }

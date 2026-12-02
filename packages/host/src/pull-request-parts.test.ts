@@ -531,7 +531,7 @@ it.effect(
 );
 
 it.effect(
-  "a part's answer asked before another part was refused lands as that refusal, drawn and kept as nothing read before, and the refused part asks no more",
+  "a part's answer asked before another part was refused lands as that refusal, drawn and kept as nothing read before, and the refused part is asked again once, as the refusal is first heard, and no more",
   () =>
     Effect.gen(function* () {
       const held = memoryHeldKept();
@@ -560,7 +560,7 @@ it.effect(
           },
         },
       });
-      assert.equal(open.asked.filter((part) => part === PULL_REQUEST_PART.CHECKS).length, 1);
+      assert.equal(open.asked.filter((part) => part === PULL_REQUEST_PART.CHECKS).length, 2);
 
       const after = yield* repositorySubject(new Set(), { held, silent: true });
       yield* after.parts.hold(conversation);
@@ -613,5 +613,53 @@ it.effect(
       yield* after.parts.hold(conversation);
       yield* settled;
       assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
+    }),
+);
+
+it.effect(
+  "a refusal heard on one part stands every part a window holds of that pull request as the refusal, what it drew before among them",
+  () =>
+    Effect.gen(function* () {
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+
+      const open = yield* repositorySubject(new Set(), {
+        held: memoryHeldKept(),
+        refusing: new Set([PULL_REQUEST_PART.CHECKS]),
+      });
+
+      yield* open.parts.hold(conversation);
+      yield* settled;
+      yield* open.parts.hold(checks);
+      yield* settled;
+
+      assert.deepEqual(open.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), {
+        [WORKSPACE]: {
+          "acme/relay": {
+            "42": { rows: { failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND } },
+          },
+        },
+      });
+    }),
+);
+
+it.effect(
+  "a pull request refused in one session reads anew in the next, as another account signed in reads it",
+  () =>
+    Effect.gen(function* () {
+      const refusing = new Set<PullRequestPart>([PULL_REQUEST_PART.CHECKS]);
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+      const open = yield* repositorySubject(new Set(), { held: memoryHeldKept(), refusing });
+
+      yield* Effect.scoped(Effect.andThen(open.parts.hold(checks), settled));
+      yield* open.parts.end;
+      refusing.clear();
+      yield* open.parts.open;
+      yield* open.parts.hold(checks);
+      yield* settled;
+
+      assert.deepEqual(open.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: { pullRequest: { checks: [] } } } } },
+      });
     }),
 );
