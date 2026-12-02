@@ -1,0 +1,26 @@
+# ipad-accessibility.yaml -- an iPad's columns at the third and the largest accessibility text sizes (AX3, AX5), upright and wide: the Tasks list beside a task's page, an agent's page with its composer, and a pull request's page, each shot to check that the list column widens so its heads and rows wrap between words ("Managers", "Pinned", "Experiments" whole), the sidebar folds over it where the three no longer fit, the composer stands its model chip on a line of its own under its field, and a pull request's labels stand one to a line. Nothing on an iPhone, whose `accessibility.yaml` and `accessibility-ax3.yaml` shoot the same screens.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/ipad-text-size.yaml
+    env:
+      SIZE: UICTContentSizeCategoryAccessibilityXL
+      NAME: ax3
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/ipad-text-size.yaml
+    env:
+      SIZE: UICTContentSizeCategoryAccessibilityXXXL
+      NAME: ax5

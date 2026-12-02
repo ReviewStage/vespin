@@ -5,8 +5,9 @@
 // how many are working, and the compact one's trailing side ticks the
 // newest turn's time while any works, which the system advances itself, so
 // the island shows work moving. The expanded one and the Lock Screen list
-// up to three, each with its title, the time its turn has run, and Stop
-// (`StopAgentIntent`). Every such time is an `ElapsedTime`, which fits its
+// up to three, each with its title and the time its turn has run, and no
+// control: stopping an agent is a press on its page in the app. Every such
+// time is an `ElapsedTime`, which fits its
 // widest reading and reads hours and minutes once the screen dims. While
 // agents work the count stands as words alone, with no mark beside it,
 // since a Live Activity runs no animation of its own and a still working
@@ -23,7 +24,6 @@
 // has a preview at the end of the file.
 
 import ActivityKit
-import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -44,7 +44,7 @@ struct AgentsLiveActivity: Widget {
     } dynamicIsland: { context in
       let state = context.state
       return DynamicIsland {
-        // Note that the header stands in from the island's sides as far as the rows do, so its ends line up with the rows' titles and Stop.
+        // Note that the header stands in from the island's sides as far as the rows do, so its ends line up with the rows' titles and times.
         DynamicIslandExpandedRegion(.leading) {
           if state.running > 0 {
             CountLabel(state: state).padding(.leading, ExpandedInset.side)
@@ -182,13 +182,10 @@ struct WaitingLabel: View {
 
 /// The running agents, the newest turn first.
 struct AgentList: View {
-  /// The room between two rows, in points.
-  static let spacing: CGFloat = 8
-
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
-    VStack(spacing: Self.spacing) {
+    VStack(spacing: 8) {
       ForEach(state.agents.prefix(3)) { agent in
         AgentRow(agent: agent)
       }
@@ -196,53 +193,20 @@ struct AgentList: View {
   }
 }
 
-/// One running agent: its title and the time its turn has run, opening its page, and Stop.
+/// One running agent: its title and the time its turn has run, the time at the trailing edge, in line with the header's asks.
 struct AgentRow: View {
-  @Environment(\.isLuminanceReduced) private var dimmed
   let agent: AgentsActivityAttributes.Agent
 
   var body: some View {
-    // Note that the circle's gap from the timer is this spacing and the target's whole extra width, 18 points, as it was while the circle stood centered in its target.
-    HStack(spacing: 10 - (StopTarget.width - StopTarget.mark) / 2) {
-      HStack(spacing: 4) {
-        Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
-        Spacer(minLength: 4)
-        ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
-          .contentTransition(.numericText(countsDown: false))
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      Button(intent: StopAgentIntent(agentId: agent.id)) {
-        // The panel's Stop is a filled square, which SF Symbols' stop.fill draws, in the ground on an ink circle, as the composer's Stop stands.
-        // Note that with the screen dimmed, as Always On stands it, Stop is drawn as an outline, so no bright disc stands on the dark Lock Screen.
-        Image(systemName: "stop.fill")
-          .font(.caption)
-          .foregroundStyle(dimmed ? Color("Text") : Color("Ground"))
-          .frame(width: StopTarget.mark, height: StopTarget.mark)
-          .background {
-            if dimmed {
-              Circle().strokeBorder(Color("Text"), lineWidth: 1.5)
-            } else {
-              Circle().fill(Color("Text"))
-            }
-          }
-          // Note that the target is wider and taller than the circle, but gives its height back to the row, so three rows still fit the expanded island; it reaches halfway into the gap between rows, never into the next row's Stop.
-          // Note that the circle stands at the target's trailing edge, so it lines up with the header's trailing edge, and the target's extra width reaches toward the title instead.
-          .frame(width: StopTarget.width, height: StopTarget.height, alignment: .trailing)
-          .contentShape(Rectangle())
-          .padding(.vertical, (StopTarget.mark - StopTarget.height) / 2)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Stop \(agent.title)")
+    HStack(spacing: 4) {
+      Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
+      Spacer(minLength: 4)
+      ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
+        .contentTransition(.numericText(countsDown: false))
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
   }
-}
-
-/// Stop's circle and the target around it, in points. The target is Apple's least width, and as tall as a row and half the gap to each neighbor (`AgentList`'s spacing), so a press between two rows stops the nearer agent.
-enum StopTarget {
-  static let mark: CGFloat = 28
-  static let width: CGFloat = 44
-  static let height: CGFloat = mark + AgentList.spacing
 }
 
 /// How far the expanded island's header and rows stand in from its sides, in points, clear of the curve of its corners.
@@ -364,7 +328,13 @@ extension AgentsActivityAttributes.ContentState {
   var keyline: Color { waiting > 0 ? Color("Attention") : tone }
 
   /// An agent's page in the app, which a call's activity opens (`CallLiveActivity.swift`).
-  static func route(agent id: String) -> URL { StopAgentIntent.page(agent: id) }
+  static func route(agent id: String) -> URL {
+    var components = URLComponents()
+    components.scheme = "vespin"
+    components.host = "tasks"
+    components.path = "/agent/\(id)"
+    return components.url!
+  }
 }
 
 // MARK: - Previews

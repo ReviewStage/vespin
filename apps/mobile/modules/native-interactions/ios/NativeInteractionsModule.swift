@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -20,6 +20,7 @@ private enum ModifierName {
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
   static let sideMargins = "vespinSideMargins"
+  static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
   static let dragLink = "vespinDragLink"
   static let dropPictures = "vespinDropPictures"
@@ -29,7 +30,7 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
+    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
@@ -62,6 +63,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.sideMargins) { params, appContext, _ in
         return try SideMarginsModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.rowMinHeight) { params, appContext, _ in
+        return try RowMinHeightModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
@@ -639,6 +643,22 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 
   func body(content: Content) -> some View {
     content.contentMargins(.horizontal, length, for: .scrollContent)
+  }
+}
+
+// MARK: - Row height
+
+/// The least height a list's rows stand at, SwiftUI's `defaultMinListRowHeight`, so a row's own padding sets its height above it.
+///
+/// Note that iOS 26 raised a list's own least row height to about 52 pt,
+/// so a row of one line, whose padding stands it 44 pt tall, stood 52 pt
+/// whatever its padding said. It is only a floor: a row whose words grow
+/// with Dynamic Type grows past it.
+internal struct RowMinHeightModifier: ViewModifier, Record {
+  @Field var height: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content.environment(\.defaultMinListRowHeight, height)
   }
 }
 

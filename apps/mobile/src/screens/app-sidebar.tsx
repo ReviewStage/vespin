@@ -21,7 +21,7 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
@@ -131,10 +131,11 @@ export function AppSidebarPane() {
   const here = useSidebarHere();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
+  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do.
-    stepSidebarAside();
+    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do; the Inbox feed stands no list (`useFeedStandsAlone`), so a wide window keeps the sidebar beside it.
+    stepSidebarAside(!(id === SIDEBAR_PLACE.INBOX && feedOn));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:

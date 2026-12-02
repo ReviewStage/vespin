@@ -1190,9 +1190,12 @@ function ComposerRow({
 function PillEnd({
   props,
   parts,
+  pickedApart,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether what is picked stands on a line of its own under the field's (`FieldLine`), so the line leaves it out. */
+  readonly pickedApart: boolean;
 }) {
   const { trailing, dictation } = props;
   const calling = parts.call !== null;
@@ -1203,7 +1206,7 @@ function PillEnd({
 
   return (
     <>
-      {trailing === undefined || calling ? null : (
+      {trailing === undefined || calling || pickedApart ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
       {/* Note that Dictate stands whether or not words are typed, as the desktop's stands, so the field never widens under the first word (Dean, Nov 29, 2026). */}
@@ -1245,28 +1248,47 @@ function useOneLine(props: ComposerProps): boolean {
 /**
  * The field's line, the one place the field stands in either look: in the
  * pill, the + before it and the pill's end after it, laid along its last
- * line; in a box, the field alone, its row standing under the line. Note that
- * the field keeps this one parent whatever stands beside it, so nothing a
- * holder gives or takes away, nor a press coming and going beside it, draws
- * it anew and lets go of its keyboard.
+ * line; in a box, the field alone, its row standing under the line. Past the
+ * accessibility sizes the pill stands what is picked, the model chip, on a
+ * line of its own under the field's, at its end, as the box's row stands it
+ * over its presses there, so neither the field's words ("Send…") nor the
+ * model's name ("Op…") is cut to a word, but for a box standing on one line
+ * in a short window (`oneLine`), whose one row is the point. Note that the field keeps this one
+ * parent whatever stands beside or under it, so nothing a holder gives or
+ * takes away, nor a press or the chip's line coming and going, draws it
+ * anew and lets go of its keyboard.
  */
 function FieldLine({
   props,
   parts,
+  oneLine = false,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether a box stands on one line in the pill's slots (`useOneLine`), as in a short window with the keyboard up, where what is picked stays on the field's line rather than standing a line under it. */
+  readonly oneLine?: boolean | undefined;
 }) {
   const pill = props.look !== COMPOSER_LOOK.BOX;
+  const large = useAccessibilitySize() && !oneLine;
+  const calling = parts.call !== null;
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
   return (
-    <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-      {pill ? (
-        <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+    <VStack alignment="trailing" spacing={TOOL_SPACING}>
+      <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
+        {pill ? (
+          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+        ) : null}
+        {parts.field}
+        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+      </HStack>
+      {pickedApart ? (
+        <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
+          {props.trailing}
+        </HStack>
       ) : null}
-      {parts.field}
-      {pill ? <PillEnd props={props} parts={parts} /> : null}
-    </HStack>
+    </VStack>
   );
 }
 
@@ -1307,7 +1329,7 @@ export function Composer(props: ComposerProps) {
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
-      <FieldLine props={standing} parts={parts} />
+      <FieldLine props={standing} parts={parts} oneLine={oneLine} />
     </GlassBar>
   );
 }
@@ -1316,10 +1338,14 @@ export function Composer(props: ComposerProps) {
  * The same composer at the foot of a SwiftUI column, such as a split view's
  * detail, where no React Native bar can stand: the same pill, or a box's
  * field over its row, in the system's own glass, rounded as the bar is
- * (`BAR_GLASS`), taking pictures dropped on it as the bar does.
+ * (`BAR_GLASS`), taking pictures dropped on it as the bar does, and Jump to
+ * latest standing over its end while the page it stands under offers it, as
+ * over the docked composer (`useDockAbove`).
  */
 export function ComposerFoot(props: ComposerProps) {
-  return <GlassComposer props={props} margin />;
+  const above = useDockAbove(props.above);
+
+  return <GlassComposer props={props} above={above} margin />;
 }
 
 /**
@@ -1330,15 +1356,17 @@ export function ComposerFoot(props: ComposerProps) {
  * it (`BarHead`'s `inPlace`).
  */
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} margin={false} />;
+  return <GlassComposer props={props} above={props.above} margin={false} />;
 }
 
-/** The composer in the system's own glass, inside SwiftUI: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
+/** The composer in the system's own glass, inside SwiftUI, under what stands `above` it: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
 function GlassComposer({
   props,
+  above,
   margin,
 }: {
   readonly props: ComposerProps;
+  readonly above: ReactNode | undefined;
   readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
@@ -1355,7 +1383,7 @@ function GlassComposer({
   // Note that the composer keeps its place under what stands over it whether or not anything stands there, and its field keeps its column whether or not a head stands over it, so neither the queue nor the `@` offer coming and going draws the field anew and drops its keyboard.
   return (
     <VStack spacing={SPACE.TIGHT * 2}>
-      {props.above ?? null}
+      {above ?? null}
       <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
         {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>

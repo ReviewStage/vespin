@@ -78,18 +78,23 @@ appId: dev.vespin.ios
 # status chip does, asks first in the system's alert, since the task's agent
 # is at work and only the person can decide to stop it; once confirmed, it is
 # refused too: the task stays in the list and the notice says it could not be
-# marked done. Note that the ring is found inside its row, because every
-# row's ring is heard as Status, the long press menu's Status among them, and
-# a tap on Status over that menu went to the first row's ring behind it, which
-# put the menu away (run 46764081866, iPhone and Duo).
+# marked done. Note that the ring is pressed alone, never over a long press
+# menu, because every row's ring is heard as Status, the menu's Status among
+# them, and a tap on Status over that menu went to the ring behind it, which
+# put the menu away (run 46764081866, iPhone and Duo). Note too that it is
+# found as the list's first ring (`task-row`, index 0), Weekly digest email's,
+# the first pinned task, rather than as its row's child, because the row's
+# title is a second element of the row's name, which Maestro took as the
+# parent and found no ring under (run 46782648274); a ring of another row
+# raises no Stop agent below, since only this task's agent is at work.
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: Weekly digest email
 - tapOn:
     text: "Status"
-    childOf:
-      text: "Weekly digest email"
+    id: "task-row"
+    index: 0
 - tapOn: "Done"
 - tapOn: "Stop agent"
 - extendedWaitUntil:

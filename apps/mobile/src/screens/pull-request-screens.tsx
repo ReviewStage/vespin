@@ -86,8 +86,10 @@ import { SHOW_LESS_WORDS, SHOW_MORE_WORDS } from "@repo/features/words";
 import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
 import {
   askForName,
+  BAR_PRESS_LOOK,
   BAR_TITLE,
   BUZZ,
+  barPress,
   buzz,
   CHECK_SUMMARY_LOOK,
   ConfirmAsk,
@@ -625,7 +627,9 @@ interface ReviewWriting {
  * press, then Request changes… and Comment…, which open the sheet for
  * their words (`onWords`). It stands at the bar's trailing end, a dimmed
  * button rather than the menu while a change is out, since the bar's menu
- * draws no change to its `disabled` once shown.
+ * draws no change to its `disabled` once shown. Either stands as the bar's
+ * prominent press, filled in copper, since the bar's plain glass left
+ * the page's one act all but unseen (STAG-8906).
  */
 function ReviewBar({
   busy,
@@ -636,11 +640,14 @@ function ReviewBar({
   readonly onApprove: () => void;
   readonly onWords: (event: WordedReview) => void;
 }) {
+  const look = barPress(BAR_PRESS_LOOK.PROMINENT, useColors());
+
   return (
     <Stack.Toolbar placement="bottom">
       <Stack.Toolbar.Spacer />
       {busy ? (
         <Stack.Toolbar.Button
+          {...look}
           disabled
           accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}
           onPress={() => undefined}
@@ -648,7 +655,7 @@ function ReviewBar({
           {REVIEW_SUBMIT_WORDS.REVIEW}
         </Stack.Toolbar.Button>
       ) : (
-        <Stack.Toolbar.Menu accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
+        <Stack.Toolbar.Menu {...look} accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
           <Stack.Toolbar.Label>{REVIEW_SUBMIT_WORDS.REVIEW}</Stack.Toolbar.Label>
           <Stack.Toolbar.MenuAction onPress={onApprove}>
             {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}

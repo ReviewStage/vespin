@@ -36,14 +36,16 @@ export { StackSubtitle } from "./bar-title.js";
 export { BRAND_MARK_ASSET, BrandMark } from "./brand-mark.js";
 
 export {
+  BAR_PRESS_LOOK,
+  type BarPress,
+  type BarPressLook,
   BUTTON_LOOK,
   BUTTON_SIZE,
   Button,
   type ButtonLook,
   type ButtonSize,
-  CHIP_LOOK,
+  barPress,
   Chip,
-  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -96,6 +98,8 @@ export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-nam
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
+
+export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
 export {
   COMPOSER_LOOK,
@@ -170,6 +174,7 @@ export {
   type FeedCardThread,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
@@ -573,6 +578,7 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
+  useListColumnWidth,
 } from "./split-view.js";
 
 export {

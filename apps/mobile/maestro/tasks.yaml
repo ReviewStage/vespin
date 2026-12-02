@@ -26,11 +26,29 @@ env:
 - assertVisible: "Weekly digest email"
 # The fixture's two empty sections stand as their headers alone, each with
 # its + (New task in it), as the desktop's sidebar keeps an empty section.
+# Note that the folded Duo's short window stands them below its fold, so a
+# phone's list is drawn down to them (run 46795759643), and back up to
+# Pinned once they are seen, so the rows below are looked for from the
+# list's head, as on a taller phone.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "New task in Ideas"
+          direction: DOWN
 - assertVisible: "Experiments"
 - assertVisible: "Ideas"
 - assertVisible: "New task in Ideas"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-list
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Pinned"
+          direction: UP
 # A group folds under its header, heard by its title and count (whether it is
 # collapsed or expanded is its value, which Maestro does not match), and
 # opens again. Note that the header's title is pressed, as a child of the
@@ -66,15 +84,25 @@ env:
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
-# Note that a row may stand below the fold of a short window, the folded
+# Note that the menu is waited for by an item only a menu stands, and its
+# Status is taken as the one nearest under its Mark as read or unread,
+# because every row's status ring is heard as Status too, and a tap on
+# Status over the menu went to the first row's ring behind it, which put the
+# menu away (run 46764081866, iPhone and Duo). Neither the last in the tree,
+# which Maestro ranks by place, so a ring under the menu stood last, nor a
+# ring found as its row's child, which went to the row's title (run
+# 46782648274), takes the menu's own.
+# Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Launch checklist
-      ITEM: Status
+      ITEM: Rename
 - takeScreenshot: tasks-menu
-- tapOn: "Status"
+- tapOn:
+    text: "Status"
+    below: "Mark as (un)?read"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -102,8 +130,10 @@ env:
           file: subflows/row-menu.yaml
           env:
             ROW: Usage alerts
-            ITEM: Status
-      - tapOn: "Status"
+            ITEM: Rename
+      - tapOn:
+          text: "Status"
+          below: "Mark as (un)?read"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
@@ -252,8 +282,11 @@ env:
       ROW: Weekly digest email
       ITEM: Mark as read
 # Note that Done is set from the menu's Status, since the panel's row menu
-# offers Mark done only by the row's swipe.
-- tapOn: "Status"
+# offers Mark done only by the row's swipe. Its Status is taken nearest
+# under Mark as read, as above, clear of the rows' rings.
+- tapOn:
+    text: "Status"
+    below: "Mark as (un)?read"
 - tapOn: "Done"
 - assertVisible: "Mark as Done?"
 - assertVisible: "Stop agent"

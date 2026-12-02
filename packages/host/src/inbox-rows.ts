@@ -10,7 +10,8 @@
  * on, which is every item the badge, the widget, and the waiting marks
  * count; a settled thread the reader read is read only where a screen lists
  * every item, as All and search do (`INBOX_REACH.WHOLE`), or opens the one
- * thread it names (`thread`).
+ * thread it names (`thread`), which the thread's own page reads alone
+ * (`INBOX_REACH.THREAD`).
  *
  * A write a member asks stands over the rows in the pool, never in the
  * collection, since a TanStack transaction would hold back every answer its
@@ -43,22 +44,25 @@ export type { PlacedInboxRow } from "./inbox-collections.js";
 
 export { type ThreadMessage, threadOfRows } from "./inbox-messages.js";
 
-/** How much of the Inbox a screen reads: what Open, Questions, and Reminders can list, one agent's threads, or every item kept. */
+/** How much of the Inbox a screen reads: what Open, Questions, and Reminders can list, one agent's threads, one thread, or every item kept. */
 export const INBOX_REACH = {
   ATTENTION: "attention",
   AGENT: "agent",
+  THREAD: "thread",
   WHOLE: "whole",
 } as const;
 
 /**
  * What a screen reads of the Inbox: what Open, Questions, and Reminders can
  * list, and the one thread it opens where it names one; every thread one
- * agent posted, as the line over its box counts them; or every item kept,
- * as All and search list them.
+ * agent posted, as the line over its box counts them; the one thread a
+ * thread's page opens, and nothing else; or every item kept, as All and
+ * search list them.
  */
 export type InboxReach =
   | { readonly kind: typeof INBOX_REACH.ATTENTION; readonly thread?: string }
   | { readonly kind: typeof INBOX_REACH.AGENT; readonly agentId: string }
+  | { readonly kind: typeof INBOX_REACH.THREAD; readonly thread: string }
   | { readonly kind: typeof INBOX_REACH.WHOLE };
 
 /** A reach short of every item, which a query filters by (`inboxRowsWhere`). */
@@ -93,13 +97,20 @@ function itemsKept<Item>(
   );
 }
 
+/** The thread `reach` opens by its id, beside what it reads or alone; none where it opens none. */
+export function openedBy(reach: InboxReach): string | undefined {
+  return reach.kind === INBOX_REACH.ATTENTION || reach.kind === INBOX_REACH.THREAD
+    ? reach.thread
+    : undefined;
+}
+
 /** The older items a screen reading `reach` draws, each as `asItem` makes it: every one under All, the one thread a screen opens by its id, and none at any other reach. */
 function olderAt<Item>(
   reach: InboxReach,
   older: AppInboxItems,
   asItem: (item: InboxItem) => Item,
 ): InboxItemsOf<Item> | undefined {
-  const opened = reach.kind === INBOX_REACH.ATTENTION ? reach.thread : undefined;
+  const opened = openedBy(reach);
 
   if (reach.kind !== INBOX_REACH.WHOLE && opened === undefined) return undefined;
   const kept = (item: InboxItem) => opened === undefined || item.id === opened;
@@ -226,6 +237,9 @@ export function inboxRowsWhere(
   switch (reach.kind) {
     case INBOX_REACH.AGENT:
       return eq(item.agentId, reach.agentId);
+    // Note that a thread's page reads its own row alone, by an equality SQLite runs, because what asks for attention cannot be said in SQL (`not(isUndefined(...))`), so a read of it beside the thread loads and parses every row kept, the whole Inbox, as the page opens.
+    case INBOX_REACH.THREAD:
+      return eq(item.id, reach.thread);
     case INBOX_REACH.ATTENTION:
       return reach.thread === undefined
         ? or(
