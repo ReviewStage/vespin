@@ -1,0 +1,11 @@
+-- jproflandE: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 1a006cd97a
+== bundle PJjproflandE base 1a006cd97a6
+  built 1a006cd97a6 base app Vmain-current.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  export 0 (simulator-bundle.sh)
+  signed 0
+prof-E: run E flow land-rows-probe t0 1796198537 pid 93618 probe-exit-t 84
+driver after stop: 0 maestro entries samples        1
+  after runs not run (AFTER11700 unset, or #11700 could not be bundled)
