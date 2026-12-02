@@ -132,7 +132,6 @@ import {
   type Scope,
   type ScopeLook,
   Screen,
-  StackBarMenu,
   StackSubtitle,
   type ThreadMessage,
   ThreadPage,
@@ -140,6 +139,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -222,6 +222,7 @@ import {
   useSplitPicked,
   useSplitSelection,
 } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -1099,6 +1100,8 @@ type ThreadBarItems = {
   readonly previous: (() => void) | undefined;
   readonly next: (() => void) | undefined;
   readonly menu: BarMenu;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu. */
+  readonly rail: boolean;
 };
 
 /**
@@ -1109,9 +1112,12 @@ type ThreadBarItems = {
  * stands dimmed rather than gone, so the other one never moves under the
  * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
  * is, because a top bar loads an `xcasset` as a React Native image, which
- * drew our Lucide symbol sets as empty glass.
+ * drew our Lucide symbol sets as empty glass. Note that ⋯ stands as every
+ * pushed page's does (`stackBarMenu`): SwiftUI's menu, or the bar's own where
+ * the window stands a side rail, as the folded iPhone Duo's, which drops a
+ * hosted view.
  */
-function threadBar({ previous, next, menu }: ThreadBarItems) {
+function threadBar({ previous, next, menu, rail }: ThreadBarItems) {
   return (
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Button
@@ -1130,9 +1136,7 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
       >
         {STEP_WORDS.NEXT}
       </Stack.Toolbar.Button>
-      <Stack.Toolbar.View>
-        <StackBarMenu menu={menu} />
-      </Stack.Toolbar.View>
+      {stackBarMenu(menu, rail)}
     </Stack.Toolbar>
   );
 }
@@ -1153,10 +1157,10 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
  * no press while a push slides and the page's own replace them as it
  * mounts, so a dimmed stand-in would only light up under the reader's eye.
  */
-export function threadRouteBar() {
+export function threadRouteBar(rail: boolean) {
   return (
     <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
-      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING })}
+      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING, rail })}
     </Stack.Screen>
   );
 }
@@ -1351,6 +1355,7 @@ function ThreadDetail({
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
   const focused = useIsFocused();
+  const rail = useSideRail();
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
@@ -1400,7 +1405,7 @@ function ThreadDetail({
 
   const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
 
-  // Note that a compact window's ⋯ is SwiftUI's own menu, as a split view's bar stands it, headed by the thread's path over its task and agent, then the thread's acts and menus.
+  // Note that a compact window's ⋯ is headed by the thread's path over its task and agent, then the thread's acts and menus, as a split view's bar stands them.
   const compactMenu: BarMenu = {
     label: menu.label,
     symbol: menu.symbol,
@@ -1604,6 +1609,7 @@ function ThreadDetail({
         previous: stepOf(place.steps.previous),
         next: stepOf(place.steps.next),
         menu: compactMenu,
+        rail,
       })}
       <GlassDock
         bar={
@@ -1804,6 +1810,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const router = useRouter();
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const rail = useSideRail();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
@@ -1897,10 +1904,8 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
             {choosing.done.label}
           </Stack.Toolbar.Button>
         ) : (
-          // Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ and View options stand (`StackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
+          // Note that ⋯ stands as every bar's ⋯ and View options do (`stackBarMenu`), so its glyph and its menu draw as the task and agent pages' do.
+          stackBarMenu(menu, rail)
         )}
         {/* Note that New task's compose ends the bar, as Messages' and Mail's stand, on the tab's own Inbox alone, where it does not float over the tab bar (`COMPOSE_FLOATS`). */}
         {choosing !== undefined || held.agent !== undefined || COMPOSE_FLOATS ? null : (
@@ -2358,6 +2363,7 @@ function useFeedPush(screen: ReturnType<typeof useInboxFeedScreen>): (id: string
  */
 function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
   const switcher = useWorkspaceSwitcher();
+  const rail = useSideRail();
   const compose = useComposeAction();
   const screen = useInboxFeedScreen(held, SCOPE_LOOK.SEGMENTED);
   const open = useFeedPush(screen);
@@ -2367,9 +2373,7 @@ function InboxFeedStack({ held }: { readonly held: InboxHeld }) {
       <Stack.Screen options={{ title: INBOX_TITLE, headerLargeTitleEnabled: true }} />
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.View>
-          <StackBarMenu menu={screen.menu} />
-        </Stack.Toolbar.View>
+        {stackBarMenu(screen.menu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
             icon={compose.symbol === undefined ? undefined : glyphSymbol(compose.symbol)}
@@ -2629,8 +2633,6 @@ type ChatAskPlace = {
   readonly agentId: string;
   readonly message: string;
   readonly root: string | undefined;
-  /** Whether the Manager threads read answered, so the root it holds, or its lack, is known. */
-  readonly known: boolean;
 };
 
 /**
@@ -2644,16 +2646,11 @@ type ChatAskPlace = {
 function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefined {
   const agent = useAgentRow(item?.agentId ?? "");
   const message = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
-  const { page, standing } = useManagerThreads(message !== undefined);
+  const { page } = useManagerThreads(message !== undefined);
 
   if (item === undefined || message === undefined) return undefined;
 
-  return {
-    agentId: item.agentId,
-    message,
-    root: threadRootOf(page, item.agentId, message),
-    known: standing !== HELD_STANDING.NEVER,
-  };
+  return { agentId: item.agentId, message, root: threadRootOf(page, item.agentId, message) };
 }
 
 /** The Inbox's pushed screen: one thread, named by the route's `id`, its path small in the bar over its heading; a Manager's ask on its chat opens in the chat's thread in its place (`useChatAskPlace`), a push's tap among them. */
@@ -2669,18 +2666,20 @@ export function InboxThreadScreen() {
   const chatAgent = chat?.agentId;
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
-  const chatKnown = chat?.known === true;
+  const steppedAside = useRef(false);
 
-  // Note that the thread steps aside for its chat's thread in its place, so Back leads where the reader came from.
+  // Note that the thread steps aside for its chat's thread in its place at once, so Back leads where the reader came from, never waiting on the Manager threads read: the chat's thread draws the ask from what the phone kept of it until its chat answers, and finds the thread a reply stands in from the chat.
   useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || !chatKnown) return;
+    // Note that it steps aside once, so a threads read landing as it goes never replaces the chat's thread again.
+    if (chatAgent === undefined || chatMessage === undefined || steppedAside.current) return;
+    steppedAside.current = true;
 
     // Note that a message the threads read holds no thread of, a root no one answered yet or an older reply, opens as the root itself, whose page finds the thread a reply stands in.
     router.replace({
       pathname: onOwnTab(MANAGER_THREAD_ROUTE),
       params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
     });
-  }, [chatAgent, chatMessage, chatRoot, chatKnown]);
+  }, [chatAgent, chatMessage, chatRoot]);
 
   // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in, as does every thread on an iPad while the feed stands alone in its page column (`InboxFeedPage`), which holds nothing to select it beside; a Manager's ask is handed nowhere, since it opens its chat's thread.
   const handing =
@@ -2689,6 +2688,7 @@ export function InboxThreadScreen() {
       : id;
 
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
+  const rail = useSideRail();
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);
 
@@ -2700,7 +2700,7 @@ export function InboxThreadScreen() {
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED })}
+          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
             <ThreadNotDrawn feed={feed} onRetry={retry} />
           </Screen>

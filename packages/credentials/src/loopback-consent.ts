@@ -19,49 +19,14 @@ import {
 import { accountLoopbackPage } from "./loopback-page.js";
 import { codeChallenge, createCodeVerifier } from "./pkce.js";
 
-/**
- * One consent trip, from a press to a grant: an authorization page opened in
- * the user's own browser, a code handed back on a loopback redirect that never
- * leaves this machine, and a PKCE-verified exchange with whoever issued the
- * page. Every provider we ask consent of runs this same trip — today the
- * account sign-in — and differs only in the four things the options below name: which ports the redirect may land on, what the
- * authorization page's URL is, what the exchange does with the code, and how
- * the landing card is worded.
- *
- * A trip begins at a press and nowhere else. The verifier is minted here, per
- * trip, so no flow can reach the authorization page with a challenge the
- * exchange will not answer for; nothing a provider sent back reaches the
- * landing page, whose every string is fixed by the build.
- *
- * The listener is one `Scope`'s worth of server: the trip's scope is what
- * binds it and what closes it, on a grant, on the deadline, and on an
- * interruption alike, so no path out of the trip can leave a port bound.
- */
-
 const LOOPBACK_HOST = "127.0.0.1";
 
-/**
- * What a flow naming no registered port binds: whatever the machine has free,
- * which is what a provider documenting loopback redirects as exempt from exact
- * matching allows.
- */
 const EPHEMERAL_PORT = 0;
 
-/** Long enough to find the right account; not an open door all afternoon. */
 const DEFAULT_TIMEOUT_MS = 180_000;
 
-/**
- * How long the deadline gives way for a request that was already on the
- * loopback when it came. Long enough for a redirect to be read and claimed,
- * short enough that a stray request buys nothing worth having.
- */
 const ARRIVAL_GRACE_MS = 1_000;
 
-/**
- * The reasons every flow shares, worded once. A flow words only the two that
- * name its own provider — a refusal and a timeout — because those are the two
- * a row shows beside the provider's name.
- */
 const SHARED_REASON = {
   UNAVAILABLE: "Could not open a sign-in callback on this machine.",
   ALREADY_WAITING: "A sign-in is already waiting in your browser.",
@@ -70,10 +35,6 @@ const SHARED_REASON = {
   OFFLINE: "This machine is offline.",
 } as const;
 
-/**
- * The card a second callback is answered with, in no flow's particular words
- * because it says nothing about the provider: the trip it belongs to is spent.
- */
 const ALREADY_USED_CARD = {
   title: "This sign-in has already been used",
   body: `You can close this tab and return to ${PRODUCT_NAME}.`,
@@ -86,26 +47,12 @@ const RESPONSE_STATUS = {
   ALREADY_USED: 409,
 } as const;
 
-/** The landing card is a whole document, and it says so of itself. */
 const CARD_CONTENT_TYPE = "text/html; charset=utf-8";
 
-/**
- * Anything that is not this trip's own redirect — another path, a stray
- * request, a state this trip never issued — is refused in the build's own
- * words, and without ending the wait: the real redirect may still be on its
- * way.
- */
 const NOT_FOUND = HttpServerResponse.text("Not found", {
   status: RESPONSE_STATUS.NOT_FOUND,
 });
 
-/**
- * Where one trip stands. It is prepared — the offline check, the bind, the
- * digest, the page composed — then waits on the open page's redirect until
- * the deadline, and ends claimed, with a code in hand, or withdrawn by a
- * cancel. Its outcome is the trip's `settled` Deferred, which every phase
- * may complete and only the first completion counts.
- */
 const TRIP_PHASE = {
   PREPARING: "preparing",
   WAITING: "waiting",
@@ -115,32 +62,17 @@ const TRIP_PHASE = {
 
 type TripPhase = (typeof TRIP_PHASE)[keyof typeof TRIP_PHASE];
 
-/** One trip's state, from the press until its scope closes. */
 interface Trip<Grant> {
   phase: TripPhase;
-  /** A request reached the loopback since the deadline last looked. */
   arrived: boolean;
-  /** The authorization page, once composed, which a reopen opens again. */
   page: string | undefined;
   settled: Deferred.Deferred<LoopbackConsentOutcome<Grant>>;
 }
 
-/**
- * Whether a cancel has withdrawn the trip, read as a call because a cancel
- * lands between the trip's own steps, where a narrowed read would not see it.
- */
 function isWithdrawn<Grant>(trip: Trip<Grant>): boolean {
   return trip.phase === TRIP_PHASE.WITHDRAWN;
 }
 
-/**
- * Cancel is one rule for the whole trip: before a code is in hand it
- * withdraws the trip and settles it as canceled, and the trip reads that
- * back at every step that would carry it further, so a press given before
- * the loopback listens withdraws the intention and a press after it ends the
- * wait where it stands. A callback already claimed is a code in hand rather
- * than an open door, so a cancel that arrives after it withdraws nothing.
- */
 function withdraw<Grant>(trip: Trip<Grant>): void {
   if (trip.phase === TRIP_PHASE.CLAIMED) return;
   trip.phase = TRIP_PHASE.WITHDRAWN;
@@ -156,7 +88,6 @@ function loopbackState(prefix: string | undefined): string {
   return prefix ? `${prefix}.${random}` : random;
 }
 
-/** The first occurrence of a redirect parameter, as a browser would send it. */
 function parameter(
   parameters: Readonly<Record<string, string | Array<string>>>,
   name: string,
@@ -166,19 +97,7 @@ function parameter(
   return Array.isArray(value) ? value[0] : value;
 }
 
-/**
- * Binds the first port that is free, or the one ephemeral port when the flow
- * named none, and answers the trip's own callback on it for as long as the scope
- * this is called in stands. A registered port already held is the ordinary
- * case — another copy of the app, or another app — and not a failure until every
- * address the provider knows has been tried, because a port it was never told
- * about would fail at the redirect instead. An attempt that never listened
- * releases as a no-op, so a port tried past costs the trip nothing.
- */
 const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  // The request and the scope are both the server's to supply per request: the
-  // handler runs under a scope of its own, closed once the response has been
-  // written, which is the scope the landing card's finalizer settles on.
   app: Effect.Effect<
     HttpServerResponse.HttpServerResponse,
     never,
@@ -190,8 +109,6 @@ const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (
   for (const port of ports) {
     const node = yield* Effect.sync(() => createServer());
 
-    // The loopback answers this machine alone: the provider's redirect lands
-    // in the user's own browser, which hands the code back across localhost.
     const bound = yield* Effect.result(
       NodeHttpServer.make(() => node, { port, host: LOOPBACK_HOST }),
     );
@@ -199,16 +116,7 @@ const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Result.isFailure(bound)) continue;
     const server = bound.success;
     yield* Effect.provideService(HttpServer.serveEffect(app), HttpServer.HttpServer, server);
-    // A request is announced on the socket's event rather than in the
-    // handler, because the handler runs in a fiber of its own, which the
-    // deadline could reach first.
     yield* Effect.sync(() => node.on("request", onRequest));
-    // The browser keeps its connection alive after the redirect, and a
-    // socket it holds open would keep this port bound — which, on a
-    // registered port rather than an ephemeral one, is the next trip's port.
-    // Ending those connections is what makes the flow repeatable, and this
-    // finalizer runs ahead of the server's own close because it was added
-    // after it.
     yield* Effect.addFinalizer(() => Effect.sync(() => node.closeAllConnections()));
 
     return NetAddress.isInetAddress(server.address) ? server.address.port : undefined;
@@ -217,17 +125,10 @@ const serveConsent = /* @__PURE__ */ Effect.fnUntraced(function* (
   return undefined;
 });
 
-/**
- * `Grant` is an object so a refusal can be told from a grant by the one field
- * a refusal has and no grant may: a flow whose grant carried `reason` would
- * make the two indistinguishable at the moment the landing card is chosen.
- */
 export function loopbackConsent<Grant extends object>(
   options: LoopbackConsentOptions<Grant>,
 ): LoopbackConsent<Grant> {
-  /** One trip at a time: a second ask while one stands is answered, not queued behind it. */
   const standing = Semaphore.makeUnsafe(1);
-  /** The trip holding `standing`, which cancel and reopen act on. */
   let current: Trip<Grant> | undefined;
 
   function card(
@@ -246,9 +147,6 @@ export function loopbackConsent<Grant extends object>(
     never,
     Scope.Scope
   > {
-    // A machine with no network is answered before anything is bound or
-    // opened: the provider's page could not load, and the wait would only
-    // run out the timeout on a tab that shows an error.
     if (options.isOnline?.() === false) {
       return { reason: SHARED_REASON.OFFLINE, failure: SIGN_IN_FAILURE.OFFLINE };
     }
@@ -256,7 +154,6 @@ export function loopbackConsent<Grant extends object>(
     const codeVerifier = createCodeVerifier();
     const state = loopbackState(options.statePrefix);
 
-    // The trip is cancel's from here, before anything is bound.
     const trip: Trip<Grant> = {
       phase: TRIP_PHASE.PREPARING,
       arrived: false,
@@ -265,8 +162,6 @@ export function loopbackConsent<Grant extends object>(
     };
 
     current = trip;
-    // Assigned once a port has bound, before the browser is opened — no
-    // request can arrive ahead of it.
     let redirectUri = "";
 
     const callback = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -274,10 +169,6 @@ export function loopbackConsent<Grant extends object>(
     ) {
       if (parameter(parameters, "state") !== state) return NOT_FOUND;
 
-      // Note that a withdrawn trip still listens while the browser is being
-      // opened, because the open is foreign code the trip waits out; a
-      // redirect landing then is a door already closed, refused before any
-      // code is exchanged for a grant nobody would keep.
       if (isWithdrawn(trip)) return NOT_FOUND;
 
       if (trip.phase === TRIP_PHASE.CLAIMED) {
@@ -286,15 +177,6 @@ export function loopbackConsent<Grant extends object>(
 
       trip.phase = TRIP_PHASE.CLAIMED;
 
-      // The landing card is the last thing the sign-in shows, so the trip is
-      // settled only once the card has been written: this finalizer runs when
-      // the request's own scope closes, which is after the last byte, and the
-      // trip's scope closing is what stops the server. It is registered
-      // before the exchange rather than after it, and the refusal stands
-      // until the exchange answers, because a claimed code that answered
-      // nothing at all — an exchange that broke its own contract and threw —
-      // must still end the trip rather than leave the loopback listening on
-      // a deadline its claim disarmed.
       let outcome: LoopbackConsentOutcome<Grant> = {
         reason: options.reasons.refused,
         failure: SIGN_IN_FAILURE.REFUSED,
@@ -316,8 +198,6 @@ export function loopbackConsent<Grant extends object>(
 
       const granted = !("reason" in outcome);
 
-      // Note that a continuation is read only off a grant, and asked of the
-      // flow inside this request, because the browser waits on the answer.
       const next =
         "reason" in outcome || !options.continueTo ? undefined : yield* options.continueTo(outcome);
 
@@ -332,10 +212,6 @@ export function loopbackConsent<Grant extends object>(
       );
     });
 
-    // The path match is the app's own first statement: every other path is
-    // refused in the build's own words rather than the platform's empty one,
-    // and the callback reads the query the request itself carries rather
-    // than a service a router would have provided.
     const app = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const url = HttpServerRequest.toURL(request);
@@ -351,8 +227,6 @@ export function loopbackConsent<Grant extends object>(
 
     if (port === undefined) return { reason: SHARED_REASON.UNAVAILABLE };
     redirectUri = `http://${LOOPBACK_HOST}:${port}${options.callbackPath}`;
-    // The digest suspends, so it is taken here, after the cancel door is armed
-    // and before the phase is read below: a press given while it ran is read.
     const challenge = yield* Effect.result(codeChallenge(codeVerifier));
 
     if (Result.isFailure(challenge)) {
@@ -361,11 +235,6 @@ export function loopbackConsent<Grant extends object>(
       };
     }
 
-    // A press on Cancel given while the port was binding is read back here,
-    // and the scheduler is handed a turn before it is: a bound port resumes
-    // this fiber on the listening callback's own stack, so a cancel that
-    // has been waiting its turn since before the bind would otherwise still
-    // be queued when the trip walked past this line and opened the browser.
     yield* Effect.yieldNow;
 
     if (isWithdrawn(trip)) return { reason: LOOPBACK_CONSENT_CANCELED };
@@ -378,10 +247,6 @@ export function loopbackConsent<Grant extends object>(
 
     trip.page = authorizationUrl;
 
-    // Composing the page runs the flow's own callback, which is foreign code
-    // this module hands the trip's step to: a press it let through — a fiber
-    // it woke, a window it drew — is a cancel given before there was ever a
-    // tab, so the browser is not opened on it.
     if (isWithdrawn(trip)) return { reason: LOOPBACK_CONSENT_CANCELED };
     trip.phase = TRIP_PHASE.WAITING;
 
@@ -389,24 +254,13 @@ export function loopbackConsent<Grant extends object>(
       Effect.tryPromise(() => Promise.resolve(options.openExternal(authorizationUrl))),
     );
 
-    // A page that never opened is a trip nobody can complete, and saying
-    // so beats waiting out the timeout on a tab that does not exist.
     if (Result.isFailure(opened)) {
       return { reason: SHARED_REASON.BROWSER, failure: SIGN_IN_FAILURE.BROWSER };
     }
 
     yield* Effect.forkScoped(
       Effect.sleep(Duration.millis(options.timeoutMs ?? DEFAULT_TIMEOUT_MS)).pipe(
-        // A request already on the loopback when the deadline comes is not an
-        // abandoned trip, and a consent the developer has just given must not
-        // lose a race to the clock: the deadline gives way for as long as
-        // requests keep arriving unclaimed, and decides a grace period after
-        // the last one, so a stray request delays it rather than holding the
-        // trip open.
         Effect.andThen(
-          // The loop is stated rather than described: v4 removed the
-          // Effect-specific loop helper, so the grace period is a `while`
-          // over the same condition the helper read.
           Effect.gen(function* () {
             while (trip.arrived && trip.phase !== TRIP_PHASE.CLAIMED) {
               trip.arrived = false;

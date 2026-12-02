@@ -46,6 +46,5 @@
   "packages/panel/src/tasks/reply-to-selection.tsx": 1,
   "packages/panel/src/tasks/use-side-panel.ts": 1,
   "packages/panel/src/tasks/view-settings.tsx": 1,
-  "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1,
-  "packages/ui/src/components/manager-face/manager-face-picker.test.ts": 1
+  "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1
 }

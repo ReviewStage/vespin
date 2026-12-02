@@ -115,7 +115,7 @@ function GlanceRows({
 /**
  * One task at a glance, the task `handed` as the list holds it now, so a
  * delivery moving that task alone, as each turn of its agents does, draws
- * this row and not the list (`useRecentTasks`). It holds while what it is
+ * this row and not the list. It holds while what it is
  * handed does (`memo`), each door steady, so a list moving one row to its
  * head draws that row alone; the task handed stands until the list holds
  * it, as a row leaving does.

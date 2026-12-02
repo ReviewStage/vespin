@@ -652,7 +652,15 @@ export function unrunnableChoice(
   models: readonly CatalogModel[],
   choice: ModelChoice,
 ): ConnectFailure | undefined {
-  const { base } = readModelChoice(models, choice.model);
+  return unrunnableModel(models, choice.model);
+}
+
+/** Why the model stored as `modelId` cannot run, as `unrunnableChoice` reads a choice's: what an agent already made runs on, as a Manager's chat asks of its Manager's. */
+export function unrunnableModel(
+  models: readonly CatalogModel[],
+  modelId: string,
+): ConnectFailure | undefined {
+  const { base } = readModelChoice(models, modelId);
   const model = models.find((each) => each.id === base);
 
   return model === undefined ? undefined : modelConnectFailure(model);

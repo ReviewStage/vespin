@@ -1,6 +1,7 @@
 // create-task.e2e.ts -- a member past setup, with no task, creates one from New task and sees it listed on the Tasks page and opened.
 
 import { expect, test } from "../support/signed-in.js";
+import { openTasksPage } from "../support/tasks-page.js";
 
 test.use({ memberAsk: { setupFinished: true } });
 
@@ -16,7 +17,7 @@ test.use({ memberAsk: { setupFinished: true } });
  * the page's own copy of its start, and opens it from the Tasks page's
  * list, where a task no agent works on stands, the sidebar listing agents.
  *
- * Note that the fresh load is Home's rather than the task's own address,
+ * Note that the fresh load is the workspace's root rather than the task's own address,
  * because a task's page loaded straight from its address stays on "Reading
  * the task" in the suite today, a fault outside this journey.
  */
@@ -40,7 +41,7 @@ test("a member creates a task and sees it listed and opened", async ({ page, sig
   await expect(page).toHaveURL(/\/task\/\d+$/);
 
   await page.goto("/app");
-  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await openTasksPage(page);
 
   await expect(listed).toHaveCount(1);
   await listed.click();

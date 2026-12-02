@@ -1,36 +1,15 @@
-/**
- * client-parity.ts -- whether the desktop, the web, and the iOS app each offer what an act does, and why where one does not, so a client's gap is chosen rather than left by accident.
- *
- * The three clients run the one host (`compose-host.ts`) and answer the one
- * act port, but each offers its member a different share of it; the rows
- * below hold what each client offers. Nothing else says which share, so this
- * table is what keeps the gaps known: every kind in `PORT_ACT_KIND` has a
- * row, and a kind added without one, or a row whose act is gone, does not
- * build. A client offers an act where a member can do what the act does
- * there, though the client may reach it another way; a client that does not
- * names why. `NOT_YET` is the backlog, a row a client's next screen
- * replaces; `BY_DESIGN` is a gap the platform makes, such as a shell on the
- * Mac from a phone, which no screen would close. `client-parity.test.ts`
- * holds the iOS column to the platform kinds the iOS host refuses.
- */
-
 import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { PORT_ACT_KIND, type PortActKind } from "./kinds.js";
 
-/** Why a client does not offer an act, or an experiment's feature. */
 export const CLIENT_GAP = {
-  /** Not built in that client yet: the screen that offers it would replace the gap. */
   NOT_YET: "not-yet",
-  /** The platform has no place for it, or offers it another way than the act. */
   BY_DESIGN: "by-design",
 } as const;
 
 export type ClientGap = (typeof CLIENT_GAP)[keyof typeof CLIENT_GAP];
 
-/** A client offers the act. */
 const YES = { offered: true } as const;
 
-/** A client does not offer the act, and why. */
 interface ClientGapCell {
   readonly offered: false;
   readonly gap: ClientGap;
@@ -39,7 +18,6 @@ interface ClientGapCell {
 
 type ClientCell = typeof YES | ClientGapCell;
 
-/** One act's row: what each client offers of it. */
 interface ClientParityRow {
   readonly desktop: ClientCell;
   readonly web: ClientCell;
@@ -54,7 +32,6 @@ const byDesign = (why: string): ClientGapCell => ({
   why,
 });
 
-/** The web's gaps, each the reason a browser tab cannot carry the act or carries it its own way. */
 const WEB = {
   COMPUTER_USE: byDesign(
     "Agents use apps on the Mac through its own helper, which a tab cannot run",
@@ -84,7 +61,6 @@ const WEB = {
   UPDATER: byDesign("A tab loads the latest deploy itself"),
 } as const;
 
-/** The iOS app's gaps, each named for the pull request or wave that would close it, or the reason none will. */
 const IOS = {
   ADMIN: byDesign("iOS v1 opens the admin dashboard in Safari"),
   AGENT_TAB_DOT: byDesign(
@@ -184,34 +160,26 @@ const IOS = {
   UPDATER: byDesign("The App Store updates the app"),
 } as const;
 
-/** A phone's own push registration, which a desktop or a browser tab has no APNs token for. */
 const PHONE_PUSH = byDesign("Only a phone takes pushes; a desktop or web client has no APNs token");
 
-/** Offered by the iOS app alone, the desktop and the web having no place for it. */
 const PHONE_ONLY: ClientParityRow = { desktop: PHONE_PUSH, web: PHONE_PUSH, ios: YES };
 
-/** A window apart from the host's process never holds the account's header; it draws a picture from the bytes the host reads (AGENTS_PICTURE). */
 const PICTURE_HEADER = byDesign(
   "The desktop's and the web's windows draw a picture from the bytes the host reads; only the phone's loader reads one under the account's header",
 );
 
-/** The panel draws a page in a frame of the service's, so it never reads the page's HTML itself. */
 const PANEL_PAGE_FRAME = byDesign("The panel frames a page through the service (pageFrameUrl)");
 
-/** Offered by every client. */
 const EVERYWHERE: ClientParityRow = { desktop: YES, web: YES, ios: YES };
 
-/** Offered by the desktop and the web, with the iOS app's gap. */
 const panel = (ios: ClientGapCell): ClientParityRow => ({ desktop: YES, web: YES, ios });
 
-/** Offered by the desktop alone, with the web's gap and the iOS app's. */
 const desktopOnly = (web: ClientGapCell, ios: ClientGapCell): ClientParityRow => ({
   desktop: YES,
   web,
   ios,
 });
 
-/** Each act's row, in the order of `PORT_ACT_KIND`'s spreads. */
 export const CLIENT_PARITY = {
   [PORT_ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]: EVERYWHERE,
   [PORT_ACT_KIND.ACCOUNT_SIGN_IN_AGAIN]: panel(
@@ -366,6 +334,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_TURN_CHANGES]: panel(IOS.DIFF),
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_WORKSPACE_TOOLS_RETRY]: panel(IOS.TOOLS_RETRY),
+  [PORT_ACT_KIND.AGENTS_SHOWN_FOLLOW]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_SHOWN_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_GITHUB_IMAGE]: panel(IOS.DIFF),
 
   [PORT_ACT_KIND.AGENTS_INBOX_FOLLOW]: EVERYWHERE,
@@ -494,7 +464,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.GITHUB_DISCONNECT]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.TASKS_SET_STANDING]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_FILE]: panel(IOS.REPOSITORY_FILES),
-  // Note that iOS reads a repository's tree for the files and folders an `@` offers, though it opens a file on GitHub.
   [PORT_ACT_KIND.TASKS_TREE]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SKILLS]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_LINK_STANDING_FOLLOW]: EVERYWHERE,
@@ -505,7 +474,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.TASKS_FIND]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_RELATIONS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SEARCH]: EVERYWHERE,
-  // Note that iOS reads a task a chip names by its id into the list, as the panel's chip does, so it wears its status ring.
   [PORT_ACT_KIND.TASKS_LOAD]: EVERYWHERE,
   [PORT_ACT_KIND.TASKS_SETTLED_PAGE]: panel(IOS.SETTLED_TASKS),
   [PORT_ACT_KIND.TASKS_PERSON_PAGE]: panel(IOS.TASKS),
@@ -618,14 +586,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
-/**
- * Each experiment's row: whether each client offers its feature once it is
- * on, and why where one does not. Every client lists every experiment in
- * Settings › Experimental, since a choice reaches the account or the
- * workspace on every client; a client that does not offer the feature says
- * so under its row (`iosExperimentGap`). An experiment added
- * without a row does not build, so its author chooses each client's share.
- */
 const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
   [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
@@ -649,7 +609,6 @@ const EXPERIMENT_CLIENT_PARITY = {
   },
 } as const satisfies Record<Experiment, ClientParityRow>;
 
-/** Why the iOS app does not offer an experiment's feature once it is on; none where it does. */
 export function iosExperimentGap(experiment: Experiment): ClientGap | undefined {
   const cell: ClientCell = EXPERIMENT_CLIENT_PARITY[experiment].ios;
 

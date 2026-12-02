@@ -60,7 +60,7 @@ import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
 import { readFailedWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead } from "@repo/host/app-state";
 import {
   selectAccount,
   selectAgentDefault,
@@ -69,6 +69,7 @@ import {
   selectRunsOnPick,
   selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   CHOICE_MARK,
@@ -83,6 +84,7 @@ import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
+import { useHeld } from "../host/use-held.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
 import { useRecentTasks } from "./task-windows.js";
 
@@ -332,8 +334,10 @@ export interface RepositoryPick {
   /** The repository chosen for this task, picked or the draft's, as a draft keeps it; none where `picked` is the starting default. */
   readonly chosen: string | undefined;
   readonly pick: (repository: string) => void;
-  /** Whether the repositories were read, so none listed means the workspace reaches none. */
+  /** Whether the repositories were read, live or as the phone kept them, so their rows stand to draw. */
   readonly read: boolean;
+  /** Whether the service answered the list this session, so none listed means the workspace reaches none; a list the phone kept says no such thing. */
+  readonly live: boolean;
   /** Why the repositories could not be read, where they listed nothing; none while they read or were read. */
   readonly failed: string | undefined;
   /** Reads the workspace's repositories again. */
@@ -342,8 +346,12 @@ export interface RepositoryPick {
 
 /** The repositories a workspace's GitHub reaches, by full name, whether their list has been read or could not be, and what reads it again. */
 export interface WorkspaceRepositories {
+  /** The repositories as the service answered them this session, or as the phone kept them until it does. */
   readonly listed: readonly string[];
+  /** Whether the list was read, live or as the phone kept it, so its rows stand to draw. */
   readonly read: boolean;
+  /** Whether the service answered the list this session, so none listed means the workspace reaches none, and a repository it doesn't list is gone; a list the phone kept says neither. */
+  readonly live: boolean;
   /** Whether the list could not be read before it listed anything. */
   readonly failed: boolean;
   /** Reads the workspace's repositories again. */
@@ -356,32 +364,25 @@ const NO_REPOSITORIES: readonly string[] = [];
 /**
  * The repositories the workspace's GitHub reaches, followed while the
  * screen that reads them stands, as the panel's chooser follows them
- * (`TASKS_REPOSITORIES_FOLLOW`); none before a workspace is named.
+ * (`TASKS_REPOSITORIES_FOLLOW`); none before a workspace is named. Note
+ * that the list the phone kept from an earlier read stands as read, so a
+ * sheet offers it at once while the service is asked again (`useHeld`).
  */
 export function useWorkspaceRepositories(workspaceId: string | undefined): WorkspaceRepositories {
   const acts = useHostActs();
   useLiveFollow(workspaceId, (id) => acts[ACT_KIND.TASKS_REPOSITORIES_FOLLOW]({ workspaceId: id }));
-
-  const select = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.rows;
-  }, [workspaceId]);
-
-  const failedSelect = useMemo(() => {
-    const list = selectRepositoryList(workspaceId ?? "");
-
-    return (state: AppStateSnapshot) => list(state)?.failed === true;
-  }, [workspaceId]);
-
-  const { data: rows } = useQuery({ ...appStateQuery, select });
-  const { data: failed = false } = useQuery({ ...appStateQuery, select: failedSelect });
+  const read = useHeld(useMemo(() => selectRepositoryList(workspaceId ?? ""), [workspaceId]));
+  const rows = heldValue(read);
+  const failed = read.standing === HELD_STANDING.NEVER_FAILED;
+  // Note that a kept list is drawn but never taken as the service's word, so a pick or a draft's repository newer than the kept one stands until the live list answers; the flag is its own, since a live answer the same as the kept one moves no rows.
+  const live = read.standing === HELD_STANDING.LIVE;
 
   return useMemo(
     () => ({
       listed: rows?.repositories.map(({ fullName }) => fullName) ?? NO_REPOSITORIES,
       read: rows !== undefined,
-      failed: failed && rows === undefined,
+      live,
+      failed,
       retry: () => {
         if (workspaceId === undefined) return;
         acts[ACT_KIND.TASKS_REPOSITORIES_RETRY]({ workspaceId }).catch(
@@ -389,7 +390,7 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
         );
       },
     }),
-    [rows, failed, workspaceId, acts],
+    [rows, live, failed, workspaceId, acts],
   );
 }
 
@@ -406,7 +407,7 @@ export function useRepositoryPick(
   workspace: Workspace | undefined,
   drafted?: string | undefined,
 ): RepositoryPick {
-  const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const { listed, read, live, failed, retry } = useWorkspaceRepositories(workspace?.id);
   const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
   const tasks = useRecentTasks();
@@ -416,11 +417,16 @@ export function useRepositoryPick(
   const reached = (repository: string) =>
     workspace !== undefined &&
     workspaceReaches(workspace, repository) &&
-    (!read || listed.includes(repository));
+    (!live || listed.includes(repository));
 
   const starting = recent.find(reached) ?? listed[0];
-  // Note that a draft's repository may be one the workspace it opens in no longer reaches, so it stands only while it does.
-  const chosen = picked ?? (drafted !== undefined && reached(drafted) ? drafted : undefined);
+
+  // Note that a pick, made from the list the sheet offers, stands while the live list still holds it, one its member's own token reaches among it, and a list the phone kept says nothing against it; a draft's repository stands only while the workspace still reaches it.
+  const pickStands = picked !== undefined && (!live || listed.includes(picked));
+
+  const chosen =
+    (pickStands ? picked : undefined) ??
+    (drafted !== undefined && reached(drafted) ? drafted : undefined);
 
   return {
     options: listed.map((repository) => ({
@@ -432,6 +438,7 @@ export function useRepositoryPick(
     chosen,
     pick: setPicked,
     read,
+    live,
     // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
     failed:
       failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
