@@ -31,13 +31,6 @@ import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { AgentTab } from "./agent-tab.js";
 import { TaskMentions, type TaskMentionsValue } from "./task-mentions.js";
 
-/**
- * agent-tab-rewind.test.ts -- an edited message sent from an agent's tab asks
- * before it drops the messages after it, as Rewind conversation to here does: Cancel keeps
- * every later message and sends nothing, Send takes the agent back and sends,
- * and the last message is sent at once. Synthetic throughout.
- */
-
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 
@@ -66,8 +59,6 @@ function line(
   };
 }
 
-/** The agent's reply that edited a file, as the transcript carries the edit. */
-/** The turn's reply as the service hands it once its runner diffed the turn: five files. */
 const EDITED: AgentTranscriptMessage = {
   ...line("reply-2", MESSAGE_ROLE.ASSISTANT, "Dark variant done."),
   changedFiles: {
@@ -120,11 +111,6 @@ async function settle(): Promise<void> {
   await settleQueries();
 }
 
-/**
- * The agent's tab over the transcript, every rewind and send it makes written
- * down in order, a rewind that puts the files back marked `:files`; the
- * reader has the account's experiments named in `experiments` on.
- */
 async function drawnTab(
   holdSends = false,
   messages: readonly AgentTranscriptMessage[] = MESSAGES,
@@ -194,7 +180,6 @@ async function drawnTab(
 
       return Promise.resolve(REWOUND);
     },
-    // The host takes the agent back before a line sent in another's place, then sends it.
     onMessage: (_agentId, { text, rewinds }) => {
       if (rewinds !== undefined) {
         calls.push(
@@ -206,7 +191,6 @@ async function drawnTab(
 
       calls.push(`send:${text}`);
 
-      // A send held never answers, so its line stays sent and not yet read back.
       return holdSends ? new Promise(() => undefined) : Promise.resolve(REWOUND);
     },
   });
@@ -232,14 +216,12 @@ async function drawnTab(
     ),
   );
   await settle();
-  // The pointer comes onto the messages, as a reader's does to reach their actions.
   pointAtTurns(container);
 
   const message = (id: string) =>
     container.querySelector<HTMLElement>(`[data-message-id="${id}"]`) ??
     assert.fail(`${id} is drawn in the transcript`);
 
-  /** Opens the message for writing again, replaces its words, and presses Send in its box. */
   const editAndSend = async (id: string, words: string) => {
     const edit = message(id).querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
     assert.ok(edit, `${id} offers Edit`);
@@ -266,7 +248,6 @@ async function drawnTab(
     await settle();
   };
 
-  /** Sends words from the box at the tab's foot. */
   const sendFromFoot = async (words: string) => {
     typeInComposer(container, words);
     pressInComposer(container, "Enter");
