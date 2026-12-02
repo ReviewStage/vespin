@@ -47,15 +47,15 @@ count() {
 
 failed=0
 while IFS= read -r -d '' file; do
-    file -b "$file" | grep -q Mach-O || continue
+    [[ $(file -b "$file") == *Mach-O* ]] || continue
     xcrun dyld_info -imports "$file" >"$work/imports.txt" 2>/dev/null || true
     grep -v weak-import "$work/imports.txt" >"$work/strong.txt" || true
     swiftui=$(symbols_from 'SwiftUI|SwiftUICore' <"$work/strong.txt" | comm -23 - "$work/swiftui.txt")
     uikit=$(symbols_from UIKit <"$work/strong.txt" | comm -23 - "$work/uikit.txt")
-    weak=$(grep weak-import "$work/imports.txt" | symbols_from 'SwiftUI|SwiftUICore|UIKit' | comm -23 - "$work/all.txt" | count)
+    weak=$({ grep weak-import "$work/imports.txt" || true; } | symbols_from 'SwiftUI|SwiftUICore|UIKit' | comm -23 - "$work/all.txt" | count)
     echo "${file#"$app"/}: weak missing $weak; strong SwiftUI missing $(printf '%s' "$swiftui" | count), UIKit missing $(printf '%s' "$uikit" | count)"
     if [[ -n "$swiftui$uikit" ]]; then
-        printf '%s\n%s\n' "$swiftui" "$uikit" | grep . | head -6 | sed 's/^/    /'
+        printf '%s\n%s\n' "$swiftui" "$uikit" | grep . | head -6 | sed 's/^/    /' || true
         failed=1
     fi
 done < <(find "$app" -type f \( -perm -u+x -o -path '*/Frameworks/*.framework/*' \) \
