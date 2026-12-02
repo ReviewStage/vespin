@@ -154,7 +154,7 @@ function adminItems(doors: WorkspaceMenuDoors): MenuAction[] {
 }
 
 /** The head's menu's items: the listed workspace's row, by its tile with who shares it under its name, opening its settings; Invite people where `onInvite` is given; Workspace settings; and Admin where its door is given. */
-export function workspaceHeadGroups(
+function workspaceHeadGroups(
   listed: Workspace,
   personal: boolean,
   doors: WorkspaceMenuDoors,
