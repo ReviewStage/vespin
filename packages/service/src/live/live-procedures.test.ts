@@ -2074,6 +2074,19 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         assert.deepEqual(yield* read(`&managerId=${managerId}`), [
           "Dana wants a digest each Friday.",
         ]);
+
+        // A member's Chief of Staff's own memories are read by that member alone, its id named or not.
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
+        yield* rememberMemory(
+          workspaceId,
+          owner,
+          "Ship the offsite plan quietly.",
+          undefined,
+          undefined,
+          { kind: MEMORY_SCOPE.MANAGER, managerId: chief.id },
+        );
+
+        assert.deepEqual(yield* read(`&managerId=${chief.id}`), []);
       }),
   );
 

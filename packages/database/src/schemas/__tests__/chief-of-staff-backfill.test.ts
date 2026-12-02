@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { AGENT_DEFAULT_CHOICE } from "@repo/features/models-wire";
 import { and, eq } from "drizzle-orm";
@@ -18,13 +19,14 @@ import {
 } from "../../testing/index.js";
 import { agentTable } from "../agent.js";
 import { user } from "../auth.js";
+import { accountPreference } from "../preferences.js";
 import { conversations, turns } from "../storage.js";
 
 /**
  * chief-of-staff-backfill.test.ts -- the migration that makes every member
  * who has no Chief of Staff one, as `ensureChiefOfStaff` makes one: run
  * twice over a workspace whose owner has one and a Manager beside it, and
- * a member who joined and has none. Synthetic accounts and rows throughout.
+ * a member who joined and has none, on Ask for approval by default. Synthetic accounts and rows throughout.
  */
 
 const MIGRATION = "20261202040817_chief_of_staff_backfill";
@@ -58,6 +60,7 @@ const chiefsOf = (workspaceId: string) =>
         title: agentTable.title,
         model: agentTable.model,
         effort: agentTable.effort,
+        permissionMode: agentTable.permissionMode,
         face: agentTable.face,
         conversationId: agentTable.conversationId,
       })
@@ -72,7 +75,7 @@ const chiefsOf = (workspaceId: string) =>
 
 it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
   it.effect(
-    "makes a member with none a blank Chief of Staff in a face no Manager of the workspace wears, once, and keeps one standing",
+    "makes a member with none a blank Chief of Staff on their Default permissions, in a face no Manager of the workspace wears, once, and keeps one standing",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -80,6 +83,9 @@ it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
         const dean = yield* openAccount;
         const workspaceId = yield* openWorkspace(ada);
         yield* joinWorkspace(workspaceId, dean);
+        yield* db
+          .insert(accountPreference)
+          .values({ userId: dean, agentPermissionMode: AGENT_PERMISSION_MODE.ASK });
         const standing = yield* openChiefOfStaff(ada, workspaceId);
 
         yield* createAgent(ada, {
@@ -116,6 +122,7 @@ it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
             title: made.title,
             model: made.model,
             effort: made.effort,
+            permissionMode: made.permissionMode,
           },
           {
             userId: dean,
@@ -124,6 +131,7 @@ it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
             title: "Chief of Staff",
             model: AGENT_DEFAULT_CHOICE.model,
             effort: AGENT_DEFAULT_CHOICE.effort,
+            permissionMode: AGENT_PERMISSION_MODE.ASK,
           },
         );
 

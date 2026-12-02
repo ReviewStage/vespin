@@ -23,11 +23,13 @@ import {
   ensureChiefOfStaff,
   type WorkspaceMembership,
 } from "@repo/database/models/chief-of-staff";
+import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Cause, Duration, Effect, Schedule } from "effect";
 import { providerModelOf } from "../providers/model-catalog.js";
+import { startingPermissionMode } from "./coder-host/permission-mode.js";
 
 /** How a make that failed is tried again: a few times, soon, as the flow it hangs off still answers. */
 const MAKE_RETRY = {
@@ -41,8 +43,11 @@ const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
   MODEL_PROVIDER.OPENAI,
 ]);
 
-/** The choice a member's Chief of Staff is made on: their stored default where every workspace runs its provider, else the app's default; with its runtime. */
-function madeOn(stored: ModelChoice | undefined): ChiefOfStaffChoice {
+/** The choice a member's Chief of Staff is made on: their stored default where every workspace runs its provider, else the app's default; with its runtime, and their Default permissions as that runtime takes them, as any Start of theirs starts on (`startingPermissionMode`). */
+function madeOn(
+  stored: ModelChoice | undefined,
+  mode: AgentPermissionMode | undefined,
+): ChiefOfStaffChoice {
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =
@@ -52,10 +57,13 @@ function madeOn(stored: ModelChoice | undefined): ChiefOfStaffChoice {
 
   const runtimeProvider = providerModelOf(choice.model)?.provider ?? MODEL_PROVIDER.ANTHROPIC;
 
+  const runtime = harnessOfProvider(runtimeProvider);
+
   return {
     model: choice.model,
     effort: choice.effort,
-    runtime: harnessOfProvider(runtimeProvider),
+    runtime,
+    permissionMode: startingPermissionMode(runtime, mode, false),
   };
 }
 
@@ -79,7 +87,10 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       ),
     );
 
-    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent)).pipe(
+    return yield* ensureChiefOfStaff(
+      membership,
+      madeOn(preferences?.agent, preferences?.preferences.agentPermissionMode),
+    ).pipe(
       Effect.retry({
         schedule: Schedule.exponential(MAKE_RETRY.FIRST),
         times: MAKE_RETRY.TIMES,

@@ -4,8 +4,9 @@
  * The one operation `workspaces.delete` (`workspaces-procedures.ts`) runs.
  * The owner alone deletes a workspace, though never the account's own first
  * workspace, which goes only with the account, and, where it is asked
- * `ifAlone`, never one anyone else is a member of or that holds an agent,
- * as setup's Just me asks of the team's workspace it made without asking.
+ * `ifAlone`, never one anyone else is a member of or that holds an agent
+ * but its owner's Chief of Staff never written to, as setup's Just me asks
+ * of the team's workspace it made without asking.
  *
  * Every turn under way among the workspace's agents not archived, any
  * member's, one the owner cannot see among them, is stopped first under the
@@ -24,8 +25,10 @@
  */
 
 import { type Agent, listAgentsOfDeletedWorkspace } from "@repo/database/models/agent-store";
+import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { Effect } from "effect";
 import { everyTurnStoppedByStarter } from "../agents/coder-host/stop.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -63,6 +66,23 @@ const workspaceAgentsToStop = Effect.fn("web/workspaceAgentsToStop")(function* (
 });
 
 /**
+ * The agents that keep a workspace from Just me's cleanup: every one but a
+ * Chief of Staff no turn was ever opened in, which was made with the
+ * workspace (`chief-of-staff.ts`) rather than by anyone's work in it.
+ */
+const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (agents: readonly Agent[]) {
+  const chiefs = agents.filter(isChiefOfStaff);
+
+  if (chiefs.length === 0) return agents;
+
+  const turned = yield* hostedStoreOrUnavailable(
+    latestTurnsOfReached(chiefs.map((chief) => chief.conversationId)),
+  );
+
+  return agents.filter((agent) => !isChiefOfStaff(agent) || turned.has(agent.conversationId));
+});
+
+/**
  * The owner's delete of a workspace, answered with its id. Note that the
  * workspace's kind is our rule rather than the plugin's, because an
  * account's deletion deletes its own first workspace through the plugin.
@@ -81,7 +101,9 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   if (ifAlone) {
     const members = yield* hostedStoreOrUnavailable(listMembers(workspace.id));
 
-    if (agents.length > 0 || members.some((member) => member.userId !== userId)) {
+    const kept = yield* agentsKeeping(agents);
+
+    if (kept.length > 0 || members.some((member) => member.userId !== userId)) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }
   }

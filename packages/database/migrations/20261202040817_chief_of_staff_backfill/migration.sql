@@ -1,6 +1,6 @@
 -- Every member of every workspace who has no Chief of Staff there is made one, as `ensureChiefOfStaff` makes one: a blank
 -- Manager on no task, owned by and serving that member, named Chief of Staff, on the app's default model and effort
--- (`AGENT_DEFAULT_CHOICE`) and Claude Code, its conversation opened empty, and its face picked by the walk a new Manager's
+-- (`AGENT_DEFAULT_CHOICE`) and Claude Code, on the member's Default permissions, its conversation opened empty, and its face picked by the walk a new Manager's
 -- takes (`manager-faces.ts`), in the order the members joined. It runs after the conversion (`chief_of_staff_conversion`),
 -- so a member whose Manager was converted keeps it. Note that it only inserts, one member's two rows at a time, and takes
 -- no lock past theirs, and that a member a sign-up or a join made one for meanwhile is passed over by the unique index
@@ -56,10 +56,16 @@ BEGIN
 			RETURNING "id" INTO opened_id;
 			INSERT INTO "agent" (
 				"id", "user_id", "organization_id", "task_id", "conversation_id", "title", "idempotency_key", "model", "effort",
-				"kind", "manager_role", "serves_user_id", "face"
+				"kind", "manager_role", "serves_user_id", "face", "permission_mode"
 			) VALUES (
 				made_id, missing."user_id", missing."organization_id", NULL, opened_id, 'Chief of Staff', gen_random_uuid()::text,
-				'anthropic/claude-opus-5.5', 'high', 'manager', 'chief_of_staff', missing."user_id", picked
+				'anthropic/claude-opus-5.5', 'high', 'manager', 'chief_of_staff', missing."user_id", picked,
+				-- The member's Default permissions, every one of which Claude Code takes, and full access where they chose none.
+				coalesce(
+					(SELECT "agent_permission_mode" FROM "account_preference"
+					WHERE "user_id" = missing."user_id" AND "agent_permission_mode" IN ('full_access', 'ask', 'auto')),
+					'full_access'
+				)
 			)
 			ON CONFLICT DO NOTHING;
 			GET DIAGNOSTICS inserted = ROW_COUNT;

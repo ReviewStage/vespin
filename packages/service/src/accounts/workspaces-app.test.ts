@@ -18,7 +18,7 @@ import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { joinWorkspace, openAgentOnOwnTask } from "@repo/database/testing";
+import { joinWorkspace, openAgentOnOwnTask, openChiefOfStaff } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -1740,7 +1740,7 @@ it.effect(
 );
 
 it.effect(
-  "a delete asked only while the owner is alone takes a workspace nobody joined, and leaves one someone joined or one holding an agent",
+  "a delete asked only while the owner is alone takes a workspace nobody joined, its unused Chief of Staff with it, and leaves one someone joined or one holding an agent",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -1750,6 +1750,8 @@ it.effect(
         const alan = yield* openGithubAccount("Alan Turing");
         const joined = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
         const solo = yield* openTeam(plugin.api, grace, []);
+        // The Chief of Staff made with a workspace holds it no more than an empty one, while no turn was opened in it.
+        yield* openChiefOfStaff(grace, solo);
         const working = yield* openTeam(plugin.api, alan, []);
         yield* openAgentOnOwnTask(alan, working);
 

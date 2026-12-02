@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
@@ -26,11 +27,12 @@ import { createAgent } from "./agent-store.js";
 /** The name every Chief of Staff goes by, which no one may change. */
 export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
 
-/** What a Chief of Staff is made on: the model and effort it runs on, and the runtime that model's conversation is answered by. */
+/** What a Chief of Staff is made on: the model and effort it runs on, the runtime that model's conversation is answered by, and how its tool calls are answered. */
 export interface ChiefOfStaffChoice {
   readonly model: string;
   readonly effort: string;
   readonly runtime: ConversationRuntime;
+  readonly permissionMode: AgentPermissionMode;
 }
 
 /** A member of a workspace, by their account and the workspace. */
@@ -93,6 +95,7 @@ export function ensureChiefOfStaff(
       model: choice.model,
       effort: choice.effort,
       runtime: choice.runtime,
+      permissionMode: choice.permissionMode,
       machine: AGENT_MACHINE.VERCEL,
       repository: null,
       descriptionSnapshot: null,

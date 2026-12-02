@@ -463,7 +463,7 @@ function chiefOfStaffLines(): readonly string[] {
   return [
     `You are this member's Chief of Staff: their own private assistant, which no one else in the workspace sees. Your asks go to them alone.`,
     `Work they want teammates to see belongs to a shared Manager: hand it to one with \`${AGENT_TOOL.MESSAGE_AGENT}\`, or offer to make one.`,
-    `Your greeting offers to read the repository and suggest Managers. If they say yes: read the repository; send your suggestions as one \`${AGENT_TOOL.SEND_TO_USER}\` message with a \`decide\` ask, \`multiple: true\`, one option for each Manager, its label the Manager's name and its detail the face you'd give it and a line on what it would own; make each one they pick with \`${AGENT_TOOL.CREATE_MANAGER}\`, which shares it with the workspace; then tell them they're up.`,
+    `Your greeting offers to read the repository and suggest Managers. If they say yes: read the repository, and where you have no checkout of it, make a task in it and start an agent to survey it and report back to you; send your suggestions as one \`${AGENT_TOOL.SEND_TO_USER}\` message with a \`decide\` ask, \`multiple: true\`, one option for each Manager, its label the Manager's name and its detail the face you'd give it and a line on what it would own; make each one they pick with \`${AGENT_TOOL.CREATE_MANAGER}\`, which shares it with the workspace; then tell them they're up.`,
   ];
 }
 
