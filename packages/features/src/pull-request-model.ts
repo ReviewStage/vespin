@@ -20,7 +20,6 @@ import {
   type ReviewThread,
 } from "./agent-wire.js";
 import { saidWords } from "./integration-health.js";
-import { MERGE_QUEUE_ENTRY_STATE, type MergeQueueEntryState } from "./merge-queue-wire.js";
 import {
   MERGE_METHOD,
   type MergeMethod,
@@ -28,7 +27,9 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
   type PullRequestAction,
   REACTION,
+  REVIEW_EVENT,
   type Reaction,
+  type ReviewEvent,
 } from "./pull-request-write-wire.js";
 import { andList } from "./words.js";
 
@@ -98,6 +99,25 @@ export function queuedLabel(position: number | undefined): string {
   return position === undefined ? QUEUED_LABEL : `${QUEUED_LABEL} #${position}`;
 }
 
+/* ----- The reviewer and label pickers ----- */
+
+/** What the reviewer and label pickers say, the panel's and the iPhone's alike. */
+export const REVIEW_PICKER_WORDS = {
+  /** What each adds, in a word, beside its plus. */
+  REVIEWER: "Reviewer",
+  LABEL: "Label",
+  /** Each menu's name. */
+  REVIEWERS_MENU: "Request a review",
+  LABELS_MENU: "Labels",
+  /** Under a team among the people who may be asked. */
+  TEAM: "Team",
+  READING: "Reading the repository…",
+  FAILED: "The repository could not be read.",
+  RETRY: "Retry",
+  NO_REVIEWERS: "Nobody else may be asked.",
+  NO_LABELS: "This repository has no labels.",
+} as const;
+
 /* ----- The stack ----- */
 
 /** What a pull request's Stack chip and its menu say, the panel's and the iPhone's alike. */
@@ -125,38 +145,6 @@ export function stackPlaceOf(
 /** How a stack chip is heard: "Stack, 2 of 4". */
 export function stackHeard(place: StackPlace): string {
   return `${STACK_WORDS.CHIP}, ${place.at} of ${place.of}`;
-}
-
-/** Where a pull request in a merge queue stands, as the Merge queue page's badge says it. */
-export const MERGE_QUEUE_STAGE = {
-  WAITING: "waiting",
-  CHECKING: "checking",
-  MERGING: "merging",
-  FAILING: "failing",
-} as const;
-
-export type MergeQueueStage = (typeof MERGE_QUEUE_STAGE)[keyof typeof MERGE_QUEUE_STAGE];
-
-/** The stage each of GitHub's queue states reads as: a locked queue still merges what it holds, so it reads as merging. */
-const STAGE_OF_STATE = {
-  [MERGE_QUEUE_ENTRY_STATE.QUEUED]: MERGE_QUEUE_STAGE.WAITING,
-  [MERGE_QUEUE_ENTRY_STATE.AWAITING_CHECKS]: MERGE_QUEUE_STAGE.CHECKING,
-  [MERGE_QUEUE_ENTRY_STATE.MERGEABLE]: MERGE_QUEUE_STAGE.MERGING,
-  [MERGE_QUEUE_ENTRY_STATE.LOCKED]: MERGE_QUEUE_STAGE.MERGING,
-  [MERGE_QUEUE_ENTRY_STATE.UNMERGEABLE]: MERGE_QUEUE_STAGE.FAILING,
-} as const satisfies Record<MergeQueueEntryState, MergeQueueStage>;
-
-/** Each stage in the word its badge says. */
-export const MERGE_QUEUE_STAGE_LABEL = {
-  [MERGE_QUEUE_STAGE.WAITING]: "Waiting",
-  [MERGE_QUEUE_STAGE.CHECKING]: "Checking",
-  [MERGE_QUEUE_STAGE.MERGING]: "Merging",
-  [MERGE_QUEUE_STAGE.FAILING]: "Failing",
-} as const satisfies Record<MergeQueueStage, string>;
-
-/** The stage a queue entry in GitHub's `state` stands at. */
-export function mergeQueueStage(state: MergeQueueEntryState): MergeQueueStage {
-  return STAGE_OF_STATE[state];
 }
 
 /** What leaving GitHub's merge queue costs the pull requests behind it, said as Remove from queue and a queued Close each ask. */
@@ -527,14 +515,18 @@ export function moreRepliesWords(count: number): string {
 /** The menu's name for giving a reaction, as GitHub's own smiley names it. */
 export const ADD_REACTION_WORDS = "Add reaction";
 
-/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: who did, as many as the read named, the rest counted ("ada, grace, and 2 more reacted with thumbs up"). */
-export function reactedWords(names: readonly string[], count: number, name: string): string {
+/** Who gave a reaction, as the panel's card names them: who did, as many as the read named, the rest counted ("ada, grace, and 2 more"), or the count alone where it named none. */
+export function reactedWho(names: readonly string[], count: number): string {
   const others = count - names.length;
 
-  if (names.length === 0) return `${count} reacted with ${name}`;
-  const who = others > 0 ? [...names, `${others} more`] : names;
+  if (names.length === 0) return String(count);
 
-  return `${andList(who)} reacted with ${name}`;
+  return andList(others > 0 ? [...names, `${others} more`] : names);
+}
+
+/** Who gave a reaction, in words, as the panel's tooltip and the iOS app's pill say it: "ada, grace, and 2 more reacted with thumbs up". */
+export function reactedWords(names: readonly string[], count: number, name: string): string {
+  return `${reactedWho(names, count)} reacted with ${name}`;
 }
 
 /* ----- The checks ----- */
@@ -597,6 +589,22 @@ export function checksCountOf(checks: readonly PullRequestCheck[], summary: Chec
 }
 
 /* ----- The reviews ----- */
+
+/** What a review says of the pull request, each as GitHub's own review box names it, the panel's and the iPhone's alike. */
+export const REVIEW_EVENT_WORDS = {
+  [REVIEW_EVENT.COMMENT]: "Comment",
+  [REVIEW_EVENT.APPROVE]: "Approve",
+  [REVIEW_EVENT.REQUEST_CHANGES]: "Request changes",
+} as const satisfies Record<ReviewEvent, string>;
+
+/** What a review's press and its words say, the panel's and the iPhone's alike. */
+export const REVIEW_SUBMIT_WORDS = {
+  REVIEW: "Review",
+  /** Where the review goes, under what it says. */
+  LEAD: "Submitted on GitHub as you.",
+  /** The field's prompt where changes are asked for, which want their summary. */
+  CHANGES_PLACEHOLDER: "Summarize the requested changes",
+} as const;
 
 /**
  * Who the pull request names as its reviewers, as stage-cli's header names

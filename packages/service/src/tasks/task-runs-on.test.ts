@@ -21,10 +21,10 @@ import type { WireRecord } from "@repo/wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeGitHub, GITHUB_APP_WITH_TOKENS, openTokenMember } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
@@ -56,7 +56,7 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId: (incoming: Request) =>
           Effect.succeed(

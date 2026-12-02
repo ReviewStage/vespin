@@ -37,7 +37,6 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
-import { hostedFetch } from "../orpc/handler.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import type { WebServices } from "../runtime.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../testing/agent-credentials.js";
@@ -48,6 +47,7 @@ import {
   openGithubUser,
   type RepositoryScript,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { type ChaptersModel, chaptersModelOf } from "./chapters-generator.js";
 import {
   agentChaptersGenerate,
@@ -102,7 +102,6 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: AGENT_KEY_RING,
@@ -303,7 +302,7 @@ const standing = (
       id: chaptersModelOf(own, modelId).id,
     });
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       pullRequestChapters: pullRequestChaptersProcedures({
         resolveUserId: (incoming: Request) =>
           requestUserId(

@@ -8,6 +8,7 @@ import {
   ScrollView,
   Button as SwiftUIButton,
   Toggle,
+  useNativeState,
   VStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -22,9 +23,9 @@ import {
   buttonStyle,
   controlSize,
   disabled as disabledModifier,
-  font,
   foregroundStyle,
   frame,
+  id,
   labelsHidden,
   lineLimit,
   menuIndicator,
@@ -32,6 +33,8 @@ import {
   monospacedDigit,
   padding,
   pickerStyle,
+  scrollPosition,
+  scrollTargetLayout,
   strokeBorder,
   tag,
   tint,
@@ -39,11 +42,14 @@ import {
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { FadingScroll } from "./fading-scroll.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
   Avatar,
@@ -56,7 +62,7 @@ import {
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** How a button stands: filled for the one act a screen is for, outlined beside it, words alone, or Liquid Glass over content. */
@@ -69,6 +75,35 @@ export const BUTTON_LOOK = {
 } as const;
 
 export type ButtonLook = (typeof BUTTON_LOOK)[keyof typeof BUTTON_LOOK];
+
+/** How a press in a native stack's bar stands (expo-router's `Stack.Toolbar.Button` and `Stack.Toolbar.Menu`): the bar's own glass, or the system's prominent bar button filled in copper, for a page's one main act, such as a pull request's Review. */
+export const BAR_PRESS_LOOK = {
+  PLAIN: "plain",
+  PROMINENT: "prominent",
+} as const;
+
+export type BarPressLook = (typeof BAR_PRESS_LOOK)[keyof typeof BAR_PRESS_LOOK];
+
+/** The props a native stack bar's press takes for its look. */
+export type BarPress = {
+  readonly variant: BarPressLook;
+  readonly tintColor?: string;
+};
+
+/**
+ * A native stack bar's press in its look, spread onto the bar's button or
+ * menu. Note that a prominent one fills with the brand's selection fill,
+ * the accent in light and in dark the light theme's darker accent, rather
+ * than the dark accent itself, because the system draws its words white,
+ * which read on the dark accent at about 2:1, and expo-router 58.0.30 hands
+ * a bar menu no label color of ours (its menu view registers no
+ * `titleStyle`), as the sidebar's selection takes the same fill.
+ */
+export function barPress(look: BarPressLook, colors: BrandColors): BarPress {
+  return look === BAR_PRESS_LOOK.PROMINENT
+    ? { variant: look, tintColor: colors.SELECTION_FILL }
+    : { variant: look };
+}
 
 /** How big a button is drawn: a capsule inside a list row, a row's, or a screen's own act. */
 export const BUTTON_SIZE = {
@@ -204,81 +239,20 @@ function CapsuleWords({
   );
 }
 
-/** How a `Chip` stands: the system's small bordered capsule, an act's; or a place's name, as a mention's chip stands in a line of words, with no glyph. */
-export const CHIP_LOOK = {
-  BORDERED: "bordered",
-  PLACE: "place",
-} as const;
-
-export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
-
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly onPress: () => void;
-  readonly look?: ChipLook | undefined;
-  /** Whether what the place holds has something new to the reader, which sets a place chip's words semibold in the ink; a bordered chip takes none. */
-  readonly unread?: boolean | undefined;
-  /** What a press on it is heard to do, such as opening the place it names. */
-  readonly hint?: string | undefined;
 };
-
-/** How far a place chip's words stand in from its fill's edges, as a mention's chip does, here and on the web. */
-const PLACE_CHIP_INSET = { LEADING: 4, TRAILING: 6, VERTICAL: 2 } as const;
-
-/**
- * A place's name as its chip, as the app's mention chip stands in a line of
- * words: on the chip's strong fill, rounded as a tag, its name alone with no
- * glyph, muted at rest and semibold in the ink while what it holds is new,
- * a press that opens the place, which VoiceOver hears as a link. It heads a
- * card of the Inbox feed, naming the task or the Manager's chat it stands in.
- */
-function PlaceChip({ label, onPress, unread = false, hint }: ChipProps) {
-  const colors = useColors();
-  const large = useAccessibilitySize();
-
-  return (
-    <SwiftUIButton
-      onPress={onPress}
-      modifiers={[
-        buttonStyle("plain"),
-        accessibilityAddTraits(["isLink"]),
-        ...(hint === undefined ? [] : [accessibilityHint(hint)]),
-      ]}
-    >
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: unread ? "semibold" : "medium" }),
-          foregroundStyle(unread ? colors.TEXT : colors.TEXT_MUTED),
-          lineLimit(large ? 3 : 1),
-          padding({
-            leading: PLACE_CHIP_INSET.LEADING,
-            trailing: PLACE_CHIP_INSET.TRAILING,
-            vertical: PLACE_CHIP_INSET.VERTICAL,
-          }),
-          background(
-            colors.FILL_STRONG,
-            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.TAG }),
-          ),
-        ]}
-      >
-        {label}
-      </Text>
-    </SwiftUIButton>
-  );
-}
 
 /**
  * A small act as the system's own small capsule button, as Mail and the App
  * Store stand an act under a card, bordered in the ink. The system draws its
- * press, its dimming, Button Shapes and Increase Contrast. A place's name
- * stands as the mention chip instead (`CHIP_LOOK.PLACE`, `PlaceChip`).
+ * press, its dimming, Button Shapes and Increase Contrast.
  */
 export function Chip(props: ChipProps) {
   const colors = useColors();
-  const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
-
-  if (look === CHIP_LOOK.PLACE) return <PlaceChip {...props} />;
+  const { label, symbol, onPress } = props;
 
   return (
     <SwiftUIButton
@@ -307,6 +281,7 @@ export type Scope = {
 export const SCOPE_LOOK = {
   SEGMENTED: "segmented",
   MENU: "menu",
+  CHIPS: "chips",
 } as const;
 
 export type ScopeLook = (typeof SCOPE_LOOK)[keyof typeof SCOPE_LOOK];
@@ -327,6 +302,66 @@ export type ListScopes = {
 };
 
 /**
+ * A list's scopes as a row of the system's glass buttons, scrolling sideways
+ * where they outrun the width and fading out at an end while more lies past
+ * it (`FadingScroll`), as Photos' search stands its scopes: the
+ * chosen one filled in copper, as a picked option is, the rest clear glass
+ * in the ink. Note that it is for a list whose scopes outrun a segmented
+ * control's width, as a search's five do on an iPhone, where a segment cut
+ * "Automations" short.
+ */
+function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
+  const colors = useColors();
+  const chosen = scopes.find((scope) => scope.selected)?.label ?? null;
+  const shown = useNativeState<string | null>(chosen);
+
+  // Note that the row scrolls the chosen chip into view as it mounts and as the choice changes, because a row drawn anew, as Search's is once its field is emptied and typed in again, starts at its leading chip, and a chosen Automations stood off screen while the results stood filtered by it.
+  useEffect(() => {
+    shown.value = chosen;
+  }, [shown, chosen]);
+
+  return (
+    <FadingScroll
+      modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
+    >
+      <HStack
+        spacing={SPACE.TIGHT * 2}
+        modifiers={[
+          scrollTargetLayout(),
+          padding({ horizontal: SPACE.EDGE, top: SPACE.TIGHT, bottom: SPACE.TIGHT * 2 }),
+        ]}
+      >
+        {scopes.map((scope) => (
+          <SwiftUIButton
+            key={scope.label}
+            onPress={scope.onPress}
+            modifiers={[
+              id(scope.label),
+              buttonStyle(scope.selected ? "glassProminent" : "glass"),
+              tint(scope.selected ? colors.ACCENT : colors.TEXT),
+              ...(scope.selected ? [accessibilityAddTraits(["isSelected"])] : []),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({
+                  textStyle: TYPE_ROLE.ROW_LINE,
+                  weight: scope.selected ? "semibold" : "medium",
+                }),
+                foregroundStyle(scope.selected ? colors.ON_ACCENT : colors.TEXT_BODY),
+                lineLimit(1),
+              ]}
+            >
+              {segmentWords(scope)}
+            </Text>
+          </SwiftUIButton>
+        ))}
+      </HStack>
+    </FadingScroll>
+  );
+}
+
+/**
  * A list's scopes as the system draws them, in its own glass and its own
  * selection, so they read as iOS's rather than a row of capsules of our
  * own: its segmented control, as Mail and the App Store switch between a
@@ -335,13 +370,16 @@ export type ListScopes = {
  * chosen and opening the others.
  */
 export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
-  const chosen = scopes.find((scope) => scope.selected);
+  const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
+    scopes.find((scope) => scope.label === picked)?.onPress(),
+  );
+
+  if (look === SCOPE_LOOK.CHIPS) return <ScopeChips label={label} scopes={scopes} />;
 
   return (
     <Picker<string>
       label={label}
-      selection={chosen?.label ?? ""}
-      onSelectionChange={(label) => scopes.find((scope) => scope.label === label)?.onPress()}
+      {...picker}
       modifiers={[
         pickerStyle(look),
         labelsHidden(),

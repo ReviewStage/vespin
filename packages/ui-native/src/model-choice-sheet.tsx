@@ -1,4 +1,4 @@
-// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: the system's search field in its bar, Effort and Fast first, as labeled rows, then the models the search finds under their harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
+// model-choice-sheet.tsx -- where a coding agent's model is chosen, as the panel's model menu holds it: the system's search field in its bar, Effort and Fast (or Speed, for a model with an Ultrafast version, and Fast grayed out for one with no fast version, the row a form draws too) first, as labeled rows, then the models the search finds under their harness's name, each led by its mark, the chosen one checked, and Permissions where the agent's harness takes a mode; a sheet with Done in its bar in a compact window, and a popover from the model chip in a regular one.
 
 import {
   BottomSheet,
@@ -26,15 +26,15 @@ import {
   searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { HARNESS_INFO } from "@repo/features/agent-credentials-model";
-import { FAST_WORD } from "@repo/features/model-effort";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { FAST_WORD, SPEED_LABEL, SPEED_WORD } from "@repo/features/model-effort";
 import {
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   matchingModels,
   type SearchableModel,
 } from "@repo/features/model-search";
-import type { ModelProvider } from "@repo/features/models-wire";
+import { MODEL_SPEED, type ModelProvider, type ModelSpeed } from "@repo/features/models-wire";
 import { type ReactNode, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { MenuPickRow } from "./form-rows.js";
@@ -89,7 +89,22 @@ type ModelChoicePopoverProps = ModelChoices & {
   readonly onDismiss: () => void;
 };
 
-/** What the choices hold: the models, efforts, Fast and permission mode, and what a pick changes. */
+/** The speeds a model runs at, slowest first, the one picked, and what a pick changes: drawn as the Fast switch where they are standard and fast alone, and as Speed's picker where an Ultrafast version stands among them, as the panel's menu draws them. */
+export type SpeedChoice = {
+  readonly speeds: readonly ModelSpeed[];
+  readonly picked: ModelSpeed;
+  readonly onPick: (speed: ModelSpeed) => void;
+};
+
+/** A model with no fast version, as the panel's menu grays out its Fast row: the switch off and dimmed, with why under its name. */
+type FastResting = {
+  readonly resting: string;
+};
+
+/** What a model's speed row stands on: its speeds to pick among, or Fast resting where it has none but standard. */
+export type SpeedRowChoice = SpeedChoice | FastResting;
+
+/** What the choices hold: the models, efforts, speeds and permission mode, and what a pick changes. */
 export type ModelChoices = {
   readonly models: readonly ModelOption[];
   readonly model: string | undefined;
@@ -98,8 +113,8 @@ export type ModelChoices = {
   readonly efforts: readonly PickOption[];
   readonly effort: string | undefined;
   readonly onEffort: (effort: string) => void;
-  /** Fast, where the chosen model has a fast version the agent may run; none otherwise. */
-  readonly fast?: { readonly on: boolean; readonly onSwitch: (on: boolean) => void } | undefined;
+  /** The chosen model's speeds, where it runs at more than one the agent may run, or Fast resting where the agent runs fast versions but the model has none; none where the agent runs no fast version. */
+  readonly speed?: SpeedRowChoice | undefined;
   readonly mode?: ModeChoice | undefined;
   /** Why the last pick did not take, under the Effort and Fast section; none while none failed. */
   readonly note?: string | undefined;
@@ -134,18 +149,64 @@ function modeFooter(mode: ModeChoice) {
   return <SectionFooter words={mode.footer} tone={FOOTER_TONE.NOTE} />;
 }
 
-/** What the chosen model's row says under its name, as the panel's menu says it beside its check: the effort it runs at, and Fast where it runs fast. */
+/** What the chosen model's row says under its name, as the panel's menu says it beside its check: the effort it runs at, and its speed where it runs faster than standard. */
 function chosenHint(
   efforts: readonly PickOption[],
   effort: string | undefined,
-  fast: boolean,
+  speed: ModelSpeed | undefined,
 ): string | undefined {
   const words = [
     efforts.length > 1 ? efforts.find((option) => option.id === effort)?.label : undefined,
-    fast ? FAST_WORD : undefined,
+    speed === undefined || speed === MODEL_SPEED.STANDARD ? undefined : SPEED_WORD[speed],
   ].filter((word): word is string => word !== undefined);
 
   return words.length === 0 ? undefined : words.join(CHOICE_WORDS.JOINED);
+}
+
+/**
+ * The Fast switch for a model with a fast version alone beside its standard
+ * one, else Speed's picker among its speeds, as the panel's menu stands
+ * Speed in Fast's place for a model with an Ultrafast version; and for a
+ * model with no fast version, the switch off and dimmed with why under its
+ * name, as the panel grays its Fast row out rather than leave it out.
+ */
+export function SpeedRow({ speed }: { readonly speed: SpeedRowChoice }) {
+  if ("resting" in speed) {
+    return (
+      <ToggleRow
+        label={FAST_WORD}
+        detail={speed.resting}
+        on={false}
+        disabled
+        onChange={() => undefined}
+        testId="options-fast"
+      />
+    );
+  }
+
+  if (!speed.speeds.includes(MODEL_SPEED.ULTRAFAST)) {
+    return (
+      <ToggleRow
+        label={FAST_WORD}
+        on={speed.picked === MODEL_SPEED.FAST}
+        onChange={(on) => speed.onPick(on ? MODEL_SPEED.FAST : MODEL_SPEED.STANDARD)}
+        testId="options-fast"
+      />
+    );
+  }
+
+  return (
+    <MenuPickRow
+      label={SPEED_LABEL}
+      options={speed.speeds.map((each) => ({ id: each, label: SPEED_WORD[each] }))}
+      picked={speed.picked}
+      onPick={(picked) => {
+        const chosen = speed.speeds.find((each) => each === picked);
+
+        if (chosen !== undefined) speed.onPick(chosen);
+      }}
+    />
+  );
 }
 
 /** The sheet's models under one harness, each a row led by its mark at a glyph's size, scaled with the reader's text, the chosen one checked and saying its effort. */
@@ -246,7 +307,13 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
   const field = useNativeState("");
   const [query, setQuery] = useState("");
   const choosesEffort = efforts.length > 1;
-  const hint = chosenHint(efforts, effort, props.fast?.on === true);
+
+  const hint = chosenHint(
+    efforts,
+    effort,
+    props.speed === undefined || "resting" in props.speed ? undefined : props.speed.picked,
+  );
+
   const groups = byHarness(models, query);
 
   return (
@@ -265,7 +332,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             }),
           ]}
         >
-          {!choosesEffort && props.fast === undefined && props.note === undefined ? null : (
+          {!choosesEffort && props.speed === undefined && props.note === undefined ? null : (
             <Section
               footer={
                 props.note === undefined ? undefined : (
@@ -281,14 +348,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
                   onPick={onEffort}
                 />
               ) : null}
-              {props.fast === undefined ? null : (
-                <ToggleRow
-                  label={FAST_WORD}
-                  on={props.fast.on}
-                  onChange={props.fast.onSwitch}
-                  testId="options-fast"
-                />
-              )}
+              {props.speed === undefined ? null : <SpeedRow speed={props.speed} />}
             </Section>
           )}
           {groups.length === 0 && models.length > 0 ? (
@@ -297,7 +357,10 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
             </Section>
           ) : (
             groups.map((group) => (
-              <Section key={group.provider} title={HARNESS_INFO[group.provider].name}>
+              <Section
+                key={group.provider}
+                title={HARNESS_SPEC[harnessOfProvider(group.provider)].shortName}
+              >
                 <HarnessModels models={group.models} model={model} hint={hint} onModel={onModel} />
               </Section>
             ))

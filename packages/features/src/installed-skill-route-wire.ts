@@ -1,7 +1,15 @@
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   INSTALLED_SKILL_BOUNDS,
   INSTALLED_SKILL_REFUSAL,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
   installedSkillScopeSchema,
   installedSkillSourceSchema,
   macSkillOriginSchema,
@@ -9,9 +17,10 @@ import {
 import { commitShaSchema } from "./link-grammar.js";
 import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { SKILL_FILE_BOUNDS } from "./skill-file.js";
+import { skillFormSchema } from "./skill-form.js";
 
 /**
- * installed-skill-route-wire.ts -- what the installed skills routes take and answer: a paste previewed, skills installed from it, and one listed, read, or removed.
+ * installed-skill-route-wire.ts -- what the installed skills routes take and answer: a paste drafted into Create skill's form, a skill created or changed from it, and one listed, read, or removed; and the paste previewed and installed whole, as released clients still ask.
  *
  * A member installs a skill by pasting a GitHub repository, a link to one
  * of its folders, an `npx skills add` line naming one, or a skill's text
@@ -22,6 +31,13 @@ import { SKILL_FILE_BOUNDS } from "./skill-file.js";
  * again with the commit the preview pinned, and the service reads it
  * afresh rather than trusting the preview. A skill is answered as the
  * account sees it: whether it may manage it, and who installed it.
+ *
+ * Create skill is one form (`skill-form.ts`): a paste is read into it
+ * (`draft`), a GitHub source holding several skills answering them to
+ * choose one from, and the form is written as a skill's `SKILL.md` alone,
+ * created in a scope or written over a skill the account manages. Its other
+ * files, a source's scripts among them, are never kept; a draft says how
+ * many it left out.
  *
  * Desktops released before this read a preview through a wider schema,
  * so the fields it requires are still answered here, empty where nothing
@@ -117,18 +133,17 @@ const UNSUPPORTED_REASON = "other-host";
 
 const previewUnsupportedSchema = EffectSchema.Struct({
   kind: EffectSchema.Literal(SKILL_PASTE_KIND.UNSUPPORTED),
-  /** Kept for desktops released before this, which require it. */
-  reason: EffectSchema.Literal(UNSUPPORTED_REASON),
+  /** Kept for desktops released before this, which require it; one this build does not know makes the preview one it does not know. */
+  reason: itemKind(EffectSchema.Literal(UNSUPPORTED_REASON)),
 });
 
-/** What a paste would install: a GitHub source's skills, a skill's text, or nothing. */
-export const installedSkillPreviewSchema = EffectSchema.Union([
+const previewKindsSchema = EffectSchema.Union([
   previewSourceSchema,
   previewTextSchema,
   previewUnsupportedSchema,
 ]);
 
-export type InstalledSkillPreview = typeof installedSkillPreviewSchema.Type;
+export type InstalledSkillPreview = typeof previewKindsSchema.Type;
 
 /** A paste no preview installs from, as the service answers it. */
 export const UNSUPPORTED_PREVIEW = {
@@ -136,16 +151,131 @@ export const UNSUPPORTED_PREVIEW = {
   reason: UNSUPPORTED_REASON,
 } as const satisfies InstalledSkillPreview;
 
+/** What a paste would install: a GitHub source's skills, a skill's text, or nothing, which a preview of a kind this build does not know reads as. */
+export const installedSkillPreviewSchema = readingUnknownAs(
+  previewKindsSchema,
+  UNSUPPORTED_PREVIEW,
+);
+
+/* ----- The form ----- */
+
+/** What a draft read a paste as. */
+export const SKILL_DRAFT_KIND = {
+  /** One skill, its form filled in. */
+  DRAFT: "draft",
+  /** A GitHub source of several skills, or none, to choose one from. */
+  CHOOSE: "choose",
+  /** Neither a skill's text nor a GitHub source. */
+  UNSUPPORTED: "unsupported",
+} as const;
+
+/** A paste read into the form, in the workspace whose GitHub installation reaches its source; `skill` names the one chosen from a source. */
+export const installedSkillDraftRequestSchema = EffectSchema.Struct({
+  text: pasteText,
+  workspaceId: EffectSchema.NonEmptyString,
+  skill: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+});
+
+export type InstalledSkillDraftRequest = typeof installedSkillDraftRequestSchema.Type;
+
+const draftFormSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(SKILL_DRAFT_KIND.DRAFT),
+  form: skillFormSchema,
+  /** How many of its files beside `SKILL.md` were left out, which no created skill keeps. */
+  leftOut: countedNumber,
+});
+
+/** One skill a source holds, to choose. */
+const draftChoiceSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  description: EffectSchema.optionalKey(EffectSchema.String),
+  /** Its folder from the repository's root; empty for a skill at the root. */
+  path: EffectSchema.String,
+});
+
+export type InstalledSkillDraftChoice = typeof draftChoiceSchema.Type;
+
+const draftChooseSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(SKILL_DRAFT_KIND.CHOOSE),
+  owner: EffectSchema.String,
+  repo: EffectSchema.String,
+  skills: EffectSchema.Array(draftChoiceSchema),
+});
+
+const draftUnsupportedSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(SKILL_DRAFT_KIND.UNSUPPORTED),
+});
+
+const draftKindsSchema = EffectSchema.Union([
+  draftFormSchema,
+  draftChooseSchema,
+  draftUnsupportedSchema,
+]);
+
+export type InstalledSkillDraft = typeof draftKindsSchema.Type;
+
+/** A paste no draft reads. */
+export const UNSUPPORTED_DRAFT = {
+  kind: SKILL_DRAFT_KIND.UNSUPPORTED,
+} as const satisfies InstalledSkillDraft;
+
+/** What a paste fills the form with: one skill, several to choose from, or nothing, which a draft of a kind this build does not know reads as. */
+export const installedSkillDraftSchema = readingUnknownAs(draftKindsSchema, UNSUPPORTED_DRAFT);
+
+/** A skill created from the form, in the workspace and scope asked. */
+export const installedSkillCreateRequestSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  scope: installedSkillScopeSchema,
+  form: skillFormSchema,
+});
+
+export type InstalledSkillCreateRequest = typeof installedSkillCreateRequestSchema.Type;
+
+/** A skill the account manages written over from the form, its other files dropped. */
+export const installedSkillUpdateBodySchema = EffectSchema.Struct({
+  form: skillFormSchema,
+});
+
 /* ----- A skill ----- */
+
+const [installedSkillGithubSourceSchema, installedSkillTextSourceSchema] =
+  installedSkillSourceSchema.members;
+
+/**
+ * Where a skill came from as a list reads it: a source of a type this build
+ * does not know reads as files handed in from nowhere it names, and a Mac
+ * app it does not know as no Mac named.
+ */
+export const installedSkillSourceReadSchema = readingUnknownAs(
+  EffectSchema.Union([
+    installedSkillGithubSourceSchema,
+    EffectSchema.Struct({
+      ...installedSkillTextSourceSchema.fields,
+      mac: optionalReadingUnknown(
+        EffectSchema.Struct({
+          ...macSkillOriginSchema.fields,
+          app: itemKind(macSkillOriginSchema.fields.app),
+        }),
+      ),
+    }),
+  ]),
+  { type: INSTALLED_SKILL_SOURCE.TEXT },
+);
+
+/** A skill's scope as a list reads it; one this build does not know reads as personal, the narrower. */
+export const installedSkillScopeReadSchema = literalsReadingUnknown(
+  Object.values(INSTALLED_SKILL_SCOPE),
+  INSTALLED_SKILL_SCOPE.PERSONAL,
+);
 
 /** One installed skill as the account sees it. */
 const installedSkillSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  scope: installedSkillScopeSchema,
+  scope: installedSkillScopeReadSchema,
   name: EffectSchema.String,
   description: EffectSchema.String,
   userInvocable: EffectSchema.Boolean,
-  source: installedSkillSourceSchema,
+  source: installedSkillSourceReadSchema,
   /** Always true, since every installed skill is on; kept for desktops released before this, which require it. */
   enabled: EffectSchema.Literal(true),
   /** The workspace a workspace skill is; absent for a personal one. */
@@ -243,6 +373,12 @@ const txid = EffectSchema.optionalKey(EffectSchema.String);
 /** The skills an install made, in the order asked, and the transaction they were made in. */
 export const installedSkillInstallAnswerSchema = EffectSchema.Struct({
   skills: EffectSchema.Array(installedSkillSummarySchema),
+  txid,
+});
+
+/** A skill created or changed, as the account then sees it, and the transaction it was written in. */
+export const installedSkillWrittenAnswerSchema = EffectSchema.Struct({
+  skill: installedSkillSummarySchema,
   txid,
 });
 

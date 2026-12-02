@@ -55,9 +55,10 @@ import {
   type InboxReach,
   inboxHoldingsAt,
   inboxHoldingsOfRows,
+  openedBy,
   type PlacedInboxRow,
 } from "@repo/host/inbox-rows";
-import { heldValue, useHeldValue } from "@repo/ui-native";
+import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -74,7 +75,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
-import { useInboxRow, useInboxRows } from "./inbox-rows.js";
+import { useInboxRow, useInboxRows, useInboxRowsPlace } from "./inbox-rows.js";
 import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 /** No holder grouped: what a read before the document lands answers. */
@@ -142,7 +143,7 @@ function beyondFeedAt(
   if (reach?.kind === INBOX_REACH.WHOLE && place !== undefined)
     return selectInboxBeyondFeed(state, { older: true, place }) ?? older;
 
-  if (reach?.kind === INBOX_REACH.ATTENTION && reach.thread !== undefined)
+  if (reach !== undefined && openedBy(reach) !== undefined)
     return selectInboxHeldBeyondFeed(state) ?? older;
 
   return older;
@@ -306,6 +307,19 @@ function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): In
  */
 export function InboxAttentionProvider({ children }: { readonly children: ReactNode }) {
   const [store] = useState(() => heldValue(ATTENTION_UNREAD));
+  // Note that the read stands again on each collection the kind's rows are made in, since it outlives a sign-out, and TanStack DB refuses a live query reading the next account's collection under the name the last one's had (`useInboxRowsPlace`).
+  const place = useInboxRowsPlace();
+
+  return (
+    <InboxAttention.Provider value={store}>
+      <InboxAttentionRead key={place} store={store} />
+      {children}
+    </InboxAttention.Provider>
+  );
+}
+
+/** The read `InboxAttentionProvider` holds, written to `store` as it moves; it draws nothing. */
+function InboxAttentionRead({ store }: { readonly store: HeldValue<AttentionHeld> }) {
   const all = useGroupsOf(undefined, INBOX_ATTENTION);
   // Note that what waits is counted over the reader's sends standing too, so a reply out takes its thread off the counts at once, as the Inbox's own rows draw it.
   const drawn = useSendsDrawnOnRows(all.groups);
@@ -330,7 +344,7 @@ export function InboxAttentionProvider({ children }: { readonly children: ReactN
     return () => clearTimeout(timer);
   }, [store, all, drawn, readerId, dueTurns]);
 
-  return <InboxAttention.Provider value={store}>{children}</InboxAttention.Provider>;
+  return null;
 }
 
 /**

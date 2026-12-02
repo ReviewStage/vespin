@@ -32,6 +32,7 @@ import {
   confirmWrite,
   followTakingRows,
   LIVE_GONE,
+  type LiveFailure,
   restarting,
   type TxWait,
 } from "./live-follow.js";
@@ -81,12 +82,6 @@ interface SlackBotRow extends SlackInstallationLiveRow {
 /** A workspace's Slack bot as the pool holds it, by the workspace, every write to it a change of its fields or its deletion. */
 const SLACK_BOT = fieldKind((row: SlackBotRow) => row.workspaceId);
 
-/** A seal the service did not answer, `gone` where the read names nothing the account reaches any more. */
-interface Unsealed {
-  readonly failure: string;
-  readonly gone?: boolean;
-}
-
 export interface WorkspaceIntegrationsDependencies {
   /** One workspace's integrations sealed for `userId`, their rows inline at the poll address where it polls, held past `after` where it names one. */
   readonly seal: (
@@ -94,7 +89,7 @@ export interface WorkspaceIntegrationsDependencies {
     userId: string,
     poll: boolean,
     after?: string,
-  ) => Effect.Effect<WorkspaceIntegrationsLiveAnswer | Unsealed>;
+  ) => Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure>;
   /** The account signed in, which every seal names; none while nobody is. */
   readonly accountId: () => string | undefined;
   /** Whether the account gate stands open, so a follow may read. */
@@ -167,7 +162,10 @@ function followIntegrations(
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
 
-  const seal = (poll: boolean, after?: string) =>
+  const seal = (
+    poll: boolean,
+    after?: string,
+  ): Effect.Effect<WorkspaceIntegrationsLiveAnswer | LiveFailure> =>
     userId === undefined
       ? Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true })
       : dependencies.seal(workspaceId, userId, poll, after);
@@ -177,7 +175,7 @@ function followIntegrations(
       const first = yield* seal(false);
 
       if ("failure" in first) {
-        if (first.failure !== LIVE_SIGNED_OUT.failure) answers.unanswered();
+        if (first.failure !== LIVE_SIGNED_OUT.failure) answers.unanswered(first.cause);
 
         return first.gone !== true;
       }

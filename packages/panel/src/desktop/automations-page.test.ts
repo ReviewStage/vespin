@@ -50,7 +50,6 @@ import {
   rowOf,
   SWEEP,
   settle,
-  tasksView,
   type,
   WORKSPACE,
   world,
@@ -1310,12 +1309,6 @@ test("a schedule repeated weekly is saved on Monday at nine, as its day and time
   });
 });
 
-/** Lists the workspace with Memory on, as its admin turned it on. */
-function memoryOn(): void {
-  world.remembering = true;
-  world.deliverTasks(tasksView());
-}
-
 /** The button of the suggestion named under the list, none where it is not suggested. */
 function suggestion(page: HTMLElement, name: string): HTMLButtonElement | undefined {
   return [...page.querySelectorAll<HTMLButtonElement>("[aria-label='Suggested'] button")].find(
@@ -1323,14 +1316,7 @@ function suggestion(page: HTMLElement, name: string): HTMLButtonElement | undefi
   );
 }
 
-test("Memory digest is suggested under the list, and under an empty one, only while the workspace has Memory on", async () => {
-  const off = mount();
-  await settle();
-  assert.equal(suggestion(off, "Memory digest"), undefined);
-  act(() => world.root?.unmount());
-  document.body.innerHTML = "";
-
-  memoryOn();
+test("Memory digest is suggested under the list, and under an empty one", async () => {
   const full = mount();
   await settle();
   assert.equal(automationRows(full).length, 3);
@@ -1346,8 +1332,6 @@ test("Memory digest is suggested under the list, and under an empty one, only wh
 });
 
 test("Memory digest is suggested no more once the list holds the reader's own or a workspace automation made from it, whatever its name, and still beside a teammate's personal one or one merely named for it", async () => {
-  memoryOn();
-
   for (const { held, suggested } of [
     {
       held: { name: "Weekly memories", preset: AUTOMATION_PRESET.MEMORY_DIGEST, mine: true },
@@ -1391,7 +1375,6 @@ test("a new automation opened for an agent, as a Manager's Settings opens it, ev
 });
 
 test("a new automation started from Memory digest is made every Monday at nine in the member's zone, in no repository, archiving its finished runs", async () => {
-  memoryOn();
   const page = mountPages({ kind: AUTOMATIONS_PAGE.LIST });
   await settle();
 
@@ -1684,7 +1667,7 @@ test("a new automation with no repository is created to work in none, but not on
   await settle();
   type(page.querySelector("input[aria-label='Automation name']"), "Morning triage");
   writePrompt(page, "Triage the issues opened overnight.");
-  pick(page, "Type", "GitHub event");
+  pick(page, "Type", "GitHub");
   act(() => button("Create automation").click());
   await settle();
 

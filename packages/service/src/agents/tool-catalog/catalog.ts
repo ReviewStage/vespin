@@ -78,7 +78,6 @@ import type { SlackBot } from "../../slack/slack-bot.js";
 import { runSendSlackMessage, SEND_SLACK_MESSAGE_TOOL } from "../../slack/slack-message-tool.js";
 import {
   type CommentToolName,
-  commentToolOf,
   READ_COMMENTS_TOOL,
   REPLY_TO_COMMENT_TOOL,
   UPDATE_COMMENT_TOOL,
@@ -86,7 +85,6 @@ import {
 import { CODER_SHOW_PAGE_TOOL } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
-  lookAtPictureToolOf,
   lookNamedOnly,
   PICTURE_LOOK_STATUS,
   pictureNotLooked,
@@ -116,11 +114,9 @@ import {
   runUpdateTask,
   START_AGENT_TOOL,
   STOP_AGENT_TOOL,
-  startAgentToolOf,
   UNARCHIVE_AGENT_TOOL,
   UPDATE_AGENT_TOOL,
   UPDATE_TASK_TOOL,
-  updateTaskToolOf,
 } from "../agent-tools.js";
 import {
   CREATE_AUTOMATION_TOOL,
@@ -149,6 +145,7 @@ import {
   runAgentEditDescription,
   runAgentLookAtPicture,
   runAgentOpenPullRequest,
+  runAgentPostPullRequestEvidence,
   runAgentShowMedia,
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
@@ -175,8 +172,11 @@ import {
 } from "../coder-host/manager-chat-tools.js";
 import { CREATE_MANAGER_TOOL, runCreateManager } from "../coder-host/manager-create.js";
 import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
+import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
 import {
+  MANAGER_POST_THREAD_TOOL,
+  runManagerPost,
   runSendToUser,
   SEND_TO_USER_TOOL,
   sendToUserToolOf,
@@ -211,6 +211,15 @@ import {
   SHARE_PORT_TOOL,
 } from "../port-tools.js";
 import { ADD_SUGGESTION_TOOL, runAddSuggestion } from "../reply-buttons/add-suggestion.js";
+import {
+  EDIT_RUN_ACTION_TOOL,
+  EDIT_SANDBOX_SETUP_TOOL,
+  READ_SANDBOX_SETUP_TOOL,
+  runEditRunAction,
+  runEditSandboxSetup,
+  runReadSandboxSetup,
+  type SetupReach,
+} from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   CREATE_SECTION_TOOL,
@@ -218,14 +227,7 @@ import {
   runCreateSection,
   runDeleteSection,
 } from "../task-section-tools.js";
-import {
-  CREATE_TASK_TOOL,
-  createTaskToolOf,
-  READ_TASK_TOOL,
-  readTaskToolOf,
-  runCreateTask,
-  runReadTask,
-} from "../task-tools.js";
+import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "../task-tools.js";
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
@@ -343,25 +345,21 @@ type AgentToolRun = (
 ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpServices>;
 
 /**
- * A tool about the workspace's agents and tasks, run as the agent the
- * conversation is, under the call's key: a message or a start keyed on it,
- * which reach the agents' sessions as the deployment acting for this agent's
- * starter, with the door to its sandbox, where a tool reads a file the agent
- * names by its path. Note that the agent is the standing's own row, read once for the
- * call, and that an agent whose row is gone is refused before its key is read.
+ * The door of a tool about the workspace's agents and tasks, run as the
+ * agent the conversation is, under the call's key: a message or a start
+ * keyed on it, which reach the agents' sessions as the deployment acting for
+ * this agent's starter, with the door to its sandbox, where a tool reads a
+ * file the agent names by its path. Note that the agent is the standing's own
+ * row, read once for the call, and that an agent whose row is gone is refused
+ * before its key is read.
  */
-function agentTool<const Name extends string>(
-  spec: ToolSpec<Name>,
-  run: AgentToolRun,
-  options?: Served,
-) {
-  const door: Door = (admitted, input, { seams, callKey, standing, sandbox }) => {
+function agentDoor(run: AgentToolRun): Door {
+  return (_admitted, input, { seams, callKey, standing, sandbox }) => {
     if (Option.isNone(standing.agent)) {
       return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
     }
 
     const agent = standing.agent.value;
-    const descriptionsOn = standing.open.has(TOOL_GATE.DESCRIPTIONS);
 
     return Effect.gen(function* () {
       const clientKey = yield* callKey;
@@ -369,7 +367,7 @@ function agentTool<const Name extends string>(
       const agentSessionsAs = yield* sessionsRouter;
 
       const call: AgentCall = {
-        caller: { kind: AGENT_CALLER.AGENT, agent, descriptionsOn },
+        caller: { kind: AGENT_CALLER.AGENT, agent },
         agentSessions: agentSessionsAs(agent.userId),
         agentSessionsAs,
         writer: seams.writer(),
@@ -380,18 +378,34 @@ function agentTool<const Name extends string>(
       return yield* run(call, input, sandbox);
     });
   };
-
-  return served(spec, door, options);
 }
 
-/** A tool of the comment threads, run through the comment door, its words the page threads' alone where the agent's workspace has Task descriptions off (`commentToolOf`). */
+/** A tool about the workspace's agents and tasks, run through its agent door (`agentDoor`). */
+function agentTool<const Name extends string>(
+  spec: ToolSpec<Name>,
+  run: AgentToolRun,
+  options?: Served,
+) {
+  return served(spec, agentDoor(run), options);
+}
+
+/** A Manager's `inbox_post`, run under the call's key as `chat_send` with its ask, or on a thread it posted before it asked in its chat (`runManagerPost`). */
+const managerPostDoor = agentDoor(runManagerPost);
+
+/**
+ * `inbox_post`'s door: a coder's post is its thread under its key; a
+ * Manager's is a message of its chat carrying its ask, as `chat_send`'s ask
+ * is, but on a thread it posted before, since a session begun before that
+ * ask still calls this.
+ */
+const postThreadDoor: Door = (admitted, input, context) =>
+  context.standing.open.has(TOOL_GATE.MANAGER)
+    ? managerPostDoor(admitted, input, context)
+    : runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox: context.sandbox });
+
+/** A tool of the comment threads, run through the comment door. */
 function commentTool<const Name extends CommentToolName>(spec: ToolSpec<Name>, options?: Served) {
-  return served(
-    spec,
-    (admitted, input, { standing }) =>
-      runAgentComment(admitted, spec.name, input, standing.open.has(TOOL_GATE.DESCRIPTIONS)),
-    { ...options, variant: (experiments) => commentToolOf(spec.name, experiments) },
-  );
+  return served(spec, (admitted, input) => runAgentComment(admitted, spec.name, input), options);
 }
 
 /** A look that answered a picture: its bytes as base64 and an image's type, never a video's, which no model is handed. */
@@ -566,6 +580,36 @@ function portTool<const Name extends string>(
   return served(spec, door, { gates: [TOOL_GATE.SANDBOX] });
 }
 
+/**
+ * A tool on the workspace's cloud setup, run as the agent's starter on its
+ * own workspace and repository (`../sandbox-setup-tools.ts`), so it reads
+ * and saves by the same rule the starter's own Settings does. Note that it
+ * stands behind a repository and a sandbox of ours, since what it saves is
+ * what the repository's cloud sandboxes run, and that an agent whose row is
+ * gone is refused before the setup is asked.
+ */
+function setupTool<const Name extends string>(
+  spec: ToolSpec<Name>,
+  run: (
+    reach: SetupReach,
+    input: UnparsedWireValue,
+  ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpToolServices>,
+) {
+  const door: Door = (_admitted, input, { standing }) => {
+    if (Option.isNone(standing.agent)) {
+      return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_AGENT));
+    }
+
+    const { userId, organizationId, repository } = standing.agent.value;
+
+    if (repository === null) return Effect.succeed(agentToolRejected(CODER_REFUSAL.NO_REPOSITORY));
+
+    return run({ userId, workspaceId: organizationId, repository }, input);
+  };
+
+  return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX] });
+}
+
 /** Loaded from the first turn (`CatalogTool`'s `alwaysLoad`). */
 const LOADED: Served = { alwaysLoad: true };
 
@@ -575,24 +619,19 @@ const INBOX_LOADED: Served = { ...LOADED, gates: [TOOL_GATE.INBOX] };
 /** Loaded from the first turn, behind the starter's Inbox, and closed to an agent a Manager started, which reaches people through it. */
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
-/** As `OWN_THREADS_LOADED`, and closed to a Manager, which posts its asks on its chat's messages (`chat_send`'s `ask`). */
-const CODER_THREADS_LOADED: Served = { ...LOADED, gates: [...OWN_THREAD_GATES, TOOL_GATE.CODER] };
-
 /** Behind the workspace's Slack bot, which every Slack tool acts as. */
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
 /** Every tool served, in the order `tools/list` names them. */
 const CATALOG = [
   // The threads, posted to the inbox, where the agent's starter keeps one; a thread is read by its id even where not, since a teammate's agent may still post one.
-  served(
-    INBOX_TOOLS.POST,
-    (admitted, input, { sandbox }) =>
-      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
-    {
-      ...CODER_THREADS_LOADED,
-      variant: (_experiments, open) => postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
-    },
-  ),
+  served(INBOX_TOOLS.POST, postThreadDoor, {
+    ...OWN_THREADS_LOADED,
+    variant: (_experiments, open) =>
+      open.has(TOOL_GATE.MANAGER)
+        ? MANAGER_POST_THREAD_TOOL
+        : postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
+  }),
   served(
     INBOX_TOOLS.LIST,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
@@ -615,18 +654,21 @@ const CATALOG = [
     alwaysLoad: true,
   }),
   served(
+    PULL_REQUEST_EVIDENCE_TOOL,
+    (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
+    { gates: [TOOL_GATE.REPOSITORY] },
+  ),
+  served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    { gates: [TOOL_GATE.DESCRIPTIONS], alwaysLoad: true },
+    { alwaysLoad: true },
   ),
   // Note that a look stands on no gate, because it shows a thread's pictures as much as a description's, and every workspace has threads.
   served(
     LOOK_AT_PICTURE_TOOL,
-    (admitted, input, { standing, sandbox }) =>
-      runAgentLookAtPicture(admitted, input, standing.open.has(TOOL_GATE.DESCRIPTIONS), sandbox),
+    (admitted, input, { sandbox }) => runAgentLookAtPicture(admitted, input, sandbox),
     {
       alwaysLoad: true,
-      variant: lookAtPictureToolOf,
       content: lookedPictureContent,
       // Note that a look answers in its own shape, with the gate's words.
       refused: pictureNotLooked,
@@ -645,7 +687,7 @@ const CATALOG = [
   ),
   agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
   // The workspace's agents.
-  agentTool(START_AGENT_TOOL, runStartAgent, { ...LOADED, variant: startAgentToolOf }),
+  agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
   agentTool(CODER_READ_AGENT_TOOL, runReadAgent),
@@ -666,9 +708,9 @@ const CATALOG = [
   ),
   // Tasks and sections.
   agentTool(LIST_TASKS_TOOL, runListTasks),
-  agentTool(READ_TASK_TOOL, runReadTask, { ...LOADED, variant: readTaskToolOf }),
-  agentTool(CREATE_TASK_TOOL, runCreateTask, { variant: createTaskToolOf }),
-  agentTool(UPDATE_TASK_TOOL, runUpdateTask, { ...LOADED, variant: updateTaskToolOf }),
+  agentTool(READ_TASK_TOOL, runReadTask, LOADED),
+  agentTool(CREATE_TASK_TOOL, runCreateTask),
+  agentTool(UPDATE_TASK_TOOL, runUpdateTask, LOADED),
   agentTool(CREATE_SECTION_TOOL, runCreateSection),
   agentTool(DELETE_SECTION_TOOL, runDeleteSection),
   // The workspace's members, by the mention link a call names a person by.
@@ -682,12 +724,11 @@ const CATALOG = [
   // The workspace's shared memory.
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
     ...LOADED,
-    gates: [TOOL_GATE.MEMORY],
     variant: (_experiments, open) => saveMemoryToolOf(open.has(TOOL_GATE.MANAGER)),
   }),
-  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, { ...LOADED, gates: [TOOL_GATE.MEMORY] }),
-  agentTool(LIST_MEMORIES_TOOL, runAgentListMemories, { gates: [TOOL_GATE.MEMORY] }),
-  agentTool(FORGET_MEMORY_TOOL, runAgentForget, { gates: [TOOL_GATE.MEMORY] }),
+  agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
+  agentTool(LIST_MEMORIES_TOOL, runAgentListMemories),
+  agentTool(FORGET_MEMORY_TOOL, runAgentForget),
   // The description's comments.
   commentTool(READ_COMMENTS_TOOL),
   commentTool(REPLY_TO_COMMENT_TOOL),
@@ -716,6 +757,10 @@ const CATALOG = [
   // The ports of the agent's sandbox, and the one it shares by link.
   portTool(LIST_PORTS_TOOL, runListPorts),
   portTool(SHARE_PORT_TOOL, runSharePort),
+  // The workspace's cloud setup, read and saved for the agent's starter on its own repository.
+  setupTool(READ_SANDBOX_SETUP_TOOL, runReadSandboxSetup),
+  setupTool(EDIT_SANDBOX_SETUP_TOOL, runEditSandboxSetup),
+  setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction),
   // Slack as the bot, where the workspace connected it: where the agent may act, a message, a read, and a reaction.
   agentTool(LIST_SLACK_CHANNELS_TOOL, runListSlackChannels, SLACK_BOT),
   // Note that an agent a Manager started sends none, since it reaches people through that Manager alone.

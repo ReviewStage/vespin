@@ -12,12 +12,6 @@ import {
   BROWSER_LIVE_MOUSE_BUTTON,
   type BrowserLiveHistory,
 } from "@repo/features/browser-live-wire";
-import {
-  type BrowserNotePage,
-  type BrowserNotesMessage,
-  browserNoteCrop,
-  browserNoteElement,
-} from "@repo/features/browser-notes";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { BROWSER_TAB_OPEN_FAILURE, type BrowserTabOpenFailure } from "@repo/features/tasks-view";
@@ -78,6 +72,12 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import {
+  type BrowserNotePage,
+  type BrowserNotesMessage,
+  browserNoteCrop,
+  browserNoteElement,
+} from "./browser-notes.js";
 import { CloudBrowserCursor, cursorPlacement } from "./cloud-browser-cursor.js";
 import {
   CLOUD_BROWSER_PHASE,
@@ -153,7 +153,7 @@ import { useWindowAccount, windowAccountOf } from "./window-account.js";
  * note is pinned dashed to its element in the member's face, its pin opening
  * it in a card under the element, and listed in the Review press beside
  * Comment, whose Send review sends every note as one message, each element's
- * crop attached (`@repo/features/browser-notes`), and the transcript draws
+ * crop attached (`browser-notes.ts`), and the transcript draws
  * it as the member's comment. The relay reads the page
  * (`browser-live/pick.ts`). A pin stands only until the page moves under
  * it, as the agent acts, the page goes elsewhere, the member scrolls, or

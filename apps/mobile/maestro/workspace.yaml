@@ -1,4 +1,4 @@
-# workspace.yaml -- the workspace switcher: the chosen workspace named in the Inbox's bar as its one leading button, its list open with every workspace, New workspace, the chosen workspace's Manage under its name, then the account opening Settings, another chosen and the Inbox and Tasks following it, and New workspace's sheet.
+# workspace.yaml -- the workspace switcher: the chosen workspace named in the Inbox's bar as its one leading button, its list open with every workspace, New workspace, Workspace settings and Admin, then the account opening Settings under who is signed in, another chosen and the Inbox and Tasks following it, and New workspace's sheet.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -31,7 +31,13 @@ appId: dev.vespin.ios
 - assertVisible: "Relay, 6 members"
 - assertVisible: "Settings"
 - assertVisible: "New workspace"
-- assertVisible: "Manage"
+- assertVisible: "Workspace settings"
+# The fixture's account is an admin, so Admin stands after Workspace
+# settings, as the panel's switcher offers it.
+- assertVisible: "Admin"
+# The account's row stands under who is signed in, their name and address,
+# as the panel's account menu names them.
+- assertVisible: "(?i)ada lovelace · ada@example\\.com.*"
 - waitForAnimationToEnd
 - takeScreenshot: workspace-menu
 # Relay holds no threads, so the Inbox empties once it is chosen, and Tasks
@@ -50,6 +56,12 @@ appId: dev.vespin.ios
 - launchApp:
     arguments:
       fixture: inbox
+# Note that the relaunched app is waited for by its list's title before the
+# other workspace's thread is asserted gone, because an assertion made at
+# once read SpringBoard's tree, in which the thread was always gone.
+- extendedWaitUntil:
+    visible: "Activity"
+    timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 # New workspace opens its sheet, a team's name and Create.
 - runFlow:
@@ -73,7 +85,10 @@ appId: dev.vespin.ios
 # and would stand on it after the switch.
 - runFlow:
     file: subflows/switcher.yaml
-- tapOn: "Ada Lovelace, Personal workspace"
+# Note that the row is matched with what follows its kind, since it counts
+# the threads waiting there while another workspace is picked ("Personal
+# workspace · 14 waiting").
+- tapOn: "Ada Lovelace, Personal workspace.*"
 - runFlow:
     file: subflows/tab.yaml
     env:

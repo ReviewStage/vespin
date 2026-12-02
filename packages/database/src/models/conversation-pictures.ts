@@ -401,3 +401,49 @@ export function readShownAgentPicture(
     })),
   );
 }
+
+const findShownConversationPicture = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, pictureId: Schema.String }),
+  Result: ShownAgentPictureSchema,
+  execute: ({ conversationId, pictureId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          contentType: attachment.contentType,
+          bytes: attachment.bytes,
+          blobKey: attachment.blobKey,
+          mp4Bytes: attachment.mp4Bytes,
+          phoneBlobKey: attachment.phoneBlobKey,
+        })
+        .from(attachment)
+        .where(
+          and(
+            eq(attachment.id, pictureId),
+            eq(attachment.conversationId, conversationId),
+            shownByShowMedia(pictureId),
+          ),
+        ),
+    ),
+});
+
+/**
+ * The picture, recording, or clip under the id, which `pictureId` must
+ * spell as a UUID, where the conversation itself showed it with
+ * `show_media`; nothing otherwise, another conversation's among them. The
+ * caller has settled that the conversation is its own. Note that a
+ * browser's screenshot, a Mac's window, and a file a line handed the agent
+ * read as none, as `readShownAgentPicture` reads them.
+ */
+export function readShownConversationPicture(
+  conversationId: string,
+  pictureId: string,
+): TaskStoreEffect<Option.Option<ShownAgentPicture>> {
+  return Effect.map(
+    findShownConversationPicture({ conversationId, pictureId }),
+    Option.map((row) => ({
+      contentType: row.contentType,
+      body: attachmentBodyOf(row),
+      phone: phoneBodyOf(row),
+    })),
+  );
+}

@@ -23,6 +23,7 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import type { DescriptionEditAnswer } from "@repo/features/description-edit";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import type { GitHubConnection } from "@repo/features/github-connection-wire";
 import { WRITE_UNTAKEN, type WriteUntaken } from "@repo/features/keyed-write";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -32,6 +33,7 @@ import {
   type LiveRead,
   type SealedLiveQueryWire,
 } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import type { PageVersion } from "@repo/features/page-wire";
 import { PICTURE_TYPE, type PictureType } from "@repo/features/picture-wire";
 import type { WorkspaceSentry } from "@repo/features/sentry-install-wire";
@@ -151,6 +153,12 @@ export function task(id: string, name: string, body: string, updatedAt: number):
 
 /** The instant the fake service stamps every pin with. */
 export const MARKED_AT = 5_000;
+
+/** The Manager the fake service names any Manager a task is put under by: its name and face. */
+export const FAKE_MANAGER = {
+  name: "Rollout",
+  face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+} as const;
 
 /** The service as a table of tasks the test edits between beats. */
 export interface FakeService extends TasksClient, WorkspacesClient {
@@ -315,7 +323,10 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     >;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
-      { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure }
+      {
+        readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure;
+        readonly cause?: FailureFacts;
+      }
     >;
   };
   /** Each workspace's members, by its id. */
@@ -582,7 +593,10 @@ export function fakeService(tasks: Task[]): FakeService {
     >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
-      { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure }
+      {
+        readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED | typeof LIVE_SIGNED_OUT.failure;
+        readonly cause?: FailureFacts;
+      }
     >(["tasks", "agents", "issues"]),
   };
 
@@ -877,7 +891,6 @@ export function fakeService(tasks: Task[]): FakeService {
       saveVariables: () => Effect.succeed(UNANSWERED_WORKSPACE),
       deleteVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
       sandboxSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      mergeQueue: () => Effect.succeed(UNANSWERED_WORKSPACE),
       machines: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putInstallScript: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putRepositorySetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
@@ -1594,21 +1607,31 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: renamed } };
       }),
-    // The service sets the status, the priority, and the assignee named, naming the assignee by
-    // their account, and leaves the rest standing; null assigns the task to no one.
-    setStanding: (taskId, { assigneeId, ...standing }) =>
+    // The service sets the status, the priority, the assignee, and the Manager named, naming the
+    // assignee by their account and the Manager as `FAKE_MANAGER`, and leaves the rest standing;
+    // null assigns the task to no one, or puts it under no Manager.
+    setStanding: (taskId, { assigneeId, managerAgentId, ...standing }) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
         const { assignee: _standingAssignee, ...rest } = found;
 
-        const changed =
+        const assigned =
           assigneeId === undefined
             ? { ...found, ...standing }
             : assigneeId === null
               ? { ...rest, ...standing }
               : { ...rest, ...standing, assignee: { userId: assigneeId, name: "Ada Lovelace" } };
+
+        const { manager: _standingManager, ...unmanaged } = assigned;
+
+        const changed =
+          managerAgentId === undefined
+            ? assigned
+            : managerAgentId === null
+              ? unmanaged
+              : { ...unmanaged, manager: { ...FAKE_MANAGER, agentId: managerAgentId } };
 
         service.tasks = service.tasks.map((candidate) =>
           candidate.id === taskId ? changed : candidate,
@@ -1688,6 +1711,8 @@ export function subject(
     accountId?: () => string;
     /** The pool the composer's rows stand in, a fresh one that keeps no write waiting where none is named. */
     pool?: EntityPool;
+    /** The account's models asked again, as the agents' composer asks them; nothing where none is named. */
+    modelsMoved?: Effect.Effect<void>;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1767,6 +1792,7 @@ export function subject(
       focus,
       pool,
       githubMoved: Effect.void,
+      modelsMoved: options.modelsMoved ?? Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
     }).pipe(Effect.provide(noNetwork));

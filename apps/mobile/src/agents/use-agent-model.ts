@@ -9,32 +9,43 @@
  * ones New agent offers (`useModelCatalog`, `modelOptions`), narrowed to
  * what the agent's harness runs, as the chip narrows them
  * (`runtimeModels`); a pick of a model keeps the agent's effort where the
- * model lists it, else the nearest it lists (`effortFor`), its fast version
- * where the agent runs fast and the model has one, and its context window
- * where the model still offers a choice of one. Fast, the menu's switch, moves
- * the agent onto its model's fast version or back, offered only where the
- * harness runs one and the catalog lists one beside the model.
+ * model lists it, else the nearest it lists, and its context window where
+ * the model still offers a choice of one (`choiceAtModel`), and its speed
+ * where the model has a version at it (`pickedModelId`). Fast, the menu's
+ * switch, or Speed in its place for a model with an Ultrafast version,
+ * moves the agent among its model's versions, offered only where the
+ * harness runs fast versions, and grayed out with why where the catalog
+ * lists none beside the model (`speedRead`). Where the agent's workspace
+ * has the harness switch on and the reader started the agent, it offers
+ * every other harness's models the account pays for too (`switchModels`),
+ * which the sheet heads by harness, a pick of one sent as any other is;
+ * none while the agent's goal runs, as its held transcript reads it.
  */
 
+import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import { runtimeModels } from "@repo/features/agent-runtime-models";
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
-import { effortFor, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { modelLabel, providerOf } from "@repo/features/model-label";
 import {
-  type CatalogModel,
-  MODEL_SPEED,
-  MODEL_SPEED_SUFFIX,
-  type ModelChoice,
-  standardModelIdOf,
-} from "@repo/features/models-wire";
+  modelsInWorkspace,
+  runtimeModelRule,
+  runtimeModels,
+  switchModels,
+} from "@repo/features/agent-runtime-models";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
+import { modelLabel, providerOf } from "@repo/features/model-label";
+import { pickedModelId, readModelChoice, speedRead } from "@repo/features/model-search";
+import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import type { ModelOption, PickOption } from "@repo/ui-native";
+import { selectInboxReader, selectWorkspaceExperiment } from "@repo/host/app-state-reads";
+import { EXPERIMENT } from "@repo/settings";
+import type { ModelOption, PickOption, SpeedRowChoice } from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { atSpeed, effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
+import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
-import { useFollowedAgent } from "./use-agent.js";
+import { useFollowedAgent, useHeldTranscript } from "./use-agent.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -43,15 +54,15 @@ const NO_MODELS: readonly CatalogModel[] = [];
 export interface AgentModelPick {
   readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
-  /** The model the agent runs, by its standard version's id, as the picker lists it; none before the agent is read. */
+  /** The model the agent runs, by its base model's id (`readModelChoice`), as the picker lists it; none before the agent is read. */
   readonly model: string | undefined;
   readonly effort: string | undefined;
   /** Why the last change did not take; none while none failed. */
   readonly note: string | undefined;
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
-  /** Fast: whether the agent runs its model's fast version, and the switch; none where the model has none it may run. */
-  readonly fast: { readonly on: boolean; readonly toggle: () => void } | undefined;
+  /** The speeds the agent's model runs at, the one it runs at, and the pick, or Fast resting where the model runs at one speed alone; none where its harness runs no fast version. */
+  readonly speed: SpeedRowChoice | undefined;
 }
 
 /**
@@ -96,10 +107,54 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
   const [note, setNote] = useState<string | undefined>(undefined);
   /** How many changes have been sent, so an answer to an earlier one is told apart from the latest. */
   const writes = useRef(0);
-  const catalog = read?.models ?? NO_MODELS;
+  const geminiOn = useGeminiOn(agent?.workspaceId);
+  const listed = read?.models ?? NO_MODELS;
+  // Note that Gemini's models, its own harness's included, are offered only in a workspace with Gemini on.
+  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const runtime = agent?.runtime;
-  const offered = useMemo(() => runtimeModels(catalog, runtime), [catalog, runtime]);
-  const model = agent === undefined ? undefined : standardModelIdOf(agent.model);
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+
+  const experimentSelect = useMemo(
+    () => selectWorkspaceExperiment(agent?.workspaceId, EXPERIMENT.HARNESS_SWITCH),
+    [agent?.workspaceId],
+  );
+
+  const { data: switchOn = false } = useQuery({ ...appStateQuery, select: experimentSelect });
+  // Note that the goal is read off the transcript the host already holds, never followed for it, which the agent's page and a Manager's Settings follow; until a page of it lands, the goal is not known, and the picker offers no other harness's models, as while one runs.
+  const transcript = useHeldTranscript(agentId)?.rows;
+  const messages = transcript?.messages;
+  const older = transcript?.before !== undefined;
+
+  const transcriptRead = transcript !== undefined && transcript.pages > 0;
+
+  const goalRunning = useMemo(
+    () =>
+      !transcriptRead || messages === undefined ? undefined : goalRuns(messages, older, runtime),
+    [transcriptRead, messages, older, runtime],
+  );
+
+  // Note that only the agent's starter, known as the reader, may move it to another harness, and never while its goal runs, so any other picker offers its own harness's models alone, as the panel's chip does.
+  const switches =
+    switchOn &&
+    readerId !== undefined &&
+    agent?.startedBy?.userId === readerId &&
+    goalRunning === false;
+
+  const permissionMode = agent?.permissionMode;
+  const onMac = agent?.mac !== undefined;
+  const deviceId = agent?.mac?.deviceId;
+  const macs = read?.macs;
+
+  // Note that an agent on a Mac the catalog no longer lists, or names by no id, may move to no other harness, since none is known to run there.
+  const offered = useMemo(() => {
+    if (!switches) return runtimeModels(catalog, runtime);
+    const device = macs?.find((each) => each.deviceId === deviceId);
+    const macProviders = onMac ? (device?.providers ?? []) : undefined;
+
+    return switchModels(catalog, runtime, { permissionMode, macProviders });
+  }, [switches, catalog, runtime, macs, onMac, deviceId, permissionMode]);
+
+  const model = agent === undefined ? undefined : readModelChoice(catalog, agent.model).base;
 
   const models = useMemo(
     () => withRunning(modelOptions(offered, model), runningOption(model, catalog)),
@@ -120,11 +175,19 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
     });
   };
 
-  // Note that the fast version is the catalog's, listed beside the model, so a model with none offers no switch.
-  const fastId =
-    model === undefined ? undefined : `${model}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`;
+  // Note that a harness that runs no fast version offers no Fast row at all, as the panel's chip pins none for it.
+  const speeds =
+    agent === undefined || !runtimeModelRule(runtime).fast
+      ? undefined
+      : speedRead(offered, agent.model);
 
-  const fastOffered = fastId !== undefined && offered.some(({ id }) => id === fastId);
+  // Note that a move between models or speeds keeps the effort and window where the new one lists them, as the panel's menu does.
+  const chooseAt = (id: string) => {
+    if (agent === undefined || id === agent.model) return;
+    const next = choiceAtModel(offered, id, agent);
+
+    if (next !== undefined) choose(next);
+  };
 
   return {
     models,
@@ -139,18 +202,7 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
     note,
     pickModel: (picked) => {
       if (agent === undefined || picked === model) return;
-      const id = atSpeed(offered, picked, agent.model);
-      const effort = effortFor(effortsOf(offered, id), agent.effort);
-
-      if (effort === undefined) return;
-      const windows = offered.find((each) => each.id === id)?.contextWindows;
-      choose({
-        model: id,
-        effort,
-        ...(windows === undefined || agent.contextWindow === undefined
-          ? undefined
-          : { contextWindow: agent.contextWindow }),
-      });
+      chooseAt(pickedModelId(offered, picked, agent.model));
     },
     pickEffort: (effort) => {
       if (agent === undefined || effort === agent.effort) return;
@@ -160,25 +212,13 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
         ...(agent.contextWindow === undefined ? undefined : { contextWindow: agent.contextWindow }),
       });
     },
-    fast:
-      agent === undefined || model === undefined || fastId === undefined || !fastOffered
-        ? undefined
+    speed:
+      speeds === undefined || "resting" in speeds
+        ? speeds
         : {
-            on: agent.model === fastId,
-            toggle: () => {
-              const id = agent.model === fastId ? model : fastId;
-              const effort = effortFor(effortsOf(offered, id), agent.effort);
-
-              if (effort === undefined) return;
-              const windows = offered.find((each) => each.id === id)?.contextWindows;
-              choose({
-                model: id,
-                effort,
-                ...(windows === undefined || agent.contextWindow === undefined
-                  ? undefined
-                  : { contextWindow: agent.contextWindow }),
-              });
-            },
+            speeds: speeds.speeds,
+            picked: speeds.speed,
+            onPick: (speed) => chooseAt(speeds.idAt(speed)),
           },
   };
 }

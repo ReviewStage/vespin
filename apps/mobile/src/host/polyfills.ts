@@ -33,7 +33,11 @@ import "@formatjs/intl-pluralrules/locale-data/en.js";
 // `DateTime.makeZoned`) reads a date's parts with its seconds' fraction,
 // which FormatJS's date formatter writes through `NumberFormat`'s parts.
 // The zone data is every zone's, since the reader's is known only on the
-// device.
+// device. Hermes's own `Intl.DateTimeFormat` cannot stand in even where it
+// has a method: its `formatToParts` types each part by its index into the
+// pattern, and `time-format.ts` draws a span with `formatRange`, which it
+// lacks. What FormatJS's costs at launch is held down in its patch
+// (`pnpm-workspace.yaml`).
 import "@formatjs/intl-numberformat/polyfill.js";
 import "@formatjs/intl-numberformat/locale-data/en.js";
 import "@formatjs/intl-datetimeformat/polyfill.js";

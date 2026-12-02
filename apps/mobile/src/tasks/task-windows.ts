@@ -605,9 +605,13 @@ export interface TaskListMarks {
   readonly agent: (agentId: string) => ListedAgent | undefined;
 }
 
-/** Whether a Manager's face is the same, character and color, whatever object carries it. */
+/** Whether a Manager's face is the same, character, color and emoji, whatever object carries it. */
 function sameFace(one: ManagerFace | undefined, other: ManagerFace | undefined): boolean {
-  return one?.character === other?.character && one?.color === other?.color;
+  return (
+    one?.character === other?.character &&
+    one?.color === other?.color &&
+    one?.emoji === other?.emoji
+  );
 }
 
 /** Whether an agent at `status` is at work, which a Manager's face wears. */
@@ -635,7 +639,10 @@ interface MarkChange<Row> {
 function useMarkMoves<Row extends object>(
   collections: readonly (
     | {
-        readonly subscribeChanges: (heard: (changes: readonly MarkChange<Row>[]) => void) => {
+        readonly subscribeChanges: (
+          heard: (changes: readonly MarkChange<Row>[]) => void,
+          options: { readonly includeInitialState: boolean },
+        ) => {
           readonly unsubscribe: () => void;
         };
       }
@@ -650,9 +657,12 @@ function useMarkMoves<Row extends object>(
       collection === undefined
         ? []
         : [
-            collection.subscribeChanges((changes) => {
-              if (changes.some(moved)) move();
-            }),
+            collection.subscribeChanges(
+              (changes) => {
+                if (changes.some(moved)) move();
+              },
+              { includeInitialState: false },
+            ),
           ],
     );
 

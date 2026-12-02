@@ -7,6 +7,8 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat
 import {
   CHAT_LANDING,
   chatMessageLanding,
+  chatReactionCard,
+  chatReactionWords,
   managerChatView,
   managerWorkingLine,
 } from "./manager-chat-view.js";
@@ -15,7 +17,8 @@ import {
  * manager-chat-view.test.ts -- a Manager's chat drawn from its rows: oldest
  * first in runs by sender, and each ended turn's work, less what the chat
  * draws, folded over the Manager's first message of the turn, the turn
- * under way's apart. Synthetic words.
+ * under way's apart; and who gave a reaction, by name where the read names
+ * them. Synthetic words.
  */
 
 const MINUTE = 60 * 1000;
@@ -123,11 +126,12 @@ test("a Manager's chat stands oldest first in runs by sender, a pause past ten m
   assert.deepEqual(heldWork(view.live), ["start_agent start-1"]);
 });
 
-test("a reply stands in its root's thread, in runs of its own, and one also posted to the chat stands at the chat's top too", () => {
+test("a reply stands in its root's thread alone, in runs of its own, one an older build posted to the chat too among them", () => {
   const view = managerChatView(
     [
       { ...row("sent-too", 4, 4, { turn: "t" }), threadRoot: "ask", broadcast: true },
       { ...row("answer", 3, 3, { turn: "t" }), threadRoot: "ask" },
+      row("plan", 2.5, 3, { turn: "t" }),
       { ...row("again", 2, 2, { person: "ada" }), threadRoot: "ask" },
       row("ask", 1, 1, { person: "ada" }),
     ],
@@ -136,14 +140,12 @@ test("a reply stands in its root's thread, in runs of its own, and one also post
   );
 
   assert.deepEqual(
-    view.top.map((line) => line.message.id),
-    ["ask", "sent-too"],
+    view.top.map((line) => [line.message.id, line.place]),
+    [
+      ["ask", { opens: true, closes: true }],
+      ["plan", { opens: true, closes: true }],
+    ],
   );
-  assert.deepEqual(
-    view.messages.map((line) => line.message.id),
-    ["ask", "again", "answer", "sent-too"],
-  );
-
   assert.deepEqual(
     view.threads.get("ask")?.map((line) => [line.message.id, line.place.opens]),
     [
@@ -154,11 +156,10 @@ test("a reply stands in its root's thread, in runs of its own, and one also post
   );
 });
 
-// Note that the regression this catches is a link to a reply landing in the chat, where it does not stand, or a reply posted to the chat too being sent off to its thread.
-test("a link to a message lands on its row in the chat, a reply standing in its thread alone in that thread, and one not read nowhere yet", () => {
+// Note that the regression this catches is a link to a reply landing in the chat, where it does not stand.
+test("a link to a message lands on its row in the chat, a reply in its thread, and one not read nowhere yet", () => {
   const view = managerChatView(
     [
-      { ...row("sent-too", 3, 3, { turn: "t" }), threadRoot: "ask", broadcast: true },
       { ...row("answer", 2, 2, { turn: "t" }), threadRoot: "ask" },
       row("ask", 1, 1, { person: "ada" }),
     ],
@@ -167,9 +168,8 @@ test("a link to a message lands on its row in the chat, a reply standing in its 
   );
 
   assert.deepEqual(
-    ["ask", "sent-too", "answer", "older"].map((id) => chatMessageLanding(view, id)),
+    ["ask", "answer", "older"].map((id) => chatMessageLanding(view, id)),
     [
-      { kind: CHAT_LANDING.CHAT },
       { kind: CHAT_LANDING.CHAT },
       { kind: CHAT_LANDING.THREAD, root: "ask" },
       { kind: CHAT_LANDING.UNREAD },
@@ -196,3 +196,27 @@ test("the line a Manager's chat ends on names it while it works, says what waits
   assert.equal(managerWorkingLine(idle, { ...working, phase: "Stopping…" })?.words, "Stopping…");
   assert.equal(managerWorkingLine(idle, { ...working, name: "" })?.words, "Working…");
 });
+
+test.each([
+  {
+    reaction: { kind: "tada", count: 4, reacted: true, by: ["Ada Lovelace", "Release manager"] },
+    words: "You, Ada Lovelace, Release manager, and 1 other reacted with :tada:",
+    card: { who: "You, Ada Lovelace, Release manager, and 1 other", what: "reacted with :tada:" },
+  },
+  {
+    reaction: { kind: "thumbsup", count: 2, reacted: true },
+    words: "You and 1 other reacted with thumbs up",
+    card: { who: "You and 1 other", what: "reacted with :thumbsup:" },
+  },
+  {
+    reaction: { kind: "tada", count: 2, reacted: false },
+    words: "2 reacted with :tada:",
+    card: { who: "2", what: "reacted with :tada:" },
+  },
+])(
+  "a reaction names who gave it, the reader as You, the rest counted: $words",
+  ({ reaction, words, card }) => {
+    assert.equal(chatReactionWords(reaction), words);
+    assert.deepEqual(chatReactionCard(reaction), card);
+  },
+);

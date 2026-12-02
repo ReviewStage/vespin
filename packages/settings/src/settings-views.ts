@@ -6,7 +6,6 @@ import {
 import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
-  EXPERIMENT,
   type Experiment,
   type ExperimentChoices,
   experimentOn,
@@ -18,11 +17,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 
 export type { SettingsView };
 
-/**
- * Which page of the Settings tab is showing. App state rather than panel state
- * for the same reason the tab is — a shortcut or a button elsewhere in the
- * window turns it from outside the panel.
- */
+/** Which page of the Settings tab is showing. */
 export { SETTINGS_VIEW };
 
 /**
@@ -82,14 +77,11 @@ export const SETTINGS_PAGE_TITLE = {
 
 /**
  * The experiment a page stands on, for each page that is one experiment's:
- * while it is off, the account's own or, for Memory, the workspace's
- * Settings shows, the page is not listed, found, or drawn, on the desktop,
- * the web, and the iOS app alike.
+ * while it is off, the account's own or the workspace's Settings shows, the
+ * page is not listed, found, or drawn, on the desktop, the web, and the iOS
+ * app alike.
  */
-const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {
-  [SETTINGS_VIEW.SKILLS]: EXPERIMENT.SKILLS,
-  [SETTINGS_VIEW.MEMORY]: EXPERIMENT.MEMORY,
-};
+const PAGE_EXPERIMENT: Partial<Record<SettingsView, Experiment>> = {};
 
 /** Whether a page stands for the experiments on where Settings shows: every page but one an experiment that is off holds. */
 export function settingsPageExperimentStands(
@@ -232,7 +224,6 @@ export const SETTINGS_PAGE_GROUPS: readonly {
  * stands on.
  */
 export const SETTINGS_SECTION = {
-  /** A workspace's members. */
   MEMBERS: "workspace-members",
   /** A workspace's invite and the invitations still pending, an owner's or an admin's. */
   INVITATIONS: "workspace-invitations",
@@ -246,6 +237,8 @@ export const SETTINGS_SECTION = {
   CODEX: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
   /** Cursor's row on Agents: the account's Cursor API key. */
   CURSOR: SETTINGS_SEARCH_ROW.API_KEY_CURSOR,
+  /** Gemini's row on Agents: the account's Gemini API key, drawn while any of its workspaces has Gemini on. */
+  GEMINI: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
   /** The account's GitHub personal access token row, where a member saves the token that adds repositories to a workspace. */
   GITHUB_TOKEN: SETTINGS_SEARCH_ROW.GITHUB_ACCESS,
 } as const;
@@ -276,6 +269,7 @@ const HARNESS_SECTION = {
   [MODEL_PROVIDER.ANTHROPIC]: SETTINGS_SECTION.CLAUDE,
   [MODEL_PROVIDER.OPENAI]: SETTINGS_SECTION.CODEX,
   [MODEL_PROVIDER.CURSOR]: SETTINGS_SECTION.CURSOR,
+  [MODEL_PROVIDER.GOOGLE]: SETTINGS_SECTION.GEMINI,
 } as const satisfies Record<ModelProvider, SettingsSection>;
 
 /**

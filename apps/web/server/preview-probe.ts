@@ -92,7 +92,8 @@ const ROUTER_NOT_FOUND_BODY = '{"error":"not-found"}';
  * The requests a hand probe sends, and the page, each with the
  * status its handler answers a caller with no credential: a 401, 405, or 426
  * is the handler present and refusing the caller, which is what a probe with no
- * credential should see. The terminal relay's 426 and the feedback courier's
+ * credential should see. A procedure's 426 is the router refusing a caller
+ * that names no client, as the probe names none. The terminal relay's 426 and the feedback courier's
  * 405 are those functions answering at their own paths, which the fallback
  * stands behind; an exception's 405 is its route answering ahead of the
  * fallback; and an unknown path's 404 is the router's. The OPTIONS door meets the same handlers' preflight refusals;
@@ -102,7 +103,7 @@ const ROUTER_NOT_FOUND_BODY = '{"error":"not-found"}';
 const EXPECTED_STATUS = {
   [PROBE_DOOR.BYPASS_SECRET]: new Map([
     [SITE_ROOT_PATH, PROBE_STATUS.OK],
-    ["/api/tasks", PROBE_STATUS.UNAUTHORIZED],
+    ["/api/tasks", PROBE_STATUS.UPGRADE_REQUIRED],
     ["/api/maintenance/sweep", PROBE_STATUS.UNAUTHORIZED],
     ["/api/events", PROBE_STATUS.METHOD_NOT_ALLOWED],
     ["/api/terminal/sessions", PROBE_STATUS.UPGRADE_REQUIRED],

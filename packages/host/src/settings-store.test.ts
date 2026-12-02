@@ -1049,26 +1049,26 @@ test("the experiments the service answered stand for the account signed in, acro
   const directory = await temporaryDirectory(t, "settings-");
   const store = storeIn(directory);
   await store.setAccount(TEST_ACCOUNT);
-  const memoryOn = { [EXPERIMENT.MEMORY]: true };
+  const turnChangesOn = { [EXPERIMENT.TURN_CHANGES]: true };
 
   assert.deepEqual((await store.snapshot()).experiments, {});
-  assert.equal(await store.cacheExperiments(TEST_ACCOUNT.email, memoryOn), true);
-  assert.deepEqual((await store.snapshot()).experiments, memoryOn);
-  assert.deepEqual((await storeIn(directory).snapshot()).experiments, memoryOn);
+  assert.equal(await store.cacheExperiments(TEST_ACCOUNT.email, turnChangesOn), true);
+  assert.deepEqual((await store.snapshot()).experiments, turnChangesOn);
+  assert.deepEqual((await storeIn(directory).snapshot()).experiments, turnChangesOn);
 
   // The same answer again changes nothing, and an answer for an account not signed in is no choice of this one's.
-  assert.equal(await store.cacheExperiments(TEST_ACCOUNT.email, memoryOn), false);
+  assert.equal(await store.cacheExperiments(TEST_ACCOUNT.email, turnChangesOn), false);
   assert.equal(await store.cacheExperiments("someone-else@example.com", {}), false);
-  assert.deepEqual((await store.snapshot()).experiments, memoryOn);
+  assert.deepEqual((await store.snapshot()).experiments, turnChangesOn);
 });
 
 test("a sign-out, or another account's sign-in, leaves no experiment of the last account on", async (t) => {
-  const memoryOn = { [EXPERIMENT.MEMORY]: true };
+  const turnChangesOn = { [EXPERIMENT.TURN_CHANGES]: true };
 
   const signedOut = await temporaryDirectory(t, "settings-");
   const store = storeIn(signedOut);
   await store.setAccount(TEST_ACCOUNT);
-  await store.cacheExperiments(TEST_ACCOUNT.email, memoryOn);
+  await store.cacheExperiments(TEST_ACCOUNT.email, turnChangesOn);
   await store.clearAccount();
   assert.deepEqual((await store.snapshot()).experiments, {});
   await store.setAccount(TEST_ACCOUNT);
@@ -1077,7 +1077,7 @@ test("a sign-out, or another account's sign-in, leaves no experiment of the last
   const switched = await temporaryDirectory(t, "settings-");
   const other = storeIn(switched);
   await other.setAccount(TEST_ACCOUNT);
-  await other.cacheExperiments(TEST_ACCOUNT.email, memoryOn);
+  await other.cacheExperiments(TEST_ACCOUNT.email, turnChangesOn);
   await other.setAccount({ ...TEST_ACCOUNT, email: "teammate@example.com" });
   assert.deepEqual((await storeIn(switched).snapshot()).experiments, {});
 });
@@ -1136,33 +1136,6 @@ it.effect("two stores on one file, as two browser tabs are, each keep the other'
     assert.equal(reopened.theme, THEME.DARK);
     assert.equal(reopened.zoom, 150);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
-);
-
-it.effect(
-  "the install's usage id is made once, and another tab that read the file before it was kept reads the same one",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("settings-install-");
-
-      const tab = () =>
-        new SettingsStore({
-          directory: () => directory,
-          cipher: undefined,
-          fileSystem: FILE_SYSTEM,
-          path: PATH,
-        });
-
-      const first = tab();
-      const second = tab();
-      yield* first.snapshot();
-      yield* second.snapshot();
-      let made = 0;
-      const createId = () => `install-${++made}`;
-
-      assert.equal(yield* first.usageInstallId(createId), "install-1");
-      assert.equal(yield* second.usageInstallId(createId), "install-1");
-      assert.equal(yield* tab().usageInstallId(createId), "install-1");
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 /** The suite's file system, but with every read of a file failing while `failing.reads` is set, as a disk's transient error does. */

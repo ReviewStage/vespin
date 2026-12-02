@@ -24,7 +24,6 @@ import {
   controlSize,
   disabled,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -53,6 +52,7 @@ import { agoText } from "@repo/features/time-format";
 import type { ReactElement } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FieldChip, type FieldMenu, LabelChip } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
 import { menuActContent } from "./glyph-label.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -153,6 +153,8 @@ type PullRequestHeadProps = {
   readonly labels?: readonly PullRequestLabel[] | undefined;
   /** Its reviewers, where each stands, in the order the panel's header draws them (`reviewersOf`); none where it has none. */
   readonly reviewers?: readonly HeadReviewer[] | undefined;
+  /** What may be asked for or put on, as the panel's header offers "+ Reviewer" and "+ Label": each a chip whose menu checks what stands now; none until it may be changed. */
+  readonly pickers?: readonly HeadPicker[] | undefined;
   /** The lines it adds and removes, after its branches as the panel's header counts them; none until any is known. */
   readonly lines?: { readonly additions: number; readonly deletions: number } | undefined;
   /** Whether its own read is still out, so its branches and sentence, not yet known, stand as the system's placeholders where they will. */
@@ -165,6 +167,12 @@ type PullRequestHeadProps = {
 export type HeadStack = {
   readonly label: string;
   readonly menu: FieldMenu;
+};
+
+/** One of a pull request's heading's pickers: what it adds, in a word ("Reviewer"), and the menu that asks for it, what stands now checked; none while it may not be pressed, as while a change is out, where it stands as a chip that only says. */
+export type HeadPicker = {
+  readonly label: string;
+  readonly menu: FieldMenu | undefined;
 };
 
 /** A reviewer as a pull request's heading draws them: by their face, and where their reviews leave them. */
@@ -396,7 +404,8 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
- * sideways where they run past the row, then its branches on a line of
+ * sideways where they run past the row, one to a line past the accessibility sizes, then where they may be changed
+ * "+ Reviewer" and "+ Label", each a menu, as the panel's pickers, then its branches on a line of
  * their own, the one it merges into first, and the lines it adds and
  * removes after them, as the panel's header counts them, then GitHub's sentence of
  * whether it would merge, in the body's ink. Past the accessibility sizes,
@@ -417,6 +426,7 @@ export function PullRequestHead({
   opened,
   labels = [],
   reviewers = [],
+  pickers = [],
   lines,
   reading = false,
   placeholder,
@@ -430,6 +440,27 @@ export function PullRequestHead({
     <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}>
       {BRANCH_ARROW}
     </Text>
+  );
+
+  const labelChips = labels.map((label) => (
+    <LabelChip key={label.name} name={label.name} color={label.color} />
+  ));
+
+  const pickerChips = pickers.map((picker) => (
+    <FieldChip key={picker.label} label={picker.label} symbol={GLYPH.ADD} menu={picker.menu} />
+  ));
+
+  const chips = (
+    <>
+      <FieldChip
+        label={stateLabel}
+        mark={{ glyph: look.symbol, tone: look.tone }}
+        menu={stateMenu}
+      />
+      {stack === undefined ? null : (
+        <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
+      )}
+    </>
   );
 
   return (
@@ -470,16 +501,14 @@ export function PullRequestHead({
           {` #${number}`}
         </Text>
       </Text>
-      <HStack spacing={SPACE.TIGHT + 2}>
-        <FieldChip
-          label={stateLabel}
-          mark={{ glyph: look.symbol, tone: look.tone }}
-          menu={stateMenu}
-        />
-        {stack === undefined ? null : (
-          <FieldChip label={stack.label} symbol={GLYPH.STACK} menu={stack.menu} />
-        )}
-      </HStack>
+      {/* Note that past the accessibility sizes the chips stand one to a line, as every page's chips do there. */}
+      {large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
+          {chips}
+        </VStack>
+      ) : (
+        <HStack spacing={SPACE.TIGHT + 2}>{chips}</HStack>
+      )}
       {/* Note that the reviewers' faces stand after who opened it, as the panel's people line names them, on a line of their own past the accessibility sizes, where who opened it wraps. */}
       {reviewers.length === 0 ? (
         opened === undefined ? null : (
@@ -496,14 +525,23 @@ export function PullRequestHead({
           <HeadReviewers reviewers={reviewers} />
         </HStack>
       )}
-      {labels.length === 0 ? null : (
+      {/* Note that past the accessibility sizes the labels stand one to a line, as the chips over them do, where a row scrolling sideways stood its second label cut at the page's edge. */}
+      {labels.length === 0 ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT}>
+          {labelChips}
+        </VStack>
+      ) : (
         <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE.TIGHT}>
-            {labels.map((label) => (
-              <LabelChip key={label.name} name={label.name} color={label.color} />
-            ))}
-          </HStack>
+          <HStack spacing={SPACE.TIGHT}>{labelChips}</HStack>
         </ScrollView>
+      )}
+      {/* Note that the pickers stand together on a line of their own under who opened it and its labels, a plus before each word, as the panel's header stands "+ Reviewer" and "+ Label" after what they edit. */}
+      {pickers.length === 0 ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT + 2}>
+          {pickerChips}
+        </VStack>
+      ) : (
+        <HStack spacing={SPACE.TIGHT + 2}>{pickerChips}</HStack>
       )}
       {branches === undefined && reading ? (
         <HStack spacing={SPACE.TIGHT + 2} modifiers={[redacted(), accessibilityHidden()]}>

@@ -77,7 +77,6 @@ const WEB = {
     "A tab cannot run sips; Safari decodes a HEIC itself, and another browser says to export it as JPEG",
   ),
   MAC_RESOURCES: byDesign("A tab cannot read the Mac's process table"),
-  MAC_SKILLS: byDesign("A tab cannot read the skills folders in the Mac's home folder"),
   MENU_BAR: byDesign("A browser has no menu bar to dim"),
   MICROPHONE: byDesign("The browser asks for the microphone and picks its route itself"),
   NOTIFICATIONS: byDesign("The browser's own prompt asks for notifications"),
@@ -96,9 +95,6 @@ const IOS = {
   ),
   AGENT_SESSION: notYet(
     "iOS's agent page leaves a fresh session and a restart of the agent's machine to the desktop and the web for now",
-  ),
-  AUTOMATION_AGENT_PICK: byDesign(
-    "iOS picks the agent a same-agent automation's runs go to from the agents it lists in the workspace, rather than searching the workspace's",
   ),
   COPY_PICTURE: byDesign(
     "iOS copies a picture to the system's pasteboard itself (expo-clipboard), from its long press or the viewer's share button",
@@ -146,9 +142,6 @@ const IOS = {
   MANAGER_PEOPLE: notYet(
     "iOS's Manager Settings has no People section yet, so a Manager's followers are listed and changed on the desktop and the web",
   ),
-  MANAGER_CHAT_REACTIONS: notYet(
-    "iOS's Manager chat draws a message's words and thread alone for now, so its 👍 and 👎 are given on the desktop and the web",
-  ),
   MENTION_APPS: notYet(
     "iOS's composers offer skills after a `/` and no `@` list yet, so no app is offered to mention",
   ),
@@ -160,6 +153,9 @@ const IOS = {
   SETTINGS: byDesign("iOS's Settings opens this page on vespin.dev in Safari"),
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
+  ),
+  GEMINI_PLAN: notYet(
+    "Gemini's plan connects from the desktop's and the web's Settings while Gemini is built behind its experiment",
   ),
   SIGN_IN_SHEET: byDesign("The system's authentication sheet cancels its own sign-in"),
   SOUNDS: byDesign("The phone plays only its push sound, never the account's chosen sounds"),
@@ -243,6 +239,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.CHATGPT_DEVICE_START]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_WAIT]: EVERYWHERE,
   [PORT_ACT_KIND.CHATGPT_DEVICE_CANCEL]: EVERYWHERE,
+  [PORT_ACT_KIND.GEMINI_PLAN_START]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_WAIT]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_CODE]: panel(IOS.GEMINI_PLAN),
+  [PORT_ACT_KIND.GEMINI_PLAN_CANCEL]: panel(IOS.GEMINI_PLAN),
   [PORT_ACT_KIND.GITHUB_TOKEN_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.GITHUB_TOKEN_SAVE]: panel(IOS.SETTINGS),
@@ -301,7 +301,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.HOSTS_PAIRING_APPROVE]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_PAIRING_DENY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_LIST]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_WORKSPACE_LIST]: panel(IOS.AUTOMATION_AGENT_PICK),
+  [PORT_ACT_KIND.AGENTS_WORKSPACE_LIST]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_START]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CREATE_MANAGER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGES]: EVERYWHERE,
@@ -316,7 +316,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
-  [PORT_ACT_KIND.AGENTS_CHAT_REACT]: panel(IOS.MANAGER_CHAT_REACTIONS),
+  [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_EDIT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHOOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_RENAME]: EVERYWHERE,
@@ -334,7 +334,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_STOP]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_REWIND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CLEAR]: panel(IOS.AGENT_SESSION),
-  [PORT_ACT_KIND.AGENTS_MOVE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_BOOT]: panel(IOS.AGENT_SESSION),
   [PORT_ACT_KIND.AGENTS_WARM]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_UNSEND]: EVERYWHERE,
@@ -402,6 +401,9 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.INSTALLED_SKILLS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_READ]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_PREVIEW]: EVERYWHERE,
+  [PORT_ACT_KIND.INSTALLED_SKILLS_DRAFT]: EVERYWHERE,
+  [PORT_ACT_KIND.INSTALLED_SKILLS_CREATE]: EVERYWHERE,
+  [PORT_ACT_KIND.INSTALLED_SKILLS_UPDATE]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_INSTALL]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_IMPORT]: EVERYWHERE,
   [PORT_ACT_KIND.INSTALLED_SKILLS_REMOVE]: EVERYWHERE,
@@ -427,8 +429,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.MAC_PHOTO_TO_JPEG]: desktopOnly(WEB.MAC_PHOTO, IOS.DESKTOP_ONLY),
 
   [PORT_ACT_KIND.MAC_RESOURCES_READ]: desktopOnly(WEB.MAC_RESOURCES, IOS.DESKTOP_ONLY),
-
-  [PORT_ACT_KIND.MAC_SKILLS_READ]: desktopOnly(WEB.MAC_SKILLS, IOS.DESKTOP_ONLY),
 
   [PORT_ACT_KIND.MAC_SHELL_MIRROR]: desktopOnly(WEB.MAC, IOS.DESKTOP_ONLY),
   [PORT_ACT_KIND.MAC_SHELL_OPEN]: desktopOnly(WEB.MAC, IOS.DESKTOP_ONLY),
@@ -610,7 +610,6 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_BILLING_STATUS]: panel(IOS.BILLING),
   [PORT_ACT_KIND.WORKSPACE_BILLING_SETUP]: panel(IOS.BILLING),
   [PORT_ACT_KIND.WORKSPACE_BILLING_PORTAL]: panel(IOS.BILLING),
-  [PORT_ACT_KIND.WORKSPACE_MERGE_QUEUE_READ]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_MACHINES_READ]: EVERYWHERE,
 } as const satisfies Record<PortActKind, ClientParityRow>;
 
@@ -624,15 +623,13 @@ export const CLIENT_PARITY = {
  */
 const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.INBOX_FEED]: EVERYWHERE,
-  [EXPERIMENT.MANAGERS]: EVERYWHERE,
+  [EXPERIMENT.HARNESS_SWITCH]: EVERYWHERE,
+  [EXPERIMENT.GEMINI]: EVERYWHERE,
   [EXPERIMENT.CURSOR]: panel(
     notYet(
       "iOS's Agents page adds Claude's and Codex's plans and keys; Cursor's stay the desktop's and the web's",
     ),
   ),
-  [EXPERIMENT.MOVE_AGENTS]: EVERYWHERE,
-  [EXPERIMENT.GOALS]: EVERYWHERE,
-  [EXPERIMENT.MERGE_QUEUE]: EVERYWHERE,
   [EXPERIMENT.TURN_CHANGES]: panel(IOS.DIFF),
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   [EXPERIMENT.REWIND_FILES]: panel(
@@ -645,9 +642,6 @@ const EXPERIMENT_CLIENT_PARITY = {
     web: WEB.COMPUTER_USE,
     ios: YES,
   },
-  [EXPERIMENT.DESCRIPTIONS]: EVERYWHERE,
-  [EXPERIMENT.SKILLS]: EVERYWHERE,
-  [EXPERIMENT.MEMORY]: EVERYWHERE,
 } as const satisfies Record<Experiment, ClientParityRow>;
 
 /** Why the iOS app does not offer an experiment's feature once it is on; none where it does. */

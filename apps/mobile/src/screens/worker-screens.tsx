@@ -10,6 +10,8 @@ import {
   BUTTON_LOOK,
   delegatedWorker,
   GLYPH,
+  GlassDock,
+  LatestFoot,
   NO_TOGGLES,
   openCuts,
   StackSubtitle,
@@ -35,6 +37,7 @@ import {
   useWholeParts,
 } from "../agents/use-agent.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
+import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -120,6 +123,15 @@ export function WorkerScreen() {
   const title =
     delegated?.job ?? (cardTitle(transcript?.word?.title ?? "") || WORKER_WORDS.SUBAGENT);
 
+  // Note that the worker's turns stand under its job's name, its harness unknown to its page.
+  const writers = useTranscriptWriters({
+    name: title,
+    harness: undefined,
+    face: undefined,
+    readerId,
+    workspaceId: shown?.workspaceId,
+  });
+
   const subtitle = [status === undefined ? undefined : agentStateWords(status), delegated?.pair]
     .filter((each) => each !== undefined && each !== "")
     .join(" · ");
@@ -131,31 +143,35 @@ export function WorkerScreen() {
       />
       {/* Note that where the worker stands and its pair stand under its job as the bar's own subtitle, as an agent's page says them under its name. */}
       <StackSubtitle words={subtitle} leading={regular} />
-      <AgentTranscript
-        items={items}
-        head={null}
-        empty={{
-          title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
-          symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
-          loading: !failed,
-          action: failed
-            ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-            : undefined,
-        }}
-        older={older}
-        repository={agent?.repository}
-        onOpenLink={openLink}
-        onToggle={(item) => setToggles((was) => toggledAt(was, item))}
-        onOpenPage={(item) =>
-          router.push({
-            pathname: onOwnTab("/tasks/agent/[id]/page"),
-            params: { id, page: item.page, version: String(item.version), title: item.title },
-          })
-        }
-        mediaSource={(mediaId) => media.sources.get(mediaId)}
-        onRetryMedia={media.retry}
-        onOpenAddress={openInSafari}
-      />
+      {/* Note that the worker takes no message, so its dock's foot holds Jump to latest alone, standing where it stands over an agent's composer while the reader stands scrolled back. */}
+      <GlassDock bar={<LatestFoot />}>
+        <AgentTranscript
+          items={items}
+          writers={writers}
+          head={null}
+          empty={{
+            title: failed ? WORKER_WORDS.FAILED : WORKER_WORDS.READING,
+            symbol: failed ? GLYPH.FAILED : GLYPH.AGENT,
+            loading: !failed,
+            action: failed
+              ? { label: WORKER_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+              : undefined,
+          }}
+          older={older}
+          repository={agent?.repository}
+          onOpenLink={openLink}
+          onToggle={(item) => setToggles((was) => toggledAt(was, item))}
+          onOpenPage={(item) =>
+            router.push({
+              pathname: onOwnTab("/tasks/agent/[id]/page"),
+              params: { id, page: item.page, version: String(item.version), title: item.title },
+            })
+          }
+          mediaSource={(mediaId) => media.sources.get(mediaId)}
+          onRetryMedia={media.retry}
+          onOpenAddress={openInSafari}
+        />
+      </GlassDock>
     </>
   );
 }

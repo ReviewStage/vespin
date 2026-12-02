@@ -2,11 +2,12 @@
 
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { Picture } from "./markdown.js";
+import { NativeText as Text } from "./native-text.js";
 import type { PictureRef } from "./picture-source.js";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
@@ -30,6 +31,8 @@ export type ChoiceMedia = {
   readonly kind: ChoiceMediaKind;
   /** Its caption, a page's title, or an address's words, under its tile. */
   readonly title: string;
+  /** The caption its agent gave it, which a picture's viewer stands over its foot; none where it gave none, as `title` then names its kind. */
+  readonly caption?: string | undefined;
   /** What a picture, a recording, or a sound clip is drawn from: a file, or a picture or a recording kept by its id that it reads where it is drawn (`PictureByIdProvider`); none while its bytes are on their way, and `null` where they could not be read. */
   readonly source?: PictureRef | null | undefined;
   /** Reads a picture, a recording, or a sound clip whose bytes could not be read again. */
@@ -108,6 +111,7 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
         <Picture
           source={piece.source}
           alt={piece.title}
+          caption={piece.caption}
           tileAspect={TILE_ASPECT}
           onRetry={piece.onRetry}
         />

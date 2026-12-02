@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { agentBootOf } from "@repo/database/models/agent-boot-store";
 import { agentQueueNow } from "@repo/database/models/agent-queue-store";
-import { readAgent, readAgentByKey } from "@repo/database/models/agent-store";
+import { readAgent, readAgentByKey, readAgentRouting } from "@repo/database/models/agent-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
 import { createTask, readTask } from "@repo/database/models/task-store";
 import { recordWorkspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
@@ -12,7 +12,7 @@ import { setWorkspaceExperiment } from "@repo/database/models/workspace-experime
 import { storeWriter } from "@repo/database/models/writer";
 import { messages } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
-import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { BOOT_FAILURE, BOOT_PHASE, type BootFailure } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
@@ -92,7 +92,7 @@ const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_REPOSITORY = `${RELAY.owner}/${RELAY.name}`;
 
 /** One installation for each test's workspace, since one installation connects to one workspace and the suite's tests share a database. */
-const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 16 }, (_, index) => ({
+const INSTALLATIONS: readonly InstallationFixture[] = Array.from({ length: 18 }, (_, index) => ({
   id: 8_000 + index,
   login: RELAY.owner,
   accountId: 80_000 + index,
@@ -427,7 +427,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, only where its workspace has Managers on, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository where it names none, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -452,18 +452,9 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             startManager(agentSessions, userId, request).pipe(Effect.provide(services)),
           );
 
-        const off = yield* made(owner);
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.MANAGERS,
-          on: true,
-          by: owner,
-        });
         const outside = yield* made(outsider);
         const started = yield* made(owner);
 
-        assert.ok(Result.isFailure(off));
-        assert.equal(off.failure, HOSTED_REFUSAL.NOT_PERMITTED);
         assert.ok(Result.isFailure(outside));
         assert.equal(outside.failure, HOSTED_REFUSAL.NOT_FOUND);
         assert.ok(Result.isSuccess(started));
@@ -489,6 +480,19 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ],
         );
         assert.deepEqual(opened, [], "making a Manager opens no session");
+
+        const nowhere = yield* startManager(agentSessions, owner, {
+          ...request,
+          idempotencyKey: randomUUID(),
+          repositories: [],
+        }).pipe(Effect.provide(services));
+
+        const unhoused = Option.getOrThrow(yield* readAgent(owner, nowhere.agent.id));
+        assert.deepEqual(
+          [unhoused.kind, unhoused.repository],
+          [AGENT_KIND.MANAGER, null],
+          "a Manager named no repository works in none",
+        );
 
         const db = yield* Database;
 
@@ -617,6 +621,48 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const started = yield* startedOnDrive(true);
 
         assert.deepEqual([started.published, started.sentOnceUp], [[], 1]);
+      }),
+  );
+
+  it.effect(
+    "a Start on Gemini's model opens a Gemini agent in a workspace with Gemini on, and one in the member's other workspace, with it off, is refused and opens nothing",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const elsewhere = yield* openWorkspace(owner);
+        const installation = INSTALLATIONS[installationsConnected++];
+        assert.ok(installation);
+        yield* connectWorkspaceGitHub(elsewhere, installation);
+        yield* setWorkspaceExperiment({
+          organizationId: workspaceId,
+          experiment: EXPERIMENT.GEMINI,
+          on: true,
+          by: owner,
+        });
+        const { opened, agentSessions } = fakeAgentSessions();
+        const gemini = { model: "google/gemini-4-neon", effort: "high" };
+
+        const started = yield* startAgent(agentSessions, owner, {
+          ...(yield* promptAsk(owner, workspaceId)),
+          choice: gemini,
+        }).pipe(Effect.provide(services));
+
+        const routing = Option.getOrThrow(yield* readAgentRouting(owner, started.agent.id));
+        assert.deepEqual(
+          [started.agent.model, routing.runtime],
+          [gemini.model, CONVERSATION_RUNTIME.GEMINI],
+        );
+
+        const refusedAsk = { ...(yield* promptAsk(owner, elsewhere)), choice: gemini };
+
+        const refused = yield* Effect.result(
+          startAgent(agentSessions, owner, refusedAsk).pipe(Effect.provide(services)),
+        );
+
+        assert.ok(Result.isFailure(refused));
+        assert.equal(refused.failure, HOSTED_REFUSAL.INVALID_REQUEST);
+        assert.equal(opened.length, 1);
+        assert.ok(Option.isNone(yield* readAgentByKey(owner, refusedAsk.idempotencyKey)));
       }),
   );
 

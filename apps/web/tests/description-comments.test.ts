@@ -10,7 +10,6 @@ import { user } from "@repo/database/schemas/auth";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
-  experimentInTestWorkspace,
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
@@ -47,7 +46,6 @@ import {
 import { recordingProductAnalytics, SERVER_EVENT } from "@repo/service/events/server-events";
 import { type AfterResponse, keptAfterResponse } from "@repo/service/http/after-response";
 import { HOSTED_HTTP_STATUS } from "@repo/service/http/http";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import { modelCatalogOf } from "@repo/service/providers/model-catalog";
 import type { WebServices } from "@repo/service/runtime";
 import { descriptionCommentsProcedures } from "@repo/service/tasks/description-comments-procedures";
@@ -56,6 +54,7 @@ import { connectAgentApiKeys } from "@repo/service/testing/agent-credentials";
 import { memoryBlobStore } from "@repo/service/testing/blob-store-fake";
 import { announcingClock, driven } from "@repo/service/testing/clock-driven";
 import { NO_GITHUB } from "@repo/service/testing/github-app-fake";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import {
   CONNECTOR_ASKED_NOTHING,
   integrationConnectOf,
@@ -65,7 +64,6 @@ import {
   scriptedHarnessLayer,
 } from "@repo/service/testing/native-harness-fake";
 import { keepAwakeDetached } from "@repo/service/testing/session-sandboxes-fake";
-import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { sql } from "drizzle-orm";
@@ -101,10 +99,6 @@ interface Answered {
   readonly status: number;
   readonly body: string;
 }
-
-/** Task descriptions turned on or off for everyone in the owner's workspace, whose agents are handed a description's comment threads only while it is on. */
-const descriptionsFor = (owner: string, on: boolean) =>
-  experimentInTestWorkspace(owner, EXPERIMENT.DESCRIPTIONS, on);
 
 /** An account of the name given. */
 const openAccount = (name: string) =>
@@ -201,7 +195,7 @@ const commentsAnswer = (request: Request, clock: Clock.Clock, after?: Layer.Laye
   Effect.gen(function* () {
     const services = yield* webServicesOver(clock, after);
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       descriptionComments: descriptionCommentsProcedures({
         resolveUserId,
       }),
@@ -222,7 +216,7 @@ const answer = (routes: "comments" | "tasks", request: Request) =>
     if (routes === "comments") return yield* commentsAnswer(request, yield* Clock.Clock);
     const services = yield* webServicesOver(yield* Clock.Clock);
 
-    const tasks = hostedFetch({
+    const tasks = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId,
         workspaces: yield* fakeWorkspaceSeams,
@@ -279,7 +273,7 @@ function threadIn(answered: Answered): DescriptionCommentThread {
   return read.success.thread;
 }
 
-/** A plan with the text above, in a workspace the owner made with Task descriptions on and the teammate joined, and an account in neither. */
+/** A plan with the text above, in a workspace the owner made and the teammate joined, and an account in neither. */
 const openSharedTask = Effect.gen(function* () {
   const owner = yield* openAccount("Dean Stratakos");
   // Our key pays for no coding agent, so the owner's agent takes the thread on the owner's own keys.
@@ -288,7 +282,6 @@ const openSharedTask = Effect.gen(function* () {
   const outsider = yield* openAccount("Someone Else");
   const workspace = yield* openWorkspace(owner);
   yield* joinWorkspace(workspace, teammate);
-  yield* descriptionsFor(owner, true);
   const { id: taskId } = yield* createTask(owner, { organizationId: workspace, name: "Invites" });
   yield* saveDescriptionText(owner, taskId, DESCRIPTION_TEXT);
 
@@ -550,7 +543,7 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
   );
 
   it.effect(
-    "a reply in a description's thread reaches the agent an earlier comment mentioned, with no mention of its own, none while its starter has Descriptions off, said back as not sent, and none once it is archived",
+    "a reply in a description's thread reaches the agent an earlier comment mentioned, with no mention of its own, and none once it is archived",
     () =>
       Effect.gen(function* () {
         const { owner, teammate, taskId } = yield* openSharedTask;
@@ -586,24 +579,6 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
         assert.ok(message, "the agent in the thread was handed the reply");
         assert.ok(JSON.stringify(message.message).includes("And withdrawing by email?"));
 
-        // An agent whose workspace has Task descriptions off is told nothing of the description's comments.
-        yield* descriptionsFor(owner, false);
-
-        const planless = readEither(descriptionCommentThreadAnswerSchema)(
-          unparsedWire(JSON.parse((yield* reply("And by link?")).body)),
-        );
-
-        assert.ok(Result.isSuccess(planless) && "thread" in planless.success);
-        assert.deepEqual(planless.success.unsent, [
-          { actor: DESCRIPTION_COMMENT_ACTOR.AGENT, agentId },
-        ]);
-        assert.equal(
-          opened.length,
-          before + 1,
-          "the agent with Task descriptions off was handed nothing",
-        );
-        yield* descriptionsFor(owner, true);
-
         yield* archiveAgent(owner, agentId, true);
         yield* reply("Never mind.");
         assert.equal(opened.length, before + 1, "the archived agent was handed nothing");
@@ -611,13 +586,11 @@ it.layer(getTestDB())("a description's comment thread sent to an agent", (it) =>
   );
 
   it.effect(
-    "a comment on a page is answered first, then hands the thread to the agent that showed it, mentioned or not, naming the page and its version, its picture of the element handed with it, Descriptions on or off, and one whose agent was archived is said back as not sent",
+    "a comment on a page is answered first, then hands the thread to the agent that showed it, mentioned or not, naming the page and its version, its picture of the element handed with it, and one whose agent was archived is said back as not sent",
     () =>
       Effect.gen(function* () {
         const { owner, teammate, taskId } = yield* openSharedTask;
         const agentId = yield* startAgent(owner, taskId);
-        // Note that a page's threads are no description's, so its workspace's Task descriptions off keeps none of them from the agent.
-        yield* descriptionsFor(owner, false);
 
         const page = Option.getOrThrow(
           yield* writePage(

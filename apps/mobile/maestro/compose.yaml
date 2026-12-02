@@ -18,17 +18,10 @@ env:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-- extendedWaitUntil:
-    visible: "2 queued"
-    timeout: 30000
 # The two queued messages stand behind their capsule over the field, which a
-# press opens. Note that the capsules' row scrolls sideways where they outrun
-# the column, as an iPhone's do, leaving the queue's capsule cut at the row's
-# edge, so the row is swiped to bring it whole first: a tap aims at a
-# capsule's middle, which stood past the row's edge.
-- swipe:
-    from: "#128"
-    direction: LEFT
+# press opens, brought into the row's view first (`dock-queue.yaml`).
+- runFlow:
+    file: subflows/dock-queue.yaml
 - tapOn: "2 queued"
 - assertVisible: "Then add a Resend button beside each pending invite."
 - assertVisible: "Steer"
@@ -119,6 +112,9 @@ env:
           element: "Done"
           direction: UP
       - tapOn: "Done"
+- assertNotVisible: "Full access.*"
+- assertVisible:
+    id: "agent-model-chip"
 # A `/` typed offers the task's skills over the field, narrowed as the name
 # is typed, and a press writes the skill's word into the message.
 - tapOn:

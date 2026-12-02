@@ -18,7 +18,7 @@ import { SettledTurnListener } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
   AUTOMATION_DEFAULT_GUARDS,
@@ -64,6 +64,8 @@ function recordingSlack() {
         return Effect.succeed({ ok: true, team_id: "T0001", team: "Team" });
       case "users.lookupByEmail":
         return Effect.succeed({ ok: true, user: { id: SLACK_USER } });
+      case "conversations.open":
+        return Effect.succeed({ ok: true, channel: { id: DM_CHANNEL } });
       case "chat.postMessage":
         posted.push(args);
 
@@ -94,8 +96,8 @@ const runOn = (automation: Pick<Automation, "id" | "userId">, agentId: string, f
     assert.ok(yield* attachRunAgent(run.id, agentId));
   });
 
-/** A member of a fresh workspace whose Slack bot is connected, an automation of theirs that delivers to Slack, and the agent one run of it started. */
-const openDeliveringRun = () =>
+/** A member of a fresh workspace whose Slack bot is connected, an automation of theirs that delivers to Slack, and the agent one run of it started, a Manager of that name where one is given. */
+const openDeliveringRun = (manager?: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const member = `user-${randomUUID()}`;
@@ -144,6 +146,7 @@ const openDeliveringRun = () =>
         effort: "high",
         runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
         payer: AGENT_PAYER.API_KEY,
+        ...(manager === undefined ? undefined : { kind: AGENT_KIND.MANAGER, title: manager }),
       }),
     ).agent;
 
@@ -175,7 +178,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
         const [message, ...more] = slack.posted;
         assert.equal(more.length, 0);
         assert.ok(message !== undefined);
-        assert.equal(message.channel, SLACK_USER);
+        assert.equal(message.channel, DM_CHANNEL);
         assert.match(message.text ?? "", /^Email digest: /u);
         const blocks = JSON.parse(message.blocks ?? "[]");
         assert.deepEqual(blocks[1], {
@@ -195,6 +198,27 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
         }).pipe(Effect.provideService(SlackBot, bot));
         assert.equal(slack.posted.length, 1);
       }),
+  );
+
+  it.effect("a Manager's run result is sent under its own name, a coder's as the bot", () =>
+    Effect.gen(function* () {
+      const slack = recordingSlack();
+      const bot = slackBotOver(slack.api);
+
+      const delivering = Layer.succeed(SettledTurnListener, {
+        heard: (turn) => postTurnToSlack(turn).pipe(Effect.provideService(SlackBot, bot)),
+      });
+
+      const manager = (yield* openDeliveringRun("Inbox Manager")).agent;
+      const coder = (yield* openDeliveringRun()).agent;
+      yield* endedAt(manager, RUN_STATUS.SUCCEEDED, T0, "Done.").pipe(Effect.provide(delivering));
+      yield* endedAt(coder, RUN_STATUS.SUCCEEDED, T0, "Done.").pipe(Effect.provide(delivering));
+
+      assert.deepEqual(
+        slack.posted.map((message) => message.username),
+        ["Inbox Manager", undefined],
+      );
+    }),
   );
 
   it.effect("a run its plan's usage limit stopped says so, never that the run failed", () =>
@@ -224,7 +248,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
         const slack = recordingSlack();
         const bot = slackBotOver(slack.api);
         const { agent } = yield* openDeliveringRun();
-        const caller = { kind: AGENT_CALLER.AGENT, agent, descriptionsOn: false } as const;
+        const caller = { kind: AGENT_CALLER.AGENT, agent } as const;
 
         const send = (text: string) =>
           runSendSlackMessage({ caller }, { text }, noSandbox).pipe(
@@ -302,7 +326,7 @@ it.layer(getTestDB())("an automation run's result sent on Slack", (it) => {
           [notice?.channel, notice?.thread_ts, notice?.text],
           [DM_CHANNEL, digest, "The agent failed: model."],
         );
-        assert.equal(nextDigest?.channel, SLACK_USER);
+        assert.equal(nextDigest?.channel, DM_CHANNEL);
         assert.equal(nextDigest?.thread_ts, undefined);
         assert.match(nextDigest?.text ?? "", /^Email digest: Two threads/u);
       }),

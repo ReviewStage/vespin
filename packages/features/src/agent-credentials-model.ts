@@ -6,16 +6,18 @@
  * read one account's credentials (`PROVIDER_KEYS_FOLLOW`) the same way and
  * in the same words, so a plan connected on one reads alike on the other.
  * A harness keeps plans (Claude's `claude setup-token`, Codex's ChatGPT
- * sign-in) beside its API keys; Cursor keeps keys alone.
+ * sign-in, Gemini's Google AI sign-in through `agy`) beside its API keys;
+ * Cursor keeps keys alone.
  */
 
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import { HARNESS_SPEC, harnessOfProvider } from "./harness-spec.js";
 import { INTEGRATION_STATUS_WORDS } from "./integration-status-words.js";
 import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
   PLAN_NAME,
-  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
@@ -28,16 +30,18 @@ import {
 import { dueText } from "./time-format.js";
 import { SIGNED_OUT_WORDS, VERB } from "./words.js";
 
-/** The providers whose harness a surface draws credentials for: Claude Code's, Codex's, and Cursor's. */
+/** The providers whose harness a surface draws credentials for: Claude Code's, Codex's, Cursor's, and Gemini's. */
 export type CredentialProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
   | typeof PROVIDER_KEY_PROVIDER.OPENAI
-  | typeof PROVIDER_KEY_PROVIDER.CURSOR;
+  | typeof PROVIDER_KEY_PROVIDER.CURSOR
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
-/** The harnesses that keep a plan as well as API keys: Claude's setup-token and Codex's ChatGPT sign-in. Cursor keeps none. */
+/** The harnesses that keep a plan as well as API keys: Claude's setup-token, Codex's ChatGPT sign-in, and Gemini's Google AI sign-in. Cursor keeps none. */
 export type PlanProvider =
   | typeof PROVIDER_KEY_PROVIDER.ANTHROPIC
-  | typeof PROVIDER_KEY_PROVIDER.OPENAI;
+  | typeof PROVIDER_KEY_PROVIDER.OPENAI
+  | typeof PROVIDER_KEY_PROVIDER.GOOGLE;
 
 /** What a harness is called and where its keys are made. */
 export interface HarnessInfo {
@@ -60,7 +64,7 @@ export interface HarnessInfo {
 /** Each harness by the provider whose models it runs. */
 export const HARNESS_INFO = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    name: "Claude",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CLAUDE_CODE].shortName,
     mark: MODEL_PROVIDER.ANTHROPIC,
     keyName: "Anthropic",
     keyNoun: "an Anthropic key",
@@ -70,7 +74,7 @@ export const HARNESS_INFO = {
     keyLoss: `Agents on Anthropic models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC]}.`,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    name: "Codex",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CODEX].shortName,
     mark: MODEL_PROVIDER.OPENAI,
     keyName: "OpenAI",
     keyNoun: "an OpenAI key",
@@ -80,7 +84,7 @@ export const HARNESS_INFO = {
     keyLoss: `Agents on OpenAI models won't start without a ${PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI]}. Calls and dictation will be off.`,
   },
   [PROVIDER_KEY_PROVIDER.CURSOR]: {
-    name: "Cursor",
+    name: HARNESS_SPEC[RUNNER_HARNESS.CURSOR].shortName,
     mark: MODEL_PROVIDER.CURSOR,
     keyName: "Cursor",
     keyNoun: "a Cursor key",
@@ -88,6 +92,16 @@ export const HARNESS_INFO = {
     keySite: "Cursor's dashboard",
     keyExample: "crsr_…",
     keyLoss: "Cursor agents won't start without a Cursor API key.",
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    name: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].shortName,
+    mark: MODEL_PROVIDER.GOOGLE,
+    keyName: "Gemini",
+    keyNoun: "a Gemini key",
+    keyUrl: "https://aistudio.google.com/apikey",
+    keySite: "Google AI Studio",
+    keyExample: "AIza…",
+    keyLoss: "Gemini agents won't start without a Gemini API key.",
   },
 } as const satisfies Record<CredentialProvider, HarnessInfo>;
 
@@ -97,21 +111,25 @@ export interface HarnessPlan {
   readonly plan: SubscriptionKeySummary["kind"];
 }
 
-/** The plan of each harness that keeps one, Claude's and Codex's. */
+/** The plan of each harness that keeps one, Claude's, Codex's, and Gemini's. */
 export const HARNESS_PLAN = {
   [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.ANTHROPIC],
-    plan: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    plan: HARNESS_SPEC[RUNNER_HARNESS.CLAUDE_CODE].plan,
   },
   [PROVIDER_KEY_PROVIDER.OPENAI]: {
     planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.OPENAI],
-    plan: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+    plan: HARNESS_SPEC[RUNNER_HARNESS.CODEX].plan,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    planName: PLAN_NAME[PROVIDER_KEY_PROVIDER.GOOGLE],
+    plan: HARNESS_SPEC[RUNNER_HARNESS.GEMINI].plan,
   },
 } as const satisfies Record<PlanProvider, HarnessPlan>;
 
 /** Whether the harness keeps a plan, so a plan's rows, its Add, and its steps may stand for it. */
 export function keepsPlan(provider: CredentialProvider): provider is PlanProvider {
-  return provider !== PROVIDER_KEY_PROVIDER.CURSOR;
+  return HARNESS_SPEC[harnessOfProvider(provider)].plan !== undefined;
 }
 
 /** The harnesses every account draws, in their order. */
@@ -120,11 +138,20 @@ export const HARNESSES: readonly CredentialProvider[] = [
   PROVIDER_KEY_PROVIDER.OPENAI,
 ];
 
-/** The harnesses an account trying Cursor draws: Cursor's after the others. */
-export const HARNESSES_WITH_CURSOR: readonly CredentialProvider[] = [
-  ...HARNESSES,
-  PROVIDER_KEY_PROVIDER.CURSOR,
-];
+/** What decides which harnesses beyond every account's a surface draws: the account trying Cursor, and Gemini on in any of its workspaces. */
+export interface HarnessesDrawn {
+  readonly cursor: boolean;
+  readonly gemini: boolean;
+}
+
+/** The harnesses an account draws, in their order: every account's, then Cursor's and Gemini's where it is offered them. */
+export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvider[] {
+  return [
+    ...HARNESSES,
+    ...(drawn.cursor ? [PROVIDER_KEY_PROVIDER.CURSOR] : []),
+    ...(drawn.gemini ? [PROVIDER_KEY_PROVIDER.GOOGLE] : []),
+  ];
+}
 
 /** The credentials' words, wherever a surface draws them. */
 export const CREDENTIAL_WORDS = {
@@ -170,12 +197,14 @@ export const CREDENTIAL_WORDS = {
   CHATGPT_UNREADABLE: "This sign-in can no longer be read.",
   CHATGPT_INELIGIBLE:
     "OpenAI says this account's plan doesn't include Codex. Sign in again to use another.",
+  GEMINI_SIGNED_OUT: "Google no longer takes this sign-in. Reconnect to sign in again.",
   REVOCATION_UNCONFIRMED: `${PRODUCT_NAME} signed out of Codex, but OpenAI didn't confirm it ended. To end it there too, remove ${PRODUCT_NAME} in your ChatGPT settings.`,
   SAVE_TOKEN_FAILED: "Couldn't save the token. Try again.",
   SAVE_KEY_FAILED: "Couldn't save the key. Try again.",
   DELETE_KEY_FAILED: "Couldn't delete the key. Try again.",
   CLAUDE_DISCONNECT_FAILED: "Couldn't disconnect your Claude plan. Try again.",
   CHATGPT_DISCONNECT_FAILED: "Couldn't disconnect your Codex plan. Try again.",
+  GEMINI_DISCONNECT_FAILED: "Couldn't disconnect your Google AI plan. Try again.",
   REORDER_FAILED: "Couldn't reorder. Try again.",
   RENAME_FAILED: "Couldn't rename it. Try again.",
 } as const;
@@ -200,6 +229,12 @@ export const PLAN_DISCONNECT_WORDS = {
     title: "Disconnect your Codex plan?",
     body: `Codex agents stop running on this plan, and ${PRODUCT_NAME} signs out of it.`,
     verb: "Disconnect Codex plan",
+    running: CREDENTIAL_WORDS.DISCONNECTING,
+  },
+  [PROVIDER_KEY_PROVIDER.GOOGLE]: {
+    title: "Disconnect your Google AI plan?",
+    body: `Gemini agents stop running on this plan, and ${PRODUCT_NAME} deletes its sign-in.`,
+    verb: "Disconnect Google AI plan",
     running: CREDENTIAL_WORDS.DISCONNECTING,
   },
 } as const satisfies Record<PlanProvider, CredentialRemovalWords>;
@@ -255,10 +290,12 @@ export function keyStanding(status: ProviderKeyStatus): boolean {
 
 /** Whether the harness can start an agent now: a plan short of its limit, or a key that stands. */
 export function harnessReady(answer: ProviderKeysAnswer, provider: CredentialProvider): boolean {
+  // Note that a Google AI plan alone starts no agent until the service launches Gemini on one (#11890), which lifts this.
+  const plans = provider === PROVIDER_KEY_PROVIDER.GOOGLE ? [] : plansOf(answer, provider);
+
   return (
-    plansOf(answer, provider).some(
-      (plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED,
-    ) || keysOf(answer, provider).some((key) => keyStanding(key.status))
+    plans.some((plan) => planStanding(plan) && plan.status !== PROVIDER_KEY_STATUS.LIMIT_REACHED) ||
+    keysOf(answer, provider).some((key) => keyStanding(key.status))
   );
 }
 
@@ -272,7 +309,7 @@ export function limitWords(plan: SubscriptionKeySummary, now: number): string {
 }
 
 /** What a Claude token that does not stand says. */
-export function tokenWords(plan: SubscriptionKeySummary): string {
+function tokenWords(plan: SubscriptionKeySummary): string {
   switch (plan.status) {
     case PROVIDER_KEY_STATUS.QUOTA_EXCEEDED:
       return CREDENTIAL_WORDS.TOKEN_QUOTA;
@@ -284,7 +321,7 @@ export function tokenWords(plan: SubscriptionKeySummary): string {
 }
 
 /** What a Codex sign-in that does not stand says. */
-export function signInWords(plan: SubscriptionKeySummary): string {
+function signInWords(plan: SubscriptionKeySummary): string {
   switch (plan.status) {
     case PROVIDER_KEY_STATUS.UNREADABLE:
       return CREDENTIAL_WORDS.CHATGPT_UNREADABLE;
@@ -302,6 +339,18 @@ export function signInFix(plan: SubscriptionKeySummary): string {
     : CREDENTIAL_WORDS.RECONNECT;
 }
 
+/** What a plan that does not stand says, by its harness, its limit aside: a Claude token's, a Codex sign-in's, or a Google AI sign-in's, which `agy` alone renews. */
+export function planDownWords(provider: PlanProvider, plan: SubscriptionKeySummary): string {
+  switch (provider) {
+    case PROVIDER_KEY_PROVIDER.ANTHROPIC:
+      return tokenWords(plan);
+    case PROVIDER_KEY_PROVIDER.OPENAI:
+      return signInWords(plan);
+    case PROVIDER_KEY_PROVIDER.GOOGLE:
+      return CREDENTIAL_WORDS.GEMINI_SIGNED_OUT;
+  }
+}
+
 /** What a plan that does not stand says, by its harness; nothing where it stands. */
 export function planProblemWords(
   provider: PlanProvider,
@@ -312,7 +361,7 @@ export function planProblemWords(
 
   if (planStanding(plan)) return undefined;
 
-  return provider === PROVIDER_KEY_PROVIDER.ANTHROPIC ? tokenWords(plan) : signInWords(plan);
+  return planDownWords(provider, plan);
 }
 
 /** What an API key's line says, by the provider it names: nothing where it stands, but its hint where its name hides it, or what is wrong with it. */

@@ -1,4 +1,4 @@
-// index.tsx -- the share page on a draft the share sheet kept, which the app opens once it comes forward (`share-sheet.ts`): its words, the places it ticked, its pictures, and the repository New task starts in.
+// index.tsx -- the share page on a draft the share sheet kept, which the app opens once it comes forward (`share-sheet.tsx`): its words, the places it ticked, its pictures, and the repository New task starts in.
 
 import { Predicate } from "effect";
 import { useLocalSearchParams } from "expo-router";

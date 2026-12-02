@@ -45,10 +45,6 @@ export const TOOL_GATE = {
   REPOSITORY: "repository",
   /** The agent runs in a sandbox of ours rather than on the developer's own machine. */
   SANDBOX: "sandbox",
-  /** The agent's workspace has Memory on. */
-  MEMORY: "memory",
-  /** The agent's workspace has Task descriptions on. */
-  DESCRIPTIONS: "descriptions",
   /** The agent's workspace has Reply buttons on. */
   REPLY_BUTTONS: "reply-buttons",
   /** The member whose Mac the agent reaches has Computer use on, as their own experiment. */
@@ -57,8 +53,6 @@ export const TOOL_GATE = {
   INBOX: "inbox",
   /** The agent is a Manager, whose page is a chat with the people who can open it. */
   MANAGER: "manager",
-  /** The agent is no Manager: a coding agent, whose asks are threads of its own; a Manager asks on its chat's messages instead (`chat_send`'s `ask`). */
-  CODER: "coder",
   /** No Manager started the agent: one a Manager started reaches people through that Manager alone, so it posts no threads of its own and sends no Slack message. */
   UNMANAGED: "unmanaged",
   /** The agent's workspace has connected the Slack bot, which every Slack tool acts as. */
@@ -116,14 +110,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     refusal:
       "Not run: you run on the developer's own machine, where this tool is not offered; do it from your shell instead.",
   },
-  [TOOL_GATE.MEMORY]: {
-    opens: (_agent, { experiments }) => experiments.memoryOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
-  },
-  [TOOL_GATE.DESCRIPTIONS]: {
-    opens: (_agent, { experiments }) => experiments.descriptionsOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
-  },
   [TOOL_GATE.REPLY_BUTTONS]: {
     opens: (_agent, { experiments }) => experiments.replyButtonsOn,
     refusal: EXPERIMENT_OFF_REFUSAL,
@@ -140,11 +126,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     opens: (agent) => agent.kind === AGENT_KIND.MANAGER,
     refusal: "Not run: only a Manager has a chat to send to; reach people with your threads.",
   },
-  [TOOL_GATE.CODER]: {
-    opens: (agent) => agent.kind !== AGENT_KIND.MANAGER,
-    refusal:
-      "Not run: a Manager asks on its chat's messages; add an ask to chat_send, and its thread is keyed by that message's id.",
-  },
   [TOOL_GATE.UNMANAGED]: {
     opens: (_agent, { startedByManager }) => !startedByManager,
     refusal:
@@ -158,15 +139,26 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
 };
 
 /**
- * Whether the agent's own starter, where an agent started it, is a Manager.
- * Note that only the direct starter counts, and that a starter which cannot
- * be read is taken as none, logged for the operator.
+ * Whether the agent's own starter, where an agent started it, is a Manager
+ * it can still reach: unarchived, in the agent's own workspace. Note that
+ * only the direct starter counts, that a Manager archived since, its owner's
+ * leaving among the ways, or left behind by a task's move, opens the agent's
+ * own doors to people again, since `message_agent` reaches it no more, and
+ * that a starter which cannot be read is taken as none, logged for the
+ * operator.
  */
 function startedByManager(agent: Agent): Effect.Effect<boolean, never, DatabaseServices> {
   if (agent.startedByAgentId === null) return Effect.succeed(false);
 
   return readAgent(agent.userId, agent.startedByAgentId).pipe(
-    Effect.map(Option.exists((starter) => starter.kind === AGENT_KIND.MANAGER)),
+    Effect.map(
+      Option.exists(
+        (starter) =>
+          starter.kind === AGENT_KIND.MANAGER &&
+          starter.archivedAt === null &&
+          starter.organizationId === agent.organizationId,
+      ),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => false),
   );

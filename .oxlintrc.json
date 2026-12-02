@@ -16,6 +16,7 @@
     "tools/oxlint/anti-slop/**",
     "tools/oxlint/vespin/**"
   ],
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
   "jsPlugins": [
     {
       "name": "anti-slop",
@@ -32,6 +33,7 @@
   ],
   "rules": {
     "unicorn/no-useless-spread": "off",
+    "import/no-cycle": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -88,6 +90,8 @@
     "vespin/no-hand-written-live-region": "error",
     "vespin/no-lucide-outside-door": "error",
     "vespin/no-node-test": "error",
+    "vespin/no-object-keys-cast": "error",
+    "vespin/subscription-says-start": "error",
     "vespin/no-open-page-from-button": "error",
     "vespin/no-placeholder-ellipsis": "error",
     "vespin/no-product-name": "error",
@@ -99,13 +103,16 @@
     "vespin/no-shadcn-focus-ring": "error",
     "vespin/no-shortcut-flag": "error",
     "vespin/no-source-read-in-test": "error",
+    "vespin/one-message-body": "error",
     "vespin/one-message-box": "error",
     "vespin/retired": "error",
     "vespin/row-behavior-in-row": "error",
     "vespin/sandbox-delete-in-one-place": "error",
+    "vespin/scroll-names-bar": "error",
     "vespin/settings-row-end": "error",
     "vespin/settings-section-declared": "error",
     "vespin/skeleton-through-components": "error",
+    "vespin/store-failure-logged": "error",
     "vespin/write-through-mutation": "error"
   },
   "overrides": [

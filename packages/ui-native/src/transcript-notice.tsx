@@ -1,12 +1,13 @@
 // transcript-notice.tsx -- a quiet notice an agent's transcript keeps between its stretches of work, as the panel draws each: a line where the session was compacted, cleared, or moved, or where its goal moved; a card where the agent lost its connection; a card that folds a goal's verdict; and the warning card where it reached its usage limit, offering Use reset on a pause.
 
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
 import { Markdown } from "./markdown.js";
+import { NativeText as Text } from "./native-text.js";
 import { NoteLine } from "./note-line.js";
 import { Press } from "./press.js";
 import { toneColor, useColors } from "./tokens/colors.js";
@@ -38,6 +39,7 @@ const NOTICE_GLYPH = {
   [NOTICE_MARK.GOAL_MET]: GLYPH.GOAL_MET,
   [NOTICE_MARK.GOAL_PAUSED]: GLYPH.GOAL_PAUSED,
   [NOTICE_MARK.GOAL_RESUMED]: GLYPH.GOAL_RESUMED,
+  [NOTICE_MARK.RESOLVED]: GLYPH.RESOLVED,
 } as const satisfies Record<NoticeMark, Glyph>;
 
 const styles = StyleSheet.create({

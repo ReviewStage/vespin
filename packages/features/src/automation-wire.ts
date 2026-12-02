@@ -1,4 +1,11 @@
-import { literalsReadingLegacy } from "@repo/wire";
+import {
+  arrayReadingKnown,
+  itemKind,
+  literalsReadingLegacy,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   agentFailureSchema,
@@ -10,7 +17,13 @@ import { AUTOMATION_PRESET } from "./automation-preset-name.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { modelChoiceSchema } from "./models-wire.js";
 import { chosenIdSchema, countedNumber, wireUuidSchema } from "./service-wire.js";
-import { SENTRY_LEVEL, SENTRY_TRIGGER_EVENT, TRIGGER_PROVIDER } from "./trigger-catalog.js";
+import {
+  SENTRY_LEVEL,
+  SENTRY_TRIGGER_EVENT,
+  SLACK_TRIGGER_EVENT,
+  TRIGGER_EVENTS,
+  TRIGGER_PROVIDER,
+} from "./trigger-catalog.js";
 
 /**
  * automation-wire.ts -- an automation as the service keeps it: what fires it, what it starts, the guards on how often, and each run it made.
@@ -258,6 +271,26 @@ export const sentryTriggerSchema = EffectSchema.Struct({
   filters: EffectSchema.optionalKey(sentryTriggerFiltersSchema),
 });
 
+/**
+ * What a Slack trigger keeps its messages to: the channels named, each by
+ * its name (with or without its `#`) or its id; none named is every channel
+ * the bot is in.
+ */
+const slackTriggerFiltersSchema = EffectSchema.Struct({
+  channel: EffectSchema.optionalKey(filterValuesSchema),
+});
+
+/**
+ * A new top-level message in a channel of the Slack team the automation's
+ * workspace connected its bot to; only a channel the bot is in is heard.
+ */
+export const slackTriggerSchema = EffectSchema.Struct({
+  kind: EffectSchema.Literal(AUTOMATION_TRIGGER.INTEGRATION),
+  provider: EffectSchema.Literal(TRIGGER_PROVIDER.SLACK),
+  event: EffectSchema.Literals(Object.values(SLACK_TRIGGER_EVENT)),
+  filters: EffectSchema.optionalKey(slackTriggerFiltersSchema),
+});
+
 /** What a trigger stored before the app was named `app` names our agents by among its senders. */
 const LEGACY_APP_AGENTS = "luke-agents";
 
@@ -285,9 +318,78 @@ export const automationTriggerSchema = EffectSchema.Union([
   storedGithubTriggerSchema,
   webhookTriggerSchema,
   sentryTriggerSchema,
+  slackTriggerSchema,
 ]);
 
 export type AutomationTrigger = typeof automationTriggerSchema.Type;
+
+/**
+ * A GitHub trigger as an answer reads it: an event this build does not know
+ * is a trigger it does not know, and a sender or a moment it does not know
+ * is left out of its list.
+ */
+const githubTriggerReadSchema = EffectSchema.Struct({
+  ...storedGithubTriggerSchema.fields,
+  event: itemKind(githubTriggerSchema.fields.event),
+  senders: EffectSchema.optionalKey(
+    arrayReadingKnown(storedGithubTriggerSchema.fields.senders.schema.value),
+  ),
+  moments: EffectSchema.optionalKey(
+    arrayReadingKnown(githubTriggerSchema.fields.moments.schema.value),
+  ),
+});
+
+/**
+ * A Sentry trigger as an answer reads it: a provider or an event this build
+ * does not know is a trigger it does not know, and a level it does not know
+ * is left out of its filter.
+ */
+const sentryTriggerReadSchema = EffectSchema.Struct({
+  ...sentryTriggerSchema.fields,
+  provider: itemKind(sentryTriggerSchema.fields.provider),
+  event: itemKind(sentryTriggerSchema.fields.event),
+  filters: EffectSchema.optionalKey(
+    EffectSchema.Struct({
+      ...sentryTriggerFiltersSchema.fields,
+      level: EffectSchema.optionalKey(
+        arrayReadingKnown(EffectSchema.Literals(Object.values(SENTRY_LEVEL))),
+      ),
+    }),
+  ),
+});
+
+/** A Slack trigger as an answer reads it: a provider or an event this build does not know is a trigger it does not know. */
+const slackTriggerReadSchema = EffectSchema.Struct({
+  ...slackTriggerSchema.fields,
+  provider: itemKind(slackTriggerSchema.fields.provider),
+  event: itemKind(slackTriggerSchema.fields.event),
+});
+
+/**
+ * A trigger as an answer reads it; one this build does not know reads as a
+ * webhook's, which names nothing to misread and fires only when called. Note
+ * that the editor sends a trigger only where it changed, so the fallback is
+ * never written back unasked. Note too that a schedule's kind is marked as
+ * the trigger's (`itemKind`), because its two forms share the word, so the
+ * kind alone tells no member apart and would otherwise read as a set of its own.
+ */
+export const automationTriggerReadSchema = readingUnknownAs(
+  EffectSchema.Union([
+    EffectSchema.Struct({
+      ...cronScheduleTriggerSchema.fields,
+      kind: itemKind(cronScheduleTriggerSchema.fields.kind),
+    }),
+    EffectSchema.Struct({
+      ...onceScheduleTriggerSchema.fields,
+      kind: itemKind(onceScheduleTriggerSchema.fields.kind),
+    }),
+    githubTriggerReadSchema,
+    webhookTriggerSchema,
+    sentryTriggerReadSchema,
+    slackTriggerReadSchema,
+  ]),
+  { kind: AUTOMATION_TRIGGER.WEBHOOK },
+);
 
 /** A trigger on an integration's event, whichever the provider. */
 export type IntegrationTrigger = Extract<
@@ -295,8 +397,13 @@ export type IntegrationTrigger = Extract<
   { kind: typeof AUTOMATION_TRIGGER.INTEGRATION }
 >;
 
-/** What an integration trigger filters its events by. */
-export type IntegrationTriggerFilters = NonNullable<IntegrationTrigger["filters"]>;
+/**
+ * What an integration trigger filters its events by, every provider's
+ * fields together: each provider's trigger holds only its own, and reads
+ * as this wherever its filters are matched or edited.
+ */
+export type IntegrationTriggerFilters = typeof sentryTriggerFiltersSchema.Type &
+  typeof slackTriggerFiltersSchema.Type;
 
 /** An agent handed the prompt as its task, on the model and effort named, or the account's default, with the MCP servers named switched off. */
 const agentActionSchema = EffectSchema.Struct({
@@ -411,7 +518,7 @@ export const AUTOMATION_FIRING = {
  * What fired a run, in brief: the instant a schedule was due, the GitHub
  * event with the issue, pull request, or release it names, a webhook call with how
  * large its body was, an integration's event with the subject it is about
- * (a Sentry issue), or a "Run now" with who asked for it. Only what the
+ * (a Sentry issue, a Slack message), or a "Run now" with who asked for it. Only what the
  * run's history shows is kept; a webhook's body reaches the agent's prompt
  * and is kept nowhere else here.
  */
@@ -439,9 +546,9 @@ export const automationFiringSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     kind: EffectSchema.Literal(AUTOMATION_FIRING.INTEGRATION),
-    provider: EffectSchema.Literal(TRIGGER_PROVIDER.SENTRY),
-    event: EffectSchema.Literals(Object.values(SENTRY_TRIGGER_EVENT)),
-    /** What the event is about, by the provider's own id (a Sentry issue's), which the cooldown keys on. */
+    provider: EffectSchema.Literals(Object.values(TRIGGER_PROVIDER)),
+    event: EffectSchema.Literals(TRIGGER_EVENTS),
+    /** What the event is about, by the provider's own id (a Sentry issue's, a Slack message's), which the cooldown keys on. */
     subject: EffectSchema.Struct({
       id: EffectSchema.String,
       title: EffectSchema.optionalKey(EffectSchema.String),
@@ -456,6 +563,37 @@ export const automationFiringSchema = EffectSchema.Union([
 ]);
 
 export type AutomationFiring = typeof automationFiringSchema.Type;
+
+const [
+  scheduleFiringSchema,
+  githubFiringSchema,
+  webhookFiringSchema,
+  integrationFiringSchema,
+  manualFiringSchema,
+] = automationFiringSchema.members;
+
+/**
+ * A firing as an answer reads it; one of a kind, a GitHub event, or an
+ * integration's provider or event this build does not know reads as a "Run
+ * now" by no one named, which says nothing it cannot know.
+ */
+export const automationFiringReadSchema = readingUnknownAs(
+  EffectSchema.Union([
+    scheduleFiringSchema,
+    EffectSchema.Struct({
+      ...githubFiringSchema.fields,
+      event: itemKind(githubFiringSchema.fields.event),
+    }),
+    webhookFiringSchema,
+    EffectSchema.Struct({
+      ...integrationFiringSchema.fields,
+      provider: itemKind(integrationFiringSchema.fields.provider),
+      event: itemKind(integrationFiringSchema.fields.event),
+    }),
+    manualFiringSchema,
+  ]),
+  { kind: AUTOMATION_FIRING.MANUAL },
+);
 
 export type AutomationFiringKind = (typeof AUTOMATION_FIRING)[keyof typeof AUTOMATION_FIRING];
 
@@ -536,6 +674,18 @@ export const automationRunReasonSchema = EffectSchema.Literals(
   Object.values(AUTOMATION_RUN_REASON),
 );
 
+/** A run's status as an answer reads it; one this build does not know reads as queued, which claims nothing was done yet. */
+export const automationRunStatusReadSchema = literalsReadingUnknown(
+  Object.values(AUTOMATION_RUN_STATUS),
+  AUTOMATION_RUN_STATUS.QUEUED,
+);
+
+/** Why a run did not start, as an answer reads it; one this build does not know reads as the agents unreachable, the most general why. */
+export const automationRunReasonReadSchema = literalsReadingUnknown(
+  Object.values(AUTOMATION_RUN_REASON),
+  AUTOMATION_RUN_REASON.UNAVAILABLE,
+);
+
 /** The query an automation list may narrow by: one task's automations alone. */
 export const AUTOMATION_LIST_QUERY = { TASK_ID: "taskId", WORKSPACE_ID: "workspaceId" } as const;
 
@@ -547,9 +697,9 @@ export const AUTOMATION_LIST_QUERY = { TASK_ID: "taskId", WORKSPACE_ID: "workspa
  */
 const automationRunSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
-  firing: automationFiringSchema,
-  status: automationRunStatusSchema,
-  reason: EffectSchema.NullOr(automationRunReasonSchema),
+  firing: automationFiringReadSchema,
+  status: automationRunStatusReadSchema,
+  reason: EffectSchema.NullOr(automationRunReasonReadSchema),
   agent: EffectSchema.NullOr(
     EffectSchema.Struct({
       id: wireUuidSchema,
@@ -587,7 +737,7 @@ const automationSummarySchema = EffectSchema.Struct({
    * a desktop reads past it.
    */
   pausedReason: EffectSchema.optionalKey(EffectSchema.Null),
-  trigger: automationTriggerSchema,
+  trigger: automationTriggerReadSchema,
   action: automationActionSchema,
   /** The limits it once ran under, which nothing reads; a service still sends them for the builds before it that require them. */
   guards: EffectSchema.optionalKey(automationGuardsSchema),
@@ -596,10 +746,15 @@ const automationSummarySchema = EffectSchema.Struct({
   createdAt: countedNumber,
   /** When it was last changed, made, edited, turned on or off, or taken over, never by a run; absent from a service before it. */
   updatedAt: EffectSchema.optionalKey(countedNumber),
-  scope: EffectSchema.optionalKey(automationScopeSchema),
+  /** A scope this build does not know reads as absent, which reads as personal, the narrower. */
+  scope: optionalReadingUnknown(automationScopeSchema),
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
-  /** Where a run lands; a same-agent target reads as no agent until its first run, and once its agent is deleted until the next. */
-  target: EffectSchema.optionalKey(automationTargetSchema),
+  /**
+   * Where a run lands; a same-agent target reads as no agent until its first
+   * run, and once its agent is deleted until the next. One of a kind this
+   * build does not know reads as absent, which reads as a new agent each run.
+   */
+  target: optionalReadingUnknown(automationTargetSchema),
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** Whether each run's result is sent to its owner on Slack by the workspace's bot; absent from a service before it. */
   slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
@@ -613,9 +768,10 @@ const automationSummarySchema = EffectSchema.Struct({
   /**
    * The machine its runs start on, the cloud or one of its creator's devices
    * by id, as `create_automation` named it; null where none was named, which
-   * places a run as a Start naming none is, and absent from a service before it.
+   * places a run as a Start naming none is, and absent from a service before
+   * it, as is a machine this build does not know.
    */
-  runsOn: EffectSchema.optionalKey(EffectSchema.NullOr(agentRunsOnRequestSchema)),
+  runsOn: optionalReadingUnknown(EffectSchema.NullOr(agentRunsOnRequestSchema)),
   /**
    * The address a webhook trigger's caller posts to, as the client that read
    * the automation reaches the service; the service sends none, since the

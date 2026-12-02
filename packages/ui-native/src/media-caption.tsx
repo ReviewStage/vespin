@@ -1,6 +1,6 @@
 // media-caption.tsx -- the caption under a picture, a recording, a sound clip, or a file: its short line in the muted ink, as the panel draws one under a picture (`PictureBlock`).
 
-import { Text } from "react-native";
+import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { ROLE_SIZE } from "./tokens/type.js";
 

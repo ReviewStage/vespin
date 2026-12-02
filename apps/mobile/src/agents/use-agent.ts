@@ -164,6 +164,65 @@ export function useShownAgent(agentId: string): FollowedAgent | undefined {
   return listed ?? page;
 }
 
+/** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
+const AGENT_REPOSITORIES_QUERY = "agent-repositories";
+
+/** How many times a failed read of an agent's repositories is tried again, with react-query's backoff, before the checkout alone stands. */
+const REPOSITORIES_RETRIES = 3;
+
+/** A read of an agent's repositories that did not land: the host's failure, or its refusal's kind. */
+class RepositoriesUnread extends Error {}
+
+/**
+ * Every repository the agent's own read names, its checkout first. Note
+ * that a refusal is thrown, unlike the one-off reads', so a read that fails
+ * once is tried again rather than leaving the row on the checkout alone.
+ */
+async function readRepositories(
+  acts: ReturnType<typeof useHostActs>,
+  agentId: string,
+): Promise<readonly string[]> {
+  const answer = await acts[ACT_KIND.AGENTS_PAGE]({ agentId });
+
+  if ("failure" in answer) throw new RepositoriesUnread(answer.failure);
+  const { repositories, repository } = answer.agent;
+
+  // Note that a service from before the read named them all names the checkout alone.
+  return repositories ?? (repository === null ? [] : [repository]);
+}
+
+/**
+ * Every repository the agent works in, its checkout first, as its own read
+ * names them, as the panel's Manager settings read them; `checkout` alone,
+ * the one the list holds, until that read answers or where it failed every
+ * try, and none for an agent with none. A read that failed is said on the
+ * console each time.
+ */
+export function useAgentRepositories(
+  agentId: string,
+  checkout: string | null | undefined,
+): readonly string[] {
+  const acts = useHostActs();
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  const read = useQuery({
+    queryKey: [AGENT_REPOSITORIES_QUERY, accountId ?? "", agentId],
+    queryFn: () => readRepositories(acts, agentId),
+    enabled: agentId !== "" && accountId !== undefined,
+    retry: REPOSITORIES_RETRIES,
+  });
+
+  const named = read.data;
+  const failures = read.failureCount;
+  const reason = read.failureReason;
+
+  useEffect(() => {
+    if (failures > 0) refused("An agent's repositories")(reason);
+  }, [failures, reason]);
+
+  return useMemo(() => named ?? (checkout == null ? [] : [checkout]), [named, checkout]);
+}
+
 /** Reads one agent afresh by its id, whether the list holds it or not; none where it could not be read. */
 export function useReadAgent(): (agentId: string) => Promise<ListedAgent | undefined> {
   const acts = useHostActs();
@@ -219,6 +278,21 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
 
     return latestStep(items);
   }, [messages, status]);
+}
+
+/**
+ * The Unarchive a thread's box offers while its agent, `agent` as the page
+ * reads it, is archived; none otherwise. Note that the note goes once the
+ * agent stands back in the list, and a refusal is said in the app's notice
+ * (`useAgentRowActs`).
+ */
+export function useUnarchive(
+  agentId: string,
+  agent: FollowedAgent | undefined,
+): (() => void) | undefined {
+  const { unarchive } = useAgentRowActs();
+
+  return agent?.archivedAt === undefined ? undefined : () => unarchive(agentId);
 }
 
 /** An agent row's acts, as the panel's row menu offers them: Stop while it works, Rename, a Manager's Change face, Archive and Permanently delete, each once asked, and Pin or Unpin, each buzzing as it lands or is refused. */
@@ -389,6 +463,55 @@ export function useManagerChat(
   return manager ? held : undefined;
 }
 
+/** What an agent's page held of its body as it first rendered (`useAgentBodyHeldAtFirst`). */
+export interface AgentBodyAtFirst {
+  /** Whether it held what it draws as its body, a Manager's chat or a coding agent's transcript. */
+  readonly held: boolean;
+  /** How many of a Manager's chat messages it held; none where it held no chat. */
+  readonly chatMessages: number | undefined;
+  /** How many messages of the agent's own transcript it held; none where it held none. */
+  readonly transcriptMessages: number | undefined;
+}
+
+/**
+ * Whether the agent's page already held what it draws as its body when it
+ * first rendered: a Manager's chat, a coding agent's transcript, or either
+ * where `manager` is none because nothing yet says which the agent is; and
+ * how many of the chat's messages and of the transcript's it held, which a
+ * Manager's page derives its rows from. Read once from the document, with
+ * nothing heard, so the page draws again for none of it; `open:drawn`
+ * counts whether the open waited on the service for its body, and how much
+ * it held, each count on a rung and never what any message says.
+ */
+export function useAgentBodyHeldAtFirst(
+  agentId: string,
+  manager: boolean | undefined,
+): AgentBodyAtFirst {
+  const queryClient = useQueryClient();
+
+  const [body] = useState((): AgentBodyAtFirst => {
+    const state = queryClient.getQueryData(appStateQuery.queryKey);
+
+    if (state === undefined)
+      return { held: false, chatMessages: undefined, transcriptMessages: undefined };
+
+    const chatRows = selectManagerChat(agentId)(state)?.rows;
+    const transcriptRows = selectTranscript(transcriptKey(agentId, undefined))(state)?.rows;
+    const chat = chatRows !== undefined;
+
+    // Note that a transcript is held once a page of it was read, which its word says, since a first read that failed leaves rows with no word and the next open still asks the service.
+    const transcript = transcriptRows?.word !== undefined;
+
+    return {
+      held: manager === undefined ? chat || transcript : manager ? chat : transcript,
+      chatMessages: chatRows?.messages.length,
+      transcriptMessages: transcript ? transcriptRows?.messages.length : undefined,
+    };
+  });
+
+  return body;
+}
+
 /**
  * A Manager's chat as the host holds it, followed while its caller stands
  * rather than while a screen of its own is in front, for a box drawn inside
@@ -468,7 +591,8 @@ async function agentMediaSource(
   const kept = keptMedia(AGENT_MEDIA_PREFIX, pictureId);
 
   if (kept !== undefined) {
-    if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+    if (kept.kind === KEPT_MEDIA.PICTURE)
+      shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
 
     return kept.uri;
   }
@@ -485,7 +609,7 @@ async function agentMediaSource(
   // Note that a picture is written to the app's caches and drawn from its file, so the page holds its address rather than its bytes, and the system's image cache holds what it decodes; a type no file can be named for keeps its `data:` address.
   const written = await cachedPicture(AGENT_MEDIA_PREFIX, pictureId, read.contentType, read.base64);
 
-  shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(read.base64));
+  shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(read.base64) });
 
   return written ?? `data:${read.contentType};base64,${read.base64}`;
 }
@@ -644,7 +768,7 @@ export function useSentFiles(files: readonly ShownFile[]): SentFileSources {
     // Note that `round` is read so a retry, which forgets the file's ask, writes it again.
   }, [files, round]);
 
-  const retry = (message: string, key: string) => {
+  const retry = useCallback((message: string, key: string) => {
     asked.current.get(message)?.delete(key);
     setWritten((held) => {
       const next = new Map(held);
@@ -655,9 +779,15 @@ export function useSentFiles(files: readonly ShownFile[]): SentFileSources {
       return next;
     });
     setRound((at) => at + 1);
-  };
+  }, []);
 
-  return { source: (message, key) => written.get(message)?.get(key), retry };
+  // Note that the sources are read through one function a writing, so the rows that draw a file's chip are drawn again only as a file lands.
+  const source = useCallback(
+    (message: string, key: string) => written.get(message)?.get(key),
+    [written],
+  );
+
+  return useMemo(() => ({ source, retry }), [source, retry]);
 }
 
 /** A cut part's whole read as held: the size it was asked at, and how it stands. */
@@ -765,7 +895,7 @@ export function useWholeParts(agentId: string, callId?: string): WholeParts {
 /** How a page's read stands: on its way, read with its HTML, or not answered. */
 type PageRead =
   | { readonly reading: true }
-  | { readonly html: string; readonly title: string }
+  | { readonly html: string; readonly title: string; readonly version: number }
   | { readonly failed: true };
 
 /** The version a page is read at where its opener named none, as a link opens it: the newest the service holds. */
@@ -814,7 +944,7 @@ export function usePageHtml(
         if ("page" in answer) standing.current = answer.page.version;
         setRead(
           "page" in answer
-            ? { html: answer.page.html, title: answer.page.title }
+            ? { html: answer.page.html, title: answer.page.title, version: answer.page.version }
             : { failed: true },
         );
       },

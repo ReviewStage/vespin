@@ -1,7 +1,7 @@
 // use-pill-field.ts -- a composer's field of pills as its screen holds it: its door, the `@` word its caret stands in, each mention picked from the `@` offer standing as its pill, and each file attached standing as its marker's pill in the words, a picture's wearing its thumbnail and opening full screen on a press.
 
 import { fileMarker, writtenMarkers } from "@repo/features/file-marker";
-import { filePill, mentionPill } from "@repo/features/pill-words";
+import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
   type CaretAtWord,
@@ -182,13 +182,14 @@ export function usePillField(
       onPicturePress: (name) => {
         const source = thumbnails.get(name) ?? attached.find((each) => each.name === name)?.address;
 
-        if (source !== undefined) view?.([{ source, title: name, subtitle: undefined }], 0);
+        if (source !== undefined)
+          view?.([{ source, title: name, subtitle: undefined, caption: undefined }], 0);
       },
     },
     mentions: {
       word: atWord,
       focused,
-      pick: (mention) => field.current?.pick(mentionPill(mention.name, mention.target)),
+      pick: (pill) => field.current?.pick(pill),
       rewrite: (words) => field.current?.rewrite(words),
     },
   };

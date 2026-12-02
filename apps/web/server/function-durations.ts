@@ -22,6 +22,7 @@ import { MEMBER_MCP_FUNCTION, MEMBER_MCP_METADATA_ROUTE } from "@repo/service/me
 import { MEMBER_MCP_PATH } from "@repo/service/member-mcp/resource";
 import { PAGE_LINK_ROUTE } from "@repo/service/pages/page-links";
 import { PREVIEW_LINK } from "@repo/service/previews/preview-links";
+import { MANAGER_FACE_PICTURE_PATH } from "@repo/service/slack/manager-face-picture-app";
 import { VOICE_CALL_LEASE } from "@repo/service/voice/voice-call-bounds";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 
@@ -44,7 +45,7 @@ function routeKeyOf(path: string): string {
  * The deployed functions the routes are grouped into. Vercel's Node builder
  * detects, traces, and uploads each function separately and in series, at
  * several seconds apiece, so forty routes as forty functions were most of a
- * deploy; the routes now share one function per duration bound, because the
+ * deploy; the routes share one function per duration bound, because the
  * builder reads `maxDuration` from the function file and nothing narrower.
  * Grouping never moves a bound: a route joins a group whose duration is the
  * one it already had.
@@ -62,6 +63,7 @@ const FUNCTION_GROUP = {
   PAGE_SANDBOX: "page-sandbox",
   PREVIEW_PROXY: "preview-proxy",
   PULL_REQUEST_CHAPTERS: "pull-request-chapters",
+  MANAGER_FACE_PICTURE: "manager-face-picture",
 } as const;
 
 type FunctionGroup = (typeof FUNCTION_GROUP)[keyof typeof FUNCTION_GROUP];
@@ -123,9 +125,14 @@ const GROUPS: readonly GroupDefinition[] = [
   { file: FUNCTION_GROUP.PAGE_SANDBOX, routes: [routeKeyOf(PAGE_LINK_ROUTE.PATH)] },
   // Every request to a shared preview's host, in a function holding no other route for the same reason.
   { file: FUNCTION_GROUP.PREVIEW_PROXY, routes: [routeKeyOf(PREVIEW_LINK.PROXY_PATH)] },
+  // A Manager's face drawn for Slack carries resvg's WebAssembly inlined, kept off every other route's cold start.
+  {
+    file: FUNCTION_GROUP.MANAGER_FACE_PICTURE,
+    routes: [routeKeyOf(MANAGER_FACE_PICTURE_PATH)],
+  },
 ];
 
-/** The WebSocket services, each a function of its own: the terminal relay, the sandbox tunnel, the Browser tab's live view, and the live reads' socket. */
+/** The WebSocket services, each a function of its own. */
 const STANDALONE_ROUTES: readonly string[] = [
   TERMINAL_RELAY.PATH,
   SANDBOX_TUNNEL.PATH,
@@ -135,15 +142,8 @@ const STANDALONE_ROUTES: readonly string[] = [
 
 /**
  * The queue consumers, each a function of its own, since a function the
- * queue invokes is reached by nothing else: the automation-runs consumer and
- * the agent-turns consumer, and the agent-wakeups consumer, each under the
- * Fluid default a Start's function runs under, the sandbox-releases
- * consumer, under its own short bound, the github-delivery-reads
- * consumer, under the Fluid default, the workspace-drive-builds consumer,
- * under the platform's longest, since a fill runs up to ten minutes, the
- * voice-calls consumer, under the platform's longest duration, which one
- * lease on a call runs to, and the sandbox-usage-checks and usage-sends
- * consumers, each under its own short bound.
+ * queue invokes is reached by nothing else. Each runs under the bound its
+ * topic's module declares beside its path, with the reason for it.
  */
 const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
   {

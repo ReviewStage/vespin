@@ -278,7 +278,7 @@ function useModelPopover(pick: ModelPick): boolean {
 /**
  * The model choices a start offers, as the agent's page offers them: the
  * models under each harness's mark, the effort right under the model, and
- * Fast where the model has a fast version. It offers no permission mode,
+ * its speeds where the model runs at more than one. It offers no permission mode,
  * since a start takes none and a new agent runs on the account's default.
  * A pick takes as it is pressed.
  */
@@ -290,7 +290,7 @@ function startModelChoices(pick: ModelPick): ModelChoices {
     efforts: pick.efforts,
     effort: pick.shown?.effort,
     onEffort: pick.pickEffort,
-    fast: pick.fast === undefined ? undefined : { on: pick.fast.on, onSwitch: pick.fast.toggle },
+    speed: pick.speed,
   };
 }
 
@@ -739,8 +739,10 @@ export function NewAgentScreen({
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
+  const taskWorkspace = useTaskRow(taskId)?.workspaceId;
 
   const pick = useModelPick(
+    taskWorkspace,
     action !== undefined
       ? suggestedChoice(action)
       : source === undefined
@@ -1273,7 +1275,7 @@ export function NewTaskScreen({
   const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
   const relation = useRelationPick(workspaceId, parent);
-  const pick = useModelPick();
+  const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);

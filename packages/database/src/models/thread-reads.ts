@@ -12,17 +12,20 @@
  * thread unread by hand until it is opened again. A reminder
  * (`remindThread`, `clearThreadReminder`) means what an Inbox item's does
  * (`inbox-item-read.ts`), and setting or clearing one leaves whether the
- * thread is read alone. Every write moves the member's own mark alone and
+ * thread is read alone. A member keeps one reminder on a thread, set on
+ * one of its messages or on the thread as a whole: setting it again, on
+ * another message or on none, moves it there. Every write moves the member's own mark alone and
  * answers its transaction id, for a client following the rows live.
  *
- * A thread with no mark of its own reads through the member's mark of the
- * whole chat (`agent_read`), so the threads that stood before marks were
- * kept read as the chat did. `readThreadMarks` answers that fallback
- * already applied: its `readThrough` is the thread's own instant where the
- * member looked at it on its own, else their instant of the whole chat, and
- * null where they never looked at either, which reads, as the chat does,
- * through the agent's start. Callers gate which agents a member may read;
- * this module keys every read and write by the member alone.
+ * A thread is read by its own mark alone, never through the member's mark
+ * of the whole chat (`agent_read`), so reading a Manager's chat reads none
+ * of its threads; the threads that stood before marks were kept were each
+ * given one from the chat's mark as it then stood
+ * (`20261130055531_thread_read_seed`). `readThreadMarks` answers a thread's
+ * `readThrough` as the member's own instant of it, and null where they
+ * never looked at it on its own, which reads every reply of it unread.
+ * Callers gate which agents a member may read; this module keys every read
+ * and write by the member alone.
  */
 
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -30,7 +33,6 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
-import { agentRead } from "../schemas/agent-read.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
@@ -43,11 +45,11 @@ export interface ThreadRef {
   readonly threadId: string;
 }
 
-/** A member's reading of one thread, its fallback to the whole chat applied. */
+/** A member's reading of one thread, by their own mark of it alone. */
 export interface ThreadReadMark {
   readonly agentId: string;
   readonly threadId: string;
-  /** The thread's own instant where the member looked at it on its own, else their instant of the whole chat; null where they never looked at either, which reads through the agent's start. */
+  /** The thread's own instant, the newest of it the member looked at; null where they never looked at it on its own, whatever their mark of the whole chat. */
   readonly readThrough: Date | null;
   /** Whether the member marked the thread unread and has not opened it since. */
   readonly markedUnread: boolean;
@@ -55,6 +57,8 @@ export interface ThreadReadMark {
   readonly remindAt: Date | null;
   /** The thread's last change as it stood when the reminder was set: a later change ends it early. Null where `remindAt` is. */
   readonly remindThrough: Date | null;
+  /** The message of the thread the reminder was set on; null where it was set on the thread as a whole, and where `remindAt` is. */
+  readonly remindMessageId: string | null;
 }
 
 const ThreadKindSchema = Schema.Literals(Object.values(THREAD_KIND));
@@ -123,9 +127,14 @@ const markUnread = SqlSchema.findAll({
 });
 
 const setReminder = SqlSchema.findAll({
-  Request: Schema.Struct({ ...ThreadRequestSchema.fields, at: Schema.Date, through: Schema.Date }),
+  Request: Schema.Struct({
+    ...ThreadRequestSchema.fields,
+    at: Schema.Date,
+    through: Schema.Date,
+    messageId: Schema.NullOr(Schema.String),
+  }),
   Result: TxidRowSchema,
-  execute: ({ userId, agentId, kind, threadId, at, through }) =>
+  execute: ({ userId, agentId, kind, threadId, at, through, messageId }) =>
     Database.use((db) =>
       db
         .insert(threadRead)
@@ -136,10 +145,15 @@ const setReminder = SqlSchema.findAll({
           threadId,
           remindAt: at,
           remindThrough: through,
+          remindMessageId: messageId,
         })
         .onConflictDoUpdate({
           target: THREAD_KEY,
-          set: { remindAt: sql`excluded.remind_at`, remindThrough: sql`excluded.remind_through` },
+          set: {
+            remindAt: sql`excluded.remind_at`,
+            remindThrough: sql`excluded.remind_through`,
+            remindMessageId: sql`excluded.remind_message_id`,
+          },
         })
         .returning(TXID_RETURNING),
     ),
@@ -152,7 +166,7 @@ const clearReminder = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(threadRead)
-        .set({ remindAt: null, remindThrough: null })
+        .set({ remindAt: null, remindThrough: null, remindMessageId: null })
         .where(
           and(
             eq(threadRead.userId, userId),
@@ -182,6 +196,7 @@ const findThreadMarks = SqlSchema.findAll({
     markedUnread: Schema.Boolean,
     remindAt: Schema.NullOr(InstantColumnSchema),
     remindThrough: Schema.NullOr(InstantColumnSchema),
+    remindMessageId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, kind, agentIds, threadIds }) =>
     Database.use((db) =>
@@ -193,6 +208,7 @@ const findThreadMarks = SqlSchema.findAll({
           markedUnread: threadRead.markedUnread,
           remindAt: threadRead.remindAt,
           remindThrough: threadRead.remindThrough,
+          remindMessageId: threadRead.remindMessageId,
         })
         .from(threadRead)
         .where(
@@ -203,18 +219,6 @@ const findThreadMarks = SqlSchema.findAll({
             inArray(threadRead.threadId, [...threadIds]),
           ),
         ),
-    ),
-});
-
-const findChatMarks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
-  Result: Schema.Struct({ agentId: Schema.String, readThrough: InstantColumnSchema }),
-  execute: ({ userId, agentIds }) =>
-    Database.use((db) =>
-      db
-        .select({ agentId: agentRead.agentId, readThrough: agentRead.readThrough })
-        .from(agentRead)
-        .where(and(eq(agentRead.userId, userId), inArray(agentRead.agentId, [...agentIds]))),
     ),
 });
 
@@ -272,14 +276,24 @@ export function markThreadUnread(
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
 }
 
-/** The member reminded of the thread at `at`, unless it changes after `through`, its last change as it stands now; whether it is read is left alone. The write's transaction id. */
+/**
+ * The member reminded of the thread at `at`, unless it changes after
+ * `through`, its last change as it stands now, on its message `messageId`,
+ * or on the thread as a whole where that is null; a reminder already
+ * standing on the thread moves to it. Whether it is read is left alone.
+ * The write's transaction id.
+ */
 export function remindThread(
   userId: string,
   thread: ThreadRef,
   at: Date,
   through: Date,
+  messageId: string | null,
 ): AgentStoreEffect<string | undefined> {
-  return Effect.map(setReminder({ ...threadRequest(userId, thread), at, through }), txidOf);
+  return Effect.map(
+    setReminder({ ...threadRequest(userId, thread), at, through, messageId }),
+    txidOf,
+  );
 }
 
 /** The member's reminder on the thread canceled, whether it is read left alone; the write's transaction id, or none where no reminder stood. */
@@ -292,9 +306,9 @@ export function clearThreadReminder(
 
 /**
  * The member's reading of each thread asked of one kind, in the order asked,
- * with the fallback to their mark of the whole chat applied (the module's
- * header says how); a thread they never marked answers no flag and no
- * reminder. Only the member's own marks are read.
+ * by their own mark of it alone (the module's header says why); a thread
+ * they never marked answers no instant, no flag, and no reminder. Only the
+ * member's own marks are read.
  */
 export function readThreadMarks(
   userId: string,
@@ -306,27 +320,21 @@ export function readThreadMarks(
   const agentIds = [...new Set(threads.map((thread) => thread.agentId))];
   const threadIds = [...new Set(threads.map((thread) => thread.threadId))];
 
-  return Effect.map(
-    Effect.all([
-      findThreadMarks({ userId, kind, agentIds, threadIds }),
-      findChatMarks({ userId, agentIds }),
-    ]),
-    ([threadRows, chatRows]) => {
-      const marks = byAgentThenThread(threadRows);
-      const chats = new Map(chatRows.map((row) => [row.agentId, row.readThrough]));
+  return Effect.map(findThreadMarks({ userId, kind, agentIds, threadIds }), (threadRows) => {
+    const marks = byAgentThenThread(threadRows);
 
-      return threads.map(({ agentId, threadId }) => {
-        const own = marks.get(agentId)?.get(threadId);
+    return threads.map(({ agentId, threadId }) => {
+      const own = marks.get(agentId)?.get(threadId);
 
-        return {
-          agentId,
-          threadId,
-          readThrough: own?.readThrough ?? chats.get(agentId) ?? null,
-          markedUnread: own?.markedUnread ?? false,
-          remindAt: own?.remindAt ?? null,
-          remindThrough: own?.remindThrough ?? null,
-        };
-      });
-    },
-  );
+      return {
+        agentId,
+        threadId,
+        readThrough: own?.readThrough ?? null,
+        markedUnread: own?.markedUnread ?? false,
+        remindAt: own?.remindAt ?? null,
+        remindThrough: own?.remindThrough ?? null,
+        remindMessageId: own?.remindMessageId ?? null,
+      };
+    });
+  });
 }

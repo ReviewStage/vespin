@@ -167,4 +167,27 @@ describe("inboxThreadOfRow", () => {
       ["said-8", "Said at 8"],
     ]);
   });
+
+  it("lays in no message the row still carries under the key it was sent with, once the thread drawn holds it saved under its own id", () => {
+    const { digest } = inboxRowOf({
+      id: "item-1",
+      agentId: "agent-1",
+      key: "route",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "Which way?",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [message("said-1", 1), { ...message("send-key", 2), text: "Left" }],
+      postedAt: 1,
+      updatedAt: 2,
+    });
+
+    const saved = { ...message("saved-id", 2), text: "Left", clientKey: "send-key" };
+
+    expect(inboxThreadOfRow(digest, [message("said-1", 1), saved]).map(({ id }) => id)).toEqual([
+      "said-1",
+      "saved-id",
+    ]);
+  });
 });

@@ -46,13 +46,16 @@ export const SETTINGS_ROUTE = {
   /** Send feedback, as Settings' About and the iPad's Help menu open it. */
   FEEDBACK: "/settings/feedback",
   SKILLS: "/settings/skills",
-  /** One skill's file, by the `skill` and `name` it is pushed with. */
+  /** One skill's file, by the `skill` and `name` it is pushed with, and Edit in its bar where pushed `editable`. */
   SKILL: "/settings/skill",
-  /** Add skill's paste. */
-  SKILL_ADD: "/settings/skill-add",
+  /** A skill written anew from Create skill, or one the reader manages edited (`?skill=` its id). */
+  SKILL_EDIT: "/settings/skill-edit",
   /** The workspace the app works in, as the workspace switcher's Manage opens it. */
   WORKSPACE: "/settings/workspace",
 } as const;
+
+/** The `editable` a skill's page is pushed with where the reader may change the skill, which stands Edit in its bar. */
+export const EDITABLE = "true";
 
 export type SettingsRoute = (typeof SETTINGS_ROUTE)[keyof typeof SETTINGS_ROUTE];
 

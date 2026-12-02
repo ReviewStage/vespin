@@ -24,7 +24,7 @@ import {
   automationTriggerSchema,
   type GitHubTriggerEvent,
 } from "@repo/features/automation-wire";
-import type { SentryTriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
+import type { TriggerEvent, TriggerProvider } from "@repo/features/trigger-catalog";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import {
   and,
@@ -1663,7 +1663,7 @@ export function githubAutomationsOn(
 export function integrationAutomationsOn(
   organizationId: string,
   provider: TriggerProvider,
-  event: SentryTriggerEvent,
+  event: TriggerEvent,
   limit: number,
 ): TaskStoreEffect<readonly ListeningAutomation[]> {
   return findIntegrationAutomations({ organizationId, provider, event, limit });

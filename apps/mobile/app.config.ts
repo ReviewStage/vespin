@@ -18,6 +18,9 @@ import {
   CLAUDE_PATH,
   CLAUDE_VIEW_BOX,
   CURSOR_PATH,
+  GEMINI_GRADIENT,
+  GEMINI_PATH,
+  GEMINI_VIEW_BOX,
   GITHUB_PATH,
   GOOGLE_MARK_LAYERS,
   OPENAI_PATH,
@@ -37,6 +40,26 @@ import {
   withDangerousMod,
   withXcodeProject,
 } from "expo/config-plugins";
+
+/** The weights a role draws in, each a static face iOS finds by its family and weight. */
+const EMBEDDED_WEIGHTS = ["400Regular", "500Medium", "600SemiBold", "700Bold"] as const;
+
+/**
+ * Geist's italic at each of those weights, which Markdown's and a draft's
+ * emphasis asks for: React Native's iOS resolver draws no italic of its own
+ * for a custom family, so a face missing here draws upright.
+ */
+const EMBEDDED_ITALICS = EMBEDDED_WEIGHTS.map((weight) => `${weight}_Italic` as const);
+
+/** Each family's face at each of those weights, embedded at build time. */
+const EMBEDDED_FONTS = [
+  ...[...EMBEDDED_WEIGHTS, ...EMBEDDED_ITALICS].map(
+    (face) => `./node_modules/@expo-google-fonts/geist/${face}/Geist_${face}.ttf`,
+  ),
+  ...EMBEDDED_WEIGHTS.map(
+    (weight) => `./node_modules/@expo-google-fonts/geist-mono/${weight}/GeistMono_${weight}.ttf`,
+  ),
+];
 
 /**
  * The bundle identifier the App ID, the associated domain, and TestFlight are
@@ -96,7 +119,7 @@ const PNG_COLOR_TYPE_RGB = 2;
 // marks from the brand's paths: GitHub's a template SwiftUI draws in the ink
 // of the words beside it, Google's in its own four colors; and the harness
 // marks `AgentTile` draws (`HARNESS_MARK_ASSET`), Claude's spark in its own
-// clay, and OpenAI's blossom and Cursor's cube templates in the ink of the
+// clay, Gemini's spark in Google's own gradient, and OpenAI's blossom and Cursor's cube templates in the ink of the
 // row they lead.
 const IMAGE_SETS = [
   {
@@ -125,6 +148,15 @@ const IMAGE_SETS = [
     NAME: "ClaudeMark",
     LIGHT: {
       SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${CLAUDE_VIEW_BOX}"><path fill="#D97757" d="${CLAUDE_PATH}"/></svg>`,
+    },
+    TEMPLATE: false,
+  },
+  {
+    NAME: "GeminiMark",
+    LIGHT: {
+      SVG: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GEMINI_VIEW_BOX}"><defs><linearGradient id="fill" x1="${GEMINI_GRADIENT.x1}" y1="${GEMINI_GRADIENT.y1}" x2="${GEMINI_GRADIENT.x2}" y2="${GEMINI_GRADIENT.y2}" gradientTransform="${GEMINI_GRADIENT.transform}" gradientUnits="userSpaceOnUse">${GEMINI_GRADIENT.stops
+        .map(({ offset, color }) => `<stop offset="${offset}" stop-color="${color}"/>`)
+        .join("")}</linearGradient></defs><path fill="url(#fill)" d="${GEMINI_PATH}"/></svg>`,
     },
     TEMPLATE: false,
   },
@@ -279,12 +311,11 @@ const NOTIFICATION_CONTENT: AppExtension = {
   },
 };
 
-// The Live Activities' button intents, Stop on an agent's row and a voice
-// call's presses, which iOS runs in the app's process, so the app builds
-// them too, beside the widget that draws them.
-const STOP_AGENT_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "StopAgentIntent.swift" };
+// The Live Activities' button intent, a voice call's presses, which iOS
+// runs in the app's process, so the app builds it too, beside the widget
+// that draws it.
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
-const LIVE_ACTIVITY_INTENTS = [STOP_AGENT_INTENT, CALL_PRESS_INTENT] as const;
+const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
 // The intents the app alone runs: Start a task and Dictate a task, and the
 // App Shortcuts that offer them to Siri, Spotlight, and Shortcuts, which iOS
@@ -1063,6 +1094,10 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
     },
     plugins: [
       "expo-router",
+      // The app's faces, the desktop's and the web's: Geist for words and
+      // Geist Mono for code, embedded at build time so they draw offline, at
+      // each weight a role reads (`packages/ui-native/src/tokens/type.ts`).
+      ["expo-font", { fonts: EMBEDDED_FONTS }],
       // The TestFlight build takes its pushes from production APNs
       // (`aps-environment`), which the distribution profile release-ios.yml
       // exports it with allows; a simulator build is unsigned and carries no
@@ -1153,7 +1188,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
 // catalog over the rest, and the Notification Service and Content
 // Extensions, the Live Activity's widget extension, and the share extension
 // beside the app, with
-// the Stop intent the widget draws built into the app as well.
+// the call's intent the widget draws built into the app as well.
 const config = (context?: ConfigContext): ExpoConfig =>
   [NOTIFICATION_SERVICE, NOTIFICATION_CONTENT, LIVE_ACTIVITY, SHARE_EXTENSION].reduce(
     withAppExtension,

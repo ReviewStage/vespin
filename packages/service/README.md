@@ -1422,8 +1422,8 @@ session over an `agent` conversation
 (`packages/database/src/models/agent-store.ts`), and every call on it, a
 Start, a message, a Stop, a retune, or a delete's retire, is answered by the
 harness the conversation runs on (`sessionsRouter` in
-`src/agents/coder-host/runtime-sessions.ts`, over the `claudeCodeSessions`
-and `codexSessions` that `native-agent-sessions.ts` builds). An agent that ran on eve has
+`src/agents/coder-host/runtime-sessions.ts`, over the sessions
+`native-agent-sessions.ts` builds from each harness's `HARNESS_ADAPTERS` entry). An agent that ran on eve has
 ended for good: every call on it is refused as `agent-retired`, and only a
 new agent goes on from its work. Every caller reaches the session for the
 account its route resolved, whether a bearer or a browser's session cookie
@@ -2448,7 +2448,7 @@ queue's bot. The trigger's settings choose
 among them (`senders`, `moments`, `drafts`, `forks`, `prereleases` in
 `@repo/features/automation-wire`): people's events alone, every moment, and
 no draft, fork, or prerelease where it names none. A failed check on an agent's
-branch (`agent/`, or `luke/` before it) fires nothing whatever the settings say,
+branch (`agent/`) fires nothing whatever the settings say,
 since that is where an agent works and already watches its checks.
 The agent is handed the event by number, address, and branch, its title
 fenced as the event's own text to read as data, its angle brackets spelled

@@ -1,10 +1,11 @@
 import { DEFAULT_SAVE_FAILED_NOTE } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  choiceAtModel,
   choiceOn,
   contextWindowsOf,
-  effortFor,
   effortLabel,
   effortsOf,
   FAST_WORD,
@@ -13,10 +14,14 @@ import {
   windowOf,
 } from "@repo/features/model-effort";
 import {
+  choiceModelId,
+  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
   modelSearchRows,
   offeredModels,
+  readModelChoice,
+  speedsOf,
 } from "@repo/features/model-search";
 import {
   type CatalogModel,
@@ -57,7 +62,7 @@ import {
   TextLink,
 } from "@repo/ui";
 import { type UseMutationResult, useMutation } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAgentDefault, useOfferedModels } from "../account-choices.js";
 import { actMutation } from "../act-mutations.js";
 import { refusalShown, unreadShown } from "../failure-report.js";
@@ -65,16 +70,12 @@ import { modelsRetryMutation } from "../live-reads.js";
 import { OPEN_SETTINGS_LABEL } from "../open-settings.js";
 import { MODE_GLYPH } from "../tasks/agent-approvals.js";
 import {
-  choiceModelId,
   FAST_ACCESS_URL,
-  fastRestingNote,
   longWindowNote,
   MODELS_READ_FAILED,
   modelConnectFailure,
   modelConnectWords,
   modelLabel,
-  readModelChoice,
-  speedsOf,
   unrunnableChoice,
   windowLabel,
 } from "../tasks/agent-model.js";
@@ -243,16 +244,9 @@ function DefaultRows({
   const windows = contextWindowsOf(models ?? [], choice.model);
   const window = windowOf(models ?? [], choice);
 
-  /** The choice at a catalog id, at the stored effort where the model lists it, else its first, on the stored window where the model offers it. */
+  /** The choice at a catalog id, as every picker moves to one (`choiceAtModel`); the stored choice as it stands where the model lists no effort. */
   const choiceAt = (modelId: string): ModelChoice =>
-    choiceOn(
-      models ?? [],
-      {
-        model: modelId,
-        effort: effortFor(effortsOf(models ?? [], modelId), choice.effort) ?? choice.effort,
-      },
-      choice.contextWindow,
-    );
+    choiceAtModel(models ?? [], modelId, choice) ?? choice;
 
   const fastWrite = rowWrite(fastMutation, {
     ask: (fast: boolean) =>
@@ -454,7 +448,14 @@ function AgentsSection({
 }): React.JSX.Element {
   const drawn = useAgentDefault();
   const offered = useOfferedModels(signedIn);
-  const models = offered.data?.models;
+  // Note that the default is the account's, in every workspace, so Gemini's models, which only some workspaces run, are never offered for it.
+  const read = offered.data?.models;
+
+  const models = useMemo(
+    () => (read === undefined ? undefined : modelsInWorkspace(read, false)),
+    [read],
+  );
+
   const modelsFailed = offered.isError;
   // Note that the catalog's Retry is out while its mutation is pending, which the menu says while it is.
   const { mutate: retryModels, isPending: modelsRetrying } = useMutation(modelsRetryMutation());
@@ -476,6 +477,7 @@ function AgentsSection({
         <ReadFailed
           line={PAGE_LINE.FAILED}
           surface={FAILURE_SURFACE.AGENT_DEFAULTS_READ}
+          error={drawn.error}
           onRetry={() => void drawn.retry()}
         />
       ) : (

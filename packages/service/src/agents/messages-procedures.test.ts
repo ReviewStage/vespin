@@ -19,15 +19,15 @@ import { HOSTED_API_ERROR } from "@repo/features";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { Context, Effect, Option } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { messagesProcedures } from "./messages-procedures.js";
 
 const ORIGIN = "https://app.test";
 const USER_ID = "user-1";
 const AGENT_ID = randomUUID();
 
-const handle = hostedFetch({
+const handle = hostedFetchAsClient({
   messages: messagesProcedures({
     resolveUserId: (incoming) =>
       Effect.succeed(

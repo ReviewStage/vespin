@@ -9,7 +9,6 @@ import {
   animation,
   buttonStyle,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   layoutPriority,
@@ -50,6 +49,7 @@ import {
   noticeWithdrawn,
   type ShownNotice,
 } from "./failure-notice-model.js";
+import { font } from "./font.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
@@ -137,6 +137,9 @@ interface NoticeStage {
 const BarsTop = createContext<number | undefined>(undefined);
 
 const Stage = createContext<NoticeStage | undefined>(undefined);
+
+/** Whether a notice stands until it is pressed or swiped away, never going once its time is up: a fixture run's alone, as a flow presses its Undo (`FailureNoticeProvider`'s `held`). */
+const Held = createContext(false);
 
 /** The notice of the app drawn under `FailureNoticeProvider`. */
 export function useFailureNotices(): FailureNotices {
@@ -282,6 +285,7 @@ function NoticeBanner({
   readonly sheet: boolean;
 }) {
   const top = useBannerTop(sheet);
+  const held = useContext(Held);
   const { left, right } = useSafeAreaInsets();
   const [drawn, setDrawn] = useState<ShownNotice | undefined>(notice);
   // Whether the banner stands in its place, or above it as it arrives and leaves.
@@ -329,7 +333,8 @@ function NoticeBanner({
           : STANDS_FOR.WITH_PRESS;
 
       setArrived(true);
-      stay = setTimeout(() => leave(notice.serial), SLIDE_MS + stands);
+
+      if (!held) stay = setTimeout(() => leave(notice.serial), SLIDE_MS + stands);
     };
 
     AccessibilityInfo.isScreenReaderEnabled().then(arrive, () => arrive(false));
@@ -339,7 +344,7 @@ function NoticeBanner({
       live = false;
       clearTimeout(stay);
     };
-  }, [notice, leave]);
+  }, [notice, leave, held]);
 
   const swipe = useMemo(
     () =>
@@ -384,7 +389,14 @@ function NoticeBanner({
  * and in the sheet on top while one does (`FailureNoticeLayer`), since a
  * sheet is a view of its own over the root, which would hide it.
  */
-export function FailureNoticeProvider({ children }: { readonly children: ReactNode }) {
+export function FailureNoticeProvider({
+  children,
+  held = false,
+}: {
+  readonly children: ReactNode;
+  /** Whether each notice stands until it is pressed or swiped away, for a fixture run whose flow presses its Undo or Try again, which a loaded simulator reached after its six seconds were up (`maestro/undo.yaml`); never a real launch's. */
+  readonly held?: boolean;
+}) {
   const [state, setState] = useState(NO_NOTICE);
   const [layers, setLayers] = useState<readonly string[]>([]);
   const [bars, setBars] = useState<readonly { readonly place: string; readonly top: number }[]>([]);
@@ -427,16 +439,18 @@ export function FailureNoticeProvider({ children }: { readonly children: ReactNo
 
   return (
     <Notices value={notices}>
-      <Stage value={stage}>
-        {children}
-        <BarsTop value={bars.at(-1)?.top}>
-          <NoticeBanner
-            notice={top === undefined ? state.shown : undefined}
-            onGone={gone}
-            sheet={false}
-          />
-        </BarsTop>
-      </Stage>
+      <Held value={held}>
+        <Stage value={stage}>
+          {children}
+          <BarsTop value={bars.at(-1)?.top}>
+            <NoticeBanner
+              notice={top === undefined ? state.shown : undefined}
+              onGone={gone}
+              sheet={false}
+            />
+          </BarsTop>
+        </Stage>
+      </Held>
     </Notices>
   );
 }

@@ -4,8 +4,13 @@ import { Host, Spacer } from "@expo/ui/swift-ui";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { StyleSheet } from "react-native";
-import { BAR_KIND, barSubtitle } from "./interactions.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import { BAR_KIND, type BarTitleMark, barSubtitle } from "./interactions.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET } from "./mark-look.js";
 
 const styles = StyleSheet.create({
@@ -28,9 +33,22 @@ type BarFace = {
 
 /** The asset catalog's picture `face` names: the Manager's face, or the harness's mark; none where it names neither. */
 function faceAsset({ face, harness, working }: BarFace): string | undefined {
-  if (face !== undefined) return managerFaceAsset(face, working);
+  // Note that a Lucide face stands in the bar as its glyph, in the bar's own ink.
+  if (face !== undefined) return managerFaceGlyph(face) ?? managerFaceAsset(face, working);
 
   return harness === undefined ? undefined : HARNESS_MARK_ASSET[harness];
+}
+
+/** A Manager's emoji face as the bar draws it in its picture's place, its disc in its fill's light and dark shades inside its hairline in the light; none for a character or any other agent. */
+function emojiMark(face: ManagerFace | undefined): BarTitleMark["emoji"] {
+  if (face?.emoji === undefined) return undefined;
+
+  return {
+    emoji: face.emoji,
+    fill: managerFaceFill(face, false),
+    fillDark: managerFaceFill(face, true),
+    edge: managerFaceEdge(false) ?? "",
+  };
 }
 
 /**
@@ -53,7 +71,11 @@ export function StackSubtitle({
   readonly face?: BarFace | undefined;
 }) {
   const asset = face === undefined ? undefined : faceAsset(face);
-  const mark = face === undefined || asset === undefined ? undefined : { title: face.title, asset };
+
+  const mark =
+    face === undefined || asset === undefined
+      ? undefined
+      : { title: face.title, asset, emoji: emojiMark(face.face) };
 
   return (
     <Host style={styles.probe} modifiers={[barSubtitle(BAR_KIND.STACK, words, leading, mark)]}>

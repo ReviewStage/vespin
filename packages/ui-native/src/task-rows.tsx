@@ -16,7 +16,6 @@ import {
   buttonStyle,
   clipped,
   disabled,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
@@ -24,6 +23,7 @@ import {
   listRowInsets,
   listRowSeparator,
   monospacedDigit,
+  onGeometryChange,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
 import type { PullRequestState } from "@repo/features/agent-wire";
@@ -47,11 +47,12 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useContext } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
@@ -76,14 +77,15 @@ import {
   useNestColumn,
 } from "./list-row.js";
 import { MARKDOWN_LOOK, Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
+import type { MarkedWords } from "./markdown-model.js";
 import { AgentTile, Avatar, type Face, FailedMark, ToneGlyph, WorkingMark } from "./marks.js";
 import { useServiceReached } from "./offline-read-model.js";
 import { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 import type { PictureRef } from "./picture-source.js";
 import { ProblemLine } from "./problem-line.js";
 import { useRollingCount } from "./rolling-count.js";
-import { RowSidebarPickedContext } from "./row-open.js";
 import type { RowPreview } from "./row-preview-model.js";
+import { useImageInk, useRowInk } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -110,9 +112,16 @@ function linkInk(colors: BrandColors, tone: LinkRowTone): string {
   return colors.TEXT_BODY;
 }
 
-/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures. */
-function EndWords({ words, ink }: { readonly words: string; readonly ink?: string | undefined }) {
+/** A row's words at the line's end, in the time's style, in the muted ink or the one given, with tabular figures, and on the sidebar's selection in the selection's one ink. */
+function EndWords({
+  words,
+  ink: given,
+}: {
+  readonly words: string;
+  readonly ink?: string | undefined;
+}) {
   const colors = useColors();
+  const ink = useRowInk(given ?? colors.TEXT_MUTED);
   // Note that at an accessibility size the end stands under the title with the row's width, so a long name, such as a device's, wraps to a second line rather than being cut.
   const lines = useAccessibilitySize() ? 2 : 1;
 
@@ -121,7 +130,7 @@ function EndWords({ words, ink }: { readonly words: string; readonly ink?: strin
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(ink ?? colors.TEXT_MUTED),
+        foregroundStyle(ink),
         lineLimit(lines),
       ]}
     >
@@ -140,7 +149,15 @@ function LeadGlyph({
   readonly ink: string;
   readonly textStyle?: (typeof TYPE_ROLE)[keyof typeof TYPE_ROLE];
 }) {
-  return <Image {...glyphImage(symbol)} color={ink} modifiers={[font({ textStyle })]} />;
+  const drawn = useImageInk(ink);
+
+  return (
+    <Image
+      {...glyphImage(symbol)}
+      {...drawn.color}
+      modifiers={[font({ textStyle }), ...drawn.modifiers]}
+    />
+  );
 }
 
 /**
@@ -191,17 +208,47 @@ type TaskHeadProps = {
   readonly following?: PageFollowing | undefined;
   /** What a press on each of its chips offers, where the reader may change that field. */
   readonly menus?: StandingMenus | undefined;
+  /** Told whether the head has scrolled wholly under the bar, each time that turns, so the bar may name the task once its heading is out of sight; none where nothing listens. */
+  readonly onUnderBar?: ((under: boolean) => void) | undefined;
 };
+
+/**
+ * Tells `onUnderBar` whether the head stands wholly above where it first
+ * stood, at the list's top under the bar, each time that turns. Note that
+ * the first frame SwiftUI reports is taken as that place, since the page
+ * opens at its top, and a pull down only moves the head below it.
+ */
+function useUnderBar(onUnderBar: ((under: boolean) => void) | undefined) {
+  // Note that where the head first stood and whether it is under the bar are kept across frames in one holder of the hook's own, since only a turn is told.
+  const [seen] = useState<{ rest: number | undefined; under: boolean }>(() => ({
+    rest: undefined,
+    under: false,
+  }));
+
+  if (onUnderBar === undefined) return [];
+
+  return [
+    onGeometryChange(({ y, height }) => {
+      seen.rest ??= y;
+      const now = y + height <= seen.rest;
+
+      if (now === seen.under) return;
+      seen.under = now;
+      onUnderBar(now);
+    }),
+  ];
+}
 
 /**
  * A task's head as the first row of its page: its name as the page's
  * heading, its status, priority and assignee as small chips, each opening
  * the menu of its field's values where it carries one, who follows
  * it as a chip that opens them, and who created it. Its path stands in the
- * bar above.
+ * bar above until it scrolls under the bar (`onUnderBar`).
  */
 export function TaskHead(props: TaskHeadProps) {
   const { name, status, priority, assignee, createdBy, following, menus } = props;
+  const watched = useUnderBar(props.onUnderBar);
 
   return (
     <VStack
@@ -211,6 +258,7 @@ export function TaskHead(props: TaskHeadProps) {
         listRowSeparator("hidden"),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        ...watched,
       ]}
     >
       <PageHeader
@@ -688,7 +736,7 @@ type PlaceRowProps = {
 
 /**
  * A place an iPad's sidebar goes to, as the panel's sidebar heads its tasks
- * with Search, Inbox, Tasks, Automations and Merge queue: its glyph, its
+ * with Search, Inbox, Tasks and Automations: its glyph, its
  * name, and what waits there. It is picked through its list, as a task's
  * row is, so the place in front stands on the list's selected fill, as
  * Mail's mailboxes stand in its sidebar.
@@ -696,8 +744,6 @@ type PlaceRowProps = {
 export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
   const colors = useColors();
   const counted = count !== undefined && count > 0;
-  // Note that a selected place's count stands in the accent fill's own ink, as iOS's sidebar draws a count white on its accent, since the attention ink is copper and vanishes on the copper fill.
-  const selected = useContext(RowSidebarPickedContext) === id;
 
   return (
     <RowFrame
@@ -717,10 +763,8 @@ export function PlaceRow({ id, symbol, label, count }: PlaceRowProps) {
           ink={colors.TEXT_BODY}
           end={
             counted ? (
-              <EndWords
-                words={String(count)}
-                ink={selected ? colors.ON_ACCENT : colors.ATTENTION}
-              />
+              // Note that a selected place's count stands in the selection's one ink (`EndWords`), as iOS's sidebar turns a count with its selection, since the attention ink is copper and vanished on the copper fill.
+              <EndWords words={String(count)} ink={colors.ATTENTION} />
             ) : null
           }
         />
@@ -934,6 +978,9 @@ type WordsRowProps = {
   readonly reactions?: readonly ReactionPill[] | undefined;
   /** Whether the words stand cut to their first dozen lines or so, fading into the ground at their foot, as a long pull request description stands until Show more. */
   readonly folded?: boolean | undefined;
+  /** The words comment threads stand on, by offsets into the words, each underlined and opening its thread on a press (`onOpenMarked`); none marks nothing. */
+  readonly marked?: readonly MarkedWords[] | undefined;
+  readonly onOpenMarked?: ((id: string) => void) | undefined;
 };
 
 /**
@@ -1120,6 +1167,8 @@ export function WordsRow({
   menuGroups = [],
   reactions,
   edge = WORDS_EDGE.PAGE,
+  marked,
+  onOpenMarked,
 }: WordsRowProps) {
   const colors = useColors();
   const inset = useRowInset();
@@ -1149,6 +1198,8 @@ export function WordsRow({
             fileAt={fileAt}
             linkStanding={linkStanding}
             githubWords={githubWords}
+            marked={marked}
+            onOpenMarked={onOpenMarked}
             headings
             diagrams
           />

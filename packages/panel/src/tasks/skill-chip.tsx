@@ -9,10 +9,8 @@ import {
 } from "@repo/features/skill-mention";
 import { skillWord } from "@repo/features/skill-word";
 import { isSlashCommand } from "@repo/features/slash-command";
-import { EXPERIMENT } from "@repo/settings";
 import { afterPaint } from "@repo/ui/after-paint";
 import type { MarkdownComponents, MarkdownNodeProps } from "@repo/ui/markdown";
-import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -23,10 +21,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { KeptFileChips, WordFilesOf } from "./agent-pictures.js";
-import { CommandRef, sentCommands } from "./command-ref.js";
-import { WordFilesContext } from "./file-chips.js";
+import { CommandRef, SENT_COMMAND_NAMES } from "./command-ref.js";
+import { markedPictureFiles, WordFilesContext } from "./file-chips.js";
 import type { SkillSource } from "./skill-picker.js";
 import { opensFile, SkillRef, type SkillSubject, type SkillWithFile } from "./skill-ref.js";
 import { type TranscriptElement, TranscriptWords } from "./transcript-blocks.js";
@@ -286,11 +283,8 @@ export function SentWords({
   const skills = useKnownSkills(holdsSlashWord(text));
   const files = useContext(WordFilesContext);
 
-  const goalsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.GOALS) }).data === true;
-
-  // Note that the command a message opens with is its chip even where a skill shares its name, since the command is what ran; `/goal` is words while the Goals experiment is off.
-  const leading = leadingCommandToken(text, sentCommands(goalsOn));
+  // Note that the command a message opens with is its chip even where a skill shares its name, since the command is what ran.
+  const leading = leadingCommandToken(text, SENT_COMMAND_NAMES);
 
   const chips = [
     ...(leading === undefined ? [] : [commandChip(text, leading)]),
@@ -325,8 +319,11 @@ export interface SentMessageBody {
 
 /**
  * A message a person sent, as every surface draws one: each file its words
- * name stands in them as its chip, the rest in its files' row, and its Copy
- * carries them. While it is on its way its files wear the upload's cover.
+ * name stands in them as its chip, and each picture as its chip whether
+ * they named it or not, one they never named at their start
+ * (`markedPictureFiles`); the other files stand in its files' row, and its
+ * Copy carries them. While it is on its way its files wear the upload's
+ * cover.
  */
 export function SentMessage({
   files,
@@ -339,11 +336,13 @@ export function SentMessage({
   sending?: boolean;
   children: (body: SentMessageBody) => ReactNode;
 }): ReactNode {
+  const marked = useMemo(() => markedPictureFiles(words, files), [words, files]);
+
   return (
-    <WordFilesOf files={files} words={words} sending={sending}>
+    <WordFilesOf files={marked.files} words={marked.words} sending={sending}>
       {children({
-        files: <KeptFileChips files={files} sending={sending} />,
-        words: words === "" ? null : <SentWords text={words} />,
+        files: <KeptFileChips files={marked.files} sending={sending} />,
+        words: marked.words === "" ? null : <SentWords text={marked.words} />,
       })}
     </WordFilesOf>
   );

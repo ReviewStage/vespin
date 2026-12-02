@@ -11,10 +11,13 @@
 // than UIKit's `.zoom` transition, which never finished out of the app's
 // thumbnails on iOS 27, leaving the picture hidden behind it. The picture's full
 // size is read and decoded off the main thread and swapped in once it lands.
-// A pinch or a double tap zooms, a tap hides or shows the bars, the bar names
-// who showed it and when, and Share opens the system's sheet, which holds Copy
-// and Save Image. A swipe sideways steps through the other pictures of the
-// same thread, message, or description, and the text in a picture, such as a
+// A pinch or a double tap zooms, a zoomed picture pans only across itself
+// and its edge hands a swipe on to the next, a tap fades the bars and the
+// status bar out or in, even over a screenshot's words, the bar names who
+// showed it and when, its caption stands over the foot of the screen above
+// the toolbar and fades with the bars, and Share opens the system's sheet,
+// which holds Copy and Save Image. A swipe sideways steps through the other
+// pictures of the same thread, message, or description, and the text in a picture, such as a
 // screenshot's, can be selected and copied with Live Text. Files other than
 // pictures still open in Quick Look.
 
@@ -27,6 +30,9 @@ private let mostZoom: CGFloat = 4
 
 /// How far a double tap zooms in.
 private let doubleTapZoom: CGFloat = 2.5
+
+/// How long the bars fade out or in on a tap, in seconds.
+private let barFadeSeconds: TimeInterval = 0.25
 
 /// How far up the view tree a thumbnail's image view is looked for from the view a press lands on.
 private let ancestorReach = 6
@@ -108,22 +114,36 @@ private func bytes(at url: URL) async throws -> Data {
 /// Space between two pictures as a swipe pages from one to the next, as Photos stands them apart.
 private let pageGap: CGFloat = 20
 
-/// One picture of the set: where it is read from, its thumbnail's place in the window, the bar's words, and the bitmap its thumbnail draws, where it is on screen.
+/// How far the caption's words stand inside its box, in points.
+private let captionPadding: CGFloat = 10
+
+/// How far the caption's box stands above the toolbar, in points.
+private let captionGap: CGFloat = 8
+
+/// The widest the caption's box stands, in points, so its lines stay readable on an iPad.
+private let captionMostWidth: CGFloat = 560
+
+/// One picture of the set: where it is read from, its thumbnail's place in the window, the bar's words, its caption, and the bitmap its thumbnail draws, where it is on screen.
 struct PictureEntry {
   let source: URL
   let place: CGRect
   let title: String
   let subtitle: String?
+  let caption: String?
   let first: UIImage?
 }
 
 /// One picture full screen: a scroll view zooming its image, read at full size and decoded off the main thread, with Live Text over it.
-final class PicturePage: UIViewController, UIScrollViewDelegate {
+final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
   let entry: PictureEntry
   let index: Int
   private let scroll = UIScrollView()
   private let imageView = UIImageView()
   private let liveText = ImageAnalysisInteraction()
+  private let tap = UITapGestureRecognizer()
+  private let doubleTap = UITapGestureRecognizer()
+  /// Whether words stood selected as the tap's touch came down, before Live Text's own tap cleared them.
+  private var selectedAtTouch = false
   private let onTap: () -> Void
 
   init(entry: PictureEntry, index: Int, onTap: @escaping () -> Void) {
@@ -177,11 +197,13 @@ final class PicturePage: UIViewController, UIScrollViewDelegate {
     imageView.accessibilityLabel = entry.title
     scroll.addSubview(imageView)
 
-    let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+    doubleTap.addTarget(self, action: #selector(doubleTapped(_:)))
     doubleTap.numberOfTapsRequired = 2
+    doubleTap.delegate = self
     scroll.addGestureRecognizer(doubleTap)
-    let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+    tap.addTarget(self, action: #selector(tapped(_:)))
     tap.require(toFail: doubleTap)
+    tap.delegate = self
     scroll.addGestureRecognizer(tap)
 
     readFullSize()
@@ -189,11 +211,27 @@ final class PicturePage: UIViewController, UIScrollViewDelegate {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    // Note that the image stands as large as the screen while it isn't zoomed, so a turn of the device fits it anew.
-    guard !zoomedIn else { return }
-    imageView.frame = scroll.bounds
-    scroll.contentSize = scroll.bounds.size
+    // Note that a turn of the device fits the picture anew while it isn't zoomed, and centers it anew at its zoom while it is, so none of it stands out of reach.
+    if zoomedIn { centerPicture() } else { fitPicture() }
   }
+
+  /// Sizes the image view to the picture fitted inside the screen, so a zoom pans across the picture alone and stops at its edges, where a swipe goes on to the next page.
+  private func fitPicture() {
+    scroll.zoomScale = scroll.minimumZoomScale
+    let size = imageView.image.map { fitted($0.size, in: scroll.bounds).size } ?? scroll.bounds.size
+    imageView.frame = CGRect(origin: .zero, size: size)
+    scroll.contentSize = size
+    centerPicture()
+  }
+
+  /// Centers the picture on any side where it stands narrower than the screen, as it does unzoomed or zoomed only a little.
+  private func centerPicture() {
+    let x = max(0, (scroll.bounds.width - scroll.contentSize.width) / 2)
+    let y = max(0, (scroll.bounds.height - scroll.contentSize.height) / 2)
+    imageView.center = CGPoint(x: scroll.contentSize.width / 2 + x, y: scroll.contentSize.height / 2 + y)
+  }
+
+  func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
@@ -213,9 +251,11 @@ final class PicturePage: UIViewController, UIScrollViewDelegate {
     }
     Task { [weak self] in
       do {
-        guard let ready = try await read.value else { return }
-        self?.imageView.image = ready
-        await self?.readWords(of: ready)
+        guard let ready = try await read.value, let self else { return }
+        imageView.image = ready
+        // Note that a picture opened with no thumbnail to draw from is fitted only now that its size is known.
+        if !zoomedIn { fitPicture() }
+        await readWords(of: ready)
       } catch {
         NSLog("The picture viewer could not read its picture at full size.")
       }
@@ -238,7 +278,32 @@ final class PicturePage: UIViewController, UIScrollViewDelegate {
     }
   }
 
-  @objc private func tapped() { onTap() }
+  /// Whether `gesture` is one of Live Text's, which stand on the views it lays inside the image view rather than on the image view itself.
+  private func isLiveText(_ gesture: UIGestureRecognizer) -> Bool {
+    gesture.view?.isDescendant(of: imageView) ?? false
+  }
+
+  /// Note that the tap recognizes beside Live Text's own, which stands over the whole picture once it found words, so a tap on a screenshot still shows or hides the bars, the first after Live Text joins among them, which Live Text's own tap otherwise took.
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    gesture === tap && isLiveText(other)
+  }
+
+  /// Note that Live Text's taps wait for the double tap to fail, so a double tap on words zooms, as Photos' does, rather than selecting a word; its long press and drags, which select words, never wait.
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+    gesture === doubleTap && isLiveText(other) && !(other is UILongPressGestureRecognizer) && !(other is UIPanGestureRecognizer)
+  }
+
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if gesture === tap { selectedAtTouch = liveText.hasActiveTextSelection }
+    return true
+  }
+
+  /// Shows or hides the bars, unless the tap was Live Text's: one clearing selected words, or one opening a link, address, or date, which a tap opens only while the Live Text button highlights them.
+  @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+    let opensDetector = liveText.selectableItemsHighlighted && liveText.hasDataDetector(at: gesture.location(in: imageView))
+    guard !selectedAtTouch, !opensDetector else { return }
+    onTap()
+  }
 
   @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
     if zoomedIn {
@@ -256,6 +321,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
   private var barsHidden = false
+  /// The caption of the picture shown, over the foot of the screen, on the system's material so it reads over any picture.
+  private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+  private let captionLabel = UILabel()
   /// The zoom it opens and closes with, held here since UIKit holds a transitioning delegate weakly.
   var zoom: PictureZoom?
 
@@ -294,6 +362,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     view.backgroundColor = ground.withAlphaComponent(left)
     navigationController?.navigationBar.alpha = left
     navigationController?.toolbar.alpha = left
+    // Note that the caption follows the drag only while the bars stand, so a spring back never brings it over a page whose bars are hidden.
+    if !barsHidden { captionBox.alpha = left }
   }
 
   override func viewDidLoad() {
@@ -316,6 +386,52 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     )
     share.accessibilityIdentifier = "picture-viewer-share"
     toolbarItems = [share, UIBarButtonItem(systemItem: .flexibleSpace)]
+
+    placeCaption()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    // Note that the caption's words wrap at the widest its box may stand, set once the margins are known, since a label wrapping inside a box that hugs it reads no width of its own.
+    let wraps = min(view.layoutMarginsGuide.layoutFrame.width, captionMostWidth) - captionPadding * 2
+    guard wraps > 0, captionLabel.preferredMaxLayoutWidth != wraps else { return }
+    captionLabel.preferredMaxLayoutWidth = wraps
+    view.setNeedsLayout()
+  }
+
+  /// Stands the caption's box over the foot of the screen, above the toolbar, its words wrapping whole in the footnote style as the panel's caption wraps.
+  /// Note that it is pinned to the safe area, which the toolbar raises while it stands; the toolbar is hidden only once the caption has faded and shown before it fades in, so the caption never moves while seen.
+  private func placeCaption() {
+    captionBox.layer.cornerRadius = 12
+    captionBox.layer.cornerCurve = .continuous
+    captionBox.clipsToBounds = true
+    captionBox.translatesAutoresizingMaskIntoConstraints = false
+    captionBox.accessibilityIdentifier = "picture-viewer-caption"
+    // Note that the caption takes no touch, so a tap on it still shows or hides the bars and a swipe from it still pages, as both land on the picture beneath.
+    captionBox.isUserInteractionEnabled = false
+    view.addSubview(captionBox)
+
+    captionLabel.font = .preferredFont(forTextStyle: .footnote)
+    captionLabel.adjustsFontForContentSizeCategory = true
+    captionLabel.textColor = .label
+    captionLabel.numberOfLines = 0
+    captionLabel.textAlignment = .natural
+    captionLabel.translatesAutoresizingMaskIntoConstraints = false
+    captionBox.contentView.addSubview(captionLabel)
+
+    let margins = view.layoutMarginsGuide
+    let widest = captionBox.widthAnchor.constraint(lessThanOrEqualToConstant: captionMostWidth)
+    NSLayoutConstraint.activate([
+      captionLabel.topAnchor.constraint(equalTo: captionBox.contentView.topAnchor, constant: captionPadding),
+      captionLabel.bottomAnchor.constraint(equalTo: captionBox.contentView.bottomAnchor, constant: -captionPadding),
+      captionLabel.leadingAnchor.constraint(equalTo: captionBox.contentView.leadingAnchor, constant: captionPadding),
+      captionLabel.trailingAnchor.constraint(equalTo: captionBox.contentView.trailingAnchor, constant: -captionPadding),
+      captionBox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      captionBox.leadingAnchor.constraint(greaterThanOrEqualTo: margins.leadingAnchor),
+      captionBox.trailingAnchor.constraint(lessThanOrEqualTo: margins.trailingAnchor),
+      captionBox.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -captionGap),
+      widest,
+    ])
   }
 
   private func page(_ index: Int) -> PicturePage {
@@ -329,6 +445,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let place = entries.count > 1 ? "\(index + 1) of \(entries.count)" : nil
     let under = [entry.subtitle, place].compactMap { $0 }
     navigationItem.subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
+    // Note that a picture with no caption stands no box, and one shown while the bars are hidden keeps its box hidden until a tap shows them.
+    captionLabel.text = entry.caption
+    captionBox.isHidden = entry.caption == nil || barsHidden
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
@@ -345,14 +464,36 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if completed, let at = shown?.index { name(at) }
   }
 
+  /// Fades the bars and the status bar out or in together with the ground, as Photos does, rather than sliding them away; the bars are hidden once faded, so VoiceOver passes them by.
   private func toggleBars() {
     barsHidden.toggle()
-    navigationController?.setNavigationBarHidden(barsHidden, animated: true)
-    navigationController?.setToolbarHidden(barsHidden, animated: true)
-    UIView.animate(withDuration: 0.25) {
+    guard let stack = navigationController else { return }
+    let hiding = barsHidden
+    let captioned = shown?.entry.caption != nil
+    if !hiding {
+      stack.navigationBar.alpha = 0
+      stack.toolbar.alpha = 0
+      stack.setNavigationBarHidden(false, animated: false)
+      stack.setToolbarHidden(false, animated: false)
+      captionBox.alpha = 0
+      captionBox.isHidden = !captioned
+      // Note that the caption is laid out over the toolbar now, while it is clear, so it fades in where it stays.
+      view.layoutIfNeeded()
+    }
+    UIView.animate(withDuration: barFadeSeconds, animations: {
+      stack.navigationBar.alpha = hiding ? 0 : 1
+      stack.toolbar.alpha = hiding ? 0 : 1
+      self.captionBox.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
-    }
+    }, completion: { _ in
+      // Note that a tap again before the fade ended leaves the bars to that tap.
+      guard hiding, self.barsHidden else { return }
+      stack.setNavigationBarHidden(true, animated: false)
+      stack.setToolbarHidden(true, animated: false)
+      // Note that the faded caption is hidden too, so VoiceOver passes it by with the bars.
+      self.captionBox.isHidden = true
+    })
   }
 
   /// A drag down begins only on a picture that isn't zoomed in, and only downward, so a zoomed picture pans and a sideways swipe stays the pages'.
@@ -404,6 +545,7 @@ struct ShownPicture: Record {
   @Field var height: Double = 0
   @Field var title: String = ""
   @Field var subtitle: String?
+  @Field var caption: String?
 }
 
 /// The viewer's zoom, as Photos' runs: a copy of the picture flies from the thumbnail's place to the screen while the viewer's page fades in, and back into the thumbnail as it closes, from wherever a drag left it; with no thumbnail to fly from or to, or with Reduce Motion on, the page cross-fades.
@@ -497,7 +639,9 @@ public final class PictureViewerModule: Module {
       let entries = pictures.compactMap { shown -> PictureEntry? in
         guard let source = URL(string: shown.uri) else { return nil }
         let place = CGRect(x: shown.x, y: shown.y, width: shown.width, height: shown.height)
-        return PictureEntry(source: source, place: place, title: shown.title, subtitle: shown.subtitle, first: thumbnail(at: place, in: window)?.image)
+        // Note that an empty caption stands as none, as the panel draws none.
+        let caption = shown.caption.flatMap { $0.isEmpty ? nil : $0 }
+        return PictureEntry(source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, first: thumbnail(at: place, in: window)?.image)
       }
       guard entries.count == pictures.count else { return false }
 

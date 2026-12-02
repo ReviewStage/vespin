@@ -14,16 +14,19 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { type MacOffer, MODEL_PROVIDER } from "@repo/features/models-wire";
-import type { ListedPullRequest, TaskRunsOnRequest } from "@repo/features/task-wire";
+import type { ListedPullRequest, TaskRunsOnRequest, TaskSummary } from "@repo/features/task-wire";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
-import { act } from "react";
+import { EVERY_WORKSPACE } from "@repo/host/app-state";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { agentTab } from "@repo/ui/tab-strip-model";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
+import { runAppCommand } from "../app-commands.js";
 import {
   AGENT_RENAME_TERMS,
   type AgentRenameAsk,
@@ -143,6 +146,8 @@ const SONNET = "anthropic/claude-sonnet-5.5";
 interface ManagerWork {
   readonly agents: readonly ListedAgent[];
   readonly pullRequests: readonly ListedPullRequest[];
+  /** The tasks the agents stand on, where a test reads them. */
+  readonly tasks?: readonly TaskSummary[];
 }
 
 /** No work of a Manager's beyond what the list carries already. */
@@ -169,9 +174,8 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The sidebar over the workspace, the experiment as given, the live list carrying both Managers among agents that are not, a Manager's page opened as `opened` hears it, and `openId`'s page standing open where one is named; the account signed in where `choices` are given, holding them, or with them not yet read where they are null. */
+/** The sidebar over the workspace, the live list carrying both Managers among agents that are not, a Manager's page opened as `opened` hears it, and `openId`'s page standing open where one is named; the account signed in where `choices` are given, holding them, or with them not yet read where they are null. */
 async function mountSidebar(
-  on: boolean,
   opened: string[],
   openId?: string,
   pinned: readonly string[] = [],
@@ -184,7 +188,7 @@ async function mountSidebar(
   const account = signedInAs({ id: ACCOUNT_ID, email: "ada@example.com", name: "Ada" }).account;
 
   handState(
-    { [EXPERIMENT.MANAGERS]: on },
+    {},
     choices === undefined
       ? {}
       : choices === null
@@ -198,6 +202,7 @@ async function mountSidebar(
   fakeActPort(fakeActPortCalls());
 
   const tasks = tasksControl({
+    tasks: work.tasks ?? [],
     workspaces: [WORKSPACE],
     workspace: WORKSPACE,
     listedAgents: [MANAGER, ...NOT_MANAGERS, BILLING, ...work.agents],
@@ -251,7 +256,7 @@ async function mountSidebar(
 
 test("Managers lists the workspace's unarchived Managers of the live list alone, newest first, and a row opens its Manager's page", async () => {
   const opened: string[] = [];
-  const sidebar = await mountSidebar(true, opened);
+  const sidebar = await mountSidebar(opened);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   assert.ok(list, "the Managers section is drawn");
@@ -314,7 +319,7 @@ test("a Manager's row hangs the Manager's card: where it stands, how many of the
   });
 
   // Note that one agent it started works and one has ended, and one of their pull requests is open and one merged, so the card counts one of each.
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], [], {
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
     agents: [running, ended],
     pullRequests: [
       pullRequest(running, 7, PULL_REQUEST_STATE.OPEN),
@@ -338,7 +343,7 @@ test("a Manager's row hangs the Manager's card: where it stands, how many of the
 });
 
 test("View options' Sort by keeps the sort on the account, whose sort lists the Manager that moved last first", async () => {
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   const written = hearViewChoices();
   const list = sidebar.querySelector('nav[aria-label="Managers"]') ?? assert.fail("Managers");
   const order = () => list.textContent?.indexOf("Frontend Manager") ?? -1;
@@ -375,7 +380,7 @@ test("View options' Sort by keeps the sort on the account, whose sort lists the 
     for (const root of roots.splice(0)) root.unmount();
   });
 
-  const sorted = await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, [
+  const sorted = await mountSidebar([], undefined, [], [], [], [], NO_WORK, [
     sortChoice(MANAGER_SORT.RECENT_ACTIVITY),
   ]);
 
@@ -394,7 +399,7 @@ test("a Managers sort this Mac kept itself moves up to the account once, and lea
     JSON.stringify({ [WORKSPACE.id]: MANAGER_SORT.NAME }),
   );
   const written = hearViewChoices();
-  await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   await settleQueries();
 
   assert.deepEqual(
@@ -413,7 +418,7 @@ test("a Managers sort the account refused to keep stays on this Mac, for the nex
     ...fakeActPortCalls(),
     [ACT_KIND.VIEW_CHOICE_WRITE]: () => Promise.reject(refusedOnPort("Not kept.")),
   });
-  await mountSidebar(true, [], undefined, [], [], [], [], NO_WORK, []);
+  await mountSidebar([], undefined, [], [], [], [], NO_WORK, []);
   await settleQueries();
 
   assert.equal(
@@ -424,7 +429,7 @@ test("a Managers sort the account refused to keep stays on this Mac, for the nex
 
 test("a Manager the reader pinned stands under Pinned alone, leaving Managers, and opens its page from there", async () => {
   const opened: string[] = [];
-  const sidebar = await mountSidebar(true, opened, undefined, [FRONTEND]);
+  const sidebar = await mountSidebar(opened, undefined, [FRONTEND]);
   const pins = sidebar.querySelector('nav[aria-label="Pinned"]');
   const managers = sidebar.querySelector('nav[aria-label="Managers"]');
 
@@ -443,14 +448,8 @@ test("a Manager the reader pinned stands under Pinned alone, leaving Managers, a
   assert.deepEqual(opened, [FRONTEND]);
 });
 
-test("Managers stands nowhere while the workspace has the experiment off", async () => {
-  const sidebar = await mountSidebar(false, []);
-
-  assert.equal(sidebar.querySelector('nav[aria-label="Managers"]'), null);
-});
-
 test("Managers folded leaves the open Manager's row standing and folds the rest away", async () => {
-  const sidebar = await mountSidebar(true, [], FRONTEND);
+  const sidebar = await mountSidebar([], FRONTEND);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   assert.ok(list, "the Managers section is drawn");
@@ -470,7 +469,7 @@ test("Managers folded leaves the open Manager's row standing and folds the rest 
 
 test("a face picked before the account's choices are read is kept first among the faces the account picked last, though its picker was put away", async () => {
   const faced: { agentId: string; face: ManagerFace }[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], [], [], faced, NO_WORK, null);
+  const sidebar = await mountSidebar([], undefined, [], [], [], faced, NO_WORK, null);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -539,7 +538,7 @@ test("a face picked before the account's choices are read is kept first among th
 test("a Manager's row's Change face opens its name's field with the face's picker open, a face picked there is changed and hands the focus back to the name, and Escape ends the edit", async () => {
   const faced: { agentId: string; face: ManagerFace }[] = [];
   const renamed: AgentRenameAsk[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], renamed, [], faced);
+  const sidebar = await mountSidebar([], undefined, [], renamed, [], faced);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -608,7 +607,7 @@ test("a Manager's row's Change face opens its name's field with the face's picke
 test("a Manager's row's Settings… opens its settings, whose name renames it in place and whose model chip changes its model as picked", async () => {
   const renamed: AgentRenameAsk[] = [];
   const chosen: { agentId: string; model: string }[] = [];
-  const sidebar = await mountSidebar(true, [], undefined, [], renamed, chosen);
+  const sidebar = await mountSidebar([], undefined, [], renamed, chosen);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
 
   const row =
@@ -701,8 +700,9 @@ function newManagerTask({
  * button by its name, and type the Manager's name.
  */
 async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnRequest) {
-  handState({ [EXPERIMENT.MANAGERS]: true });
-  handHostReads({
+  handState({});
+
+  const reads = handHostReads({
     models: {
       rows: {
         models: [
@@ -721,7 +721,13 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     }),
   });
 
-  const created: { idempotencyKey: string; name: string; runsOn: unknown }[] = [];
+  const created: {
+    idempotencyKey: string;
+    name: string;
+    runsOn: unknown;
+    repositories: readonly string[];
+  }[] = [];
+
   fakeActPort({
     ...fakeActPortCalls(),
     [ACT_KIND.AGENTS_CREATE_MANAGER]: (request) => {
@@ -781,7 +787,7 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     });
   };
 
-  return { created, draw, button, press, name };
+  return { created, reads, draw, button, press, name };
 }
 
 test("a Create sent again after an edit is a request of its own, under a key of its own", async () => {
@@ -800,6 +806,49 @@ test("a Create sent again after an edit is a request of its own, under a key of 
     ["Alpha", "Beta"],
   );
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
+});
+
+test("with no repository to default to, Create asks for one or No repository, even once the repositories are read, and No repository makes a Manager in none", async () => {
+  const { created, reads, press, name } = await mountNewManager(
+    newManagerTask({ repositoriesIn: () => ({ ...NO_REPOSITORIES, recent: [] }) }),
+  );
+
+  press("New Manager");
+  name("Alpha");
+  // The host lays the repositories the workspace's GitHub reaches: none.
+  act(() =>
+    reads.deliverRepositoryLists({
+      [EVERY_WORKSPACE]: {
+        rows: {
+          installed: true,
+          repositories: [],
+          installationUrl: "https://github.com/apps/vespin",
+        },
+      },
+    }),
+  );
+  await settleQueries();
+  press("Create Manager");
+  await vi.waitFor(() =>
+    assert.ok(
+      document.body.textContent?.includes("Choose a repository for the Manager, or No repository."),
+    ),
+  );
+  assert.equal(created.length, 0, "a default of none makes no Manager on its own");
+
+  // Note that the chip asks for the pick rather than reading No repository before one is made.
+  press("Choose a repository");
+
+  const none = [
+    ...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="dialog"] *'),
+  ].find((each) => each.textContent === "No repository" && each.children.length === 0);
+
+  assert.ok(none, "the chip's menu offers No repository");
+  act(() => none.click());
+  press("Create Manager");
+  await vi.waitFor(() => assert.equal(created.length, 1));
+
+  assert.deepEqual(created[0]?.repositories, []);
 });
 
 test("where the last pick is a device, Create waits on the read of the devices New Manager asks as it opens, and stands once that read lands", async () => {
@@ -849,4 +898,263 @@ test("a Create sent again after its device left the list, nothing else changed, 
     [{ machine: AGENT_MACHINE.DEVICE, deviceId: MAC.deviceId }, { machine: AGENT_MACHINE.VERCEL }],
   );
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
+});
+
+test("an open agent stands nested under the Manager that started it, which folds it away, a finished one drops off, and one under no Manager stands under Other agents", async () => {
+  const working: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000020",
+    taskId: "0a1b2c3d-0000-4000-8000-000000000021",
+    title: "Invitations",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const finished: ListedAgent = {
+    ...working,
+    id: "0a1b2c3d-0000-4000-8000-000000000022",
+    title: "Digest",
+    status: AGENT_STATUS.COMPLETED,
+  };
+
+  const { startedByAgentId: _starter, ...unmanaged } = working;
+
+  const loose: ListedAgent = {
+    ...unmanaged,
+    id: "0a1b2c3d-0000-4000-8000-000000000023",
+    title: "Flaky test",
+  };
+
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
+    agents: [working, finished, loose],
+    pullRequests: [],
+  });
+
+  const managers = sidebar.querySelector('nav[aria-label="Managers"]');
+  const others = sidebar.querySelector('nav[aria-label="Other agents"]');
+  const fold = managers?.querySelector('[aria-label="Agents of Frontend Manager"]');
+
+  assert.ok(
+    managers?.textContent?.includes("Invitations"),
+    "the working agent stands under its Manager",
+  );
+  assert.ok(!sidebar.textContent?.includes("Digest"), "the finished agent drops off");
+  assert.ok(
+    others?.textContent?.includes("Flaky test"),
+    "the agent under no Manager stands under Other agents",
+  );
+  assert.ok(fold instanceof HTMLElement, "the Manager's row folds its agents");
+
+  act(() => fold.click());
+  assert.ok(!managers?.textContent?.includes("Invitations"), "folded, its agent stands no more");
+});
+
+test("a finished agent on a task marked unread stands, its row in the unread weight", async () => {
+  const task: TaskSummary = {
+    id: "0a1b2c3d-0000-4000-8000-000000000031",
+    workspaceId: WORKSPACE.id,
+    name: "Release notes",
+    createdAt: 1,
+    updatedAt: 2,
+    repository: RELAY,
+    markedUnread: true,
+  };
+
+  const finished: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000030",
+    taskId: task.id,
+    title: "Release notes draft",
+  };
+
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
+    agents: [finished],
+    pullRequests: [],
+    tasks: [task],
+  });
+
+  const row = [...sidebar.querySelectorAll('nav[aria-label="Other agents"] [data-unread]')].find(
+    (each) => each.textContent?.includes("Release notes draft"),
+  );
+
+  assert.ok(row, "the agent's row stands unread");
+});
+
+test("⌥↓ and ⌥↑ walk the sidebar's agents as they read, a Manager's agents after it, each opened as its row's press opens it", async () => {
+  const nested: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000040",
+    title: "Frontend's run",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const loose: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000041",
+    title: "Loose run",
+    status: AGENT_STATUS.RUNNING,
+  };
+
+  const opened: string[] = [];
+
+  // Down the column from Frontend Manager's page: Billing Manager above it, its own agent under it, then Other agents.
+  await mountSidebar(opened, FRONTEND, [], [], [], [], {
+    agents: [nested, loose],
+    pullRequests: [],
+  });
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.PREVIOUS_TASK), "⌥↑ is offered");
+  });
+
+  assert.deepEqual(opened, [nested.id, BILLING.id]);
+});
+
+test("under a folded Pinned, ⌥↑ from a pinned Manager's agent goes to the Manager standing above it", async () => {
+  const nested: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000050",
+    title: "Frontend's run",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const opened: string[] = [];
+
+  const sidebar = await mountSidebar(opened, nested.id, [FRONTEND], [], [], [], {
+    agents: [nested],
+    pullRequests: [],
+  });
+
+  const fold = sidebar.querySelector<HTMLElement>(
+    'nav[aria-label="Pinned"] .ui-group-header-head button[aria-expanded]',
+  );
+
+  assert.ok(fold, "Pinned folds");
+  act(() => fold.click());
+  await settleQueries();
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.PREVIOUS_TASK), "⌥↑ is offered");
+  });
+  assert.deepEqual(opened, [FRONTEND]);
+});
+
+/** Three agents at work on tasks of their own, under no Manager, the newest first under Other agents. */
+const ON_TASKS: readonly ListedAgent[] = [30, 20, 10].map((at, index) => ({
+  ...CODER,
+  id: `0a1b2c3d-0000-4000-8000-00000000006${index}`,
+  taskId: `0a1b2c3d-0000-4000-8000-00000000007${index}`,
+  title: `Run ${index + 1}`,
+  status: AGENT_STATUS.RUNNING,
+  runStartedAt: at,
+}));
+
+/** The sidebar over `ON_TASKS`, the first one's tab open on its task, each step bound for its agent's task at once while the tab shown lags behind, as a task switch under way does. */
+function Walking({ asked }: { asked: string[] }): React.JSX.Element {
+  const [first] = ON_TASKS;
+  const [boundFor, setBoundFor] = useState(first?.taskId ?? undefined);
+
+  const base = tasksControl({
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: ON_TASKS,
+  });
+
+  const tasks = tasksControl({
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: ON_TASKS,
+    boundFor,
+    mainTabs: { ...base.mainTabs, tab: agentTab(first?.id ?? "") },
+    onShowAgent: (taskId, agentId) => {
+      asked.push(agentId);
+      setBoundFor(taskId);
+    },
+  });
+
+  return drawnSidebar(sidebarProps(tasks));
+}
+
+test("⌥↓ pressed again before a task switch lands steps on from the agent just asked for", async () => {
+  handState({});
+  writeListedTasks({});
+  fakeActPort(fakeActPortCalls());
+  const asked: string[] = [];
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(Walking, { asked }))));
+  await settleQueries();
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered again");
+  });
+
+  assert.deepEqual(
+    asked,
+    ON_TASKS.slice(1).map((agent) => agent.id),
+  );
+});
+
+/** Three agents at work on one task, the newest first under Other agents. */
+const ON_ONE_TASK: readonly ListedAgent[] = ON_TASKS.map((agent) => ({
+  ...agent,
+  taskId: "0a1b2c3d-0000-4000-8000-000000000080",
+}));
+
+/** The sidebar over `ON_ONE_TASK`, each agent's tab shown as soon as it is asked for, as a tab of the open task is. */
+function OnOneTask({ asked }: { asked: string[] }): React.JSX.Element {
+  const [first] = ON_ONE_TASK;
+  const [tab, setTab] = useState(first?.id ?? "");
+  const listed = { workspaces: [WORKSPACE], workspace: WORKSPACE, listedAgents: ON_ONE_TASK };
+  const base = tasksControl(listed);
+
+  const tasks = tasksControl({
+    ...listed,
+    boundFor: first?.taskId ?? undefined,
+    mainTabs: { ...base.mainTabs, tab: agentTab(tab) },
+    onShowAgent: (_taskId, agentId) => {
+      asked.push(agentId);
+      setTab(agentId);
+    },
+  });
+
+  return drawnSidebar(sidebarProps(tasks));
+}
+
+test("after ⌥↓ lands and another agent's row is pressed, ⌥↓ steps on from the agent pressed", async () => {
+  handState({});
+  writeListedTasks({});
+  fakeActPort(fakeActPortCalls());
+  const asked: string[] = [];
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(OnOneTask, { asked }))));
+  await settleQueries();
+
+  const [first, second] = ON_ONE_TASK;
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+
+  const row = [
+    ...container.querySelectorAll<HTMLButtonElement>('nav[aria-label="Other agents"] button'),
+  ].find((button) => button.textContent?.includes(first?.title ?? "?"));
+
+  assert.ok(row, "the first agent's row stands");
+  act(() => row.click());
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered again");
+  });
+
+  assert.deepEqual(asked, [second?.id, first?.id, second?.id]);
 });

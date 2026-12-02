@@ -1,7 +1,7 @@
 /**
  * agent-changes-tool.ts -- `read_agent_changes`: what an agent of the caller's workspace published, its pull request and the files it changes, as the agent's Pull request and Changes tabs read them.
  *
- * The agent is found as `read_agent` finds it (`workspaceAgentOf`), on the
+ * The agent is found as `read_agent` finds it (`answerableAgentOf`), on the
  * caller's member's standing now, so an agent of another workspace, even one
  * the member is also in, is none. What it published is the branch and pull
  * request its row holds as GitHub holds them now, written nowhere
@@ -37,10 +37,10 @@ import {
   type AgentReadCall,
   type AgentToolServices,
   agentToolRejected,
+  answerableAgentOf,
   callerUserId,
   cutOnLine,
   orStoreRefusal,
-  workspaceAgentOf,
 } from "./agent-tools.js";
 import { githubReadRefusal } from "./asked-pull-request.js";
 import { agentPublishedUnwritten, agentPullRequestReach } from "./coder-host/published.js";
@@ -127,7 +127,7 @@ export function runReadAgentChanges(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const found = yield* workspaceAgentOf(call.caller, agentId);
+      const found = yield* answerableAgentOf(call.caller, agentId);
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent } = found.value;

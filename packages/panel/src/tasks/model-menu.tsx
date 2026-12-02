@@ -1,9 +1,10 @@
+import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { CONTEXT_WINDOW } from "@repo/features/agent-wire";
 import { remedyLabel } from "@repo/features/failure-remedy";
 import {
+  choiceAtModel,
   choiceOn,
   contextWindowsOf,
-  effortFor,
   effortLabel,
   effortsOf,
   FAST_WORD,
@@ -12,10 +13,15 @@ import {
   windowOf,
 } from "@repo/features/model-effort";
 import {
+  choiceModelId,
+  fastRestingNote,
   MODELS_NO_MATCH,
   MODELS_SEARCH_PROMPT,
+  type ModelChoiceRead,
   modelSearchRows,
   offeredModels,
+  readModelChoice,
+  speedsOf,
 } from "@repo/features/model-search";
 import {
   type CatalogModel,
@@ -51,16 +57,11 @@ import {
 import {
   CONTEXT_WORD,
   type ConnectFailure,
-  choiceModelId,
   choiceWords,
-  fastRestingNote,
   longWindowNote,
   MODELS_READ_FAILED,
-  type ModelChoiceRead,
   modelConnectFailure,
   modelConnectWords,
-  readModelChoice,
-  speedsOf,
   unrunnableChoice,
   windowLabel,
 } from "./agent-model.js";
@@ -71,7 +72,8 @@ import { useRepositoryRemedy } from "./repository-remedy.js";
  *
  * The shared searchable menu over the base models the service offers,
  * the newest of each family until a search reaches the rest, under their
- * harness's mark, each fast and Ultrafast version folded into
+ * harness's mark, and under their harness's name too where the chip offers
+ * more than one harness's (`grouped`), each fast and Ultrafast version folded into
  * its model, the choice standing checked with its effort, its speed, and the
  * standard window beside its name; a pick of a model keeps the effort it was
  * running or the model's first where it lacks that one, its version at the
@@ -133,13 +135,18 @@ const FOOT_ROW = {
  * model whose provider no credential of the account's pays for says what
  * connects it at its end, so a Start never fails late on it.
  */
-function modelRows(models: readonly CatalogModel[], chosen: ModelChoice | undefined): MenuRow[] {
+function modelRows(
+  models: readonly CatalogModel[],
+  chosen: ModelChoice | undefined,
+  grouped: boolean,
+): MenuRow[] {
   const read = chosen === undefined ? undefined : readModelChoice(models, chosen.model);
 
   return modelSearchRows(models, read?.base).map(({ model, label, terms, searchOnly }) => ({
     id: model.id,
     label,
     icon: <HarnessMark provider={model.provider} />,
+    section: grouped ? harnessNameOf(model.provider) : undefined,
     terms,
     detail:
       chosen !== undefined && model.id === read?.base
@@ -162,11 +169,8 @@ export function settledChoice(
   choice: ModelChoice | undefined,
 ): ModelChoice | undefined {
   if (models === undefined || choice === undefined) return undefined;
-  const effort = effortFor(effortsOf(models, choice.model), choice.effort);
 
-  return effort === undefined
-    ? undefined
-    : choiceOn(models, { model: choice.model, effort }, choice.contextWindow);
+  return choiceAtModel(models, choice.model, choice);
 }
 
 export function ModelMenu(props: {
@@ -192,6 +196,8 @@ export function ModelMenu(props: {
   onClose: () => void;
   /** Focus left the menu for `left`; the owner closes unless that is still its own. */
   onLeave: (left: EventTarget | null) => void;
+  /** Whether the models stand under their harness's name, as the chip of an agent that may move to another harness offers them. */
+  grouped?: boolean | undefined;
   /** Whether the Fast switch is pinned under the list: not for an agent whose harness runs no fast version. */
   offersFast?: boolean | undefined;
   /** The muted last line under the pinned rows: who pays for the agent, on the chip's menu; nothing on an automation's, whose line says why its choice cannot run where it cannot. */
@@ -226,15 +232,11 @@ export function ModelMenu(props: {
       ? contextWindowsOf(models, chosen.model)
       : undefined;
 
-  /** The choice at a model, at the effort chosen where the model lists it, else its first, on the window chosen where the model offers it. */
-  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined => {
-    if (models === undefined) return undefined;
-    const next = effortFor(effortsOf(models, modelId), wanted);
-
-    return next === undefined
+  /** The choice at a model, as every picker moves to one (`choiceAtModel`). */
+  const choiceAt = (modelId: string, wanted: string | undefined): ModelChoice | undefined =>
+    models === undefined
       ? undefined
-      : choiceOn(models, { model: modelId, effort: next }, chosen?.contextWindow);
-  };
+      : choiceAtModel(models, modelId, { effort: wanted, contextWindow: chosen?.contextWindow });
 
   /** The Effort row, where the model lists an effort of its own: one that lists none (`NO_EFFORT`) has nothing to choose. */
   const effortRow = (choice: ModelChoice): FootRow[] => {
@@ -425,7 +427,7 @@ export function ModelMenu(props: {
       align={props.align}
       bounds={props.bounds}
       width={props.width}
-      rows={models === undefined ? [] : modelRows(models, chosen)}
+      rows={models === undefined ? [] : modelRows(models, chosen, props.grouped === true)}
       value={read?.base}
       note={
         models === undefined ? (

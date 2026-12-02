@@ -374,7 +374,10 @@ test("nothing starts before the card's own read of the devices lands, and one th
   pressInComposer(failed.container, "Enter", { metaKey: true });
   await settle();
   assert.deepEqual(failed.starts, []);
-  assert.match(failed.container.textContent ?? "", /Couldn't read your devices/);
+  assert.match(
+    failed.container.textContent ?? "",
+    /Couldn't load the models and devices this task can run on/,
+  );
 
   const retry =
     [...failed.container.querySelectorAll<HTMLButtonElement>("button")].find(

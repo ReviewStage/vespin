@@ -1,6 +1,7 @@
 // agent-ask.e2e.ts -- a member answers the ask a scripted agent's turn ended on, from the agent's page, and the agent's next turn takes the answer.
 
 import { expect, test } from "../support/held-turn.js";
+import { openFromTasksPage } from "../support/tasks-page.js";
 
 const TASK_NAME = "Answer an ask";
 
@@ -27,10 +28,7 @@ test("a member answers the agent's ask on its page and the agent's next turn tak
   expect(signedIn.taskId).toBeDefined();
 
   await page.goto("/app");
-  await page
-    .getByRole("navigation", { name: "My tasks" })
-    .getByRole("button", { name: new RegExp(`^${TASK_NAME}\\b`) })
-    .click();
+  await openFromTasksPage(page, TASK_NAME);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(TASK_NAME);
 
   const start = page.getByRole("region", { name: "New agent" });

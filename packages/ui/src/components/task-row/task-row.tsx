@@ -703,6 +703,7 @@ export function TaskRow({
   unread = false,
   hint,
   place,
+  placeKey,
   children,
 }: {
   /** The task, which keys the row's motion, its choosing, and its box. */
@@ -752,6 +753,8 @@ export function TaskRow({
   hint?: { readonly Hint: ListRowHint; readonly label: string } | undefined;
   /** Where the row stands in a run drawing only the rows near the view (`VirtualRows`); none where every row is drawn. */
   place?: VirtualRowPlace | undefined;
+  /** The row's key in a list drawing every row on a page whose rows land above the reader, which its item wears for the page keeping the reader's place (`useNewAbove`); none otherwise. */
+  placeKey?: string | undefined;
   /** What stands beside its cells and draws nothing in the grid: a dialog its menu opens. */
   children?: ReactNode;
 }): React.JSX.Element {
@@ -858,6 +861,7 @@ export function TaskRow({
       edges={edges}
       placed={place !== undefined}
       data-task-id={taskId}
+      data-place-key={placeKey}
       {...rowMenu.props}
       data-editing={editor === undefined ? undefined : "true"}
       data-depth={depth === 0 ? undefined : depth}

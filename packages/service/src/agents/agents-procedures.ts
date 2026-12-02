@@ -112,7 +112,6 @@ import { archivedAgent, changedAgent } from "./agent-change.js";
 import {
   clearedAgentById,
   deletedAgent,
-  movedAgentById,
   resumedAgentSandbox,
   rewoundAgentById,
   warmedAgent,
@@ -147,6 +146,12 @@ import {
   summaryDevices,
 } from "./coder-host/status.js";
 import { continuedByOf, standingsOf, stoppedAgent, summaryOf } from "./coder-host/stop.js";
+import {
+  harnessOfModel,
+  harnessSwitchOn,
+  pendingSwitchLetGo,
+  switchedAgent,
+} from "./coder-host/switch.js";
 import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
@@ -160,7 +165,6 @@ import {
 } from "./sandbox-use.js";
 import type { SandboxDeleteReach } from "./session-sandboxes.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
-import { readsTasklessAgents } from "./taskless-reads.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -339,17 +343,26 @@ const movedThreadMark = /* @__PURE__ */ Effect.fnUntraced(function* (
  * The asking member's own reminder on one thread of a Manager's chat set
  * for `until`, over the thread's newest message as it stands now, so a
  * message after it ends the reminder, as an Inbox item's change does; or
- * cleared where `until` is null. Whether the thread is read is left alone.
- * A thread the member reaches no root of is refused as not found.
+ * cleared where `until` is null. It stands on the message `messageId`
+ * names, the thread's root or one of its replies, or on the thread as a
+ * whole where none is named, and the member's one reminder on the thread
+ * moves to wherever it is set last. Whether the thread is read is left
+ * alone. A thread the member reaches no root of, or a message not of it,
+ * is refused as not found.
  */
 const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   root: string,
   until: number | null,
+  messageId: string | null,
 ): Effect.fn.Return<AgentThreadRemindAnswer, HostedRefusal, DatabaseServices> {
   const messages = yield* reachedThread(userId, agentId, root);
   const thread = managerThread(agentId, root);
+
+  if (messageId !== null && !messages.some((each) => each.id === messageId)) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  }
 
   const txid =
     until === null
@@ -360,6 +373,7 @@ const remindedThread = /* @__PURE__ */ Effect.fnUntraced(function* (
             thread,
             new Date(until),
             new Date(Math.max(...messages.map((each) => each.createdAt.getTime()))),
+            messageId,
           ),
         );
 
@@ -487,7 +501,6 @@ export function agentsProcedures(
           ...(repository === undefined ? undefined : { repository }),
           ...(words === undefined ? undefined : { words }),
           includeArchived: listsArchived(input.archived),
-          onTaskOnly: !readsTasklessAgents(context.request),
           offset,
           // One past the bound tells whether a next page stands.
           limit: AGENT_BOUNDS.MAX_WORKSPACE_AGENTS + 1,
@@ -606,11 +619,6 @@ export function agentsProcedures(
     /** The agent as its own page. */
     read: signedIn.read.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);
-
-      // Note that an agent on no task is not found by a build that cannot read one.
-      if (agent.taskId === null && !readsTasklessAgents(context.request)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
 
       // An open of the agent hands on, past its answer, the queue a hand-off cut off left claimed, once
       // its claim lapsed. Note that it settles no turn: a turn past its deadline is the minute sweep's to
@@ -767,11 +775,29 @@ export function agentsProcedures(
       );
 
       if (runtimeChoiceRefusal(route?.runtime, body, route?.payer) !== undefined) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        // Another provider's model moves the agent to that provider's harness where its workspace has the
+        // switch on (`coder-host/switch.ts`), if that harness takes the choice; refused as always otherwise.
+        const to = harnessOfModel(body.model);
+
+        const switching =
+          route !== undefined &&
+          to !== undefined &&
+          to !== route.runtime &&
+          runtimeChoiceRefusal(to, body) === undefined &&
+          (yield* hostedStoreOrUnavailable(harnessSwitchOn(agent, to)));
+
+        if (!switching) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+        const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
+        const switched = yield* switchedAgent(userId, agent, choice, yield* summaryModelOf);
+
+        return { agent: yield* summaryOf(userId, switched) };
       }
 
       const choice = yield* choiceOrInvalid(acceptedAgentChoice(userId, body));
       const changed = yield* hostedStoreOrUnavailable(changedAgent(userId, agent, { choice }));
+
+      // A model of the harness the agent runs on lets go of a switch that waited on its turn, read off the route already read.
+      if (route?.switchPending === true) yield* hostedStoreOrUnavailable(pendingSwitchLetGo(agent));
 
       return yield* committedAgent(userId, changed);
     }),
@@ -782,7 +808,13 @@ export function agentsProcedures(
     }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.params.id);
 
-      return yield* remindedThread(userId, agent.id, input.params.thread, input.body.until);
+      return yield* remindedThread(
+        userId,
+        agent.id,
+        input.params.thread,
+        input.body.until,
+        input.body.messageId ?? null,
+      );
     }),
     /** The agent deleted for good (`agent-lifecycle.ts`), stopped for good first, by any member who reaches it. */
     delete: signedIn.delete.effect(function* ({ input, context }) {
@@ -823,13 +855,14 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    /** The agent moved to another place in the same agent (`agent-lifecycle.ts`), answered as it then stands. */
-    move: signedIn.move.effect(function* ({ input, context }) {
-      const id = yield* pathUuid(input.params.id);
-
-      return {
-        agent: yield* inSandbox(movedAgentById(writer, context.userId, id, input.body.runsOn)),
-      };
+    /**
+     * Refused for every agent, since an agent no longer moves in place: Move
+     * agents was removed, and a released build that still offers it says its
+     * own "could not be moved" on this refusal. The procedure stands until the
+     * floor passes every such build.
+     */
+    move: signedIn.move.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }),
     /** The agent taken back to just before one of the developer's lines (`agent-lifecycle.ts`), answered as it then stands. */
     rewind: signedIn.rewind.effect(function* ({ input, context }) {

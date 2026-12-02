@@ -181,7 +181,7 @@ function support(overrides: Partial<AdminUserDetail["support"]> = {}): AdminUser
       model: "anthropic/claude-opus-5.5",
       effort: "high",
       contextWindow: null,
-      experiments: [{ key: EXPERIMENT.MEMORY, name: "Memory" }],
+      experiments: [{ key: EXPERIMENT.TURN_CHANGES, name: "Turn changes" }],
     },
     failures: [
       {
@@ -472,7 +472,7 @@ test("the support sections say what the account did and what broke, by the servi
     "Connection|linear|Connected|Sep 2, 12:00 AM UTC",
   ]);
   expect(page.textContent).toContain("Agents start on anthropic/claude-opus-5.5 · high.");
-  expect(page.textContent).toContain("Experiments:Memory");
+  expect(page.textContent).toContain("Experiments:Turn changes");
   expect(rows(page, "The account's recent failures")).toEqual([
     "Oct 13, 4:42 PM UTC|Agent failed|provider_key",
     "Oct 13, 4:41 PM UTC|Provider key · openai|quota_exceeded",

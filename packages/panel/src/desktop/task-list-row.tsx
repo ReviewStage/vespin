@@ -192,6 +192,7 @@ export function TaskListRow({
   unread,
   card,
   place,
+  placeKey,
 }: {
   tasks: TaskRowTab;
   task: TaskSummary;
@@ -232,6 +233,8 @@ export function TaskListRow({
   card?: ReactNode;
   /** Where it stands in a run drawing only the rows near the view (`VirtualRows`); none where its list draws every row. */
   place?: VirtualRowPlace | undefined;
+  /** Its key on a page keeping the reader's place as rows land above them (`useNewAbove`), where its list draws every row; none otherwise. */
+  placeKey?: string | undefined;
 }): React.JSX.Element {
   const marked = useMarkedUnread(task.id);
   const pictures = useRepositoryPictures();
@@ -247,7 +250,7 @@ export function TaskListRow({
     openPullRequests(pullRequests).length > 0 &&
     taskAgentsStatus(task.agents, pullRequests).kind === TASK_AGENTS_STATUS.PULL_REQUEST;
 
-  const actions = useTaskMenuItems(tasks, task.id, task.name, {
+  const actions = useTaskMenuItems(tasks, task.id, {
     rename: rename.begin,
     drawn: true,
     kind: TASK_MENU_KIND.ROW,
@@ -389,6 +392,7 @@ export function TaskListRow({
       fold={fold}
       settled={!unlisted && taskFinished(task)}
       place={place}
+      placeKey={placeKey}
     >
       {actions.dialog}
     </TaskRow>

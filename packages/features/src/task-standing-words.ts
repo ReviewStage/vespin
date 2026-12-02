@@ -2,6 +2,7 @@
  * task-standing-words.ts -- what a task's status, priority, assignee, and relations are called wherever they are named: a chip, a menu's row, a list's filter, and the iPhone's task page alike; and the tone a status's mark is drawn in.
  */
 
+import { STATUS_TONE, type StatusTone } from "./status-tone.js";
 import {
   TASK_CREATE_RELATION_KIND,
   TASK_PRIORITY,
@@ -22,21 +23,14 @@ export const TASK_STATUS_WORDS = {
   [TASK_STATUS.CANCELED]: "Canceled",
 } as const satisfies Record<TaskStatus, string>;
 
-/** The tones a status's mark is drawn in, as `@repo/ui`'s and `@repo/ui-native`'s `STATUS_TONE` name them. */
-const TASK_STATUS_TONE_KIND = {
-  NEUTRAL: "neutral",
-  WORKING: "working",
-  COMPLETE: "complete",
-} as const;
-
 /** The tone each status's mark is drawn in, on the panel and the iPhone alike: at rest, under way, or finished well. Only its glyph is each platform's own. */
 export const TASK_STATUS_TONE = {
-  [TASK_STATUS.BACKLOG]: TASK_STATUS_TONE_KIND.NEUTRAL,
-  [TASK_STATUS.TODO]: TASK_STATUS_TONE_KIND.NEUTRAL,
-  [TASK_STATUS.IN_PROGRESS]: TASK_STATUS_TONE_KIND.WORKING,
-  [TASK_STATUS.DONE]: TASK_STATUS_TONE_KIND.COMPLETE,
-  [TASK_STATUS.CANCELED]: TASK_STATUS_TONE_KIND.NEUTRAL,
-} as const satisfies Record<TaskStatus, string>;
+  [TASK_STATUS.BACKLOG]: STATUS_TONE.NEUTRAL,
+  [TASK_STATUS.TODO]: STATUS_TONE.NEUTRAL,
+  [TASK_STATUS.IN_PROGRESS]: STATUS_TONE.WORKING,
+  [TASK_STATUS.DONE]: STATUS_TONE.COMPLETE,
+  [TASK_STATUS.CANCELED]: STATUS_TONE.NEUTRAL,
+} as const satisfies Record<TaskStatus, StatusTone>;
 
 /** Each priority as its chip, its menu's row, and a Board card's say it. */
 export const TASK_PRIORITY_WORDS = {
@@ -49,6 +43,12 @@ export const TASK_PRIORITY_WORDS = {
 
 /** What the assignee's chip and its first row say of a task no one is assigned to, as its hover card does, and what the Tasks page calls the tasks with none. */
 export const NO_ASSIGNEE_WORDS = "No assignee";
+
+/** What a task's Manager is called beside its assignee: its chip, its submenu, the Tasks page's filter and grouping. */
+export const MANAGER_WORDS = "Manager";
+
+/** What the Manager's chip and its first row say of a task under no Manager, and what the Tasks page calls the tasks under none. */
+export const NO_MANAGER_WORDS = "No Manager";
 
 /** Each kind as the menu's kind row, its submenu, the task's menus, and a related row's pill name it. */
 export const TASK_RELATION_WORDS = {

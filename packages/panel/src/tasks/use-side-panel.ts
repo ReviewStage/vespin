@@ -40,6 +40,7 @@ import {
   ofPullRequest,
   withPullRequest,
 } from "./by-pull-request.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabExpands, stripTabKept, stripTabPin, TAB_PIN } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
@@ -415,7 +416,7 @@ interface PinFields {
 }
 
 /** A tab pinned to the sidebar as the hook holds it, of today's kinds alone, on its holder. */
-export type PinnedTab = PinFields & PinHolder;
+type PinnedTab = PinFields & PinHolder;
 
 /**
  * A coding agent on a task the reader pinned on the account, as the
@@ -438,15 +439,6 @@ export type SidebarPin = PinnedTab | AgentPin;
 /** Whether a row's pin is an agent's on a task, pinned on the account, rather than a tab pinned on this Mac. */
 export function isAgentPin(pin: SidebarPin): pin is AgentPin {
   return !Predicate.isString(pin.tab) && pin.tab.kind === STRIP_TAB_KIND.AGENT;
-}
-
-/** Whether two of the sidebar's pins are one: an agent's by its agent, and a tab's by its holder and the instant it was pinned, which no other pin shares. */
-export function samePin(a: SidebarPin, b: SidebarPin): boolean {
-  if (isAgentPin(a) || isAgentPin(b)) {
-    return isAgentPin(a) && isAgentPin(b) && a.tab.agent === b.tab.agent;
-  }
-
-  return sameHolder(a, b) && a.at === b.at;
 }
 
 /** What the open task's Pull request pins are named now, by the pull request's number and title, each by its repository and number. */

@@ -7,7 +7,8 @@ import {
   HTTP_STATUS,
   jsonResponse,
 } from "@repo/wire/testing";
-import { Deferred, Effect, Exit, Fiber, type Scope, Stream } from "effect";
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, type Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { loopbackConsent } from "../loopback-consent.js";
 import { AccountClient, type StoredAccount } from "./client.js";
 import { type AccountRenewalWindow, AccountSessionManager } from "./session-manager.js";
@@ -257,7 +258,10 @@ it.effect(
               ? jsonResponse({ sub: STORED.id, email: STORED.email })
               : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
         ),
-        renewalWindow: { open: () => open, whileFinishing: (effect) => effect },
+        renewalWindow: {
+          open: () => open,
+          whileFinishing: (use) => use(Effect.succeed(Duration.infinity)),
+        },
       });
 
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
@@ -299,6 +303,454 @@ it.effect(
       yield* subject.instance.refresh();
 
       assert.equal(subject.stored()?.refreshToken, "renewed-refresh");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+/**
+ * A token endpoint that rotates as Better Auth's provider does under
+ * `refreshTokenReuseInterval: 60`, timed on the test's clock: a spent
+ * token presented again within a minute of its rotation is answered with
+ * the pair that rotation issued, and past it deletes the account's whole
+ * chain. The first rotation commits and then loses its answer, as a
+ * connection dropped on the way back does; with `losesEvery`, every answer
+ * after it is lost too.
+ */
+function rotatingTokenEndpoint(now: () => number, options: { losesEvery?: boolean } = {}) {
+  const spent = new Map<string, { readonly at: number; readonly answer: Response }>();
+  const service = { current: STORED.refreshToken, issued: 0, wiped: false };
+  let loseAnswer = true;
+
+  const refused = () =>
+    jsonResponse({ error: "invalid_grant", error_description: "invalid refresh token" }, 400);
+
+  const endpoint = async (request: Request): Promise<Response> => {
+    const presented = new URLSearchParams(await request.text()).get("refresh_token") ?? "";
+    const rotation = spent.get(presented);
+
+    if (service.wiped) return refused();
+
+    if (rotation !== undefined) {
+      if (now() - rotation.at < 60_000) {
+        if (options.losesEvery === true) throw new TypeError("The request timed out");
+
+        return rotation.answer.clone();
+      }
+
+      service.wiped = true;
+
+      return refused();
+    }
+
+    if (presented !== service.current) return refused();
+    service.issued += 1;
+
+    const pair = {
+      access_token: `access-${service.issued}`,
+      refresh_token: `refresh-${service.issued}`,
+    };
+
+    spent.set(presented, { at: now(), answer: jsonResponse(pair) });
+    service.current = pair.refresh_token;
+
+    if (loseAnswer) {
+      loseAnswer = false;
+      throw new TypeError("The network connection was lost.");
+    }
+
+    return jsonResponse(pair);
+  };
+
+  return { endpoint, service };
+}
+
+it.effect(
+  "a grant whose answer was lost presents its token again within the service's minute, so the rotated pair is kept and the chain stands",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(tokens.endpoint, (request) =>
+          request.headers.get("authorization")?.startsWith("Bearer access-") === true
+            ? jsonResponse({ sub: STORED.id, email: STORED.email })
+            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* Fiber.join(renewing);
+
+      // The next refused call comes once the minute is long past, as after a launch.
+      yield* TestClock.adjust(Duration.minutes(5));
+      yield* subject.instance.refresh();
+
+      assert.equal(tokens.service.wiped, false);
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+/**
+ * The test's clock, but with every wait it runs overrunning by `away`, as when
+ * iOS suspends the app while a timer stands: the timer fires on its return,
+ * long after it was due.
+ */
+function suspendingClock(clock: Clock.Clock, away: Duration.Duration): Clock.Clock {
+  let offset = 0;
+  const millis = () => clock.currentTimeMillisUnsafe() + offset;
+  const nanos = () => BigInt(millis()) * 1_000_000n;
+
+  return {
+    currentTimeMillisUnsafe: millis,
+    currentTimeMillis: Effect.sync(millis),
+    currentTimeNanosUnsafe: nanos,
+    currentTimeNanos: Effect.sync(nanos),
+    monotonicTimeNanosUnsafe: nanos,
+    monotonicTimeNanos: Effect.sync(nanos),
+    sleep: (duration) =>
+      Effect.andThen(
+        clock.sleep(duration),
+        Effect.sync(() => {
+          offset += Duration.toMillis(away);
+        }),
+      ),
+  };
+}
+
+it.effect(
+  "a resend whose wait outlasted the service's minute, as when iOS suspends the app, is never sent, so the chain stands",
+  () =>
+    Effect.gen(function* () {
+      const clock = suspendingClock(yield* Clock.Clock, Duration.minutes(5));
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(tokens.endpoint, (request) =>
+          request.headers.get("authorization")?.startsWith("Bearer access-") === true
+            ? jsonResponse({ sub: STORED.id, email: STORED.email })
+            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+
+      const renewing = yield* Effect.forkChild(
+        Effect.provideService(subject.instance.refresh(), Clock.Clock, clock),
+      );
+
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* Fiber.join(renewing);
+
+      assert.equal(tokens.service.wiped, false);
+    }),
+);
+
+it.effect(
+  "a resend refused while the first grant's rotation is still being written is sent again, so the account stays signed in on the rotated pair",
+  () =>
+    Effect.gen(function* () {
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(
+          () => {
+            grants += 1;
+
+            // The first grant outlives the client's deadline while the service rotates.
+            if (grants === 1) return Promise.reject(new TypeError("The request timed out"));
+
+            // Better Auth marks the spent token revoked before it saves the answer it replays.
+            if (grants === 2) {
+              return Promise.resolve(
+                jsonResponse(
+                  { error: "invalid_grant", error_description: "invalid refresh token" },
+                  400,
+                ),
+              );
+            }
+
+            return Promise.resolve(
+              jsonResponse({ access_token: "access-1", refresh_token: "refresh-1" }),
+            );
+          },
+          (request) =>
+            request.headers.get("authorization") === "Bearer access-1"
+              ? jsonResponse({ sub: STORED.id, email: STORED.email })
+              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, so each answer settles before the clock moves past its wait.
+      for (let second = 0; second < 10; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(renewing);
+
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+it.effect(
+  "a renewal whose resends the service keeps failing ends once no resend fits the window, so its callers aren't held past it",
+  () =>
+    Effect.gen(function* () {
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() =>
+          Promise.resolve(jsonResponse({ error: "server_error" }, 503)),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, to the window's end and a little past it.
+      for (let second = 0; second < 47; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Effect.promise(() => turns(10));
+      assert.notEqual(renewing.pollUnsafe(), undefined, "the renewal still waits");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+it.effect(
+  "a later renewal of a token whose grant is still unanswered keeps the first grant's window, so no resend reaches the service past its minute",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe(), {
+        losesEvery: true,
+      });
+
+      const subject = yield* manager({ stored: STORED, client: refreshingClient(tokens.endpoint) });
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+
+      // The first renewal, every answer lost, then a call refused again at 50 s, still inside the service's minute.
+      const first = yield* Effect.forkChild(subject.instance.refresh());
+
+      const later = yield* Effect.forkChild(
+        Effect.andThen(Effect.sleep(Duration.seconds(50)), subject.instance.refresh()),
+      );
+
+      // A second at a time, so each lost answer settles before the clock moves past its wait.
+      for (let second = 0; second < 120; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(first);
+      yield* Fiber.join(later);
+
+      assert.equal(tokens.service.wiped, false);
+    }),
+);
+
+it.effect(
+  "a resend the service's rate limit refused leaves the grant unanswered, so a later renewal of its token keeps the first grant's window",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe(), {
+        losesEvery: true,
+      });
+
+      let grants = 0;
+
+      // The first grant rotates and its answer is lost; the rate limit refuses what follows until 50 s, before reading the token.
+      const limited = (request: Request) => {
+        grants += 1;
+
+        if (grants > 1 && clock.currentTimeMillisUnsafe() < 50_000) {
+          return Promise.resolve(jsonResponse({ message: "Too many requests" }, 429));
+        }
+
+        return tokens.endpoint(request);
+      };
+
+      const subject = yield* manager({ stored: STORED, client: refreshingClient(limited) });
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const first = yield* Effect.forkChild(subject.instance.refresh());
+
+      const later = yield* Effect.forkChild(
+        Effect.andThen(Effect.sleep(Duration.seconds(50)), subject.instance.refresh()),
+      );
+
+      // A second at a time, so each answer settles before the clock moves past its wait.
+      for (let second = 0; second < 120; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(first);
+      yield* Fiber.join(later);
+
+      assert.equal(tokens.service.wiped, false);
+    }),
+);
+
+/** A hold that ends `ms` after it is read first, counted down on the test's clock. */
+function holdEndingIn(clock: Clock.Clock, ms: number): AccountRenewalWindow {
+  const endsAt = clock.currentTimeMillisUnsafe() + ms;
+
+  return {
+    open: () => true,
+    whileFinishing: (use) =>
+      use(Effect.sync(() => Duration.millis(endsAt - clock.currentTimeMillisUnsafe()))),
+  };
+}
+
+it.effect(
+  "no grant is sent with too little of the platform's hold left for the request's own deadline, so none is cut off with its token spent",
+  () =>
+    Effect.gen(function* () {
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() => {
+          grants += 1;
+
+          return Promise.resolve(
+            jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
+          );
+        }),
+        // Less than the account client's 15-second deadline on one request.
+        renewalWindow: holdEndingIn(yield* Clock.Clock, 10_000),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      yield* subject.instance.refresh();
+
+      assert.equal(grants, 0);
+      assert.equal(subject.stored()?.refreshToken, STORED.refreshToken);
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+it.effect(
+  "a grant whose answer was lost is sent again only while the hold has room for it, since a resend may be the one that rotates",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      const holdEndsAt = clock.currentTimeMillisUnsafe() + 22_000;
+      const leftAtEachSend: number[] = [];
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() => {
+          leftAtEachSend.push(holdEndsAt - clock.currentTimeMillisUnsafe());
+
+          return Promise.reject(new TypeError("The network connection was lost."));
+        }),
+        renewalWindow: holdEndingIn(clock, 22_000),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, so each lost answer settles before the clock moves past its wait.
+      for (let second = 0; second < 60; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(renewing);
+
+      // The account client's deadline on one request is 15 seconds.
+      assert.notEqual(leftAtEachSend.length, 0);
+      assert.ok(
+        leftAtEachSend.every((left) => left >= 15_000),
+        String(leftAtEachSend),
+      );
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+it.effect(
+  "a renewal whose token's grant is still unanswered sends it again past a refusal of the rotation still being written, so the account stays signed in",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      // Room for the first send and none for its resend, until the app comes back to the foreground.
+      let holdEndsAt = clock.currentTimeMillisUnsafe() + 20_500;
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(
+          () => {
+            grants += 1;
+
+            // The first grant loses its connection while the service rotates.
+            if (grants === 1)
+              return Promise.reject(new TypeError("The network connection was lost."));
+
+            // Better Auth marks the spent token revoked before it saves the answer it replays.
+            if (grants === 2) {
+              return Promise.resolve(
+                jsonResponse(
+                  { error: "invalid_grant", error_description: "invalid refresh token" },
+                  400,
+                ),
+              );
+            }
+
+            return Promise.resolve(
+              jsonResponse({ access_token: "access-1", refresh_token: "refresh-1" }),
+            );
+          },
+          (request) =>
+            request.headers.get("authorization") === "Bearer access-1"
+              ? jsonResponse({ sub: STORED.id, email: STORED.email })
+              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+        renewalWindow: {
+          open: () => true,
+          whileFinishing: (use) =>
+            use(Effect.sync(() => Duration.millis(holdEndsAt - clock.currentTimeMillisUnsafe()))),
+        },
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const first = yield* Effect.forkChild(subject.instance.refresh());
+
+      for (let second = 0; second < 5; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(first);
+
+      // Back in the foreground, a refused call renews at once.
+      holdEndsAt = Number.POSITIVE_INFINITY;
+      const later = yield* Effect.forkChild(subject.instance.refresh());
+
+      for (let second = 0; second < 5; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(later);
+
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
       assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
     }),
 );

@@ -25,11 +25,10 @@ import { workspacePhotoQuery } from "../live-reads.js";
  * from a screen reader, since the row beside it already says the name.
  */
 
-/** The tile's sizes: a line of words', a row's glyph, a mark a step smaller under a row, the sidebar's head, a card's and Settings › Workspace's first row, or a phone head's leading control, where the account's face stands on the desktop. */
+/** The tile's sizes: a line of words', a row's glyph, a mark a step smaller under a row, a card's and Settings › Workspace's first row, or a phone head's leading control, where the account's face stands on the desktop. */
 export const TILE_SIZE = {
   INLINE: "inline",
   ROW: "row",
-  SIDEBAR: "sidebar",
   HEAD: "head",
   NESTED: "nested",
   BAR: "bar",
@@ -41,7 +40,6 @@ type TileSize = (typeof TILE_SIZE)[keyof typeof TILE_SIZE];
 const AVATAR_OF = {
   [TILE_SIZE.INLINE]: AVATAR_SIZE.MARK,
   [TILE_SIZE.ROW]: AVATAR_SIZE.INLINE,
-  [TILE_SIZE.SIDEBAR]: AVATAR_SIZE.ROW,
   [TILE_SIZE.HEAD]: AVATAR_SIZE.CARD,
   [TILE_SIZE.NESTED]: AVATAR_SIZE.STACK,
   [TILE_SIZE.BAR]: AVATAR_SIZE.ACCOUNT,

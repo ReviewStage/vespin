@@ -37,8 +37,8 @@ env:
             TAB: Search
 - assertVisible: "Search Vespin"
 - takeScreenshot: search-empty
-# The field is focused as the tab opens; it is pressed anyway, which a
-# focused field takes as nothing. Words nothing answers say so.
+# The tab leaves its field as it was, unfocused at first, as the system's
+# search tabs do, so the field is pressed to type. Words nothing answers say so.
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
 - assertVisible: "No results for “zzqx”"
@@ -83,8 +83,10 @@ env:
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Ledger rounding"
-# A task found opens on its Overview, in the Tasks tab, as its row there
-# opens it. It comes last, since the Tasks tab then stands over the search.
+# A task found opens on its Overview: in a compact window pushed on
+# Search's stack, in the iPhone Duo's regular one in the Tasks tab, as its
+# row there opens it, and on an iPad in Search's own detail column, beside
+# the results, which stay, as Mail and Notes open a search's result.
 # Note that the agent's row names its task too, so the task's own row is found
 # as the one above the agent.
 - scrollUntilVisible:
@@ -98,11 +100,50 @@ env:
     above: "Fix ledger rounding"
 - assertVisible: "Created by .*"
 - takeScreenshot: search-opened
+# On an iPad the results stand beside the task, so an agent and a person
+# found open in the same detail column in its place, the row picked standing
+# selected; a person's row ends in no chevron, since nothing is pushed over
+# the list. The scopes, a row of chips that fades at the column's edge, narrow
+# the results beside what is open.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "Fix ledger rounding"
+      - tapOn: "Fix ledger rounding"
+      - waitForAnimationToEnd
+      - assertVisible: "Ledger rounding"
+      - takeScreenshot: search-opened-agent
+      - tapOn: "rounding"
+      - eraseText
+      - inputText: "grace"
+      - assertVisible: "Grace Hopper"
+      - tapOn: "Grace Hopper"
+      - waitForAnimationToEnd
+      - assertVisible: "People"
+      - takeScreenshot: search-opened-person
+      # Note that the scope is checked on words a task answers and no person
+      # does, so People narrows the task away, and its chip is the only
+      # "People" on screen, no People section standing for it to match. The
+      # row of chips then stands People in its middle, All scrolled out of
+      # sight, so the flow goes on under People, whose Recent stands alike.
+      - tapOn: "grace"
+      - eraseText
+      - inputText: "rounding"
+      - assertVisible: "Ledger rounding"
+      - tapOn: "People"
+      - waitForAnimationToEnd
+      - assertNotVisible: "Ledger rounding"
+      - takeScreenshot: search-scope-people
 # Back on Search with nothing typed, Recent lists the task just opened, as
 # Apple's search tabs list their recents. A compact window pushed the task on
 # Search's own stack, whose tab, tapped again, pops back to the field still
-# holding the words; a regular one opened it on Tasks and ended the search,
-# so its Search tab stands with the field empty.
+# holding the words; an iPad's Search keeps the words, and the result open
+# beside them, as Mail keeps its search and message; the Duo's regular one
+# opened it on Tasks and ended the search, so its Search place stands with
+# the field empty. Note that an iPad's
+# Search is its sidebar's row, above Tasks rather than beside it, so it is
+# picked as `tab.yaml` picks a place.
 - runFlow:
     when:
       visible:
@@ -112,11 +153,12 @@ env:
           id: "search-tab"
 - runFlow:
     when:
-      notVisible: "rounding"
+      true: ${FLOATING_TABS == 'true'}
     commands:
-      - tapOn:
-          text: "Search"
-          rightOf: "Tasks"
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Search
 - runFlow:
     when:
       visible: "rounding"

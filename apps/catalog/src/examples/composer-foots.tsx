@@ -182,31 +182,45 @@ function ComposerFoots(): React.JSX.Element {
             <Box
               words="The start of a long paste."
               counter={{ length: LIMIT, limit: LIMIT }}
-              note={{
-                words: "Only the first 4,000 characters were pasted.",
-                failure: UNREPORTED.INPUT,
-              }}
+              notes={[
+                {
+                  words: "Only the first 4,000 characters were pasted.",
+                  failure: UNREPORTED.INPUT,
+                },
+              ]}
             />
             <Box
               words="Can you take a look?"
-              note={{
-                words: "The message could not be sent.",
-                onRetry: ignore,
-                failure: CATALOG_FAILURE,
-              }}
+              notes={[
+                {
+                  words: "The message could not be sent.",
+                  onRetry: ignore,
+                  failure: CATALOG_FAILURE,
+                },
+              ]}
             />
             <Box
               words=""
               send={{ label: "Send", empty: true, held: true }}
-              note={{
-                failure: CATALOG_FAILURE,
-                words: "The agent takes no more messages.",
-                mends: (
-                  <Button variant={BUTTON_VARIANT.OUTLINE} onClick={ignore}>
-                    Continue in new agent
-                  </Button>
-                ),
-              }}
+              notes={[
+                {
+                  failure: CATALOG_FAILURE,
+                  words: "The agent takes no more messages.",
+                  mends: (
+                    <Button variant={BUTTON_VARIANT.OUTLINE} onClick={ignore}>
+                      Continue in new agent
+                    </Button>
+                  ),
+                },
+              ]}
+            />
+            {/* Two parts of the box each say their own: a file the box refused beside an answer the Inbox turned away. */}
+            <Box
+              words="Here's the log."
+              notes={[
+                { words: "The agent is archived.", failure: CATALOG_FAILURE },
+                { words: "trace.bin isn't a file the box takes.", failure: UNREPORTED.INPUT },
+              ]}
             />
             {/* A field-only box has no foot, so its note stands alone under the field. */}
             <ComposerFootNote

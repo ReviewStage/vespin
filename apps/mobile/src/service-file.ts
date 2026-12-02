@@ -89,6 +89,9 @@ export interface ServiceFile {
   readonly bytes: number;
 }
 
+/** Each file's read under way, by the folder it is written to, which a second read of it waits on (`serviceFile`). */
+const readsUnderWay = new Map<string, Promise<ServiceFile>>();
+
 /** The folder one file of `picture` stands in, under its owner and its id. */
 function folderOf(picture: PictureSourceParams): Directory {
   switch (picture.owner) {
@@ -201,12 +204,33 @@ async function sourceOf(
  * place only once it is whole. `name` is what a file a reader opens is
  * written under; a clip is named by its type.
  */
-export async function serviceFile(
+export function serviceFile(
   acts: ReturnType<typeof useHostActs>,
   picture: PictureSourceParams,
   name?: string,
 ): Promise<ServiceFile> {
   const folder = folderOf(picture);
+  const reading = readsUnderWay.get(folder.uri);
+
+  // Note that a file two surfaces draw at once, such as a feed's card and the thread beside it, is read once, so neither's move finds the other's file in its place.
+  if (reading !== undefined) return reading;
+
+  const read = readServiceFile(acts, picture, folder, name).finally(() =>
+    readsUnderWay.delete(folder.uri),
+  );
+
+  readsUnderWay.set(folder.uri, read);
+
+  return read;
+}
+
+/** Reads the file `picture` names into `folder`, as `serviceFile` reads it. */
+async function readServiceFile(
+  acts: ReturnType<typeof useHostActs>,
+  picture: PictureSourceParams,
+  folder: Directory,
+  name: string | undefined,
+): Promise<ServiceFile> {
   const kept = keptIn(folder);
 
   if (kept !== undefined) return { uri: kept.uri, contentType: kept.type, bytes: kept.size };

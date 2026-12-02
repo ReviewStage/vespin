@@ -14,8 +14,8 @@ import {
   useEffect,
   useState,
 } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useScaledSize } from "./accessibility.js";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { useBoldText, useScaledSize } from "./accessibility.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedViews } from "./hosted-views.js";
@@ -29,11 +29,16 @@ import {
   keepActs,
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import { NativeText as Text } from "./native-text.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, PRESS_SIZE } from "./tokens/space.js";
-import { PROSE_SIZE } from "./tokens/type.js";
+import { LINE_HEIGHT_SCALE, PROSE_SIZE, TEXT_FONT } from "./tokens/type.js";
+
+/** The selected words' weight in CSS's numbers: regular, and a step heavier under Bold Text, as `NativeText` steps the words drawn beside them. */
+const REGULAR_WEIGHT = 400;
+const BOLD_TEXT_WEIGHT = 500;
 
 /** What a message's own Copy is called, as the panel's Copy under a message names it. */
 const COPY_MESSAGE = "Copy message";
@@ -68,6 +73,8 @@ export interface ViewedPicture {
   readonly title: string;
   /** When it was shown, under the title; none where nothing says. */
   readonly subtitle: string | undefined;
+  /** The words under it where it is drawn, standing over the viewer's foot; none where it has none. */
+  readonly caption: string | undefined;
   readonly place: PicturePlace;
 }
 
@@ -143,20 +150,30 @@ export function KeepingProvider({
 /** The acts every picture, recording, and file under it leads its long press menu with, ahead of its own; none outside one. */
 const LeadDoor = createContext<readonly HeldAct[]>([]);
 
+/** The groups every picture, recording, and file under it ends its long press menu with, after its own acts; none outside one. */
+const LeadGroupsDoor = createContext<readonly LongPressGroup[]>([]);
+
 /**
  * Hands every picture, recording, and file under it the acts its long press
  * menu leads with, ahead of its own Copy, Save, and Share, as Messages leads
- * a photo's with Reply, such as a chat message's Reply in thread, so a
- * message of files alone offers what its words' menu would.
+ * a photo's with Reply, such as a chat message's Reply in thread, and the
+ * groups it ends with, such as a chat message's Add reaction, so a message
+ * of files alone offers what its words' menu would.
  */
 export function HeldLeadProvider({
   acts,
+  groups = [],
   children,
 }: {
   readonly acts: readonly HeldAct[];
+  readonly groups?: readonly LongPressGroup[] | undefined;
   readonly children: ReactNode;
 }) {
-  return <LeadDoor value={acts}>{children}</LeadDoor>;
+  return (
+    <LeadDoor value={acts}>
+      <LeadGroupsDoor value={groups}>{children}</LeadGroupsDoor>
+    </LeadDoor>
+  );
 }
 
 /** Names who showed the pictures under it and when, for their viewer's bar. */
@@ -227,6 +244,7 @@ export function usePictureView(
   source: string | null | undefined,
   name: string,
   drawn: ThumbnailRef,
+  caption?: string | undefined,
 ): (() => void) | undefined {
   const keeping = useContext(KeepingDoor);
   const origin = useContext(OriginDoor);
@@ -237,13 +255,13 @@ export function usePictureView(
   // Note that each picture stands in its set while it is drawn, as it is drawn now, so a press reads the set as the page stands.
   useEffect(() => {
     if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle }, drawn };
+    const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, drawn]);
+  }, [set, source, title, subtitle, caption, drawn]);
 
   if (keeping === undefined || source == null) return undefined;
 
@@ -251,7 +269,7 @@ export function usePictureView(
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle },
+      picture: { source, title, subtitle, caption },
       drawn,
     };
 
@@ -287,12 +305,17 @@ export function useCopyWords(): ((words: string) => void) | undefined {
   return useContext(KeepingDoor)?.copyWords;
 }
 
-/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); none where nothing is kept yet. */
+/** The acts a thing's holder hands it to lead its long press with (`HeldLeadProvider`), such as its message's Reply in thread, standing alone where the thing itself offers nothing to keep, as a picture that could not be read. */
+export function useLeadActs(): readonly HeldAct[] {
+  return useContext(LeadDoor);
+}
+
+/** The acts a kept thing's menu offers, in their order, led by any its holder hands it (`HeldLeadProvider`); the lead alone where nothing is kept yet, such as a file whose bytes are not read, so it still opens its message's thread. */
 export function useKeptActs(kept: Kept | undefined): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
   const lead = useContext(LeadDoor);
 
-  if (kept === undefined) return [];
+  if (kept === undefined) return lead;
 
   const own =
     keeping === undefined
@@ -334,8 +357,9 @@ const MESSAGE_ACT_WORDS = {
  * A message's acts, in the panel's order and then iOS's own: Copy, Copy
  * link where the message has an address, then Select text and Share, as
  * Messages and ChatGPT offer them on a held message, with what the message
- * offers of its own after Copy link, such as the panel's Edit; none for a
- * message of no words, or where no app answers them.
+ * offers of its own after Copy link, such as the panel's Edit; for a
+ * message of no words, such as a picture sent alone, or where no app answers
+ * them, what it offers of its own alone, such as Reply in thread.
  */
 function useMessageActs(
   words: string,
@@ -345,7 +369,7 @@ function useMessageActs(
 ): readonly HeldAct[] {
   const keeping = useContext(KeepingDoor);
 
-  if (keeping === undefined || words.trim() === "") return [];
+  if (keeping === undefined || words.trim() === "") return more;
 
   return [
     { label: COPY_MESSAGE, symbol: GLYPH.COPY, onPress: () => keeping.copyWords(words) },
@@ -388,6 +412,7 @@ export function MessageMenu({
   at,
   link,
   more = [],
+  groups,
   width,
   children,
 }: {
@@ -398,6 +423,8 @@ export function MessageMenu({
   readonly link?: string | undefined;
   /** What it offers of its own after Copy link, in the panel's order, such as Edit. */
   readonly more?: readonly HeldAct[] | undefined;
+  /** Groups the menu holds after its acts, each set apart by a divider, such as a Manager chat message's Add reaction. */
+  readonly groups?: readonly LongPressGroup[] | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
   readonly children: ReactElement;
@@ -413,7 +440,12 @@ export function MessageMenu({
     );
 
   return (
-    <HeldMenu acts={acts} title={at === undefined ? undefined : dayAndTimeText(at)} width={width}>
+    <HeldMenu
+      acts={acts}
+      groups={groups}
+      title={at === undefined ? undefined : dayAndTimeText(at)}
+      width={width}
+    >
       {children}
     </HeldMenu>
   );
@@ -574,11 +606,14 @@ export function HeldSwiftMenu({
  */
 export function HeldMenu({
   acts,
+  groups: own = [],
   title,
   width: known,
   children,
 }: {
   readonly acts: readonly HeldAct[];
+  /** Groups the menu holds after the held views' own acts, each set apart by a divider, such as a Manager chat message's Add reaction; any its holder hands down (`HeldLeadProvider`) follow them. */
+  readonly groups?: readonly LongPressGroup[] | undefined;
   /** What heads the menu, such as when a message was sent. */
   readonly title?: string | undefined;
   /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
@@ -586,15 +621,17 @@ export function HeldMenu({
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
+  // Note that a picture's or a file's menu under a message ends with what the message offers every thing it carried (`HeldLeadProvider`), such as Add reaction.
+  const groups = [...own, ...useContext(LeadGroupsDoor)];
   // Note that a width known up front bounds the views on their first layout, since one measured comes a frame later, and the views laid out unbounded in that frame stood one line wide past the screen, their host's height a step behind their words.
   const width = known ?? measured;
 
-  if (acts.length === 0) return children;
+  if (acts.length === 0 && groups.length === 0) return children;
 
   return (
     <View style={styles.host} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <InlineHost matchContents={{ vertical: true }} style={styles.host}>
-        <HeldSwiftMenu acts={acts} title={title}>
+        <HeldSwiftMenu acts={acts} groups={groups} title={title}>
           <HostedViews matchContents={{ vertical: true }}>
             <View style={width === undefined ? undefined : { width }}>{children}</View>
           </HostedViews>
@@ -733,6 +770,8 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
   const plain = markdownPlainText(words);
   // Note that the size is scaled here, once, and handed to both, so the words the view draws wrap where the unseen ones do.
   const size = PROSE_SIZE * fontScale;
+  // Note that the view's words take the face, weight and line height the unseen ones stand in (`NativeText`), so the selection starts where the drawn words stood.
+  const bold = useBoldText();
 
   return (
     <View>
@@ -748,6 +787,9 @@ function SelectedWords({ words, onDone }: { readonly words: string; readonly onD
       <NativeSelectableWords
         words={plain}
         fontSize={size}
+        fontFamily={TEXT_FONT}
+        fontWeight={bold ? BOLD_TEXT_WEIGHT : REGULAR_WEIGHT}
+        lineHeight={size * LINE_HEIGHT_SCALE}
         color={colors.TEXT_BODY}
         onEnd={onDone}
         style={StyleSheet.absoluteFill}

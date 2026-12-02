@@ -1,9 +1,8 @@
 // auth-page.tsx -- a page a person signs in on: the Keel mark, the page's title, then its ways in at the foot and what went wrong, as Apple's own first screens lay them out.
 
-import { ScrollView, VStack } from "@expo/ui/swift-ui";
+import { VStack } from "@expo/ui/swift-ui";
 import {
   accessibilityAddTraits,
-  font,
   foregroundStyle,
   frame,
   multilineTextAlignment,
@@ -13,7 +12,9 @@ import type { ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useAnnounced } from "./accessibility.js";
 import { BrandMark } from "./brand-mark.js";
+import { font } from "./font.js";
 import { Spacer } from "./screen.js";
+import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { SPACE } from "./tokens/space.js";
@@ -136,12 +137,12 @@ export function AuthPage({ title, children, error, footnote }: AuthPageProps) {
 
   if (large) {
     return (
-      <ScrollView>
+      <Scroll bar={SCROLL_BAR.APART}>
         <VStack spacing={SPACE.PAGE * 2} modifiers={column}>
           {head}
           {foot}
         </VStack>
-      </ScrollView>
+      </Scroll>
     );
   }
 

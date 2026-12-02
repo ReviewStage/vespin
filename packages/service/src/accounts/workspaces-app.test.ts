@@ -82,7 +82,6 @@ import { githubInstallApp } from "../github/github-install-app.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { answerInboxAsk, INBOX_ASK_ANSWER, postInboxThread } from "../inbox/inbox-store.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
 import {
@@ -93,6 +92,7 @@ import {
   githubReaching,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { openWorkspacePlugin } from "../testing/workspace-plugin.js";
 import { INVITATION_MAIL_ENVIRONMENT, invitationMailFromEnvironment } from "./invitation-mail.js";
 import { workspaceGithubProcedures } from "./workspace-github-procedures.js";
@@ -300,7 +300,7 @@ const answered = <A>(
     if (HOSTED_PATHS.has(new URL(request.url).pathname)) {
       const context = yield* Effect.context<never>().pipe(Effect.provide(services));
 
-      const procedures = hostedFetch({
+      const procedures = hostedFetchAsClient({
         workspaceGithub: workspaceGithubProcedures({ resolveUserId: bearerUserId }),
         workspaceInvitations: workspaceInvitationsProcedures({
           resolveUserId: bearerUserId,
@@ -2421,25 +2421,44 @@ it.effect(
           { userId: alan, role: "member" },
         ]);
 
-        const byOwner = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.MEMORY, true);
+        const byOwner = yield* settingExperiment(
+          plugin,
+          ada,
+          acme,
+          EXPERIMENT.REPLY_BUTTONS,
+          false,
+        );
 
         const byAdmin = readAs(
-          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.DESCRIPTIONS, true),
+          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.REPLY_BUTTONS, true),
           workspaceAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         ).workspace;
 
-        const byMember = yield* settingExperiment(plugin, alan, acme, EXPERIMENT.MEMORY, false);
+        const byMember = yield* settingExperiment(
+          plugin,
+          alan,
+          acme,
+          EXPERIMENT.REPLY_BUTTONS,
+          false,
+        );
 
         const byOutsider = yield* settingExperiment(
           plugin,
           mallory,
           acme,
-          EXPERIMENT.MEMORY,
+          EXPERIMENT.REPLY_BUTTONS,
           false,
         );
 
-        const accountsOwn = yield* settingExperiment(plugin, ada, acme, EXPERIMENT.SKILLS, true);
+        const accountsOwn = yield* settingExperiment(
+          plugin,
+          ada,
+          acme,
+          EXPERIMENT.TURN_CHANGES,
+          true,
+        );
+
         const alansListed = yield* workspacesOf(plugin.seams, NO_GITHUB_TO_READ, alan);
 
         assert.equal(byOwner.status, HOSTED_HTTP_STATUS.OK);
@@ -2452,8 +2471,7 @@ it.effect(
           }));
 
         const expected = [
-          { experiment: EXPERIMENT.DESCRIPTIONS, on: true, changedBy: "Grace Hopper" },
-          { experiment: EXPERIMENT.MEMORY, on: true, changedBy: "Ada Lovelace" },
+          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);

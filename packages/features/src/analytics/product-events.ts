@@ -58,7 +58,7 @@ export const PRODUCT_EVENT = {
   ROWS_DROPPED: "rows:dropped",
   /** A reply sent on an Inbox thread stood in its thread, counted once a send by how long that took from the press, on a rung, and whether it carried pictures. */
   REPLY_DRAWN: "reply:drawn",
-  /** A page pushed open on the iOS app, a thread, a task, or an agent, counted once an open by how long its push took to start and to stand and how long the JS thread was held by long tasks (50 ms or more) before it started, each on a rung of `productOpenMilliseconds`, its kind, whether it was the first of its kind since launch, and whether its data was held as it first drew; and, for an open a list's row picked, how many row picks reached JavaScript since the last open, on a rung of `productLoadCount`, and how long from the touch that got through to the page's first render, on a rung of `productOpenMilliseconds`: never where a touch landed. */
+  /** A page pushed open on the iOS app, a thread, a task, or an agent, counted once an open by how long its push took to start and to stand and how long the JS thread was held by long tasks (50 ms or more) before it started, each on a rung of `productOpenMilliseconds`, its kind, whether it was the first of its kind since launch, and whether its data was held as it first drew; for an agent's page, how many of a Manager's chat messages and of the transcript's messages the app held as it first drew, each on a rung of `productLoadCount`, never what any of them says; and, for an open a list's row picked, how many row picks reached JavaScript since the last open, on a rung of `productLoadCount`, and how long from the touch that got through to the page's first render, on a rung of `productOpenMilliseconds`: never where a touch landed. */
   OPEN_DRAWN: "open:drawn",
   /** A tab of the iOS app chosen for the first time since launch, Tasks, counted once a launch by how long from the tap that chose it the app took to hear the switch, to draw the tab's first frame, and to draw its rows, each on a rung of `productOpenMilliseconds`, and its kind: never what it shows. */
   TAB_DRAWN: "tab:drawn",
@@ -75,6 +75,12 @@ export const PRODUCT_EVENT = {
   ATTACHMENT_TOO_LARGE: "attachment:too_large",
   /** A pull request's page opened on the iOS app, counted once an open by how long from its first render each of its three parts took to first draw, the pull request itself, its checks, and its conversation, each on a rung of `productOpenMilliseconds` and left off where the page left first, and whether its heading drew at once from the task list's line or waited on its read: never which pull request or what it holds. */
   PULL_REQUEST_DRAWN: "pull_request:drawn",
+  /** A tap on the iOS app, anywhere in its windows, counted once a tap by how long from its finger lifting, as the system stamped it, to JavaScript hearing of it, on a rung of `productLagMilliseconds`: how far the JS thread stood behind the finger; never what was touched or where. */
+  TAP_LAG: "tap:lag",
+  /** A stretch of keys typed in an iOS composer, counted once the keys stop, by how many keys, on a rung of `productLoadCount`, and how long from each key landing in the field to JavaScript hearing it, its 95th percentile and its longest, each on a rung of `productLagMilliseconds`; never the words. */
+  KEY_LAG: "key:lag",
+  /** A row's long press menu opened on the iOS app, counted once an open by how long from the finger landing to SwiftUI building the menu, as the system stamped both, on a rung of `productLagMilliseconds`; never which row or what the menu holds. Note that SwiftUI builds a row's menu as the press begins to lift it, well before the long press's hold is over (about 150 ms on the rig), so it reads how long the main thread kept the finger waiting rather than the hold. */
+  MENU_SHOWN: "menu:shown",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -107,6 +113,9 @@ export const PRODUCT_SURFACE_EVENT = {
   STANDING_DRAWN: PRODUCT_EVENT.STANDING_DRAWN,
   ATTACHMENT_TOO_LARGE: PRODUCT_EVENT.ATTACHMENT_TOO_LARGE,
   PULL_REQUEST_DRAWN: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+  TAP_LAG: PRODUCT_EVENT.TAP_LAG,
+  KEY_LAG: PRODUCT_EVENT.KEY_LAG,
+  MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -161,6 +170,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   KEPT_ROWS_SECONDS: "kept_rows_seconds",
   INBOX_SENT_SECONDS: "inbox_sent_seconds",
   INBOX_ANSWERED_SECONDS: "inbox_answered_seconds",
+  GATE_ACCESS_SECONDS: "gate_access_seconds",
+  GATE_TASKS_SECONDS: "gate_tasks_seconds",
+  GATE_WORKSPACES_SECONDS: "gate_workspaces_seconds",
+  GATE_AGENTS_SECONDS: "gate_agents_seconds",
+  GATE_OPEN_SECONDS: "gate_open_seconds",
   ACTIVE_SECONDS: "active_seconds",
   DELIVERIES: "deliveries",
   ROW_KIND: "row_kind",
@@ -176,12 +190,14 @@ export const PRODUCT_EVENT_PROPERTY = {
   OPEN_ORDER: "open_order",
   BUSY_MS: "busy_ms",
   PAGE_DATA: "page_data",
+  TRANSCRIPT: "transcript",
   READ_MS: "read_ms",
   SHOWN_MS: "shown_ms",
   PAGE_VERSION: "page_version",
   PICTURE_FROM: "picture_from",
   PICTURE_KIND: "picture_kind",
   PICTURE_BYTES: "picture_bytes",
+  SOURCE_MS: "source_ms",
   LAUNCHED_IN: "launched_in",
   LONG_TASKS: "long_tasks",
   LONG_TASK_MS: "long_task_ms",
@@ -192,12 +208,22 @@ export const PRODUCT_EVENT_PROPERTY = {
   SIZE_BUCKET: "size_bucket",
   TAP_MS: "tap_ms",
   PRESSES: "presses",
+  CHAT_MESSAGES: "chat_messages",
+  TRANSCRIPT_MESSAGES: "transcript_messages",
   LONGEST_TASK_MS: "longest_task_ms",
   AWAY_SECONDS: "away_seconds",
   PULL_REQUEST_MS: "pull_request_ms",
   CHECKS_MS: "checks_ms",
   CONVERSATION_MS: "conversation_ms",
   HEADING_FROM: "heading_from",
+  /** How long the JS thread stood behind an input, on a rung of `productLagMilliseconds`: a tap's own (`tap:lag`), or a stretch of keys' 95th percentile (`key:lag`). */
+  LAG_MS: "lag_ms",
+  /** The longest a key of a stretch waited on the JS thread, on a rung of `productLagMilliseconds` (`key:lag`). */
+  LONGEST_LAG_MS: "longest_lag_ms",
+  /** How many keys a stretch typed, on a rung of `productLoadCount` (`key:lag`). */
+  KEYS: "keys",
+  /** How long from the finger landing to a row's menu being built, on a rung of `productLagMilliseconds` (`menu:shown`). */
+  MENU_MS: "menu_ms",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -332,6 +358,7 @@ export const PRODUCT_SURFACE = {
   TERMINAL: "terminal",
   BROWSER: "browser",
   PAGE: "page",
+  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge_queue",
   /** The iOS app's Search tab, its field over what it finds. */
   SEARCH: "search",
@@ -424,6 +451,7 @@ export const PRODUCT_EXPERIMENT = {
   CHAT_ON_THE_RIGHT: "chat-on-the-right",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   RUN_ACTIONS: "run-actions",
+  /** Removed with the Merge queue, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MERGE_QUEUE: "merge-queue",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
@@ -432,11 +460,16 @@ export const PRODUCT_EXPERIMENT = {
   COMPUTER_USE: "computer-use",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   VOICE: "voice",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   GOALS: "goals",
+  /** Removed with Move agents, so no build sends it now; kept because an older build's batch still may, and one unread value refuses the batch. */
   MOVE_AGENTS: "move-agents",
   CURSOR: "cursor",
+  /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGERS: "managers",
   INBOX_FEED: "inbox-feed",
+  HARNESS_SWITCH: "harness-switch",
+  GEMINI: "gemini",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   /** Graduated, so no build sends it now; kept because an older Mac's batch still may, and one unread value refuses the batch. */
@@ -783,6 +816,52 @@ export function productLoadMilliseconds(milliseconds: number): ProductLoadMillis
   return PRODUCT_LOAD_MS_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LOAD_MS.UNDER_250;
 }
 
+/**
+ * The rungs an input's lag travels on, in milliseconds (`tap:lag`,
+ * `key:lag`, `menu:shown`), each the least that reaches it. Note that they
+ * start finer than an open's, at a frame and its halves, since a lag
+ * nobody feels is a few milliseconds and one a person feels is a frame or
+ * two, and they reach ten seconds, where a JS thread held by a catch-up has
+ * been seen to keep a tap waiting.
+ */
+const PRODUCT_LAG_MS = {
+  UNDER_4: 0,
+  MS_4: 4,
+  MS_8: 8,
+  MS_16: 16,
+  MS_25: 25,
+  MS_33: 33,
+  MS_50: 50,
+  MS_75: 75,
+  MS_100: 100,
+  MS_150: 150,
+  MS_200: 200,
+  MS_300: 300,
+  MS_400: 400,
+  MS_500: 500,
+  MS_600: 600,
+  MS_750: 750,
+  MS_1000: 1000,
+  MS_1500: 1500,
+  MS_2000: 2000,
+  MS_3000: 3000,
+  MS_5000: 5000,
+  MS_10000: 10_000,
+} as const;
+
+export type ProductLagMilliseconds = (typeof PRODUCT_LAG_MS)[keyof typeof PRODUCT_LAG_MS];
+
+const PRODUCT_LAG_LADDER: readonly ProductLagMilliseconds[] = Object.values(PRODUCT_LAG_MS).sort(
+  (left, right) => right - left,
+);
+
+/** The highest rung an input's lag in milliseconds reaches; anything under the first rung, or a lag that is no number, is the first. */
+export function productLagMilliseconds(milliseconds: number): ProductLagMilliseconds {
+  if (!Number.isFinite(milliseconds)) return PRODUCT_LAG_MS.UNDER_4;
+
+  return PRODUCT_LAG_LADDER.find((rung) => milliseconds >= rung) ?? PRODUCT_LAG_MS.UNDER_4;
+}
+
 /** Whether a launch's load was counted over its whole window, or cut short as the app left the front before the window ended. */
 export const PRODUCT_LOAD_WINDOW = {
   WHOLE: "whole",
@@ -960,6 +1039,11 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS]: ProductLaunchSeconds;
+  [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: ProductLaunchSeconds;
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: ProductSessionCountBucket;
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: ProductRowKind;
@@ -976,12 +1060,14 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: ProductOpenOrder;
   [PRODUCT_EVENT_PROPERTY.BUSY_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: ProductPageData;
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: ProductPageData;
   [PRODUCT_EVENT_PROPERTY.READ_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: ProductPageVersion;
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: ProductPictureFrom;
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: ProductPictureKind;
   [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: ProductPictureBytes;
+  [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.LONG_TASKS]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.LONG_TASK_MS]: ProductLoadMilliseconds;
   [PRODUCT_EVENT_PROPERTY.COLD_READS]: ProductLoadCount;
@@ -991,12 +1077,18 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.SIZE_BUCKET]: ProductAttachmentSize;
   [PRODUCT_EVENT_PROPERTY.TAP_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.PRESSES]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: ProductLoadCount;
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: ProductLoadMilliseconds;
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: ProductElapsedSeconds;
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: ProductOpenMilliseconds;
   [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: ProductHeadingFrom;
+  [PRODUCT_EVENT_PROPERTY.LAG_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: ProductLagMilliseconds;
+  [PRODUCT_EVENT_PROPERTY.KEYS]: ProductLoadCount;
+  [PRODUCT_EVENT_PROPERTY.MENU_MS]: ProductLagMilliseconds;
 }
 
 /**
@@ -1019,6 +1111,7 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.BUSY_MS
   | typeof PRODUCT_EVENT_PROPERTY.READ_MS
   | typeof PRODUCT_EVENT_PROPERTY.SHOWN_MS
+  | typeof PRODUCT_EVENT_PROPERTY.SOURCE_MS
   | typeof PRODUCT_EVENT_PROPERTY.STANDING_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS
@@ -1032,6 +1125,11 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS
+  | typeof PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.DELIVERIES
   | typeof PRODUCT_EVENT_PROPERTY.DROPPED
@@ -1042,11 +1140,17 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.COLD_READ_MS
   | typeof PRODUCT_EVENT_PROPERTY.TAP_MS
   | typeof PRODUCT_EVENT_PROPERTY.PRESSES
+  | typeof PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES
+  | typeof PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES
   | typeof PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS
   | typeof PRODUCT_EVENT_PROPERTY.AWAY_SECONDS
   | typeof PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS
   | typeof PRODUCT_EVENT_PROPERTY.CHECKS_MS
   | typeof PRODUCT_EVENT_PROPERTY.CONVERSATION_MS
+  | typeof PRODUCT_EVENT_PROPERTY.LAG_MS
+  | typeof PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS
+  | typeof PRODUCT_EVENT_PROPERTY.KEYS
+  | typeof PRODUCT_EVENT_PROPERTY.MENU_MS
 >;
 
 /** Every value each enumerable property may ever hold. */
@@ -1076,6 +1180,7 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.ROW_KIND]: Object.values(PRODUCT_ROW_KIND),
   [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: Object.values(PRODUCT_OPEN_ORDER),
   [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: Object.values(PRODUCT_PAGE_DATA),
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: Object.values(PRODUCT_PAGE_DATA),
   [PRODUCT_EVENT_PROPERTY.PAGE_VERSION]: Object.values(PRODUCT_PAGE_VERSION),
   [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: Object.values(PRODUCT_PICTURE_FROM),
   [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: Object.values(PRODUCT_PICTURE_KIND),
@@ -1184,6 +1289,13 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SIZE_BUCKET,
   ],
   [PRODUCT_EVENT.PULL_REQUEST_DRAWN]: [PRODUCT_EVENT_PROPERTY.HEADING_FROM],
+  [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.LAG_MS],
+  [PRODUCT_EVENT.KEY_LAG]: [
+    PRODUCT_EVENT_PROPERTY.KEYS,
+    PRODUCT_EVENT_PROPERTY.LAG_MS,
+    PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS,
+  ],
+  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.MENU_MS],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
 /**
@@ -1209,6 +1321,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
@@ -1227,6 +1344,11 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS,
+    PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS,
     PRODUCT_EVENT_PROPERTY.INBOX_SECONDS,
     PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS,
     PRODUCT_EVENT_PROPERTY.DELIVERIES,
@@ -1236,6 +1358,9 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
     PRODUCT_EVENT_PROPERTY.BUSY_MS,
     PRODUCT_EVENT_PROPERTY.PAGE_DATA,
+    PRODUCT_EVENT_PROPERTY.TRANSCRIPT,
+    PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES,
+    PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES,
     PRODUCT_EVENT_PROPERTY.TAP_MS,
     PRODUCT_EVENT_PROPERTY.PRESSES,
   ],
@@ -1251,8 +1376,12 @@ const PRODUCT_EVENT_OPTIONAL_PROPERTIES = {
   ],
   [PRODUCT_EVENT.PICTURE_SHOWN]: [
     PRODUCT_EVENT_PROPERTY.PICTURE_BYTES,
+    PRODUCT_EVENT_PROPERTY.SOURCE_MS,
     PRODUCT_EVENT_PROPERTY.APP_BUILD,
   ],
+  [PRODUCT_EVENT.TAP_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.KEY_LAG]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
+  [PRODUCT_EVENT.MENU_SHOWN]: [PRODUCT_EVENT_PROPERTY.APP_BUILD],
 } as const satisfies { readonly [Name in ProductEventName]?: readonly ProductEventProperty[] };
 
 /** The properties `Name` may leave off; none for an event with no entry. */
@@ -1407,6 +1536,12 @@ function loadMillisecondsReader(value: UnparsedWireValue): ProductLoadMillisecon
   return isProductLoadMilliseconds(value) ? value : undefined;
 }
 
+const isProductLagMilliseconds = Schema.is(Schema.Literals(Object.values(PRODUCT_LAG_MS)));
+
+function lagReader(value: UnparsedWireValue): ProductLagMilliseconds | undefined {
+  return isProductLagMilliseconds(value) ? value : undefined;
+}
+
 /** A build number as `CFBundleVersion` holds one: a whole number of up to six digits and nothing else, which has no room for a word. */
 const BUILD_NUMBER_PATTERN = /^[1-9][0-9]{0,5}$/;
 
@@ -1464,6 +1599,7 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.BUSY_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.READ_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.SHOWN_MS]: openReader,
+  [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: launchReader,
@@ -1477,6 +1613,11 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_ACCESS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_AGENTS_SECONDS]: launchReader,
+  [PRODUCT_EVENT_PROPERTY.GATE_OPEN_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: launchReader,
   [PRODUCT_EVENT_PROPERTY.DELIVERIES]: bucketReader,
   [PRODUCT_EVENT_PROPERTY.DROPPED]: bucketReader,
@@ -1487,12 +1628,18 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.COLD_READ_MS]: loadMillisecondsReader,
   [PRODUCT_EVENT_PROPERTY.TAP_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.PRESSES]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.LONGEST_TASK_MS]: loadMillisecondsReader,
   [PRODUCT_EVENT_PROPERTY.AWAY_SECONDS]: elapsedReader,
   [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: openReader,
   [PRODUCT_EVENT_PROPERTY.EXPERIMENT_SCOPE]: experimentScopeReader,
+  [PRODUCT_EVENT_PROPERTY.LAG_MS]: lagReader,
+  [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: lagReader,
+  [PRODUCT_EVENT_PROPERTY.KEYS]: loadCountReader,
+  [PRODUCT_EVENT_PROPERTY.MENU_MS]: lagReader,
 };
 
 /** Whether `name` is an event `PRODUCT_EVENT_OPTIONAL_PROPERTIES` names properties it may leave off for. */
@@ -1642,27 +1789,6 @@ export function productEventBuildFromWire(value: UnparsedWireValue): ProductEven
   if (!isRecord(value)) return {};
 
   return Option.getOrElse(decodeProductEventBuild(value.build), () => ({}));
-}
-
-/**
- * The batch field naming the install it came from: a random UUID one Mac
- * app, browser, or iPhone made for itself and keeps, and that the service
- * files the batch's counts under in place of the account.
- */
-export const PRODUCT_EVENT_INSTALL_ID_FIELD = "installId";
-
-/** A UUID in its canonical lowercase form, so the field can carry nothing else. */
-const INSTALL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
-/**
- * Reads a batch's install id, which is never a reason to refuse it: a build
- * from before the field sends none, and anything but a UUID reads as none.
- */
-export function productEventInstallIdFromWire(value: UnparsedWireValue): string | undefined {
-  if (!isRecord(value)) return undefined;
-  const installId = value[PRODUCT_EVENT_INSTALL_ID_FIELD];
-
-  return isWireString(installId) && INSTALL_ID_PATTERN.test(installId) ? installId : undefined;
 }
 
 /** What every emitter is handed: a name, and exactly that name's properties. */

@@ -5,36 +5,34 @@
  * `MANAGER_THREADS_READ`) selects it through these, over the message table
  * under its own name, so each row reads alike wherever it is delivered.
  * Each message carries its reactions as lists of one length, each kind
- * given in `MANAGER_CHAT_REACTION`'s order, how many gave it, whether the
- * account did, and its emoji. Note that each is an `array(...)` of a grouped
+ * given, 👍 and 👎 first and the rest as first given, how many gave it,
+ * whether the account did, and its emoji as the reaction was kept. Who
+ * gave each kind beside the account comes in two lists of one length of
+ * their own, each giver's kind and name: a member by their account's name,
+ * the Manager by its title, the first `MANAGER_CHAT_REACTION_NAMES` of a
+ * kind in the order they gave it. Note that a member's new name is read
+ * when the chat is next woken, since an account's row names no Manager's
+ * topic. Note that each is an `array(...)` of a grouped
  * read rather than a JSON aggregate, which Postgres marks only stable, and a
  * live statement calls immutable functions alone.
  */
 
+import { agentTable } from "@repo/database/schemas/agent";
+import { user } from "@repo/database/schemas/auth";
 import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import {
   MANAGER_CHAT_REACTION,
+  MANAGER_CHAT_REACTION_NAMES,
   type ManagerChatAttachment,
-  type ManagerChatReaction,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_CHAT_REACTION_FACES } from "@repo/features/manager-chat-view";
 import { sql } from "drizzle-orm";
 
-/** The kinds of reaction in the order a message carries them, written into the statement as SQL, which an order takes no array parameter for. */
+/** The kinds of reaction offered first, in the order a message carries them first, written into the statement as SQL, which an order takes no array parameter for. */
 const REACTION_ORDER = sql`array[${sql.join(
   Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
   sql`, `,
 )}]`;
-
-/** Each kind's emoji, written into the statement as SQL, a kind the service takes as `kind` reads. */
-const REACTION_EMOJI = sql`case ${managerChatReaction.kind} ${sql.join(
-  Object.values(MANAGER_CHAT_REACTION).map(
-    (kind) =>
-      sql`when ${sql.raw(`'${kind}'`)} then ${sql.raw(`'${MANAGER_CHAT_REACTION_FACES[kind].emoji}'`)}`,
-  ),
-  sql` `,
-)} else '' end`;
 
 /** The lists a message's reactions are delivered in, by the column of its grouped read each takes. */
 const REACTION_LIST = {
@@ -47,8 +45,9 @@ const REACTION_LIST = {
 /**
  * One list of the message's reactions, a kind's `field` at each place:
  * the kinds given, how many gave each, whether the account did, or each
- * kind's emoji, each in `REACTION_ORDER`, so the lists line up; none given is an empty
- * list. Note that each is an `array(...)` of a grouped read rather than a
+ * kind's emoji, each in `withReaction`'s order, 👍 and 👎 first in
+ * `REACTION_ORDER` and every other kind after them as it was first given,
+ * so the lists line up; none given is an empty list. Note that each is an `array(...)` of a grouped read rather than a
  * JSON aggregate, which Postgres marks only stable.
  */
 function reactionListOf<Value>(
@@ -62,13 +61,51 @@ function reactionListOf<Value>(
         ${managerChatReaction.kind} as kind,
         count(*)::int as count,
         coalesce(bool_or(${managerChatReaction.reactorUserId} = ${userId}), false) as reacted,
-        ${REACTION_EMOJI} as emoji
+        min(${managerChatReaction.emoji}) as emoji,
+        min(${managerChatReaction.createdAt}) as given_at
       from ${managerChatReaction}
       where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
         and ${managerChatReaction.messageId} = ${managerChatMessage.id}
       group by ${managerChatReaction.kind}
     ) as given
-    order by array_position(${REACTION_ORDER}, given.kind)
+    order by array_position(${REACTION_ORDER}, given.kind), given.given_at, given.kind
+  )`;
+}
+
+/** The lists a message's givers are delivered in, by the column of its read each takes. */
+const REACTOR_LIST = {
+  KINDS: "kind",
+  NAMES: "name",
+} as const;
+
+/**
+ * One list of the message's givers beside the account, a giver's `field` at
+ * each place: the kind they gave, or their name, a member's account's or the
+ * Manager's title, empty where the Manager has none; the first
+ * `MANAGER_CHAT_REACTION_NAMES` of each kind, in the order they gave it, so
+ * the two lists line up.
+ */
+function reactorListOf(userId: string, field: (typeof REACTOR_LIST)[keyof typeof REACTOR_LIST]) {
+  return sql<string[]>`array(
+    select ${sql.identifier(field)}
+    from (
+      select
+        ${managerChatReaction.kind} as kind,
+        coalesce(${user.name}, ${agentTable.title}, '') as name,
+        row_number() over (
+          partition by ${managerChatReaction.kind}
+          order by ${managerChatReaction.createdAt}, ${managerChatReaction.reactorUserId} nulls first
+        ) as place
+      from ${managerChatReaction}
+      left join ${user} on ${user.id} = ${managerChatReaction.reactorUserId}
+      left join ${agentTable} on ${agentTable.id} = ${managerChatReaction.agentId}
+        and ${managerChatReaction.reactorUserId} is null
+      where ${managerChatReaction.agentId} = ${managerChatMessage.agentId}
+        and ${managerChatReaction.messageId} = ${managerChatMessage.id}
+        and ${managerChatReaction.reactorUserId} is distinct from ${userId}
+    ) as giver
+    where giver.place <= ${sql.raw(String(MANAGER_CHAT_REACTION_NAMES))}
+    order by giver.kind, giver.place
   )`;
 }
 
@@ -89,10 +126,13 @@ export function managerChatMessageColumns(userId: string) {
       broadcast: managerChatMessage.broadcast,
       turnId: sql<string | null>`${managerChatMessage.turnId}`,
       lineId: sql<string | null>`${managerChatMessage.lineId}`,
-      reactionKinds: reactionListOf<ManagerChatReaction>(userId, REACTION_LIST.KINDS),
+      inboxMessageId: sql<string | null>`${managerChatMessage.inboxMessageId}`,
+      reactionKinds: reactionListOf<string>(userId, REACTION_LIST.KINDS),
       reactionCounts: reactionListOf<number>(userId, REACTION_LIST.COUNTS),
       reactionsReacted: reactionListOf<boolean>(userId, REACTION_LIST.REACTED),
       reactionEmoji: reactionListOf<string>(userId, REACTION_LIST.EMOJI),
+      reactorKinds: reactorListOf(userId, REACTOR_LIST.KINDS),
+      reactorNames: reactorListOf(userId, REACTOR_LIST.NAMES),
     },
     instants: { createdAt: managerChatMessage.createdAt, editedAt: managerChatMessage.editedAt },
   } as const;

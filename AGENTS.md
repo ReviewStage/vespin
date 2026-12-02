@@ -20,14 +20,19 @@ requests.
 | `apps/mobile/scripts/simulator-screenshots.sh` | Run the iOS app's Maestro flows on the named simulators and keep their screenshots |
 
 CI runs the portable check on Linux, where `export:ios` bundles the iOS app
-with Metro beside the typecheck. The iOS app's simulators run by hand, never
-on a PR (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the
-app for the simulator, runs its Maestro flows on an iPhone, the iPhone Duo,
-and an iPad, and uploads each one's screenshots as a `mobile-screenshots-*`
-artifact, which `apps/mobile/AGENTS.md` says how to read. No workflow runs the
+with Metro beside the typecheck. The iOS app's simulators run on every PR
+that touches `apps/mobile`, `packages/ui-native`, `packages/brand`,
+`patches`, or the workflow itself, and by hand (`ios-simulators.yml`, on GitHub's `xcode-27` image): it builds the app for
+the simulator, runs the Maestro flows the PR's change affects
+(`apps/mobile/scripts/affected-flows.sh`), or every flow by hand, on an
+iPhone, the iPhone Duo, and an iPad on iOS 27.2, and
+uploads each one's screenshots as a `mobile-screenshots-*` artifact, which
+`apps/mobile/AGENTS.md` says how to read. Its result is reported, not
+required. No workflow runs the
 desktop app's tests on a Mac: the release job (`release.yml`'s `xcode-27` job,
 run on a `v*` tag push or a manual dispatch) only builds, signs, notarizes,
-and verifies the app. A green PR says nothing about either app on a device.
+and verifies the app. A green PR says nothing about the desktop app on a
+device, and the iOS app's only through the flows its check ran.
 
 No push builds a Vercel Preview; run `vercel deploy` if one is needed.
 
@@ -146,7 +151,9 @@ component, or add the component or variant there.
   (`packages/service/src/slack/slack-agent-tools.ts`): that agent's
   transcript and traces, so a private channel's messages an agent reads are
   open to anyone who can open its task, and never a trace, a counted event,
-  or a fixture beyond that. And an automation webhook secret may be shown once, in the window that
+  or a fixture beyond that. And a Slack message that fires an automation's
+  Slack trigger may reach that run's agent, transcript and traces, and is kept
+  as the run's summary, as a Sentry trigger's event is. And an automation webhook secret may be shown once, in the window that
   minted it, at creation or rotation; never anywhere else. And a voice call's audio goes only between the caller's panel and the GPT-Live session the service opens on the caller's own OpenAI key, which never leaves the service, and is never stored. What the caller and the voice said is kept as text in the agent's conversation, one message to each utterance: the caller's words reach the agent as its messages, transcript, and traces, as a typed line does, and the voice's words stand in that transcript but are never handed to the agent's model. Nothing else of a call is kept past its end but its seconds on the member's day: while a call stands, the service keeps one row of who is calling which agent and the state of its session, deleted when the call closes; a counted event carries only its length, and none of it goes into a fixture. And an agent's cloud
   browser, a
   Chromium in that agent's own Vercel Sandbox, shows its pages, their live-view
@@ -250,12 +257,26 @@ component, or add the component or variant there.
   (`apps/mobile/src/crash-reports.ts`), recorded every session with everything
   masked (`REPLAY_MASKING`: every word, field, symbol, vector, and picture the
   app did not ship with drawn as a box, and web views, video, PDFs and Safari
-  sheets always), filed under no account, and stopped with the SDK by Share
-  usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
+  sheets always), filed under the account's id as desktop and web replays
+  are, and stopped with the SDK by Share usage data; nothing is unmasked, since `@repo/ui-native` has no mark for the
   app's own words, and an unmask option, a network detail allowed for an
   address, or a way of drawing the SDK cannot mask is what would change that.
 - Never push PR media to a branch but `pr-assets`, under `pr-<number>/`, if
-  you add any. PR media is not required.
+  you add any. PR media is not required. A picture or recording an agent
+  showed with `show_media` in its own transcript may go to its pull request
+  through `post_pull_request_evidence`
+  (`packages/service/src/agents/coder-host/pull-request-evidence.ts`), and
+  nothing else beside a transcript may: it is committed to that
+  repository's `pr-assets` branch, only where the branch already stands, and
+  drawn in the description's How I checked this section, so whoever can read
+  the repository reads it, the whole world on a public one, and it stays in
+  the branch's history past any delete in Vespin. PR media holds only
+  fixture or test data of the change itself: never a transcript, a Slack
+  message, a customer's or production data, a credential, or a window of a
+  member's Mac. The service checks only that the agent's own transcript
+  showed the picture, never what it shows: choosing among what it showed
+  only fixture or test data is the agent's, held by the tool's words and
+  review.
 - Never add to this file (`AGENTS.md`, which `CLAUDE.md` links to) unless the
   user explicitly approved the addition.
 
@@ -282,6 +303,8 @@ one:
 3. The service drops the old shape and raises `HOSTED_API_FLOOR`
    (`packages/service/src/orpc/handler.ts`), which refuses older builds as
    needing an update they can now take.
+
+A value the service adds to a closed set (a status, a kind, a reaction) is not a shape change and never takes these steps or the floor, unless that set is still in `strict-read-sets.json`'s baseline: move its reader to a tolerant one first. Every closed set a client decodes from the service reads through `@repo/wire`'s tolerant readers (`lenient-read.ts`). What a client sends stays strict, and so does a field a client writes back whole. Where an older build would draw the fallback wrongly, the service gates the new value on the client's `HOSTED_API_VERSION`. `[check: scripts/repository-checks.sh]` `strict-read-sets.ts` fails on a strict closed set beyond its baseline, which only shrinks.
 
 `[check: scripts/repository-checks.sh]` The floor may not pass the version
 the newest `v*`, `host-v*`, `cli-v*`, or `ios-v*` tag sends. `[review]` Before

@@ -9,6 +9,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import { type AccountRenewalWindow, renewalHeldBy } from "@repo/credentials";
 import { PRODUCT_LAUNCHED_IN } from "@repo/features/analytics";
+import { Duration, Effect } from "effect";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { openURL } from "expo-linking";
@@ -27,6 +28,9 @@ import { keepShareToken } from "./share-token-module.js";
 
 /** The name iOS files a renewal's background time under, as its logs show it. */
 const RENEWAL_HOLD = "account-renewal";
+
+/** The identifier iOS answers background time it refused with, `UIBackgroundTaskIdentifier.invalid`'s raw value. */
+const REFUSED_HOLD = 0;
 
 /** The folder the host's files stand in: `host` under the app's Documents. */
 export function hostStateRoot(): string {
@@ -63,13 +67,26 @@ export function onNetworkChanged(listener: (online: boolean) => void): () => voi
  * mid-request and the rotated refresh token it was answered would then be
  * presented again. A renewal that started in the foreground holds iOS's
  * background time from its grant through the write that keeps it, so a move
- * to the background between the two can't cut it off.
+ * to the background between the two can't cut it off, and sends a grant only
+ * while that time has room for it, as iOS counts what is left.
  */
 const renewalWindow: AccountRenewalWindow = {
   open: () => AppState.currentState !== "background",
   whileFinishing: renewalHeldBy({
-    begin: () => liveActivityModule.beginBackgroundTask(RENEWAL_HOLD),
+    begin: () => {
+      const identifier = liveActivityModule.beginBackgroundTask(RENEWAL_HOLD);
+
+      return identifier === REFUSED_HOLD ? undefined : identifier;
+    },
     end: (identifier) => liveActivityModule.endBackgroundTask(identifier),
+    // Note that a read iOS doesn't answer, as on a build without it, counts as no limit, the renewal as it stood before.
+    timeLeft: Effect.orElseSucceed(
+      Effect.map(
+        Effect.tryPromise(() => liveActivityModule.backgroundTimeRemaining()),
+        Duration.seconds,
+      ),
+      () => Duration.infinity,
+    ),
   }),
 };
 

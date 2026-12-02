@@ -27,7 +27,6 @@ const SUMMARY = {
   createdAt: 1_800_000_000_000,
   updatedAt: 1_800_000_100_000,
   repository: null,
-  openedAt: 1_800_000_200_000,
 };
 
 /** A task the account does not reach. */

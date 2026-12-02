@@ -141,6 +141,91 @@ describe("inboxThreadMessages", () => {
     expect(message?.words).toBe("The plan is in plan.pdf.");
   });
 
+  it("keeps a member's marker naming one of their pictures in the words, drawn there as its chip, marks a picture they never named at the start of the words, and says any other marker as its file's name", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: "Like [Picture 1], see [File: plan.pdf].",
+          files: [
+            { attachmentId: STILL, name: "Picture 1", mediaType: "image/png", width: 4, height: 3 },
+            { attachmentId: SHOT, name: "Picture 2", mediaType: "image/png" },
+            { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
+          ],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words).toBe("[Picture 2] Like [Picture 1], see plan.pdf.");
+    expect([...(message?.named.entries() ?? [])]).toEqual([
+      [
+        "Picture 1",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: STILL,
+          name: "Picture 1",
+          mediaType: "image/png",
+          width: 4,
+          height: 3,
+        },
+      ],
+      [
+        "Picture 2",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: SHOT,
+          name: "Picture 2",
+          mediaType: "image/png",
+        },
+      ],
+    ]);
+    expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([PLAN_PDF]);
+  });
+
+  it("marks no picture a member's words already draw by its address, which stands there alone", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: `This one: ![The page](${address(STILL)})`,
+          files: [{ attachmentId: STILL, name: "image.png", mediaType: "image/png" }],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words.startsWith("This one:")).toBe(true);
+    expect(message?.named.size).toBe(0);
+    expect(message?.drawn.map(({ attachmentId }) => attachmentId)).toEqual([STILL]);
+  });
+
   it("keeps the values an answer filled, in the order it sent them, a yes or no as its word, so a settled thread still says what was answered", () => {
     const item: InboxItem = {
       id: ITEM,
@@ -333,7 +418,6 @@ describe("inboxWaitingAt", () => {
       createdAt: 1,
       updatedAt: 1,
       repository: null,
-      openedAt: 1,
     };
 
     const manager = {

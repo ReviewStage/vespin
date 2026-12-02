@@ -74,12 +74,18 @@ export const PASTE_KIND = {
 
 export type PasteKind = (typeof PASTE_KIND)[keyof typeof PASTE_KIND];
 
+/** The sheet a credential of `provider` is pasted in, as a press on its section's Add row opens it, and Talk with no OpenAI API key saved. */
+export function agentKeyPasteRoute(provider: CredentialProvider, kind: PasteKind) {
+  return { pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } } as const;
+}
+
 /** A credential the reader asked to take away, and the question that asks first. */
 export interface Removal {
   readonly provider: CredentialProvider;
   readonly kind?:
     | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
-    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH;
+    | typeof PROVIDER_KEY_KIND.CHATGPT_OAUTH
+    | typeof PROVIDER_KEY_KIND.GEMINI_PLAN;
   readonly subscriptionId?: string;
   readonly title: string;
   readonly body: string;
@@ -148,8 +154,7 @@ function HarnessSection({
   const plans = plansOf(answer, provider);
   const names = planNamesOf(provider, plans);
 
-  const paste = (kind: PasteKind) =>
-    router.push({ pathname: AGENT_KEY_ROUTE.PASTE, params: { provider, kind } });
+  const paste = (kind: PasteKind) => router.push(agentKeyPasteRoute(provider, kind));
 
   const planRows = keepsPlan(provider)
     ? plans.map((plan) => (

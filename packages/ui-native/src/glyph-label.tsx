@@ -1,15 +1,17 @@
-// glyph-label.tsx -- a glyph as SwiftUI draws it, alone or beside an act's words, whether one of Lucide's from the asset catalog or an SF Symbol.
+// glyph-label.tsx -- a glyph as SwiftUI draws it, alone or beside an act's words or a picked value's, whether one of Lucide's from the asset catalog or an SF Symbol.
 
-import { Image, Label } from "@expo/ui/swift-ui";
-import { font, tag } from "@expo/ui/swift-ui/modifiers";
+import { HStack, Image, Label } from "@expo/ui/swift-ui";
+import { foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
+import { font } from "./font.js";
 import { type Glyph, glyphImage, type MarkLayer } from "./glyph.js";
 import { type ChoiceLook, MENU_ICON, type MenuPhotoFile } from "./row-menu-model.js";
 import { sectionInk } from "./section-ink.js";
 import { Text } from "./text.js";
-import { MARK_SIZE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import type { StatusTone } from "./tokens/status-tone.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 /** The text style a glyph stands at beside an act's words, as SwiftUI sizes a symbol by its text. */
 type GlyphTextStyle = "body" | "callout" | "subheadline" | "footnote" | "caption";
@@ -103,7 +105,8 @@ function GlyphLabel({
 /**
  * A choice's head as a system menu draws it (`choiceLook`): its glyph in
  * its section's color or its tone's ink, with a faint glyph under it where it has one; its photo,
- * drawn round; its emoji; or its integration's mark, each kept in its own
+ * drawn round; its emoji, on its disc where it has one, as a Manager's
+ * emoji face stands on its color; or its integration's mark, each kept in its own
  * colors, which a menu would otherwise template in its ink.
  */
 export function LookIcon({
@@ -133,7 +136,16 @@ export function LookIcon({
     case MENU_ICON.PHOTO:
       return <MenuPhoto photo={look.photo} corner={look.corner} />;
     case MENU_ICON.EMOJI:
-      return <Image emoji={look.emoji} emojiSize={MARK_SIZE.MENU_PHOTO} />;
+      return (
+        <Image
+          emoji={look.emoji}
+          emojiSize={MARK_SIZE.MENU_PHOTO}
+          {...(look.disc === undefined
+            ? {}
+            : { emojiDisc: dark ? look.disc.dark : look.disc.light })}
+          {...(look.disc?.edge === undefined || dark ? {} : { emojiDiscEdge: look.disc.edge })}
+        />
+      );
     case MENU_ICON.MARK:
       return look.sized ? (
         <Image assetName={look.asset} assetSize={MARK_SIZE.MENU_PHOTO} />
@@ -165,6 +177,46 @@ export function PickOption({
 
   return (
     <Label title={label} icon={<LookIcon look={look} toneInk={toneInk} />} modifiers={tagged} />
+  );
+}
+
+/**
+ * A pick row's picked value as it stands closed (`MenuPickRow`'s menu
+ * label): its head beside its words, `GLYPH_GAP.ROW` apart, or its words
+ * alone, in `ink`. Note that it stands in place of the picked option's own
+ * label, because a menu picker reads that label into the system's button,
+ * which stands an image flush against its words, and this even when handed a
+ * `currentValueLabel`. A glyph stands in its tone's ink where it has one,
+ * without the faint glyph a menu draws under it.
+ */
+export function PickedValue({
+  label,
+  look,
+  ink,
+  toneInk,
+}: {
+  readonly label: string;
+  readonly look: ChoiceLook | undefined;
+  readonly ink: string;
+  readonly toneInk: (tone: StatusTone) => string;
+}) {
+  const words = (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_TITLE }), foregroundStyle(ink)]}>
+      {label}
+    </Text>
+  );
+
+  if (look === undefined) return words;
+
+  return (
+    <HStack spacing={GLYPH_GAP.ROW}>
+      {look.kind === MENU_ICON.GLYPH ? (
+        <GlyphImage glyph={look.glyph} color={look.tone === undefined ? ink : toneInk(look.tone)} />
+      ) : (
+        <LookIcon look={look} toneInk={toneInk} />
+      )}
+      {words}
+    </HStack>
   );
 }
 

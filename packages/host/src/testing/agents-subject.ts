@@ -99,6 +99,7 @@ import {
   type KeptModels,
   type PullRequestClient,
 } from "../compose-agents.js";
+import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
@@ -456,17 +457,24 @@ function fakeService() {
       const settled = (answer: ItemsAnswer) =>
         itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
 
+      // Note that a stalled id is one a long transaction holds back, as its answers say.
+      const stalled = () => itemsStalledAt !== undefined;
+
       // Note that a read past an id the fake never answered, as one kept on disk by an earlier launch, is answered whole, as the service answers a reader too far behind.
       if (sync === "" || !itemsBySync.at.has(sync)) {
         const whole = live.items.first();
 
         return Effect.succeed(
-          "failure" in whole ? whole : bySyncId(whole, undefined, settled(whole), itemsBySync),
+          "failure" in whole
+            ? whole
+            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled()),
         );
       }
 
       return Effect.map(live.items.poll(sync), (answer) =>
-        "failure" in answer ? answer : bySyncId(answer, sync, settled(answer), itemsBySync),
+        "failure" in answer
+          ? answer
+          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled()),
       );
     });
 
@@ -784,12 +792,6 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
-    move: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`move:${agentId}`);
-
-        return { agent: AGENT };
-      }),
     warm: () => Effect.succeed({ warm: true as const }),
     runAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     stopRunAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -825,9 +827,11 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
-    remindThread: (agentId, thread, until) =>
+    remindThread: (agentId, thread, { until, messageId }) =>
       Effect.sync(() => {
-        asked.push(`remindThread:${agentId}:${thread}:${until ?? "none"}`);
+        asked.push(
+          `remindThread:${agentId}:${thread}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
 
         return { thread, remindAt: until };
       }),
@@ -898,6 +902,10 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    cancelGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     readGitHubToken: () =>
       Effect.sync(() => {
         asked.push("token");
@@ -1016,9 +1024,11 @@ function fakeService() {
 
         return { id: itemId, unread: true, ...committedIn };
       }),
-    remindInboxItem: (itemId, until) =>
+    remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
-        asked.push(`inbox-remind:${itemId}:${until ?? "none"}`);
+        asked.push(
+          `inbox-remind:${itemId}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
 
         if (writesUnanswered) {
           return {
@@ -1356,6 +1366,7 @@ function bySyncId(
   past: string | undefined,
   next: string,
   items: ItemsBySync,
+  heldBack: boolean,
 ): ItemsAnswer {
   for (const row of answer.queries.items.rows ?? []) {
     const id = itemIdOf(row);
@@ -1398,7 +1409,7 @@ function bySyncId(
   const part = (query: SealedLiveQueryWire, rows: readonly unknown[]): SealedLiveQueryWire => ({
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
-    sync: past === undefined ? { next } : { past, next },
+    sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
     ...(past === undefined ? undefined : { gone }),
   });
 
@@ -1517,6 +1528,8 @@ export function subject(
     keptModels?: KeptModels;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
+    /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
+    stalls?: LoopStallsSeam;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1541,7 +1554,7 @@ export function subject(
     const coldDrawn: TaskListLiveRows[] = [];
     const readableOutside = options.readableOutside ?? (() => true);
 
-    const composer = yield* composeAgents({
+    const composing = composeAgents({
       kernel,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
@@ -1572,6 +1585,10 @@ export function subject(
           : undefined,
       pool,
     }).pipe(Effect.provide(noNetwork));
+
+    const composer = yield* options.stalls === undefined
+      ? composing
+      : Effect.provideService(composing, PlatformLoopStalls, options.stalls);
 
     // Note that the account's asks are composed beside the agents as the host composes them (`compose-host.ts`).
     const accountAsks = yield* composeAccountAsks({

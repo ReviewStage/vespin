@@ -15,7 +15,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLIENT_HEADER, CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
+import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_STATE,
@@ -35,9 +35,9 @@ import {
   SERVER_AGENT_TOOL,
   SERVER_EVENT,
 } from "../events/server-events.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { agentPortsProcedures } from "./agent-ports-procedures.js";
 import { agentsProcedures } from "./agents-procedures.js";
@@ -223,7 +223,6 @@ const NO_KEYS: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -251,7 +250,7 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
         Option.fromNullishOr(bearers.get(incoming.headers.get("authorization") ?? "")),
       );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       agentPorts: agentPortsProcedures({ resolveUserId, sandbox }),
       agents: agentsProcedures({
         resolveUserId: (incoming: Request) =>
@@ -649,50 +648,45 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
 });
 
 it.layer(SUITE)("an agent on no task", (it) => {
-  it.effect(
-    "is answered, its task null, to a build that reads one, and is left out of the workspace's list and not found by its id for a build before it",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* openAgent;
-        yield* Effect.flatMap(Database, (db) =>
-          db.update(agentTable).set({ taskId: null }).where(eq(agentTable.id, agent.id)),
-        );
+  it.effect("is answered, its task null, in the workspace's list and by its id", () =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent;
+      yield* Effect.flatMap(Database, (db) =>
+        db.update(agentTable).set({ taskId: null }).where(eq(agentTable.id, agent.id)),
+      );
 
-        const call = yield* standing(
-          new Map([["Bearer owner", userId]]),
-          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
-        );
+      const call = yield* standing(
+        new Map([["Bearer owner", userId]]),
+        scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
+      );
 
-        const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
-        // A build from before an agent on no task, which would refuse a whole answer over one null task.
-        const older = { ...desktop, [CLIENT_HEADER.API_VERSION]: "5" };
+      const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
 
-        const seenBy = (headers: Record<string, string>) =>
-          Effect.gen(function* () {
-            const listed = yield* call.bytes(
-              `/api/agents?workspaceId=${agent.organizationId}`,
-              "Bearer owner",
-              { headers },
-            );
+      const seenBy = (headers: Record<string, string>) =>
+        Effect.gen(function* () {
+          const listed = yield* call.bytes(
+            `/api/agents?workspaceId=${agent.organizationId}`,
+            "Bearer owner",
+            { headers },
+          );
 
-            const read = yield* call.bytes(agentOf(agent.id), "Bearer owner", { headers });
+          const read = yield* call.bytes(agentOf(agent.id), "Bearer owner", { headers });
 
-            // SAFETY: the router answers JSON; the test reads the agents' ids and tasks it compares.
-            const { agents } = JSON.parse(listed.text) as {
-              agents: readonly { id: string; taskId: string | null }[];
-            };
+          // SAFETY: the router answers JSON; the test reads the agents' ids and tasks it compares.
+          const { agents } = JSON.parse(listed.text) as {
+            agents: readonly { id: string; taskId: string | null }[];
+          };
 
-            return {
-              listed: agents.map(({ id, taskId }) => ({ id, taskId })),
-              read: read.status,
-            };
-          });
-
-        assert.deepEqual(yield* seenBy(desktop), {
-          listed: [{ id: agent.id, taskId: null }],
-          read: 200,
+          return {
+            listed: agents.map(({ id, taskId }) => ({ id, taskId })),
+            read: read.status,
+          };
         });
-        assert.deepEqual(yield* seenBy(older), { listed: [], read: 404 });
-      }),
+
+      assert.deepEqual(yield* seenBy(desktop), {
+        listed: [{ id: agent.id, taskId: null }],
+        read: 200,
+      });
+    }),
   );
 });

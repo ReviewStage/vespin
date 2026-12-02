@@ -24,7 +24,6 @@ import {
   background,
   buttonStyle,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   hidden,
@@ -48,6 +47,7 @@ import { Pressable } from "react-native";
 import { useAnnounced } from "./accessibility.js";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";

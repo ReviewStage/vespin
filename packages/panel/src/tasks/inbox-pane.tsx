@@ -1,23 +1,12 @@
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AgentAttachment } from "@repo/features/agent-wire";
-import { dictationKeywords } from "@repo/features/dictation-keywords";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { askHeadWords, NEWER_APP_ASK } from "@repo/features/inbox-ask-words";
+import { answerOf, type InboxDraft } from "@repo/features/inbox-draft";
 import {
-  answerOf,
-  askNumberedPick,
-  EMPTY_INBOX_DRAFT,
-  type InboxDraft,
-} from "@repo/features/inbox-draft";
-import {
-  holderRepository,
   holderTask,
   holderWorkspaceId,
   INBOX_EVENT_WORDS,
   INBOX_THREAD_EVENT,
   type InboxAnyHolder,
-  type InboxCloser,
-  type InboxKnownAsk,
   type InboxThreadEventLine,
   type InboxThreadEventsAfter,
   inboxCloseNotes,
@@ -26,7 +15,6 @@ import {
   readersItem,
   sentStamp,
 } from "@repo/features/inbox-list-model";
-import { askHasControls } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
   UNDELIVERED_FILES_LOST,
@@ -59,7 +47,6 @@ import {
   BackButton,
   Badge,
   Breadcrumbs,
-  BUTTON_SIZE,
   CARD_LOOK,
   CARD_PADDING,
   Card,
@@ -67,7 +54,6 @@ import {
   type Crumb,
   Fill,
   GAP,
-  IconButton,
   INLINE_REF_FIT,
   INLINE_REF_LOOK,
   InlineRef,
@@ -78,7 +64,6 @@ import {
   SidePanelIcon,
   STATUS_TONE,
   Stack,
-  SteppedBack,
   TEXT_ELEMENT,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -90,14 +75,6 @@ import {
   useMenu,
   useMinute,
 } from "@repo/ui";
-import {
-  ACTOR_KIND,
-  type Actor,
-  accountActor,
-  actorName,
-  memberActor,
-  SOMEONE_REASON,
-} from "@repo/ui/actor-model";
 import {
   Conversation,
   ConversationContent,
@@ -124,34 +101,35 @@ import {
 import { PhoneHead, phoneFindGroups } from "../desktop/phone-head.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { failureShown } from "../failure-report.js";
-import { type Directory, useMemberDirectory, usePerson } from "../member-directory.js";
+import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { useShortcutTarget } from "../shortcut-target.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
-import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
 import { AgentCard, agentSubject, NOTHING_HELD } from "./agent-ref.js";
-import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
-import { useWordFiles, WordFilesContext } from "./file-chips.js";
-import { type AnswerNewThread, InboxAnswerBox, type NewThreadStart } from "./inbox-answer-box.js";
+import { SENDING } from "./held-reply.js";
+import {
+  type AnswerNewThread,
+  answerKeywords,
+  InboxAnswerBox,
+  type NewThreadStart,
+} from "./inbox-answer-box.js";
 import {
   ANSWERED,
   AnsweredCard,
   AskControls,
-  bareKey,
   DraftQuestion,
-  HeldControls,
+  HeldAsk,
   INBOX_ASK_BOX,
   INBOX_ASK_KIND,
   INBOX_ASK_STANDING,
-  OPTION_NUMBER,
-  optionRows,
+  QuestionResolve,
   sendFromPane,
-  takesTyping,
+  useOptionNumbers,
   WaitingMarker,
   WithdrawnWhy,
 } from "./inbox-ask-controls.js";
-import { type InboxResolver, resolveAction } from "./inbox-close.js";
+import type { InboxResolver } from "./inbox-close.js";
 import type { InboxCodeDoors } from "./inbox-code-card.js";
 import { INBOX_VIEW_ITEMS } from "./inbox-columns.js";
 import { COMMENT, INBOX_THREAD, InboxComment } from "./inbox-comment.js";
@@ -163,10 +141,13 @@ import {
   type ItemAgent,
   ItemWords,
   MessageWords,
+  SendingReplyWords,
   useMessageWriter,
+  useReader,
 } from "./inbox-message.js";
 import { type InboxPager, InboxPagerControls } from "./inbox-pager.js";
 import type { InboxReminder } from "./inbox-remind.js";
+import { ResolvedComment } from "./inbox-resolved.js";
 import { InboxStamp } from "./inbox-stamp.js";
 import { REPLY_SCOPE, ReplyDoorProvider } from "./reply-to-selection.js";
 import { SentWords } from "./skill-chip.js";
@@ -283,80 +264,6 @@ export function LinkBlock({ url, label }: { url: string; label: string }): React
   );
 }
 
-/** How a number key picks an open item's option: the draft after the option numbered is picked, or none where it has none. */
-type NumberedPick = (draft: InboxDraft, number: number) => InboxDraft | undefined;
-
-/** How the number keys pick an open item's options, its thread's open `decide`'s, or none where it has none they pick. */
-function numberedPickOf(thread: readonly InboxMessage[]): NumberedPick | undefined {
-  const ask = openAskOf(thread)?.ask;
-
-  if (ask === undefined || !knownAsk(ask) || ask.type !== INBOX_ASK.DECIDE) return undefined;
-
-  return (draft, number) => askNumberedPick(ask, draft, number);
-}
-
-/**
- * The number keys pick an open item's options, its thread's open `decide`'s, 1 the first, as a press on
- * the option would, and take the keyboard to it, wherever in the Inbox the
- * developer stands but a field or an editor, whose keys are its own, and
- * never under a dialog. Note that the keys are heard on the document,
- * because a reader stepping the list with J and K holds the keyboard on its
- * row rather than in the pane.
- */
-function useOptionNumbers(
-  pane: React.RefObject<HTMLElement | null>,
-  item: InboxItem,
-  draft: InboxDraft,
-  control: TaskInboxControl,
-  pick: NumberedPick | undefined,
-): void {
-  const latest = useRef({ item, draft, control, pick });
-  latest.current = { item, draft, control, pick };
-  const numbered = pick !== undefined;
-  useEffect(() => {
-    if (!numbered) return;
-
-    const onKey = (event: KeyboardEvent) => {
-      const { item, draft, control, pick } = latest.current;
-      const shown = pane.current;
-
-      if (!OPTION_NUMBER.test(event.key) || !bareKey(event) || event.shiftKey) return;
-
-      if (event.defaultPrevented || event.isComposing || takesTyping(event.target)) return;
-
-      if (
-        shown === null ||
-        shown.hidden ||
-        document.querySelector('[aria-modal="true"]') !== null
-      ) {
-        return;
-      }
-
-      const inbox = shown.parentElement;
-      const from = event.target;
-
-      if (from !== document.body && !(from instanceof Node && inbox?.contains(from) === true))
-        return;
-      const number = Number(event.key);
-      // Note that a number picks only an option drawn, never one stepped aside while the box starts a new thread.
-      const row = optionRows(shown)[number - 1];
-
-      if (row === undefined) return;
-      const picked = pick?.(draft, number);
-
-      if (picked === undefined) return;
-      event.preventDefault();
-      control.onPicks(item, picked);
-      row.focus();
-    };
-
-    document.addEventListener("keydown", onKey);
-
-    return () => document.removeEventListener("keydown", onKey);
-  }, [numbered, pane]);
-}
-
-/** What the draft reply's head names the reader by, where nothing else names them. */
 /** Where the pane stands the item's pager and ⋯: in a bar over the thread, or at its title's end where a tab row over the pane is its bar. */
 export const INBOX_PANE_ACTIONS = {
   BAR: "bar",
@@ -364,28 +271,6 @@ export const INBOX_PANE_ACTIONS = {
 } as const;
 
 export type InboxPaneActions = (typeof INBOX_PANE_ACTIONS)[keyof typeof INBOX_PANE_ACTIONS];
-
-const DRAFT_HEAD = {
-  YOU: "You",
-} as const;
-
-/** The reader as the window draws them: as the workspace's members list them, else as their account signs in, else by their id alone. */
-function useReader(readerId: string | undefined): Actor {
-  const account = useAppStateSlice(selectAccount);
-  const { members } = useMemberDirectory();
-  const member = members?.find((each) => each.userId === readerId);
-
-  if (member !== undefined) return memberActor(member, readerId);
-
-  if (account?.status === ACCOUNT_STATUS.SIGNED_IN) return accountActor(account);
-
-  // Note that a reader known by their id alone is still drawn as a person, by the words the head names them with.
-  if (readerId !== undefined) {
-    return { kind: ACTOR_KIND.PERSON, userId: readerId, name: DRAFT_HEAD.YOU, you: true };
-  }
-
-  return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
-}
 
 /**
  * The reader's reply not yet sent, as the thread's last comment, drawn as
@@ -414,39 +299,6 @@ function DraftReply({
     >
       {children}
     </InboxComment>
-  );
-}
-
-/** What a reply on its way says at its head's end. */
-const SENDING = "Sending";
-
-/** A reply of the reader's not yet on the thread, on its way or not delivered: each file its words name drawn in them as its chip, and the rest over them under the upload's cover while it goes. */
-function SendingReplyWords({
-  text,
-  attachments,
-  uploading = true,
-}: {
-  text: string;
-  attachments: readonly AgentAttachment[];
-  uploading?: boolean;
-}): React.JSX.Element {
-  const shown = useWordFiles(attachmentChips(attachments), text, uploading);
-
-  return (
-    <WordFilesContext value={shown.named}>
-      {shown.beside.length === 0 ? null : (
-        <AttachedFileChips files={shown.beside} uploading={uploading} />
-      )}
-      {text === "" ? null : (
-        <div
-          className="inbox-message-words m-0 leading-reading select-text"
-          data-inbox-message-text=""
-        >
-          <SentWords text={text} asDocument />
-        </div>
-      )}
-      {shown.viewer}
-    </WordFilesContext>
   );
 }
 
@@ -674,7 +526,7 @@ function Waiting({ on }: { on: InboxItem["startedBy"] }): React.JSX.Element | nu
 
   return (
     <span className="inbox-waiting-on text-muted-foreground" data-inbox-waiting="">
-      Waiting on {actorName(starter, { sentence: true })}
+      Waiting on <ActorRef actor={starter} sentence chip />
     </span>
   );
 }
@@ -691,42 +543,6 @@ function AnsweredMarker(): React.JSX.Element {
         {ANSWERED}
       </Badge>
     </span>
-  );
-}
-
-/**
- * What ends an agent's message whose ask was replaced or withdrawn: its
- * controls as it offered them (`HeldControls`), stepped back to the muted
- * ink (`SteppedBack`), nothing picked and taking nothing, so what it used to
- * ask still reads in the thread and never as an answer; what became of it
- * is the thread's own line (`ThreadEvent`). An `answer` of words alone,
- * which has no controls, keeps none.
- */
-function HeldAsk({
-  ask,
-  title,
-}: {
-  ask: InboxKnownAsk;
-  /** The item's title, which stands as the one step of a to-do that names none. */
-  title: string;
-}): React.JSX.Element | null {
-  // A to-do naming no steps draws the item's title as its one step, and a later post may have renamed the item since, so the title it drew then is not known.
-  if (!askHasControls(ask) || (ask.type === INBOX_ASK.DO && ask.steps.length === 0)) return null;
-
-  return (
-    <div
-      className="inbox-ask-replaced flex min-w-0 flex-col gap-control-gap"
-      data-inbox-replaced=""
-    >
-      <div
-        className="inbox-ask-replaced-controls flex min-w-0 flex-col gap-block-gap"
-        aria-disabled="true"
-      >
-        <SteppedBack>
-          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
-        </SteppedBack>
-      </div>
-    </div>
   );
 }
 
@@ -821,27 +637,6 @@ function threadRows(
 }
 
 /**
- * The closer as the wire names a member: by the name the read gives them,
- * else the directory's, else, for the reader, by their id alone, which the
- * line draws as You; none where nobody names them, an account since deleted.
- */
-function namedCloser(
-  closer: InboxCloser | undefined,
-  directory: Pick<Directory, "members" | "former" | "readerId">,
-): { readonly userId: string; readonly name: string } | undefined {
-  if (closer === undefined) return undefined;
-  const { userId } = closer;
-  const known = (each: { readonly userId: string }) => each.userId === userId;
-
-  const name =
-    closer.name ?? directory.members?.find(known)?.name ?? directory.former?.find(known)?.name;
-
-  if (name !== undefined) return { userId, name };
-
-  return userId === directory.readerId ? { userId, name: "" } : undefined;
-}
-
-/**
  * A line of what happened to the thread, drawn as a description comment's
  * "resolved this" is: whoever did it, their face on the gutter's line, their
  * name, what they did, and when; a close's note under it, as a member's
@@ -863,28 +658,19 @@ function ThreadEvent({
   images: InboxImageReads;
   place: VirtualRowPlace;
 }): React.JSX.Element {
-  const directory = useMemberDirectory();
-
-  const closer = usePerson(
-    line.kind === INBOX_THREAD_EVENT.RESOLVED ? namedCloser(line.closer, directory) : undefined,
-  );
-
   if (line.kind === INBOX_THREAD_EVENT.RESOLVED) {
     return (
-      <InboxComment
-        place={place}
-        kind={COMMENT.CLOSED}
-        author={commentAuthor(closer)}
-        nameRef={<ActorRef actor={closer} nameOnly />}
-        said={INBOX_EVENT_WORDS.RESOLVED}
+      <ResolvedComment
+        closer={line.closer}
+        noteId={line.note?.id}
         at={line.at}
         now={now}
-        messageId={line.note?.id}
+        place={place}
       >
         {line.note === undefined ? undefined : (
           <MessageWords itemId={itemId} message={line.note} images={images} />
         )}
-      </InboxComment>
+      </ResolvedComment>
     );
   }
 
@@ -931,11 +717,7 @@ function ThreadEvent({
  * end (`DraftReply`) holding its controls saying so already.
  */
 function AskMarker({ on }: { on: InboxItem["startedBy"] }): React.JSX.Element | null {
-  const starter = usePerson(on);
-
-  if (on === undefined) return null;
-
-  return <WaitingMarker on={actorName(starter, { sentence: true })} />;
+  return on === undefined ? null : <WaitingMarker on={on} />;
 }
 
 /**
@@ -1247,35 +1029,6 @@ function InboxItemMenu({
 }
 
 /**
- * The open question's ×, at its card's top end: Resolve, as the item's ⋯
- * offers it, resolving at once with Undo (`inbox-close.tsx`), so Send only
- * ever sends an answer. Note that it wears ×, not Resolve's circle-check,
- * because on the card it turns down the very question it sits on, which
- * reads clearest as ×, and it takes no room from the options; its name and
- * tooltip say Resolve.
- */
-function QuestionResolve({
-  item,
-  resolver,
-}: {
-  item: InboxItem;
-  resolver: InboxResolver | undefined;
-}): React.JSX.Element | null {
-  const resolve = resolveAction([item], resolver);
-
-  return resolve === undefined ? null : (
-    <Tooltip label={resolve.label}>
-      <IconButton
-        icon={<GLYPH.CLOSE />}
-        label={resolve.label}
-        size={BUTTON_SIZE.COMPACT}
-        onClick={resolve.onSelect}
-      />
-    </Tooltip>
-  );
-}
-
-/**
  * The thread's subject, as a description or a pull request leads with one: the
  * item's title alone, the thread under it, its words quoted into a reply
  * as the thread's are.
@@ -1363,14 +1116,6 @@ function useHeadingAway(
   }, [board, heading, itemId]);
 
   return away.itemId === itemId && away.away;
-}
-
-/** The words a dictation into an item's box is likely to say: its task's repository's, its title's, and its thread's. */
-function answerKeywords(holder: InboxAnyHolder, item: InboxItem): readonly string[] {
-  const repository = holderRepository(holder);
-  const body = (item.thread ?? []).map((message) => message.text).join("\n");
-
-  return dictationKeywords({ repository, title: item.title, body });
 }
 
 /** What the pane's crumbs open, and the cards they hang. */
@@ -1700,6 +1445,15 @@ export function InboxPane({
     [rows, docked],
   );
 
+  // The thread's lines as the way back to its newest line counts them: the draft reply's row and the reader's own replies on their way or not delivered, which stand after the lines landing before them, left out.
+  const lines = useMemo(
+    () =>
+      rows
+        .filter((row) => row.kind !== THREAD_ROW.PENDING && row.kind !== THREAD_ROW.UNDELIVERED)
+        .map((row) => row.key),
+    [rows],
+  );
+
   // The reader's own newest reply, on its way or landed, which takes the thread to its end as it lands, as TanStack's example does on a send.
   const ownLast = rows.findLast(
     (row) =>
@@ -1711,7 +1465,26 @@ export function InboxPane({
         row.message.member?.userId === readerId),
   )?.key;
 
-  useOptionNumbers(pane, item, draft, control, open ? numberedPickOf(thread) : undefined);
+  // Note that the keys are heard wherever in the Inbox the developer stands, its list's rows included, while the item stands drawn.
+  const hearsNumbers = (event: KeyboardEvent) => {
+    const shown = pane.current;
+    const from = event.target;
+
+    if (shown === null || shown.hidden) return false;
+
+    return (
+      from === document.body ||
+      (from instanceof Node && shown.parentElement?.contains(from) === true)
+    );
+  };
+
+  useOptionNumbers({
+    box: pane,
+    ask: open ? openAskOf(thread)?.ask : undefined,
+    draft,
+    onPicks: (picked) => control.onPicks(item, picked),
+    hears: hearsNumbers,
+  });
 
   const formText: FormTextDoors = {
     self: item.agentId,
@@ -1741,6 +1514,7 @@ export function InboxPane({
           ask={openAsk}
           title={askTitle}
           doors={{ draft, disabled: !open, text: formText, onDraft }}
+          numbered
         />
       </DraftQuestion>
     );
@@ -1899,6 +1673,7 @@ export function InboxPane({
                   aria-label="Messages"
                   handle={run}
                   ownLast={ownLast}
+                  lines={lines}
                 >
                   {(at, place) => {
                     const row = rows[at];

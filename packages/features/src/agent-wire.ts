@@ -1,11 +1,16 @@
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import {
+  arrayReadingKnown,
   COMMENT_LINE_BOUNDS,
+  itemKind,
   keepIdentity,
   LEGACY_APP_WORD,
   literalsReadingLegacy,
   literalsReadingUnknown,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
+  optionalReadingUnknown,
+  readingUnknownAs,
   TURN_ORIGIN,
   TURN_STATUS,
   type TurnStatus,
@@ -15,6 +20,7 @@ import { readEither, verbatimJsonSchema, wireKeys } from "@repo/wire/effect";
 import { Schema as EffectSchema, Result, SchemaTransformation } from "effect";
 import {
   agentPendingApprovalSchema,
+  agentPermissionModeReadSchema,
   agentPermissionModeSchema,
   permissionModeAppliesSchema,
 } from "./agent-approval-wire.js";
@@ -204,6 +210,8 @@ export const AGENT_PAYER = {
   // Note that the stored spelling says "plan", the subscription's own word, not a task's document.
   CLAUDE_SUBSCRIPTION: "claude_plan",
   CHATGPT_SUBSCRIPTION: "chatgpt_plan",
+  /** A member's own Google AI plan, through the sign-in `agy`'s login wrote. */
+  GEMINI_SUBSCRIPTION: "gemini_plan",
   API_KEY: "api_key",
   APP: "app",
   /** A local agent's own machine, by its harness's login there, which every local agent runs on and no credential of the account's pays for. */
@@ -229,9 +237,7 @@ export const agentPayerSchema = literalsReadingLegacy(
 export const AGENT_RUNTIME = {
   /** The runtime agents ran on before the native harnesses, which runs nothing any more; its agents stand archived, their sessions ended for good. */
   RETIRED: "eve",
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
+  ...RUNNER_HARNESS,
 } as const;
 
 export type AgentRuntime = (typeof AGENT_RUNTIME)[keyof typeof AGENT_RUNTIME];
@@ -241,6 +247,7 @@ export const NATIVE_AGENT_RUNTIMES = [
   AGENT_RUNTIME.CLAUDE_CODE,
   AGENT_RUNTIME.CODEX,
   AGENT_RUNTIME.CURSOR,
+  AGENT_RUNTIME.GEMINI,
 ] as const;
 
 export type NativeAgentRuntime = (typeof NATIVE_AGENT_RUNTIMES)[number];
@@ -275,7 +282,7 @@ const AGENT_SOURCE_URL_CHARS = 2_048;
 
 /** An agent's source as its row keeps it and a list carries it: what it was, and the message's link where one was answered. */
 export const agentSourceSchema = EffectSchema.Struct({
-  kind: EffectSchema.Literals(Object.values(AGENT_SOURCE)),
+  kind: itemKind(EffectSchema.Literals(Object.values(AGENT_SOURCE))),
   url: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(AGENT_SOURCE_URL_CHARS)),
   ),
@@ -1053,6 +1060,8 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
+  /** Taken and ignored: a released client's "Also send to chat", which Dean took out (STAG-6962); kept named since a request frame refuses a key it did not name. */
+  broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
 }).check(EffectSchema.makeFilter(({ text, attachments }) => hasWordsOrFiles(text, attachments)));
 
 export type AgentChatSendRequest = typeof agentChatSendRequestSchema.Type;
@@ -1283,7 +1292,7 @@ export const agentArchiverSchema = literalsReadingLegacy(
  * task; a build from before it reads the archive as the member's own.
  */
 const agentArchivedBySchema = EffectSchema.Struct({
-  by: agentArchiverSchema,
+  by: itemKind(agentArchiverSchema),
   member: EffectSchema.optionalKey(memberRefSchema),
   agent: EffectSchema.optionalKey(
     EffectSchema.Struct({ id: wireUuidSchema, name: EffectSchema.String }),
@@ -1352,18 +1361,18 @@ export const agentSummarySchema = EffectSchema.Struct({
   /** AI Gateway's catalog id, such as `anthropic/claude-opus-5.5`. */
   model: EffectSchema.String,
   effort: EffectSchema.String,
-  /** The context window the agent runs on where it is the standard one; absent for the model's whole window. */
-  contextWindow: EffectSchema.optionalKey(contextWindowSchema),
+  /** The context window the agent runs on where it is the standard one; absent for the model's whole window, as one this build does not know reads. */
+  contextWindow: optionalReadingUnknown(contextWindowSchema),
   /**
    * The provider's own harness the agent runs on, which narrows the models
    * its chip offers (`agent-runtime-models.ts`); absent for an agent on the retired runtime,
-   * and from a service older than it.
+   * and from a service older than it, as one this build does not know reads.
    */
-  runtime: EffectSchema.optionalKey(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
+  runtime: optionalReadingUnknown(EffectSchema.Literals(NATIVE_AGENT_RUNTIMES)),
   /** The agent's title as its tab shows it; null until one is generated, and after a rename cleared it, when the tab shows the model's name. */
   title: EffectSchema.NullOr(EffectSchema.String),
-  /** That the agent is a Manager, whose page opens on its greeting (`@repo/features/manager-greeting`); absent for a coder, and from a service older than it. */
-  kind: EffectSchema.optionalKey(EffectSchema.Literal(AGENT_KIND.MANAGER)),
+  /** That the agent is a Manager, whose page opens on its greeting (`@repo/features/manager-greeting`); absent for a coder, and from a service older than it, as a kind this build does not know reads. */
+  kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   /** A Manager's face (`@repo/features/manager-face`), which the service picked as it was made; absent for a coder, and from a service older than it. */
   face: EffectSchema.optionalKey(managerFaceSchema),
   /** How far the reader read the agent (`read-mark.ts`), the service's instant: a Manager's chat, else its start; for a coder, carried by the task list's row alone (`listedAgentOf`), which the Inbox feed reads an agent that failed by; absent from a service older than it. */
@@ -1372,8 +1381,8 @@ export const agentSummarySchema = EffectSchema.Struct({
   markedUnread: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /** When a Manager last sent its chat a message (`send_to_user`), which reads unread past `readThrough`; absent before its first, for a coder, and from a service older than it. */
   saidAt: EffectSchema.optionalKey(countedNumber),
-  /** Where its runner runs, said only of a local agent on its starter's device; absent for one in a sandbox, and from a service older than it. */
-  machine: EffectSchema.optionalKey(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
+  /** Where its runner runs, said only of a local agent on its starter's device; absent for one in a sandbox, and from a service older than it, as a machine this build does not know reads. */
+  machine: optionalReadingUnknown(EffectSchema.Literal(AGENT_MACHINE.DEVICE)),
   /** The vCPUs its sandbox opens with (`@repo/features/sandbox-size`), each with its memory; absent for a local agent, and from a service older than it. */
   sandboxVcpus: EffectSchema.optionalKey(countedNumber),
   /**
@@ -1451,12 +1460,16 @@ export const agentSummarySchema = EffectSchema.Struct({
    * description as the description's card, a task as the developer's own message, and,
    * for an agent started blank, its first line as any other line. Absent
    * from a service older than the task, which handed every agent the description.
+   * One this build does not know reads as blank, which draws the first line
+   * as any other line.
    */
-  brief: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(AGENT_BRIEF))),
+  brief: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(AGENT_BRIEF), AGENT_BRIEF.BLANK),
+  ),
   /** Epoch milliseconds the agent was archived; absent while it is not, and from a service before archiving. */
   archivedAt: EffectSchema.optionalKey(countedNumber),
-  /** Who archived the agent, and why where they said; absent while it is not archived, for an archive from before the record, and from a service before it. */
-  archivedBy: EffectSchema.optionalKey(agentArchivedBySchema),
+  /** Who archived the agent, and why where they said; absent while it is not archived, for an archive from before the record, from a service before it, and where an archiver this build does not know did. */
+  archivedBy: optionalReadingUnknown(agentArchivedBySchema),
   /** The MCP servers switched off for the agent; absent where none is, and from a service before the switch. */
   disabledServers: EffectSchema.optionalKey(disabledServersSchema),
   /**
@@ -1465,7 +1478,7 @@ export const agentSummarySchema = EffectSchema.Struct({
    * for full access, and from a service before modes, which ran every agent
    * on it.
    */
-  permissionMode: EffectSchema.optionalKey(agentPermissionModeSchema),
+  permissionMode: EffectSchema.optionalKey(agentPermissionModeReadSchema),
   /**
    * The tool calls the agent's runner holds for a member's answer, the oldest
    * first, each with its input as the runner cut it, which a member who
@@ -1492,10 +1505,10 @@ export const agentSummarySchema = EffectSchema.Struct({
    * started by hand, and from a service before it.
    */
   automationName: EffectSchema.optionalKey(EffectSchema.String),
-  /** What outside the app the agent was started from, a Slack message; absent for one started in the app, and from a service before it. */
-  source: EffectSchema.optionalKey(agentSourceSchema),
-  /** What the agent belongs to; absent once its owner is gone, and from a service before it. */
-  owner: EffectSchema.optionalKey(agentOwnerSchema),
+  /** What outside the app the agent was started from, a Slack message; absent for one started in the app, from a service before it, and where it is a source this build does not know. */
+  source: optionalReadingUnknown(agentSourceSchema),
+  /** What the agent belongs to; absent once its owner is gone, from a service before it, and where it is an owner of a kind this build does not know. */
+  owner: optionalReadingUnknown(agentOwnerSchema),
   /**
    * The agent this one was started from, on the same plan, and the message
    * of its it was forked at where it was forked rather than continued, with
@@ -1561,8 +1574,8 @@ export type AgentThreadRemindAnswer = typeof agentThreadRemindAnswerSchema.Type;
 export const agentAnswerSchema = EffectSchema.Struct({
   agent: agentSummarySchema,
   txid: EffectSchema.optionalKey(agentTxidSchema),
-  /** When a change of permission mode reaches the agent: from its next turn; none for any other change. */
-  permissionModeApplies: EffectSchema.optionalKey(permissionModeAppliesSchema),
+  /** When a change of permission mode reaches the agent: from its next turn; none for any other change, as one this build does not know reads. */
+  permissionModeApplies: optionalReadingUnknown(permissionModeAppliesSchema),
 });
 
 /**
@@ -1655,10 +1668,10 @@ const agentOriginSchema = EffectSchema.Struct({
       url: EffectSchema.optionalKey(EffectSchema.String),
     }),
   ),
-  /** The issue an integration's event is about, by its provider, its title, and its address, each where the event gave it; absent from a service before it. */
-  issue: EffectSchema.optionalKey(
+  /** The issue an integration's event is about, by its provider, its title, and its address, each where the event gave it; absent from a service before it, and where its provider is one this build does not know. */
+  issue: optionalReadingUnknown(
     EffectSchema.Struct({
-      provider: EffectSchema.Literals(Object.values(TRIGGER_PROVIDER)),
+      provider: itemKind(EffectSchema.Literals(Object.values(TRIGGER_PROVIDER))),
       title: EffectSchema.optionalKey(EffectSchema.String),
       url: EffectSchema.optionalKey(EffectSchema.String),
     }),
@@ -1716,6 +1729,12 @@ export const PULL_REQUEST_STATE = {
 
 export type PullRequestState = (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
 
+/** Where a pull request stands as a reader decodes it: one this build does not know reads as open, a pull request not yet settled. */
+const pullRequestStateReadSchema = literalsReadingUnknown(
+  Object.values(PULL_REQUEST_STATE),
+  PULL_REQUEST_STATE.OPEN,
+);
+
 /** The checks on a pull request's head, read as one word: still running, every one passed, one failed, or none run at all. */
 export const CHECK_SUMMARY = {
   PENDING: "pending",
@@ -1726,14 +1745,20 @@ export const CHECK_SUMMARY = {
 
 export type CheckSummary = (typeof CHECK_SUMMARY)[keyof typeof CHECK_SUMMARY];
 
+/** The checks as a reader decodes them: a word this build does not know reads as none run, which claims neither a pass nor a failure. */
+const checkSummaryReadSchema = literalsReadingUnknown(
+  Object.values(CHECK_SUMMARY),
+  CHECK_SUMMARY.NONE,
+);
+
 /** The pull request an agent opened, as GitHub holds it now: what its pill and its summary row say. */
 export const agentPullRequestSchema = EffectSchema.Struct({
   number: countedNumber,
   title: EffectSchema.String,
   /** The pull request's own page on GitHub. */
   url: EffectSchema.String,
-  state: EffectSchema.Literals(Object.values(PULL_REQUEST_STATE)),
-  checks: EffectSchema.Literals(Object.values(CHECK_SUMMARY)),
+  state: pullRequestStateReadSchema,
+  checks: checkSummaryReadSchema,
   additions: countedNumber,
   deletions: countedNumber,
   changedFiles: countedNumber,
@@ -1865,11 +1890,15 @@ export const CHANGES_BOUNDS = {
 const changedFileSchema = EffectSchema.Struct({
   path: EffectSchema.String,
   previousPath: EffectSchema.NullOr(EffectSchema.String),
-  status: EffectSchema.Literals(Object.values(CHANGED_FILE_STATUS)),
+  /** A status this build does not know reads as modified, changed in place. */
+  status: literalsReadingUnknown(Object.values(CHANGED_FILE_STATUS), CHANGED_FILE_STATUS.MODIFIED),
   additions: countedNumber,
   deletions: countedNumber,
   patch: EffectSchema.NullOr(EffectSchema.String),
-  omitted: EffectSchema.NullOr(EffectSchema.Literals(Object.values(PATCH_OMITTED))),
+  /** Why a file carries no patch; one this build does not know reads as too large, which draws no patch and offers the file whole. */
+  omitted: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(PATCH_OMITTED), PATCH_OMITTED.TOO_LARGE),
+  ),
   blobSha: EffectSchema.optionalKey(commitShaSchema),
 });
 
@@ -1906,7 +1935,11 @@ export type GitHubPerson = typeof githubPersonSchema.Type;
 
 export type ReviewState = (typeof REVIEW_STATE)[keyof typeof REVIEW_STATE];
 
-const reviewStateSchema = EffectSchema.Literals(Object.values(REVIEW_STATE));
+/** Where a reviewer stands as a reader decodes it: one this build does not know reads as commented, which decides nothing. */
+const reviewStateSchema = literalsReadingUnknown(
+  Object.values(REVIEW_STATE),
+  REVIEW_STATE.COMMENTED,
+);
 
 /** A reviewer of a pull request, and where they stand on it. */
 const pullRequestReviewerSchema = EffectSchema.Struct({
@@ -1948,7 +1981,8 @@ export const agentChangesAnswerSchema = EffectSchema.Struct({
       ),
       truncated: EffectSchema.Boolean,
       author: EffectSchema.optionalKey(githubPersonSchema),
-      writtenAs: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
+      /** Who the agent writes as; one this build does not know reads as absent, as for an agent that never settled it. */
+      writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
       reviewers: EffectSchema.optionalKey(
         EffectSchema.Array(pullRequestReviewerSchema).check(
           EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
@@ -2023,18 +2057,26 @@ export type ReviewDecision = (typeof REVIEW_DECISION)[keyof typeof REVIEW_DECISI
  * is made against, what its required reviews say, and its checks as one word.
  */
 const pullRequestMergingSchema = EffectSchema.Struct({
-  methods: EffectSchema.Array(mergeMethodSchema),
+  /** A method this build does not know is left out, so it is never offered. */
+  methods: arrayReadingKnown(mergeMethodSchema),
   autoMergeAllowed: EffectSchema.Boolean,
   queue: EffectSchema.Boolean,
   queued: EffectSchema.NullOr(EffectSchema.Struct({ position: countedNumber })),
+  /** Auto-merge where it is on, by its method; a method this build does not know reads as none named. */
   autoMerge: EffectSchema.NullOr(
-    EffectSchema.Struct({ method: EffectSchema.NullOr(mergeMethodSchema) }),
+    readingUnknownAs(
+      EffectSchema.Struct({ method: itemKind(EffectSchema.NullOr(mergeMethodSchema)) }),
+      { method: null },
+    ),
   ),
   headSha: EffectSchema.String.check(
     EffectSchema.isMaxLength(PULL_REQUEST_WRITE_BOUNDS.MAX_COMMIT_CHARS),
   ),
-  review: EffectSchema.NullOr(EffectSchema.Literals(Object.values(REVIEW_DECISION))),
-  checks: EffectSchema.Literals(Object.values(CHECK_SUMMARY)),
+  /** A decision this build does not know reads as a review still required, which claims no approval. */
+  review: EffectSchema.NullOr(
+    literalsReadingUnknown(Object.values(REVIEW_DECISION), REVIEW_DECISION.REVIEW_REQUIRED),
+  ),
+  checks: checkSummaryReadSchema,
 });
 
 export type PullRequestMerging = typeof pullRequestMergingSchema.Type;
@@ -2115,7 +2157,8 @@ const overviewName = EffectSchema.String.check(
 const pullRequestCheckSchema = EffectSchema.Struct({
   name: overviewName,
   app: EffectSchema.NullOr(overviewName),
-  state: EffectSchema.Literals(Object.values(CHECK_STATE)),
+  /** A state this build does not know reads as skipped, which passes nothing and fails nothing. */
+  state: literalsReadingUnknown(Object.values(CHECK_STATE), CHECK_STATE.SKIPPED),
   url: EffectSchema.NullOr(EffectSchema.String),
   startedAt: EffectSchema.NullOr(countedNumber),
   completedAt: EffectSchema.NullOr(countedNumber),
@@ -2133,7 +2176,8 @@ export type PullRequestCheck = typeof pullRequestCheckSchema.Type;
  */
 const pullRequestDeploymentSchema = EffectSchema.Struct({
   environment: overviewName,
-  state: EffectSchema.Literals(Object.values(DEPLOYMENT_STATE)),
+  /** A state this build does not know reads as still deploying. */
+  state: literalsReadingUnknown(Object.values(DEPLOYMENT_STATE), DEPLOYMENT_STATE.PENDING),
   url: EffectSchema.NullOr(EffectSchema.String),
   avatarUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
@@ -2148,7 +2192,7 @@ export type PullRequestDeployment = typeof pullRequestDeploymentSchema.Type;
  * so. A reaction nobody gave is not carried.
  */
 const reactionGroupSchema = EffectSchema.Struct({
-  content: EffectSchema.Literals(Object.values(REACTION)),
+  content: itemKind(EffectSchema.Literals(Object.values(REACTION))),
   count: countedNumber,
   by: EffectSchema.optionalKey(
     EffectSchema.Array(githubPersonSchema).check(
@@ -2168,8 +2212,8 @@ export type ReactionGroup = typeof reactionGroupSchema.Type;
 /** Whether the member reading may edit a comment's words on their own GitHub sign-in, which ticking its task items does; absent where that was not read, or from a service before it. */
 const editableSchema = EffectSchema.optionalKey(EffectSchema.Boolean);
 
-/** The reactions a comment wears, in GitHub's order, absent where it wears none or from a service before them. */
-const reactionsSchema = EffectSchema.Array(reactionGroupSchema).check(
+/** The reactions a comment wears, in GitHub's order, absent where it wears none or from a service before them; a reaction this build does not know is left out. */
+const reactionsSchema = arrayReadingKnown(reactionGroupSchema).check(
   EffectSchema.isMaxLength(Object.values(REACTION).length),
 );
 
@@ -2192,7 +2236,8 @@ const reviewThreadCommentSchema = EffectSchema.Struct({
   editable: editableSchema,
 });
 
-const diffSideSchema = EffectSchema.Literals(Object.values(DIFF_SIDE));
+/** A side as a reader decodes it: one this build does not know reads as the new file's. */
+const diffSideSchema = literalsReadingUnknown(Object.values(DIFF_SIDE), DIFF_SIDE.RIGHT);
 
 /**
  * One review thread: the file it is on; the line it stands on now and the
@@ -2263,7 +2308,7 @@ export type PendingReviewComment = typeof pendingReviewCommentSchema.Type;
  * reactions it wears, with what they are added to it by (`subject`).
  */
 const conversationEntrySchema = EffectSchema.Struct({
-  kind: EffectSchema.Literals(Object.values(CONVERSATION_ENTRY)),
+  kind: itemKind(EffectSchema.Literals(Object.values(CONVERSATION_ENTRY))),
   by: githubPersonSchema,
   state: EffectSchema.optionalKey(reviewStateSchema),
   html: EffectSchema.NullOr(EffectSchema.String),
@@ -2348,7 +2393,7 @@ export const agentOverviewPullRequestAnswerSchema = EffectSchema.Struct({
       number: countedNumber,
       title: EffectSchema.String,
       url: EffectSchema.String,
-      state: EffectSchema.Literals(Object.values(PULL_REQUEST_STATE)),
+      state: pullRequestStateReadSchema,
       /** Its description as written, Markdown, which an edit of it begins from; absent from a service before it. */
       body: EffectSchema.optionalKey(EffectSchema.String),
       html: EffectSchema.String,
@@ -2361,9 +2406,11 @@ export const agentOverviewPullRequestAnswerSchema = EffectSchema.Struct({
       headOwner: EffectSchema.optionalKey(overviewName),
       createdAt: countedNumber,
       mergedAt: EffectSchema.NullOr(countedNumber),
-      merge: EffectSchema.Literals(Object.values(MERGE_STATE)),
+      /** A merge state this build does not know reads as not yet worked out. */
+      merge: literalsReadingUnknown(Object.values(MERGE_STATE), MERGE_STATE.UNKNOWN),
       author: EffectSchema.optionalKey(githubPersonSchema),
-      writtenAs: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
+      /** Who the agent writes as; one this build does not know reads as absent, as for an agent that never settled it. */
+      writtenAs: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_AUTHOR))),
       requested: EffectSchema.Array(githubPersonSchema).check(
         EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
       ),
@@ -2461,7 +2508,8 @@ export const agentOverviewConversationAnswerSchema = EffectSchema.Struct({
       reviewers: EffectSchema.Array(pullRequestReviewerSchema).check(
         EffectSchema.isMaxLength(CHANGES_BOUNDS.MAX_PEOPLE),
       ),
-      conversation: EffectSchema.Array(conversationEntrySchema).check(
+      /** An entry of a kind this build does not know is left out. */
+      conversation: arrayReadingKnown(conversationEntrySchema).check(
         EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_ENTRIES),
       ),
       earlier: countedNumber,
@@ -2637,7 +2685,8 @@ const turnRecordFields = {
   model: EffectSchema.optionalKey(recordedChoice),
   effort: EffectSchema.optionalKey(recordedChoice),
   tokens: EffectSchema.optionalKey(turnTokensSchema),
-  ending: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(TURN_ENDING))),
+  /** How the turn ended where it did not simply answer; one this build does not know reads as absent, saying nothing of it. */
+  ending: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ENDING))),
   /** Whether Anthropic refused a fast step of the turn, which ran at standard speed instead; absent where none was refused, and from a service older than it. */
   fastRefused: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** The files the turn changed, as its runner diffed its checkout when the turn ended (`turn-files-wire.ts`); absent where it changed none, its runner read none, and from a service older than it. */
@@ -2698,7 +2747,8 @@ export const AGENT_SENDER = {
 const agentSenderSchema = EffectSchema.Struct({
   name: EffectSchema.String,
   userId: EffectSchema.optionalKey(EffectSchema.String),
-  kind: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(AGENT_SENDER))),
+  /** A kind this build does not know reads as absent, a sender drawn under its name alone. */
+  kind: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_SENDER))),
   /** That another coding agent of the workspace sent it, by its name; absent for any other sender and from a service older than it. */
   agent: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
@@ -2746,7 +2796,7 @@ export const TRANSCRIPT_PARTS_QUERY = { PARTS: "parts", CUT: "cut" } as const;
  */
 const partCutSchema = EffectSchema.Struct({
   index: countedNumber,
-  field: EffectSchema.Literals(Object.values(PART_CUT_FIELD)),
+  field: itemKind(EffectSchema.Literals(Object.values(PART_CUT_FIELD))),
   bytes: countedNumber,
   head: EffectSchema.String,
   tail: EffectSchema.String,
@@ -2779,15 +2829,16 @@ const agentTranscriptMessageSchema = EffectSchema.Struct({
    * journal: a spoken turn is the voice's, whose words the app says aloud
    * whether or not a line on screen asked for it, as the look around a
    * call opens with is. Absent on a coding agent's page, on any other row,
-   * and from a service older than it.
+   * from a service older than it, and where it is an opener this build does
+   * not know.
    */
-  origin: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(TURN_ORIGIN))),
+  origin: optionalReadingUnknown(EffectSchema.Literals(Object.values(TURN_ORIGIN))),
   /** Whether older parts of a brain turn's journal than these were left out, which the turn says above its parts; absent where none were, on a coding agent's page, and from a service older than it. */
   earlierOmitted: EffectSchema.optionalKey(EffectSchema.Boolean),
-  role: EffectSchema.Literals(Object.values(MESSAGE_ROLE)),
+  role: itemKind(EffectSchema.Literals(Object.values(MESSAGE_ROLE))),
   parts: EffectSchema.Array(storedObjectSchema),
-  /** The parts carried cut, each standing in `parts` without its field (`partCutSchema`); absent where none is, on a page not asked cut, and from a service older than it. */
-  cutParts: EffectSchema.optionalKey(EffectSchema.Array(partCutSchema)),
+  /** The parts carried cut, each standing in `parts` without its field (`partCutSchema`); absent where none is, on a page not asked cut, and from a service older than it. A cut of a field this build does not know is left out. */
+  cutParts: EffectSchema.optionalKey(arrayReadingKnown(partCutSchema)),
   metadata: EffectSchema.optionalKey(storedObjectSchema),
   /** What sent one of the developer's messages to a coding agent (`agentSenderSchema`); absent on every other row, on a message written before senders were kept, and from a service older than it. */
   sentBy: EffectSchema.optionalKey(agentSenderSchema),
@@ -2866,9 +2917,10 @@ const agentUsageSchema = EffectSchema.Struct({
    * transcript where its row records one: a plan's turns are drawn as the
    * plan's usage rather than in dollars, since a subscription has no bill
    * per token. Absent on a worker's, an agent from before payers were
-   * recorded, and from a service older than it.
+   * recorded, from a service older than it, and where it is a payer this
+   * build does not know.
    */
-  payer: EffectSchema.optionalKey(agentPayerSchema),
+  payer: optionalReadingUnknown(agentPayerSchema),
 });
 
 export type AgentUsage = typeof agentUsageSchema.Type;
@@ -2975,7 +3027,8 @@ export type AgentLaunch = (typeof AGENT_LAUNCH)[keyof typeof AGENT_LAUNCH];
  * page carries no context, and its `title` is the worker's own.
  */
 export const agentMessagesAnswerSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(agentTranscriptMessageSchema),
+  /** A message of a role this build does not know is left out. */
+  messages: arrayReadingKnown(agentTranscriptMessageSchema),
   cursor: agentCursorSchema,
   /** The messages queued behind the agent's turn, and whether the queue stands paused, on its own transcript; absent while none is queued, on a worker's page, and from a service older than it. */
   queue: EffectSchema.optionalKey(agentQueueSchema),
@@ -3006,17 +3059,17 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
    * at, which its end line words. Absent on a worker's page, for an agent
    * in the cloud, where the host that took the launch reported no step,
    * once the launch's turn has opened, for any other failure, and from a
-   * service older than it.
+   * service older than it, and where it is a step this build does not know.
    */
-  launch: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(AGENT_LAUNCH))),
+  launch: optionalReadingUnknown(EffectSchema.Literals(Object.values(AGENT_LAUNCH))),
   /**
    * Why the launch its host settled unstarted never started, where the host
    * said a reason beyond the step (`DEVICE_LAUNCH_UNSTARTED`), beside the
    * step in `launch`, which a build from before the field words alone.
    * Absent wherever `launch` names no failed launch, and for one whose host
-   * said no reason.
+   * said no reason, as a reason this build does not know reads.
    */
-  launchUnstarted: EffectSchema.optionalKey(
+  launchUnstarted: optionalReadingUnknown(
     EffectSchema.Literals(Object.values(DEVICE_LAUNCH_UNSTARTED)),
   ),
   /**
@@ -3064,9 +3117,10 @@ export const agentMessagesAnswerSchema = EffectSchema.Struct({
    * Who pays for the agent (`AGENT_PAYER`), as its row recorded it at
    * Start, before any turn settled too, so the chip says whose plan pays,
    * or none, from the first. Absent on a worker's page, for an agent from
-   * before payers were recorded, and from a service older than it.
+   * before payers were recorded, from a service older than it, and where it
+   * is a payer this build does not know.
    */
-  payer: EffectSchema.optionalKey(agentPayerSchema),
+  payer: optionalReadingUnknown(agentPayerSchema),
   /**
    * The starter's subscription a plan payer runs the agent on, by its id,
    * which the starter's own Settings names it by, so the chip says which
@@ -3116,7 +3170,8 @@ export type AgentNewestAnswer = typeof agentNewestAnswerSchema.Type;
  * the newest page told.
  */
 export const agentOlderAnswerSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(agentTranscriptMessageSchema),
+  /** A message of a role this build does not know is left out. */
+  messages: arrayReadingKnown(agentTranscriptMessageSchema),
   before: EffectSchema.optionalKey(agentBeforeSchema),
 });
 

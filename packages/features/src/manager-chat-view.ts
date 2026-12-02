@@ -4,9 +4,10 @@
  * A Manager's chat is its own rows (`manager-chat-live.ts`), which a page
  * reads newest first and draws oldest first. A page with no thread view
  * draws every row in its `seq`'s place (`messages`); a channel draws its
- * top, each message that is no reply and each reply posted to the chat too
- * (`broadcast`), and opens each reply's root's thread beside it (`top`,
- * `threads`). Consecutive messages of
+ * top, each message that is no reply, and opens each reply's root's thread
+ * beside it (`top`, `threads`). A reply stands in its thread alone, one an
+ * older build posted to the chat too (`broadcast`) among them, since Dean
+ * took that out (STAG-6962). Consecutive messages of
  * one sender, the Manager or one person, none further from the one before
  * than `CHAT_RUN_GAP_MS`, are one run, within the chat's top or within one
  * thread, which a page draws under one head (`ChatRunPlace`). The reader's
@@ -42,7 +43,7 @@ import {
 } from "./manager-chat-live.js";
 import { WORKING_LINE } from "./time-format.js";
 import { isAgentTurn } from "./voice-call-lines.js";
-import { countWords } from "./words.js";
+import { andList, countWords } from "./words.js";
 
 /** The longest pause, in milliseconds, between two messages of one sender that still stand in one run. */
 const CHAT_RUN_GAP_MS = 10 * 60 * 1000;
@@ -56,6 +57,8 @@ const CHAT_WORK_WORDS = {
 /** The words of a thread's presses, its box, and its page, on every client: Reply in thread on a message, the box that answers in it, and the page it stands on. */
 export const CHAT_THREAD_WORDS = {
   REPLY: "Reply in thread",
+  /** What a thread's summary says before when it was last answered, as Slack's thread bar does. */
+  LAST_REPLY: "Last reply",
   BOX: "Reply…",
   /** What a thread's own page is called. */
   TITLE: "Thread",
@@ -242,6 +245,19 @@ export const CHAT_EDIT_WORDS = {
   REFUSED: "Could not edit the message.",
 } as const;
 
+/** What the press that picks any reaction for a message is called, in its actions and its menu alike. */
+export const CHAT_ADD_REACTION_WORDS = "Add reaction";
+
+/** What the picker of any reaction searches for, and the group 👍 and 👎 lead it under. */
+export const CHAT_REACTION_PICKER_WORDS = {
+  SEARCH: "Search emoji",
+  LEGEND: "Emoji",
+  QUICK: "Quick reactions",
+} as const;
+
+/** What a pick of an emoji Slack gives no name says, which can be no reaction. */
+export const CHAT_REACTION_UNNAMED_WORDS = "That emoji can't be a reaction.";
+
 /** Who else gave a reaction beside the reader. */
 const OTHER_NOUN = { one: "other", many: "others" } as const;
 
@@ -264,22 +280,51 @@ export function chatReactionEmoji({
   return emoji ?? slackName(kind);
 }
 
+/** The reader, as a reaction's givers name them. */
+const YOU = "You";
+
 /**
- * Who gave a reaction, as its chip says it to a reader: the reader as
- * "You" where they gave it, the rest counted, since the chat's read counts
- * who gave it without naming them, and an offered kind by its name, any
- * other as Slack writes it. "You reacted with thumbs up", "You and 1 other
- * reacted with thumbs up", "2 reacted with :tada:".
+ * Who gave a reaction, in words: the reader first as "You" where they gave
+ * it, then each giver the read names, the rest counted. A service before
+ * names counts every giver, the reader among them, and names none. "You, Ada Lovelace, and Release
+ * manager", "Ada Lovelace and 2 others", "You and 1 other", "2".
  */
-export function chatReactionWords({ kind, count, reacted }: ManagerChatReactionCount): string {
-  const name = isOfferedReaction(kind) ? MANAGER_CHAT_REACTION_FACES[kind].name : slackName(kind);
+function chatReactionGivers({ count, reacted, by }: ManagerChatReactionCount): string {
+  const named = [...(reacted ? [YOU] : []), ...(by ?? [])];
 
-  if (!reacted) return `${count} reacted with ${name}`;
-  const others = count - 1;
+  const rest = count - named.length;
 
-  return others > 0
-    ? `You and ${countWords(others, OTHER_NOUN)} reacted with ${name}`
-    : `You reacted with ${name}`;
+  if (named.length === 0) return String(count);
+
+  if (rest <= 0) return andList(named);
+
+  return andList([...named, countWords(rest, OTHER_NOUN)]);
+}
+
+/** A kind's name in words: an offered one's own, any other as Slack writes it. */
+function chatReactionName(kind: string): string {
+  return isOfferedReaction(kind) ? MANAGER_CHAT_REACTION_FACES[kind].name : slackName(kind);
+}
+
+/**
+ * Who gave a reaction, as its chip says it to a reader: who gave it, as
+ * `chatReactionGivers` names them, and an offered kind by its name, any
+ * other as Slack writes it. "You and Ada Lovelace reacted with thumbs up",
+ * "2 reacted with :tada:".
+ */
+export function chatReactionWords(reaction: ManagerChatReactionCount): string {
+  return `${chatReactionGivers(reaction)} reacted with ${chatReactionName(reaction.kind)}`;
+}
+
+/** What a reaction's card says under its emoji: who gave it, and what they did, its kind as Slack writes it. */
+export interface ChatReactionCard {
+  readonly who: string;
+  readonly what: string;
+}
+
+/** A reaction's card, as Slack's hangs over a reaction: "You and Ada Lovelace", "reacted with :thumbsup:". */
+export function chatReactionCard(reaction: ManagerChatReactionCount): ChatReactionCard {
+  return { who: chatReactionGivers(reaction), what: `reacted with ${slackName(reaction.kind)}` };
 }
 
 /** What the press that opens a message's work under it, or folds it away, says, by whether it stands open. */
@@ -397,7 +442,7 @@ export function managerChatView(
     });
   };
 
-  const top = ordered.filter((message) => message.threadRoot === null || message.broadcast);
+  const top = ordered.filter((message) => message.threadRoot === null);
   const replies = new Map<string, ManagerChatLiveMessage[]>();
   const repliesGoing = new Map<string, ChatSendingMark[]>();
 
@@ -427,10 +472,11 @@ export function managerChatView(
   }
 
   const topGoing = going.filter((message) => message.threadRoot === undefined);
+  const topLines = linesOf(top, sending.channel, topGoing);
 
   return {
     messages: linesOf(ordered, sending.messages, going),
-    top: linesOf(top, sending.channel, topGoing),
+    top: topLines,
     threads,
     sending,
     work,

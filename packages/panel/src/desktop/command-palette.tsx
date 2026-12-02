@@ -115,11 +115,9 @@ import {
   SETTLED_STATUS,
   settleOffered,
   sidebarTasks,
-  TASK_MARK,
   TASK_REGION,
 } from "@repo/features/tasks-model";
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
@@ -128,12 +126,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -264,8 +257,9 @@ import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.j
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
-import { TaskKey } from "../tasks/task-standing.js";
+import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,
@@ -278,7 +272,6 @@ import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
-import { type PinWrites, usePinWrites } from "../tasks/use-pin-writes.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
 import { SIDE_PANEL_TAB_KIND, type SidePanelControl } from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
@@ -295,7 +288,7 @@ import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -312,6 +305,7 @@ import {
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
+import { type StandingDoor, useStandingDoor } from "./task-row-parts.js";
 import { useAutomations } from "./use-automations.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
@@ -372,14 +366,12 @@ const SEARCH_TITLE = "Search";
 
 /** The command each place Go to lists runs, the one its "Go to" row under Commands runs. */
 const GO_TO_COMMAND = {
-  [GO_TO.MERGE_QUEUE]: APP_COMMAND.MERGE_QUEUE,
   [GO_TO.AUTOMATIONS]: APP_COMMAND.AUTOMATIONS,
   [GO_TO.SETTINGS]: APP_COMMAND.SETTINGS,
 } as const satisfies Record<GoTo, AppCommand>;
 
 /** The glyph each place Go to lists leads with, the one its sidebar row or its page leads with. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: <GLYPH.QUEUED />,
   [GO_TO.AUTOMATIONS]: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
   [GO_TO.SETTINGS]: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />,
 } as const satisfies Record<GoTo, React.JSX.Element>;
@@ -1435,7 +1427,6 @@ const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
   APP_COMMAND.ADMIN,
-  APP_COMMAND.MERGE_QUEUE,
 ]);
 
 /**
@@ -1459,7 +1450,7 @@ const OPEN_THING_COMMANDS: readonly AppCommand[] = [
 
 /**
  * The commands a row of the open thing's own offers with its chord
- * (`readMarkRows`, `taskPinRows`, `taskCommandRows`, `runRows`), so no run
+ * (`readMarkRows`, `taskCommandRows`, `runRows`), so no run
  * of commands lists them again: U, but the Inbox's, which only the run
  * lists, P, Version history, and ⌥⌘R, whose row names the action it runs.
  */
@@ -1550,9 +1541,9 @@ function actionRows(
 
 /**
  * The places a phone's Search page goes to before anything is typed, as
- * the iOS app's Go to lists them: the Merge queue, Automations, and
- * Settings, each the window reaches now, by its page's name, running the
- * command its "Go to" row under Commands runs.
+ * the iOS app's Go to lists them: Automations and Settings, each the
+ * window reaches now, by its page's name, running the command its "Go to"
+ * row under Commands runs.
  */
 function goToRows(
   run: (command: AppCommand) => void,
@@ -1775,40 +1766,9 @@ function readMarkRows(
 }
 
 /**
- * Pin task, or Unpin task once it is pinned, for the plan on screen, as its
- * sidebar row's menu offers it: the reader's own pin, through the same mark.
- * None while no plan is looked at.
- */
-function taskPinRows(
-  tasks: TasksControl,
-  rows: TaskListRows,
-  pins: Pick<PinWrites, "onMarkTask">,
-  reads: ReadMarks,
-  choose: (run: () => void) => void,
-): readonly PaletteRow[] {
-  const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
-
-  if (task === undefined) return [];
-  const pinned = task.pinnedAt !== undefined;
-  const item = pinned ? PANEL_COMMAND.UNPIN_TASK : PANEL_COMMAND.PIN_TASK;
-  const label = commandWords(item, COMMAND_PLACE.PALETTE);
-  const mark = pinned ? TASK_MARK.UNPIN : TASK_MARK.PIN;
-
-  return [
-    {
-      icon: item.icon,
-      label,
-      command: item.command,
-      terms: [label],
-      onChoose: () => choose(() => pins.onMarkTask(task.id, mark)),
-    },
-  ];
-}
-
-/**
  * The plan on screen's own commands, as its ⋯ menu offers them
  * (`task-actions.tsx`'s `taskActionGroups`): Rename where its page offers
- * the door its ⋯ asks, Version history while Descriptions is on, New sub-task, Add task relation, which
+ * the door its ⋯ asks, Version history, New sub-task, Add task relation, which
  * opens the head's add menu as S opens the status menu, Remove parent on a
  * task with a parent, Cancel task on a task not already canceled, and
  * Change repository; each runs what its menu item runs, Version history
@@ -1824,7 +1784,6 @@ function taskCommandRows(
   reads: ReadMarks,
   rename: OpenTaskRename | undefined,
   choose: (run: () => void) => void,
-  historyOffered: boolean,
 ): readonly PaletteRow[] {
   const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
 
@@ -1833,9 +1792,7 @@ function taskCommandRows(
 
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
-    ...(historyOffered
-      ? [{ item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) }]
-      : []),
+    { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
     {
       item: PANEL_COMMAND.NEW_CHILD_TASK,
       run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
@@ -1872,17 +1829,68 @@ function taskCommandRows(
   });
 }
 
+/** What a row that takes the task on screen out from under its Manager says. */
+const REMOVE_MANAGER = "Remove Manager";
+
+/**
+ * The task on screen's Manager, as its Manager chip sets it: Set Manager to
+ * each of the workspace's Managers it is not under, by face and title, and
+ * Remove Manager where it is under one. Listed only once something is
+ * typed, since a workspace may share many Managers, so an empty field lists
+ * the task's own commands alone. None while no task is looked at.
+ */
+function taskManagerRows(
+  tasks: TasksControl,
+  rows: TaskListRows,
+  reads: ReadMarks,
+  managers: readonly ListedAgent[] | undefined,
+  searched: boolean,
+  setStanding: StandingDoor["set"],
+  choose: (run: () => void) => void,
+): readonly PaletteRow[] {
+  const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
+
+  if (task === undefined || !searched) return [];
+  const current = task.manager?.agentId;
+
+  const offered = (managers ?? [])
+    .filter((agent) => agent.id !== current)
+    .map((agent): PaletteRow => {
+      const name = agent.title ?? MANAGER_WORD;
+      const label = `Set ${MANAGER_WORD} to ${name}`;
+
+      return {
+        icon: <ManagerMark face={agent.face} />,
+        label,
+        terms: [label, name],
+        replayMasked: true,
+        onChoose: () => choose(() => void setStanding(task, { managerAgentId: agent.id })),
+      };
+    });
+
+  return current === undefined
+    ? offered
+    : [
+        ...offered,
+        {
+          icon: <GLYPH.MANAGER />,
+          label: REMOVE_MANAGER,
+          terms: [REMOVE_MANAGER],
+          onChoose: () => choose(() => void setStanding(task, { managerAgentId: null })),
+        },
+      ];
+}
+
 /**
  * U and P on what is open, while no sidebar row has the keyboard, whose
  * own answer over these (`useFocusedRowKeys`): the plan on screen, marked
- * read or unread and pinned as its menus do. Note that the Inbox's U is its
+ * read or unread as its menus do. Note that the Inbox's U is its
  * chosen item's (`use-inbox-read-marks.ts`), so nothing here stands while
  * the Inbox does.
  */
 function useOpenThingKeys(
   tasks: TasksControl,
   rows: TaskListRows,
-  pins: Pick<PinWrites, "onMarkTask">,
   inboxStanding: InboxStanding,
   reads: ReadMarks,
 ): void {
@@ -1894,14 +1902,7 @@ function useOpenThingKeys(
   const toggleRead =
     task === undefined ? undefined : () => reads.mark(task, !reads.markedUnread(task.id));
 
-  const togglePin =
-    task === undefined
-      ? undefined
-      : () =>
-          pins.onMarkTask(task.id, task.pinnedAt === undefined ? TASK_MARK.PIN : TASK_MARK.UNPIN);
-
   useAppCommand(APP_COMMAND.TOGGLE_READ, toggleRead);
-  useAppCommand(APP_COMMAND.PIN, togglePin);
 }
 
 /** Every Settings page this platform offers, in the sidebar's order, under its own glyph and name. */
@@ -2473,17 +2474,11 @@ export function CommandPalette({
 
   const reads = useReadMarks();
 
-  // The watched task's history is its description's, which stands by its own workspace's choice.
-  const historyOffered = useWorkspaceExperiment(
-    reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched)?.workspaceId,
-    EXPERIMENT.DESCRIPTIONS,
-  );
-
   const renameOffer = useTaskRenameOffer();
   const relationWrites = useTaskRelationWrites();
-  const pins = usePinWrites(tasks.typedNamesNow);
   const standing = useStandingWrites(tasks.typedNamesNow);
-  useOpenThingKeys(tasks, rows, pins, inboxStanding, reads);
+  const standingDoor = useStandingDoor(tasks);
+  useOpenThingKeys(tasks, rows, inboxStanding, reads);
   // Note that a phone's page ranks a filter's worth under All too, so a kind cut to its best few knows to offer Show all.
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
   // The task's terminals and Browser tabs are offered as the panel's "+" offers them, through its own doors.
@@ -2583,13 +2578,10 @@ export function CommandPalette({
   const agentsAsked =
     open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them, while its Managers experiment is on.
-  const managersListed =
-    useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them.
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && (pageEmpty || agentsAsked),
+    tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
   );
 
@@ -2720,16 +2712,15 @@ export function CommandPalette({
         ...copyLinkRows(links.linksAt(fromPanel), (held) => choose(() => links.copy(held))),
         ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
         ...readMarkRows(tasks, reads, choose),
-        ...taskPinRows(tasks, rows, pins, reads, choose),
-        ...taskCommandRows(
+        ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
+        ...taskManagerRows(
           tasks,
           rows,
-          relationWrites,
-          standing,
           reads,
-          renameOffer,
+          managers,
+          tokens.length > 0,
+          standingDoor.set,
           choose,
-          historyOffered,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
         ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
@@ -2964,6 +2955,7 @@ export function CommandPalette({
         inputRef={keystrokes}
       />
       {standing.dialog}
+      {standingDoor.dialog}
     </>
   );
 }

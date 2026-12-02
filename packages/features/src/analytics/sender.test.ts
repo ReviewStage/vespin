@@ -15,7 +15,6 @@ import {
 const BASE_URL = "https://app.test";
 const APP_VERSION = "0.2.0";
 const NOON = Date.parse("2026-08-19T12:00:00.000Z");
-const INSTALL_ID = "0b7c1f2e-4a5d-4e6f-8a9b-1c2d3e4f5a6b";
 
 /** What a test changes of the sender: its options, and the account its bearer is read from. */
 type SenderOverrides = Partial<Omit<ProductEventSenderOptions, "credential"> & AccountToken>;
@@ -41,7 +40,6 @@ function senderWith(
         appVersion: APP_VERSION,
         packaged: true,
         platform: PRODUCT_PLATFORM.DESKTOP,
-        installId: Effect.succeed(INSTALL_ID),
         sends: true,
         credential: accountBearer({ readAccessToken, refreshAccount, readAccountKey }),
         httpClient: layer,
@@ -98,6 +96,30 @@ it.effect("a batch queued under one account is never posted under another's bear
     yield* sender.flush;
     assert.equal(requests.length, 1);
   }),
+);
+
+it.effect(
+  "counts left queued past a sign-out's batch are never posted under the next account",
+  () =>
+    Effect.gen(function* () {
+      let account = "ada@app.test";
+
+      const { sender, requests } = yield* sharingSender({
+        readAccountKey: () => Effect.succeed(account),
+      });
+
+      // More than one batch holds, as a burst of taps queues: the sign-out's flush sends one.
+      for (let tap = 0; tap < 55; tap += 1) {
+        sender.record(PRODUCT_EVENT.TAP_LAG, { lag_ms: 16 });
+      }
+
+      yield* sender.flush;
+      account = "grace@app.test";
+      yield* sender.flush;
+
+      const sent = requests.map((request) => JSON.parse(request.body ?? "{}").events.length);
+      assert.deepEqual(sent, [50]);
+    }),
 );
 
 const NEXT_NOON = Date.parse("2026-08-20T12:00:00.000Z");
@@ -297,7 +319,7 @@ it.effect(
 );
 
 it.effect(
-  "every batch says which version it came from, whether that build is packaged, which app it is, and which install",
+  "every batch says which version it came from, whether that build is packaged, and which app it is",
   () =>
     Effect.gen(function* () {
       const { sender, requests } = yield* sharingSender({ packaged: false });
@@ -305,13 +327,11 @@ it.effect(
       yield* sender.flush;
 
       assert.equal(requests.length, 1);
-      const body = JSON.parse(requests[0]?.body ?? "{}");
-      assert.deepEqual(body.build, {
+      assert.deepEqual(JSON.parse(requests[0]?.body ?? "{}").build, {
         app_version: APP_VERSION,
         packaged: false,
         platform: PRODUCT_PLATFORM.DESKTOP,
       });
-      assert.equal(body.installId, INSTALL_ID);
     }),
 );
 

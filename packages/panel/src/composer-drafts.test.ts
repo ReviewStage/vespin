@@ -43,9 +43,8 @@ import {
 import type { MainTab } from "./tasks/use-main-tabs.js";
 import { type TaskInboxControl, useTaskInbox } from "./tasks/use-task-inbox.js";
 import { NO_LOOKS } from "./tasks/use-task-looks.js";
-import { fakeAppBridge } from "./testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
-import { handHostReads, handInboxItems, writeListedTasks } from "./testing/app-state.js";
+import { handHostReads, handInboxItems } from "./testing/app-state.js";
 import {
   composerEditor,
   editorBundleLanded,
@@ -54,11 +53,10 @@ import {
   typeInComposer,
 } from "./testing/composer.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
-import { drawnSidebar, sidebarProps } from "./testing/desktop-sidebar.js";
 import { outboxed, resetOutbox, unsendOutbox, useOutbox } from "./testing/outbox.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { sidebarTaskRow } from "./testing/sidebar-task.js";
-import { agentsControl, listedAgent, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
+import { agentsControl, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
 import { windowRouter } from "./testing/window-router.js";
 
 // Each test's host starts with no message on its way.
@@ -786,99 +784,6 @@ test("where the id's own later words win a place its address held a picture at, 
   assert.deepEqual(box().draft.attachments, []);
 });
 
-/** The window's motion as a Mac with none reduced answers it. */
-function answerMotion(): void {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }),
-  });
-}
-
-/** No one signed in to the window drawing `element`, which reads its drafts as the window's root does. */
-function NoOneSignedIn(): null {
-  useDraftsOwner(undefined);
-
-  return null;
-}
-
-/** `element` as a window no one is signed in to draws it, its drafts read afresh from storage. */
-function signedOut(element: React.ReactElement): React.ReactElement {
-  return createElement(Fragment, null, createElement(NoOneSignedIn), element);
-}
-
-/**
- * The sidebar itself, open on `open`'s agent's tab from the tab pinned to it
- * where `pinned`, which the sidebar then marks in place of the task's row.
- */
-async function sidebarOn(open: typeof INVITES, pinned: boolean) {
-  answerMotion();
-  fakeAppBridge({});
-
-  const pin = {
-    task: open.plan.id,
-    tab: agentTab(open.agent.id),
-    label: "Agent",
-    at: 5,
-    model: open.agent.model,
-  };
-
-  writeListedTasks({
-    taskAgentPins: pinned ? [{ agentId: open.agent.id, taskId: open.plan.id, pinnedAt: 5 }] : [],
-  });
-
-  const tasks = tasksControl({
-    page: TASKS_PAGE.TASK,
-    tasks: [INVITES.plan, BILLING.plan],
-    activeTaskId: open.plan.id,
-    chosenPin: pinned ? pin : undefined,
-    listedAgents: [listedAgent(open.agent)],
-    mainTabs: {
-      ...tasksControl().mainTabs,
-      tabs: [pin.tab],
-      tab: pin.tab,
-      openAgents: [open.agent.id],
-    },
-    agents: taskAgentsOf(agentsControl({ agents: [open.agent], agentIds: [open.agent.id] })),
-  });
-
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  roots.push(root);
-  await act(async () =>
-    root.render(
-      windowRouter().provide(withQueryClient(signedOut(drawnSidebar(sidebarProps(tasks))))),
-    ),
-  );
-  await settle();
-
-  return (name: string) =>
-    (
-      [...container.querySelectorAll<HTMLElement>("ul > li > button")].find(
-        (row) => row.querySelector(".ui-list-row-title")?.firstChild?.textContent === name,
-      ) ?? assert.fail(`the sidebar lists ${name}`)
-    ).querySelector(`[role="img"][aria-label="${DRAFT_WORD}"]`) !== null;
-}
-
-test("a task opened from a tab pinned to the sidebar is open still, so its row wears no Draft pencil", async () => {
-  window.localStorage.setItem(
-    "app.composerDrafts",
-    JSON.stringify([
-      { ...keptEntry(DEAN.id, INVITES.plan.id, INVITES.agent.id, "Expire"), accountId: null },
-    ]),
-  );
-  const fromPin = await sidebarOn(INVITES, true);
-  assert.equal(fromPin(INVITES.plan.name), false);
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-
-  const away = await sidebarOn(BILLING, false);
-  assert.equal(away(INVITES.plan.name), true);
-});
-
 /** The key the Teammate invitations task's draft agent starts under. */
 const DRAFT_KEY = "draft-invites";
 
@@ -1222,6 +1127,23 @@ test("words another panel's window writes for a box reach this window's box as t
   assert.equal(app.box(), "Fix logout");
 });
 
+test("a box opened on words naming a file another window holds leaves them in storage as they are, so that window keeps its file", async () => {
+  const words = "[File: header.png] Make the top look like this";
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([keptEntry(DEAN.id, INVITES.plan.id, INVITES.agent.id, words)]),
+  );
+  const app = openWindow();
+  await app.show(INVITES, { account: DEAN });
+  leaveWindow();
+
+  const stored = JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]");
+  assert.deepEqual(
+    stored.map((entry: { text: string }) => entry.text),
+    [words],
+  );
+});
+
 test("words another window wrote for another box stand in storage when this window writes before it hears of them", async () => {
   const app = openWindow();
   await app.show(INVITES, { account: DEAN });
@@ -1295,8 +1217,11 @@ test("words another window writes for a box this window let go a moment before s
   assert.deepEqual(keptWords(), ["Fix logout"]);
 });
 
-test("files attached in this window stay as its draft when another window lets the words beside them go", async () => {
-  const notes = { name: "notes.md", mediaType: "text/plain", data: "IyBOb3Rlcw==" } as const;
+/** A file a box holds in this window alone. */
+const NOTES = { name: "notes.md", mediaType: "text/plain", data: "IyBOb3Rlcw==" } as const;
+
+/** An agent's box drawn on its own in this window, as Dean: what it holds, read as it stands. */
+async function heldComposer(): Promise<() => HeldComposer> {
   let composer: HeldComposer | undefined;
 
   function Box(): null {
@@ -1316,9 +1241,63 @@ test("files attached in this window stay as its draft when another window lets t
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   await act(async () => root.render(windowRouter().provide(withQueryClient(createElement(Box)))));
-  const box = () => composer ?? assert.fail("the box is drawn");
+
+  return () => composer ?? assert.fail("the box is drawn");
+}
+
+test("a marker another window writes escaped, holding no file of its name, still names the file this window holds there", async () => {
+  const box = await heldComposer();
+  act(() => box().updateHeld((now) => ({ ...now, text: "[File: notes.md] Review this" })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
+  leaveWindow();
+
+  // The other window's box, which lays the marker in as words, writes it escaped as words typed after it.
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      keptEntry(
+        DEAN.id,
+        INVITES.plan.id,
+        INVITES.agent.id,
+        "\\[File: notes.md] Review this, please",
+      ),
+    ]),
+  );
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
+  });
+  await settle();
+  assert.deepEqual(
+    [box().heldNow().text, box().held.attachments],
+    ["[File: notes.md] Review this, please", [NOTES]],
+  );
+});
+
+test("a marker typed as words beside its file's chip stays words as another window writes another draft", async () => {
+  const words = "[File: notes.md] is what \\[File: notes.md] names";
+  const box = await heldComposer();
+  act(() => box().updateHeld((now) => ({ ...now, text: words })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
+  leaveWindow();
+
+  window.localStorage.setItem(
+    "app.composerDrafts",
+    JSON.stringify([
+      ...JSON.parse(window.localStorage.getItem("app.composerDrafts") ?? "[]"),
+      keptEntry(DEAN.id, BILLING.plan.id, BILLING.agent.id, "Ship the export"),
+    ]),
+  );
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
+  });
+  await settle();
+  assert.equal(box().heldNow().text, words);
+});
+
+test("files attached in this window stay as its draft when another window lets the words beside them go", async () => {
+  const box = await heldComposer();
   act(() => box().updateHeld((now) => ({ ...now, text: "Review this" })));
-  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, notes] })));
+  act(() => box().updateHeld((now) => ({ ...now, attachments: [...now.attachments, NOTES] })));
 
   // The other window, where the developer went, let the words go, which is all of the draft storage holds.
   leaveWindow();
@@ -1327,5 +1306,5 @@ test("files attached in this window stay as its draft when another window lets t
     window.dispatchEvent(new StorageEvent("storage", { key: "app.composerDrafts" }));
   });
   await settle();
-  assert.deepEqual([box().heldNow().text, box().held.attachments], ["", [notes]]);
+  assert.deepEqual([box().heldNow().text, box().held.attachments], ["", [NOTES]]);
 });

@@ -110,18 +110,11 @@ export type PdfWrite = (pdf: {
 /** A thread's picture's address, as its message writes it. */
 const THREAD_ADDRESS = `${LINK_ORIGIN}/<workspace>/task/<task>/inbox/<thread>/files/<picture>`;
 
-/** What a look's address and the tool's own words say, in a workspace with Task descriptions on, and off, where they name threads alone. */
+/** What a look's address and the tool's own words say. */
 const LOOK_WORDS = {
-  on: {
-    address: `The picture's address exactly as the description's or the thread's text writes it, inside its ![alt](address): ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> in a description, or under /plan/ in place of /task/ for a picture written before the rename; ${THREAD_ADDRESS} in a thread's message.`,
-    tool: "See one of the pictures in a description of your workspace, your own task's or another's, or in a message of a thread",
-    pdf: " A PDF in your own task's description, written ![name.pdf](address) at a description picture's address, is not shown: it is written into your machine and the answer is `written` and its path, which you read with your own tools.",
-  },
-  off: {
-    address: `The picture's address exactly as the thread's text writes it, inside its ![alt](address): ${THREAD_ADDRESS}.`,
-    tool: "See one of the pictures in a message of a thread",
-    pdf: "",
-  },
+  address: `The picture's address exactly as the description's or the thread's text writes it, inside its ![alt](address): ${LINK_ORIGIN}/<workspace>/task/<task>/files/<picture> in a description, or under /plan/ in place of /task/ for a picture written before the rename; ${THREAD_ADDRESS} in a thread's message.`,
+  tool: "See one of the pictures in a description of your workspace, your own task's or another's, or in a message of a thread",
+  pdf: " A PDF in your own task's description, written ![name.pdf](address) at a description picture's address, is not shown: it is written into your machine and the answer is `written` and its path, which you read with your own tools.",
 } as const;
 
 /** The longest address a look takes, as every input of it bounds it. */
@@ -130,18 +123,12 @@ const ADDRESS = Schema.String.check(
   Schema.isMaxLength(PICTURE_LOOK.MAX_ADDRESS_CHARS),
 );
 
-function lookInputOf(words: string) {
-  return Schema.Struct({ address: describeWire(ADDRESS, words) });
-}
-
-const LOOK_INPUT = lookInputOf(LOOK_WORDS.on.address);
-
-const THREAD_LOOK_INPUT = lookInputOf(LOOK_WORDS.off.address);
+const LOOK_INPUT = Schema.Struct({ address: describeWire(ADDRESS, LOOK_WORDS.address) });
 
 // Note that either input reads one way, since they differ in their words alone.
 const readInput = readEither(LOOK_INPUT);
 
-/** The tool's words, as the workspace's experiments word them. */
+/** The tool's words. */
 function lookWordsOf(words: { readonly tool: string; readonly pdf: string }): string {
   return (
     `${words.tool} ${AGENT_TOOL.READ_THREAD} reads, such as a screenshot or a mockup, by the address its text writes it at. ` +
@@ -151,23 +138,12 @@ function lookWordsOf(words: { readonly tool: string; readonly pdf: string }): st
   );
 }
 
-/** The tool as a coding agent is offered it where its workspace has Task descriptions on: its name, its words, and its input schema. */
+/** The tool as a coding agent is offered it: its name, its words, and its input schema. */
 export const LOOK_AT_PICTURE_TOOL = {
   name: AGENT_TOOL.LOOK_AT_PICTURE,
-  description: lookWordsOf(LOOK_WORDS.on),
+  description: lookWordsOf(LOOK_WORDS),
   inputSchema: LOOK_INPUT,
 } as const;
-
-/** The tool in the words of the agent's workspace's experiments: a thread's pictures alone where Task descriptions are off. */
-export function lookAtPictureToolOf(on: { readonly descriptionsOn: boolean }) {
-  if (on.descriptionsOn) return LOOK_AT_PICTURE_TOOL;
-
-  return {
-    name: AGENT_TOOL.LOOK_AT_PICTURE,
-    description: lookWordsOf(LOOK_WORDS.off),
-    inputSchema: THREAD_LOOK_INPUT,
-  } as const;
-}
 
 /** The plan a call's address names, whose picture it looks at; nothing where the call names no picture's address. */
 export function lookedTaskOf(input: UnparsedWireValue): string | undefined {

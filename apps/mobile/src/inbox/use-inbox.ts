@@ -102,7 +102,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { dismissThreadNotifications } from "../notification-task.js";
 import { serviceFile } from "../service-file.js";
 import { useTaskRow } from "../tasks/task-windows.js";
-import { usePictures } from "../use-pictures.js";
+import { useOwnersPictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   useInboxGroupsRead,
@@ -529,10 +529,10 @@ type UseInboxThreadResult = {
 export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const acts = useHostActs();
 
-  // Note that the thread is read whatever it is, beside what Open lists, so one long settled opens without reading every item kept.
+  // Note that the thread's own row is read alone, whatever it is, so one long settled opens without reading every item kept, and an open reads one row from disk rather than every row beside what Open lists, which SQLite cannot filter and the push waited on (STAG-9046).
   const reach = useMemo(
     (): InboxReach =>
-      id === undefined ? INBOX_ATTENTION : { kind: INBOX_REACH.ATTENTION, thread: id },
+      id === undefined ? INBOX_ATTENTION : { kind: INBOX_REACH.THREAD, thread: id },
     [id],
   );
 
@@ -540,8 +540,14 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const { data: older } = useQuery({ ...appStateQuery, select: selectInboxHeldPastFeed });
   const own = useInboxGroupsRead(undefined, reach);
   const keyed = useInboxThreadRowRead(id, reach);
+
   // Note that the thread's row as the kind's collection holds it now is drawn until the screen's own read of the kept rows answers, so a thread a list drew stands in its push's first frame; only that read answering says what the feed holds (`rowsRead`).
-  const keyedHolds = keyed.listed.some((group) => group.items.some((item) => item.id === id));
+  const keyedHolds = useMemo(
+    () =>
+      id !== undefined && keyed.listed.some((group) => group.items.some((item) => item.id === id)),
+    [keyed.listed, id],
+  );
+
   const read = !own.read && keyedHolds ? keyed : own;
   const wholeRead = useInboxWholeGroupsIn(undefined, reach);
   const messages = useThreadMessages(id);
@@ -550,23 +556,23 @@ export function useInboxThread(id: string | undefined): UseInboxThreadResult {
   const olderWhole = id === undefined ? undefined : inboxOlderItem(older, id);
 
   // Note that where the Inbox is kept on disk the thread is made whole from its row and the messages kept for it, read as it opens, and stands with the messages its row carries until they load, so it is never looked for outside the feed, or for an older thread from its whole older copy (`listed` holds its row); a fixture run's is the document's whole item.
-  const threaded = useMemo(
-    () =>
-      !stored
-        ? wholeRead
-        : read.listed.flatMap((group) => {
-            const row = group.items.find((item) => item.id === id);
-            const fed = read.groups.some((each) => each.items.some((item) => item.id === id));
+  // Note that whether the feed holds the thread is read once per delivery, never once for each group it scans, which searched every item of the Inbox again for every group, O(groups × items) on every delivery; and that no thread named reads nothing, as the menu bar asks while no thread stands in front.
+  const threaded = useMemo(() => {
+    if (!stored) return wholeRead;
 
-            if (row === undefined) return [];
+    if (id === undefined) return NO_HOME_GROUPS;
+    const fed = read.groups.some((each) => each.items.some((item) => item.id === id));
 
-            if (!fed && olderWhole !== undefined)
-              return [{ holder: group.holder, items: [olderWhole] }];
+    return read.listed.flatMap((group) => {
+      const row = group.items.find((item) => item.id === id);
 
-            return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
-          }),
-    [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole],
-  );
+      if (row === undefined) return [];
+
+      if (!fed && olderWhole !== undefined) return [{ holder: group.holder, items: [olderWhole] }];
+
+      return [{ holder: group.holder, items: [wholeOf(row, messages ?? NO_MESSAGES)] }];
+    });
+  }, [stored, wholeRead, read.listed, read.groups, messages, id, olderWhole]);
 
   const sent = useSendsDrawn(threaded);
 
@@ -835,14 +841,16 @@ function unanswered(went: NodWent | undefined): went is NodUnanswered {
 export function useInboxActs(): {
   /** Marks a thread read or unread, a notice marked read acknowledged too. */
   readonly mark: (item: InboxRow, unread: boolean) => void;
-  /** Sets the thread's reminder for an instant, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
-  readonly remind: (itemId: string, until: number | null) => void;
+  /** Sets the thread's reminder for an instant, on its message `messageId` or on the thread as a whole, or clears it where `until` is null, which the host draws at once, as it draws a mark. */
+  readonly remind: (itemId: string, until: number | null, messageId?: string) => void;
   /** Resolves an open thread against the revision its row drew, as the thread's own Resolve does, buzzing as it lands or is refused, and offering Undo once it went. */
   readonly resolve: (item: InboxFields) => void;
   /** Marks every thread given that is unread as read, and acknowledges the notices among them. */
   readonly markAll: (items: readonly InboxRow[]) => void;
   /** Marks several threads read or unread at once, as one write, saying how many the service took where it refused some; those marked read acknowledged as one does. */
   readonly markMany: (items: readonly InboxRow[], unread: boolean) => void;
+  /** Reads a card's threads as reading it does: the unread ones marked read, and every notice among them that waits to be acknowledged acknowledged, a read one whose reminder came due among them; a read one is never marked read again, which would read past an update landing meanwhile. */
+  readonly readEach: (items: readonly InboxRow[]) => void;
   /** Sets or clears the reminder of several threads at once, as one write. */
   readonly remindMany: (itemIds: readonly string[], until: number | null) => void;
   /** Resolves several open threads at once, each against the revision its row drew, as one write, offering one Undo that takes back every one that went. */
@@ -925,6 +933,42 @@ export function useInboxActs(): {
       );
     };
 
+    // Marks several threads read or unread at once, as one write, nodding none of them, which `markMany` and a card's own read (`readEach`) go through.
+    const markState = (items: readonly InboxRow[], unread: boolean) => {
+      if (items.length === 0) return;
+      const itemIds = items.map((item) => item.id);
+      // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
+      let pending = itemIds;
+      let marked = 0;
+      write(
+        () =>
+          Promise.all(
+            pending.map((itemId) =>
+              Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
+                (answer) => !("failure" in answer),
+                () => false,
+              ),
+            ),
+          ).then((landed) => {
+            marked += landed.filter(Boolean).length;
+            pending = pending.filter((_, at) => landed[at] !== true);
+
+            return pending.length;
+          }),
+        {
+          refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
+          retry: true,
+          subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
+          went: BUZZ.SUCCESS,
+        },
+      );
+    };
+
+    const markMany = (items: readonly InboxRow[], unread: boolean) => {
+      if (!unread) nodRead(items);
+      markState(items, unread);
+    };
+
     return {
       mark: (item, unread) => {
         const itemId = item.id;
@@ -936,24 +980,37 @@ export function useInboxActs(): {
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
         });
       },
-      remind: (itemId, until) => {
-        write(() => acts[ACT_KIND.AGENTS_INBOX_REMIND]({ itemId, until }), {
-          refused: (answer) =>
-            "failure" in answer
-              ? until === null
-                ? REMIND_REFUSED.CLEAR
-                : REMIND_REFUSED.SET
-              : undefined,
-          retry: true,
-          subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
-          went: BUZZ.SUCCESS,
-        });
+      remind: (itemId, until, messageId) => {
+        const on = until === null ? undefined : messageId;
+
+        write(
+          () =>
+            acts[ACT_KIND.AGENTS_INBOX_REMIND](
+              on === undefined ? { itemId, until } : { itemId, until, messageId: on },
+            ),
+          {
+            refused: (answer) =>
+              "failure" in answer
+                ? until === null
+                  ? REMIND_REFUSED.CLEAR
+                  : REMIND_REFUSED.SET
+                : undefined,
+            retry: true,
+            subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
+            went: BUZZ.SUCCESS,
+          },
+        );
       },
       resolve: (item) => {
         // Note that one key stands for the press, so Try again resolves the thread once.
         const clientKey = randomUUID();
-        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place.
-        const withdraw = settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+        // Note that the resolve says so with its Undo as it is pressed, its Undo going by the key it is sent under, and the notice is withdrawn where it did not go, since a refusal said while the phone is offline says no notice in its place. An item whose agent hears its close (`needsReply`, every ask) offers none, since the service never takes back what the agent was told.
+        const undoable = !item.needsReply;
+
+        const withdraw = undoable
+          ? settled([{ item, key: clientKey }], SETTLE.RESOLVE)
+          : () => undefined;
+
         let sends = 0;
         void write(
           () => {
@@ -978,7 +1035,7 @@ export function useInboxActs(): {
             went: BUZZ.SUCCESS,
             // Note that a Try again that went offers Undo again, as the refusal's notice took the press's place.
             done: () => {
-              if (sends > 1) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
+              if (sends > 1 && undoable) settled([{ item, key: clientKey }], SETTLE.RESOLVE);
             },
           },
         ).then((went) => {
@@ -997,36 +1054,11 @@ export function useInboxActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      markMany: (items, unread) => {
-        if (items.length === 0) return;
-
-        if (!unread) nodRead(items);
-        const itemIds = items.map((item) => item.id);
-        // Note that Try again sends only the marks that did not land, and the note counts every mark that did.
-        let pending = itemIds;
-        let marked = 0;
-        write(
-          () =>
-            Promise.all(
-              pending.map((itemId) =>
-                Promise.resolve(acts[ACT_KIND.AGENTS_INBOX_READ_STATE]({ itemId, unread })).then(
-                  (answer) => !("failure" in answer),
-                  () => false,
-                ),
-              ),
-            ).then((landed) => {
-              marked += landed.filter(Boolean).length;
-              pending = pending.filter((_, at) => landed[at] !== true);
-
-              return pending.length;
-            }),
-          {
-            refused: (left) => (left === 0 ? undefined : markedNote(unread, marked, left)),
-            retry: true,
-            subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_READ, id })),
-            went: BUZZ.SUCCESS,
-          },
-        );
+      markMany,
+      // Note that every item is nodded in one write, so one notice offers the Undo for every Got it.
+      readEach: (items) => {
+        nodRead(items);
+        markState(items.filter(isUnread), false);
       },
       remindMany: (itemIds, until) => {
         if (itemIds.length === 0) return;
@@ -1091,22 +1123,31 @@ export function useInboxActs(): {
             }),
           {
             // Note that a resolve with closes no answer reached says how many went and offers Try again for the rest, since the one notice draws Try again or Undo, never both; the Undo once they go covers every close taken. One none of whose closes went says so, and one whose untaken closes were answered says how many in the notice that offers the Undo.
+            // Note that a batch whose only closes that went were asks, which offer no Undo, says how many went here instead, since no Undo's notice will.
             refused: () =>
               pending.length > 0
                 ? closedNote(taken.length, keyed.length - taken.length)
                 : taken.length === 0
                   ? closedNote(0, keyed.length)
-                  : undefined,
+                  : taken.length < keyed.length && taken.every(({ item }) => item.needsReply)
+                    ? closedNote(taken.length, keyed.length - taken.length)
+                    : undefined,
             retry: () => pending.length > 0,
             went: BUZZ.SUCCESS,
-            done: () =>
+            // Note that the Undo takes back only the closes the service can, never one whose agent heard it (`needsReply`, every ask), while the note still counts every close that went.
+            done: () => {
+              const undoable = taken.filter(({ item }) => !item.needsReply);
+
+              if (undoable.length === 0) return;
+              // Note that the notice names every close that went, asks among them, while its Undo takes back only those it can.
               settled(
-                taken,
+                undoable,
                 SETTLE.RESOLVE,
                 taken.length === keyed.length
-                  ? undefined
+                  ? SETTLE.RESOLVE.words(taken.map(({ item }) => item))
                   : closedNote(taken.length, keyed.length - taken.length),
-              ),
+              );
+            },
           },
         );
       },
@@ -1214,163 +1255,205 @@ function withRead(
   };
 }
 
+/** One thread whose files a surface draws: its item, and the files its messages name. */
+export interface ThreadMediaAsk {
+  readonly itemId: string;
+  readonly media: readonly InboxMessageMedia[];
+}
+
+/** Each item's files as read, by the item. */
+type ThreadsMediaRead = ReadonlyMap<string, ThreadMediaRead>;
+
+/** The files read with one more of `itemId`'s landed (`withRead`). */
+function withItemRead(
+  held: ThreadsMediaRead,
+  itemId: string,
+  landed: (was: ThreadMediaRead) => ThreadMediaRead,
+): ThreadsMediaRead {
+  return new Map(held).set(itemId, landed(held.get(itemId) ?? NOTHING_READ));
+}
+
 /**
- * What each of a thread's files is drawn from, by its attachment: a picture
- * or a recording the service keeps by its id, which it reads where it is
- * drawn and expo-image or expo-video loads from the service's address
- * (`usePictures`); a sound clip, as its M4A copy where the service keeps
- * one, and any other file, such as a PDF, downloaded once under the app's
- * caches with the header its read carries (`serviceFile`), which the
+ * What each file of a surface's threads is drawn from, by its item and its
+ * attachment: a picture or a recording the service keeps by its id, which
+ * it reads where it is drawn under that item's `PicturesProvider` and
+ * expo-image or expo-video loads from the service's address
+ * (`useOwnersPictures`); a sound clip, as its M4A copy where the service
+ * keeps one, and any other file, such as a PDF, downloaded once under the
+ * app's caches with the header its read carries (`serviceFile`), which the
  * system's audio strip, Quick Look, and the share sheet read; and a reply's
  * file still on its way, from the reply's own bytes. Each comes with its
  * size in words, which a file's chip says. One still on its way is absent,
  * and one that could not be read is `null` until `retry` reads it again.
- * Note that each file is asked for once while the thread stands, whatever
- * `media` list names it, because the thread's item is made anew on every
- * change to it, its read mark as it opens among them; one whose read failed
- * is asked for again only by its Try again.
+ * Note that each file is asked for once while the surface stands, whatever
+ * `threads` name it, because a thread's item is made anew on every change
+ * to it, its read mark as it opens among them; one whose read failed is
+ * asked for again only by its Try again. A thread's page reads its one
+ * thread (`useThreadMedia`); a Manager's feed card, its asks' several.
  */
-export function useThreadMedia(
-  itemId: string | undefined,
-  media: readonly InboxMessageMedia[],
+export function useThreadsMedia(
+  threads: readonly ThreadMediaAsk[],
   pending?: (itemId: string, attachmentId: string) => InboxHeldFile | undefined,
-): ThreadFiles {
+): (itemId: string) => ThreadFiles {
   const acts = useHostActs();
-  const [read, setRead] = useState<ThreadMediaRead>(NOTHING_READ);
+  const [read, setRead] = useState<ThreadsMediaRead>(new Map());
   // How many times a file was read again, which asks the effect to read what was let go.
   const [retries, setRetries] = useState(0);
-
-  // The thread the files were asked for, and the attachments asked for on it.
-  const asked = useRef<{ readonly itemId: string | undefined; readonly ids: Set<string> }>({
-    itemId: undefined,
-    ids: new Set(),
-  });
+  // The attachments asked for, by item.
+  const asked = useRef(new Map<string, Set<string>>());
 
   useEffect(() => {
-    if (itemId === undefined) return;
+    for (const { itemId, media } of threads) {
+      const ids = asked.current.get(itemId) ?? new Set<string>();
+      asked.current.set(itemId, ids);
 
-    if (asked.current.itemId !== itemId) {
-      asked.current = { itemId, ids: new Set() };
-      setRead(NOTHING_READ);
-    }
+      for (const each of media) {
+        if (ids.has(each.attachmentId)) continue;
+        ids.add(each.attachmentId);
 
-    const { ids } = asked.current;
+        // Note that a read that fails is marked failed, so its file says so with Try again rather than spinning on, and stays asked until Try again lets it go.
+        const failed = (cause: unknown) => {
+          refused("Reading a thread's file")(cause);
+          setRead((held) =>
+            withItemRead(held, itemId, (was) => ({
+              ...was,
+              sources: new Map(was.sources).set(each.attachmentId, null),
+            })),
+          );
+        };
 
-    for (const each of media) {
-      if (ids.has(each.attachmentId)) continue;
-      ids.add(each.attachmentId);
+        // Note that a file of a reply still on its way is drawn from the reply's own bytes, since the service names its files only once a read carries the reply.
+        const held = pending?.(itemId, each.attachmentId);
 
-      // Note that a read that fails is marked failed, so its file says so with Try again rather than spinning on, and stays asked until Try again lets it go.
-      const failed = (cause: unknown) => {
-        refused("Reading a thread's file")(cause);
+        // Note that a picture or a recording the service keeps is drawn from its address where it stands, never read here.
+        if (held === undefined && addressed(each)) continue;
 
-        if (asked.current.itemId !== itemId) return;
-        setRead((held) => ({
-          ...held,
-          sources: new Map(held.sources).set(each.attachmentId, null),
-        }));
-      };
+        if (held !== undefined) {
+          void sourceOf(each, held)
+            .then((source) =>
+              setRead((was) =>
+                withItemRead(was, itemId, (item) =>
+                  withRead(item, each, source, sizeLabel(held.base64), held.pictureSize),
+                ),
+              ),
+            )
+            .catch(failed);
+          continue;
+        }
 
-      // Note that a file of a reply still on its way is drawn from the reply's own bytes, since the service names its files only once a read carries the reply.
-      const held = pending?.(itemId, each.attachmentId);
-
-      // Note that a picture or a recording the service keeps is drawn from its address where it stands, never read here.
-      if (held === undefined && addressed(each)) continue;
-
-      if (held !== undefined) {
-        void sourceOf(each, held)
-          .then((source) => {
-            if (asked.current.itemId !== itemId) return;
-            setRead((was) => withRead(was, each, source, sizeLabel(held.base64), held.pictureSize));
-          })
+        // Note that a clip or a file is downloaded once under the app's caches with the header its read carries, its M4A copy where the service keeps one, and found there on its next read (`serviceFile`).
+        serviceFile(
+          acts,
+          { owner: PICTURE_OWNER.INBOX, itemId, attachmentId: each.attachmentId },
+          each.name,
+        )
+          .then((file) =>
+            setRead((was) =>
+              withItemRead(was, itemId, (item) =>
+                withRead(item, each, file.uri, formatBytes(file.bytes), undefined),
+              ),
+            ),
+          )
           .catch(failed);
-        continue;
       }
-
-      // Note that a clip or a file is downloaded once under the app's caches with the header its read carries, its M4A copy where the service keeps one, and found there on its next read (`serviceFile`).
-      serviceFile(
-        acts,
-        { owner: PICTURE_OWNER.INBOX, itemId, attachmentId: each.attachmentId },
-        each.name,
-      )
-        .then((file) => {
-          // A read that lands once another thread stands is that thread's no longer.
-          if (asked.current.itemId !== itemId) return;
-          setRead((held) => withRead(held, each, file.uri, formatBytes(file.bytes), undefined));
-        })
-        .catch(failed);
     }
-  }, [acts, itemId, media, retries, pending]);
+  }, [acts, threads, retries, pending]);
 
-  const retry = useCallback((attachmentId: string) => {
-    asked.current.ids.delete(attachmentId);
-    setRead((held) => {
-      const sources = new Map(held.sources);
-      sources.delete(attachmentId);
+  const retry = useCallback((itemId: string, attachmentId: string) => {
+    asked.current.get(itemId)?.delete(attachmentId);
+    setRead((held) =>
+      withItemRead(held, itemId, (was) => {
+        const sources = new Map(was.sources);
+        sources.delete(attachmentId);
 
-      return { ...held, sources };
-    });
+        return { ...was, sources };
+      }),
+    );
     setRetries((count) => count + 1);
   }, []);
 
   // Note that a picture of a reply still held is drawn from its bytes, at the size read from its header as it was sent, in the render that first draws it, rather than after the read above lands, so its bubble never stands as a spinner or at another shape first.
   const drawn = useMemo(
     () =>
-      media.reduce((was, each) => {
-        const bytes =
-          itemId === undefined ||
-          each.kind !== INBOX_MEDIA.PICTURE ||
-          read.sources.has(each.attachmentId)
-            ? undefined
-            : pending?.(itemId, each.attachmentId);
+      new Map(
+        threads.map(({ itemId, media }) => [
+          itemId,
+          media.reduce((was, each) => {
+            const bytes =
+              each.kind !== INBOX_MEDIA.PICTURE || was.sources.has(each.attachmentId)
+                ? undefined
+                : pending?.(itemId, each.attachmentId);
 
-        return bytes === undefined
-          ? was
-          : withRead(
-              was,
-              each,
-              `data:${bytes.contentType};base64,${bytes.base64}`,
-              sizeLabel(bytes.base64),
-              bytes.pictureSize,
-            );
-      }, read),
-    [itemId, media, pending, read],
+            return bytes === undefined
+              ? was
+              : withRead(
+                  was,
+                  each,
+                  `data:${bytes.contentType};base64,${bytes.base64}`,
+                  sizeLabel(bytes.base64),
+                  bytes.pictureSize,
+                );
+          }, read.get(itemId) ?? NOTHING_READ),
+        ]),
+      ),
+    [threads, pending, read],
   );
 
   // Note that the pictures and recordings the service keeps are read ahead by their ids, which nothing here listens to, so one landing draws that file alone.
-  const addressedIds = useMemo(
+  const owned = useMemo(
     () =>
-      itemId === undefined
-        ? []
-        : media.flatMap((each) =>
-            addressed(each) && pending?.(itemId, each.attachmentId) === undefined
-              ? [each.attachmentId]
-              : [],
-          ),
-    [itemId, media, pending],
+      threads.map(({ itemId, media }) => ({
+        ownerId: itemId,
+        ids: media.flatMap((each) =>
+          addressed(each) && pending?.(itemId, each.attachmentId) === undefined
+            ? [each.attachmentId]
+            : [],
+        ),
+      })),
+    [threads, pending],
   );
 
-  const pictures = usePictures(PICTURE_OWNER.INBOX, itemId ?? "", addressedIds);
-  const refs = useMemo(() => new Set(addressedIds), [addressedIds]);
+  const picturesOf = useOwnersPictures(PICTURE_OWNER.INBOX, owned);
 
-  const sourceAt = useCallback(
-    (attachmentId: string): PictureRef | null | undefined => {
-      if (drawn.sources.has(attachmentId)) return drawn.sources.get(attachmentId);
+  const refs = useMemo(
+    () => new Map(owned.map(({ ownerId, ids }) => [ownerId, new Set(ids)])),
+    [owned],
+  );
 
-      return refs.has(attachmentId) ? pictures.refOf(attachmentId) : undefined;
+  return useCallback(
+    (itemId: string): ThreadFiles => {
+      const files = drawn.get(itemId) ?? NOTHING_READ;
+      const kept = refs.get(itemId);
+      const pictures = picturesOf(itemId);
+
+      return {
+        ...files,
+        sourceOf: (attachmentId) => {
+          if (files.sources.has(attachmentId)) return files.sources.get(attachmentId);
+
+          return kept?.has(attachmentId) === true ? pictures.refOf(attachmentId) : undefined;
+        },
+        retry: (attachmentId) => {
+          // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
+          retry(itemId, attachmentId);
+
+          if (kept?.has(attachmentId) === true) pictures.retry(attachmentId);
+        },
+      };
     },
-    [drawn, pictures, refs],
+    [drawn, refs, picturesOf, retry],
   );
+}
 
-  const retryAny = useCallback(
-    (attachmentId: string) => {
-      // Note that a failed read of a reply's own bytes is let go too, so a picture that was pending and now stands by its id draws from its address again.
-      retry(attachmentId);
+/** What each of one thread's files is drawn from, by its attachment, as `useThreadsMedia` reads a surface's threads; nothing while no thread is named. */
+export function useThreadMedia(
+  itemId: string | undefined,
+  media: readonly InboxMessageMedia[],
+  pending?: (itemId: string, attachmentId: string) => InboxHeldFile | undefined,
+): ThreadFiles {
+  const threads = useMemo(() => (itemId === undefined ? [] : [{ itemId, media }]), [itemId, media]);
 
-      if (refs.has(attachmentId)) pictures.retry(attachmentId);
-    },
-    [pictures, refs, retry],
-  );
+  const filesOf = useThreadsMedia(threads, pending);
 
-  return { ...drawn, sourceOf: sourceAt, retry: retryAny };
+  return useMemo(() => filesOf(itemId ?? ""), [filesOf, itemId]);
 }

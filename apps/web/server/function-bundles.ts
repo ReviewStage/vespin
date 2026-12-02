@@ -26,14 +26,6 @@ import {
 const FUNCTION_BUNDLE_TARGET = "node24";
 
 /**
- * The specifiers left outside every bundle. Each is a guarded optional
- * `require` inside an inlined dependency: `pg` tries its native binding and
- * falls back to JavaScript, `ws` tries its two native accelerators and falls
- * back the same way. esbuild leaves an unresolvable require inside a try/catch
- * external on its own; naming them is what lets the externals record say
- * exactly these and refuse a fourth.
- */
-/**
  * Prepended to every bundle. esbuild turns a CommonJS `require` inside an
  * inlined dependency into a shim that throws "Dynamic require … is not
  * supported" in ES module output unless a `require` is in scope; `pg` asks
@@ -43,6 +35,14 @@ const FUNCTION_BUNDLE_TARGET = "node24";
 const REQUIRE_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
 
+/**
+ * The specifiers left outside every bundle. Each is a guarded optional
+ * `require` inside an inlined dependency: `pg` tries its native binding and
+ * falls back to JavaScript, `ws` tries its two native accelerators and falls
+ * back the same way. esbuild leaves an unresolvable require inside a try/catch
+ * external on its own; naming them is what lets the externals record say
+ * exactly these and refuse a fourth.
+ */
 export const INLINE_EXCEPTION = {
   PG_NATIVE: "pg-native",
   BUFFERUTIL: "bufferutil",
@@ -101,7 +101,10 @@ export interface FunctionBundlePlan {
   /** The declared runtime dependencies left external, by package name. */
   readonly externalPackages: ReadonlySet<string>;
   /** The esbuild options the bundles are built with; `write` is the caller's, and the metafile is always asked for since the checks read it. */
-  readonly options: BuildOptions & { readonly metafile: true };
+  readonly options: BuildOptions & {
+    readonly metafile: true;
+    readonly entryPoints: { in: string; out: string }[];
+  };
 }
 
 /** The name of the package a specifier reaches: the scope and name of a scoped one, the first segment otherwise. */
@@ -263,8 +266,8 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       metafile: true,
       logLevel: "warning",
       plugins: [dispatcherPlugin(web, functions), zodEntryPlugin(), profilerBinaryPlugin()],
-      // A shell script a route imports `?raw` is inlined as its text, as Vite answers it to a test: the host's install script (`server/routes/hosts/install-script.ts`).
-      loader: { ".sh": "text" },
+      // A shell script a route imports `?raw` is inlined as its text, as Vite answers it to a test: the host's install script (`server/routes/hosts/install-script.ts`). A WebAssembly module a route imports is inlined as its bytes: resvg's, which draws a Manager's face (`server/routes/slack/manager-face.ts`).
+      loader: { ".sh": "text", ".wasm": "binary" },
       external: exceptions,
       banner: { js: REQUIRE_BANNER },
     },

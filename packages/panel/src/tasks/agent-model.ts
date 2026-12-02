@@ -17,6 +17,7 @@ import {
   SHARED_FAILURE_NOTE,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
@@ -52,10 +53,11 @@ import {
   remedyLabel,
 } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
+import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { contextWindowsOf, effortLabel, SPEED_WORD, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
-import { type OfferedModel, offeredModels } from "@repo/features/model-search";
+import { readModelChoice } from "@repo/features/model-search";
 import {
   type CatalogModel,
   type ContextWindows,
@@ -65,7 +67,6 @@ import {
   type ModelChoice,
   type ModelProvider,
   type ModelSpeed,
-  modelSpeedOf,
   NO_EFFORT,
 } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
@@ -123,6 +124,7 @@ const LINE_SEPARATOR = " · ";
 const PAYER_WORDS = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: "Claude plan",
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: "Codex plan",
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: "Google AI plan",
   [AGENT_PAYER.APP]: `${PRODUCT_NAME}'s API key`,
   [AGENT_PAYER.MAC_SIGN_IN]: "Mac's sign-in",
 } as const satisfies Record<Exclude<AgentPayer, typeof AGENT_PAYER.API_KEY>, string>;
@@ -131,6 +133,7 @@ const PAYER_WORDS = {
 const PLAN_PAYER_KIND = {
   [AGENT_PAYER.CLAUDE_SUBSCRIPTION]: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
   [AGENT_PAYER.CHATGPT_SUBSCRIPTION]: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+  [AGENT_PAYER.GEMINI_SUBSCRIPTION]: PROVIDER_KEY_KIND.GEMINI_PLAN,
 } as const satisfies Partial<Record<AgentPayer, ProviderKeyKind>>;
 
 type PlanPayer = keyof typeof PLAN_PAYER_KIND;
@@ -189,11 +192,9 @@ export function planNameOf(plan: SubscriptionKeySummary | undefined): string | u
 }
 
 /** The member's own API key, named by the provider it is for. */
-export const API_KEY_WORDS = {
-  [MODEL_PROVIDER.ANTHROPIC]: "Anthropic API key",
-  [MODEL_PROVIDER.OPENAI]: "OpenAI API key",
-  [MODEL_PROVIDER.CURSOR]: "Cursor API key",
-} as const satisfies Record<ModelProvider, string>;
+export function apiKeyWords(provider: ModelProvider): string {
+  return HARNESS_SPEC[harnessOfProvider(provider)].keyName;
+}
 
 /** A key whose provider the choice does not say. */
 const ANY_API_KEY = "API key";
@@ -245,7 +246,7 @@ export function agentPayerParts(
     payer === AGENT_PAYER.API_KEY
       ? provider === undefined
         ? ANY_API_KEY
-        : API_KEY_WORDS[provider]
+        : apiKeyWords(provider)
       : PAYER_WORDS[payer];
 
   const named = planPayer(payer) && planName !== undefined ? `${plan} (${planName})` : plan;
@@ -510,6 +511,12 @@ export const UNHEARD_OFFLINE = {
   ALONE: "You're offline. Try again once you're back online.",
 } as const;
 
+/** What a box says of an archived agent, beside the press that brings it back: an Inbox card's after a send it refused, and a Manager thread's box while the Manager stands archived. */
+export const ARCHIVED_AGENT_WORDS = {
+  NOTE: "This agent is archived.",
+  UNARCHIVE: "Unarchive",
+} as const;
+
 /** What the agent's own box says once a message closed it on an ended agent, beside the press that continues it in a new one (`ContinueAgent`), which says the rest. */
 const BOX_RETIRED = "This agent has ended.";
 
@@ -589,6 +596,7 @@ const CONNECT_CREDENTIALS = {
   [MODEL_PROVIDER.ANTHROPIC]: "a Claude plan or an Anthropic API key",
   [MODEL_PROVIDER.OPENAI]: "a Codex plan or an OpenAI API key",
   [MODEL_PROVIDER.CURSOR]: "a Cursor API key",
+  [MODEL_PROVIDER.GOOGLE]: "a Gemini API key",
 } as const satisfies Record<ModelProvider, string>;
 
 /**
@@ -615,19 +623,23 @@ export function modelConnectWords(model: CatalogModel): string | undefined {
 }
 
 /**
- * The catalog as a Start on `device` meets it: a model no credential of the
- * account's pays for (`credentialMissing`) runs there all the same where the
- * Mac lists its provider (`MacOffer.providers`, the service's
- * `macRunsProvider`), since a local agent runs on the Mac's own sign-in to
- * its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the cloud, and
- * for a provider the Mac runs no harness of, the catalog as read, the same
- * array where nothing changes. Every surface that offers a Start reads its
+ * The catalog as a Start on `device` in a workspace meets it. Gemini's
+ * models stand only where the workspace has Gemini on (`modelsInWorkspace`).
+ * A model no credential of the account's pays for (`credentialMissing`) runs
+ * there all the same where the Mac lists its provider (`MacOffer.providers`,
+ * the service's `macRunsProvider`), since a local agent runs on the Mac's own
+ * sign-in to its harness (`AGENT_PAYER.MAC_SIGN_IN`) and needs none; in the
+ * cloud, and for a provider the Mac runs no harness of, it stands as read.
+ * The same array where nothing changes. Every surface that offers a Start reads its
  * catalog through this, so its menu, its banner, and its hold agree.
  */
 export function modelsRunOn(
-  models: readonly CatalogModel[] | undefined,
+  read: readonly CatalogModel[] | undefined,
   device: Pick<MacOffer, "providers"> | undefined,
+  geminiOn: boolean,
 ): readonly CatalogModel[] | undefined {
+  const models = read === undefined ? undefined : modelsInWorkspace(read, geminiOn);
+
   if (models === undefined || device === undefined) return models;
 
   const runsThere = (model: CatalogModel) =>
@@ -712,14 +724,6 @@ function credentialMissingFailure(
   };
 }
 
-/** What pays for an agent on each runtime where nothing else says: its harness's plan, or for Cursor, which runs on its API key alone, that key, as the service records it (`agent-runtime-choice.ts`). */
-const PLAN_PAYER = {
-  [AGENT_RUNTIME.RETIRED]: undefined,
-  [AGENT_RUNTIME.CLAUDE_CODE]: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
-  [AGENT_RUNTIME.CODEX]: AGENT_PAYER.CHATGPT_SUBSCRIPTION,
-  [AGENT_RUNTIME.CURSOR]: AGENT_PAYER.API_KEY,
-} as const satisfies Record<AgentRuntime, AgentPayer | undefined>;
-
 /** Who pays for the agent: the page's payer, then the settled turns', then the plan its harness runs on where neither names one. */
 export function paidByOf(
   payer: AgentPayer | undefined,
@@ -735,7 +739,9 @@ export function paidByOf(
  * none for an agent on the retired runtime, which a key paid for.
  */
 export function planPayerOf(runtime: AgentRuntime | undefined): AgentPayer | undefined {
-  return runtime === undefined ? undefined : PLAN_PAYER[runtime];
+  return runtime === undefined || runtime === AGENT_RUNTIME.RETIRED
+    ? undefined
+    : planPayerOfHarness(runtime);
 }
 
 /** What a message refused by the Claude plan that pays for its agent says. */
@@ -983,9 +989,11 @@ export function messageFailureNote(
   if (refused.failure === AGENT_CALL_FAILURE.LOCAL_AGENT_REFUSED) {
     const refusal = refused.localAgentRefusal ?? LOCAL_AGENT_REFUSAL.MAC_AWAY;
 
-    return refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
-      ? { reason: FAILURE_REASON.CONTINUE_IN_CLOUD, text: deviceAwayWords(refused.refusedDevice) }
-      : callFailure(localAgentRefusalWords(refusal, refused.refusedDevice));
+    return callFailure(
+      refusal === LOCAL_AGENT_REFUSAL.MAC_AWAY
+        ? deviceAwayWords(refused.refusedDevice)
+        : localAgentRefusalWords(refusal, refused.refusedDevice),
+    );
   }
 
   const theirs = starter === undefined ? undefined : starterKeyWords(refused.failure, starter);
@@ -1050,64 +1058,11 @@ export { agentName, modelLabel, providerOf };
 /** What the model menu and Settings say where the catalog could not be read. */
 export const MODELS_READ_FAILED = readFailedWords("the models");
 
-/** What the Fast row says where the service withholds the model's fast version because Anthropic never granted the organization of the key the account's agents run on fast mode. */
-const FAST_NOT_ENABLED_NOTE = "Fast isn't enabled for this key's Anthropic organization";
-
 /** Where an organization asks Anthropic for fast mode, which it grants organization by organization. */
 export const FAST_ACCESS_URL = "https://claude.com/fast-mode";
 
 /** What separates the words of a choice: "Opus 5.5 High Fast", the model's name and then its detail. */
 const CHOICE_WORD_SEPARATOR = " ";
-
-/** Why the Fast row rests for the base model chosen, or nothing where its fast version is offered: withheld because the key's organization was never granted fast mode, or none listed. */
-export function fastRestingNote(
-  baseId: string,
-  offered: OfferedModel | undefined,
-  models: readonly CatalogModel[],
-): string | undefined {
-  if (offered?.fast !== undefined) return undefined;
-
-  if (offered?.model.fastNotEnabled === true) return FAST_NOT_ENABLED_NOTE;
-
-  return `No fast version of ${modelLabel(baseId, models)}`;
-}
-
-/** The model's version at the speed given, where the catalog lists one beside it: the base itself at standard speed. */
-function versionAt(offered: OfferedModel, speed: ModelSpeed): CatalogModel | undefined {
-  if (speed === MODEL_SPEED.FAST) return offered.fast;
-
-  if (speed === MODEL_SPEED.ULTRAFAST) return offered.ultrafast;
-
-  return offered.model;
-}
-
-/** The speeds a model offers, slowest first: standard, and fast and Ultrafast where the catalog lists each. */
-export function speedsOf(offered: OfferedModel): readonly ModelSpeed[] {
-  return Object.values(MODEL_SPEED).filter((speed) => versionAt(offered, speed) !== undefined);
-}
-
-/** A stored id as the menus draw it: the base model's id, and the speed it named. */
-export interface ModelChoiceRead {
-  readonly base: string;
-  readonly speed: ModelSpeed;
-}
-
-export function readModelChoice(models: readonly CatalogModel[], modelId: string): ModelChoiceRead {
-  const offered = offeredModels(models).find(
-    (each) =>
-      each.model.id === modelId || each.fast?.id === modelId || each.ultrafast?.id === modelId,
-  );
-
-  if (offered === undefined) return { base: modelId, speed: MODEL_SPEED.STANDARD };
-  const speed = modelId === offered.model.id ? MODEL_SPEED.STANDARD : modelSpeedOf(modelId);
-
-  return { base: offered.model.id, speed };
-}
-
-/** The catalog id a base and a speed name: the version at that speed where the model has one, else the base's, at standard speed. */
-export function choiceModelId(offered: OfferedModel, speed: ModelSpeed): string {
-  return (versionAt(offered, speed) ?? offered.model).id;
-}
 
 /**
  * What a choice says after its model's name: the effort, Fast or Ultrafast

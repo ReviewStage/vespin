@@ -87,6 +87,8 @@ export const LAUNCH_SWAP = {
   OPENAI_KEY: "openai-key",
   /** A Cursor launch's Cursor API key, swapped in for its placeholder on Cursor's two API hosts. */
   CURSOR_KEY: "cursor-key",
+  /** A Gemini launch's Gemini API key, swapped in for its placeholder on Google's Gemini API. */
+  GEMINI_KEY: "gemini-key",
 } as const;
 
 export type LaunchSwapKind = (typeof LAUNCH_SWAP)[keyof typeof LAUNCH_SWAP];

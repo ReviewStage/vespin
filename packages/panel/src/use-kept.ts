@@ -97,6 +97,15 @@ function useKeptHeld<A>(
     holders.add(held);
     HOLDERS.set(key.name, holders);
 
+    // Note that a surface drawn again after it stood hidden (a page kept under React's `Activity`) heard nothing while it was, so it reads what is kept now, unless storage refused the last write, whose choice it already draws.
+    if (!UNWRITTEN.has(key.name)) {
+      const kept = readKept(key.name, key.schema, drawn.current);
+
+      if (Schema.encodeSync(key.schema)(kept) !== Schema.encodeSync(key.schema)(drawn.current)) {
+        held(kept);
+      }
+    }
+
     return () => {
       holders.delete(held);
     };

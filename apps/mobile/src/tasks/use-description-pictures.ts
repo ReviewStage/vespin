@@ -257,7 +257,8 @@ export function useDescriptionPictures(
       if (kept !== undefined) {
         landed({ kind: KEPT_READ[kept.kind], source: kept.uri });
 
-        if (kept.kind === KEPT_MEDIA.PICTURE) shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, kept.bytes);
+        if (kept.kind === KEPT_MEDIA.PICTURE)
+          shown(PRODUCT_PICTURE_FROM.KEPT, askedAt, { bytes: kept.bytes });
         continue;
       }
 
@@ -268,7 +269,7 @@ export function useDescriptionPictures(
             landed(picture);
 
             if (picture.kind === PICTURE_READ.PICTURE) {
-              shown(PRODUCT_PICTURE_FROM.READ, askedAt, base64Bytes(answer.base64));
+              shown(PRODUCT_PICTURE_FROM.READ, askedAt, { bytes: base64Bytes(answer.base64) });
             }
 
             return;
@@ -342,14 +343,21 @@ export function useDescriptionPictures(
           return { source: picture.source, label: PLAYED_LABEL.AUDIO, audio: true };
         }
 
-        // A video the system's player cannot read, such as a WebM, opens on vespin.dev in Safari, which plays it.
-        return picture?.kind === PICTURE_READ.VIDEO
+        // A video the system's player cannot read, such as a WebM, opens on vespin.dev in Safari, which plays it; one read by its id whose source failed is read again on Try again.
+        if (picture?.kind !== PICTURE_READ.VIDEO) return undefined;
+
+        return "ref" in picture
           ? {
-              source: "ref" in picture ? picture.ref : picture.source,
+              source: picture.ref,
               label: PLAYED_LABEL.VIDEO,
               onOpenElsewhere: () => openInSafari(written),
+              onRetry: () => pictures.retry(picture.ref.pictureId),
             }
-          : undefined;
+          : {
+              source: picture.source,
+              label: PLAYED_LABEL.VIDEO,
+              onOpenElsewhere: () => openInSafari(written),
+            };
       },
       fileAt: (written) => {
         const picture = readAt(written)?.picture;

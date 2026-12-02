@@ -127,30 +127,37 @@ function agents(
   });
 }
 
-/** The workspace's open Inbox threads, each with what holds it. */
-function threads(source: ShareDestinationSource): readonly ShareDestination[] {
-  return source.inbox.flatMap(({ holder, items }) => {
-    if (holderWorkspaceId(holder) !== source.workspaceId) return [];
-    const task = holderTask(holder);
-    const face = "agent" in holder ? holder.agent.face : undefined;
+/**
+ * The newest `bound` of the workspace's open Inbox threads, newest moved
+ * first, each with what holds it. Note that the threads are cut at the bound
+ * before a title is read, since reading one's words (`cardTitle`) is the
+ * cost, and an account holds hundreds open where the sheet keeps a few.
+ */
+function threads(source: ShareDestinationSource, bound: number): readonly ShareDestination[] {
+  const open = source.inbox.flatMap(({ holder, items }) =>
+    holderWorkspaceId(holder) === source.workspaceId
+      ? items.flatMap((item) => (item.status === INBOX_STATUS.OPEN ? [{ holder, item }] : []))
+      : [],
+  );
 
-    return items.flatMap((item) =>
-      item.status === INBOX_STATUS.OPEN
-        ? [
-            {
-              kind: SHARE_DESTINATION_KIND.THREAD,
-              id: item.id,
-              title: clipped(cardTitle(item.title)),
-              agentId: item.agentId,
-              holder: clipped(holderName(holder)),
-              ...(task === undefined ? undefined : { holderStatus: statusOf(task) }),
-              ...(face === undefined ? undefined : { holderFace: face }),
-              at: item.updatedAt,
-            },
-          ]
-        : [],
-    );
-  });
+  return open
+    .toSorted((a, b) => b.item.updatedAt - a.item.updatedAt)
+    .slice(0, bound)
+    .map(({ holder, item }) => {
+      const task = holderTask(holder);
+      const face = "agent" in holder ? holder.agent.face : undefined;
+
+      return {
+        kind: SHARE_DESTINATION_KIND.THREAD,
+        id: item.id,
+        title: clipped(cardTitle(item.title)),
+        agentId: item.agentId,
+        holder: clipped(holderName(holder)),
+        ...(task === undefined ? undefined : { holderStatus: statusOf(task) }),
+        ...(face === undefined ? undefined : { holderFace: face }),
+        at: item.updatedAt,
+      };
+    });
 }
 
 /** The workspace's tasks still open. */
@@ -193,7 +200,7 @@ export function shareDestinationsOf(source: ShareDestinationSource): ShareDestin
     workspaceId: source.workspaceId,
     rows: [
       ...newest(managers(source), MANAGERS),
-      ...newest(threads(source), THREADS),
+      ...threads(source, THREADS),
       ...newest(openTasks(own), TASKS),
       ...newest(agents(source, tasks), AGENTS),
     ],

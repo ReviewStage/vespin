@@ -577,7 +577,7 @@ test("a run's line says why it did not start, else where its agent stands, or th
 /** A Sentry trigger on the event given, keeping to the filters given. */
 function sentry(
   event: (typeof SENTRY_TRIGGER_EVENT)[keyof typeof SENTRY_TRIGGER_EVENT],
-  filters?: Extract<AutomationTrigger, { kind: "integration" }>["filters"],
+  filters?: Extract<AutomationTrigger, { provider: "sentry" }>["filters"],
 ): AutomationTrigger {
   return {
     kind: AUTOMATION_TRIGGER.INTEGRATION,

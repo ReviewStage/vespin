@@ -1,5 +1,5 @@
 /**
- * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, the two standing in one stack, and one second in its merge queue; and how a change made to one moves it.
+ * fixture-pull-requests.ts -- the pull requests the Inbox fixture's invitations agent opened, as the host holds their parts for a Pull request surface: one ready to merge with its checks green, one whose checks failed, the two standing in one stack, and one second in its merge queue, each with the repository's reviewers and labels to pick from; and how a change made to one moves it.
  *
  * The Inbox fixture lays them on the document where the host holds a pull
  * request's parts by its repository (`LIVE_READ.REPOSITORY_PULL_REQUEST`,
@@ -54,6 +54,7 @@ import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
   MERGE_METHOD,
@@ -334,6 +335,18 @@ const QUEUED = pullRequestOf(
   QUEUED_DESCRIPTION,
 );
 
+/** What the repository offers each pull request's reviewer and label pickers: its labels, the people it may assign, the author among them, and a team. */
+const REVIEW_OPTIONS: RepositoryReviewOptionsAnswerView = {
+  labels: [
+    { name: "bug", color: "d73a4a" },
+    { name: "enhancement", color: "a2eeef" },
+    { name: "invites", color: "1d76db" },
+    { name: "needs design", color: "1d1d1f" },
+  ],
+  users: [ADA, GRACE, LINUS],
+  teams: [{ slug: "web", name: "web-team" }],
+};
+
 /** The checks each ran, failed first and then running, as the service lists them. */
 const CHECKS: ReadonlyMap<number, readonly PullRequestCheck[]> = new Map([
   [
@@ -586,6 +599,7 @@ const LAID = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: new WeakMap(),
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: new WeakMap(),
+  [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: new WeakMap(),
 } as const satisfies Record<string, LaidReads>;
 
 /** Every part held of one read, its staged pull requests laid over the repository's in the fixture's workspace. */
@@ -674,6 +688,13 @@ export function pullRequestPartsAppState(
       moves,
       resolves,
       () => CHAPTERS,
+    ),
+    [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: laid(
+      LAID[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      state[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
+      moves,
+      resolves,
+      () => new Map([READY, FAILING, QUEUED].map((each) => [each.number, REVIEW_OPTIONS])),
     ),
   };
 }

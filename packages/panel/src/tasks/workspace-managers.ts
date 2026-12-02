@@ -2,7 +2,7 @@
  * workspace-managers.ts -- the workspace's Managers, as the sidebar's Managers lists them: drawn from the window's live task list, newest started first.
  *
  * A Manager is an agent of kind `manager` on no task, which the live task
- * list carries beside the tasks' agents (`tasklessLiveParam`), so the list
+ * list carries beside the tasks' agents (`TASK_LIST_READ`), so the list
  * is the window's listed agents narrowed to the workspace's unarchived
  * Managers (`@repo/features/workspace-managers-model`, as the iOS app lists
  * them too), read as a live query of their own. It follows the live read, so a Manager made, renamed,
@@ -16,6 +16,7 @@ import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { workspaceManagersOf } from "@repo/features/workspace-managers-model";
 import { and, eq, isNull, isUndefined, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
+import { Struct } from "effect";
 import { useMemo } from "react";
 import { useTaskListCollections } from "../task-list-collections.js";
 import {
@@ -32,8 +33,7 @@ interface WorkspaceManagers {
 }
 
 /**
- * The Managers of `workspaceId` while `listed` (the Managers experiment on
- * for it) and the window's live task list carries its agents (`carried`).
+ * The Managers of `workspaceId` while `listed` (the reader signed in) and the window's live task list carries its agents (`carried`).
  * Note that the live query holds the workspace's unarchived Managers alone,
  * so a step of any other agent's turn tells it nothing.
  */
@@ -94,8 +94,7 @@ const NO_KEYWORDS: readonly string[] = [];
  * drew again on every open though none of what it acts through moved.
  */
 export function sameForManagers(was: TaskAgentsControl, now: TaskAgentsControl): boolean {
-  // SAFETY: the keys of a control are its own fields, each named in `TaskAgentsControl`.
-  const keys = Object.keys(now) as (keyof TaskAgentsControl)[];
+  const keys = Struct.keys(now);
 
   return (
     keys.length === Object.keys(was).length &&

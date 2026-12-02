@@ -1,4 +1,11 @@
 import {
+  findGlyphs,
+  type GlyphChoice,
+  glyphChoices,
+  glyphKey,
+  isSuggestedGlyph,
+} from "@repo/features/section-icon-model";
+import {
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_COLOR,
   type TaskSectionGlyph,
@@ -28,13 +35,6 @@ import {
   StarIcon,
   ZapIcon,
 } from "../../icons/icons.js";
-import {
-  findGlyphs,
-  type GlyphChoice,
-  glyphChoices,
-  glyphKey,
-  isSuggestedGlyph,
-} from "../../section-icon-model.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
 
@@ -56,7 +56,11 @@ import { IconPickerChoice, IconPickerGroup } from "./icon-picker.js";
  * color does. With nothing searched, `IconPickerGlyphs` offers whatever
  * its owner offers first (a Recent), then Suggested, then every other
  * glyph by name; a search's glyphs stand under Icons (`useGlyphsFound`),
- * beside the emoji the search found (`IconPickerEmoji`'s `beside`).
+ * beside the emoji the search found (`IconPickerEmoji`'s `beside`). The
+ * glyph chosen leads Suggested where it is none of them and its owner's
+ * Recent does not hold it, so the icon an item wears is always the first
+ * thing offered, and its colors one press away, as Notion's picker offers
+ * the icon standing first.
  */
 
 /** The glyphs drawn without loading Lucide whole, by their name on the wire. */
@@ -346,9 +350,10 @@ export interface IconPickerGlyphsBefore {
 
 /**
  * The glyphs with nothing searched: what the owner offers first (`before`),
- * then Suggested, then every other glyph by name, or a note while Lucide
- * loads or where it failed. The choice standing, wherever it is first
- * shown, or else the first drawn, is the grid's tab stop.
+ * then Suggested, led by the glyph chosen where it is not already offered
+ * before it, then every other glyph by name, or a note while Lucide loads
+ * or where it failed. The choice standing, wherever it is first shown, or
+ * else the first drawn, is the grid's tab stop.
  */
 export const IconPickerGlyphs = memo(function IconPickerGlyphs({
   chosen,
@@ -366,15 +371,20 @@ export const IconPickerGlyphs = memo(function IconPickerGlyphs({
   const icons = loaded.data;
   const choices = useGlyphChoices(icons);
 
-  const suggested = useMemo(
-    () => choices.filter((choice) => isSuggestedGlyph(choice.glyph)),
-    [choices],
-  );
-
   const rest = useMemo(
     () => choices.filter((choice) => !isSuggestedGlyph(choice.glyph)),
     [choices],
   );
+
+  // Note that the glyph chosen leads Suggested where it is none of them and `before` does not hold it, and stays in its place among the rest too.
+  const pinned = before?.holdsChosen === true ? undefined : chosen;
+
+  const suggested = useMemo(() => {
+    const offered = choices.filter((choice) => isSuggestedGlyph(choice.glyph));
+    const current = rest.find((choice) => isChosen(pinned, choice.glyph));
+
+    return current === undefined ? offered : [current, ...offered];
+  }, [choices, rest, pinned]);
 
   if (icons === undefined)
     return <NoteLine look={NOTE_LINE_LOOK.LIST}>{glyphsNote(loaded)}</NoteLine>;

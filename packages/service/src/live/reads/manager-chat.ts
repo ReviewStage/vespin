@@ -7,8 +7,7 @@
  * it names one. The account's membership of the Manager's workspace is
  * joined, so a member taken out of the workspace stops hearing the chat at
  * once rather than at the next seal. Each message carries its reactions as
- * lists of one length, each kind given in `MANAGER_CHAT_REACTION`'s
- * order, how many gave it, whether the account did, and its emoji. It reads no clock, as a live read must
+ * lists of one length (`manager-chat-rows.ts`). It reads no clock, as a live read must
  * (`live-statement.ts`).
  *
  * It is woken by a message written, edited, or deleted, a reaction given
@@ -30,6 +29,7 @@ import {
   managerChatMessageSync,
   managerChatReactionSync,
   memberSync,
+  userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
@@ -88,6 +88,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     managerChatReactionSync,
     agentSync,
     memberSync,
+    userSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
   ],
@@ -95,7 +96,9 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, before }) => ({ messages: messagesStatement(userId, id, before) }),
+  statements: ({ userId, id, before }) => ({
+    messages: messagesStatement(userId, id, before),
+  }),
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
       Option.isSome(agent) && agent.value.kind === AGENT_KIND.MANAGER

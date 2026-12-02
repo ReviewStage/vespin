@@ -1,11 +1,11 @@
-// app-sidebar.tsx -- a regular window's tab roots: an iPad's sidebar of places and tasks, headed by the workspace, the first column of the system's split view; each tab's list column beside its detail; and New task, the compose button leading the detail's bar.
+// app-sidebar.tsx -- a regular window's tab roots: an iPad's sidebar of places and tasks, headed by the workspace, the first column of the system's split view; each tab's list column beside its detail; and New task, the compose button leading the detail's bar, or the round floating over an iPhone's tab bar.
 
 import { IOS_TAB, type IosTab, iosTabOfGroup } from "@repo/features/ios-app-links";
-import { MERGE_QUEUE_PAGE_WORDS } from "@repo/features/merge-queue-model";
 import {
   AccountBarItem,
   type BarAction,
   type ColumnBar,
+  FloatingActionDock,
   GLYPH,
   LIST_LOOK,
   ListSection,
@@ -21,14 +21,13 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxBadge } from "../inbox/use-inbox.js";
-import { MERGE_QUEUE_ROUTE, useMergeQueueOn } from "../merge-queue/merge-queue-on.js";
+import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
-import { stepSidebarAside, useSidebarStands } from "../split-columns.js";
+import { stepSidebarAside, useListStands } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
-import { tabGroupOf, useOnTab } from "../tab-route.js";
+import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 
@@ -43,7 +42,6 @@ const SIDEBAR_PLACE = {
   INBOX: "place-inbox",
   TASKS: "place-tasks",
   AUTOMATIONS: "place-automations",
-  MERGE_QUEUE: "place-merge-queue",
 } as const;
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
@@ -55,7 +53,6 @@ const PLACE_WORDS = {
   [SIDEBAR_PLACE.INBOX]: "Activity",
   [SIDEBAR_PLACE.TASKS]: "Tasks",
   [SIDEBAR_PLACE.AUTOMATIONS]: "Automations",
-  [SIDEBAR_PLACE.MERGE_QUEUE]: MERGE_QUEUE_PAGE_WORDS.TITLE,
 } as const satisfies Record<SidebarPlace, string>;
 
 /** The list a tab's split view stands beside its detail, and its bar: its title, its menu, and its search. */
@@ -78,9 +75,6 @@ type FirstColumn = SidebarVisibility & {
   readonly sidebarBar: ColumnBar;
 };
 
-/** The last segment of the Merge queue's route, by which the sidebar knows its page stands in front. */
-const MERGE_QUEUE_SEGMENT = MERGE_QUEUE_ROUTE.split("/").at(-1);
-
 /** The place a tab stands for in the sidebar, by the tab's group. */
 const TAB_PLACE = {
   [IOS_TAB.INBOX]: SIDEBAR_PLACE.INBOX,
@@ -97,13 +91,10 @@ const TAB_PLACE = {
 function useSidebarHere(): string | undefined {
   const segments: readonly string[] = useSegments();
   const tab = iosTabOfGroup(tabGroupOf(segments));
-  // Note that the Merge queue's page, pushed on a tab's stack, stands its own row selected, as the panel's sidebar stands its place.
-  const queued = segments.at(-1) === MERGE_QUEUE_SEGMENT;
   const pickedTask = useSplitPicked(SPLIT_TAB.TASKS);
 
-  const here = queued
-    ? SIDEBAR_PLACE.MERGE_QUEUE
-    : tab === undefined
+  const here =
+    tab === undefined
       ? undefined
       : tab === IOS_TAB.TASKS
         ? (pickedTask ?? TAB_PLACE[tab])
@@ -121,11 +112,10 @@ function useSidebarHere(): string | undefined {
 /**
  * An iPad's sidebar, the first column of the system's split view at the
  * root, as the panel's sidebar stands beside its pages: the workspace
- * switcher heading it, with New task's glyph at its end, its menu holding
- * the workspaces, Manage, and the account's Settings; then the call
+ * switcher heading it, its menu holding the workspaces, Manage, and the
+ * account's Settings; then the call
  * standing, while one does; its places (Search, the Inbox with what waits
- * on the reader, Tasks, Automations, and Merge queue, while the account has
- * it on); then the tasks, as the Tasks list draws them, read once above the
+ * on the reader, Tasks, and Automations); then the tasks, as the Tasks list draws them, read once above the
  * split view (`useSidebarTasks`); the place or task in front standing
  * selected (`useSidebarHere`). Its list is the system's sidebar list, so it
  * keeps the system's selection, keyboard focus, arrow keys and pointer
@@ -136,18 +126,16 @@ export function AppSidebarPane() {
   const router = useRouter();
   const switcher = useWorkspaceSwitcher();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
   const tasks = useSidebarTasks();
   const here = useSidebarHere();
-  const mergeQueueOn = useMergeQueueOn();
-  const onTab = useOnTab();
-  const compose = useComposeAction();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
+  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do.
-    stepSidebarAside();
+    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do; the Inbox feed stands no list (`useFeedStandsAlone`), so a wide window keeps the sidebar beside it.
+    stepSidebarAside(!(id === SIDEBAR_PLACE.INBOX && feedOn));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
@@ -160,8 +148,6 @@ export function AppSidebarPane() {
         return router.navigate(SPLIT_TAB.TASKS);
       case SIDEBAR_PLACE.AUTOMATIONS:
         return router.navigate("/automations");
-      case SIDEBAR_PLACE.MERGE_QUEUE:
-        return router.push(onTab(MERGE_QUEUE_ROUTE));
     }
 
     if (tasks?.opens(id) === true) return;
@@ -174,13 +160,8 @@ export function AppSidebarPane() {
     <SidebarColumn
       view={
         <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
-          {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings. */}
-          {switcher === undefined ? null : (
-            <WorkspaceSwitcherRow
-              {...switcher}
-              compose={{ label: compose.label, symbol: GLYPH.NEW_TASK, onPress: compose.onPress }}
-            />
-          )}
+          {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings; New task's compose leads the list's bar instead (`ListComposeContext`), so it stands in one place whether the sidebar stands or not. */}
+          {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
             {/* Note that the call standing heads the places while it stands, the way back to its agent, whose page holds its mute and end, as the tab bar's accessory stands it on an iPhone. */}
             {call === undefined ? null : (
@@ -213,14 +194,6 @@ export function AppSidebarPane() {
               symbol={GLYPH.AUTOMATION}
               label={PLACE_WORDS[SIDEBAR_PLACE.AUTOMATIONS]}
             />
-            {/* Note that Merge queue stands only while the account has it on, as the panel's row does. */}
-            {mergeQueueOn ? (
-              <PlaceRow
-                id={SIDEBAR_PLACE.MERGE_QUEUE}
-                symbol={GLYPH.QUEUED}
-                label={PLACE_WORDS[SIDEBAR_PLACE.MERGE_QUEUE]}
-              />
-            ) : null}
           </ListSection>
           {tasks?.sections}
         </RowList>
@@ -241,16 +214,61 @@ export function useComposeAction(): BarAction {
 }
 
 /**
+ * Whether New task floats over the tab bar as a round (`NewTaskFloats`)
+ * on a compact tab root's list, in place of the compose its bar ends with:
+ * on an iPhone, whose tab bar it floats over, and never on an iPad, which
+ * stands no tab bar and keeps New task's compose, as Mail stands it.
+ */
+export const COMPOSE_FLOATS = !APP_SIDEBAR;
+
+/** What a flow taps New task's floating round by. */
+const NEW_TASK_FLOATING_ID = "new-task-floating";
+
+/**
+ * Home's, DMs' and Activity's own lists in a compact window, with New task
+ * floating over them as a round of the system's glass over an iPhone's tab
+ * bar, as Slack stands its compose over its tabs (round 4, Nov 28, 2026), in
+ * place of the compose those roots' bars ended with (Nov 23), the list
+ * leaving the round's room at its foot; the list alone on an iPad, whose bar
+ * keeps the compose (`COMPOSE_FLOATS`), and wherever `floats` is false, such
+ * as in Select mode.
+ */
+export function NewTaskFloats({
+  floats = true,
+  children,
+}: {
+  readonly floats?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
+  const compose = useComposeAction();
+
+  const act =
+    COMPOSE_FLOATS && floats
+      ? {
+          label: compose.label,
+          symbol: GLYPH.NEW_TASK,
+          onPress: compose.onPress,
+          testId: NEW_TASK_FLOATING_ID,
+        }
+      : undefined;
+
+  return <FloatingActionDock act={act}>{children}</FloatingActionDock>;
+}
+
+/**
  * The detail's bar beside a regular window's list column, led by New task's
- * compose, as Mail's stands over its message. Note that on an iPad it leads
- * only while the sidebar is folded, since the sidebar's workspace row ends
- * in New task's glyph while it stands, and one window offers it once.
+ * compose on the unfolded iPhone Duo, as Mail's stands over its message.
+ * Note that an iPad's leads with nothing while its list stands, since New
+ * task's compose leads the list column's bar (`ListComposeContext`), so it
+ * stands in one place whether the sidebar stands or not; it leads the page's
+ * bar only where no list stands, as in Slide Over or a narrow Split View,
+ * where the split view collapses to the page alone.
  */
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
-  const sidebarStands = useSidebarStands();
+  const listStands = useListStands();
 
-  return { ...bar, lead: sidebarStands ? [] : [compose] };
+  return { ...bar, lead: APP_SIDEBAR && listStands ? [] : [compose] };
 }
 
 /**

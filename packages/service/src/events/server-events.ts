@@ -1,3 +1,4 @@
+import type { Harness } from "@repo/agent-runner/protocol";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { settledTurnAgent } from "@repo/database/models/agent-store";
 import { readWorkspaceFace, type WorkspaceFace } from "@repo/database/models/workspace-store";
@@ -19,12 +20,13 @@ import { readAccountPerson } from "../accounts/account-person.js";
 import { PRODUCT_PLATFORM } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   type PosthogBatchItem,
   type PosthogGroupFields,
+  type PosthogPerson,
   postBatchEffect,
 } from "../providers/posthog.js";
-import { analyticsDistinctIdOf } from "./analytics-distinct-id.js";
 import { DEPLOYMENT_VARIABLE, deploymentNamed, WORKSPACE_GROUP_TYPE } from "./events.js";
 
 /**
@@ -51,11 +53,8 @@ import { DEPLOYMENT_VARIABLE, deploymentNamed, WORKSPACE_GROUP_TYPE } from "./ev
  * which the actor each event is typed with enforces (`ServerEventActor`); an
  * account's own setup carries none. Each workspace's group is named, by a
  * `$groupidentify` beside its first event on an instance and again once a day
- * or on a rename, with when it was made and, for a workspace of more than one
- * member, its name as its members read it, and nothing else. A workspace of
- * one is one person, whose own name it often is, so its group is named by its
- * key instead, which also overwrites the name it was given before it had one
- * member, or before this rule.
+ * or on a rename, with its name as its members read it and when it was made,
+ * and nothing else.
  * No workspace is ever deleted, and PostHog's API deletes no single group,
  * so a group, once named, stays in PostHog as its workspace stays here.
  *
@@ -64,24 +63,18 @@ import { DEPLOYMENT_VARIABLE, deploymentNamed, WORKSPACE_GROUP_TYPE } from "./ev
  * than counted under the member who started the agent, so a count of posts is
  * a count of people talking, and an agent's work is the agent events'.
  *
- * The events are filed under a keyed hash of the account's id
- * (`analytics-distinct-id.ts`), never the id itself, and name nobody: no
- * `$set` rides them, so the person PostHog keeps for the hash holds no name,
- * no email, and no property at all. The hash is the same for every event of
- * one account, so PostHog's funnels run through the service's counts, but it
- * is shared with nothing else: the session replay and the site's sign-in
- * stay filed under the account's own id, with its name and email, and the
- * apps' counted events under each install's own random id (`events.ts`).
- * The events keep a person rather than going personless
- * (`$process_person_profile` false) because PostHog files a personless event
- * under no group, which would lose the workspace counts above. A deployment
- * without the hash's key records none of them, rather than file them under
- * the bare id. Account deletion erases them by recomputing the hash
- * (`analytics-erasure.ts`). Since a capture runs after its request
+ * The events are joined to the same person the desktop's are, by the account's
+ * own user id, so PostHog's funnels run from the site's sign-in through the
+ * desktop's counts to the work itself; and erased with them on account
+ * deletion, which deletes by that id. Since a capture runs after its request
  * has answered, or with no request at all (a settled turn, the sweep, an
  * automation's run), it reads the account's row first and posts nothing for
  * one no longer there, so a late event does not bring back the person a
  * deletion erased; one that slips in during the deletion itself is accepted.
+ * The row it read names the person, as `/api/events` names it (`events.ts`):
+ * its name and email ride each event's `$set`, never a property, so an
+ * account's sign-up, which comes before any client of its own has named it,
+ * already says who signed up.
  *
  * One record leaves that rule on purpose: a response to one of our PostHog
  * surveys (`recordSurveyResponse`), which carries the person's own answers,
@@ -134,6 +127,7 @@ export const SERVER_EVENT = {
   WORKSPACE_MEMBER_CHANGE: "workspace:member_change",
   AUTOMATION_CHANGE: "automation:change",
   AGENT_TOOL_OPEN: "agent:tool_open",
+  AGENT_HARNESS_SWITCH: "agent:harness_switch",
 } as const;
 
 type ServerEventName = (typeof SERVER_EVENT)[keyof typeof SERVER_EVENT];
@@ -170,13 +164,6 @@ export const SERVER_AGENT_START_KIND = {
   CONTINUE: "continue",
 } as const;
 
-/** Which harness a coding agent runs, as `conversations.runtime` spells it. */
-export const SERVER_AGENT_HARNESS = {
-  CLAUDE_CODE: "claude_code",
-  CODEX: "codex",
-  CURSOR: "cursor",
-} as const;
-
 /**
  * How a message reached a Claude Code or Codex agent's runner: written to
  * the runner already up (`warm`), the runner launched again in a sandbox
@@ -189,6 +176,28 @@ export const SERVER_HANDOFF_PATH = {
   RELAUNCHED: "relaunched",
   RESUMED: "resumed",
   FRESH: "fresh",
+} as const;
+
+/**
+ * How a switch of an agent to another provider's harness handed it its
+ * history: all of it verbatim, its oldest steps summarized on the account's
+ * API key, or those left to a file the agent reads, where no key wrote a
+ * summary (`switch.ts`).
+ */
+export const SERVER_SWITCH_HISTORY = {
+  VERBATIM: "verbatim",
+  SUMMARIZED: "summarized",
+  FILE: "file",
+} as const;
+
+/** Why a switch to another provider's harness was refused, as `switch.ts` refuses it. */
+export const SERVER_SWITCH_REFUSAL = {
+  NOT_PERMITTED: "not_permitted",
+  TURN_RUNNING: "turn_running",
+  GOAL_RUNNING: "goal_running",
+  MODE: "mode",
+  MAC: "mac",
+  NO_PAYER: "no_payer",
 } as const;
 
 /** How an agent's turn ended: answered, failed, stopped by a Stop, or settled by the sweep with no end heard. */
@@ -235,7 +244,6 @@ const TURN_DURATION_BOUNDS = [
 /** Which account a pull request was opened as. */
 export const SERVER_PULL_REQUEST_OPENER = {
   DEVELOPER: "developer",
-  ASSIGNEE: "assignee",
   ASKER: "asker",
   APP: "app",
 } as const;
@@ -294,6 +302,7 @@ export const SERVER_AGENT_SETTING = {
 /** What a member did to an installed skill. */
 export const SERVER_SKILL_ACTION = {
   INSTALL: "install",
+  UPDATE: "update",
   REMOVE: "remove",
 } as const;
 
@@ -425,7 +434,7 @@ export interface ServerEventProperties {
   [SERVER_EVENT.WORKSPACE_CREATE]: Record<string, never>;
   /** Counts alone: how the message reached the runner, whether a turn was under way, and how long since the agent's last turn ended. */
   [SERVER_EVENT.AGENT_HANDOFF]: {
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
     path: Values<typeof SERVER_HANDOFF_PATH>;
     turn_running: boolean;
     idle_seconds?: number;
@@ -491,7 +500,7 @@ export interface ServerEventProperties {
   /** One finished voice call, by how long it ran and the harness of the agent it spoke for; nothing it said is ever counted. */
   [SERVER_EVENT.VOICE_CALL]: {
     duration: Values<typeof SERVER_VOICE_CALL_DURATION>;
-    harness: Values<typeof SERVER_AGENT_HARNESS>;
+    harness: Harness;
   };
   /** A member's forget of one of the workspace's memories; what it held is never counted. */
   [SERVER_EVENT.MEMORY_FORGET]: Record<string, never>;
@@ -499,6 +508,8 @@ export interface ServerEventProperties {
   [SERVER_EVENT.MEMORY_SAVE]: {
     outcome: Values<typeof MEMORY_SAVED>;
     by: Values<typeof SERVER_MEMORY_KEEPER>;
+    /** How many least recently used memories a keep at the bound deleted to make room; which ones and their words are never counted. */
+    evicted: number;
   };
   /** Memories handed to a coding agent once, by how many; which ones and their words are never counted. */
   [SERVER_EVENT.MEMORY_RECALL]: { memories: number };
@@ -510,6 +521,16 @@ export interface ServerEventProperties {
     source: Values<typeof SERVER_AUTOMATION_SOURCE>;
   };
   [SERVER_EVENT.AGENT_TOOL_OPEN]: { tool: Values<typeof SERVER_AGENT_TOOL> };
+  /** A switch of an agent to another provider's harness, or its refusal: the harnesses, what the agent is, where it runs, and how its history went, or why it was refused; counts alone, never a word of the transcript or the summary. */
+  [SERVER_EVENT.AGENT_HARNESS_SWITCH]: {
+    from: Harness;
+    to: Harness;
+    agent_kind: AgentKind;
+    machine: AgentMachineKind;
+    history?: Values<typeof SERVER_SWITCH_HISTORY>;
+    older_steps?: number;
+    refused?: Values<typeof SERVER_SWITCH_REFUSAL>;
+  };
 }
 
 /**
@@ -586,18 +607,18 @@ function stamped(properties: PosthogBatchItem["properties"], environment: string
  * The item a server event posts, under the same privacy fields the desktop's
  * batch carries, stamped with the deployment that recorded it as the
  * desktop's are (`events.ts`), so a preview's or a local service's counts can
- * be told from production's, filed under its account's hashed id and its
- * workspace's group where it has one, and naming nobody.
+ * be told from production's, filed under its workspace's group where it
+ * has one, and naming its person.
  */
 function serverEventItem(
   event: ServerEvent,
-  distinctId: string,
+  person: PosthogPerson,
   now: number,
   environment: string,
 ): PosthogBatchItem {
   return {
     event: event.name,
-    distinct_id: distinctId,
+    distinct_id: event.userId,
     timestamp: new Date(now).toISOString(),
     properties: stamped(
       {
@@ -605,6 +626,7 @@ function serverEventItem(
         ...(event.workspaceId === undefined
           ? undefined
           : { $groups: { [WORKSPACE_GROUP_TYPE]: event.workspaceId } }),
+        $set: person,
       },
       environment,
     ),
@@ -612,21 +634,17 @@ function serverEventItem(
 }
 
 /**
- * What a workspace's group is named with in PostHog: when it was made, and its
- * name as its members read it where it has more than one member, or its own
- * key where it has one (the header says why), and nothing else. The one place
- * a workspace's name leaves the service for PostHog.
+ * What a workspace's group is named with in PostHog: its name as its members
+ * read it, and when it was made, and nothing else. The one place a
+ * workspace's name leaves the service for PostHog.
  */
-function workspaceGroupProperties(workspaceId: string, face: WorkspaceFace): PosthogGroupFields {
-  return {
-    name: face.memberCount > 1 ? face.name : workspaceId,
-    created_at: face.createdAt.toISOString(),
-  };
+function workspaceGroupProperties(face: WorkspaceFace): PosthogGroupFields {
+  return { name: face.name, created_at: face.createdAt.toISOString() };
 }
 
-/** The `$groupidentify` that names one workspace's group (`workspaceGroupProperties`), under the hashed id of the account whose event it rides beside. */
+/** The `$groupidentify` that names one workspace's group (`workspaceGroupProperties`). */
 function workspaceGroupItem(
-  distinctId: string,
+  userId: string,
   workspaceId: string,
   face: WorkspaceFace,
   now: number,
@@ -634,13 +652,13 @@ function workspaceGroupItem(
 ): PosthogBatchItem {
   return {
     event: GROUP_IDENTIFY_EVENT,
-    distinct_id: distinctId,
+    distinct_id: userId,
     timestamp: new Date(now).toISOString(),
     properties: stamped(
       {
         $group_type: WORKSPACE_GROUP_TYPE,
         $group_key: workspaceId,
-        $group_set: workspaceGroupProperties(workspaceId, face),
+        $group_set: workspaceGroupProperties(face),
       },
       environment,
     ),
@@ -725,10 +743,7 @@ class ProductAnalytics extends Context.Service<ProductAnalytics, ProductAnalytic
 /**
  * The deployment's analytics, from the same project token the desktop's batch
  * is posted under. A deployment without one — a Preview, a local run — records
- * nothing, the same kill switch `/api/events` has; one with a token but
- * without the key its counts' ids are hashed under records no count and names
- * no group, and still records a survey response, which names no account at
- * all. Each workspace's group is
+ * nothing, the same kill switch `/api/events` has. Each workspace's group is
  * named beside the first of its events this instance posts and once a day
  * after (`WORKSPACE_GROUP_REFRESH_MS`), from the workspace's own row; an
  * instance keeps only when it last named each, and a read or a post that
@@ -752,7 +767,6 @@ const productAnalyticsOfEnvironment = Layer.effect(
     }
 
     const host = environment.posthogIngestHost;
-    const idKey = environment.posthogDistinctIdKey;
     // Vercel's own variable, read as the layer is built, as `/api/events` reads it per request.
     const deployment = deploymentNamed(process.env[DEPLOYMENT_VARIABLE]);
     const named = new Map<string, number>();
@@ -764,15 +778,16 @@ const productAnalyticsOfEnvironment = Layer.effect(
       ).pipe(Effect.provideService(HttpClient.HttpClient, client));
 
     // The group's naming item, or none where the workspace is gone or its row cannot be read.
-    const groupItems = (distinctId: string, workspaceId: string, now: number) =>
+    const groupItems = (userId: string, workspaceId: string, now: number) =>
       readWorkspaceFace(workspaceId).pipe(
         Effect.provideContext(database),
         Effect.map(
           Option.match({
             onNone: () => [],
-            onSome: (face) => [workspaceGroupItem(distinctId, workspaceId, face, now, deployment)],
+            onSome: (face) => [workspaceGroupItem(userId, workspaceId, face, now, deployment)],
           }),
         ),
+        Effect.tapError(logStoreFailure),
         Effect.orElseSucceed((): PosthogBatchItem[] => []),
       );
 
@@ -798,8 +813,6 @@ const productAnalyticsOfEnvironment = Layer.effect(
     return {
       capture: (event: ServerEvent) =>
         Effect.gen(function* () {
-          if (idKey === undefined) return;
-
           // A deleted account's person must not be posted back.
           const person = yield* readAccountPerson(event.userId).pipe(
             Effect.provideContext(database),
@@ -807,18 +820,24 @@ const productAnalyticsOfEnvironment = Layer.effect(
 
           if (person === undefined) return;
           const now = yield* Clock.currentTimeMillis;
-          const distinctId = analyticsDistinctIdOf(idKey, event.userId);
-          const item = serverEventItem(event, distinctId, now, deployment);
+
+          const item = serverEventItem(
+            event,
+            { name: person.name, email: person.email },
+            now,
+            deployment,
+          );
+
           const workspaceId = event.workspaceId;
 
           if (workspaceId === undefined || !due(workspaceId, now)) return yield* post([item]);
           yield* postNaming(
             workspaceId,
-            yield* groupItems(distinctId, workspaceId, now),
+            yield* groupItems(event.userId, workspaceId, now),
             [item],
             now,
           );
-        }).pipe(Effect.ignore),
+        }).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
       respond: (response: SurveyResponse) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
@@ -826,10 +845,8 @@ const productAnalyticsOfEnvironment = Layer.effect(
         }),
       nameWorkspace: (userId: string, workspaceId: string) =>
         Effect.gen(function* () {
-          if (idKey === undefined) return;
-
           const now = yield* Clock.currentTimeMillis;
-          const naming = yield* groupItems(analyticsDistinctIdOf(idKey, userId), workspaceId, now);
+          const naming = yield* groupItems(userId, workspaceId, now);
 
           if (naming.length > 0) yield* postNaming(workspaceId, naming, [], now);
         }),

@@ -15,6 +15,7 @@
 
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  type Agent,
   readAgent,
   readVisibleAgent,
   readVisibleAgentWorkspace,
@@ -31,7 +32,7 @@ import {
   INBOX_TAKE_BACK,
   type InboxAnswers,
   type InboxItem,
-  type InboxRemindRequest,
+  type InboxItemRemindRequest,
   type InboxReply,
   inboxAnswerHeard,
   inboxAnswerMessage,
@@ -50,6 +51,7 @@ import {
   agentInboxPast,
   taskInboxPast,
 } from "../agents/coder-host/inbox-page.js";
+import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
 import { chatThreadNote } from "../agents/coder-host/manager-chat-row.js";
 import { deploymentTitleModel } from "../agents/coder-host/model.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
@@ -57,7 +59,6 @@ import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
-import { readsTasklessAgents } from "../agents/taskless-reads.js";
 import { reconsiderRunArchive } from "../automations/run-archive.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -614,6 +615,31 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 /**
+ * The chat message a member's plain reply on the item's thread is too,
+ * where the item is a Manager's ask on a message of its chat
+ * (`inboxReplyChat`): the reply as the item's read holds it, found by the
+ * key it was sent under; none where the read holds no such message.
+ */
+function replyChatOf(
+  userId: string,
+  agent: Agent,
+  item: InboxItem,
+  reply: {
+    readonly text: string;
+    readonly clientKey: string;
+  },
+) {
+  const written = item.thread?.findLast((message) => message.clientKey === reply.clientKey);
+
+  return written === undefined
+    ? Effect.succeed(undefined)
+    : inboxReplyChat(userId, agent, item.key, {
+        text: reply.text,
+        inboxMessageId: written.id,
+      });
+}
+
+/**
  * Writes a member's message on the thread of one item of the account's
  * workspaces, open or settled, whichever member started its agent, and
  * answers with the item as it then stands. The message is written first,
@@ -635,7 +661,10 @@ const takeBackAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
  * nothing again, so its item keeps the message. A message that carries the
  * answer to the thread's open ask is the reply that answers it, as
  * `answeredByReply` takes one; one without is a plain reply, which never
- * answers, even while an ask stands open.
+ * answers, even while an ask stands open. A plain reply on a Manager's ask
+ * that stands on a message of its chat is written in that message's thread
+ * too, beside its one line (`replyChatOf`), so the chat draws it in order on
+ * every client, and the Manager hears it once.
  *
  * Exported for a caller with no request of its own: our Slack route
  * (`slack/slack-agent-starts.ts`), which posts a member's reply in the Slack
@@ -671,7 +700,7 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (Option.isNone(posted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const { item, outcome } = posted.value;
+  const { item, outcome, txid } = posted.value;
 
   if (outcome === INBOX_MESSAGE_OUTCOME.KEY_REUSED) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
@@ -689,12 +718,14 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
     const agentSessions = yield* routedSessions<TypedTurn>(userId);
     const note = yield* chatThreadNote(agent.value, item.key);
+    const chat = yield* replyChatOf(userId, agent.value, item, { text, clientKey });
     yield* steerAgent(agentSessions, writer, userId, agent.value, {
       text: `${inboxThreadMessage(item, text)}${note}`,
       attachments,
       clientKey,
       sender: { kind: MESSAGE_SENDER.MEMBER, userId },
       metadata: threadLine(THREAD_LINE_EVENT.MESSAGE, item.id),
+      ...(chat === undefined ? undefined : { chat }),
     });
   });
 
@@ -718,7 +749,8 @@ export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
     yield* afterResponse("a settled thread's push", pushThreadSettled(item.id));
   }
 
-  return { item };
+  // Note that the reply answers the transaction it was written in, so a window following the item holds the reply it drew until each read carries it, never letting an older read take it back.
+  return txid === undefined ? { item } : { item, txid };
 });
 
 /**
@@ -827,14 +859,22 @@ export const markReadAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   return { id: itemId, unread, ...marked };
 });
 
-/** The item's reminder set for the member until the instant named, in epoch milliseconds, or ended where none is: its id and read state, or not found where they reach no such item. */
+/** The item's reminder set for the member until the instant named, in epoch milliseconds, on the message of its thread named or on the item as a whole, or ended where no instant is, the one that came due at `dueAt` alone where it is named: its id and read state, or not found where they reach no such item or its thread holds no such message. */
 export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   itemId: string,
   until: number | null,
+  messageId: string | null = null,
+  dueAt?: number,
 ) {
   const marked = yield* hostedStoreOrUnavailable(
-    remindInboxItem(userId, itemId, until === null ? null : new Date(until)),
+    remindInboxItem(
+      userId,
+      itemId,
+      until === null ? null : new Date(until),
+      messageId,
+      dueAt === undefined ? undefined : new Date(dueAt),
+    ),
   );
 
   if (marked === false) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -845,11 +885,17 @@ export const remindAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
 /** The reminder a request's body names, set on the item its path names. */
 const remindOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  input: { readonly params: { readonly id: string }; readonly body: InboxRemindRequest },
+  input: { readonly params: { readonly id: string }; readonly body: InboxItemRemindRequest },
 ) {
   const itemId = yield* pathUuid(input.params.id);
 
-  return yield* remindAsMember(userId, itemId, input.body.until);
+  return yield* remindAsMember(
+    userId,
+    itemId,
+    input.body.until,
+    input.body.messageId ?? null,
+    input.body.dueAt,
+  );
 });
 
 /**
@@ -910,6 +956,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
+      // Note that a released client may still send broadcast, which is taken and ignored, since Dean took thread broadcast out (STAG-6962).
       const { text, clientKey, attachments = [], answers, revision } = input.body;
 
       return yield* messageAsMember(writer, context.userId, itemId, {
@@ -952,11 +999,6 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       const home = yield* hostedStoreOrUnavailable(readInboxItemHome(context.userId, itemId));
 
       if (Option.isNone(home)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-
-      // Note that a build that reads no item on no task is answered as for one that does not exist.
-      if (home.value.taskId === null && !readsTasklessAgents(context.request)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      }
 
       return home.value;
     }),

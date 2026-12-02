@@ -6,11 +6,12 @@ import {
   TRYING_AGAIN_LABEL,
 } from "@repo/features/agent-end-line";
 import { SymbolView } from "expo-symbols";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
 import { InlineHost } from "./inline-host.js";
+import { NativeText as Text } from "./native-text.js";
 import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, SPACE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";

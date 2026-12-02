@@ -16,7 +16,12 @@ import { SmilePlusIcon } from "../../icons/icons.js";
 import { ReplayUnmask } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, type ButtonSize } from "../button/button.js";
 import { CHOICE_BAR_LOOK, ChoiceBar } from "../choice-bar/choice-bar.js";
-import { IconPicker, IconPickerChoice, IconPickerGroup } from "../icon-picker/icon-picker.js";
+import {
+  IconPicker,
+  IconPickerChoice,
+  IconPickerGroup,
+  IconPickerMenuPanel,
+} from "../icon-picker/icon-picker.js";
 import { type IconPickerColor, IconPickerColors } from "../icon-picker/icon-picker-colors.js";
 import {
   IconPickerEmoji,
@@ -42,8 +47,9 @@ import { MANAGER_FACE_SIZE, ManagerFace } from "./manager-face.js";
  * Enter presses the first found. With nothing searched the Characters tab
  * offers Recent, the faces this window picked last in the colors they were
  * picked in, then every character; the Icons tab the section picker's
- * glyphs, Suggested then every other by name (`IconPickerGlyphs`), Lucide
- * loaded the first time they are shown; the Emoji tab every emoji under its
+ * glyphs, Suggested, led by the face's own glyph in its color where it
+ * wears one, then every other by name (`IconPickerGlyphs`), Lucide loaded
+ * the first time they are shown; the Emoji tab every emoji under its
  * Unicode group, loaded the first time it is shown.
  *
  * A character is drawn in gray but the one chosen, in its color, as a
@@ -151,10 +157,6 @@ const NO_FACE_MATCHES = noMatchWords({
 
 /** What the picker's popover is called. */
 const MANAGER_FACE = "Manager face";
-
-/** The picker as a menu's panel: on the menu's surface, which the panel beside a menu's item leaves to what it holds. */
-const MENU_PANEL =
-  "ui-manager-face-menu-panel rounded-menu border border-border-strong bg-popover text-popover-foreground shadow-menu animate-menu-in";
 
 /** Where the faces picked last are kept, as a section's recent icons are: read as the picker opens, written as it picks. */
 export interface ManagerFaceRecent {
@@ -677,8 +679,8 @@ export function ManagerFaceMenuPanel({
   onChange: (next: ManagerFaceValue) => void;
 }): React.JSX.Element {
   return (
-    <div className={MENU_PANEL}>
+    <IconPickerMenuPanel>
       <ManagerFacePicker face={face} recent={recent} onChange={onChange} />
-    </div>
+    </IconPickerMenuPanel>
   );
 }

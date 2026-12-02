@@ -59,9 +59,9 @@ import { Clock, type Context, Effect, Fiber, Layer, Option, Schema } from "effec
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { memoryBlobStore } from "../testing/blob-store-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { wokenOnHub } from "../testing/sync-woken.js";
 import {
   computerScreenshot,
@@ -168,7 +168,7 @@ const bytes = (incoming: Request) =>
 
     const context = yield* Effect.context<SqlClient.SqlClient>().pipe(Effect.provide(services));
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       machineCommands: machineCommandsProcedures({
         resolveUserId: (asked) =>
           Effect.succeed(

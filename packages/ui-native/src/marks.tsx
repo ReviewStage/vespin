@@ -1,11 +1,12 @@
-// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you, working, and failed marks and a glyph in its tone.
+// marks.tsx -- the small marks a row leads or ends with: the unread dot, a task's status, a person's avatar or photo, an agent's tile or a Manager's face, the needs-you dot or count, the working and failed marks, and a glyph in its tone.
 
 import { Circle, Gauge, HStack, Image, RoundedRectangle, ZStack } from "@expo/ui/swift-ui";
+import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
   accessibilityLabel,
+  background,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   gaugeStyle,
@@ -13,13 +14,15 @@ import {
   monospacedDigit,
   offset,
   opacity,
+  padding,
   resizable,
   scaleEffect,
+  strokeBorder,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
-import { NEEDS_YOU } from "@repo/features/inbox-list-model";
+import { NEEDS_YOU, needsYouWords } from "@repo/features/inbox-list-model";
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
@@ -31,13 +34,23 @@ import {
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { identityLetter } from "@repo/features/workspace-tile";
-import { memo, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { Image as Photo, PixelRatio, useColorScheme, View } from "react-native";
 import { useScaledSize } from "./accessibility.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import {
+  MANAGER_FACE_EDGE_WIDTH,
+  MANAGER_FACE_EMOJI_SCALE,
+  MANAGER_FACE_GLYPH_SCALE,
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+  managerFaceInk,
+} from "./manager-face-look.js";
 import {
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
@@ -53,6 +66,7 @@ import {
   WORKING_SIDE,
   WORKING_TRACK,
 } from "./mark-look.js";
+import { RowOnSelectionContext, SELECTION_INK, useImageInk, useRowInk } from "./selection-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -62,7 +76,7 @@ import {
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
+import { COUNT_INSET, GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { tileHue } from "./workspace-tile-model.js";
 
@@ -116,12 +130,17 @@ export function ToneGlyph({
   readonly hidden?: boolean;
 }) {
   const colors = useColors();
+  const ink = useImageInk(toneColor(colors, tone));
 
   return (
     <Image
       {...glyphImage(glyph)}
-      color={toneColor(colors, tone)}
-      modifiers={[font({ textStyle }), ...(hidden ? [accessibilityHidden()] : [])]}
+      {...ink.color}
+      modifiers={[
+        font({ textStyle }),
+        ...ink.modifiers,
+        ...(hidden ? [accessibilityHidden()] : []),
+      ]}
     />
   );
 }
@@ -134,18 +153,22 @@ export function ToneGlyph({
  */
 export const TaskStatusMark = memo(function TaskStatusMark({
   status,
+  size: given = MARK_SIZE.GLYPH,
 }: {
   readonly status: TaskStatus;
+  /** Its side, in points before Dynamic Type scales it, a `MARK_SIZE`: a chip's and an Inbox row's glyph where none is given, or a task row's larger mark (`MARK_SIZE.ROW_MARK`). */
+  readonly size?: number | undefined;
 }) {
   const colors = useColors();
-  const size = useScaledSize(MARK_SIZE.GLYPH);
+  const size = useScaledSize(given);
+  const ink = useImageInk(toneColor(colors, TASK_STATUS_TONE[status]));
 
   return (
     <Image
       {...glyphImage(STATUS_MARK_SYMBOL[status])}
       size={size}
-      color={toneColor(colors, TASK_STATUS_TONE[status])}
-      modifiers={[accessibilityLabel(TASK_STATUS_WORDS[status])]}
+      {...ink.color}
+      modifiers={[...ink.modifiers, accessibilityLabel(TASK_STATUS_WORDS[status])]}
     />
   );
 });
@@ -235,20 +258,21 @@ export function TaskPriorityMark({ priority }: { readonly priority: TaskPriority
  */
 export function UnassignedMark({ size }: { readonly size: number }) {
   const colors = useColors();
+  const ink = useImageInk(colors.TEXT_MUTED);
 
   return (
     <ZStack>
       <Image
         {...glyphImage(UNASSIGNED_UNDER.glyph)}
         size={size}
-        color={colors.TEXT_MUTED}
-        modifiers={[opacity(UNASSIGNED_UNDER.opacity), accessibilityHidden()]}
+        {...ink.color}
+        modifiers={[...ink.modifiers, opacity(UNASSIGNED_UNDER.opacity), accessibilityHidden()]}
       />
       <Image
         {...glyphImage(GLYPH.UNASSIGNED)}
         size={size}
-        color={colors.TEXT_MUTED}
-        modifiers={[accessibilityHidden()]}
+        {...ink.color}
+        modifiers={[...ink.modifiers, accessibilityHidden()]}
       />
     </ZStack>
   );
@@ -459,9 +483,14 @@ const FACE_DISC_OUT = 2;
 
 /**
  * A Manager's face, as the panel's `ManagerFace` draws it
- * (`@repo/features/manager-face`'s character and color): one vector picture
- * of the asset catalog (`managerFaceAsset`), drawn and cached by the system,
- * so a long list of them costs no more than its glyphs. At rest it smiles;
+ * (`@repo/features/manager-face`'s character, emoji, and color). A
+ * character is one vector picture of the asset catalog (`managerFaceAsset`),
+ * drawn and cached by the system, so a long list of them costs no more than
+ * its glyphs; an emoji is SwiftUI's own text, centered on a disc of the
+ * face's fill in the theme's shade (`managerFaceFill`), inside a hairline in
+ * the light (`managerFaceEdge`); a Lucide glyph is drawn bare in its
+ * color's ink, as a section's glyph is and the panel draws one
+ * (`managerFaceGlyph`, `managerFaceInk`). At rest a character smiles;
  * while the Manager works the same character turns excited and, as a mark
  * of its own, wears the working mark on a disc of the ground at its end
  * corner (`MANAGER_FACE_SEAT`), so working changes how the face looks and
@@ -483,17 +512,54 @@ export const ManagerFace = memo(function ManagerFace({
   readonly seat?: ManagerFaceSeat | undefined;
 }) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
   const disc = Math.max(FACE_DISC_LEAST, size * FACE_DISC_SCALE);
+  const edge = managerFaceEdge(dark);
+  const glyph = managerFaceGlyph(face);
 
   return (
     <ZStack
       alignment="bottomTrailing"
       modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}
     >
-      <Image
-        assetName={managerFaceAsset(face, working)}
-        modifiers={[resizable(), frame({ width: size, height: size })]}
-      />
+      {glyph !== undefined ? (
+        <Image
+          {...glyphImage(glyph)}
+          color={managerFaceInk(face, dark, colors.TEXT)}
+          modifiers={[
+            font({ size: size * MANAGER_FACE_GLYPH_SCALE }),
+            frame({ width: size, height: size }),
+          ]}
+        />
+      ) : face.emoji === undefined ? (
+        <Image
+          assetName={managerFaceAsset(face, working)}
+          modifiers={[resizable(), frame({ width: size, height: size })]}
+        />
+      ) : (
+        <ZStack
+          modifiers={[
+            frame({ width: size, height: size }),
+            ...(edge === undefined
+              ? []
+              : [
+                  strokeBorder({
+                    content: edge,
+                    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+                    shape: "circle",
+                    style: { lineWidth: MANAGER_FACE_EDGE_WIDTH },
+                  }),
+                ]),
+          ]}
+        >
+          <Circle modifiers={[foregroundStyle(managerFaceFill(face, dark))]} />
+          <Text
+            modifiers={[font({ size: size * MANAGER_FACE_EMOJI_SCALE }), lineLimit(1), fixedSize()]}
+          >
+            {face.emoji}
+          </Text>
+        </ZStack>
+      )}
       {working && seat === MANAGER_FACE_SEAT.MARK ? (
         <ZStack
           modifiers={[
@@ -509,7 +575,7 @@ export const ManagerFace = memo(function ManagerFace({
   );
 });
 
-/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
+/** The mark of the harness a model runs in, as the panel leads a model's name with it: Claude's spark in its clay, Gemini's spark in Google's gradient, OpenAI's blossom or Cursor's cube in the text's ink, at `size`, unheard beside the name it leads. */
 export function HarnessMark({
   provider,
   size = MARK_SIZE.FACE,
@@ -519,7 +585,7 @@ export function HarnessMark({
 }) {
   const colors = useColors();
 
-  // Note that the text's ink reaches the blossom and the cube, templates; Claude's spark keeps its clay.
+  // Note that the text's ink reaches the blossom and the cube, templates; Claude's and Gemini's sparks keep their own colors.
   return (
     <Image
       assetName={HARNESS_MARK_ASSET[provider]}
@@ -556,32 +622,66 @@ export function IntegrationMark({
   );
 }
 
-/** The dot a row ends with where a thread of it waits on the reader, in the attention ink, heard as Needs you. */
-export function NeedsYouDot() {
+/**
+ * What a row ends with where threads of it wait on the reader, in the
+ * attention ink: a dot heard as Needs you, or, where it is handed how many
+ * wait, that count in the attention fill's capsule, as Slack ends a channel's
+ * row with its mentions (round 4, Nov 27, 2026), heard as "2 need you". The
+ * capsule is never narrower than it is tall, so one figure stands in a
+ * circle, and its figures are tabular, so a count that moves keeps its width.
+ */
+export function NeedsYouDot({ count }: { readonly count?: number | undefined } = {}) {
   const colors = useColors();
+  const onSelection = useContext(RowOnSelectionContext);
   const dot = useScaledSize(MARK_SIZE.DOT);
+  const side = useScaledSize(MARK_SIZE.COUNT);
 
+  if (count === undefined) {
+    return (
+      <Circle
+        modifiers={[
+          frame({ width: dot, height: dot }),
+          foregroundStyle(onSelection ? SELECTION_INK : colors.ATTENTION),
+          accessibilityLabel(NEEDS_YOU.LABEL),
+        ]}
+      />
+    );
+  }
+
+  // Note that on the sidebar's selection the count stands in the selection's one ink with no capsule of its own, which vanished into the selection's copper and left its figures in the fill's own ink, black beside the row's white words in dark; it keeps the capsule's room, so the row's end stays put as the selection comes and goes.
   return (
-    <Circle
+    <Text
       modifiers={[
-        frame({ width: dot, height: dot }),
-        foregroundStyle(colors.ATTENTION),
-        accessibilityLabel(NEEDS_YOU.LABEL),
+        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
+        monospacedDigit(),
+        foregroundStyle(onSelection ? SELECTION_INK : colors.ON_ACCENT),
+        lineLimit(1),
+        fixedSize(),
+        padding({ horizontal: COUNT_INSET }),
+        frame({ minWidth: side, minHeight: side }),
+        ...(onSelection
+          ? []
+          : [background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule())]),
+        accessibilityLabel(needsYouWords(count)),
       ]}
-    />
+    >
+      {String(count)}
+    </Text>
   );
 }
 
 /** The mark a failed agent's row, or its task's, ends with: the filled alert in the danger ink, heard as Failed. */
 export function FailedMark() {
   const colors = useColors();
+  const ink = useImageInk(colors.DANGER);
 
   return (
     <Image
       {...glyphImage(GLYPH.FAILED)}
-      color={colors.DANGER}
+      {...ink.color}
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
+        ...ink.modifiers,
         accessibilityLabel(GLYPH_STATE_WORDS[GLYPH_STATE.FAILED]),
       ]}
     />
@@ -605,6 +705,7 @@ export function WorkingMark({
   readonly side?: number | undefined;
 } = {}) {
   const colors = useColors();
+  const ink = useRowInk(colors.TEXT_MUTED);
   const scaled = useScaledSize(WORKING_SIDE);
   const side = given ?? scaled;
   const scale = side / WORKING_SIDE;
@@ -619,7 +720,7 @@ export function WorkingMark({
         cornerRadius={cell / 4}
         modifiers={[
           frame({ width: cell, height: cell }),
-          foregroundStyle(colors.TEXT_MUTED),
+          foregroundStyle(ink),
           opacity(shade),
           offset({
             x: (WORKING_INSET + column * WORKING_PITCH) * scale,
@@ -671,6 +772,9 @@ export function SubTaskProgress({
   readonly total: number;
 }) {
   const colors = useColors();
+  const ink = useRowInk(colors.TEXT_MUTED);
+  // Note that on the sidebar's selection the ring takes the selection's one ink too, as its figures do, where the working blue stood apart on the fill.
+  const ring = useRowInk(colors.WORKING);
   const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
@@ -679,7 +783,7 @@ export function SubTaskProgress({
         value={total > 0 ? done / total : 0}
         modifiers={[
           gaugeStyle("circularCapacity"),
-          tint(colors.WORKING),
+          tint(ring),
           scaleEffect(size / GAUGE_SIDE),
           frame({ width: size, height: size }),
         ]}
@@ -688,7 +792,7 @@ export function SubTaskProgress({
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME }),
           monospacedDigit(),
-          foregroundStyle(colors.TEXT_MUTED),
+          foregroundStyle(ink),
           lineLimit(1),
           fixedSize(),
         ]}

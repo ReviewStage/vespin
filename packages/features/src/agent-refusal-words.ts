@@ -86,9 +86,6 @@ export const DELETE_FAILED = "The agent could not be deleted. Try again.";
 /** What the toast says when the service did not start an agent's harness on a fresh session (`/clear`). */
 export const CLEAR_FAILED = "A new session could not be started. Try again once the agent is idle.";
 
-/** What the toast says when the service did not move an agent to the place picked (`coder-host/move.ts`). */
-export const MOVE_FAILED = "The agent could not be moved. Try again once it has stopped.";
-
 /** What the toast says when the agent a Stop answered still reads at work: it found no turn open to cancel, and no runner gone quiet to settle. */
 export const STOP_NOTHING_YET = "There's nothing to stop yet. Try again once the agent is working.";
 
@@ -163,7 +160,7 @@ export function localAgentRefusalWords(
 
 /**
  * Why a message to an agent whose device is offline did not go, said under
- * its box beside Continue in the cloud and Retry: the device by its name
+ * its box beside Retry: the device by its name
  * where the panel knows it, and that what it did not push stays there.
  */
 export function deviceAwayWords(device: RefusingDevice | undefined): string {
@@ -219,16 +216,9 @@ export function billingRequiredWords(
   return manager === true ? words.manager : words.member;
 }
 
-/** What a refused New Manager says where its words differ from a Start's: the workspace unreached, or Managers off for it; none for every other refusal, which says a Start's words. */
+/** What a refused New Manager says where its words differ from a Start's: the workspace unreached; none for every other refusal, which says a Start's words. */
 export function managerCreateRefusalWords(failure: AgentCallFailure): string | undefined {
-  switch (failure) {
-    case AGENT_CALL_FAILURE.NOT_FOUND:
-      return "This workspace can't be reached.";
-    case AGENT_CALL_FAILURE.NOT_PERMITTED:
-      return "Managers are off for this workspace.";
-    default:
-      return undefined;
-  }
+  return failure === AGENT_CALL_FAILURE.NOT_FOUND ? "This workspace can't be reached." : undefined;
 }
 
 /** What a Start that did not start says, by why. */

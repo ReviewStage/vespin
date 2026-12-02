@@ -9,9 +9,9 @@ import {
   serverAccounts,
   serverStatus,
   signInByGitHub,
+  signInCanceled,
   signInsAfterRead,
 } from "@repo/features/integration-sign-in";
-import type { IntegrationStatusView } from "@repo/features/integration-view";
 import {
   INTEGRATION_STATUS,
   type IntegrationAccount,
@@ -70,6 +70,8 @@ export interface IntegrationStatuses {
   readonly signInOf: (server: string) => SignIn | undefined;
   /** Whether the host's read failed before it ever answered anything a surface can draw. */
   readonly readFailed: boolean;
+  /** The error the host's read failed with, which its report reads; none while it stands. */
+  readonly readError: unknown;
   /** The host's read asked again at once, as Try again asks. */
   readonly read: () => Promise<void>;
   /** A sign-in begun: the server stands pending and the window waits on it, unless a connection already stands. */
@@ -84,11 +86,6 @@ type Standing = ReadonlyMap<string, IntegrationStatus>;
 const NO_ACCOUNTS: readonly IntegrationAccount[] = [];
 
 const NO_PROVIDERS: readonly IntegrationProvider[] = [];
-
-/** The provider a server is of: its own for a provider, its account's for a connection name. */
-function providerOfServer(server: string): IntegrationProvider | undefined {
-  return integrationConnectionOf(server)?.provider;
-}
 
 /** Where every server stands as the host's read holds it: each provider's word, then each account's over it. */
 function standingOfRead(answer: IntegrationStatusesAnswer): Standing {
@@ -244,15 +241,12 @@ export function useIntegrationStatuses(): IntegrationStatuses {
 
   /**
    * Ends a sign-in waited on: let go of at once, so the read the Cancel
-   * moves never says it failed, and put back where the service did not
-   * answer, unless one was begun meanwhile. Note that GitHub's connect is
-   * ended here alone, because the service holds no sign-in of it.
+   * moves never says it failed, and put back where the Cancel did not land,
+   * unless one was begun meanwhile (`signInCanceled`).
    */
   const cancelSignIn = useCallback(
     async (server: string): Promise<boolean> => {
-      const provider = providerOfServer(server);
-
-      if (provider === undefined) return false;
+      if (integrationConnectionOf(server) === undefined) return false;
       const waited = book.state.signIns.get(server);
       change((book) =>
         withSignIns(book, (held) => {
@@ -263,14 +257,9 @@ export function useIntegrationStatuses(): IntegrationStatuses {
         }),
       );
 
-      const canceled: IntegrationStatusView | undefined = signInByGitHub(server)
-        ? { status: INTEGRATION_STATUS.DISCONNECTED }
-        : await cancelIntegration({
-            provider,
-            ...(server === provider ? undefined : { connection: server }),
-          }).catch(() => undefined);
+      const canceled = await signInCanceled(server, cancelIntegration);
 
-      if (canceled === undefined || "failure" in canceled) {
+      if (canceled === undefined) {
         if (waited !== undefined) {
           change((book) =>
             withSignIns(book, (held) =>
@@ -283,7 +272,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       }
 
       // A sign-in begun again while the Cancel was out still stands, and is waited on for its own whole wait.
-      if (canceled.status === INTEGRATION_STATUS.PENDING) {
+      if (canceled === INTEGRATION_STATUS.PENDING) {
         ledger.marks += 1;
         const begun = begunSignIn(ledger.marks, clockNow(), true);
         change((book) => withSignIns(book, (held) => new Map(held).set(server, begun)));
@@ -297,6 +286,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
   const accounts = answer?.accounts ?? NO_ACCOUNTS;
   const addable = answer?.addable ?? NO_PROVIDERS;
   const readFailed = held.isError;
+  const readError = held.error;
 
   // Note that the statuses are the same object while nothing they read moves, so a surface keyed on them draws again only as a status does.
   return useMemo((): IntegrationStatuses => {
@@ -309,6 +299,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
       canAdd: (provider) => addable.includes(provider),
       signInOf: (server) => signIns.get(server),
       readFailed,
+      readError,
       // Note that a Try again the port refuses settles as one that landed, since the read's own failure is what the surface draws.
       read: () =>
         retryIntegrations().then(
@@ -324,6 +315,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     accounts,
     addable,
     readFailed,
+    readError,
     retryIntegrations,
     signInBegun,
     cancelSignIn,

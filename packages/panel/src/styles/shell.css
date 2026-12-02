@@ -115,29 +115,28 @@
 }
 
 /* The head stands on the lines of the column under it and the buttons over
-   it. Its tile, a face a step wider than a row's glyph, is centered where
-   the rows' glyphs are: the row's start and the gap after the tile each give
-   up half of what the tile is wider by, so its name starts where theirs do.
-   It meets New task edge to edge, as Back meets Forward over it, and its
-   chevron is centered in a control's square at its end, as Back's arrow is
-   in its button, so the chevron stands under Back and New task under
-   Forward. The account's row at the column's foot (`sidebar-foot.tsx`)
-   stands on the same lines by the same rules: its face is the tile's size,
-   and Send feedback and Settings meet edge to edge (`sidebar-foot-end`)
-   under Back and Forward. */
-.sidebar-workspace,
+   it. Its name, standing alone with no tile, starts where the rows' glyphs
+   do, as Slack's does over its list. It meets New task edge to edge, as Back
+   meets Forward over it, and its chevron is centered in a control's square
+   at its end, as Back's arrow is in its button, so the chevron stands under
+   Back and New task under Forward. */
+.sidebar-workspace > .ui-nav-item {
+  padding-inline: var(--ui-row-inset) calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
+}
+
+/* The account's row at the column's foot (`sidebar-foot.tsx`) stands on the
+   same lines: its face, a step wider than a row's glyph, is centered where
+   the rows' glyphs are, the row's start and the gap after the face each
+   giving up half of what the face is wider by, so its name starts where
+   theirs do; and Send feedback and Settings meet edge to edge
+   (`sidebar-foot-end`) under Back and Forward. */
 .desktop-sidebar .sidebar-account-row {
-  --sidebar-workspace-overhang: calc((var(--spacing-avatar-row) - var(--ui-control-icon)) / 2);
+  --sidebar-account-overhang: calc((var(--spacing-avatar-row) - var(--ui-control-icon)) / 2);
 }
 
-.sidebar-workspace .workspace-ref[data-size="head"],
 .desktop-sidebar .sidebar-account-row > .ui-nav-item {
-  gap: calc(var(--ui-icon-gap) - var(--sidebar-workspace-overhang));
-}
-
-.sidebar-workspace > .ui-nav-item,
-.desktop-sidebar .sidebar-account-row > .ui-nav-item {
-  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-workspace-overhang))
+  gap: calc(var(--ui-icon-gap) - var(--sidebar-account-overhang));
+  padding-inline: calc(var(--ui-row-inset) - var(--sidebar-account-overhang))
     calc((var(--ui-control-height) - var(--ui-control-icon)) / 2);
 }
 
@@ -237,7 +236,7 @@
 /* Every page stands its top row on the frame, level with the traffic
    lights, as a browser's tab strip does, and its sheet starts under the
    row, holding the page alone: a page with tabs (a task, an agent's page,
-   and the Inbox) and a page with a toolbar of its own alike (Tasks,
+   and the Inbox, its feed among them) and a page with a toolbar of its own alike (Tasks,
    Automations, Home), so the window has one geometry. A page with tabs sets the side
    panel beside it as a sheet of its own a gap away, on the panel's well,
    under its own row of tabs. The frame stays a gap round every sheet, the
@@ -393,27 +392,20 @@
   pointer-events: none;
 }
 
-/* Home has no row of its own: its strip holds only the title bar's buttons,
-   which stand over the work beside the folded sidebar alone. Beside the open
-   sidebar, whose own strip holds them, and on a phone, it keeps no empty
-   strip, and its sheet starts a gap in from the window's top as Settings'
-   page does. */
+/* Home has no row of its own, so on a phone it keeps no empty strip; a wide
+   room's frame keeps the work none at all (desktop.css). */
 .desktop-shell:not([data-room="wide"][data-sidebar-collapsed="true"])
   > .desktop-main
   > .desktop-drag-strip:has(+ .page-find > .home) {
   display: none;
 }
 
+/* In the frame (desktop.css) Home stands in the panel from its top, with no
+   row heading it, so no hairline parts its page from one. */
 :where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
-  > .desktop-main:has(> .page-find > .home) {
-  margin-top: var(--sheet-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell[data-sidebar-collapsed="false"]
+  .places-shell[data-sidebar-collapsed]
   > .desktop-main:has(> .page-find > .home)::before {
-  top: 0;
+  box-shadow: none;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -479,6 +471,19 @@
   background: var(--ui-color-border);
   content: "";
   pointer-events: none;
+}
+
+/* An agent's threads stand their list's head inside the sheet, not on the
+   frame, so the edge runs the sheet's whole height, past the heads, as the
+   window's Inbox's does under its row. */
+:where(:root):not([data-ui-room="narrow"])
+  .desktop-shell
+  > .desktop-main
+  .desktop-task
+  .agent-threads
+  > .inbox-view[data-columns="both"]
+  .inbox-tasks::after {
+  top: 0;
 }
 
 /* The list's search, or the window's Inbox's head row holding it, the

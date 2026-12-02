@@ -45,6 +45,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   FAILURE_CONDITION,
   FAILURE_KIND,
@@ -266,6 +267,19 @@ export function failureShown(failure: ShownFailure): ReportedFailure {
 /** A read that answered nothing to show on `surface`, about `about`, drawn in place, which names no cause of its own. */
 export function unreadShown(surface: FailureSurface, about?: FailureAbout): ReportedFailure {
   return failureShown({ surface, cause: FAILURE_CONDITION.UNREAD, about });
+}
+
+/**
+ * A read on `surface`, about `about`, that did not land, reported under what
+ * failed beneath it where its reader said, else as unread, so a read that
+ * got no answer is reported as the network's failure rather than the app's.
+ */
+export function readFailedShown(
+  surface: FailureSurface,
+  beneath: FailureFacts | undefined,
+  about?: FailureAbout,
+): ReportedFailure {
+  return failureShown({ surface, cause: beneath ?? FAILURE_CONDITION.UNREAD, about });
 }
 
 /** A picture's read that did not land, as the place drawing it reports it. */

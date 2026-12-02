@@ -15,7 +15,7 @@ catalog:
   react: 19.2.8
   react-dom: 19.2.8
   ws: 8.21.3
-  ai: 7.0.184
+  ai: 7.0.187
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
   vitest: 5.1.2
@@ -41,10 +41,10 @@ catalog:
   "@expo/ui": 58.0.27
   "@fontsource-variable/bricolage-grotesque": 5.3.0
   "@fontsource-variable/geist": 5.3.0
-  "@fontsource-variable/jetbrains-mono": 5.3.0
-  "@sentry/esbuild-plugin": 5.4.0
-  "@sentry/node": 11.7.0
-  "@sentry/profiling-node": 11.7.0
+  "@fontsource-variable/geist-mono": 5.3.0
+  "@sentry/esbuild-plugin": 5.4.1
+  "@sentry/node": 11.9.0
+  "@sentry/profiling-node": 11.9.0
   "@tailwindcss/node": 4.3.5
   "@tailwindcss/vite": 4.3.5
   "@tanstack/db": 1.0.0-rc.1.5
@@ -57,7 +57,7 @@ catalog:
   "@tanstack/db-sqlite-persistence-core": 1.0.0-rc.1.5
   "@tanstack/expo-db-sqlite-persistence": 1.0.0-rc.1.5
   "@tanstack/react-db": 1.0.0-rc.1.5
-  "@tanstack/react-query": 5.106.1
+  "@tanstack/react-query": 5.108.4
   "@types/hast": 3.0.5
   "@types/mdast": 4.0.4
   "@types/pg": 8.23.1
@@ -75,7 +75,7 @@ catalog:
   expo-image: 58.0.18
   expo-symbols: 58.0.4
   expo-video: 58.0.13
-  jsdom: ^30.0.1
+  jsdom: ^30.1.3
   lucide-react: 1.53.0
   mermaid: 11.17.2
   pg: 8.23.1
@@ -219,9 +219,17 @@ patchedDependencies:
 # 80 ms of every launch with V8's JIT off, on the path to the first frame.
 # The patch unpacks each zone as it is first read, the data an object of
 # enumerable getters, so a lookup by name and `Object.keys` read it as
-# before. It patches the three builds that carry `unpack` (`index.js`,
-# `polyfill.js`, `polyfill-force.js`). Delete it when a release unpacks
-# zones lazily.
+# before. Its first formatter then looked up every skeleton's interval
+# format (what `formatRange` draws with) and built every range pattern from
+# it, though its own `lazyRanges` meant to defer them: the lookup was an
+# argument evaluated up front, and the matcher's spread and the formatter's
+# slots read the ranges at once. That was most of the polyfill's share of
+# an iOS launch, since `@repo/features/time-format.ts` makes its formatters
+# at module load, and the patch builds each format's ranges, and a
+# formatter's, as `formatRange` first reads them, its output the same. It
+# patches the three builds that carry this code (`index.js`, `polyfill.js`,
+# `polyfill-force.js`). Delete each part when a release does the same; an
+# upgrade regenerates the patch with `pnpm patch` against the new version.
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
 #
 # `expo-notifications` 58.1.8's `getPermissionsAsync` runs on Expo's one shared
@@ -265,8 +273,26 @@ patchedDependencies:
 # or a menu item's icon is read as an SF Symbol alone (`systemImageNamed:`),
 # so the Lucide glyphs `@repo/ui-native` draws stood blank in a bar; the patch
 # falls back to the app's asset catalog (`imageNamed:`), as its own tab icons
-# already do. Delete the first when a react-native-screens release carries
-# #4851, and the second when one reads a bar item's symbol from the catalog.
+# already do. And iOS 26's integrated search closes from its own X, which
+# dismisses the search controller without the search bar's cancel, so the
+# field went back behind its button while the list kept the words typed; the
+# patch hears the controller's dismissal (`didDismissSearchController:`) and
+# clears the words, saying so as a cancel does. And a Split's supplementary and
+# secondary columns each stand their own navigation bar over the bar their view
+# brings (the list's SwiftUI navigation stack, the page's native-stack header),
+# two bars stacked over an iPad's list and page columns; the patch hides both
+# while the supplementary column stands beside or over the secondary in a
+# three-column split, so each column's own bar stands on the sidebar's row,
+# and stands them again whenever the secondary stands alone or the split
+# collapses. The system's display mode button stands in the sidebar's bar,
+# which the patch never hides, while the sidebar stands; while it is folded,
+# the list's own bar leads with Show Sidebar in the hidden button's place
+# (`ShowSidebarContext` in `@repo/ui-native`). Delete
+# the first when a react-native-screens release carries #4851, the second when
+# one reads a bar item's symbol from the catalog, the third when one says a
+# dismissal, and the fourth once expo-router adopts react-native-screens'
+# Stack v5, whose `Stack.Host` owns its Split column's navigation controller
+# (react-native-screens#5215).
   react-native-screens@4.30.1: patches/react-native-screens@4.30.1.patch
 #
 # `@expo/ui` 58.0.27's `Image` colors a symbol only through a `foregroundStyle`
@@ -296,13 +322,17 @@ patchedDependencies:
 # `ToolbarItem` a `spacerBefore`, which stands the item after a `Spacer` in
 # one `ToolbarItemGroup`, since iOS 26 centers a keyboard bar's lone item,
 # such as a number pad's Done, which neither a `Spacer` inside the item nor
-# a `ToolbarSpacer` moves to the trailing edge. It patches `build/`, which
+# a `ToolbarSpacer` moves to the trailing edge. And it sets a custom
+# family's weight a step heavier under Bold Text (`font` reading SwiftUI's
+# `legibilityWeight`, in a modifier and in a joined Text alike), since Bold
+# Text thickens the system's faces on its own but never an embedded one, such
+# as the app's Geist. It patches `build/`, which
 # Metro and TypeScript read, and the Swift under `ios/`, never `src/`; a modifier alone goes in the
 # app's own `modules/native-interactions` instead, as `sideMargins` does.
 # 58.0.29 changes none of the files it patches. Delete it when an `@expo/ui`
 # release offers a tinted image, a layered one, a photo and an emoji a menu
 # keeps, a catalog image and inks on an empty state, a list's edit mode as a
-# binding, and a toolbar spacer.
+# binding, a toolbar spacer, and a custom face that answers Bold Text.
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
 #
 # `@shopify/flash-list` 2.3.2 keeps a reader's place as rows above them change
@@ -326,8 +356,13 @@ patchedDependencies:
 # away: bounds stop being checked then, so the pending scroll was never
 # cleared, and the transcript, which takes the threshold away as the reader
 # opens a row, scrolled the row they opened off the screen under what it
-# opened below it. Delete the patch when a release finds the held row outside
-# its drawn rows and clears a pending autoscroll as its threshold goes.
+# opened below it. And it leaves a scroll that reaches a list before its
+# first layout out of viewability: recording it read a layout manager not yet
+# made and threw, a fatal error on an iOS transcript as the keyboard rose
+# (Shopify/flash-list#2551, fix PRs #2552 and #2556, open).
+# Delete the patch when a release finds the held row outside its drawn rows,
+# clears a pending autoscroll as its threshold goes, and skips viewability
+# before the first layout.
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
 #
 # `@tiptap/extension-list` 3.33.1 strips an ordered list item's continuation
@@ -364,6 +399,17 @@ patchedDependencies:
 # the optional style. Only `lib/addon-webgl.mjs` is patched, the build the
 # browser bundles resolve. Delete it when an addon release carries #6312.
   "@xterm/addon-webgl@0.19.0": patches/@xterm__addon-webgl@0.19.0.patch
+#
+# `react-native-webview` 14.0.1's custom menu items (`menuItems`), which an
+# agent's page offers Comment by, take WebKit's edit menu over: its web view
+# refuses every system action, drops Look Up, and presents a menu of its
+# own at the long press's point rather than beside the selection. The patch
+# keeps the system's actions, adds the custom items inline before them in
+# WebKit's own menu (`buildMenuWithBuilder:`), and installs no long press of
+# its own, so a page's menu is iOS's own with Comment before Copy, Look Up,
+# Translate and Share. Delete it when a react-native-webview release adds
+# custom items to the system's edit menu rather than replacing it.
+  react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 
 # Transitive versions raised past a published advisory, each within the major
 # its dependents already take. Delete a line once nothing resolves below it.
@@ -408,6 +454,10 @@ overrides:
   "node-gyp>undici": 6.29.1
   # The same undici advisories on 6.x, through `@sentry/react-native`'s `@sentry/cli`
   "@sentry/cli>undici": 6.29.1
+  # GHSA-ghv9-86vm-4v8m, through `@modelcontextprotocol/sdk`, `execa`, Expo and electron-builder
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
+  # GHSA-3g3m-2fjr-6pw4, through the Sentry bundler plugins and Expo
+  "glob@>=13.0.0 <13.0.7": 13.0.7
 
 # A dependency is keyed by its peers' names alone, not by the peers' own peer
 # graphs, so one `vitest` serves every workspace. Keyed in full, a peer's own

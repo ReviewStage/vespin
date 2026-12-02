@@ -954,10 +954,14 @@
    between, wrapping beside the controls rather than under them, and the
    controls at the row's end, each level with the title's first line rather
    than centered on a title wrapped to two. The title's first line stands the
-   controls' height, so one of a single line reads level with them. */
+   controls' height, so one of a single line reads level with them. Note that
+   the title keeps at least a third of a reading measure: where the controls
+   would squeeze it under that, they wrap to a line of their own under it,
+   held to the row's end, rather than leave it a word to a line. */
 .pull-request-title-row {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--ui-control-gap);
   /* Note that Tab walks a roomy row as it is drawn, the pill before the
@@ -993,7 +997,7 @@
 .pull-request-title-row > .ui-editable-block,
 .pull-request-title-row > .pull-request-title-wait {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 calc(var(--ui-page-measure) / 3);
   margin-block: calc((var(--ui-control-height) - var(--ui-type-dialog-leading)) / 2);
 }
 
@@ -1018,12 +1022,14 @@
   display: none;
 }
 
-/* A narrow header, a phone's or the side panel's at its least, gives the
-   title a line of its own over the pill and the controls, which stand
-   under it at the row's two ends; beside them it would wrap a word to a
-   line. The row is then drawn in the markup's order, the title first. */
-/* off-scale: 520px, kept inclusive, as the side panel at its least still draws the title on its own line */
-@container pull-request-header (width <= 520px) {
+/* A narrow header, a phone's or the side panel's at any width short of a
+   reading measure, gives the title a line of its own over the pill and the
+   controls, which stand under it at the row's two ends; beside the pill,
+   Conflicts, Open on GitHub, Preview, and the merge control it would wrap a
+   word to a line. The row is then drawn in the markup's order, the title
+   first. */
+/* off-scale: 760px, a reading measure and its inset, under which the pill and the controls leave the title too little room beside them */
+@container pull-request-header (width <= 760px) {
   .pull-request-title-row {
     flex-wrap: wrap;
     reading-flow: normal;
@@ -1666,6 +1672,14 @@ summary button[data-tool-agent-ref]:focus-visible {
   justify-content: flex-start;
 }
 
+/* The box holding the ask waiting on the reader in a Manager's thread's
+   side pane (`manager-chat-tab.tsx`), its options over its field, at the
+   log's end after the thread's last row: a step under that row, as the
+   log's next row stands, and taking no room while no ask stands there. */
+.manager-thread-ask:not(:empty) {
+  padding-block-start: var(--ui-block-gap);
+}
+
 /* The line a Manager's chat ends on while a turn runs
    (`chat-working-line.tsx`): its face in the messages' faces' column,
    centered under them on the line's own height, and its words and the work
@@ -1895,7 +1909,11 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   max-height: min(var(--agent-composer-field-lines), var(--agent-composer-field-cap));
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* Note that the field chains its overscroll, because a field that does not
+     run over is still a scroll container, and `contain` there kept the wheel
+     from the page under it: a feed of reply boxes stopped scrolling under the
+     pointer. A field that runs over scrolls itself, then hands off at its edge. */
+  overscroll-behavior: auto;
   padding: var(--ui-space-16) var(--ui-space-16) var(--ui-row-inset);
   background: transparent;
   color: var(--ui-color-text);

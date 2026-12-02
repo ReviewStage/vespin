@@ -24,6 +24,8 @@ import {
   CodexConfigSchema,
   type CursorConfig,
   CursorConfigSchema,
+  type GeminiConfig,
+  GeminiConfigSchema,
   type InputLine,
   InputLineSchema,
   RUNNER_ENV,
@@ -271,6 +273,8 @@ export function runnerSandboxApi() {
   const failPolicy = { remaining: 0 };
   /** How many stops the API refuses next, leaving the sandbox and its commands running. */
   const failStop = { remaining: 0 };
+  /** How many creates the API answers next as not found, as Vercel answers one in passing. */
+  const failCreate = { remaining: 0 };
   /** How many network policy updates the API holds next, answering none until the caller gives up. */
   const holdPolicy = { remaining: 0 };
   /** Whether a read that waits for a running command's exit is held until the reader gives up or the command exits. */
@@ -351,6 +355,12 @@ export function runnerSandboxApi() {
       const asked = await body();
       assert.equal(asked.projectId, PROJECT);
       assert.ok(Predicate.isBoolean(asked.persistent));
+
+      if (failCreate.remaining > 0) {
+        failCreate.remaining -= 1;
+
+        return Response.json({ error: { code: "not_found" } }, { status: 404 });
+      }
 
       // A name a sandbox still holds is refused, which is what makes a name a lock.
       if (sandboxes.some((each) => !each.deleted && each.name === asked.name)) {
@@ -725,6 +735,7 @@ export function runnerSandboxApi() {
     failCommandReads,
     failPolicy,
     failStop,
+    failCreate,
     holdPolicy,
     waits,
     exit,
@@ -740,6 +751,7 @@ const decodeRunnerConfig = Schema.decodeUnknownSync(RunnerConfigSchema);
 const decodeClaudeCodeConfig = Schema.decodeUnknownSync(ClaudeCodeConfigSchema);
 const decodeCodexConfig = Schema.decodeUnknownSync(CodexConfigSchema);
 const decodeCursorConfig = Schema.decodeUnknownSync(CursorConfigSchema);
+const decodeGeminiConfig = Schema.decodeUnknownSync(GeminiConfigSchema);
 const decodeInputLine = Schema.decodeUnknownSync(InputLineSchema);
 
 /** A launch's config, of either harness, read whole: a key its schema does not name fails the read. */
@@ -757,6 +769,10 @@ export const readCodexConfig = (input: UnparsedWireValue): CodexConfig =>
 /** A Cursor launch's config, read whole: a key its schema does not name fails the read. */
 export const readCursorConfig = (input: UnparsedWireValue): CursorConfig =>
   decodeCursorConfig(input, WHOLE);
+
+/** A Gemini launch's config, read whole: a key its schema does not name fails the read. */
+export const readGeminiConfig = (input: UnparsedWireValue): GeminiConfig =>
+  decodeGeminiConfig(input, WHOLE);
 
 /** A line a runner is handed, read whole: a key its schema does not name fails the read. */
 export const readInputLine = (input: UnparsedWireValue): InputLine => decodeInputLine(input, WHOLE);

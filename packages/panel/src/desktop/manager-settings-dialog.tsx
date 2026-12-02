@@ -48,7 +48,6 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -72,7 +71,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { refusedShown, unreadShown } from "../failure-report.js";
+import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
 import { renameWrite } from "../rename-write.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
@@ -80,13 +79,12 @@ import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
 import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { agentPageQueryOptions } from "../tasks/agent-reads.js";
+import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
-import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuAction } from "./action-menu.js";
 import { AutomationRows } from "./automations-page.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
@@ -512,7 +510,7 @@ export function useManagerSettingsDialog(
   shown: boolean,
 ): ManagerSettingsAsk {
   const [open, setOpen] = useState(false);
-  const [chosen, setSection] = useState<Section>(SECTION.GENERAL);
+  const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
   // Note that the Manager's workspace is read once, by its own read by id, which answers for every Manager, an archived one's included, and is already held on its page, whichever surface opened the dialog; it is handed to every section, so none reads it on its own.
@@ -530,24 +528,20 @@ export function useManagerSettingsDialog(
   const unread = read.isError || (answer !== undefined && "failure" in answer);
 
   const manager: SettingsManager = { ...agent, workspaceId, repositories };
-  // Memory stands only where the workspace has Memory on, as workspace Settings lists it.
-  const memoryOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.MEMORY);
-  const sections = memoryOn ? SECTIONS : SECTIONS.filter((each) => each.id !== SECTION.MEMORY);
-  const section = chosen === SECTION.MEMORY && !memoryOn ? SECTION.GENERAL : chosen;
 
   const dialog = (
     <SettingsDialog
       open={open && shown}
       title={agent.title ?? UNNAMED}
       titleReplayMasked={agent.title !== undefined}
-      sections={sections}
+      sections={SECTIONS}
       current={section}
       onChoose={setSection}
       onDismiss={close}
     >
       {section !== SECTION.GENERAL && unread ? (
         <ErrorState
-          failure={unreadShown(FAILURE_SURFACE.AGENTS_READ)}
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, agentPageFailure(read))}
           onRetry={() => void read.refetch()}
         >
           {WORDS.MANAGER_UNREAD}

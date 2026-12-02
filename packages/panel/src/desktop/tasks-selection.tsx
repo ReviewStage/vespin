@@ -1,11 +1,4 @@
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { TaskSections } from "@repo/features/task-section-wire";
-import {
-  placeAllWrites,
-  sectionEntries,
-  unplaceAllWrites,
-  workspaceSections,
-} from "@repo/features/task-sections-model";
 import { countWords, IRREVERSIBLE_WORDS, type Noun, TERM } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -17,7 +10,6 @@ import {
   selectionMenu,
   useConfirmDialog,
 } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { type Store, useCreateStore, useSelector } from "@tanstack/react-store";
@@ -31,14 +23,7 @@ import { useSteadyDoor } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
-import { sectionGlyph } from "./section-icon-picker.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
-import {
-  movesInto,
-  newSectionAction,
-  type SectionDialogs,
-  useSectionDialogs,
-} from "./sidebar-sections.js";
 import { sharedStatus, statusSubmenu } from "./standing-submenus.js";
 import { useRefusalHeard } from "./use-refusal-heard.js";
 
@@ -49,8 +34,8 @@ import { useRefusalHeard } from "./use-refusal-heard.js";
  * chosen, only those it still draws, so a task the filter, a fold, or the
  * service took away is never acted on and is not chosen again once back;
  * and the acts the bar offers on them all, as a task row's menu offers them
- * for one: Status and Move to section, each answered by one toast whose Undo
- * puts every task back where it stood, and Permanently delete, which asks
+ * for one: Status, answered by one toast whose Undo puts every task back
+ * where it stood, and Permanently delete, which asks
  * first, naming how many. A row chosen
  * among several offers those same acts from its ⋯, a right-click, and the
  * menu key, under how many it acts on (`chosenRowMenu`), as a Mac's list
@@ -62,37 +47,8 @@ import { useRefusalHeard } from "./use-refusal-heard.js";
  * (`agents-selection.tsx`).
  */
 
-/** What the selection bar's Move to section says beyond the sections. */
-const SELECTION_ACT = {
-  NO_SECTION: "Remove from section",
-} as const;
-
 /** What a delete of every task chosen answers once the service deleted them all. */
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
-
-/**
- * Moves tasks into a section, on top of it in their order, or out of every
- * section where `sectionId` is null, through the section dialogs' `move`,
- * whose one toast's Undo puts each back in the section it stood in, under
- * the rows it stood under, or in none. A task already where it is sent is
- * left as it stands.
- */
-function moveToSection(
-  before: TaskSections,
-  taskIds: readonly string[],
-  sectionId: string | null,
-  move: SectionDialogs["move"],
-): void {
-  const entries = sectionEntries(before);
-  const moving = taskIds.filter((taskId) => (entries.get(taskId)?.sectionId ?? null) !== sectionId);
-  move(
-    moving.map((taskId) => ({ taskId })),
-    sectionId,
-    sectionId === null
-      ? unplaceAllWrites(moving)
-      : placeAllWrites(before, moving, sectionId, Date.now()),
-  );
-}
 
 /**
  * A selection of several rows as a chosen row's menu reads it: how many,
@@ -110,58 +66,21 @@ export interface ChosenRows {
 /**
  * What the selection bar offers the tasks chosen, as a task row's menu offers
  * them for one: Status, each status by its mark, the one they all stand at
- * checked; Move to section, each of the workspace's sections by its glyph,
- * New section to make one holding them, and out of every section; and
- * Permanently delete, which asks first. Each acts on them all at once, then
- * lets the selection go.
+ * checked; and Permanently delete, which asks first. Each acts on them all at
+ * once, then lets the selection go. Note that the sidebar lists agents, so a
+ * task is moved into no section of the reader's.
  */
 function selectionActs(
-  tasks: SidebarTasksControl,
   rows: TaskListRows,
-  latest: () => TaskSections,
   taskIds: readonly string[],
   doors: {
-    /** The sections the account made, as the window lists them now. */
-    sections: TaskSections;
     standing: Pick<StandingWrites, "onSettleTasks">;
     onActed: () => void;
-    askNew: SectionDialogs["askNew"];
-    move: SectionDialogs["move"];
     askDelete: () => void;
   },
 ): SelectionAct[] {
-  const { onActed } = doors;
-
-  const acted = (act: () => void) => () => {
-    act();
-    onActed();
-  };
-
   const chosen = taskIds.flatMap((taskId) => rows.task(taskId) ?? []);
-  const status = statusSubmenu(doors.standing, taskIds, sharedStatus(chosen), onActed);
-  const workspaceId = tasks.workspace?.id;
-  const sections = workspaceId === undefined ? [] : workspaceSections(doors.sections, workspaceId);
-
-  const move = (sectionId: string | null) =>
-    acted(() => moveToSection(doors.sections, taskIds, sectionId, doors.move));
-
-  const put = (sectionId: string) => placeAllWrites(latest(), taskIds, sectionId, Date.now());
-
-  const sectionMenu = (workspace: string) => [
-    [
-      ...sections.map((section) => ({
-        label: section.title,
-        key: section.id,
-        icon: sectionGlyph(section.icon) ?? <GLYPH.SECTION />,
-        replayMasked: true,
-        onSelect: move(section.id),
-      })),
-      newSectionAction(
-        acted(() => doors.askNew(workspace, put, movesInto(taskIds.length, chosen[0]?.name))),
-      ),
-    ],
-    ...(sections.length === 0 ? [] : [[{ label: SELECTION_ACT.NO_SECTION, onSelect: move(null) }]]),
-  ];
+  const status = statusSubmenu(doors.standing, taskIds, sharedStatus(chosen), doors.onActed);
 
   return [
     {
@@ -170,15 +89,6 @@ function selectionActs(
       menu: [status.items],
       replayUnmasked: true,
     },
-    ...(workspaceId === undefined
-      ? []
-      : [
-          {
-            ...commandHead(PANEL_COMMAND.MOVE_TO_SECTION),
-            menu: sectionMenu(workspaceId),
-            replayUnmasked: true,
-          },
-        ]),
     { ...commandHead(PANEL_COMMAND.DELETE_TASK), danger: true, onAct: doors.askDelete },
   ];
 }
@@ -293,7 +203,7 @@ export interface TasksSelection {
   readonly acts: readonly SelectionAct[];
   /** The selection a row of the task stands in, where it is one of several chosen; none otherwise. */
   readonly chosenOf: (taskId: string) => ChosenRows | undefined;
-  /** The questions its acts ask, Permanently delete and New section, which the page draws beside the bar. */
+  /** The questions its acts ask, Permanently delete and Status's, which the page draws beside the bar. */
   readonly dialog: React.JSX.Element;
 }
 
@@ -313,13 +223,9 @@ export function useTasksSelection(
   drawn: ReadonlySet<string>,
   held?: ChosenTasksStore,
 ): TasksSelection {
-  // The sections as they stand, which New section's answer reads renders after its act.
-  const sections = useSectionDialogs(tasks, tasks.shown);
   const standing = useStandingWrites(tasks.typedNamesNow);
   // The tasks chosen, read by id from the list with the names being typed, so the bar draws again as one of them moves.
   const rows = useTaskListRows(tasks.typedNames);
-  const latest = useRef(sections.sections);
-  latest.current = sections.sections;
   const { regionId, selected, setChosen, onClear } = useChosen(drawn, held);
   // The tasks Permanently delete was asked of, held as it asks, so a selection changed meanwhile deletes none it never named.
   const [doomed, setDoomed] = useState<readonly string[]>([]);
@@ -364,12 +270,9 @@ export function useTasksSelection(
     confirmFailure(FAILURE_SURFACE.TASK_DELETE),
   );
 
-  const acts = selectionActs(tasks, rows, () => latest.current, [...selected], {
-    sections: sections.sections,
+  const acts = selectionActs(rows, [...selected], {
     standing,
     onActed: onClear,
-    askNew: sections.askNew,
-    move: sections.move,
     askDelete: () => {
       setDoomed([...selected]);
       deletion.ask();
@@ -393,7 +296,6 @@ export function useTasksSelection(
           question={deleteChosenQuestion(doomed.length)}
           restoreTo={nextRowOrHead}
         />
-        {sections.dialog}
         {standing.dialog}
       </>
     ),

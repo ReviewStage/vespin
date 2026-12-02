@@ -48,7 +48,7 @@ const DICTATION_NOTE = {
   NO_WORDS: "No words were heard.",
   FAILED: "The recording could not be transcribed. Try again.",
   /** As the panel says it (`@repo/ui`'s `OPENAI_KEY_MISSING_NOTE`), the key added in Settings › Agents › API keys. */
-  OPENAI_KEY_MISSING: "Add an OpenAI key in Settings",
+  OPENAI_KEY_MISSING: "Add an OpenAI API key in Settings",
 } as const;
 
 /** The sample rate a clip is recorded at: speech-clear, and the rate the transcription model hears at. */

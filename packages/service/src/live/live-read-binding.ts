@@ -80,7 +80,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { Duration, type Effect, Option, type Schema } from "effect";
+import { Duration, type Effect, Record as EffectRecord, Option, type Schema } from "effect";
 import type { HostedRefusal } from "../http/http-effect.js";
 import type { WebServices } from "../runtime.js";
 import type { LiveReadName, LiveTopics, SyncMoved } from "../sync/live-query.js";
@@ -478,8 +478,7 @@ export function bindLiveRead<
     ...answering,
     declaration: read,
     name: read.name,
-    // SAFETY: a declaration's params are its keys, each bound as text.
-    params: Object.keys(read.params) as (keyof Read["params"] & string)[],
+    params: EffectRecord.keys(read.params),
     statements: (params, past) => allBuilt(statements(params, past)),
     ...(delta === undefined ? undefined : { delta: boundDelta(read, delta) }),
   };

@@ -102,7 +102,7 @@ export function useImageCopyToast(): (url: string, label: string) => void {
 }
 
 /** A menu's copy, said in a toast reading `label` once the clipboard answers, led by the link's glyph for a link and the copy's for the rest, or its failure; only the latest press's answer is said. */
-function useMenuCopy(): (copying: () => Promise<void>, label: string) => void {
+export function useMenuCopy(): (copying: () => Promise<void>, label: string) => void {
   const show = useToast();
 
   return (copying, label) => {

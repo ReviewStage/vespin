@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { SIGN_IN, signInAfterRead, signInBegun, signInLine } from "./integration-sign-in.js";
+import {
+  SIGN_IN,
+  signInAfterRead,
+  signInBegun,
+  signInCanceled,
+  signInLine,
+} from "./integration-sign-in.js";
 import {
   INTEGRATION_PROVIDER,
   INTEGRATION_SIGN_IN_FAILURE,
@@ -65,4 +71,12 @@ test("a sign-in given up on still learns why from a later read that names it", (
     problem: true,
     said: "Granola's sign-in said: “The provider said no.”",
   });
+});
+
+test("a Cancel of GitHub's connect settles disconnected where the service could not answer one", async () => {
+  // Note that the service holds no sign-in of GitHub's connect, so a Cancel it refuses is no reason to keep waiting.
+  const refused = () => Promise.reject(new Error("no sign-in to cancel"));
+
+  assert.equal(await signInCanceled(INTEGRATION_PROVIDER.GITHUB, refused), DISCONNECTED);
+  assert.equal(await signInCanceled(GRANOLA, refused), undefined);
 });

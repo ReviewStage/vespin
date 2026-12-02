@@ -11,6 +11,7 @@
  * it.
  */
 
+import { literalsReadingUnknown, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { DEVICE_PLATFORM } from "./device-agent-wire.js";
 
@@ -40,7 +41,8 @@ const runOnMacOnSchema = EffectSchema.Struct({
 
 const runOnMacOffSchema = EffectSchema.Struct({
   on: EffectSchema.Literal(false),
-  reason: EffectSchema.Literals(Object.values(RUN_ON_MAC_OFF)),
+  /** A reason this build does not know reads as no machine able to take a command now. */
+  reason: literalsReadingUnknown(Object.values(RUN_ON_MAC_OFF), RUN_ON_MAC_OFF.MAC_AWAY),
   owner: runOnMacOwnerSchema,
   machine: EffectSchema.optionalKey(runOnMacMachineSchema),
 });
@@ -55,7 +57,8 @@ const defaultMachineSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   name: EffectSchema.String,
   owner: runOnMacOwnerSchema,
-  platform: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
+  /** A platform this build does not know reads as absent, as from a service older than it. */
+  platform: optionalReadingUnknown(EffectSchema.Literals(Object.values(DEVICE_PLATFORM))),
   online: EffectSchema.Boolean,
 });
 

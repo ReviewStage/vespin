@@ -11,6 +11,32 @@ index 6799c8a61bff4607633196097da35c7a6975f0b6..759328206fa54776c5cce90525b99fe3
          });
          // Update sticky headers and check bounds
          (_a = stickyHeaderRef.current) === null || _a === void 0 ? void 0 : _a.reportScrollEvent(event.nativeEvent);
+diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/RecyclerViewManager.js
+index 1aa651d9d985a36d3c6ef69f20407f51ca0e3e6f..5b22ffc1c5e18bcf71afc7e0734011b543231fbb 100644
+--- a/dist/recyclerview/RecyclerViewManager.js
++++ b/dist/recyclerview/RecyclerViewManager.js
+@@ -208,6 +208,10 @@ export class RecyclerViewManager {
+         return !this.hasRenderedProgressively;
+     }
+     computeItemViewability() {
++        // Note that a scroll that reaches the list before its first layout, such as one the keyboard's inset makes on a list just mounted, is left out of viewability, since there is no window to measure it against yet: it threw and crashed the app. The first layout reports what is viewable itself (`onCommitEffect`).
++        if (!this.hasLayout()) {
++            return;
++        }
+         // Using higher buffer for masonry to avoid missing items
+         this.itemViewabilityManager.shouldListenToVisibleIndices &&
+             this.itemViewabilityManager.updateViewableItems(this.propsRef.masonry
+@@ -215,6 +219,10 @@ export class RecyclerViewManager {
+                 : this.computeVisibleIndices().toArray());
+     }
+     recordInteraction() {
++        // Note that an interaction before the first layout is recorded by the next scroll after it, since recording one reads the window's size.
++        if (!this.hasLayout()) {
++            return;
++        }
+         this.itemViewabilityManager.recordInteraction();
+     }
+     recomputeViewableItems() {
 diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
 index 034920b1fad30e165fe8db688cf1bc195d99bd91..1b4b8d67629f1312724b8895851cb2e11b1ea3a0 100644
 --- a/dist/recyclerview/hooks/useBoundDetection.js

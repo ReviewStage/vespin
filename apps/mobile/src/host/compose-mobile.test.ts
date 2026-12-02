@@ -35,6 +35,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vitest";
 import { followAppStateInto } from "./app-state-query.js";
 import { composeMobile, type DeviceSeams, MobileHostTag } from "./compose-mobile.js";
+import { expoSqliteDriver } from "./expo-sqlite-driver.js";
+import { nodeOpenDatabase } from "./node-sqlite-stand-in.js";
 import { STUB_ACCOUNT, stubAuthFetch, stubAuthSession } from "./stub-auth-server.js";
 
 /**
@@ -161,8 +163,6 @@ it.effect(
 
         expect(titles).toContain(STAGED_THREAD);
         expect(titles).toContain(MANAGER_THREAD);
-        // Note that a `/` in any of the app's composers offers skills only while the account has Skills on (`use-skill-offer.ts`).
-        expect(selectExperiment(EXPERIMENT.SKILLS)(state)).toBe(true);
         // Note that Search says nothing matched only once the task list stands read (`use-search.ts`), so a staged list that stood unread kept a miss reading for good.
         expect(state.tasks.listStatus).toBe(TASKS_READ.READY);
       }),
@@ -526,6 +526,82 @@ it.effect(
         expect(shared).toContain("stub-access");
         expect(shared).not.toContain("stub-refresh");
         expect(shared.at(-1)).toBeUndefined();
+      }),
+    ).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
+  },
+);
+
+it.effect(
+  "a launch signed in stands with the account the Keychain holds while the account's concerns still open beside it",
+  () => {
+    // The tokens' text the Keychain keeps, as `keychain-tokens.ts` keeps it.
+    let vaulted: string | undefined;
+
+    const keychain: DeviceSeams = {
+      ...stubDevice,
+      tokenVault: {
+        read: Effect.sync(() => vaulted),
+        write: (tokens) =>
+          Effect.sync(() => {
+            vaulted = tokens;
+          }),
+        clear: Effect.sync(() => {
+          vaulted = undefined;
+        }),
+      },
+    };
+
+    // Whether the test has ended, so the kept collections' open is refused rather than held, since its acquire waits out an interruption.
+    let ended = false;
+    // Refuses the open the relaunch holds, once the test ends.
+    let refuseOpen = (): void => undefined;
+
+    // Note that the kept collections' database answers only as the test ends, which holds the account's opening at its local store, so the relaunch stands only where the screens stand beside the opening.
+    const holdsItsOpening: DeviceSeams = {
+      ...keychain,
+      localDatabaseDriver: expoSqliteDriver(
+        nodeOpenDatabase,
+        () =>
+          new Promise((_opened, refused) => {
+            refuseOpen = () => refused(new Error("The test ended."));
+
+            if (ended) refuseOpen();
+          }),
+      ),
+    };
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        // Note that the stub stands as the global `fetch`, as the app stands it, because the session's launch renewal reads the global.
+        vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+          stubAuthFetch(new Request(input, init)),
+        );
+        const root = yield* ownFolder;
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { acts } = yield* standingHost(root, undefined, keychain);
+
+            yield* Effect.promise(() =>
+              acts[ACT_KIND.ACCOUNT_BEGIN_SIGN_IN]({ provider: ACCOUNT_PROVIDER.GITHUB }),
+            );
+          }),
+        );
+
+        const { bridge } = yield* standingHost(root, undefined, holdsItsOpening);
+        // Note that the held open is refused before the host closes, since its close waits for the opening to end.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            ended = true;
+            refuseOpen();
+          }),
+        );
+        const relaunched = yield* Effect.promise(() => bridge.requestAppState());
+
+        expect(relaunched.account).toMatchObject({
+          status: ACCOUNT_STATUS.SIGNED_IN,
+          email: STUB_ACCOUNT.email,
+        });
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())));
   },

@@ -1,11 +1,9 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { integrationAutomationsOn } from "@repo/database/models/automation-store";
-import { AUTOMATION_FIRING, AUTOMATION_TRIGGER } from "@repo/features/automation-wire";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
-import { AutomationCadence, cadenceOrUnavailable } from "../automations/automation-cadence.js";
+import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
@@ -20,9 +18,8 @@ import {
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import type { SentryApp } from "./sentry/sentry-app-config.js";
 import { sentryTriggerSource } from "./sentry/sentry-trigger-source.js";
+import { queueIntegrationEvent } from "./trigger-queue.js";
 import {
-  integrationFiltersMatch,
-  type NormalizedEvent,
   TRIGGER_VERIFICATION,
   type TriggerDelivery,
   type TriggerSource,
@@ -52,57 +49,13 @@ import {
 /** The largest delivery read; Sentry's are tens of kilobytes. */
 const MAXIMUM_DELIVERY_BYTES = 1024 * 1024;
 
-/** The most automations one event queues runs for, of those listening for it. */
-const MAXIMUM_AUTOMATIONS = 100;
-
-/** Every integration we receive events from, by its trigger source. */
+/** Every integration whose own webhook we receive its events at, by its trigger source; Slack's arrive through our Slack bot's route instead (`slack/slack-trigger.ts`). */
 const TRIGGER_SOURCES = {
   [TRIGGER_PROVIDER.SENTRY]: sentryTriggerSource,
-} as const satisfies Record<TriggerProvider, TriggerSource<SentryApp>>;
+} as const satisfies Partial<Record<TriggerProvider, TriggerSource<SentryApp>>>;
 
 /** What the sources need beside the store. */
 type TriggerSourceServices = SentryApp;
-
-/** The runs one event queues in its workspace: one for each automation listening for it whose filters it passes. */
-const queueEvent = Effect.fnUntraced(function* (
-  provider: TriggerProvider,
-  organizationId: string,
-  event: NormalizedEvent,
-  firedAt: number,
-) {
-  const listening = yield* integrationAutomationsOn(
-    organizationId,
-    provider,
-    event.event,
-    MAXIMUM_AUTOMATIONS,
-  );
-
-  const cadence = yield* AutomationCadence;
-  let queued = 0;
-
-  for (const automation of listening) {
-    const { trigger } = automation;
-
-    if (trigger.kind !== AUTOMATION_TRIGGER.INTEGRATION) continue;
-
-    if (!integrationFiltersMatch(trigger.filters, event.attributes)) continue;
-    yield* cadence.publish({
-      automationId: automation.id,
-      dedupeKey: event.dedupeKey,
-      firing: {
-        kind: AUTOMATION_FIRING.INTEGRATION,
-        provider,
-        event: event.event,
-        subject: event.subject,
-      },
-      payload: event.summary,
-      firedAt,
-    });
-    queued += 1;
-  }
-
-  return queued;
-});
 
 /** POST: one delivery, verified by its source before anything of it is read. */
 function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
@@ -149,7 +102,7 @@ function deliveryEndpoint(source: TriggerSource<TriggerSourceServices>) {
 
     for (const event of source.normalize(delivery)) {
       queued += yield* cadenceOrUnavailable(
-        queueEvent(source.provider, workspace.value, event, firedAt),
+        queueIntegrationEvent(source.provider, workspace.value, event, firedAt),
       );
     }
 

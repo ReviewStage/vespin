@@ -36,7 +36,7 @@
  * their own, as `sentry-reporting.ts` takes them.
  */
 
-import { Predicate } from "effect";
+import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
 import { PRODUCT_NAME } from "./product-name.js";
@@ -82,8 +82,6 @@ export const FAILURE_SURFACE = {
   AGENT_REWIND: "agent.rewind",
   /** A `/clear` the service did not take: the agent's harness was not started on a fresh session. */
   AGENT_CLEAR: "agent.clear",
-  /** A move the service did not take: the agent still runs where it ran. */
-  AGENT_MOVE: "agent.move",
   AGENT_SEND: "agent.send",
   AGENT_SERVERS: "agent.servers",
   AGENT_START: "agent.start",
@@ -155,7 +153,6 @@ export const FAILURE_SURFACE = {
   MEMORY_FORGET: "memory.forget",
   MEMORY_SAVE: "memory.save",
   MENTIONS_READ: "mentions.read",
-  MERGE_QUEUE_READ: "merge_queue.read",
   MESSAGE_EDIT: "message.edit",
   MESSAGE_REVEAL: "message.reveal",
   MODELS_READ: "models.read",
@@ -312,7 +309,6 @@ export const READ_SURFACES: ReadonlySet<FailureSurface> = new Set([
   FAILURE_SURFACE.MEMBERS_READ,
   FAILURE_SURFACE.MEMORIES_READ,
   FAILURE_SURFACE.MENTIONS_READ,
-  FAILURE_SURFACE.MERGE_QUEUE_READ,
   FAILURE_SURFACE.MODELS_READ,
   FAILURE_SURFACE.PAGE_READ,
   FAILURE_SURFACE.PALETTE_READ,
@@ -649,8 +645,7 @@ function factAttributes(
 ) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: `names` is keyed by every key of CauseFacts, and by nothing else.
-  for (const key of Object.keys(names) as (keyof CauseFacts)[]) {
+  for (const key of EffectRecord.keys(names)) {
     const value = facts[key];
 
     if (value !== undefined) attributes[names[key]] = value;
@@ -663,8 +658,7 @@ function factAttributes(
 function aboutAttributes(about: FailureAbout) {
   const attributes: FailureAttributes = {};
 
-  // SAFETY: ABOUT_ATTRIBUTE is a literal keyed by every key of FailureAbout, and by nothing else.
-  for (const key of Object.keys(ABOUT_ATTRIBUTE) as (keyof FailureAbout)[]) {
+  for (const key of EffectRecord.keys(ABOUT_ATTRIBUTE)) {
     const value = about[key];
 
     if (value !== undefined) attributes[ABOUT_ATTRIBUTE[key]] = value;

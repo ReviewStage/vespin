@@ -74,6 +74,7 @@ import {
   TURN_STATUS,
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
+import { withGeminiModels } from "../../providers/gemini-models.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
 import { queueOnPage } from "./agent-queue.js";
 import { CODER } from "./bounds.js";
@@ -641,7 +642,8 @@ const withUsage = (
     const priced = usageOfTurns(rows, offered);
     // Note that the payer rides on the usage, because the one line that draws a price is the one that says who paid.
     const usage = priced === undefined || payer === null ? priced : { ...priced, payer };
-    const context = contextOf(held, routing, offered);
+    // Note that Gemini's windows are read from its pinned list, which the catalog leaves Google out of, whoever is offered its models.
+    const context = contextOf(held, routing, withGeminiModels(offered, true));
 
     return {
       ...page,
@@ -1027,15 +1029,16 @@ export interface TranscriptNewest {
 
 /**
  * A page read below a sequence as a reader back from the end takes it: a
- * full page names its oldest row as where the next is read below, and a
- * shorter one is the transcript's start. A page the vocabulary refuses
- * answers no messages and is read on below the row it refused, so one row
- * this build cannot read costs the reader the rows above it on that page
- * rather than everything older.
+ * full page, of the `most` rows it was read at, names its oldest row as
+ * where the next is read below, and a shorter one is the transcript's
+ * start. A page the vocabulary refuses answers no messages and is read on
+ * below the row it refused, so one row this build cannot read costs the
+ * reader the rows above it on that page rather than everything older.
  */
 const olderPageOf = (
   target: ConversationTarget,
   read: MessageListRead,
+  most: number,
   gate: ReadGate = UNGATED,
 ): TranscriptEffect<TranscriptOlder> =>
   Effect.gen(function* () {
@@ -1044,7 +1047,7 @@ const olderPageOf = (
     const messages = yield* transcriptMessagesOf(target, records, gate);
     const [oldest] = records;
 
-    return records.length < AGENT_BOUNDS.MESSAGES_PAGE || oldest === undefined
+    return records.length < most || oldest === undefined
       ? { messages }
       : { messages, before: oldest.seq };
   });
@@ -1090,7 +1093,7 @@ export function transcriptNewest<A, E, R>(
           target.conversationId,
           tools,
           cursor.seq + 1,
-          AGENT_BOUNDS.MESSAGES_PAGE,
+          CODER.NEWEST_PAGE,
         ),
         standing: statusNow(target, agent, own),
       },
@@ -1115,7 +1118,7 @@ export function transcriptNewest<A, E, R>(
 
     const { older, page, after } = yield* Effect.all(
       {
-        older: olderPageOf(target, read, gate),
+        older: olderPageOf(target, read, CODER.NEWEST_PAGE, gate),
         page: withUsage(target, tools, unlisted, turn, own, gate),
         after: afterRows(gate),
       },
@@ -1145,6 +1148,6 @@ export function transcriptBefore(
       before,
       AGENT_BOUNDS.MESSAGES_PAGE,
     ),
-    (read) => olderPageOf(target, read),
+    (read) => olderPageOf(target, read, AGENT_BOUNDS.MESSAGES_PAGE),
   );
 }

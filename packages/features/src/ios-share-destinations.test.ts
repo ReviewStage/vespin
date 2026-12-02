@@ -154,15 +154,27 @@ test("only the account's own rows of the workspace stand, an agent only on one o
 });
 
 test("each kind stands newest moved first, cut at its bound", () => {
-  const count = SHARE_DESTINATION_BOUNDS.TASKS + 2;
-  const tasks = Array.from({ length: count }, (_, index) => task(`t-${index}`, index));
+  const { TASKS, THREADS } = SHARE_DESTINATION_BOUNDS;
+  const tasks = Array.from({ length: TASKS + 2 }, (_, index) => task(`t-${index}`, index));
 
-  const { rows } = shareDestinationsOf({ workspaceId: ACME, agents: [], tasks, inbox: [] });
-
-  // Note that the two oldest, changed at 0 and 1, are the ones left out.
-  expect(rows.map((row) => row.id)).toEqual(
-    Array.from({ length: SHARE_DESTINATION_BOUNDS.TASKS }, (_, index) => `t-${count - 1 - index}`),
+  const threads = Array.from(
+    { length: THREADS + 2 },
+    (_, index) => [`i-${index}`, INBOX_STATUS.OPEN, index] as const,
   );
+
+  // Note that the threads are listed oldest first, so only an order by when each moved puts the newest first.
+  const { rows } = shareDestinationsOf({
+    workspaceId: ACME,
+    agents: [],
+    tasks,
+    inbox: [inbox(task("t-holder", -1), threads)],
+  });
+
+  // Note that the two oldest of each, changed at 0 and 1, are the ones left out.
+  expect(rows.map((row) => row.id)).toEqual([
+    ...Array.from({ length: THREADS }, (_, index) => `i-${THREADS + 1 - index}`),
+    ...Array.from({ length: TASKS }, (_, index) => `t-${TASKS + 1 - index}`),
+  ]);
 });
 
 test("a name cut at its bound never splits a character in two", () => {

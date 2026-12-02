@@ -22,8 +22,8 @@
  * where it could not be read. The quiet notices a harness keeps between
  * stretches of work stand in place in the panel's words
  * (`@repo/features/agent-notice-words`): a compaction, a new session, a
- * move, a lost connection, and, while the Goals experiment is on, each move
- * of the goal as the panel draws it (`goalNoticeShown`).
+ * move, a lost connection, and each move of the goal as the panel draws it
+ * (`goalNoticeShown`).
  */
 
 import type { EndLinePress } from "@repo/features/agent-end-line";
@@ -57,6 +57,7 @@ import {
   isTodos,
   messageWords,
   nativeSubagent,
+  type PlacedMessage,
   placedMessages,
   thoughtPreview,
   thoughtWords,
@@ -76,13 +77,16 @@ import { newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos"
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import type { ManagerChatSending, SendingMessage } from "@repo/features/agent-view";
 import {
+  AGENT_ATTACHMENT_TYPE,
   AGENT_BRIEF,
   AGENT_SENDER,
+  AGENT_STATUS,
   type AgentAttachment,
   type AgentBrief,
   type AgentOrigin,
   type AgentPullRequest,
   type AgentSender,
+  type AgentStandingCall,
   type AgentSubagentStanding,
   type AgentTodos,
   type AgentTranscriptMessage,
@@ -101,17 +105,45 @@ import {
 import { carryOnLineWords } from "@repo/features/carry-on-words";
 import { fileName } from "@repo/features/code-ref-words";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { fileMarkers } from "@repo/features/file-marker";
+import {
+  fileMarkers,
+  isPictureName,
+  type MarkedPicturesOf,
+  markedPictures,
+} from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
-import { threadLineTitle, threadLineWords } from "@repo/features/inbox-wire";
+import type { ThreadReason } from "@repo/features/inbox-feed-model";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  type InboxItem,
+  type InboxMessage,
+  threadLineTitle,
+  threadLineWords,
+} from "@repo/features/inbox-wire";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
+import {
+  CHAT_THREAD_LINE,
+  type ChatAskResolve,
+  type ChatThreadAsk,
+  type ChatThreadReplier,
+  chatAskMessage,
+  chatResolveShown,
+  chatThreadLines,
+  chatThreadReplies,
+} from "@repo/features/manager-chat-ask";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatAttachment,
+  type ManagerChatLiveMessage,
+  type ManagerChatReactionCount,
+  sendingChatAttachments,
+} from "@repo/features/manager-chat-live";
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
+  CHAT_THREAD_WORDS,
   type ChatRunPlace,
-  chatWorkWords,
   type ManagerChatLine,
   type ManagerChatView,
   managerWorkingLine,
@@ -127,10 +159,10 @@ import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
 import {
   callHeading,
-  WORKED_WORDS,
+  repliedText,
+  sinceText,
   WORKING_LINE,
   workedForText,
-  workingTime,
 } from "@repo/features/time-format";
 import {
   BLOCK_TITLE,
@@ -205,8 +237,23 @@ import {
   usageLimitPauseStanding,
   usageLimitTitle,
 } from "@repo/features/usage-limit-words";
-import { delegatedTurnsOf, isAgentTurn } from "@repo/features/voice-call-lines";
-import { isRecord, isWireNumber, isWireString, MESSAGE_ROLE } from "@repo/wire";
+import {
+  CALL_ITEM,
+  type CallSpan,
+  callMarksOf,
+  delegatedTurnsOf,
+  isAgentTurn,
+  isVoiceLine,
+} from "@repo/features/voice-call-lines";
+import { CALL_MARK_WORDS, callLengthWords } from "@repo/features/voice-call-words";
+import {
+  isRecord,
+  isWireNumber,
+  isWireString,
+  MESSAGE_ROLE,
+  UNKNOWN_ACTION_STATUS,
+  type WireValue,
+} from "@repo/wire";
 import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
 
 /** The kinds of item the transcript's list draws. */
@@ -245,6 +292,8 @@ export const TRANSCRIPT_ITEM = {
   NOTICE: "notice",
   /** The line the transcript ends on once its turn was stopped or failed, and the press that goes on from it. */
   END: "end",
+  /** The rule where a voice call into the agent began or ended, as the panel's call mark: "Call started" and when, or "Call ended" and how long it ran. */
+  CALL_MARK: "call-mark",
 } as const;
 
 /** Which notice a notice item draws: a quiet line led by its glyph, the card a lost connection stands in, the card a goal's verdict folds its reason in, or a usage limit's card. */
@@ -264,6 +313,8 @@ export const NOTICE_MARK = {
   GOAL_MET: "goal-met",
   GOAL_PAUSED: "goal-paused",
   GOAL_RESUMED: "goal-resumed",
+  /** A member resolved an ask of a Manager's thread without an answer. */
+  RESOLVED: "resolved",
 } as const;
 
 export type NoticeMark = (typeof NOTICE_MARK)[keyof typeof NOTICE_MARK];
@@ -315,6 +366,8 @@ export const TRANSCRIPT_PIECE = {
   RULE: "rule",
   NOTICE: "notice",
   END: "end",
+  CALL_START: "call-start",
+  CALL_END: "call-end",
 } as const;
 
 type TranscriptPiece = (typeof TRANSCRIPT_PIECE)[keyof typeof TRANSCRIPT_PIECE];
@@ -344,6 +397,22 @@ const CHAT_WORK_PLACE = {
 } as const;
 
 type ChatWorkPlace = (typeof CHAT_WORK_PLACE)[keyof typeof CHAT_WORK_PLACE];
+
+/** Where a row stands in the card its step's calls stand in (`CallGroup`): opening it, inside it, closing it, or the card's one row. */
+export const CALL_GROUP_PLACE = {
+  FIRST: "first",
+  MIDDLE: "middle",
+  LAST: "last",
+  ALONE: "alone",
+} as const;
+
+export type CallGroupPlace = (typeof CALL_GROUP_PLACE)[keyof typeof CALL_GROUP_PLACE];
+
+/** A row's part in its step's card: where it stands in it, and the steps the card itself is held in, which the row stands in past. */
+interface CallGroupMark {
+  readonly place: CallGroupPlace;
+  readonly depth: number;
+}
 
 /** Where a call stands, as its line's end mark says it. */
 export const CALL_STANDING = {
@@ -419,6 +488,12 @@ export interface ChatSender {
   readonly address?: string | undefined;
 }
 
+/** A member's message on the Inbox thread of an ask a Manager's thread carries, laid among the thread's messages: the ask's item and the message, by id. */
+export interface ChatInboxReply {
+  readonly itemId: string;
+  readonly messageId: string;
+}
+
 /** The thread a message of a Manager's chat stands in, as its channel row offers it: the message it hangs on, which Reply in thread opens, and its replies summed under it where anyone answered. */
 export interface ChatThreadMark {
   /** The message the thread hangs on, by its id: the message itself, or for a reply also posted to the chat, its root. */
@@ -427,8 +502,12 @@ export interface ChatThreadMark {
   readonly replies: number;
   /** One sender to each replier, the first to answer first, whose faces stand beside the count. */
   readonly repliers: readonly ChatSender[];
-  /** How the replies are counted ("2 replies"); empty where no one answered. */
+  /** How the replies are counted ("2 replies"), or Reply in thread where no one answered yet a reason stands; empty where neither does. */
   readonly words: string;
+  /** Why the thread needs the reader, or where its asks stand, said after the count, as the panel's summary says it; none where it says nothing. */
+  readonly reason?: ThreadReason | undefined;
+  /** When the last reply came, as Slack's thread bar says it ("Last reply today at 5:05 PM"); none before anyone answered. */
+  readonly last?: string | undefined;
 }
 
 /**
@@ -466,7 +545,21 @@ export interface SaidCard {
   readonly open: boolean;
 }
 
-export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: number } & (
+/** The head an agent's turn opens under on its own page, over its first row, as a flat message's writer heads its words: when it began, none where that is not known or for the agent's words picking up again after a line that reached the turn. */
+export interface TurnHead {
+  readonly stamp: string | undefined;
+}
+
+export type TranscriptItem = {
+  readonly place: TranscriptPlace;
+  readonly depth: number;
+  /** Whether it is one of an agent's own rows on its page, which stand under the head its turn opens with, past its seat (`standsUnderWriter`); none for a line sent, a notice, or what the voice said on a call. */
+  readonly underWriter?: boolean | undefined;
+  /** On the first of an agent's rows that stand under its head, the head its turn opens under; none on every other row. */
+  readonly opensTurn?: TurnHead | undefined;
+  /** Its part in the card its step's calls stand in (`inCallGroups`); none for a row no card holds. */
+  readonly group?: CallGroupMark | undefined;
+} & (
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.SAID;
       readonly words: string;
@@ -476,6 +569,10 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly wordPictures?: ReadonlyMap<string, SaidPicture> | undefined;
       /** The files the line carried that are no picture, such as a PDF, drawn under its words as their chips; none where it carried none. */
       readonly files?: readonly SaidFile[] | undefined;
+      /** The words as drawn where they differ from the words sent, which Copy and Edit take: each picture a person put in that no marker names marked at their start (`markedPictures`); none where they are the words sent. */
+      readonly drawn?: string | undefined;
+      /** What a Manager's message showed and kept, its pictures, recordings, and sound clips, drawn over its words as the panel's chat draws them; none for any other line. */
+      readonly shown?: readonly ShownMedia[] | undefined;
       /** Who sent it, where the reader did not. */
       readonly sender: string | undefined;
       /** Where a press on the sender's name opens, as the panel's sender line opens it; none where it opens nothing. */
@@ -490,8 +587,14 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly channel?: ChatSender | undefined;
       /** In a Manager's chat's channel, the thread it stands in, which Reply in thread opens, its replies summed under it; none in a thread's own page, or outside a chat. */
       readonly thread?: ChatThreadMark | undefined;
+      /** In a Manager's thread's own page, the Inbox thread of one of its asks a member wrote it on, an answer or a reply sent there, laid among the chat's messages, whose answer and words the page draws as the classic thread does (`AgentTranscript`'s `inboxReply`); none for every other line. */
+      readonly inbox?: ChatInboxReply | undefined;
       /** In a Manager's chat, whether its sender edited its words since it was sent, which a mark after them says; none outside one. */
       readonly edited?: boolean | undefined;
+      /** In a Manager's chat, the reactions it was given, in the order its chips stand, where it may be given one: a message the chat's rows hold, in the channel or a thread; none for a line on its way, or outside a chat. */
+      readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
+      /** Whether the finished turn's work it opens stands open under it, which its long press's Show work turns; none for a message that opens no turn's work. */
+      readonly workShown?: boolean | undefined;
       /** Who sent an automation's prompt, or the agent whose suggestion a line was sent from, part by part; it stands over the sender. */
       readonly from?: readonly OriginPart[] | undefined;
       /** A webhook call's body, which rode in with an automation's prompt. */
@@ -504,7 +607,7 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly by: string | undefined;
       /** When it was sent; none where the row kept no time. */
       readonly at: number | undefined;
-      /** The day and time standing centered over it, as Messages heads talk that picks up again: on the first line with a time, and on one sent after a pause; none on the rest. */
+      /** The day and time beside its sender's name, on the first line of a run that has a time; none on the lines that go on the run. */
       readonly stamp: string | undefined;
       /** Whether it follows a line of the same sender's run closely, so it stands tight under it and names no sender. */
       readonly joinsAbove: boolean;
@@ -545,6 +648,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       /** Where it ran, beside its line, where it ran somewhere the transcript does not say. */
       readonly runOn: string | undefined;
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it ended well, its outcome known, rather than settled with no answer, as a call under way when the turn was stopped, or cut off by the plan's limit. */
+      readonly checked: boolean;
       readonly open: boolean;
       /** Its body's blocks while it stands open: what it was given and what it answered, or the error it ended in. */
       readonly body: readonly CallBodyBlock[];
@@ -565,6 +670,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly harness: ModelProvider | undefined;
       /** Where it stands, read from its own session where the page says, since its call may settle the moment it is under way. */
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it completed, rather than stopped, canceled, or cut off by the plan's limit. */
+      readonly checked: boolean;
       /** When it began, which its row counts how long it has worked from while it runs; none where the page does not say. */
       readonly startedAt: number | undefined;
       /** Why its call failed, under its line; none where it did not, or where the error only repeats the job. */
@@ -582,12 +689,13 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly summary: string;
       readonly open: boolean;
       readonly running: boolean;
-      /** In a Manager's chat, the sender whose head stands over a turn's work folded over the message that opens their run, as the panel stands it under the name; none elsewhere. */
-      readonly channel?: ChatSender | undefined;
-      /** When that message was sent, beside the sender's name. */
-      readonly stamp?: string | undefined;
     }
-  | { readonly kind: typeof TRANSCRIPT_ITEM.MEDIA; readonly media: readonly ShownMedia[] }
+  | {
+      readonly kind: typeof TRANSCRIPT_ITEM.MEDIA;
+      readonly media: readonly ShownMedia[];
+      /** Whether the finished turn's work its message opens stands open, which each picture's long press offers as Show work too, since a message of pictures alone may draw no row of its own to hold; none for a message that opens no turn's work. */
+      readonly workShown?: boolean | undefined;
+    }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.TODOS;
       /** The call's id, which opens and closes it. */
@@ -595,6 +703,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       /** How far the list has got, after the line's verb: "2 of 5 done" (`todosSummary`). */
       readonly summary: string;
       readonly standing: CallStanding;
+      /** Whether its line ends on the check: it ended well, its outcome known, rather than settled with no answer. */
+      readonly checked: boolean;
       readonly open: boolean;
       /** The list as it stood after the call, which its open row draws as the checklist. */
       readonly todos: AgentTodos["todos"];
@@ -608,6 +718,21 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** The turn's words, which its row's Copy and Share take, as the panel's turn foot copies them (`messageWords`). */
       readonly copy: string;
+      /** Whether it ends a line the voice said on a call, no turn of the agent's, which says when it was said and offers its words alone, as the panel's voice line does (`VoiceLineRow`). */
+      readonly spoken?: boolean | undefined;
+    }
+  | {
+      readonly kind: typeof TRANSCRIPT_ITEM.CALL_MARK;
+      /** Which end of the call it marks, which its glyph says: where it began, or where it ended. */
+      readonly end: typeof CALL_ITEM.START | typeof CALL_ITEM.END;
+      /** The teammate whose call it was, named before the words; none for the reader's own. */
+      readonly caller: { readonly name: string; readonly address: string | undefined } | undefined;
+      /** "Call started" or "Call ended", or after a teammate's name, "started a call" or "ended a call". */
+      readonly words: string;
+      /** When it began, on a start ("Today, 3:42 PM"), or how long it ran, on an end ("4m 12s"); none where its rows say no time. */
+      readonly detail: string | undefined;
+      /** When it began on the wall clock, on a start, so the line after it stands under no time of its own; none on an end. */
+      readonly at: number | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.WORKING;
@@ -634,6 +759,8 @@ export type TranscriptItem = { readonly place: TranscriptPlace; readonly depth: 
       readonly words: string;
       /** Which rule it is: a thread's count of its replies, or New; a thread's where none is named. */
       readonly look?: RuleLook | undefined;
+      /** Why the thread needs the reader, or where its asks stand, said after a thread's count; none where it says nothing. */
+      readonly reason?: ThreadReason | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.PAGE;
@@ -729,8 +856,10 @@ interface TranscriptReading {
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
   /** When each worker the newest turn still waits on began, by the call that started it (`delegations`), which its row counts from where its standing says nothing. */
   readonly delegations?: ReadonlyMap<string, number> | undefined;
-  /** Whether the Goals experiment is on, which a goal's notices stand behind, as the panel's do; off where not said. */
-  readonly goalsOn?: boolean | undefined;
+  /** The voice calls standing on the agent (`calls`), each of which marks its start from the moment it opens, before anyone speaks, as the panel's does; none from a page that says none. */
+  readonly calls?: readonly AgentStandingCall[] | undefined;
+  /** A member's name by their account, which names a teammate whose call no line of theirs has named yet; none where the members are not read. */
+  readonly memberName?: ((userId: string) => string | undefined) | undefined;
 }
 
 /** How a Manager's chat is read for its list: as a transcript is, and the greeting it opens on. */
@@ -747,6 +876,12 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly newAfter?: number | undefined;
   /** Whether New may stand over the reader's own message too, as where they marked the chat unread from it. */
   readonly newOverOwn?: boolean | undefined;
+  /** On a thread's own page, the reply New stands over by its id, as the page holds it while it stands in front (`@repo/features/new-line-model`); none where New stands nowhere. */
+  readonly newLine?: string | undefined;
+  /** Each thread's mark by its root's id, why it needs the reader or where its asks stand (`managerThreadReason`), which its summary and the rule over its replies say after their count; none for a thread that says nothing. */
+  readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
+  /** The Inbox threads of the asks the chat's messages carry, as much of each as the read holds: on a thread's own page, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; in the chat, whose answers each thread's summary counts and faces among its replies (`chatThreadReplies`), as the panel's does. */
+  readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -755,10 +890,16 @@ interface TodosReading {
   readonly live: string | undefined;
 }
 
-/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), none while goals are off, and where its to-do lists stand. */
+/** What a chat's rows read their threads' summaries from: each thread's mark by its root's id, and the asks the chat's messages carry with their Inbox threads (`ChatReading`). */
+interface ChatThreadsReading {
+  readonly reasons: ReadonlyMap<string, ThreadReason>;
+  readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
+}
+
+/** What the items are read with: the page's reading, the apps the transcript's computer calls used, each named once, which a call's row wears the icon of (`computerAppsOf`), the conditions its goals stand under, which a verdict must name to be drawn as a goal's (`goalConditions`), and where its to-do lists stand. */
 type ItemsReading = TranscriptReading & {
   readonly computerApps: ComputerApps;
-  readonly goals: ReadonlySet<string> | undefined;
+  readonly goals: ReadonlySet<string>;
   readonly todos: TodosReading;
 };
 
@@ -773,7 +914,7 @@ function itemsReading(
   return {
     ...reading,
     computerApps: computerAppsOf(messages),
-    goals: reading.goalsOn === true ? goalConditions(messages) : undefined,
+    goals: goalConditions(messages),
     todos: { lists, live },
   };
 }
@@ -788,9 +929,6 @@ const ORIGIN_WORDS = {
 
 /** How long after one line the same sender's next still joins its run: five minutes, as a thread's runs reach. */
 const RUN_REACH_MS = 5 * 60 * 1000;
-
-/** How long a pause between two sent lines has to be for the later one to stand under the day and time again: a quarter of an hour. */
-const STAMP_PAUSE_MS = 15 * 60 * 1000;
 
 /** How many lines of a call's block its card draws, as the panel's card cuts one. */
 const BLOCK_LINES = 40;
@@ -878,6 +1016,11 @@ function standingOf(state: ToolState, refused: boolean): CallStanding {
   return state === TOOL_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
 }
 
+/** Whether a call's answer is the envelope the writer settles a call nothing answered with, such as one under way when the turn was stopped: dispatched, its effect unknown, so it never reads as having ended well. */
+function unknownOutcome(output: WireValue | undefined): boolean {
+  return isRecord(output) && output.status === UNKNOWN_ACTION_STATUS;
+}
+
 /** Whether a call is a set of pictures shown, which draws as its pictures. */
 function showedPictures(part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>): boolean {
   return (
@@ -961,8 +1104,11 @@ function senderAddressOf(sentBy: AgentSender, reading: TranscriptReading): strin
   }
 }
 
-/** The media types a sent line's file is drawn as a picture for. */
-const PICTURE_TYPES: ReadonlySet<string> = new Set(Object.values(PICTURE_TYPE));
+/** The media types a sent line's file is drawn as a picture for: a picture's, and a still GIF, as a message box sends an animated one's first frame. */
+const PICTURE_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(PICTURE_TYPE),
+  AGENT_ATTACHMENT_TYPE.GIF,
+]);
 
 /** A picture a sent line carried: its place on the line, its name, and its bytes where the line kept them, or the picture it was kept as, read by its id. */
 export interface SaidPicture {
@@ -990,9 +1136,9 @@ function saidPictures(chips: readonly MessageFileChip[]): readonly SaidPicture[]
 }
 
 /** A sent line's pictures as its words place them: those its words name, by name, drawn where each marker stands, and the rest, drawn over the words. */
-interface PlacedPictures {
-  readonly pictures: readonly SaidPicture[];
-  readonly wordPictures: ReadonlyMap<string, SaidPicture> | undefined;
+export interface PlacedPictures<Placed = SaidPicture> {
+  readonly pictures: readonly Placed[];
+  readonly wordPictures: ReadonlyMap<string, Placed> | undefined;
 }
 
 /**
@@ -1002,9 +1148,19 @@ interface PlacedPictures {
  * so a later one of that name stays over the words with every picture the
  * words name none of, such as a line's sent before markers.
  */
-function placedPictures(words: string, all: readonly SaidPicture[]): PlacedPictures {
-  const named = new Set(fileMarkers(words).map((marker) => marker.name));
-  const wordPictures = new Map<string, SaidPicture>();
+function placedPictures<Placed extends { readonly name: string }>(
+  words: string,
+  all: readonly Placed[],
+  person: boolean,
+): PlacedPictures<Placed> {
+  // Note that a picture a person's file's marker names by its own name, "[File: sketch.png]", draws as its chip there too, as the panel draws it, while an agent's stays over its words.
+  const named = new Set(
+    fileMarkers(words).flatMap((marker) =>
+      person || isPictureName(marker.name) ? [marker.name] : [],
+    ),
+  );
+
+  const wordPictures = new Map<string, Placed>();
 
   const pictures = all.filter((picture) => {
     if (!named.has(picture.name) || wordPictures.has(picture.name)) return true;
@@ -1059,6 +1215,33 @@ function saidFiles(chips: readonly MessageFileChip[]): readonly SaidFile[] {
       },
     ];
   });
+}
+
+/** How a person's files are read and renamed as pictures, as their line marks each in its words (`markedPictures`). */
+const PERSON_FILES: MarkedPicturesOf<MessageFileChip> = {
+  nameOf: (file) => file.name,
+  isPicture: (file) => PICTURE_TYPES.has(file.mediaType),
+  renamed: (file, name) => ({ ...file, name }),
+};
+
+/**
+ * A person's line's words and files as it draws them: each picture they put
+ * in marked in their words as a picture, so it stands there as its chip
+ * whether they named it or not, one they never named at the start of the
+ * words, as the panel draws a person's (`markedPictures`); and their other
+ * files as their chips.
+ */
+function personSaid(
+  words: string,
+  chips: readonly MessageFileChip[],
+): PlacedPictures & { readonly drawn: string | undefined; readonly files: readonly SaidFile[] } {
+  const marked = markedPictures(words, chips, PERSON_FILES);
+
+  return {
+    drawn: marked.words === words ? undefined : marked.words,
+    ...placedPictures(marked.words, saidPictures(marked.files), true),
+    files: saidFiles(marked.files),
+  };
 }
 
 /** What a thread line's chip names where its words name no item, as a line kept in an older shape. */
@@ -1215,13 +1398,19 @@ function saidItem(
   const steered = saidReadingOf(line, words, sender, reading, before);
 
   const shown = from === undefined ? steered.words : suggestionWords(words);
+  const chips = messageFileChips(line);
+
+  // Note that another agent's pictures stand over its words, as an agent's do, and a person's as their chips (`personSaid`).
+  const drawn =
+    agentMessageOf(line) === undefined
+      ? personSaid(shown, chips)
+      : { ...placedPictures(shown, saidPictures(chips), false), files: saidFiles(chips) };
 
   return {
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words: shown,
-    ...placedPictures(shown, saidPictures(messageFileChips(line))),
-    files: saidFiles(messageFileChips(line)),
+    ...drawn,
     sender: started ? undefined : sender,
     senderAddress:
       started || own || line.sentBy === undefined
@@ -1251,7 +1440,7 @@ function originItem(
     ...base,
     kind: TRANSCRIPT_ITEM.SAID,
     words,
-    ...placedPictures(words, saidPictures(messageFileChips(line))),
+    ...placedPictures(words, saidPictures(messageFileChips(line)), false),
     files: saidFiles(messageFileChips(line)),
     sender: undefined,
     // Note that an automation's prompt is the automation's, so it stands at the leading edge under the run's card, as the panel stands its received lines.
@@ -1550,6 +1739,7 @@ function todosItems(
       callId: part.callId,
       summary: todosSummary(todos),
       standing: standingOf(part.state, false),
+      checked: part.state === TOOL_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
       open,
       todos,
       live: reading.todos.live === part.callId,
@@ -1720,6 +1910,7 @@ function callItems(
     // Note that the row leads with the integration's mark, so it names only what the mark does not: the account among several, or a server of no integration's.
     runOn: callPlace(view, CALL_MARK.LEADS),
     standing,
+    checked: standing === CALL_STANDING.DONE && limit === undefined && !unknownOutcome(part.output),
     open,
     // Note that a call that sent another agent words opens on them alone, quoted, as the panel's row folds them open in the place of its input and answer; and a settled call given nothing and answering nothing to draw says so once opened, as the panel's "No output" line does, rather than opening on nothing.
     body:
@@ -1876,6 +2067,12 @@ function workerItems(
       pair: choice === undefined ? undefined : pairWords(choice),
       harness: choice === undefined ? undefined : providerOf(choice.model),
       standing: standingOf(state, false),
+      // Note that a worker stopped or cut off by the plan's limit settles as at rest, as its row's standing reads it, but never ends on the check.
+      checked:
+        state === TOOL_STATE.OUTPUT_AVAILABLE &&
+        standing?.status !== AGENT_STATUS.CANCELED &&
+        limit === undefined &&
+        !unknownOutcome(part.output),
       startedAt: standing?.startedAt ?? reading.delegations?.get(part.callId),
       // Note that an error that only repeats the job says nothing the row's failed mark does not.
       failure:
@@ -1905,7 +2102,7 @@ function goalMark(event: GoalNoticeShown["event"]): NoticeMark {
   }
 }
 
-/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting, a project's own Stop hook, or while goals are off. */
+/** A goal's notice as the panel draws it (`goalNoticeShown`): a trail, or a card whose reason folds under its head; none for its setting or a project's own Stop hook. */
 function goalNotice(
   shown: GoalNoticeShown | undefined,
   place: TranscriptPlace,
@@ -1977,9 +2174,7 @@ function noticeOf(
     case AGENT_PART.USAGE_LIMIT:
       return usageLimitNotice(part.notice, reading.now, true);
     case AGENT_PART.GOAL:
-      return reading.goals === undefined
-        ? undefined
-        : goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
+      return goalNotice(goalNoticeShown(part.notice, reading.goals), place, reading.toggles);
     default:
       return undefined;
   }
@@ -2089,28 +2284,18 @@ function joinsRun(last: SaidItem, next: SaidItem): boolean {
 }
 
 /**
- * The items with the lines sent in runs and their times between them, as
- * Messages draws a conversation: lines one sender sent back to back stand
- * tight under one sender's name, and the day and time stand centered over
- * the first line with a time and over one sent after a pause of
- * `STAMP_PAUSE_MS` since the line before it, rather than under every line.
- * A Manager's chat (`chatRuns`) runs its messages as the panel does
- * (`managerChatView`), by each one's place in its run.
+ * The items with the lines sent in runs, as a channel draws a conversation:
+ * lines one sender sent back to back stand tight under one sender's name,
+ * the day and time standing beside the name of each run's first line
+ * rather than under every line. A Manager's chat (`chatRuns`) runs its
+ * messages as the panel does (`managerChatView`), by each one's place in
+ * its run.
  */
 function inRuns(
   items: readonly TranscriptItem[],
   now: number,
   chatRuns: ReadonlyMap<string, ChatRunPlace> | undefined,
 ): readonly TranscriptItem[] {
-  let lastSent: number | undefined;
-
-  // The chat's messages whose head stands over the turn's work folded over them, which draw no head of their own.
-  const headed = new Set(
-    items.flatMap((item) =>
-      item.kind === TRANSCRIPT_ITEM.FOLD && item.channel !== undefined ? [item.place.message] : [],
-    ),
-  );
-
   const timed = items.map((item, index): TranscriptItem => {
     if (item.kind !== TRANSCRIPT_ITEM.SAID) return item;
 
@@ -2120,16 +2305,10 @@ function inRuns(
     const joinsAbove =
       chatRuns === undefined
         ? before?.kind === TRANSCRIPT_ITEM.SAID && joinsRun(before, item)
-        : chatRuns.get(item.place.message)?.opens === false || headed.has(item.place.message);
+        : chatRuns.get(item.place.message)?.opens === false;
 
-    const paused =
-      item.at !== undefined && (lastSent === undefined || item.at - lastSent >= STAMP_PAUSE_MS);
-
-    // Note that a Manager's chat says when each run opened in its head, beside its sender's name, as a channel's row does, rather than over a pause.
-    const stamped = chatRuns === undefined ? paused : !joinsAbove;
-    const stamp = stamped && item.at !== undefined ? callHeading(item.at, now) : undefined;
-
-    if (item.at !== undefined) lastSent = item.at;
+    // Note that each run says when it opened in its head, beside its sender's name, as a flat message does (`MessageRow`), rather than over a pause.
+    const stamp = !joinsAbove && item.at !== undefined ? callHeading(item.at, now) : undefined;
 
     return { ...item, joinsAbove, stamp, chat: chatRuns !== undefined };
   });
@@ -2141,6 +2320,103 @@ function inRuns(
 
     return { ...item, joinsBelow: after.joinsAbove };
   });
+}
+
+/** The rows a step's card opens for: an agent's calls, its workers, its to-do lists, and a fold of calls. */
+const CALL_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  TRANSCRIPT_ITEM.CALL,
+  TRANSCRIPT_ITEM.WORKER,
+  TRANSCRIPT_ITEM.TODOS,
+  TRANSCRIPT_ITEM.FOLD,
+]);
+
+/** The rows a step's card holds beside them: its calls' rows and the thoughts between them. */
+const STEP_ROWS: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  ...CALL_ROWS,
+  TRANSCRIPT_ITEM.THOUGHT,
+]);
+
+/** Whether `next` stands in the step `first` opens: one more of its calls, workers, to-do lists, folds or thoughts, in the same turn's same work, beside it or held deeper in one of its folds; never past the last row, and never any other row at any depth, such as the agent's words, a pull request's card, or a notice an open fold holds, nor one seated otherwise than the card (`standsUnderWriter`), each of which closes the card. */
+function inStep(first: TranscriptItem, next: TranscriptItem | undefined): boolean {
+  if (next === undefined || !STEP_ROWS.has(next.kind)) return false;
+
+  if (standsUnderWriter(next) !== standsUnderWriter(first)) return false;
+
+  if (next.place.message !== first.place.message || next.place.work !== first.place.work)
+    return false;
+
+  return next.depth >= first.depth;
+}
+
+/** Where the row at `at` of a card of `count` rows stands in it. */
+function groupPlaceAt(at: number, count: number): CallGroupPlace {
+  if (count === 1) return CALL_GROUP_PLACE.ALONE;
+
+  if (at === 0) return CALL_GROUP_PLACE.FIRST;
+
+  return at === count - 1 ? CALL_GROUP_PLACE.LAST : CALL_GROUP_PLACE.MIDDLE;
+}
+
+/** Whether a row is a call the agent holds for the reader's answer (`waiting`), whose card closes on it, so its answer stands in a card of its own after it, as round 4's approval card stands. */
+function waitsOnReader(
+  item: TranscriptItem | undefined,
+  waiting: ReadonlySet<string> | undefined,
+): boolean {
+  return item?.kind === TRANSCRIPT_ITEM.CALL && waiting?.has(item.callId) === true;
+}
+
+/** Where the step the row at `at` opens ends: past its last row, past a call waiting on the reader (`waiting`), or past the row alone where it opens none. */
+function stepEnd(
+  items: readonly TranscriptItem[],
+  at: number,
+  waiting: ReadonlySet<string> | undefined,
+): number {
+  const first = items[at];
+
+  if (first === undefined || !STEP_ROWS.has(first.kind)) return at + 1;
+
+  let end = at + 1;
+
+  while (!waitsOnReader(items[end - 1], waiting) && inStep(first, items[end])) end += 1;
+
+  return end;
+}
+
+/**
+ * The items with each step's calls in one card, as round 4 stands an
+ * agent's work (`CallGroup`): a run of its calls, workers, to-do lists and
+ * folds, the thoughts between them, and the same an open fold among them
+ * holds, each row marked with where it stands in the card. Note that each
+ * row stays an item of its own, so the list still draws, recycles and lazily
+ * reads them one by one, the card drawn slice by slice; that a run of
+ * thoughts alone opens no card; and that a call the agent holds for the
+ * reader's answer (`waiting`) closes its card, its answer standing in a
+ * card of its own after it.
+ */
+function inCallGroups(
+  items: readonly TranscriptItem[],
+  waiting: ReadonlySet<string> | undefined,
+): readonly TranscriptItem[] {
+  const grouped: TranscriptItem[] = [];
+
+  for (let at = 0; at < items.length; ) {
+    const end = stepEnd(items, at, waiting);
+    const step = items.slice(at, end);
+    const depth = step[0]?.depth ?? 0;
+
+    grouped.push(
+      ...(step.some((item) => CALL_ROWS.has(item.kind))
+        ? step.map((item, index) => ({
+            ...item,
+            group: { place: groupPlaceAt(index, step.length), depth },
+          }))
+        : step),
+    );
+
+    at = end;
+  }
+
+  return grouped;
 }
 
 /**
@@ -2225,6 +2501,155 @@ function greetingItems(
   ];
 }
 
+/** The kinds of an agent's rows that stand under the head its turn opens with (`TurnHead`), past its seat, as a flat message's words stand past its writer's face: what the agent wrote, thought, called, and showed, and its turn's foot. */
+const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
+  TRANSCRIPT_ITEM.WORDS,
+  TRANSCRIPT_ITEM.THOUGHT,
+  TRANSCRIPT_ITEM.CALL,
+  TRANSCRIPT_ITEM.WORKER,
+  TRANSCRIPT_ITEM.FOLD,
+  TRANSCRIPT_ITEM.MEDIA,
+  TRANSCRIPT_ITEM.PAGE,
+  TRANSCRIPT_ITEM.PULL_REQUEST,
+  TRANSCRIPT_ITEM.TODOS,
+  TRANSCRIPT_ITEM.CARRY_ON,
+  TRANSCRIPT_ITEM.FOOT,
+]);
+
+/** Whether a row stands under its turn's head, past its seat, on an agent's own page (`underWriter`); a Manager's chat's work stands past its message's seat by its own place (`TranscriptPlace.work`). */
+export function standsUnderWriter(item: TranscriptItem): boolean {
+  return item.underWriter === true;
+}
+
+/**
+ * A stretch of an agent's own turn with each row of a kind that stands
+ * under its head marked so (`underWriter`), and the first of them opening
+ * the turn (`opensTurn`), saying when it began (`stamp`); a notice among
+ * them stands at the margin.
+ */
+function underWriter(
+  items: readonly TranscriptItem[],
+  stamp: string | undefined,
+): readonly TranscriptItem[] {
+  const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
+
+  return items.map((item, at) => {
+    if (!UNDER_WRITER.has(item.kind)) return item;
+
+    return { ...item, underWriter: true, opensTurn: at === first ? { stamp } : undefined };
+  });
+}
+
+/** No voice calls standing, for a page that says none. */
+const NO_CALLS: readonly AgentStandingCall[] = [];
+
+/** Who a teammate's call names where neither a line of theirs nor the members read names them, as the panel's mark names someone unnamed. */
+const UNNAMED_CALLER = "Someone";
+
+/** Which end of a call a mark stands at. */
+type CallMarkEnd = typeof CALL_ITEM.START | typeof CALL_ITEM.END;
+
+/**
+ * The teammate whose call a span was, as its mark names them: by the name
+ * a line of theirs carries, else the members' read, and their page; none for
+ * the reader's own call, one only the voice's lines stand for, or while the
+ * reader is not known, as the panel's mark reads its caller (`lineSender`).
+ */
+function callerOf(
+  span: CallSpan,
+  reading: TranscriptReading,
+): { readonly name: string; readonly address: string | undefined } | undefined {
+  const { caller } = span;
+
+  if (caller === undefined) return undefined;
+  const { userId } = caller;
+
+  if (userId !== undefined && (reading.readerId === undefined || userId === reading.readerId)) {
+    return undefined;
+  }
+
+  const listed = userId === undefined ? undefined : reading.memberName?.(userId);
+  const name = caller.name === "" ? listed : caller.name;
+
+  return { name: name ?? UNNAMED_CALLER, address: senderAddressOf(caller, reading) };
+}
+
+/**
+ * A call's mark, as the panel's `CallStarts` and `CallEnds` draw it: who
+ * called where a teammate did, and when it began or how long it ran. Note
+ * that it stands by its call and its end alone, never the row it hangs on,
+ * so a standing call's start keeps its place in the list as its first line
+ * lands and moves it, rather than counting as a row landed anew.
+ */
+function callMarkItem(
+  span: CallSpan,
+  end: CallMarkEnd,
+  reading: TranscriptReading,
+): TranscriptItem {
+  const caller = callerOf(span, reading);
+  const start = end === CALL_ITEM.START;
+  const at = start ? span.startedAt : undefined;
+  const own = start ? CALL_MARK_WORDS.STARTED : CALL_MARK_WORDS.ENDED;
+  const teammate = start ? CALL_MARK_WORDS.TEAMMATE_STARTED : CALL_MARK_WORDS.TEAMMATE_ENDED;
+  const since = at === undefined ? undefined : callHeading(at, reading.now);
+
+  return {
+    place: {
+      ...linePlace(span.callId, span.callId),
+      piece: start ? TRANSCRIPT_PIECE.CALL_START : TRANSCRIPT_PIECE.CALL_END,
+    },
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.CALL_MARK,
+    end,
+    caller,
+    words: caller === undefined ? own : teammate,
+    detail: start ? since : callLengthWords(span),
+    at,
+  };
+}
+
+/**
+ * Each row's items with the marks of the calls among the rows, as the
+ * panel hangs them on its rows (`callMarksOf`): a call's start before the
+ * row its first line stands in, its end after the row its last does once
+ * it no longer stands, and the start of a call that stands with no line yet
+ * after every row. A transcript with no row marks nothing, as the panel's
+ * empty transcript stands its lead line alone, so a blank agent's empty
+ * state still says what it waits on.
+ */
+function withCallMarks(
+  placed: readonly PlacedMessage[],
+  reading: TranscriptReading,
+  itemsOf: (row: PlacedMessage, index: number) => readonly TranscriptItem[],
+): readonly TranscriptItem[] {
+  const marks = callMarksOf(placed, reading.calls ?? NO_CALLS);
+
+  const at = (spans: readonly CallSpan[] | undefined, end: CallMarkEnd) =>
+    (spans ?? []).map((span) => callMarkItem(span, end, reading));
+
+  const rows = placed.flatMap((row, index) => [
+    ...at(marks.opens.get(row.message.id), CALL_ITEM.START),
+    ...itemsOf(row, index),
+    ...at(marks.closes.get(row.message.id), CALL_ITEM.END),
+  ]);
+
+  if (rows.length === 0) return rows;
+
+  return [...rows, ...at(marks.opening, CALL_ITEM.START)];
+}
+
+/** The foot under a line the voice said on a call: when it was said, and its words, which Copy and Share take, as the panel's voice line ends (`VoiceLineRow`). */
+function spokenFoot(message: AgentTranscriptMessage, now: number): TranscriptItem {
+  return {
+    place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.FOOT,
+    words: message.sentAt === undefined ? "" : callHeading(message.sentAt, now),
+    copy: messageWords(message),
+    spoken: true,
+  };
+}
+
 /**
  * The transcript as the list's items, oldest first: each line sent, and each
  * of the agent's turns as the panel folds it, its newest moving while the
@@ -2268,7 +2693,8 @@ export function transcriptItems(
     ),
   );
 
-  const items = placed.flatMap(({ message, arrived }, index): readonly TranscriptItem[] => {
+  // Note that a call's start and end stand between the rows, as the panel's marks do, and a line the voice said ends on when it was said rather than on a turn's foot.
+  const items = withCallMarks(placed, reading, ({ message, arrived }, index) => {
     if (message.role === MESSAGE_ROLE.USER) {
       const base = { place: linePlace(message.id, message.id), depth: 0 };
 
@@ -2293,9 +2719,20 @@ export function transcriptItems(
       delegated: delegated.has(message.id),
     });
 
-    const turn = turnStretches(rows).flatMap((stretch) =>
+    // Note that what the voice said on a call stands as the agent's words do but under no head of the agent's, since the agent never said it.
+    const own = isAgentTurn(message);
+
+    const turn = turnStretches(rows).flatMap((stretch, at) =>
       stretch.line === undefined
-        ? rowItems(stretch.rows, message.id, 0, read)
+        ? own
+          ? underWriter(
+              rowItems(stretch.rows, message.id, 0, read),
+              // Note that the turn's head says when it began, and a head over its words picking up after a line that reached it says no time.
+              at === 0 && message.startedAt !== undefined
+                ? callHeading(message.startedAt, reading.now)
+                : undefined,
+            )
+          : rowItems(stretch.rows, message.id, 0, read)
         : [
             saidItem(
               stretch.line,
@@ -2305,6 +2742,7 @@ export function transcriptItems(
           ],
     );
 
+    if (isVoiceLine(message)) return [...turn, spokenFoot(message, reading.now)];
     const { startedAt, finishedAt } = message;
 
     // Note that a turn that finished ends on how long it worked, as the panel's turn does.
@@ -2316,6 +2754,8 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
+              // Note that the foot stands past the seat only under a head the turn opened, so a turn of a notice alone ends at the margin with it.
+              underWriter: turn.some(standsUnderWriter),
               words: workedForText(startedAt, finishedAt, reading.now),
               // Note that the copy is the turn's words whole, as the panel's foot copies them (`messageWords`), so words a closed fold holds are copied too.
               copy: messageWords(message),
@@ -2328,18 +2768,24 @@ export function transcriptItems(
   const last = placed.at(-1)?.message.id;
   const runs = inRuns(items, reading.now, undefined);
 
-  if (!reading.writing || last === undefined) return runs;
+  if (!reading.writing || last === undefined) return inCallGroups(runs, reading.waitingCalls);
 
-  return [
-    ...runs,
-    {
-      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.WORKING,
-      words: WORKING_LINE,
-    },
-  ];
+  return inCallGroups(
+    [
+      ...runs,
+      {
+        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.WORKING,
+        words: WORKING_LINE,
+      },
+    ],
+    reading.waitingCalls,
+  );
 }
+
+/** No thread's reason, for a chat read with none. */
+const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
 
 /** No rows, while a worker's page has read nothing yet, the same array each time so a page reading it reads no change. */
 const NO_ITEMS: readonly TranscriptItem[] = [];
@@ -2406,51 +2852,125 @@ function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
   });
 }
 
-/** A chat message's files as its line draws them: its pictures placed by its words, and its other files as their chips. */
+/** What a chat message's still picture is read from: the id it was kept under, or the `data:` URL a person's message carried it as. */
+export type ChatPictureSource =
+  | { readonly pictureId: string; readonly url?: undefined }
+  | { readonly url: string; readonly pictureId?: undefined };
+
+/** One still picture a chat message carried, as a card draws it: what it is read from, the name its words' marker names it by, what it is heard as, and its size where it was kept with one. */
+export interface ChatCardPicture {
+  readonly key: string;
+  readonly name: string;
+  readonly source: ChatPictureSource;
+  readonly alt: string;
+  readonly size: { readonly width: number; readonly height: number } | undefined;
+}
+
+/** Whether a chat message's file is a still picture: a kept one its type does not say plays, or a carried one its type says is an image. */
+function chatStill(file: ManagerChatAttachment): boolean {
+  if (shownKindOf(file.mediaType) !== SHOWN_MEDIA.PICTURE) return false;
+
+  return keptChatFile(file) || file.mediaType.startsWith("image/");
+}
+
+/** How a person's chat files are read and renamed as pictures, as their words mark each (`markedPictures`). */
+const CHAT_FILES: MarkedPicturesOf<ManagerChatAttachment> = {
+  nameOf: (file) => chatFileChip(file).name,
+  // Note that a picture is marked as its chat marks it (`PERSON_FILES`), so a card and the chat it opens draw the same chips.
+  isPicture: (file) => chatStill(file) && PICTURE_TYPES.has(file.mediaType),
+  renamed: (file, name) => ({ ...file, name }),
+};
+
+/**
+ * The still pictures a chat message carried, as a card away from its chat
+ * draws them, placed by its words as its chat places them
+ * (`placedPictures`): each its words name by a marker drawn where the marker
+ * stands, the rest over the words, each heard as the chat's set names it
+ * (`chatShownMedia`) and read as its chat reads it: a kept one by its id at
+ * the size it was kept with, and a person's carried one by its bytes. Note
+ * that its recordings, clips, and other files stand in its thread alone.
+ */
+export function chatCardPictures(
+  message: Pick<ManagerChatLiveMessage, "text" | "attachments" | "authorKind">,
+): PlacedPictures<ChatCardPicture> & { readonly words: string } {
+  // Note that a person's pictures are marked in their words, so each stands as its chip there, as their chat draws them (`personSaid`).
+  const person = message.authorKind === MANAGER_CHAT_AUTHOR.PERSON;
+
+  const { words, files } = person
+    ? markedPictures(message.text, message.attachments, CHAT_FILES)
+    : { words: message.text, files: message.attachments };
+
+  const stills = files.flatMap((file, index): ChatCardPicture[] => {
+    // Note that a person's picture is one their chat draws as a picture (`CHAT_FILES`), so a card and the thread it opens draw a GIF alike.
+    if (person ? !CHAT_FILES.isPicture(file) : !chatStill(file)) return [];
+
+    if (!keptChatFile(file)) {
+      return [
+        {
+          key: `${index}`,
+          name: file.name,
+          source: { url: file.url },
+          alt: file.name,
+          size: undefined,
+        },
+      ];
+    }
+
+    const [shown] = chatShownMedia([file]);
+    const { width, height } = file;
+    const size = width === undefined || height === undefined ? undefined : { width, height };
+
+    return [
+      {
+        key: file.id,
+        name: chatFileChip(file).name,
+        source: { pictureId: file.id },
+        alt: shown?.label ?? "",
+        size,
+      },
+    ];
+  });
+
+  return {
+    words,
+    ...placedPictures(words, stills, message.authorKind === MANAGER_CHAT_AUTHOR.PERSON),
+  };
+}
+
+/** A Manager's chat message's carried files as its line draws them: its pictures placed by its words, and its other files as their chips. */
 function chatSaidFiles(
   words: string,
   files: readonly ManagerChatAttachment[],
 ): PlacedPictures & { readonly files: readonly SaidFile[] } {
   const chips = files.map(chatFileChip);
 
-  return { ...placedPictures(words, saidPictures(chips)), files: saidFiles(chips) };
+  return { ...placedPictures(words, saidPictures(chips), false), files: saidFiles(chips) };
+}
+
+/** A finished turn's work as its first message holds it: whether it stands open, none where the message opens no work, and its rows while it does. */
+interface ChatWork {
+  readonly shown: boolean | undefined;
+  readonly items: readonly TranscriptItem[];
 }
 
 /**
- * A finished turn's work folded over the Manager's first message of it, as
- * the panel folds it: its line says how long the turn worked, or Show work
- * where its journal kept no times, and the reader opens it on the turn's work
- * set a step in under it; none for a message that opens no turn's work.
+ * A finished turn's work under the Manager's first message of it, as the
+ * panel's message menu opens it: whether it stands open, which the message's
+ * long press offers as Show work or Hide work, and its rows set a step in
+ * while it does; none for a message that opens no turn's work. Note that the
+ * work is turned by the message's own place, since no line stands over it.
  */
-function chatWorkFold(
-  line: ManagerChatLine,
-  view: ManagerChatView,
-  turns: ReadonlyMap<string, AgentTranscriptMessage>,
-  reading: ItemsReading,
-): readonly TranscriptItem[] {
+function chatWork(line: ManagerChatLine, view: ManagerChatView, reading: ItemsReading): ChatWork {
   const { message } = line;
-
-  // Note that the fold over a message that opens its sender's run stands under that sender's head, as the panel's fold stands under the name, so it never reads as the line above's.
-  const head = line.place.opens
-    ? { channel: chatSenderOf(message), stamp: callHeading(message.createdAt, reading.now) }
-    : undefined;
-
   const work = line.work === undefined ? [] : (view.work.get(line.work) ?? []);
 
-  if (line.work === undefined || work.length === 0) return [];
-  const place = { ...linePlace(message.id, message.id), work: CHAT_WORK_PLACE.MESSAGE };
-  const open = foldTurned(reading.toggles, place);
-  const turn = turns.get(line.work);
+  if (work.length === 0) return { shown: undefined, items: [] };
+  const shown = foldTurned(reading.toggles, linePlace(message.id, message.id));
 
-  const summary =
-    turn?.startedAt === undefined || turn.finishedAt === undefined
-      ? chatWorkWords(false)
-      : `${WORKED_WORDS}${workingTime(turn.finishedAt - turn.startedAt)}`;
-
-  return [
-    { place, depth: 0, kind: TRANSCRIPT_ITEM.FOLD, summary, open, running: false, ...head },
-    ...(open ? workItems(work, message.id, CHAT_WORK_PLACE.MESSAGE, false, reading) : []),
-  ];
+  return {
+    shown,
+    items: shown ? workItems(work, message.id, CHAT_WORK_PLACE.MESSAGE, false, reading) : [],
+  };
 }
 
 /** Who sent a message of the chat, as its row heads it, and the page a press on a person's face or name opens where `reading` can name it. */
@@ -2472,33 +2992,66 @@ function chatSenderOf(
   };
 }
 
-/** One sender to each replier of a thread, in the order they first answered, as the panel's summary stands their faces. */
-function repliersOf(replies: readonly ManagerChatLine[]): readonly ChatSender[] {
-  const seen = new Set<string>();
-  const repliers: ChatSender[] = [];
+/** A thread's replier as its bar stands their face: the Manager, or a person, linked to their page where their account stands. */
+function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): ChatSender {
+  if (replier.kind === MANAGER_CHAT_AUTHOR.AGENT)
+    return { name: replier.name, manager: true, userId: undefined, address: undefined };
+  const userId = replier.userId ?? undefined;
 
-  for (const { message } of replies) {
-    const sender = chatSenderOf(message);
-    const who = sender.manager ? MANAGER_CHAT_AUTHOR.AGENT : (sender.userId ?? sender.name);
-
-    if (seen.has(who)) continue;
-    seen.add(who);
-    repliers.push(sender);
-  }
-
-  return repliers;
+  return {
+    name: replier.name,
+    manager: false,
+    userId,
+    address:
+      userId === undefined
+        ? undefined
+        : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+  };
 }
 
-/** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it. */
-function threadMarkOf(line: ManagerChatLine, view: ManagerChatView): ChatThreadMark {
+/** When a thread's last reply came, as its bar says it after the count; none before anyone answered. */
+function lastReplyWords(lastAt: number | undefined, now: number): string | undefined {
+  return lastAt === undefined
+    ? undefined
+    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(lastAt, now)}`;
+}
+
+/** The thread a message of the channel stands in, as its row offers it: its own, or its root's for a reply also posted to the chat, with the replies the view holds of it and the answers its asks were given in the Inbox (`chatThreadReplies`), as the panel's summary counts and faces them. */
+function threadMarkOf(
+  line: ManagerChatLine,
+  view: ManagerChatView,
+  threads: ChatThreadsReading,
+  reading: TranscriptReading,
+): ChatThreadMark {
   const root = line.message.threadRoot ?? line.message.id;
-  const replies = view.threads.get(root) ?? [];
+  const messages = (view.threads.get(root) ?? []).map(({ message }) => message);
+  const ids = new Set([root, ...messages.map(({ id }) => id)]);
+
+  // The asks the thread's root and replies carry, whose answers stand among its replies.
+  const asks = threads.asks.filter(({ item }) => {
+    const asked = chatAskMessage(item);
+
+    return asked !== undefined && ids.has(asked);
+  });
+
+  const replies = chatThreadReplies(messages, asks);
+  const reason = threads.reasons.get(root);
+
+  // Note that a root asking before anyone answered says so beside Reply in thread, as the panel's does, so its ask is never missed.
+  const words =
+    replies.count > 0
+      ? repliesWords(replies.count)
+      : reason === undefined
+        ? ""
+        : CHAT_THREAD_WORDS.REPLY;
 
   return {
     root,
-    replies: replies.length,
-    repliers: repliersOf(replies),
-    words: replies.length === 0 ? "" : repliesWords(replies.length),
+    replies: replies.count,
+    repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
+    words,
+    reason,
+    last: lastReplyWords(replies.lastAt, reading.now),
   };
 }
 
@@ -2506,16 +3059,15 @@ function threadMarkOf(line: ManagerChatLine, view: ManagerChatView): ChatThreadM
  * One message of a Manager's chat as its items, each headed by who sent it
  * as a channel's row is: a person's as their line; the Manager's words as
  * its line and what it showed as the set's pictures under them; and, over
- * the Manager's first message of a finished turn, the turn's work folded,
- * as the panel folds it. In the channel (`threads`), its line offers the
- * thread it stands in.
+ * under the Manager's first message of a finished turn, the turn's work
+ * while its long press's Show work holds it open. In the channel (`threads`,
+ * each thread's reason by its root), its line offers the thread it stands in.
  */
 function chatLineItems(
   line: ManagerChatLine,
   view: ManagerChatView,
-  turns: ReadonlyMap<string, AgentTranscriptMessage>,
   reading: ItemsReading,
-  threads: boolean,
+  threads: ChatThreadsReading | undefined,
 ): readonly TranscriptItem[] {
   const { message } = line;
   const base = { place: linePlace(message.id, message.id), depth: 0 };
@@ -2529,8 +3081,9 @@ function chatLineItems(
     joinsAbove: false,
     joinsBelow: false,
     channel: chatSenderOf(message, reading),
-    thread: threads ? threadMarkOf(line, view) : undefined,
+    thread: threads === undefined ? undefined : threadMarkOf(line, view, threads, reading),
     edited: message.editedAt !== null,
+    reactions: message.reactions ?? [],
   } as const;
 
   if (message.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
@@ -2539,7 +3092,7 @@ function chatLineItems(
     return [
       {
         ...said,
-        ...chatSaidFiles(message.text, message.attachments),
+        ...personSaid(message.text, message.attachments.map(chatFileChip)),
         sender: own ? undefined : message.authorName,
         received: !own,
         by: own ? undefined : (message.authorUserId ?? undefined),
@@ -2547,32 +3100,24 @@ function chatLineItems(
     ];
   }
 
-  const fold = chatWorkFold(line, view, turns, reading);
-  // Note that what the Manager showed and kept stands as the set's pictures under its words, and any file it carried as its bytes stands on its bubble, as a person's would.
+  const work = chatWork(line, view, reading);
+  // Note that what the Manager showed and kept stands over its words, as the panel's chat stands it, and any file it carried as its bytes stands on its bubble, as a person's would.
   const media = chatShownMedia(message.attachments.filter(keptChatFile));
   const carried = message.attachments.filter((file) => !keptChatFile(file));
 
   // Note that a message of what it showed alone still stands as a line of no words, since its line carries who sent it and the thread it stands in, so its thread opens as any message's does.
   return [
-    ...fold,
     {
       ...said,
       ...chatSaidFiles(message.text, carried),
+      shown: media.length === 0 ? undefined : media,
       sender: undefined,
       received: true,
       manager: true,
       by: undefined,
+      workShown: work.shown,
     },
-    ...(media.length === 0
-      ? []
-      : [
-          {
-            ...base,
-            place: pieceOf(base.place, TRANSCRIPT_PIECE.MEDIA),
-            kind: TRANSCRIPT_ITEM.MEDIA,
-            media,
-          },
-        ]),
+    ...work.items,
   ];
 }
 
@@ -2594,6 +3139,8 @@ function chatSendingItems(
       depth: 0,
       kind: TRANSCRIPT_ITEM.SAID,
       words: line.text,
+      // Note that a line on its way carries its files' bytes, so its pictures stand as their chips as they will once its row lands, never its marker's words.
+      ...personSaid(line.text, sendingChatAttachments(line.attachments).map(chatFileChip)),
       sender: undefined,
       channel: { name: reading.readerName ?? "", manager: false, userId: reading.readerId },
       received: false,
@@ -2661,8 +3208,6 @@ export function managerChatItems(
   reading: ChatReading,
 ): readonly TranscriptItem[] {
   const read = itemsReading(reading, transcript);
-  // Note that a turn's journal message stands under the turn's id, which a message's work names.
-  const turns = new Map(transcript.map((message) => [message.id, message]));
 
   const fresh = newLineOf(
     view.top,
@@ -2672,7 +3217,10 @@ export function managerChatItems(
 
   const items = view.top.flatMap((line) => [
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
-    ...chatLineItems(line, view, turns, read, true),
+    ...chatLineItems(line, view, read, {
+      reasons: reading.threadReasons ?? NO_REASONS,
+      asks: reading.asks ?? [],
+    }),
   ]);
 
   const newest = view.top.at(-1)?.message;
@@ -2698,7 +3246,7 @@ export function managerChatItems(
     runs,
   );
 
-  if (!reading.writing) return drawn;
+  if (!reading.writing) return inCallGroups(drawn, reading.waitingCalls);
   const last = going.at(-1)?.clientKey ?? newest?.id ?? GREETING_PLACE.message;
   const liveShown = view.live.length > 0 && reading.toggles.liveWork;
 
@@ -2709,17 +3257,97 @@ export function managerChatItems(
   });
 
   // Note that the turn under way says so in the quiet line the chat ends on, never in a row of the Manager's, as the panel's chat ends on it (`managerWorkingLine`), a fold once the turn has done work, whose work stands below it, still moving, while it is open.
-  return [
-    ...drawn,
-    {
-      place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
-      depth: 0,
-      kind: TRANSCRIPT_ITEM.WORKING,
-      words: line?.words ?? WORKING_LINE,
-      chat: true,
-      workShown: view.live.length === 0 ? undefined : liveShown,
+  return inCallGroups(
+    [
+      ...drawn,
+      {
+        place: { ...linePlace(last, last), piece: TRANSCRIPT_PIECE.WORKING },
+        depth: 0,
+        kind: TRANSCRIPT_ITEM.WORKING,
+        words: line?.words ?? WORKING_LINE,
+        chat: true,
+        workShown: view.live.length === 0 ? undefined : liveShown,
+      },
+      ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
+    ],
+    reading.waitingCalls,
+  );
+}
+
+/**
+ * A member's message on an ask's Inbox thread as a line of a Manager's
+ * thread, standing under its writer as their own message, as the panel's
+ * thread lays it: the reader's own trailing, anyone else's at the leading
+ * edge under their name; its answer and words drawn by the page as the
+ * classic thread draws them (`inbox`).
+ */
+function inboxReplyItem(
+  item: Pick<InboxItem, "id">,
+  message: InboxMessage,
+  reading: ItemsReading,
+): TranscriptItem {
+  const userId = message.member?.userId;
+  const own = userId !== undefined && userId === reading.readerId;
+  const name = message.member?.name ?? "";
+
+  return {
+    place: linePlace(message.id, message.id),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.SAID,
+    words: message.text,
+    at: message.createdAt,
+    stamp: undefined,
+    joinsAbove: false,
+    joinsBelow: false,
+    channel: {
+      name,
+      manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
+      userId,
+      address:
+        userId === undefined
+          ? undefined
+          : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
     },
-    ...(liveShown ? workItems(view.live, last, CHAT_WORK_PLACE.LIVE, true, read) : []),
+    inbox: { itemId: item.id, messageId: message.id },
+    sender: own ? undefined : name,
+    received: !own,
+    by: own ? undefined : userId,
+  };
+}
+
+/**
+ * A member's resolve without an answer of an ask a Manager's thread
+ * carries, laid where it was resolved (`chatThreadLines`), as the classic
+ * thread draws it: the note the close carried, where it carried one, as its
+ * writer's message (`inboxReplyItem`), then the quiet line saying who
+ * resolved it without an answer and when (`chatResolveShown`), led by the
+ * resolve's glyph, as the classic thread's line of what happened.
+ */
+function resolvedItems(
+  item: Pick<InboxItem, "id">,
+  resolve: ChatAskResolve,
+  reading: ItemsReading,
+): readonly TranscriptItem[] {
+  const shown = chatResolveShown(resolve, {
+    agentName: "",
+    readerId: reading.readerId,
+    memberName: () => undefined,
+  });
+
+  const when = shown.at === undefined ? "" : ` · ${sinceText(shown.at, reading.now)}`;
+
+  return [
+    ...(resolve.note === undefined ? [] : [inboxReplyItem(item, resolve.note, reading)]),
+    {
+      place: pieceOf(linePlace(resolve.id, resolve.id), TRANSCRIPT_PIECE.NOTICE),
+      depth: 0,
+      kind: TRANSCRIPT_ITEM.NOTICE,
+      notice: {
+        kind: TRANSCRIPT_NOTICE.LINE,
+        mark: NOTICE_MARK.RESOLVED,
+        words: `${shown.who.name} ${shown.did}${when}`,
+      },
+    },
   ];
 }
 
@@ -2728,9 +3356,10 @@ export function managerChatItems(
  * thread tab draws it: the message it hangs on (`root`, by its id), alone in
  * its run, then the rule counting its replies where anyone answered, its
  * replies oldest first in their runs, and the reader's replies on their way
- * after them; none of them offering a thread. None where the root is not
- * among the chat's messages read, as a rewind drops it or an older page holds
- * it.
+ * after them; none of them offering a thread; and New over the reply the
+ * page holds it over (`newLine`), which opens a run of its own. None where
+ * the root is not among the chat's messages read, as a rewind drops it or an
+ * older page holds it.
  */
 export function managerThreadItems(
   view: ManagerChatView,
@@ -2744,34 +3373,79 @@ export function managerThreadItems(
 
   if (rootLine === undefined) return undefined;
   const read = itemsReading(reading, transcript);
-  const turns = new Map(transcript.map((message) => [message.id, message]));
   const replies = view.threads.get(root) ?? [];
   const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
-  const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, turns, read, false);
-  const lines = replies.flatMap((line) => chatLineItems(line, view, turns, read, false));
+  const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, read, undefined);
+  const reason = reading.threadReasons?.get(root);
+
+  // Note that each member's message on an ask's Inbox thread stands among the replies by when it was written, after the root whatever was written before it, as a feed's card lays it.
+  const byId = new Map(replies.map((line) => [line.message.id, line] as const));
+
+  const laid = chatThreadLines(
+    [rootLine.message, ...replies.map((line) => line.message)],
+    reading.asks ?? [],
+  ).filter((line) => line.kind !== CHAT_THREAD_LINE.CHAT || line.message.id !== root);
+
+  // Note that a reply after a line laid in opens its own run, since another stands between it and the run it followed.
+  const opened = new Set(
+    laid.flatMap((line, index) =>
+      line.kind === CHAT_THREAD_LINE.CHAT &&
+      laid[index - 1] !== undefined &&
+      laid[index - 1]?.kind !== CHAT_THREAD_LINE.CHAT
+        ? [line.message.id]
+        : [],
+    ),
+  );
+
+  const lines = laid.flatMap((line) => {
+    if (line.kind === CHAT_THREAD_LINE.INBOX)
+      return [inboxReplyItem(line.item, line.message, read)];
+
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED)
+      return resolvedItems(line.item, line.resolve, read);
+    const reply = byId.get(line.message.id);
+
+    if (reply === undefined) return [];
+
+    return [
+      ...(reply.message.id === reading.newLine ? [newRuleItem(reply.message.id)] : []),
+      ...chatLineItems(reply, view, read, undefined),
+    ];
+  });
 
   const runs = new Map<string, ChatRunPlace>([
     [root, CHAT_RUN_ALONE],
-    ...replies.map((line) => [line.message.id, line.place] as const),
+    ...replies.map(
+      (line) =>
+        [
+          line.message.id,
+          // Note that the reply under New opens a run of its own, under its sender's name, as the panel's thread heads it.
+          opened.has(line.message.id) || line.message.id === reading.newLine
+            ? { ...line.place, opens: true }
+            : line.place,
+        ] as const,
+    ),
     ...sending.map(({ item, place }) => [item.place.message, place] as const),
   ]);
 
+  const count = laid.length;
+
   const rule: readonly TranscriptItem[] =
-    replies.length === 0
+    count === 0
       ? []
       : [
           {
             place: { ...linePlace(root, root), piece: TRANSCRIPT_PIECE.RULE },
             depth: 0,
             kind: TRANSCRIPT_ITEM.RULE,
-            words: repliesWords(replies.length),
+            words: repliesWords(count),
+            reason,
           },
         ];
 
-  return inRuns(
-    [...head, ...rule, ...lines, ...sending.map(({ item }) => item)],
-    reading.now,
-    runs,
+  return inCallGroups(
+    inRuns([...head, ...rule, ...lines, ...sending.map(({ item }) => item)], reading.now, runs),
+    reading.waitingCalls,
   );
 }
 
@@ -2953,9 +3627,12 @@ export function shownPictureIds(items: readonly TranscriptItem[]): readonly stri
     }
 
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-        ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-      );
+      return [
+        ...pictures(item.shown ?? []),
+        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
+          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
+        ),
+      ];
     }
 
     return [];
@@ -2969,6 +3646,8 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
 
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return recordings(item.media);
+
+    if (item.kind === TRANSCRIPT_ITEM.SAID) return recordings(item.shown ?? []);
 
     return item.kind === TRANSCRIPT_ITEM.CALL ? recordings(item.answered) : [];
   });
@@ -2986,9 +3665,12 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
 
     // Note that a picture a sent line kept by its id is read as the agent's shown ones are, through the same door.
     if (item.kind === TRANSCRIPT_ITEM.SAID) {
-      return [...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
-        ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
-      );
+      return [
+        ...keptIds(item.shown ?? []),
+        ...[...(item.pictures ?? []), ...(item.wordPictures?.values() ?? [])].flatMap(
+          ({ pictureId }) => (pictureId === undefined ? [] : [pictureId]),
+        ),
+      ];
     }
 
     return [];
