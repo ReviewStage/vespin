@@ -92,6 +92,9 @@ const PICTURE_SOURCE_UNOFFERED = { failure: PICTURE_SOURCE_FAILURE.UNOFFERED } a
 /** What a picture's source answers while no account is signed in. */
 const PICTURE_SOURCE_SIGNED_OUT = { failure: PICTURE_SOURCE_FAILURE.SIGNED_OUT } as const;
 
+/** What a picture's source answers where the renewal asked for left the account's header as it stood. */
+const PICTURE_SOURCE_UNRENEWED = { failure: PICTURE_SOURCE_FAILURE.UNRENEWED } as const;
+
 interface AccountDependencies {
   settings: SettingsComposer;
 }
@@ -346,15 +349,25 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
    * to a report. Note that the phone asks for a recording's MP4 copy, which
    * the system's player plays, where the service keeps one; a picture is
    * answered as it is.
+   *
+   * Note that a renewal that left the header as it stood, one that timed out,
+   * was refused, or waited on a closed window, answers no source rather than
+   * that header, as the account's own calls retry a 401 only on a credential
+   * that changed (`accountCall`), because the loader would read the same
+   * refusal under it and the player, already told once, would stand stuck.
    */
   const pictureSource = (picture: PictureSourceParams): Effect.Effect<PictureSourceView> =>
     Effect.gen(function* () {
       const current = yield* resolvedCredential(session.credential);
+      const read = current.authorization ?? (() => Effect.succeed(undefined));
+      const refused = picture.renew === true ? yield* read() : undefined;
 
-      if (picture.renew === true) yield* Effect.ignore(current.renew?.() ?? Effect.void);
-      const authorization = yield* current.authorization?.() ?? Effect.succeed(undefined);
+      if (refused !== undefined) yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      const authorization = yield* read();
 
       if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+
+      if (authorization === refused) return PICTURE_SOURCE_UNRENEWED;
 
       return {
         uri: `${serviceOrigin}${picturePathOf(picture)}`,
