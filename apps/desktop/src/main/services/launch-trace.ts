@@ -25,9 +25,17 @@ const GATE_STEP_OP = "launch.gate";
 /** Each step the launch's gate passed, in order, and when; none once the launch's span ended. */
 let passed: { readonly step: GateStep; readonly at: number }[] | undefined = [];
 
+/**
+ * Now, on the process's own clock rather than the wall's, so a launch
+ * through a clock correction still times what it waited.
+ */
+function now(): number {
+  return performance.timeOrigin + performance.now();
+}
+
 /** Hears the launch's gate pass `step` (`GateWatch`), until the launch's span ends. */
 export function watchLaunchGate(step: GateStep): void {
-  passed?.push({ step, at: Date.now() });
+  passed?.push({ step, at: now() });
 }
 
 /**
@@ -57,5 +65,5 @@ export function endLaunchTrace(): void {
     from = at;
   }
 
-  launch.end(Date.now());
+  launch.end(now());
 }
