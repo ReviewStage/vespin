@@ -1,0 +1,6 @@
+install 0 at 68a7e9e9e5
+prof-A11700: run A11700 flow land-rows-probe t0 1796207543 pid 12141 probe-exit-t 84 samples        3
+prof-B11700: run B11700 flow land-rows-probe t0 1796207768 pid 14244 probe-exit-t 62 samples        3
+idle-1x (#11700 build, busy account 1x 190 s): script rc 1, trace MISSING
+  idle-1x holds 60-180 s: 
+  idle-1x holds per minute 60-180 s: 

@@ -1,0 +1,4 @@
+head 68a7e9e9e5 on main /Users/deanstratakos/vespin-ipad-agent/out/sjprof11700ab/maestro:
+audit (iOS 26.5 symbols): 
+cold launch: iPhone 18 Pro 27.2 ; iPad 26.5 ; iPad M5 27.2 
+verdict: 
