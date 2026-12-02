@@ -12,7 +12,7 @@
 
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import type { ReviewThread } from "@repo/features/agent-wire";
-import { landedAnswer } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
 import { useMemo } from "react";
 import { type PullRequestKey, usePullRequestParts } from "./use-pull-request.js";
 
@@ -33,8 +33,8 @@ export interface PullRequestThreads {
 /** The review threads of the pull request `key` names, and the head they stand at. */
 export function usePullRequestThreads(key: PullRequestKey): PullRequestThreads {
   const parts = usePullRequestParts(key, THREAD_PARTS);
-  const conversation = landedAnswer(parts.conversation)?.pullRequest;
-  const headSha = landedAnswer(parts.pullRequest)?.pullRequest?.merging?.headSha;
+  const conversation = heldValue(parts.conversation)?.pullRequest;
+  const headSha = heldValue(parts.pullRequest)?.pullRequest?.merging?.headSha;
 
   const threads = useMemo(
     () => conversation?.conversation.flatMap((entry) => entry.threads ?? []) ?? NO_THREADS,
