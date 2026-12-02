@@ -4790,5 +4790,25 @@ it.effect(
       yield* settled;
       yield* TestClock.adjust("10 seconds");
       assert.deepEqual(store.get("user-dana"), { models: [claude] });
+
+      // Note that a second tab keeping to the same store, as the web's tabs share the settings file, never lays an answer it read earlier over one this tab read after it, neither as its answers are kept nor as it lets them go.
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("3 seconds");
+      const tab = yield* subject({ keptModels });
+      tab.answerKeys([KEPT], [claude]);
+      yield* tab.open;
+      const tabHolds = yield* Scope.make();
+      yield* tab.acts.AGENTS_MODELS_FOLLOW.hold(undefined).pipe(Scope.provide(tabHolds));
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      relaunched.answerKeys([KEPT], [gpt]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("30 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+      yield* Scope.close(tabHolds, Exit.void);
+      yield* settled;
+      assert.deepEqual(store.get("user-dana"), { models: [gpt] });
     }),
 );
