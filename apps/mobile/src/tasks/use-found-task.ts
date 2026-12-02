@@ -8,26 +8,32 @@
  * `useTaskOverview` follows by its id, so the screen says it's still being
  * sought until that read answers, and Task not found only after. Note that
  * the service's word that no task answers to the number is taken at once,
- * while a find the service never answered is asked again a few times, and
- * again when the screen opens anew, rather than kept as Task not found, since
- * a phone off the network would otherwise keep a task it holds out of reach
- * until the app restarts.
+ * while a find the service never answered is asked again a few times, then
+ * stands failed with Try again, rather than kept as Task not found, since a
+ * phone off the network would otherwise keep a task it holds out of reach
+ * until the app restarts. Where the page holds no row of the task, it
+ * stands as a held read does (`@repo/host/held-read`): still sought, never
+ * read and failed, the one state that offers Try again, or answered, where
+ * Task not found.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LINK_DESTINATION, taskNumberOf } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { TASK_CALL_FAILURE } from "@repo/features/tasks-view";
+import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectTaskListStatus, selectWorkspaces } from "@repo/host/app-state-reads";
+import type { ActPortClient } from "@repo/host/contract";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { WINDOW_READ } from "@repo/host/read-window";
 import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 /** The key a number's find is held under, by the account, the workspace and the number. */
@@ -39,17 +45,30 @@ const FIND_RETRIES = 2;
 /** Why a find answered nothing: the service was never reached, which says nothing of whether the task stands. */
 const FIND_UNANSWERED = "The task's number was not answered.";
 
-/** The task a route names, and whether it's still being sought. */
-export interface FoundTask {
-  /** The task's id, as the route named it or as the service found its number; none while sought, or where none was found. */
-  readonly taskId: string | undefined;
-  /** Whether the task is still being sought: its number asked of the service, or its own read not answered yet. */
-  readonly seeking: boolean;
-}
+/**
+ * The task a route names, and where it stands for a page that holds no row
+ * of it, as a held read stands (`HELD_STANDING`): still sought (`NEVER`),
+ * its number asked of the service, or its own read or the list's not
+ * answered yet; answered (`LIVE`), where such a page says Task not found;
+ * or failed (`NEVER_FAILED`), with Try again on what failed, the number's
+ * find, the task's own read, or the list's. Never kept, since a kept row is
+ * drawn.
+ */
+export type FoundTask =
+  | {
+      /** The task's id, as the route named it or as the service found its number; none while sought, or where none was found. */
+      readonly taskId: string | undefined;
+      readonly standing: typeof HELD_STANDING.NEVER | typeof HELD_STANDING.LIVE;
+    }
+  | {
+      readonly taskId: string | undefined;
+      readonly standing: typeof HELD_STANDING.NEVER_FAILED;
+      readonly retry: () => void;
+    };
 
-const NOT_FOUND: FoundTask = { taskId: undefined, seeking: false };
+const NOT_FOUND: FoundTask = { taskId: undefined, standing: HELD_STANDING.LIVE };
 
-const SEEKING: FoundTask = { taskId: undefined, seeking: true };
+const SEEKING: FoundTask = { taskId: undefined, standing: HELD_STANDING.NEVER };
 
 /** A held task as a route's name finds it: its id, and the workspace its number counts in. */
 export interface HeldTaskNamed {
@@ -60,18 +79,58 @@ export interface HeldTaskNamed {
 /** No held task named: what a route naming none, or one the list doesn't hold, answers. */
 const NONE_NAMED: readonly HeldTaskNamed[] = [];
 
-/**
- * Whether a task's own description read hasn't answered with it or with its
- * absence, by its id. Note that a read that failed is still sought, since the
- * host reads it again, so a passing failure never says Task not found.
- */
-function documentUnread(state: AppStateSnapshot, taskId: string): boolean {
-  return state[LIVE_READ.HELD_TASK][taskId]?.rows === undefined;
-}
-
 /** The account signed in, whose finds are held under it; none while signed out, or for an account stored with no id. */
 function selectAccountId(state: AppStateSnapshot): string | undefined {
   return signedInAccountId(state.account);
+}
+
+/** Says on the console a read asked again that did not go; the page still offers Try again. */
+function retryLost(cause: unknown): void {
+  console.error("Reading the task again did not go.", cause);
+}
+
+/**
+ * Where a task the list holds no row of stands, by `own`, its own read's
+ * standing (none for a number named with no workspace, which has no read of
+ * its own), and `list`, the list's read: failed where its own read failed,
+ * or the list's did with its own unanswered, each with Try again on what
+ * failed; answered once its own read and the list's both have, since a list
+ * still read may yet hold it; sought until then.
+ */
+function unlistedFound(
+  taskId: string,
+  own: HeldRead<unknown>["standing"] | undefined,
+  list: TasksView["listStatus"],
+  acts: ActPortClient,
+): FoundTask {
+  if (own === HELD_STANDING.NEVER_FAILED) {
+    return {
+      taskId,
+      standing: HELD_STANDING.NEVER_FAILED,
+      retry: () => {
+        acts[ACT_KIND.TASKS_HELD_RETRY]({ taskId }).catch(retryLost);
+      },
+    };
+  }
+
+  const answered = own !== HELD_STANDING.NEVER;
+
+  if (list === TASKS_READ.FAILED && !answered) {
+    return {
+      taskId,
+      standing: HELD_STANDING.NEVER_FAILED,
+      retry: () => {
+        acts[ACT_KIND.TASKS_REFRESH]().catch(retryLost);
+      },
+    };
+  }
+
+  const standing =
+    answered && (list === TASKS_READ.READY || list === TASKS_READ.FAILED)
+      ? HELD_STANDING.LIVE
+      : HELD_STANDING.NEVER;
+
+  return { taskId, standing };
 }
 
 /**
@@ -166,14 +225,36 @@ export function useFoundTask(named: string | undefined, workspace: string | unde
   // Note that a task the list doesn't hold, named by its id or found by its number, opens from its own read, which is sought until it answers.
   const unlisted = listed === undefined && taskId !== undefined && (number === undefined || finds);
 
-  const { data: unread } = useQuery({
+  const own = useHeld(
+    useCallback(
+      (state: AppStateSnapshot) =>
+        unlisted && taskId !== undefined ? state[LIVE_READ.HELD_TASK][taskId] : undefined,
+      [unlisted, taskId],
+    ),
+  );
+
+  const { data: list = TASKS_READ.IDLE } = useQuery({
     ...appStateQuery,
-    select: (state) => (unlisted && taskId !== undefined ? documentUnread(state, taskId) : false),
+    select: selectTaskListStatus,
   });
 
   if (named === undefined) return NOT_FOUND;
 
   if (finds && found.isPending) return SEEKING;
 
-  return { taskId, seeking: unread === true };
+  // Note that a find answered once keeps its answer where asking again fails.
+  if (finds && found.isError && found.data === undefined) {
+    return {
+      taskId: undefined,
+      standing: HELD_STANDING.NEVER_FAILED,
+      retry: () => void found.refetch(),
+    };
+  }
+
+  if (listed !== undefined) return { taskId, standing: HELD_STANDING.LIVE };
+
+  // Note that the service's word that no task answers to the number is taken at once.
+  if (taskId === undefined) return NOT_FOUND;
+
+  return unlistedFound(taskId, unlisted ? own.standing : undefined, list, acts);
 }

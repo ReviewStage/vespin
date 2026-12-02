@@ -1221,10 +1221,13 @@ interface PageRows {
 /**
  * The tasks a task's page draws, the one `taskId` names, its sub-tasks, and
  * those `related` names, newest first (`TASK_WINDOW.PAGE`), and every agent
- * on any of them, the archived among them, first started first; none of
- * either before a task is named, or while `reading` is false.
+ * on any of them, the archived among them, first started first. While
+ * `reading` is false, `task` alone, as the list holds it, with the tasks
+ * `related` names read by their keys, which builds no query over the
+ * account's rows, so the push waits on none, and no agent.
  */
 function usePageRows(
+  task: TaskSummary | undefined,
   taskId: string | undefined,
   related: readonly string[],
   reading: boolean,
@@ -1233,13 +1236,23 @@ function usePageRows(
     taskId === undefined || !reading ? undefined : { kind: TASK_WINDOW.PAGE, taskId, related },
   );
 
+  const relatedRows = useTaskRowsOf(reading ? NO_TASK_IDS : related);
   const taskIds = useIdsOf(tasks);
 
   const agents = useAgentWindow(
     taskIds.length === 0 ? undefined : { kind: AGENT_WINDOW.ON_TASKS, taskIds, archived: true },
   );
 
-  return { tasks, agents };
+  // Note that until its rows are read, the page stands on the task and the tasks it names as the list holds them, but for a sub-task among them, which would stand its Sub-tasks with that child alone until they are read.
+  const held = useMemo(
+    () =>
+      task === undefined
+        ? NO_TASKS
+        : [task, ...relatedRows.filter(({ parentTaskId }) => parentTaskId !== task.id)],
+    [task, relatedRows],
+  );
+
+  return { tasks: reading || task === undefined ? tasks : held, agents };
 }
 
 /**
@@ -1306,25 +1319,19 @@ export function useTaskOverview(
 
   // Note that the page reads only the tasks it draws, the task, its parent, its sub-tasks, and those it waits on and holds up, and only their agents and its own agents' pull requests, so a change to any other of the account's tasks or agents, as a working agent's turn makes, draws the page nothing again.
   const heldRow = useTaskRow(listedId);
-  const parentId = heldRow?.parentTaskId;
   const read = held?.document;
   const relatedDocument = read !== undefined && "task" in read ? read.task : undefined;
+  const parentId = heldRow?.parentTaskId;
+  // Note that the tasks it waits on and holds up are the row's, as the list keeps them, and the description's only from a service before rows carried them.
+  const blockedBy = heldRow?.blockedBy ?? relatedDocument?.blockedBy;
+  const blocks = heldRow?.blocks ?? relatedDocument?.blocks;
 
-  const { tasks: pageTasks, agents: listedAgents } = usePageRows(
-    taskId,
-    [
-      ...(parentId === undefined ? [] : [parentId]),
-      ...(relatedDocument?.blockedBy ?? []),
-      ...(relatedDocument?.blocks ?? []),
-    ],
-    reading,
+  const related = useMemo(
+    () => [...(parentId === undefined ? [] : [parentId]), ...(blockedBy ?? []), ...(blocks ?? [])],
+    [parentId, blockedBy, blocks],
   );
 
-  // Note that until its rows are read, the page stands on the task alone, as the list holds it.
-  const tasks = useMemo(
-    () => (reading || heldRow === undefined ? pageTasks : [heldRow]),
-    [reading, heldRow, pageTasks],
-  );
+  const { tasks, agents: listedAgents } = usePageRows(heldRow, taskId, related, reading);
 
   const pullRequests = useAgentPullRequestsOnTasks(
     taskId === undefined || !reading ? NO_TASK_IDS : [taskId],
@@ -1422,11 +1429,6 @@ export function useTasksReadStatus() {
   });
 
   return status;
-}
-
-/** Whether the host has read the task list once, so a task it does not hold is one that is not there rather than one still on its way. */
-export function useTasksRead(): boolean {
-  return useTasksReadStatus() === TASKS_READ.READY;
 }
 
 /**
