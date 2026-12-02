@@ -501,11 +501,23 @@ function meets(
  * place of all of it.
  */
 function toldTranscript(
-  was: AppTranscript | undefined,
+  stood: AppTranscript | undefined,
   page: AgentTranscriptPage,
   queueRevision: number | undefined,
   read: AppTranscriptRead | undefined,
+  drawsGaps: boolean,
 ): AppTranscript {
+  // Note that where the windows draw no gap, a newest page standing past the messages held replaces them, as before gaps, so none goes unread between those drawn.
+  const was =
+    !("failure" in page) &&
+    page.newest === true &&
+    !drawsGaps &&
+    stood !== undefined &&
+    stood.messages.length > 0 &&
+    !meets(stood.messages, page)
+      ? { pages: stood.pages, messages: [] }
+      : stood;
+
   const pages = was?.pages ?? 0;
 
   if ("failure" in page) {
@@ -868,6 +880,7 @@ export function followTranscript<Key>(
   key: Key,
   reads: TranscriptReads,
   held: HeldTranscript,
+  drawsGaps: boolean,
 ): Effect.Effect<void> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -883,7 +896,7 @@ export function followTranscript<Key>(
       // Note that a page that could not be read is laid over what stands as it stood, a window kept from an earlier launch still kept, while one the account no longer reaches is the service's word and replaces it (`keptTranscripts`' `denied`).
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => {
-          const told = toldTranscript(held.rows(), page, revision, read);
+          const told = toldTranscript(held.rows(), page, revision, read, drawsGaps);
 
           return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
             ? held.redrawn(told)

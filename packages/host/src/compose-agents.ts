@@ -408,6 +408,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptPullRequests?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
+  /** Whether the windows draw a chat's and a transcript's gaps (`DrawsGaps`); none lays a newest page past what is held in its place. */
+  drawsGaps?: boolean;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
   inboxKeeping?: InboxKeeping;
   /** The kinds the task list's plans and agents stand in (`taskListKinds`), every write to an agent drawn over the agents'; in memory where none is named. */
@@ -659,6 +661,7 @@ export function composeAgents(
                       asked(client.messagesNow(key.agentId, after, key.callId, true)),
                   },
                   held,
+                  dependencies.drawsGaps === true,
                 ),
               ),
           ),
@@ -770,6 +773,7 @@ export function composeAgents(
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
       held: dependencies.held,
+      drawsGaps: dependencies.drawsGaps === true,
     });
 
     const managerThreads = yield* heldManagerThreads({

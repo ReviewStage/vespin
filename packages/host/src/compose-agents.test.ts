@@ -5626,3 +5626,54 @@ it.effect(
       assert.deepEqual(stepsOf(), [...seqs(60, 11).toReversed(), ...seqs(200, 151).toReversed()]);
     }),
 );
+
+it.effect(
+  "where the windows draw no gap, a newest page standing past what a Manager's chat or an agent's transcript holds replaces it, as before gaps, so no message goes unread between those drawn",
+  () =>
+    Effect.gen(function* () {
+      const {
+        acts,
+        live,
+        managerChats,
+        held,
+        sealTranscript,
+        pageNow: script,
+        pageNewest,
+      } = yield* subject({ drawsGaps: false });
+
+      const chat = () => managerChats().at(-1)?.[AGENT_ID]?.rows;
+
+      live.managerChat.set({ messages: chatRows(200, 150) });
+      yield* acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      live.managerChat.set({ messages: chatRows(400, 350) });
+      yield* nextPoll;
+      assert.deepEqual(
+        chat()?.messages.map((message) => message.seq),
+        seqs(400, 351),
+      );
+      assert.equal(chat()?.before, 351);
+      assert.equal(chat()?.gaps, undefined);
+
+      const stepsOf = () =>
+        held()
+          .at(-1)
+          ?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(stepsPage(60, 11, "10"));
+      script(pageNow("60:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 60);
+      yield* settled;
+
+      pageNewest({ ...stepsPage(200, 151, "150"), rewound: 1 });
+      script({ ...pageNow("200:0", { holds: true }), rewound: 1 });
+      transcriptRows(live, 200, 2);
+      yield* nextPoll;
+      assert.deepEqual(stepsOf(), seqs(200, 151).toReversed());
+      assert.equal(held().at(-1)?.before, "150");
+      assert.equal(held().at(-1)?.gaps, undefined);
+    }),
+);

@@ -121,6 +121,8 @@ export interface ManagerChatFollowDependencies {
   readonly tell: (held: AppManagerChats) => void;
   /** Where the account keeps each chat's newest page across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** Whether the windows draw a chat's gaps (`DrawsGaps`), so a newest page past the messages held is laid after them; none replaces them with it. */
+  readonly drawsGaps?: boolean | undefined;
 }
 
 /** A person's message sent to a Manager's chat, as the service is asked it. */
@@ -292,6 +294,7 @@ function heldPart({ messages, before, gaps }: AppManagerChat): AppManagerChat {
 function withNewestPage(
   held: AppManagerChat | undefined,
   page: ManagerChatPageView,
+  drawsGaps: boolean,
 ): AppManagerChat {
   const oldest = page.messages.at(-1)?.seq;
   const newest = held === undefined ? undefined : newestSeq(held);
@@ -302,6 +305,8 @@ function withNewestPage(
   const kept = heldPart(held);
 
   if (oldest > newest) {
+    if (!drawsGaps) return page;
+
     return {
       ...kept,
       messages: [...page.messages, ...held.messages],
@@ -423,7 +428,9 @@ function followChat(
           return refused ? answers.refused(cause) : answers.unanswered(cause);
         }
 
-        answers.answered(drawn(agentId, withNewestPage(answers.rows(), page)));
+        answers.answered(
+          drawn(agentId, withNewestPage(answers.rows(), page, dependencies.drawsGaps === true)),
+        );
       }),
   });
 }
