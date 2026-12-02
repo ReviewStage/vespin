@@ -9,10 +9,12 @@
  * sort them otherwise (`MANAGER_SORT`, `sortedManagers`): by when each last
  * moved, by name, or by when each was started, the default. The ones the
  * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
- * its pin stands.
+ * its pin stands. A member's Chief of Staff is their own Manager, never
+ * one the workspace shares, so it is left out of the list and found apart
+ * (`chiefOfStaffOf`).
  */
 
-import { AGENT_KIND, type AgentSummary, type ListedAgent } from "./agent-wire.js";
+import { AGENT_KIND, type AgentSummary, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { readsUnread } from "./read-mark.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -21,7 +23,7 @@ import type { TaskAgentPin } from "./task-wire.js";
 /** An agent as a list of Managers reads it: who it is, where, whether archived, and when it started. */
 type ListedManager = Pick<
   ListedAgent,
-  "id" | "kind" | "taskId" | "workspaceId" | "archivedAt" | "createdAt"
+  "id" | "kind" | "managerRole" | "taskId" | "workspaceId" | "archivedAt" | "createdAt"
 >;
 
 /** Newest started first, and by id among those started at one instant. */
@@ -88,7 +90,7 @@ export function isManager(agent: Pick<AgentSummary, "kind" | "taskId">): boolean
   return agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 }
 
-/** The unarchived Managers of `workspaceId` among `listed`, newest started first. */
+/** The unarchived Managers `workspaceId` shares among `listed`, newest started first: every one but a member's Chief of Staff. */
 export function workspaceManagersOf<Agent extends ListedManager>(
   listed: readonly Agent[],
   workspaceId: string,
@@ -96,9 +98,39 @@ export function workspaceManagersOf<Agent extends ListedManager>(
   return listed
     .filter(
       (agent) =>
-        isManager(agent) && agent.workspaceId === workspaceId && agent.archivedAt === undefined,
+        isManager(agent) &&
+        agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF &&
+        agent.workspaceId === workspaceId &&
+        agent.archivedAt === undefined,
     )
     .toSorted(newestFirst);
+}
+
+/** An agent as a member's Chief of Staff is found among: what it is, where, and whose. */
+type ServingManager = Pick<
+  ListedAgent,
+  "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
+>;
+
+/**
+ * The Chief of Staff of `workspaceId` among `listed` that serves `userId`,
+ * archived or not, or none. Note that the wire never says whom a Chief of
+ * Staff serves (`serves_user_id` stays in the service), so it is found by
+ * who owns it, since a Chief of Staff is made under the account of the
+ * member it serves; a workspace holds one per member (`agent_chief_of_staff`).
+ */
+export function chiefOfStaffOf<Agent extends ServingManager>(
+  listed: readonly Agent[],
+  workspaceId: string,
+  userId: string,
+): Agent | undefined {
+  return listed.find(
+    (agent) =>
+      isManager(agent) &&
+      agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+      agent.workspaceId === workspaceId &&
+      agent.startedBy?.userId === userId,
+  );
 }
 
 /** Whether a Manager's chat reads unread for the reader (`read-mark.ts`): marked so by hand (Mark as unread), or said something after their mark of it; never a coder's, whose row carries no mark. */
