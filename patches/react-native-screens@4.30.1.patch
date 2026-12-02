@@ -265,7 +265,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..aa1151bd2f98c14111b3e9d8231915c6
  {
    [_controller.searchBar resignFirstResponder];
 diff --git a/ios/gamma/split/RNSSplitHostController.mm b/ios/gamma/split/RNSSplitHostController.mm
-index c7d2db75965d2cd661d9a56922d4d201a89564c1..511c4798355fa86cce54909b734ba35971499eb4 100644
+index c7d2db75965d2cd661d9a56922d4d201a89564c1..32dcdb88d8826e7eac84b6ee9405067613ad28f0 100644
 --- a/ios/gamma/split/RNSSplitHostController.mm
 +++ b/ios/gamma/split/RNSSplitHostController.mm
 @@ -130,6 +130,7 @@ static const NSInteger maxNumberOfInspectors = 1;
@@ -316,15 +316,16 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..511c4798355fa86cce54909b734ba359
 +
 +// Vespin: each column is also laid out again with the display mode, as a change of its bar's standing used to lay it
 +// out, so a column whose size changes with the mode never keeps the size it had before (a page laid out at the
-+// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And a column under
++// whole window inside its column, after an upright iPad, standing the page alone, turned wide). And the page under
 +// an overlay is out of reach of VoiceOver and the accessibility tree while the overlay stands, as a sheet's
-+// presenter is: the page under the list or the sidebar, and the list under the sidebar.
++// presenter is, under the list alone or the sidebar and the list, which stand beside each other over it, so the list
++// stays in reach beside the sidebar.
 +- (void)vespinUpdateColumnNavBarsForDisplayMode:(UISplitViewControllerDisplayMode)displayMode
 +{
 +  BOOL hidden = [self vespinHidesColumnNavBarsInDisplayMode:displayMode];
 +  BOOL expandedTriple = self.style == UISplitViewControllerStyleTripleColumn && !self.isCollapsed;
-+  BOOL sidebarOver = expandedTriple && displayMode == UISplitViewControllerDisplayModeTwoOverSecondary;
-+  BOOL pageUnder = sidebarOver || (expandedTriple && displayMode == UISplitViewControllerDisplayModeOneOverSecondary);
++  BOOL pageUnder = expandedTriple && (displayMode == UISplitViewControllerDisplayModeOneOverSecondary ||
++                                      displayMode == UISplitViewControllerDisplayModeTwoOverSecondary);
 +
 +  const UISplitViewControllerColumn columns[] = {UISplitViewControllerColumnSupplementary,
 +                                                 UISplitViewControllerColumnSecondary};
@@ -338,8 +339,7 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..511c4798355fa86cce54909b734ba359
 +    [navigationController setNavigationBarHidden:hidden animated:NO];
 +    [navigationController.view setNeedsLayout];
 +    [navigationController.topViewController.view setNeedsLayout];
-+    navigationController.view.accessibilityElementsHidden =
-+        column == UISplitViewControllerColumnSecondary ? pageUnder : sidebarOver;
++    navigationController.view.accessibilityElementsHidden = column == UISplitViewControllerColumnSecondary && pageUnder;
 +  }
  }
  

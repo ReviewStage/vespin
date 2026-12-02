@@ -291,8 +291,8 @@ patchedDependencies:
 # showing the list over it (`apps/mobile/src/split-columns.tsx`); it lays each
 # column out again with every display mode, so none keeps the size it had
 # before (a page laid out at the whole window inside its column after an
-# upright iPad turned wide), and keeps a column under an overlay out of the
-# accessibility tree while the overlay stands. And UIKit's
+# upright iPad turned wide), and keeps the page out of the accessibility tree
+# while the list, or the sidebar and the list beside it, stand over it. And UIKit's
 # `showColumn:` does nothing for the supplementary column while the sidebar
 # stands over it, so a place picked in an upright iPad's sidebar never
 # uncovered its list; the patch hides the sidebar instead (`hideColumn:`).

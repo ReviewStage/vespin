@@ -159,7 +159,7 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         onExpand={onExpand}
         primaryBackgroundStyle="sidebar"
         displayModeButtonVisibility="automatic"
-        presentsWithGesture
+        presentsWithGesture={sidebar.presentsWithGesture}
         topColumnForCollapsing="secondary"
         columnMetrics={widths}
         preferredSplitBehavior={sidebar.behavior}

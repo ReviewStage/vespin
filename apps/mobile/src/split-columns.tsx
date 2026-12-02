@@ -466,6 +466,8 @@ export function useSplitSidebar(listAside: boolean) {
     listStands: !collapsed && !listAside && LIST_BESIDE_MODES.has(mode),
     /** How the split view stands its sidebar and list beside the page, by the window's shape. */
     behavior: upright ? SPLIT_BEHAVIOR.UPRIGHT : SPLIT_BEHAVIOR.WIDE,
+    /** Whether a swipe brings the sidebar and the list in and out, as the system's own does: never while the list alone stands over the page, so a swipe across a row reaches the row's own swipe acts, as Mail's list over a message keeps them, rather than bringing the sidebar over the list (run 46914533565's managers lane). */
+    presentsWithGesture: mode !== DISPLAY_MODE.ONE_OVER,
     /** The display mode the window's shape asks for: the page alone upright; wide, the one a pick in a folded sidebar asked for, or the system's own choice. */
     preferred: upright ? DISPLAY_MODE.PAGE_ALONE : (aside ?? DISPLAY_MODE.AUTOMATIC),
     props: {
