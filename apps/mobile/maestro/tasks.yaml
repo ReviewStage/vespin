@@ -66,15 +66,25 @@ env:
 # A long press offers Done under the row menu's Status, as the panel's row
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
-# Note that a row may stand below the fold of a short window, the folded
+# Note that the menu is waited for by an item only a menu stands, and its
+# Status is taken as the last in Maestro's tree (`index: -1`), as
+# `tasks-headers.yaml` takes its menu's New section, because every row's
+# status ring is heard as Status too, and a tap on Status over the menu went
+# to the first row's ring behind it, which put the menu away (run
+# 46764081866, iPhone and Duo); a ring found as its row's child went to the
+# row's title, a second element of its name, with no ring under it (run
+# 46782648274).
+# Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
     file: subflows/row-menu.yaml
     env:
       ROW: Launch checklist
-      ITEM: Status
+      ITEM: Rename
 - takeScreenshot: tasks-menu
-- tapOn: "Status"
+- tapOn:
+    text: "Status"
+    index: -1
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -102,8 +112,10 @@ env:
           file: subflows/row-menu.yaml
           env:
             ROW: Usage alerts
-            ITEM: Status
-      - tapOn: "Status"
+            ITEM: Rename
+      - tapOn:
+          text: "Status"
+          index: -1
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
