@@ -222,7 +222,7 @@ async function paste(token: string): Promise<void> {
 test("with no token the row offers Add, and a token pasted into the field is sent once and drawn as the service's facts on the row", async () => {
   await mountAndOpen();
   assert.equal(dialog().querySelector("h2")?.textContent, "Personal access token");
-  assert.match(dialog().textContent ?? "", /Create a classic token with repo tickedOpen GitHub/u);
+  assert.match(dialog().textContent ?? "", /Create a classic tokenOpen GitHub/u);
 
   const input = tokenField() ?? assert.fail("no token field");
   assert.equal(input.type, "password");
