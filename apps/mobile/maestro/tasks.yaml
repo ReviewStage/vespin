@@ -67,13 +67,13 @@ env:
 # menu does, and a swipe from the trailing edge reveals Mark done; either way
 # the row leaves the list once it is pressed.
 # Note that the menu is waited for by an item only a menu stands, and its
-# Status is taken as the last in Maestro's tree (`index: -1`), as
-# `tasks-headers.yaml` takes its menu's New section, because every row's
-# status ring is heard as Status too, and a tap on Status over the menu went
-# to the first row's ring behind it, which put the menu away (run
-# 46764081866, iPhone and Duo); a ring found as its row's child went to the
-# row's title, a second element of its name, with no ring under it (run
-# 46782648274).
+# Status is taken as the one nearest under its Mark as read or unread,
+# because every row's status ring is heard as Status too, and a tap on
+# Status over the menu went to the first row's ring behind it, which put the
+# menu away (run 46764081866, iPhone and Duo). Neither the last in the tree,
+# which Maestro ranks by place, so a ring under the menu stood last, nor a
+# ring found as its row's child, which went to the row's title (run
+# 46782648274), takes the menu's own.
 # Note too that a row may stand below the fold of a short window, the folded
 # iPhone Duo's, so the list is scrolled to it.
 - runFlow:
@@ -84,7 +84,7 @@ env:
 - takeScreenshot: tasks-menu
 - tapOn:
     text: "Status"
-    index: -1
+    below: "Mark as (un)?read"
 - tapOn: "Done"
 - assertNotVisible: "Launch checklist"
 # Note that a swipe on a split view's sidebar reads as a tap under Maestro's
@@ -115,7 +115,7 @@ env:
             ITEM: Rename
       - tapOn:
           text: "Status"
-          index: -1
+          below: "Mark as (un)?read"
       - tapOn: "Done"
 - assertNotVisible: "Usage alerts"
 - takeScreenshot: tasks-marked-done
