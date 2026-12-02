@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { BOOT_BOUNDS, BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
@@ -152,6 +152,25 @@ it.layer(getTestDB())("an agent's first launch", (it) => {
           );
           assert.ok(!lapsed.some((boot) => boot.agentId === agentId));
         }
+      }),
+  );
+
+  it.effect(
+    "stands handing off where a Stop came once its first message was claimed to send, since the send still goes",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agentId } = yield* openAccount;
+        yield* beginAgentBoot(agentId, AT, firstLine(userId));
+        yield* agentBootRunnerUp(agentId, past(1_000), 1);
+        yield* claimQueueHead(agentId);
+
+        // Note that the Stop lands at the instant the claim was taken, which the test clock holds.
+        yield* pauseQueueForStop(agentId, yield* DateTime.nowAsDate);
+
+        assert.deepEqual(
+          Option.map(yield* agentBootOf(agentId), (boot) => boot.phase),
+          Option.some(BOOT_PHASE.HANDING_OFF),
+        );
       }),
   );
 

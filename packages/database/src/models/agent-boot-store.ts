@@ -51,6 +51,8 @@ import { agentTable } from "../schemas/agent.js";
 import { agentBootTable } from "../schemas/agent-boot.js";
 import { queuedMessage } from "../schemas/agent-queue.js";
 import {
+  agentQueueNow,
+  claimedAt,
   pauseInLock,
   type QueuedLine,
   queueHandsOnInLock,
@@ -454,7 +456,11 @@ export function agentBootHandedOff(agentId: string, at: Date): AgentBootEffect<v
  * transaction, since the paused queue hands nothing on: the boot ends as
  * the Stop asked, its first message kept for Resume, rather than standing
  * until the sweep fails it. A boot still under way is left to come up,
- * which settles it the same way (`agentBootRunnerUp`).
+ * which settles it the same way (`agentBootRunnerUp`). Note that a hand-off
+ * whose message stands claimed at `at` is left handing off, because the
+ * pause stops no send already on its way: its turn opens, and ends the
+ * hand-off, as one the Stop never reached, rather than the agent reading
+ * as stopped meanwhile.
  */
 export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<void> {
   return Effect.asVoid(
@@ -462,7 +468,14 @@ export function pauseQueueForStop(agentId: string, at: Date): AgentBootEffect<vo
       agentId,
       Effect.gen(function* () {
         const paused = yield* pauseInLock(agentId, QUEUE_PAUSE.STOPPED);
-        yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
+
+        const sending = (yield* agentQueueNow(agentId)).messages.some((message) =>
+          claimedAt(message, at),
+        );
+
+        if (!sending) {
+          yield* moved(agentId, { from: [BOOT_PHASE.HANDING_OFF], to: BOOT_PHASE.READY, at });
+        }
 
         return paused;
       }),
