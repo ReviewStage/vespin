@@ -233,10 +233,6 @@
       "flows": ["inbox-feed", "inbox-feed-large"]
     },
     {
-      "paths": ["apps/mobile/modules/native-interactions/"],
-      "flows": ["inbox-feed", "navigation", "skeleton", "transcript-open"]
-    },
-    {
       "paths": [
         "apps/mobile/src/screens/inbox-remind.tsx",
         "packages/ui-native/src/remind-sheet.tsx",
@@ -595,7 +591,14 @@
         "apps/mobile/modules/native-interactions/",
         "packages/ui-native/src/interactions.ts"
       ],
-      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "large-titles",
+        "settings-memory",
+        "inbox-feed"
+      ]
     },
     {
       "paths": [
