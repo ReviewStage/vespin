@@ -94,35 +94,10 @@ import { heldStill } from "./landing-paint.js";
 import { DemoPointer, usePointer } from "./landing-pointer.js";
 import { MINUTE, STORY_NOW, still, useStory, useTimeline, useTyping } from "./landing-story.js";
 
-/**
- * landing-scenes.tsx -- the landing's moving screens: the app's own components, composed as the panel composes them, stepping through a short story each.
- *
- * Every scene is drawn from `@repo/ui`'s parts in the panel's own
- * arrangement, at the profile the screen stands for: a Mac window draws at
- * the desktop's, the phone at the site's on a phone. The Inbox answers an
- * agent's question in the draft under it; a task's page shows its agent's
- * log, folded calls and all, starting another agent and trading messages
- * with it, the plan's sub-tasks beside it; an automation's page fires a run;
- * the phone holds the same Inbox; and the composer's model menu stands
- * open over Claude's models on a plan and GPT on an API key, still; and a
- * Slack mention and the `vespin` command each start an agent. None is
- * pressed: each other scene plays its story on a clock that
- * runs only while it is on screen (`landing-story.ts`). The Inbox and the
- * task are close-ups cut to the panel their story happens in, so they play
- * only from their telling moment, the ask and the hand-off.
- */
-
-/** How long each scene holds a step, in milliseconds. */
 const BEAT = { AGENTS: 1800, RUNS: 1700, STARTS: 1600 } as const;
 
-/**
- * The team scene's story: how many steps it plays, the last its log draws
- * (held a beat), and the step the log turns over on, scrolling its finished
- * turn away to the opening it starts from, so the loop has no cut.
- */
 const AGENTS_STORY = { STEPS: 9, LAST: 6, TURN: 8 } as const;
 
-/** The scenes the landing plays, by the feature each shows. */
 export const LANDING_SCENE = {
   INBOX: "inbox",
   AGENTS: "agents",
@@ -134,10 +109,8 @@ export const LANDING_SCENE = {
 
 export type LandingScene = (typeof LANDING_SCENE)[keyof typeof LANDING_SCENE];
 
-/** The Mac app's own surface, which a window's screen is drawn at. */
 const DESKTOP_SURFACE = surfaceAttributes(PROFILE.DESKTOP, THEME.DARK);
 
-/** An agent as a comment's writer: its name on the square of the harness it runs in. */
 function agentAuthor(name: string): CommentAuthor {
   return {
     name,
@@ -146,7 +119,6 @@ function agentAuthor(name: string): CommentAuthor {
   };
 }
 
-/** A pill naming an agent, its face before its name, wrapping where it stands in words (`fit`). */
 function AgentPill({
   name,
   look = INLINE_REF_LOOK.PILL,
@@ -167,7 +139,6 @@ function AgentPill({
   );
 }
 
-/** The Mac app's window: the desktop's surface holding `children` as the app on show. */
 function DesktopWindow({
   label,
   children,
@@ -184,7 +155,6 @@ function DesktopWindow({
   );
 }
 
-/** What a line of the Inbox asks: a decision, a to-do, or one that is settled. */
 const LINE = {
   DECIDE: "decide",
   DO: "do",
@@ -199,7 +169,6 @@ const LINE_GLYPH: Readonly<Record<Line, ReactNode>> = {
   [LINE.SETTLED]: <CheckIcon />,
 };
 
-/** One of the Inbox's items: its task, what it asks, its last line, and where the reader stands with it. */
 type InboxItem = {
   readonly id: string;
   readonly task: string;
@@ -212,7 +181,6 @@ type InboxItem = {
   readonly current?: boolean;
 };
 
-/** An Inbox row as the panel draws it: the task above, the ask's glyph before its last line, its age beside the title. */
 function InboxRow({ item }: { item: InboxItem }): React.JSX.Element {
   const open = item.kind !== LINE.SETTLED;
 
@@ -245,7 +213,6 @@ function InboxRow({ item }: { item: InboxItem }): React.JSX.Element {
   );
 }
 
-/** The question the Inbox's story turns on, its options, the one the reader picks, and the note they send with it. */
 const QUESTION = {
   TITLE: "Who can withdraw an invite?",
   TASK: "Teammate invitations",
@@ -318,7 +285,6 @@ const OTHER_ITEMS: readonly InboxItem[] = [
   },
 ];
 
-/** The Inbox's items at `step` of the story: the question arriving on top, opened, and settled once answered. */
 function inboxItems(step: number): readonly InboxItem[] {
   if (step < 1) return OTHER_ITEMS;
   const answered = step >= 5;
@@ -338,7 +304,6 @@ function inboxItems(step: number): readonly InboxItem[] {
   return [question, ...OTHER_ITEMS];
 }
 
-/** The thread's path in its bar: its task, then the agent that asked. */
 function ThreadPath(): React.JSX.Element {
   return (
     <Breadcrumbs
@@ -351,7 +316,6 @@ function ThreadPath(): React.JSX.Element {
   );
 }
 
-/** The ask's options as the thread holds them, `picked` checked; numbered while they wait on the reader. */
 function AskChoices({
   picked,
   readOnly,
@@ -373,7 +337,6 @@ function AskChoices({
   );
 }
 
-/** A composer's body: its one field, empty but for `placeholder` or holding `words`. */
 function ComposerField({
   label,
   placeholder,
@@ -383,7 +346,6 @@ function ComposerField({
   label: string;
   placeholder: string;
   words?: string | undefined;
-  /** Whether the story is typing `words`, which a caret follows. */
   typing?: boolean | undefined;
 }): React.JSX.Element {
   return (
@@ -404,7 +366,6 @@ function ComposerField({
   );
 }
 
-/** A reply's composer: its field over its foot of attach, dictate, and send. */
 function ReplyComposer({
   placeholder,
   words,
@@ -415,7 +376,6 @@ function ReplyComposer({
   placeholder: string;
   words?: string | undefined;
   sendable: boolean;
-  /** Whether the story is typing `words`, which a caret follows. */
   typing?: boolean | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -432,7 +392,6 @@ function ReplyComposer({
   );
 }
 
-/** The reader's draft under the question: its options in the composer, a note, and the new thread's choice. */
 function DraftAnswer({
   picked,
   note,
@@ -440,7 +399,6 @@ function DraftAnswer({
 }: {
   picked: boolean;
   note: string;
-  /** Whether the story is typing `note`. */
   typing: boolean;
 }): React.JSX.Element {
   return (
@@ -468,11 +426,6 @@ function DraftAnswer({
   );
 }
 
-/**
- * The question's thread at `step` of the story: the agent's question over
- * the reader's draft, an option picked, a note written, and the answer sent,
- * a fresh draft waiting under it.
- */
 function QuestionThread({
   step,
   note,
@@ -480,7 +433,6 @@ function QuestionThread({
 }: {
   step: number;
   note?: string | undefined;
-  /** Whether the story is typing `note`. */
   typing?: boolean | undefined;
 }): React.JSX.Element {
   const member = useLandingMember();
@@ -529,7 +481,6 @@ function QuestionThread({
   );
 }
 
-/** The Inbox's page at `step`: the list, a question arriving, opened, answered in the draft under it, and sent. */
 function InboxPage({ step }: { step: number }): React.JSX.Element {
   const open = step >= 2;
 
@@ -588,12 +539,6 @@ function InboxPage({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/**
- * A column of the app as a card: its bar on the frame over its sheet, at the
- * Mac app's own sizes, so a close-up draws the columns its story happens in
- * and nothing else of the window. `aside` names the card that stands beside
- * the story, which a phone's narrow stage leaves out.
- */
 function ColumnCard({
   bar,
   aside = false,
@@ -611,13 +556,6 @@ function ColumnCard({
   );
 }
 
-/**
- * The Inbox demo's beats, in order: the list, the question arriving, the
- * pointer going to it and pressing, the thread opening, the pointer picking
- * an option, pressing into the note and typing it, pressing send, the
- * answer standing in the thread, the question resolved out of the list
- * behind it, and the list again as it opened, held before the loop.
- */
 const INBOX_BEAT = {
   LIST: 0,
   ARRIVE: 1,
@@ -635,12 +573,10 @@ const INBOX_BEAT = {
   HOLD: 13,
 } as const;
 
-/** How long each beat holds, in milliseconds, by its place in `INBOX_BEAT`: long enough for the pointer's move or the typing it holds. */
 const INBOX_DURATIONS: readonly number[] = [
   900, 1000, 700, 350, 650, 700, 450, 700, 1100, 700, 350, 800, 1000, 1400,
 ];
 
-/** What the pointer rests on at each beat: the row, the picked option, the note, the send, or nothing. */
 const POINTER_AIM = {
   REST: "rest",
   ROW: "row",
@@ -651,9 +587,7 @@ const POINTER_AIM = {
 
 type PointerAim = (typeof POINTER_AIM)[keyof typeof POINTER_AIM];
 
-/** Where the pointer is at `beat`. */
 function pointerAim(beat: number): PointerAim {
-  // Note that after a press the pointer stays where it pressed while the screen answers.
   if (beat >= INBOX_BEAT.AIM_ROW && beat <= INBOX_BEAT.OPEN) return POINTER_AIM.ROW;
 
   if (beat === INBOX_BEAT.AIM_PICK || beat === INBOX_BEAT.PICK) return POINTER_AIM.PICK;
@@ -665,7 +599,6 @@ function pointerAim(beat: number): PointerAim {
   return POINTER_AIM.REST;
 }
 
-/** The beats a press lands on: the row, the option, the note's field, and the send. */
 function pressedAt(beat: number): boolean {
   return (
     beat === INBOX_BEAT.PRESS_ROW ||
@@ -675,7 +608,6 @@ function pressedAt(beat: number): boolean {
   );
 }
 
-/** The element the pointer goes to for `aim`, found in the scene's own markup, or nothing at rest. */
 const AIM_TARGET: Readonly<Record<PointerAim, string | null>> = {
   [POINTER_AIM.REST]: null,
   [POINTER_AIM.ROW]: ".ui-landing-demo-list li",
@@ -684,19 +616,16 @@ const AIM_TARGET: Readonly<Record<PointerAim, string | null>> = {
   [POINTER_AIM.SEND]: '.ui-landing-demo-thread button[aria-label="Send"]',
 };
 
-/** The Inbox list's step (`inboxItems`) at a beat of the demo. */
 function listStep(beat: number): number {
   if (beat < INBOX_BEAT.ARRIVE) return 0;
 
   if (beat < INBOX_BEAT.PRESS_ROW) return 1;
 
-  // Note that the answered question is resolved and leaves the list as it is sent, so the list the thread slides back to stands as the demo opened and the loop starts over without a cut.
   if (beat < INBOX_BEAT.SENT) return 2;
 
   return 0;
 }
 
-/** The thread's step (`QuestionThread`) at a beat of the demo. */
 function threadStep(beat: number): number {
   if (beat < INBOX_BEAT.PICK) return 2;
 
@@ -705,12 +634,6 @@ function threadStep(beat: number): number {
   return 5;
 }
 
-/**
- * The Inbox as one screen, looping: the list, a question arriving on top,
- * the pointer opening it, picking an option, writing a note, and sending,
- * then the list again with the question settled. The thread slides in over
- * the list as the panel opens an item at this width.
- */
 function InboxScene(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const beat = useTimeline(ref, INBOX_DURATIONS);
@@ -772,7 +695,6 @@ function InboxScene(): React.JSX.Element {
   );
 }
 
-/** One call in an agent's log: its glyph, what it did, the agent or file it did it to, and what it said. */
 function CallRow({
   icon,
   verb,
@@ -798,7 +720,6 @@ function CallRow({
   );
 }
 
-/** Another agent's message in the log: its name over its words in a bubble. */
 function ReceivedMessage({ sender, words }: { sender: string; words: string }): React.JSX.Element {
   return (
     <MessageFrame className="ui-landing-received ui-landing-enter">
@@ -810,7 +731,6 @@ function ReceivedMessage({ sender, words }: { sender: string; words: string }): 
   );
 }
 
-/** A person in a log's words: their face beside their name, as a mention draws them. */
 function PersonPill({
   person,
   look = INLINE_REF_LOOK.PILL,
@@ -830,7 +750,6 @@ function PersonPill({
   );
 }
 
-/** The member's own message in the log, at its trailing side: their words, a teammate named in them. */
 function SentMessage({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <MessageFrame className="ui-landing-sent ui-landing-enter">
@@ -841,7 +760,6 @@ function SentMessage({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-/** A teammate's message in the log: their face and name over their words. */
 function TeammateMessage({
   person,
   words,
@@ -862,7 +780,6 @@ function TeammateMessage({
 const ACCEPT_PAGE = "Accept page";
 const INVITE_EMAILS = "Invite emails";
 
-/** The task's tab strip: the agent on show, the one it started once it has, and the way to open another. */
 function TaskTabs({ step }: { step: number }): React.JSX.Element {
   return (
     <span className="ui-landing-tabs">
@@ -882,7 +799,6 @@ function TaskTabs({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/** The agent's log at `step`: its words, its folded calls, the other agent's messages, and its working line. */
 function AgentLog({ step }: { step: number }): React.JSX.Element {
   const teammate = useLandingTeammate();
   const calls = step >= 3 ? 3 : step >= 1 ? 2 : 1;
@@ -945,7 +861,6 @@ function AgentLog({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/** A pull request an agent opened, as the log's dock holds it: its glyph, its title, and the lines it adds and removes. */
 export function PullRequestCard({
   title,
   added,
@@ -975,16 +890,6 @@ export function PullRequestCard({
   );
 }
 
-/**
- * The agent's log at `step` under its tabs, or `turning` over to its
- * opening: its finished turn scrolling up and away and the opening arriving
- * under it, stopping where the log starts. Note that the log on show keeps
- * one key through the turn, so its rows never enter again when the turn
- * ends and the loop starts over; the finished turn drawn above it is a
- * copy, whose rows stand still as they arrive. It measures the opening's
- * place as the turn starts, because the finished turn's height comes from
- * its words.
- */
 function LogCard({ step, turning }: { step: number; turning: boolean }): React.JSX.Element {
   const reel = useRef<HTMLDivElement>(null);
   const [by, setBy] = useState(0);
@@ -1023,17 +928,10 @@ function LogCard({ step, turning }: { step: number; turning: boolean }): React.J
   );
 }
 
-/**
- * A task close up: the agent's log, where it starts another agent and the
- * two trade messages, then the member tags a teammate to review and the
- * teammate answers in the same log, and the log turns over to the opening
- * it starts from, so the story loops without a cut.
- */
 function AgentsScene(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const played = useStory(ref, AGENTS_STORY.STEPS, BEAT.AGENTS);
   const step = Math.min(played, AGENTS_STORY.LAST);
-  // Note that where motion is held the story stands on its last full step, never mid-turn.
   const turning = played === AGENTS_STORY.TURN && !heldStill();
 
   return (
@@ -1051,7 +949,6 @@ function AgentsScene(): React.JSX.Element {
   );
 }
 
-/** An automation's run: when it started, what it was, and how it went. */
 type Run = {
   readonly id: string;
   readonly ago: number;
@@ -1065,14 +962,12 @@ const RUNS: readonly Run[] = [
   { id: "224", ago: 60 * 72, title: "Scheduled run", line: "Nothing flaky found" },
 ];
 
-/** The automation's trigger: weekdays at 2:00 AM in London. */
 const SCHEDULE = {
   kind: AUTOMATION_TRIGGER.SCHEDULE,
   cron: "0 2 * * 1-5",
   timezone: "Europe/London",
 } as const;
 
-/** A row's chip in a settings card: a field's chevron over `words`. */
 function FieldChip({ children }: { children: ReactNode }): React.JSX.Element {
   return (
     <Chip look={CHIP_LOOK.FIELD} width={CHIP_WIDTH.MIN_FIELD} chevron onClick={still}>
@@ -1081,7 +976,6 @@ function FieldChip({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-/** The automation's toolbar: the way back to Automations, and its state, run, save, switch, and more. */
 function AutomationBar(): React.JSX.Element {
   return (
     <div className="ui-landing-automation-bar">
@@ -1115,7 +1009,6 @@ function AutomationBar(): React.JSX.Element {
   );
 }
 
-/** The automation's settings: its title, its trigger, its prompt, and where it runs. */
 function AutomationSettings(): React.JSX.Element {
   return (
     <div className="ui-landing-automation-page">
@@ -1158,7 +1051,6 @@ function AutomationSettings(): React.JSX.Element {
   );
 }
 
-/** The automation's runs at `step`: a scheduled run firing, working, and finishing on top of the earlier ones. */
 function AutomationRuns({ step }: { step: number }): React.JSX.Element {
   const working = step >= 1 && step < 3;
 
@@ -1205,7 +1097,6 @@ function AutomationRuns({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/** The automation's page at `step`, its sidebar folded: its toolbar over its settings beside its runs. */
 function AutomationPage({ step }: { step: number }): React.JSX.Element {
   return (
     <div className="ui-landing-app ui-landing-app-folded">
@@ -1238,7 +1129,6 @@ function AutomationsScene(): React.JSX.Element {
   );
 }
 
-/** The Inbox as a phone draws it: its bar, its search, its rows, and the bar of places at its foot. */
 function PhoneInbox(): React.JSX.Element {
   return (
     <div className="ui-landing-phone-app">
@@ -1304,24 +1194,15 @@ function DevicesScene(): React.JSX.Element {
   );
 }
 
-/** How many tiles the keys scene's grid sets across, and how many rows. */
 const KEY_GRID = { COLUMNS: 7, ROWS: 3 } as const;
 
-/** The tile at the grid's heart, where the product's mark stands between the two harnesses. */
 const KEY_HUB = KEY_GRID.COLUMNS + Math.floor(KEY_GRID.COLUMNS / 2);
 
-/** Every tile of the grid, by its place, row by row. */
 const KEY_TILES: readonly number[] = Array.from(
   { length: KEY_GRID.COLUMNS * KEY_GRID.ROWS },
   (_, place) => place,
 );
 
-/**
- * The keys scene: a grid of tiles fading at its edges, the product's mark
- * lit at its heart between Claude's and OpenAI's, the rest of the tiles
- * empty. It names no plan or key of its own; the words beside it do, as a
- * logo grid on a devtool's page does. A picture, inert.
- */
 function KeysScene(): React.JSX.Element {
   const marks = new Map<number, ReactNode>([
     [KEY_HUB - 1, <HarnessMark key="claude" provider={MODEL_PROVIDER.ANTHROPIC} />],
@@ -1352,40 +1233,26 @@ function KeysScene(): React.JSX.Element {
   );
 }
 
-/**
- * The starts' story: how many steps it plays, the last it draws (held a
- * beat), and the step both cards turn over on, the finished pair scrolling
- * away to the opening it starts from, so the loop has no cut.
- */
 const STARTS_STORY = { STEPS: 6, LAST: 4, TURN: 5 } as const;
 
-/** What the member asks for from both places, the repository it is asked in, the task the command makes of it, and what the agent posts back. */
 const START = {
   CHANNEL: "#eng-web",
   ASK: "the invite link 404s on staging, can you fix it?",
   REPOSITORY: "acme/relay",
   COMMAND: 'vespin task create "Invite link" -F bug.md --start',
-  // What `vespin task create` prints once its agent starts (`apps/cli/src/commands/task.ts`).
   ANSWER: [
     "Created ACME-58 Invite link in acme/relay.",
     "Started agent 4f1c9a2e on claude-opus-5-5 (high).",
   ],
-  // What the agent sends the thread itself (`send_slack_message`), since the bot posts none of a turn's words.
   REPLY: "The link was built from the production host. Fixed in acme/relay#412.",
 } as const;
 
-/**
- * The bot's reactions on the member's message: 👀 while
- * the agent works, and ✅ once its pull request merges.
- */
 const STATUS_REACTION = { WORKING: "👀", MERGED: "✅" } as const;
 
-/** The clipboard's act for a card nothing presses. */
 function stillCopy(): Promise<void> {
   return Promise.resolve();
 }
 
-/** A part a later step shows: drawn from the opening, and held invisible until `shown`, so its card's height never changes. */
 function StartsPart({
   shown,
   children,
@@ -1396,10 +1263,6 @@ function StartsPart({
   return <div className={shown ? "ui-landing-enter" : "ui-landing-starts-held"}>{children}</div>;
 }
 
-/**
- * A Slack thread at `step`: a member's mention of the bot, marked 👀 as its
- * agent starts, the agent's own reply, and ✅ once its pull request merges.
- */
 function SlackThread({ step }: { step: number }): React.JSX.Element {
   const member = useLandingMember();
   const reaction = step >= 3 ? STATUS_REACTION.MERGED : STATUS_REACTION.WORKING;
@@ -1440,9 +1303,7 @@ function SlackThread({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/** A terminal at `step`: the `vespin` command, and what it prints once its agent starts. */
 function StartTerminal({ step }: { step: number }): React.JSX.Element {
-  // Note that the lines not yet printed stand as blank ones, so the card keeps its height.
   const printed = step >= 1 ? START.ANSWER : START.ANSWER.map(() => " ");
 
   return (
@@ -1457,7 +1318,6 @@ function StartTerminal({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/** Both places at `step`: the Slack thread over the terminal. */
 function StartsCards({ step }: { step: number }): React.JSX.Element {
   return (
     <div className="ui-landing-starts-cards">
@@ -1467,20 +1327,10 @@ function StartsCards({ step }: { step: number }): React.JSX.Element {
   );
 }
 
-/**
- * Two ways to start an agent: a Slack mention the bot marks 👀, its agent's
- * own reply in the thread, and ✅ once its pull request merges, over the
- * `vespin` command printing the task and agent it started. Then both turn
- * over, the finished pair scrolling away to the opening it starts from, so
- * the story loops without a cut. Note that the section stands in no device,
- * as the keys' does, so it is made a picture the same way: a reader is told
- * what it shows, and its cards are inert.
- */
 function StartsScene(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const played = useStory(ref, STARTS_STORY.STEPS, BEAT.STARTS);
   const step = Math.min(played, STARTS_STORY.LAST);
-  // Note that where motion is held the story stands on its last full step, never mid-turn.
   const turning = played === STARTS_STORY.TURN && !heldStill();
 
   return (
@@ -1514,7 +1364,6 @@ const SCENES: Readonly<Record<LandingScene, () => React.JSX.Element>> = {
   [LANDING_SCENE.STARTS]: StartsScene,
 };
 
-/** The scene that shows `scene`'s feature. */
 export function LandingSceneView({ scene }: { scene: LandingScene }): React.JSX.Element {
   const Scene = SCENES[scene];
 
