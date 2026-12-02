@@ -357,12 +357,7 @@ describe("selectInboxHoldings", () => {
     const other = { ...thread("n", 2), status: INBOX_STATUS.CLOSED };
     const older = { [INBOX_SCOPE_KIND.TASK]: {}, agents: { "manager-1": [manager, other] } };
 
-    const opened = inboxHoldingsAt(
-      live,
-      { kind: INBOX_REACH.ATTENTION, thread: "m" },
-      older,
-      asWhole,
-    );
+    const opened = inboxHoldingsAt(live, { kind: INBOX_REACH.THREAD, thread: "m" }, older, asWhole);
 
     expect(opened.listed.agents).toEqual({ "manager-1": [manager] });
     expect(opened.counted.agents).toEqual({});
