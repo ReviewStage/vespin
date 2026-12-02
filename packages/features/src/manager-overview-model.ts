@@ -15,14 +15,14 @@ import {
 } from "./task-wire.js";
 
 /**
- * manager-overview-model.ts -- what a Manager's page lists beside its chat: the agents it started and their pull requests, the tasks it made, and how many of each stand where.
+ * manager-overview-model.ts -- what a Manager's page lists beside its chat: the agents it started and their pull requests, the tasks it is over, and how many of each stand where.
  *
  * Everything is read from what the window already follows live: the
  * workspace's tasks, the agents the list carries, and the pull request each
  * of those agents' rows names. An agent is the Manager's by its
  * `startedByAgentId`, an archived one left out, as a task leaves it out of
- * its agents; a task is the Manager's where the Manager made it (its
- * `origin`) or one of its agents works on it. Its open tasks are those not
+ * its agents; a task is the Manager's where it is under the Manager (its
+ * `manager`), the Manager made it (its `origin`), or one of its agents works on it. Its open tasks are those not
  * finished, and its done ones those finished in the last week, a canceled
  * one in neither. Each list is the newest first, its agents at work and its
  * open pull requests ahead of the rest, so what moves now leads.
@@ -166,7 +166,12 @@ export function managerOverview({
   const workedOn = new Set(started.map(({ task }) => task.id));
 
   const theirs = tasks
-    .filter((task) => task.origin?.agentId === managerId || workedOn.has(task.id))
+    .filter(
+      (task) =>
+        task.manager?.agentId === managerId ||
+        task.origin?.agentId === managerId ||
+        workedOn.has(task.id),
+    )
     .toSorted((a, b) => taskTime(b, TASK_ORDER.UPDATED) - taskTime(a, TASK_ORDER.UPDATED));
 
   return {

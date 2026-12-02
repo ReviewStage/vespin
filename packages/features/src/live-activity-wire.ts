@@ -42,10 +42,8 @@ export const LIVE_ACTIVITY_BOUNDS = {
   MAX_AGENTS: 3,
   /** The most characters of an agent's title the content state carries; Apple caps a Live Activity's payload at 4 KB. */
   MAX_TITLE_CHARS: 80,
-  /** The most rows the Managers take: as many as the Lock Screen's height fits. */
-  MAX_MANAGER_ROWS: 4,
-  /** The most rows a list holding an agent's own row takes, Managers' among them: an agent's row stands taller, by its Stop, so three of them fill the Lock Screen as they always have. */
-  MAX_ROWS_WITH_AGENTS: 3,
+  /** The most rows the Managers and the agents under none take together: as many as the Lock Screen's height fits. */
+  MAX_ROWS: 4,
 } as const;
 
 /** One running agent as the activity lists it. */
@@ -79,10 +77,9 @@ export type LiveActivityManager = typeof liveActivityManagerSchema.Type;
  * The activity's content state: how many of the member's agents run, how
  * many asks wait on them, and up to `LIVE_ACTIVITY_BOUNDS.MAX_AGENTS` of
  * the running agents, the newest turn first; and, where any of them works
- * under a Manager the member sees, those Managers, the busiest first, in at
- * most `LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS` rows, then the agents under
- * none, the newest turn first, each its own row, while the rows number
- * fewer than `LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS`. What the rows
+ * under a Manager the member sees, those Managers, the busiest first, then
+ * the agents under none, the newest turn first, each its own row, in at
+ * most `LIVE_ACTIVITY_BOUNDS.MAX_ROWS` rows together. What the rows
  * leave out is counted in `running` alone. A member none of whose running
  * agents works under a Manager is sent neither, and the widget lists
  * `agents` as it always has. The end's state runs none and lists none; the
@@ -97,13 +94,13 @@ export const liveActivityContentStateSchema = EffectSchema.Struct({
   /** The Managers the running agents work under, each a row; absent from a service before them, and where none of them works under one. */
   managers: EffectSchema.optionalKey(
     EffectSchema.Array(liveActivityManagerSchema).check(
-      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS),
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_ROWS),
     ),
   ),
   /** The running agents under no Manager the member sees, each its own row after the Managers', the newest turn first; absent beside an absent `managers`. */
   unmanaged: EffectSchema.optionalKey(
     EffectSchema.Array(liveActivityAgentSchema).check(
-      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS),
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_AGENTS),
     ),
   ),
 });

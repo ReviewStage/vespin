@@ -590,6 +590,44 @@ export function rowPlacement(
   ];
 }
 
+/** How far a selected fill reaches above and below a row that keeps the list's own insets: the list's own top and bottom inset of a one-line row. */
+const KEPT_INSET_REACH = ROW_INSET.VERTICAL;
+
+/**
+ * The selected look of a row that keeps the list's own insets and its own
+ * press, such as a member's or an automation's among a search's results,
+ * where the list's selection, which reaches only its tagged rows, never
+ * draws it: whether `id` is the row its list stands selected
+ * (`RowList`'s `selected`), and the modifiers that stand its content on the
+ * same rounded `SELECTED` gray a `ListRow`'s selection stands on, set in
+ * from the column's edges by `ROW_INSET.FILL`, its hairlines stepping
+ * aside, and that VoiceOver hears selected. Note that the gray reaches out
+ * past the content by the list's insets and the padding is taken back, so
+ * the row lays out as it does unselected. None for a row given no `id`.
+ */
+export function useKeptInsetSelection(id: string | undefined) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const selected = useContext(RowSelectedContext) === id && id !== undefined;
+  const across = inset.margin - ROW_INSET.FILL;
+
+  return {
+    selected,
+    fill: selected
+      ? [
+          padding({ horizontal: across, vertical: KEPT_INSET_REACH }),
+          background(
+            colors.SELECTED,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+          ),
+          padding({ horizontal: -across, vertical: -KEPT_INSET_REACH }),
+          listRowSeparator("hidden"),
+        ]
+      : [],
+    heard: selected ? [accessibilityAddTraits(["isSelected"])] : [],
+  };
+}
+
 /** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
 export function longPressTree(
   groups: readonly LongPressGroup[],
@@ -1694,6 +1732,7 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
+  const onSelection = useContext(RowOnSelectionContext);
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1723,7 +1762,8 @@ export function StatusRing({
       }
       modifiers={[
         menuStyle("button"),
-        buttonStyle("borderless"),
+        // Note that on the sidebar's selection the menu is a plain button, which leaves its label's ink alone, since a borderless one inks its label in the tint, the selection's own fill, which the ring's selection ink resolved against and vanished into.
+        buttonStyle(onSelection ? "plain" : "borderless"),
         menuIndicator("hidden"),
         accessibilityLabel(STATUS_WORD),
         padding({

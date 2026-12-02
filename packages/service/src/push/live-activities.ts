@@ -224,9 +224,9 @@ function managerRowsOf(
     // Note that the sort is stable, so Managers as busy as each other keep the order of their newest turns.
     const managers = [...rows.values()]
       .sort((a, b) => b.working - a.working)
-      .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS);
+      .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS);
 
-    const room = Math.max(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS - managers.length);
+    const room = LIVE_ACTIVITY_BOUNDS.MAX_ROWS - managers.length;
 
     return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };
   });

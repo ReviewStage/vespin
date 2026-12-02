@@ -58,9 +58,17 @@ function stackItem(item: BarFootItem, tint: string): ReactElement {
  * screen's host, as an iPhone's pushed thread does, because the React
  * Native views a SwiftUI page hosts (a message's words, the composer's
  * field) were never drawn in a column wrapped around the page in the system
- * split view's last column (vjsplit3, vjsplitdiag).
+ * split view's last column (vjsplit3, vjsplitdiag). A place's root that
+ * stands alone in the column, such as the Inbox feed, names itself `large`,
+ * in the large title every tab root stands under its bar.
  */
-export function StackColumnBar({ bar }: { readonly bar: ColumnBar }) {
+export function StackColumnBar({
+  bar,
+  large = false,
+}: {
+  readonly bar: ColumnBar;
+  readonly large?: boolean | undefined;
+}) {
   const colors = useColors();
   const title = bar.path?.path.join(PATH_PART) ?? bar.title ?? "";
   const trailing = [...(bar.acts ?? [])].reverse();
@@ -70,7 +78,7 @@ export function StackColumnBar({ bar }: { readonly bar: ColumnBar }) {
       <Stack.Screen
         options={{
           headerShown: true,
-          headerLargeTitleEnabled: false,
+          headerLargeTitleEnabled: large,
           title,
           // Note that a path stands small and muted in the bar, as a pushed page's path does, and a title in the ink.
           headerTitleStyle:

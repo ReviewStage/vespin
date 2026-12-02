@@ -11,7 +11,7 @@
 
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
-import type { ListRowNest } from "@repo/ui";
+import type { ListRowFold, ListRowNest } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
@@ -38,6 +38,7 @@ export const ManagerRow = memo(function ManagerRow({
   chosen,
   place,
   nest,
+  fold,
   look,
   onOpen,
 }: {
@@ -58,6 +59,8 @@ export const ManagerRow = memo(function ManagerRow({
   place?: VirtualRowPlace | undefined;
   /** Where it stands among the rows nested beside it, in a list that nests them. */
   nest?: ListRowNest | undefined;
+  /** The agents working under it, nested under its row, which it folds; none where none stand. */
+  fold?: ListRowFold | undefined;
   look: AgentRowLook;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
@@ -81,6 +84,7 @@ export const ManagerRow = memo(function ManagerRow({
       chosen={chosen}
       place={place}
       nest={nest}
+      fold={fold}
       more={more}
       current={current}
       runsOn={false}

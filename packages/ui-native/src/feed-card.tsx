@@ -1,4 +1,4 @@
-// feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's name with Remind me and Mark as read, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
+// feed-card.tsx -- the Inbox as one feed: each thread the reader is in as one block, headed by its place's mark and name on a tinted band, its root, a fold of its earlier replies, New, its latest replies, and its foot; and the list that scrolls them.
 
 import { Button, Divider, HStack, List, Overlay, Spacer, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
@@ -21,12 +21,17 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
+  overlay,
   padding,
   refreshable,
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
+import { CHAT_NEW_WORDS } from "@repo/features/manager-chat-view";
+import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
+import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
   type ReactElement,
@@ -39,7 +44,8 @@ import {
   useState,
 } from "react";
 import { useWindowDimensions } from "react-native";
-import { CHIP_LOOK, Chip, type ListScopes, ScopeControl } from "./button.js";
+import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { type ListScopes, ScopeControl } from "./button.js";
 import { FloatingRoomRow } from "./floating-action.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -47,7 +53,7 @@ import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
-import { FailedMark } from "./marks.js";
+import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
@@ -65,11 +71,11 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** The panel's word for the rule over what is new to the reader. */
-const NEW_WORD = "New";
-
 /** What a press on a card's place is heard to do. */
 const PLACE_HINT = "Opens where the thread stands";
+
+/** How far a card's band stands its place's words from its top and foot. */
+const BAND_INSET = 6;
 
 /** What a press on a card's fold is heard to do. */
 const EARLIER_HINT = "Opens the whole thread";
@@ -229,15 +235,44 @@ export function FeedList<Entry>({
   );
 }
 
-/** A card's head: its place's name as its chip, with no glyph, a press that opens it, muted at rest and semibold in the ink while something of it is new (`CHIP_LOOK.PLACE`), then why it needs the reader in copper (`need`), a reminder come due said with when it was for (`reminder`), as the panel's card says it, and no acts, as the panel's card stands its head. */
+/** What leads a card's place on its band, as a mention of the place leads with it: its task's status ring, or, on no task, the agent's tile, a Manager's face in its place. */
+export type FeedPlaceMark =
+  | { readonly status: TaskStatus }
+  | {
+      readonly status?: undefined;
+      readonly face?: ManagerFaceValue | undefined;
+      readonly harness?: ModelProvider | undefined;
+    };
+
+/** A place's mark on a card's band, at a chip's glyph size beside its words. */
+function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
+  const size = useScaledSize(MARK_SIZE.GLYPH);
+
+  if (mark.status !== undefined) return <TaskStatusMark status={mark.status} />;
+
+  return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
+}
+
+/**
+ * A card's head: a band across its top, as the panel's card stands its head
+ * (#11892), tinted in the attention ink while the card needs the reader
+ * (`need` or `reminder`) and in a card's gray otherwise (`CARD`, the
+ * panel's well standing on its lifted card), so the head alone says which; on it the place's mark and name, one press that opens it,
+ * VoiceOver hearing it as a link, the name semibold while something of it is
+ * new; then why it needs the reader in copper (`need`), or a reminder come
+ * due said with when it was for (`reminder`), and no acts; and a hairline
+ * under it, as the panel's head stands on its card's edge.
+ */
 function FeedHead({
   place,
+  mark,
   onOpenPlace,
   unread,
   need,
   reminder,
 }: {
   readonly place: string;
+  readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
   /** Why the thread needs the reader ("Asked you", "Mentioned you", "Reminder"); none where it needs nothing. */
@@ -246,35 +281,63 @@ function FeedHead({
   readonly reminder?: MessageReminded | undefined;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
+  const asks = need !== undefined || reminder !== undefined;
 
   return (
-    <HStack spacing={SPACE.ROW} modifiers={[padding({ horizontal: SPACE.EDGE })]}>
-      <Chip
-        look={CHIP_LOOK.PLACE}
-        label={place}
-        unread={unread}
-        hint={PLACE_HINT}
-        onPress={onOpenPlace}
-      />
-      {reminder === undefined ? null : (
-        <HStack spacing={GLYPH_GAP.COMPACT}>
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            ·
-          </Text>
-          <ReminderMark
-            at={reminder.at}
-            tone={REMINDER_MARK_TONE.ATTENTION}
-            onRemove={reminder.onRemove}
-          />
-        </HStack>
-      )}
-      {need === undefined || reminder !== undefined ? null : (
-        <MetaReasonText reason={{ words: need, needsReader: true }} />
-      )}
-      <Spacer />
-    </HStack>
+    <VStack alignment="leading" spacing={0}>
+      <HStack
+        spacing={SPACE.ROW}
+        modifiers={[
+          padding({ horizontal: SPACE.EDGE, vertical: BAND_INSET }),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          // Note that a band that asks nothing stands on a card's fill rather than the panel's well, since the panel's band stands on a lifted card where ours stands on the page's own ground, which the well matches in the dark.
+          background(asks ? colors.ATTENTION_TINT : colors.CARD),
+        ]}
+      >
+        <Button
+          onPress={onOpenPlace}
+          modifiers={[
+            buttonStyle("plain"),
+            accessibilityElement("combine"),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityHint(PLACE_HINT),
+          ]}
+        >
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {mark === undefined ? null : <PlaceMark mark={mark} />}
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE, weight: unread ? "semibold" : "regular" }),
+                foregroundStyle(colors.TEXT),
+                lineLimit(large ? 3 : 1),
+              ]}
+            >
+              {place}
+            </Text>
+          </HStack>
+        </Button>
+        {reminder === undefined ? null : (
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            <Text
+              modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+            >
+              ·
+            </Text>
+            <ReminderMark
+              at={reminder.at}
+              tone={REMINDER_MARK_TONE.ATTENTION}
+              onRemove={reminder.onRemove}
+            />
+          </HStack>
+        )}
+        {need === undefined || reminder !== undefined ? null : (
+          <MetaReasonText reason={{ words: need, needsReader: true }} />
+        )}
+        <Spacer />
+      </HStack>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+    </VStack>
   );
 }
 
@@ -288,7 +351,13 @@ function WordsLine({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** The rule over what is new to the reader, at the words' column: "New" in copper, then a hairline. */
+/**
+ * The rule over what is new to the reader, as the panel's chat draws it
+ * (`NewMessagesRule`): a hairline in copper across the card, from the
+ * writers' faces to its edge, saying New at its end. Note that the line
+ * stands in a stack of its own, because SwiftUI draws a `Divider` in a row
+ * upright, as a tick, and in a column across.
+ */
 function NewRule() {
   const colors = useColors();
 
@@ -296,20 +365,22 @@ function NewRule() {
     <HStack
       spacing={SPACE.ROW}
       modifiers={[
-        padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+        padding({ horizontal: SPACE.EDGE }),
         accessibilityElement("ignore"),
-        accessibilityLabel(NEW_WORD),
+        accessibilityLabel(CHAT_NEW_WORDS),
       ]}
     >
+      <VStack>
+        <Divider modifiers={[overlay({ color: colors.ACCENT })]} />
+      </VStack>
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
           foregroundStyle(colors.ACCENT_TEXT),
         ]}
       >
-        {NEW_WORD}
+        {CHAT_NEW_WORDS}
       </Text>
-      <Divider modifiers={[foregroundStyle(colors.ACCENT)]} />
     </HStack>
   );
 }
@@ -325,21 +396,25 @@ export type FeedCardThread = {
 };
 
 /**
- * One thread of the Inbox feed: its place's name alone heading it, quiet,
- * semibold while something of it is new, which opens the place (the task,
- * or the Manager's chat), then why it needs the reader in copper ("Asked
- * you", "Mentioned you", "Reminder"), as the panel's card says it, and no acts at its head; then its root under its writer, "N earlier
+ * One thread of the Inbox feed: its place heading it on a band across its
+ * top (`FeedHead`), tinted in the attention ink while it needs the reader
+ * and a card's gray otherwise, led by the place's mark (its task's status
+ * ring, or the Manager's face), its name semibold while something of it is
+ * new, which opens the place (the task, or the Manager's chat), then why it
+ * needs the reader in copper ("Asked you", "Mentioned you", "Reminder"), as
+ * the panel's card says it, and no acts at its head; then its root under its writer, "N earlier
  * replies" at the words' column, which opens the whole thread, New over the
  * first reply new to the reader, and its latest replies, each message drawn
  * as a thread's page draws it (`MessageView`), its writer and its time
  * once a message; and its `foot`, the one slot a card ends in, such as its
  * reply press (`FeedReplyPress`) or its thread's own box (`ComposerInCard`),
  * told whether the card stands on screen, so a box stands live only there
- * (`feedFootOf`). Plain on the ground, as the app's rows stand, under a
- * hairline that parts it from the one above.
+ * (`feedFootOf`). Plain on the ground, as the app's rows stand, its band
+ * parting it from the one above.
  */
 export function FeedCard({
   place,
+  mark,
   onOpenPlace,
   unread,
   need,
@@ -352,6 +427,8 @@ export function FeedCard({
 }: {
   /** Where the thread stands: its task's name, or its Manager's. */
   readonly place: string;
+  /** What leads the place's name on the band: its task's status ring, or the Manager's face; none for the name alone. */
+  readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   readonly unread: boolean;
   /** Why the thread needs the reader, which its head says after its place in copper, the card standing on the attention wash; none where it needs nothing. */
@@ -371,54 +448,61 @@ export function FeedCard({
   const colors = useColors();
   const { root, earlier, replies, newAt } = thread;
   const viewed = useInViewModifiers(onInView);
-  // Note that a card that needs the reader stands on a faint wash of the attention ink, beside the words its head says, as the panel's feed card does.
-  const washed = need === undefined ? viewed : [...viewed, background(colors.ATTENTION_WASH)];
+
+  // Note that a card that needs the reader stands on a faint wash of the attention ink under its band, beside the words its head says, as the panel's feed card does; the band stands off the wash, since its tint over the wash would drop the copper words on it under 4.5:1.
+  const body = [
+    padding({ top: SPACE.ROW }),
+    frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+    ...(need === undefined ? [] : [background(colors.ATTENTION_WASH)]),
+  ];
 
   return (
-    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={washed}>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+    <VStack alignment="leading" spacing={0} modifiers={viewed}>
       <FeedHead
         place={place}
+        mark={mark}
         onOpenPlace={onOpenPlace}
         unread={unread}
         need={need}
         reminder={reminder}
       />
-      {root === undefined ? null : <MessageView message={root} head {...drawing} />}
-      {(root?.after ?? []).map((event) => (
-        <EventLine key={event.key} event={event} />
-      ))}
-      {earlier === 0 ? null : (
-        <WordsLine>
-          <Button
-            onPress={onOpenThread}
-            modifiers={[
-              buttonStyle("plain"),
-              accessibilityAddTraits(["isLink"]),
-              accessibilityHint(EARLIER_HINT),
-            ]}
-          >
-            <Text
+      <VStack alignment="leading" spacing={SPACE.ROW} modifiers={body}>
+        {root === undefined ? null : <MessageView message={root} head {...drawing} />}
+        {(root?.after ?? []).map((event) => (
+          <EventLine key={event.key} event={event} />
+        ))}
+        {earlier === 0 ? null : (
+          <WordsLine>
+            <Button
+              onPress={onOpenThread}
               modifiers={[
-                font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
-                foregroundStyle(colors.TEXT_MUTED),
+                buttonStyle("plain"),
+                accessibilityAddTraits(["isLink"]),
+                accessibilityHint(EARLIER_HINT),
               ]}
             >
-              {earlierRepliesWords(earlier)}
-            </Text>
-          </Button>
-        </WordsLine>
-      )}
-      {replies.map((reply, at) => (
-        <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
-          {at === newAt ? <NewRule /> : null}
-          <MessageView message={reply} head {...drawing} />
-          {(reply.after ?? []).map((event) => (
-            <EventLine key={event.key} event={event} />
-          ))}
-        </VStack>
-      ))}
-      {foot === undefined ? null : <CardFoot foot={foot} />}
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+                  foregroundStyle(colors.TEXT_MUTED),
+                ]}
+              >
+                {earlierRepliesWords(earlier)}
+              </Text>
+            </Button>
+          </WordsLine>
+        )}
+        {replies.map((reply, at) => (
+          <VStack key={reply.id} alignment="leading" spacing={SPACE.ROW}>
+            {at === newAt ? <NewRule /> : null}
+            <MessageView message={reply} head {...drawing} />
+            {(reply.after ?? []).map((event) => (
+              <EventLine key={event.key} event={event} />
+            ))}
+          </VStack>
+        ))}
+        {foot === undefined ? null : <CardFoot foot={foot} />}
+      </VStack>
     </VStack>
   );
 }
@@ -542,6 +626,7 @@ export function FeedReplyPress({
  */
 export function FeedNotice({
   place,
+  mark,
   onOpenPlace,
   words,
   at,
@@ -550,6 +635,8 @@ export function FeedNotice({
   onInView,
 }: {
   readonly place: string;
+  /** What leads the place's name on the band: its task's status ring, or the agent's tile. */
+  readonly mark?: FeedPlaceMark | undefined;
   readonly onOpenPlace: () => void;
   /** What happened, such as "Fix the login flow failed". */
   readonly words: string;
@@ -565,8 +652,7 @@ export function FeedNotice({
 
   return (
     <VStack alignment="leading" spacing={SPACE.ROW} modifiers={viewed}>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-      <FeedHead place={place} onOpenPlace={onOpenPlace} unread={false} />
+      <FeedHead place={place} mark={mark} onOpenPlace={onOpenPlace} unread={false} />
       <Button
         onPress={onOpen}
         modifiers={[

@@ -21,11 +21,11 @@ import { useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useInboxShown } from "../inbox/inbox-shown.js";
-import { useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
-import { stepSidebarAside, useSidebarStands } from "../split-columns.js";
+import { stepSidebarAside, useListStands } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useSplitPicked } from "../split-route.js";
 import { tabGroupOf } from "../tab-route.js";
 import { useStandingCallCard } from "../voice-call.js";
@@ -112,8 +112,8 @@ function useSidebarHere(): string | undefined {
 /**
  * An iPad's sidebar, the first column of the system's split view at the
  * root, as the panel's sidebar stands beside its pages: the workspace
- * switcher heading it, with New task's glyph at its end, its menu holding
- * the workspaces, Manage, and the account's Settings; then the call
+ * switcher heading it, its menu holding the workspaces, Manage, and the
+ * account's Settings; then the call
  * standing, while one does; its places (Search, the Inbox with what waits
  * on the reader, Tasks, and Automations); then the tasks, as the Tasks list draws them, read once above the
  * split view (`useSidebarTasks`); the place or task in front standing
@@ -129,13 +129,13 @@ export function AppSidebarPane() {
   const waiting = useInboxTabBadge();
   const tasks = useSidebarTasks();
   const here = useSidebarHere();
-  const compose = useComposeAction();
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
+  const feedOn = useInboxFeedOn();
 
   const go = (id: string) => {
-    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do.
-    stepSidebarAside();
+    // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the list, as Mail's mailboxes do; the Inbox feed stands no list (`useFeedStandsAlone`), so a wide window keeps the sidebar beside it.
+    stepSidebarAside(!(id === SIDEBAR_PLACE.INBOX && feedOn));
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
@@ -160,13 +160,8 @@ export function AppSidebarPane() {
     <SidebarColumn
       view={
         <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
-          {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings. */}
-          {switcher === undefined ? null : (
-            <WorkspaceSwitcherRow
-              {...switcher}
-              compose={{ label: compose.label, symbol: GLYPH.NEW_TASK, onPress: compose.onPress }}
-            />
-          )}
+          {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings; New task's compose leads the list's bar instead (`ListComposeContext`), so it stands in one place whether the sidebar stands or not. */}
+          {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
             {/* Note that the call standing heads the places while it stands, the way back to its agent, whose page holds its mute and end, as the tab bar's accessory stands it on an iPhone. */}
             {call === undefined ? null : (
@@ -262,15 +257,18 @@ export function NewTaskFloats({
 
 /**
  * The detail's bar beside a regular window's list column, led by New task's
- * compose, as Mail's stands over its message. Note that on an iPad it leads
- * only while the sidebar is folded, since the sidebar's workspace row ends
- * in New task's glyph while it stands, and one window offers it once.
+ * compose on the unfolded iPhone Duo, as Mail's stands over its message.
+ * Note that an iPad's leads with nothing while its list stands, since New
+ * task's compose leads the list column's bar (`ListComposeContext`), so it
+ * stands in one place whether the sidebar stands or not; it leads the page's
+ * bar only where no list stands, as in Slide Over or a narrow Split View,
+ * where the split view collapses to the page alone.
  */
 export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
   const compose = useComposeAction();
-  const sidebarStands = useSidebarStands();
+  const listStands = useListStands();
 
-  return { ...bar, lead: sidebarStands ? [] : [compose] };
+  return { ...bar, lead: APP_SIDEBAR && listStands ? [] : [compose] };
 }
 
 /**

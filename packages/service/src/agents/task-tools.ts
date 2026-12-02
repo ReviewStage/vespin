@@ -39,6 +39,7 @@ import {
   type AgentReadCall,
   type AgentToolServices,
   agentToolRejected,
+  answerableManagersOf,
   callerAgent,
   callerTask,
   callerUserId,
@@ -49,9 +50,11 @@ import {
   TASK_PRIORITY_WORDS,
   taskStandingOf,
 } from "./agent-tools.js";
+import { answerReachOf, answers } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
+import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
 import {
   TASK_REF_INPUT,
   TASK_REF_MISS,
@@ -128,7 +131,8 @@ export const READ_TASK_TOOL = {
   name: AGENT_TOOL.READ_TASK,
   description:
     "Read one task of your workspace by its id or its key, a teammate's included: its " +
-    "key, name, status, priority, repository, who started it (startedBy, and startedByUserId to " +
+    "key, name, status, priority, assignee, the Manager it is under (null for none), " +
+    "repository, who started it (startedBy, and startedByUserId to " +
     "link them by), whether it is the task you work on, the brief the developer started it with, " +
     "the tasks it is blocked by and the tasks it blocks, its followers, " +
     `and its description as last saved, cut on a line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were ` +
@@ -182,18 +186,26 @@ export function runReadTask(
         return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
       }
 
-      const { task, text, saved, brief } = stored.value;
+      const { task, ownerId, githubAccess, text, saved, brief } = stored.value;
+      const reach = answerReachOf(callerAgent(call.caller));
+
+      // A task the readers of a coding agent's transcript could not all see reads as none, and so does a block on one.
+      if (!answers(reach, { id: task.id, githubAccess, ownerId, repository: task.repository })) {
+        return agentToolRejected(READ_TASK_REFUSAL.NO_TASK);
+      }
+
       const { step, name } = yield* workspaceNamingOf(userId, workspace.value);
       const description = cutOnLine(text, DESCRIPTION_TEXT_READ_CHARS);
-      const blocks = yield* taskBlockReadings(userId, task);
+      const blocks = yield* taskBlockReadings(userId, task, reach);
 
       const followers = yield* followerReadingsOf(userId, [task.id]);
+      const managers = yield* answerableManagersOf(call.caller, [task]);
 
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         task: {
           id: task.id,
-          ...taskStandingOf(task, { step, name }),
+          ...taskStandingOf(task, { step, name, managers }),
           name: task.name,
           repository: task.repository ?? null,
           startedBy: task.createdBy?.name ?? null,
@@ -222,7 +234,8 @@ export const CREATE_TASK_REFUSAL = {
     `${TASK_BOUNDS.MAX_BODY_CHARS} characters or none, a status ` +
     `(${Object.values(TASK_STATUS).join(", ")}), a priority ` +
     `(${Object.values(TASK_PRIORITY).join(", ")}) or none, an assignee as a member's ` +
-    `mention link or none, a parent task by the id ${AGENT_TOOL.LIST_TASKS} answered or its key, ` +
+    "mention link or none, a manager as a Manager's agent mention link or none, a parent task " +
+    `by the id ${AGENT_TOOL.LIST_TASKS} answered or its key, ` +
     "or none, and subTaskIds, blockedBy, and blocks as lists of such ids or keys, or none.",
   NO_REPOSITORY:
     "Not made: repository is required for a task with no parentTaskId or subTaskIds; give the " +
@@ -235,8 +248,9 @@ export const CREATE_TASK_REFUSAL = {
     "Not made: that assignee is no member of the workspace, or names no person; name a member by " +
     `the mention link ${AGENT_TOOL.LIST_TASKS} hands you, or leave it out for no one.`,
   NOT_MANAGER:
-    "Not made: that Manager is no unarchived Manager of the workspace; name one by its agent id, " +
-    "or leave it out for none.",
+    "Not made: that manager is no unarchived Manager of the workspace, or names no agent; name " +
+    `one by the agent mention link ${AGENT_TOOL.LIST_AGENTS} or ${AGENT_TOOL.LIST_TASKS} hands ` +
+    "you, or null for none.",
   NO_PARENT: `Not made: no task of your workspace has that id to be its parent; ${AGENT_TOOL.LIST_TASKS} names them.`,
   PARENT_REPOSITORY:
     "Not made: a child task always works in its parent's repository; leave repository out to " +
@@ -298,6 +312,7 @@ const CREATE_TASK_FIELDS_AFTER = {
   ),
   priority: Schema.optionalKey(describeWire(taskPrioritySchema, TASK_PRIORITY_WORDS)),
   assignee: Schema.optionalKey(TASK_ASSIGNEE_INPUT),
+  manager: Schema.optionalKey(TASK_MANAGER_INPUT),
   parentTaskId: Schema.optionalKey(
     describeWire(
       TASK_REF_INPUT,
@@ -362,7 +377,9 @@ export const CREATE_TASK_TOOL = {
     "with their brief and a description to start from where given, and no agent on it, for work that " +
     "should stand as a task of its own where the developer asked for one; " +
     `start an agent on it with ${AGENT_TOOL.START_AGENT}'s taskId. ` +
-    "Give it a status, a priority, and an assignee where the developer said them. Its parent, " +
+    "Give it a status, a priority, and an assignee where the developer said them. A task a " +
+    "Manager makes is under that Manager unless it names another manager, or null for none; a " +
+    "sub-task naming none takes its parent's. Its parent, " +
     "sub-tasks, and blocks are all written in the same call: a child always works in its parent's " +
     "repository, and a child that waits on a sibling takes a parentTaskId and a blockedBy.",
   inputSchema: CREATE_TASK_INPUT,
@@ -533,13 +550,31 @@ const madeRefusal =
     );
   };
 
+/**
+ * The Manager a make puts its task under: the one named, or none for null;
+ * where none is named, the parent's for a child (`taskParentOf`), and the
+ * calling Manager itself for any other, so a task a Manager makes is its
+ * own; else none. Note that a coder's or a member's make names no default,
+ * since neither is anyone's Manager.
+ */
+function managerAskedOf(
+  call: AgentCall,
+  named: string | null | undefined,
+  parentNamed: boolean,
+): string | null | undefined {
+  if (named !== undefined || parentNamed) return named;
+  const agent = callerAgent(call.caller);
+
+  return agent?.kind === AGENT_KIND.MANAGER ? agent.id : undefined;
+}
+
 /** A made task as `create_task` answers it. */
 function createdAnswer(
   made: Pick<
     TaskSummary,
-    "id" | "name" | "repository" | "number" | "status" | "priority" | "assignee"
+    "id" | "name" | "repository" | "number" | "status" | "priority" | "assignee" | "manager"
   >,
-  naming: { readonly step: string; readonly name: string },
+  naming: Parameters<typeof taskStandingOf>[1],
 ) {
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
@@ -585,13 +620,19 @@ export function runCreateTask(
     return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.NO_REPOSITORY));
   }
 
-  const { name, brief, description, status, priority, assignee } = asked.success;
+  const { name, brief, description, status, priority, assignee, manager } = asked.success;
 
   const assigneeId =
     assignee === undefined || assignee === null ? undefined : assigneeIdOf(assignee);
 
   if (assignee !== undefined && assignee !== null && assigneeId === undefined) {
     return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.NOT_MEMBER));
+  }
+
+  const managerNamed = manager === undefined || manager === null ? manager : managerIdOf(manager);
+
+  if (manager !== undefined && manager !== null && managerNamed === undefined) {
+    return Effect.succeed(agentToolRejected(CREATE_TASK_REFUSAL.NOT_MANAGER));
   }
 
   return orStoreRefusal(
@@ -610,7 +651,9 @@ export function runCreateTask(
       const before = yield* readTask(userId, id);
 
       if (Option.isSome(before) && before.value.task.workspaceId === workspace.value) {
-        return createdAnswer(before.value.task, naming);
+        const managers = yield* answerableManagersOf(call.caller, [before.value.task]);
+
+        return createdAnswer(before.value.task, { ...naming, managers });
       }
 
       // The tasks it names, each by its id or a key read in the caller's workspace alone.
@@ -622,6 +665,7 @@ export function runCreateTask(
       const startedAs = yield* startedFor(call);
       // A task named as no one's stays no one's; one naming no assignee takes the starter's default.
       const assigned = assignee === undefined ? startedAs.assignee : assigneeId;
+      const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
 
       const made = yield* createTaskAsked(
         startedAs.starter,
@@ -635,6 +679,7 @@ export function runCreateTask(
           ...(priority === undefined ? undefined : { priority }),
           // Note that a child left without one is no one's, since an agent names who works a task, never the parent.
           assigneeId: assigned ?? null,
+          ...(managerAgentId === undefined ? undefined : { managerAgentId }),
           ...(parentTaskId === undefined ? undefined : { parentTaskId }),
           ...originOf(call),
           text: descriptionTextOf(description ?? ""),
@@ -649,7 +694,9 @@ export function runCreateTask(
 
       if (Predicate.isString(made)) return agentToolRejected(made);
 
-      return createdAnswer(made, naming);
+      const managers = yield* answerableManagersOf(call.caller, [made]);
+
+      return createdAnswer(made, { ...naming, managers });
     }),
   );
 }

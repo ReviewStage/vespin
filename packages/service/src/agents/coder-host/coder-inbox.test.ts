@@ -6,6 +6,7 @@ import { Database } from "@repo/database/core/query";
 import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { messages } from "@repo/database/schemas/storage";
@@ -22,6 +23,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import {
   INBOX_ASK,
@@ -1453,6 +1455,104 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         assert.equal(refusalOf(misspelled), INBOX_REFUSAL.UNREADABLE_LIST);
         assert.equal(refusalOf(unnamed), INBOX_REFUSAL.UNREADABLE_LIST);
         assert.equal(refusalOf(outsideRead), INBOX_REFUSAL.NO_THREAD);
+      }),
+  );
+
+  it.effect(
+    "an agent whose transcript every teammate reads never lists or reads the threads of an agent its developer reached on their own GitHub token, or of its task, while an agent on that token's repository does",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, ...agent } = yield* openAgent;
+        const db = yield* Database;
+
+        // A task and its agent of the developer's own token, in a repository no teammate's token was answered with.
+        const tokenTask = yield* createTask(agent.userId, {
+          name: "Acquisition talks",
+          organizationId: workspaceId,
+          repository: "acme/private",
+          githubAccess: GITHUB_ACCESS.TOKEN,
+        });
+
+        const { workspaceId: _same, ...hidden } = yield* agentOn(agent.userId, tokenTask);
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, hidden.agentId));
+        yield* post(hidden, QUEUE);
+        const [item] = yield* taskInboxItems(agent.userId, hidden.taskId);
+        assert.ok(item);
+
+        const byAgent = yield* listThreads(agent, input({ of: { agentId: hidden.agentId } }));
+        const byTask = yield* listThreads(agent, input({ of: { taskId: hidden.taskId } }));
+        const read = yield* readThread(agent, input({ threadId: item.id }));
+
+        assert.deepEqual(acceptedList(byAgent), []);
+        assert.deepEqual(acceptedList(byTask), []);
+        assert.equal(refusalOf(read), INBOX_REFUSAL.NO_THREAD);
+
+        // An agent reached through the App stands on that task too, so its threads are as hidden.
+        const { workspaceId: _app, ...onTask } = yield* agentOn(agent.userId, tokenTask);
+        yield* post(onTask, SETTINGS);
+
+        const ofAppAgent = yield* listThreads(agent, input({ of: { agentId: onTask.agentId } }));
+        assert.deepEqual(acceptedList(ofAppAgent), []);
+        assert.deepEqual(
+          acceptedList(yield* listThreads(agent, input({ of: { taskId: hidden.taskId } }))),
+          [],
+        );
+
+        // A sibling on the same token's repository is read by the same readers.
+        const { workspaceId: _sibling, ...sibling } = yield* agentOn(agent.userId, tokenTask);
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, sibling.agentId));
+
+        const fromSibling = yield* listThreads(sibling, input({ of: { agentId: hidden.agentId } }));
+        assert.deepEqual(
+          acceptedList(fromSibling).map((row) => row.key),
+          [QUEUE.key],
+        );
+        acceptedRead(yield* readThread(sibling, input({ threadId: item.id })));
+      }),
+  );
+
+  it.effect(
+    "an agent lists a task's thread every teammate sees however many newer ones a poster on its developer's own GitHub token settled since",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, ...agent } = yield* openAgent;
+
+        const shared = yield* createTask(agent.userId, {
+          name: "Billing",
+          organizationId: workspaceId,
+        });
+
+        const { workspaceId: _app, ...open } = yield* agentOn(agent.userId, shared);
+        const { workspaceId: _token, ...hidden } = yield* agentOn(agent.userId, shared);
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, hidden.agentId));
+        yield* post(open, SETTINGS);
+        yield* withdrawAsk(open, input({ key: SETTINGS.key, reason: "Did it myself." }));
+
+        // Note that it takes about a second, because the hidden poster must settle as many threads as a list's bound.
+        for (let done = 1; done <= INBOX_BOUNDS.MAX_SETTLED_TOLD; done += 1) {
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* post(hidden, { ...SETTINGS, key: `done-${done}` });
+          yield* withdrawAsk(hidden, input({ key: `done-${done}`, reason: "Did it myself." }));
+        }
+
+        const listed = acceptedList(
+          yield* listThreads(agent, input({ of: { taskId: shared.id } })),
+        );
+
+        assert.deepEqual(
+          listed.map((row) => [row.key, row.agentId]),
+          [[SETTINGS.key, open.agentId]],
+        );
       }),
   );
 

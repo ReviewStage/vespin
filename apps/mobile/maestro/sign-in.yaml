@@ -7,8 +7,14 @@
 # the settings file, without a network or the system's sign-in sheet.
 appId: dev.vespin.ios
 ---
+# Note that the launch leaves the notification permission unset, because a
+# launch that names no permissions stands as `all: allow`, and Maestro
+# 2.12.1's iOS driver then answers iOS's notification prompt itself, tapping
+# Allow before the flow's own Don't Allow lands (STAG-5095).
 - launchApp:
     clearState: true
+    permissions:
+      notifications: unset
     arguments:
       authServer: stub
 # Note that a prompt standing over the sign-in screen, as one AX5 run showed,
@@ -32,10 +38,9 @@ appId: dev.vespin.ios
 # and Turn On Notifications raises the prompt. The flow answers Don't Allow,
 # because at an accessibility text size Allow stands below the alert's fold,
 # where no tap reaches it; nothing grants the permission before, since
-# Maestro 2.12.1's `permissions` sets no notifications and the launch's clear
-# reinstalls the app, which takes a grant back
-# (`scripts/simulator-screenshots.sh`). Refused, the row offers iOS's
-# Settings instead, and Not Now lets it go.
+# Maestro 2.12.1's `permissions` hands applesimutils no notifications and the
+# run unsets a grant before each suite (`scripts/simulator-screenshots.sh`).
+# Refused, the row offers iOS's Settings instead, and Not Now lets it go.
 - extendedWaitUntil:
     visible: "Know when an agent needs you"
     timeout: 30000

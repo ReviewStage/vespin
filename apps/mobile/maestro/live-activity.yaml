@@ -3,19 +3,21 @@
 # No push reaches a simulator, so the launch asks the fixture run for an
 # activity of its own (`-liveActivity true`, `src/live-activity/`), four
 # agents working, three under two Managers and one under none, and an ask
-# waiting; then, launched again with `-liveActivity agents`, three agents
-# under none, as a member with no Managers sees them. The
-# minimal presentation shows only beside another app's activity, so its
-# preview stands for it
+# waiting; a member with no Managers sees the agents alone, as
+# `live-activity-one.yaml` shoots them. The minimal presentation shows only
+# beside another app's activity, so its preview stands for it
 # (`live-activity/AgentsLiveActivity.swift`). An iPad has no Live
 # Activities, so its shots show the Home Screen and it asserts none of the
 # activity's words; on an iPhone each presentation's words are required, each
 # where that presentation draws them: the Managers' rows and the agent's own
 # on the Lock Screen, the Inbox glyph and a timer on the compact island, and
-# "4 working" with the rows once expanded. An iPhone with a notch rather
-# than a Dynamic Island (`DYNAMIC_ISLAND` false, from `scripts/simulator-screenshots.sh`) has no
-# island to expand, so only its Lock Screen's words are required; where the
-# variable is unset, as in a run by hand, the island is taken to be there.
+# "4 working" with the rows once expanded. A device with no Dynamic Island, an iPad, an iPhone with a
+# notch, or the folded iPhone Duo (`DYNAMIC_ISLAND` false, from
+# `scripts/simulator-screenshots.sh`), has no island to shoot or press, so
+# it shoots and requires only the Lock Screen: a long press where the island
+# would stand opened the Duo's wallpaper Customize instead, which the island
+# shot then kept (run 46763338728). Where the variable is unset, as in a run
+# by hand, the island is taken to be there.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -58,67 +60,22 @@ appId: dev.vespin.ios
 # The island draws the app's activity once the app is in the background,
 # after its own animation in. Note that the compact island says no words
 # to wait on, only a glyph and a timer, so it waits for the island to settle.
-- waitForAnimationToEnd
-- takeScreenshot: live-activity-compact
 # A long press on the island expands it.
-- longPressOn:
-    point: "50%,4%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
     commands:
+      - waitForAnimationToEnd
+      - takeScreenshot: live-activity-compact
+      - longPressOn:
+          point: "50%,4%"
       - extendedWaitUntil:
           visible: "Triage manager"
           timeout: 5000
       - assertVisible: "4 working"
       - assertVisible: "1 needs you"
-- takeScreenshot: live-activity-expanded
-- pressKey: Home
-# Launched again without the argument the fixture run ends its activity, and
-# then with `agents` it starts one with no agent under a Manager, which lists
-# the agents themselves, as a member with no Managers sees them.
-- launchApp:
-    arguments:
-      fixture: inbox
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-- launchApp:
-    arguments:
-      fixture: inbox
-      liveActivity: agents
-- extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 30000
-- pressKey: Home
-- waitForAnimationToEnd
-- swipe:
-    start: "20%,1%"
-    end: "20%,60%"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - extendedWaitUntil:
-          visible: "Fix the token refresh"
-          timeout: 10000
-      - assertVisible: "3 working"
-- waitForAnimationToEnd
-- takeScreenshot: live-activity-agents-lock-screen
-- pressKey: Home
-- waitForAnimationToEnd
-- longPressOn:
-    point: "50%,4%"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
-    commands:
-      - extendedWaitUntil:
-          visible: "Add Live Activities"
-          timeout: 5000
-      - assertVisible: "3 working"
-- takeScreenshot: live-activity-agents-expanded
-- pressKey: Home
+      - takeScreenshot: live-activity-expanded
+      - pressKey: Home
 # Launched again without the argument, the fixture run ends its activity, so
 # no other flow draws it.
 - launchApp:

@@ -144,8 +144,11 @@ simulator_is_ipad() {
 }
 
 # Prints `false` where the simulator of udid `$1` has no Dynamic Island, by
-# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, or
-# an iPhone of the "e" line, which keep a notch; else `true`. Note that the
+# its device type as `simulator_is_ipad` reads it: an iPad, an iPhone SE, an
+# iPhone of the "e" line, which keep a notch, or the iPhone Duo, whose folded
+# window stands its status in a rail at its side with no island, so a long
+# press where the island would stand opened the Lock Screen's wallpaper
+# instead (live-activity, run 46763338728); else `true`. Note that the
 # iPhones before the 14 Pro have none either, but no lane runs one.
 simulator_has_island() {
     xcrun simctl list devices --json |
@@ -154,7 +157,7 @@ simulator_has_island() {
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
           const found = Object.values(devices).flat().find((device) => device.udid === udid);
           const type = found?.deviceTypeIdentifier ?? "";
-          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$/.test(type)));
+          process.stdout.write(String(!/\.iPad|\.iPhone-SE|\.iPhone-\d+e$|Duo/.test(type)));
         ' "$1"
 }
 
@@ -189,23 +192,31 @@ set_appearance() {
     xcrun simctl ui "$1" appearance "$2"
 }
 
-# Lets the app notify on the simulator `$1`. Note that Maestro's
-# `permissions: notifications: allow` sets nothing: Maestro 2.12.1 leaves
-# notifications out of what it hands its pinned applesimutils, so `simctl
-# push` is refused ("Source is not authorized"). Its applesimutils, or one on
-# the path, is called here instead.
+# Sets the app's notification permission on the simulator `$1` to `$2`
+# (`YES`, or `unset` for one never asked). Note that Maestro's
+# `permissions: notifications: allow` grants nothing ahead: Maestro 2.12.1
+# leaves notifications out of what it hands its pinned applesimutils, and
+# only has its iOS driver tap the prompt's Allow once it rises, so `simctl
+# push` is refused ("Source is not authorized"), and `simctl privacy` names no
+# notifications service. Its applesimutils, or one on the path, is called
+# here instead.
 #
 # Note that Maestro unpacks its applesimutils under ~/.maestro/deps only as
 # its command line starts, so a run of the notification flow alone, with no
 # other flow before it, starts Maestro once here for it.
-allow_notifications() {
+set_notifications() {
     local applesimutils="$HOME/.maestro/deps/applesimutils"
     [[ -x "$applesimutils" ]] || maestro --version >/dev/null
     [[ -x "$applesimutils" ]] || applesimutils=$(command -v applesimutils) || {
-        echo "error: no applesimutils to let the app notify; Maestro's install keeps one under ~/.maestro/deps" >&2
+        echo "error: no applesimutils to set the app's notifications; Maestro's install keeps one under ~/.maestro/deps" >&2
         return 1
     }
-    "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions notifications=YES
+    "$applesimutils" --byId "$1" --bundle "$bundle_id" --setPermissions "notifications=$2"
+}
+
+# Lets the app notify on the simulator `$1`.
+allow_notifications() {
+    set_notifications "$1" YES
 }
 
 # Runs the Maestro flow or flows at `$3` on the simulator `$1`, its output
@@ -377,9 +388,19 @@ run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
+    # Note that the app's notification permission is unset before a suite
+    # that follows the notification rounds, because the grant they set
+    # outlives Maestro's clear, which reinstalls the app, so the next
+    # appearance's sign-in.yaml found its prompt already allowed
+    # (STAG-5095). It is left alone before the first suite, where nothing
+    # has asked yet.
+    if ((granted)); then
+        set_notifications "$1" unset || failed=1
+    fi
     run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
+        granted=1
     fi
     prune_device_logs "$2"
     return "$failed"
@@ -387,6 +408,9 @@ run_flows() {
 
 failed=0
 for name in "$@"; do
+    # Whether the notification rounds have granted the app's notifications on
+    # this simulator, which the next suite takes back first.
+    granted=0
     # Note that the workflow names each simulator's artifact by this slug.
     slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
@@ -410,6 +434,12 @@ for name in "$@"; do
             failed=1
         fi
     done
+    # Note that the last rounds' grant is taken back before the simulator is
+    # shut down, because a named simulator is booted again by the next run,
+    # whose first suite leaves the grant alone.
+    if ((granted)); then
+        set_notifications "$udid" unset || failed=1
+    fi
     xcrun simctl shutdown "$udid"
     udid=""
 done

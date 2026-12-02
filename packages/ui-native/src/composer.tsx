@@ -6,11 +6,8 @@ import {
   Divider,
   HStack,
   Image,
-  Mask,
   Menu,
   ProgressView,
-  Rectangle,
-  ScrollView,
   Spacer,
   Toggle,
   VStack,
@@ -29,7 +26,6 @@ import {
   onGeometryChange,
   padding,
   tint,
-  useScrollGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
 import { longPasteIn } from "@repo/features/long-paste";
 import { TALK_LABEL } from "@repo/features/voice-call-words";
@@ -54,6 +50,7 @@ import { type ComposerSend, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import {
   BAR_EDGE,
@@ -973,44 +970,10 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
 /** How far apart the capsules stand in the row under the field. */
 const TOOL_SPACING = SPACE.TIGHT * 2;
 
-/** How far the capsules fade out at an edge of the row they run on past, about one capsule's lead glyph and its gap. */
-const CAPSULE_FADE = SPACE.EDGE * 2;
-
-/** The mask's ink: shown where opaque, hidden where clear; only its alpha is read. */
-const MASK_INK = { SHOWN: "black", HIDDEN: "clear" } as const;
-
-/** How far short of an end the scroll may sit and still be at it, since its offsets are fractional. */
-const SCROLL_END_SLACK = 1;
-
-/** Which ends of the capsule row have more of it beyond them. */
-type CapsuleOverflow = { readonly before: boolean; readonly after: boolean };
-
-/** One end's fade, from hidden at the row's edge to shown inward: `toward` names the edge it fades out at. */
-function CapsuleFade({ toward }: { readonly toward: "leading" | "trailing" }) {
-  const ends = [MASK_INK.SHOWN, MASK_INK.HIDDEN];
-
-  return (
-    <Rectangle
-      modifiers={[
-        frame({ width: CAPSULE_FADE }),
-        foregroundStyle({
-          type: "linearGradient",
-          colors: toward === "trailing" ? ends : [...ends].reverse(),
-          startPoint: { x: 0, y: 0.5 },
-          endPoint: { x: 1, y: 0.5 },
-        }),
-      ]}
-    />
-  );
-}
-
 /**
  * The capsules saying where a message runs, scrolling sideways where they
  * outrun the row, and fading out softly at an end while more of them lies
- * past it, as the system's own scrolling rows of chips do, rather than
- * cutting a word off hard at the edge. Note that the fade is a mask of the
- * scroll view's own, which leaves the capsules' presses alone, and that it
- * is redrawn only as an end's state turns, never on each frame of a scroll.
+ * past it (`FadingScroll`).
  */
 function CapsuleScroll({
   children,
@@ -1019,40 +982,19 @@ function CapsuleScroll({
   readonly children: ReactNode;
   readonly onWhole: (width: number) => void;
 }) {
-  const [overflow, setOverflow] = useState<CapsuleOverflow>({ before: false, after: false });
-
-  const geometry = useScrollGeometryChange((at) => {
-    const before = at.contentOffsetX > SCROLL_END_SLACK;
-    const after = at.contentOffsetX + at.containerWidth < at.contentWidth - SCROLL_END_SLACK;
-    setOverflow((was) => (was.before === before && was.after === after ? was : { before, after }));
-  });
-
   return (
-    <Mask>
-      <ScrollView
-        axes="horizontal"
-        showsIndicators={false}
-        modifiers={geometry === null ? [] : [geometry]}
+    <FadingScroll>
+      {/* Note that the capsules inside a sideways scroll stand at their whole width, so it is measured here before the padding the fade keeps clear. */}
+      <HStack
+        spacing={TOOL_SPACING}
+        modifiers={[
+          onGeometryChange(({ width }) => onWhole(width)),
+          padding({ trailing: SPACE.ROW }),
+        ]}
       >
-        {/* Note that the capsules inside a sideways scroll stand at their whole width, so it is measured here before the padding the fade keeps clear. */}
-        <HStack
-          spacing={TOOL_SPACING}
-          modifiers={[
-            onGeometryChange(({ width }) => onWhole(width)),
-            padding({ trailing: SPACE.ROW }),
-          ]}
-        >
-          {children}
-        </HStack>
-      </ScrollView>
-      <Mask.Content>
-        <HStack spacing={0}>
-          {overflow.before ? <CapsuleFade toward="leading" /> : null}
-          <Rectangle modifiers={[foregroundStyle(MASK_INK.SHOWN)]} />
-          {overflow.after ? <CapsuleFade toward="trailing" /> : null}
-        </HStack>
-      </Mask.Content>
-    </Mask>
+        {children}
+      </HStack>
+    </FadingScroll>
   );
 }
 
@@ -1244,9 +1186,12 @@ function ComposerRow({
 function PillEnd({
   props,
   parts,
+  pickedApart,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether what is picked stands on a line of its own under the field's (`FieldLine`), so the line leaves it out. */
+  readonly pickedApart: boolean;
 }) {
   const { trailing, dictation } = props;
   const calling = parts.call !== null;
@@ -1257,7 +1202,7 @@ function PillEnd({
 
   return (
     <>
-      {trailing === undefined || calling ? null : (
+      {trailing === undefined || calling || pickedApart ? null : (
         <HStack modifiers={[layoutPriority(1), ON_PRESS_LINE]}>{trailing}</HStack>
       )}
       {/* Note that Dictate stands whether or not words are typed, as the desktop's stands, so the field never widens under the first word (Dean, Nov 29, 2026). */}
@@ -1299,28 +1244,47 @@ function useOneLine(props: ComposerProps): boolean {
 /**
  * The field's line, the one place the field stands in either look: in the
  * pill, the + before it and the pill's end after it, laid along its last
- * line; in a box, the field alone, its row standing under the line. Note that
- * the field keeps this one parent whatever stands beside it, so nothing a
- * holder gives or takes away, nor a press coming and going beside it, draws
- * it anew and lets go of its keyboard.
+ * line; in a box, the field alone, its row standing under the line. Past the
+ * accessibility sizes the pill stands what is picked, the model chip, on a
+ * line of its own under the field's, at its end, as the box's row stands it
+ * over its presses there, so neither the field's words ("Send…") nor the
+ * model's name ("Op…") is cut to a word, but for a box standing on one line
+ * in a short window (`oneLine`), whose one row is the point. Note that the field keeps this one
+ * parent whatever stands beside or under it, so nothing a holder gives or
+ * takes away, nor a press or the chip's line coming and going, draws it
+ * anew and lets go of its keyboard.
  */
 function FieldLine({
   props,
   parts,
+  oneLine = false,
 }: {
   readonly props: ComposerProps;
   readonly parts: ComposerParts;
+  /** Whether a box stands on one line in the pill's slots (`useOneLine`), as in a short window with the keyboard up, where what is picked stays on the field's line rather than standing a line under it. */
+  readonly oneLine?: boolean | undefined;
 }) {
   const pill = props.look !== COMPOSER_LOOK.BOX;
+  const large = useAccessibilitySize() && !oneLine;
+  const calling = parts.call !== null;
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const pickedApart = pill && large && props.trailing !== undefined && !calling && !dictating;
 
   return (
-    <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
-      {pill ? (
-        <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+    <VStack alignment="trailing" spacing={TOOL_SPACING}>
+      <HStack alignment="bottom" spacing={BAR_ROW_SPACING}>
+        {pill ? (
+          <AddPress menu={props.addMenu} onAdd={props.onAdd} testId={props.testIds?.add} />
+        ) : null}
+        {parts.field}
+        {pill ? <PillEnd props={props} parts={parts} pickedApart={pickedApart} /> : null}
+      </HStack>
+      {pickedApart ? (
+        <HStack modifiers={[ON_PRESS_LINE, padding({ trailing: FIELD_TRAILING })]}>
+          {props.trailing}
+        </HStack>
       ) : null}
-      {parts.field}
-      {pill ? <PillEnd props={props} parts={parts} /> : null}
-    </HStack>
+    </VStack>
   );
 }
 
@@ -1361,7 +1325,7 @@ export function Composer(props: ComposerProps) {
       above={above}
       modifiers={onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]}
     >
-      <FieldLine props={standing} parts={parts} />
+      <FieldLine props={standing} parts={parts} oneLine={oneLine} />
     </GlassBar>
   );
 }
@@ -1370,10 +1334,14 @@ export function Composer(props: ComposerProps) {
  * The same composer at the foot of a SwiftUI column, such as a split view's
  * detail, where no React Native bar can stand: the same pill, or a box's
  * field over its row, in the system's own glass, rounded as the bar is
- * (`BAR_GLASS`), taking pictures dropped on it as the bar does.
+ * (`BAR_GLASS`), taking pictures dropped on it as the bar does, and Jump to
+ * latest standing over its end while the page it stands under offers it, as
+ * over the docked composer (`useDockAbove`).
  */
 export function ComposerFoot(props: ComposerProps) {
-  return <GlassComposer props={props} margin />;
+  const above = useDockAbove(props.above);
+
+  return <GlassComposer props={props} above={above} margin />;
 }
 
 /**
@@ -1384,15 +1352,17 @@ export function ComposerFoot(props: ComposerProps) {
  * it (`BarHead`'s `inPlace`).
  */
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} margin={false} />;
+  return <GlassComposer props={props} above={props.above} margin={false} />;
 }
 
-/** The composer in the system's own glass, inside SwiftUI: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
+/** The composer in the system's own glass, inside SwiftUI, under what stands `above` it: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
 function GlassComposer({
   props,
+  above,
   margin,
 }: {
   readonly props: ComposerProps;
+  readonly above: ReactNode | undefined;
   readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
@@ -1409,7 +1379,7 @@ function GlassComposer({
   // Note that the composer keeps its place under what stands over it whether or not anything stands there, and its field keeps its column whether or not a head stands over it, so neither the queue nor the `@` offer coming and going draws the field anew and drops its keyboard.
   return (
     <VStack spacing={SPACE.TIGHT * 2}>
-      {props.above ?? null}
+      {above ?? null}
       <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
         {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>

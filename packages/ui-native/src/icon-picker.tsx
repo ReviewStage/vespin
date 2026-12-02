@@ -304,6 +304,11 @@ function gridRows(groups: readonly IconPickerGroup[], columns: number): readonly
 
 /** A row's place in the grid, which a recycled row is told apart by: the grid is built anew for each filter and tab, so a place names one row while it stands. */
 function gridRowKey(_row: GridRow, at: number): string {
+  return placeKey(at);
+}
+
+/** The key of the grid's row at `at`, as `gridRowKey` keys it. */
+function placeKey(at: number): string {
   return String(at);
 }
 
@@ -573,13 +578,18 @@ function FilterRow({
  * view standing at the top (`NameBand`), and Remove and Close in its bar.
  * The group in view is the one whose row leads the grid, as the scroll view
  * reports it (`scrollPosition`, by the rows' keys), the first until it
- * reports one; a press in the bar scrolls its group's name row there.
+ * reports one; a press in the bar scrolls its group's name row there. A
+ * new tab, or a search's start or end, stands a new scroll view, as the
+ * sheet opens on one, since a scroll view kept across one held its offset:
+ * after a press in the bar it stood far past the few rows a search lists,
+ * its grid blank. A keystroke within a search scrolls to the first row.
  */
 function IconPickerPage(props: IconPickerSheetProps) {
   const colors = useColors();
   const position = useNativeState<string | null>(null);
   const [leading, setLeading] = useState<string | undefined>(undefined);
   const [filtering, setFiltering] = useState(false);
+  const [built, setBuilt] = useState(0);
   const { groups, onQuery } = props;
   const rowSide = useScaledSize(CHOICE_SIDE) + 2 * (RING_GAP + RING_WIDTH);
   const columns = gridColumns(rowSide);
@@ -596,11 +606,12 @@ function IconPickerPage(props: IconPickerSheetProps) {
   });
   const onPick = useCallback<PickChoice>((group, key) => latestPick.current(group, key), []);
 
-  // Note that a new tab or filter builds the grid anew, so it starts again from its top.
-  useEffect(() => {
+  // Note that a new tab, or a search's start or end, builds the grid's scroll view anew (`built`, its key), so the grid starts again from its top.
+  const rebuild = () => {
     position.value = null;
     setLeading(undefined);
-  }, [rows, position]);
+    setBuilt((count) => count + 1);
+  };
 
   const jump = (group: string) => {
     const key = names.get(group);
@@ -610,8 +621,18 @@ function IconPickerPage(props: IconPickerSheetProps) {
     setLeading(key);
   };
 
+  // Note that only a search's start or end builds the scroll view anew, since the bar's press scrolls the full grid far past what a search lists; a keystroke within a search scrolls back to the first row, so typing remounts nothing.
   const filter = (words: string) => {
-    setFiltering(words.trim() !== "");
+    const searching = words.trim() !== "";
+
+    if (searching === filtering) {
+      position.value = rows.length === 0 ? null : placeKey(0);
+      setLeading(undefined);
+    } else {
+      rebuild();
+    }
+
+    setFiltering(searching);
     onQuery(words);
   };
 
@@ -622,7 +643,19 @@ function IconPickerPage(props: IconPickerSheetProps) {
     [columns, onPick],
   );
 
-  const tabs = props.tabs !== undefined && props.tabs.scopes.length > 1 ? props.tabs : undefined;
+  const tabs =
+    props.tabs !== undefined && props.tabs.scopes.length > 1
+      ? {
+          ...props.tabs,
+          scopes: props.tabs.scopes.map((scope) => ({
+            ...scope,
+            onPress: () => {
+              rebuild();
+              scope.onPress();
+            },
+          })),
+        }
+      : undefined;
 
   return (
     <NavigationStack modifiers={[tint(colors.TEXT)]}>
@@ -652,6 +685,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
             )}
             <ZStack alignment="top">
               <Scroll
+                key={built}
                 bar={SCROLL_BAR.APART}
                 modifiers={[
                   scrollPosition(position, {
