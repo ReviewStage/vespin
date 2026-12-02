@@ -1,6 +1,5 @@
-import { inPinOrder } from "@repo/features/pin-order";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DrawnTaskRow, TasksById } from "@repo/features/task-list-model";
 import {
   TASK_SECTION_BOUNDS,
   TASK_SECTION_ICON_KIND,
@@ -18,7 +17,6 @@ import {
   restoreWrites,
   SECTION_DELETED,
   SECTION_ICON_ACT,
-  type SectionEntry,
   type SectionManager,
   type SectionMember,
   sectionMoveWrites,
@@ -28,13 +26,11 @@ import {
   unplaceWrite,
   workspaceSections,
 } from "@repo/features/task-sections-model";
-import type { TaskSummary } from "@repo/features/task-wire";
 import { countWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
-  ComposeIcon,
   DIALOG_TONE,
   Dialog,
   DialogActions,
@@ -47,7 +43,6 @@ import {
   type GroupHeaderEditorHandle,
   Inline,
   LAYOUT_ELEMENT,
-  type ListRowNest,
   MoreButton,
   NOTE_LINE_LOOK,
   NoteLine,
@@ -63,69 +58,52 @@ import {
   useConfirmDialog,
   useMenu,
 } from "@repo/ui";
-import { FolderPlusIcon, GLYPH, MailOpenIcon, SmilePlusIcon } from "@repo/ui/icons";
+import { FolderPlusIcon, GLYPH, SmilePlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandAction, commandHead, PANEL_COMMAND } from "../command-items.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSectionWrites, useTaskSections } from "../tasks/use-pin-writes.js";
-import { useReadMark } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { pressWrite, type RowDoors, type UndoWrite } from "../undo-stack.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
-import { movedBeside, nestsOf, siblingsAt, useNestedRows } from "./nested-rows.js";
-import { NewTaskInButton } from "./new-task-button.js";
-import {
-  type RowPlace,
-  RowPlaced,
-  useRowMoveKeys,
-  useRowPlaces,
-  withRowMoves,
-} from "./row-moves.js";
+import { type RowPlace, useRowMoveKeys, withRowMoves } from "./row-moves.js";
 import { SectionIconWell, sectionGlyph } from "./section-icon-picker.js";
-import { SIDEBAR_ENTRY, type SidebarEntry, SidebarEntryRow } from "./sidebar-entries.js";
-import { SIDEBAR_SECTION_SLOT, sidebarHead, TASK_NOUN } from "./sidebar-fold.js";
-import { type OpenMarks, type SidebarTasksControl, useUnreadAmong } from "./sidebar-open.js";
-import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
+import { AgentRun, SidebarAgentGroupsContext } from "./sidebar-agent-rows.js";
+import { SIDEBAR_SECTION_SLOT, sidebarHead } from "./sidebar-fold.js";
+import type { SidebarTasksControl } from "./sidebar-open.js";
+import type { SidebarRunsPlace } from "./sidebar-run.js";
 import { useFormDialog } from "./use-form-dialog.js";
-import { useRowDrag, useRunRowDrag } from "./use-row-drag.js";
+import { useRowDrag } from "./use-row-drag.js";
 
 /**
- * sidebar-sections.tsx -- the account's own sections in the sidebar, between Pinned and Tasks: each a title, and an icon where one was chosen, over the tasks kept in it, named and renamed in place, the dialog that makes one where no head is in sight, and the Move to section of a task's menu.
+ * sidebar-sections.tsx -- the account's own sections in the sidebar, between Pinned and Managers: each a title, and an icon where one was chosen, over the agents kept in it, named and renamed in place, the dialog that makes one where no head is in sight, and the Move to section of an agent's menu.
  *
  * A section is the reader's own (`task-section-wire.ts`), so nothing here
- * is a teammate's. Each stands under a header like a repository's, its icon
- * where a repository's picture stands, or its title alone where it has none,
- * folded and kept as a repository's
- * fold is, with Rename and Change icon, which turn its head into its editor
- * in place (`GroupHeaderEditor`), the icon well in the glyph's cell and the
- * name where the title stood, and Delete section on its ⋯ and a right-click;
- * New section on the Tasks head names a new one the same way, at the foot of
- * the sections; and between them, while it holds rows, what acts
- * on all of them at once: Mark all as read while any task is unread, Status,
- * which sets its tasks all at one and asks nothing, as a repository's does,
- * and Move all to section, to another section or a new one, and Remove all
- * from section. Its rows stand in the order dragged, the Managers the
- * reader put in it among its tasks (`sidebar-entries.tsx`), and a row is
- * dragged within its section, into another, onto Tasks, which takes it out
- * of every section, a Manager's onto Managers too, or onto Pinned, which
- * pins it there and takes it out of every section too (`use-row-drag.ts`'s
- * drop zones); a section is dragged among the others
- * by its header. Every change is drawn at once and kept on the account
- * (`use-pin-writes.ts`'s `useSectionWrites`). Deleting a section deletes no task and
- * asks nothing: it happens at once, and its toast's Undo makes the section
- * again under its id, with its title and icon, where it stood, holding the
- * rows it held that no other section has taken since.
+ * is a teammate's. Each stands under a header, its icon or its title alone
+ * where it has none, folded and kept on this device, with Rename and Change
+ * icon, which turn its head into its editor in place (`GroupHeaderEditor`),
+ * the icon well in the glyph's cell and the name where the title stood, and
+ * Delete section on its ⋯ and a right-click; New section on the Managers
+ * head names a new one the same way, at the foot of the sections. Its rows
+ * are the agents the reader put in it, a Manager's with the agents working
+ * under it nested beneath (`sidebar-agent-rows.tsx`), in the order dragged;
+ * a task kept in one by an older build is kept, but drawn nowhere. A row is
+ * dragged within its section, into another, onto Managers, which takes it
+ * out of every section, or onto Pinned, which pins it there and takes it
+ * out of every section too (`use-row-drag.ts`'s drop zones); a section is
+ * dragged among the others by its header. Every change is drawn at once and
+ * kept on the account (`use-pin-writes.ts`'s `useSectionWrites`). Deleting
+ * a section deletes no agent and asks nothing: it happens at once, and its
+ * toast's Undo makes the section again under its id, with its title and
+ * icon, where it stood, holding the rows it held that no other section has
+ * taken since.
  */
-
-/** The zone Tasks is as a drop zone, which takes a task out of every section; a section's is its id. */
-export const TASKS_DROP_ZONE = "tasks";
 
 /** The zone Pinned is as a drop zone, which pins a task where it is let go and takes it out of every section. */
 export const PINNED_DROP_ZONE = "pinned";
@@ -646,60 +624,28 @@ interface SectionContext {
   readonly dialogs: SectionDialogs;
   /** What the sidebar names in place. */
   readonly edits: SectionEdits;
-  /** Whether a task is the open one where a fold would leave it out, which stands under the fold. */
-  readonly current: (task: TaskSummary) => boolean;
-  /** How a row reads its marks of the task opening, unread among them, as its weight says (`sidebar-open.tsx`). */
-  readonly marks: OpenMarks;
   /** Whether the sidebar is in sight, which the menus close without. */
   readonly inSight: boolean;
   readonly folded: (sectionId: string) => boolean;
   readonly onToggle: (sectionId: string) => void;
-  /** Whether a task's child tasks stand open under its row, folded until first opened. */
-  readonly opened: (taskId: string) => boolean;
-  /** Every listed task by its id, through which a child task under a parent the view hides is walked to the ancestor it stands under. */
-  readonly every: TasksById;
-  /** A task's row, as it stands in any list of the sidebar, at the depth it stands nested at and in its place among its siblings (`nestsOf`). */
-  readonly row: (
-    row: DrawnTaskRow,
-    nest: ListRowNest | undefined,
-    place: VirtualRowPlace,
-  ) => React.JSX.Element;
   /** Where the column's runs of rows stand (`SidebarRun`). */
   readonly runs: SidebarRunsPlace;
-  /** Hears a row let go over another zone: a section by its id, Tasks, or Pinned. */
-  readonly onDropRow: (task: TaskSummary, zone: string, at: number) => void;
-  /** Hears a Manager's row let go over another zone: a section by its id, Tasks or Managers, or Pinned. */
-  readonly onDropManager: (agentId: string, zone: string, at: number) => void;
-  /** Opens a Manager's page. */
-  readonly onOpenManager: (agentId: string) => void;
+  /** Hears an agent's row let go over another zone: a section by its id, Managers, or Pinned. */
+  readonly onDropAgent: (agent: ListedAgent, zone: string, at: number) => void;
   /** Hears a row lifted into a drag and that drag ended, while which an empty Pinned stands to take it. */
   readonly onCarried: (carried: boolean) => void;
-  /** Opens New task on a section, which files the task in it once it starts: its head's + and its menu's New task. */
-  readonly onNewTaskIn: (sectionId: string) => void;
-}
-
-/** What a section's actions on all its tasks run through beyond the section's writes: each asks or reaches past the sections. */
-interface SectionDoors {
-  /** The section's ⋯, which its menu opens from and hands focus back to. */
-  readonly opener: React.RefObject<HTMLElement | null>;
-  readonly onMarkRead: () => void;
 }
 
 /**
- * A section's menu: New task, which opens New task's card on the section
- * as its head's + does; Rename and Change icon (Add icon where it wears none),
+ * A section's menu: Rename and Change icon (Add icon where it wears none),
  * which name it in place, its head turning into its editor, the icon's
- * picker open for Change icon, and Mark all as read; then
- * Delete section, which leaves every row where it stands and offers Undo.
- * Note that a status for every task in it at once, or a move of every row,
- * is the selection bar's, not the head's. Only the rows drawn are read, so
- * Mark all as read leaves one kept in it but pinned or archived alone.
+ * picker open for Change icon; then Delete section, which leaves every row
+ * where it stands and offers Undo.
  */
 function sectionActionGroups(
   drawn: DrawnSection,
   context: SectionContext,
-  unread: readonly TaskSummary[],
-  doors: SectionDoors,
+  opener: React.RefObject<HTMLElement | null>,
 ): MenuEntry[][] {
   const { section } = drawn;
   const { dialogs, edits } = context;
@@ -713,253 +659,82 @@ function sectionActionGroups(
     },
   ];
 
-  const start: MenuEntry[] = [
-    { label: "New task", icon: <ComposeIcon />, onSelect: () => context.onNewTaskIn(section.id) },
-  ];
-
   const remove: MenuEntry[] = [
     {
       label: "Delete section",
       icon: <TrashIcon />,
-      onSelect: () => dialogs.askDelete(section, doors.opener.current),
+      onSelect: () => dialogs.askDelete(section, opener.current),
     },
   ];
 
-  const read: MenuEntry[] =
-    unread.length > 0
-      ? [{ label: "Mark all as read", icon: <MailOpenIcon />, onSelect: doors.onMarkRead }]
-      : [];
-
-  return [start, [...edit, ...read], remove];
-}
-
-/** One row a section draws: a task's, a child task's nested under one, or a Manager's. */
-type SectionDrawn = SidebarEntry<DrawnTaskRow>;
-
-/** A row a section draws's key: its task's id, or its Manager's. */
-function sectionDrawnKey(row: SectionDrawn): string {
-  return row.kind === SIDEBAR_ENTRY.OWN ? row.own.task.id : row.agent.id;
-}
-
-/** How deep a row a section draws stands: a task's as it is nested, a Manager's at the top. */
-const sectionDepthOf = (row: SectionDrawn) => ({
-  depth: row.kind === SIDEBAR_ENTRY.OWN ? row.own.depth : 0,
-});
-
-/** The rows a section draws, each with its entry where the section keeps one, and those entries in the section's own order. */
-export interface SectionLayout {
-  readonly rows: readonly SectionDrawn[];
-  /** Each row's entry, one for one; none for a child task standing under a parent the section keeps, which it keeps no entry of. */
-  readonly entries: readonly (SectionEntry | undefined)[];
-  /** Every entry the section keeps, its tasks' and its Managers', in its own order, which a move or a drop is counted among. */
-  readonly order: readonly SectionEntry[];
+  return [edit, remove];
 }
 
 /**
- * The rows a section draws, in its order: each of its tasks' rows at the
- * top, the child tasks nested under it after it (`nested`), and each of
- * `managers` among them where its entry stands, its tasks' and its
- * Managers' entries in one order (`sectionRows`); after them, any row at
- * the top the section keeps no entry of, as a child task whose parent the
- * view leaves out.
- */
-export function sectionLayout(
-  drawn: DrawnSection,
-  nested: readonly DrawnTaskRow[],
-  managers: readonly SectionManager[],
-): SectionLayout {
-  const entryOf = new Map(drawn.tasks.map((task, at) => [task, drawn.entries[at]]));
-
-  interface Run {
-    readonly entry: SectionEntry | undefined;
-    readonly rows: { readonly row: SectionDrawn; readonly entry: SectionEntry | undefined }[];
-  }
-
-  const runs: Run[] = [];
-
-  for (const held of nested) {
-    const entry = entryOf.get(held.task);
-    const row = { row: { kind: SIDEBAR_ENTRY.OWN, own: held } as const, entry };
-    const last = runs.at(-1);
-
-    if (held.depth === 0 || last === undefined) runs.push({ entry, rows: [row] });
-    else last.rows.push(row);
-  }
-
-  const managerRuns = managers.map(
-    ({ entry, agent }): Run => ({
-      entry,
-      rows: [{ row: { kind: SIDEBAR_ENTRY.MANAGER, agent }, entry }],
-    }),
-  );
-
-  const placed = (run: Run): run is Run & { readonly entry: SectionEntry } =>
-    run.entry !== undefined;
-
-  const ordered = inPinOrder([...runs.filter(placed), ...managerRuns.filter(placed)], (run) => ({
-    position: run.entry.position,
-    at: run.entry.addedAt,
-  }));
-
-  const all = [...ordered, ...runs.filter((run) => !placed(run))].flatMap((run) => run.rows);
-
-  // Note that the order counts every row the section keeps, a child task folded away and a Manager under the fold among them, so a write places a row among them all.
-  const order = inPinOrder(
-    [...drawn.entries, ...drawn.managers.map(({ entry }) => entry)],
-    (entry: SectionEntry) => ({ position: entry.position, at: entry.addedAt }),
-  );
-
-  return { rows: all.map(({ row }) => row), entries: all.map(({ entry }) => entry), order };
-}
-
-/** Where a row let go at the drawn slot `at` lands in a section's own order: before the row at the top drawn next that it keeps, or last where none is. */
-export function layoutSlot(layout: SectionLayout, at: number): number {
-  const next = layout.rows.findIndex(
-    (row, index) =>
-      index >= at && sectionDepthOf(row).depth === 0 && layout.entries[index] !== undefined,
-  );
-
-  const entry = next < 0 ? undefined : layout.entries[next];
-
-  return entry === undefined ? layout.order.length : layout.order.indexOf(entry);
-}
-
-/** The writes that stand the entry `moving` among a section's rows, `order`, at the place of the entry `beside`. */
-function placeWritesWithin(
-  order: readonly SectionEntry[],
-  sectionId: string,
-  moving: SectionEntry,
-  beside: SectionEntry,
-): TaskSectionWrite[] {
-  return placeMemberWrites(order, moving, sectionId, order.indexOf(beside), Date.now());
-}
-
-/**
- * A section's rows as drawn open or folded: open, every row, dragged among
- * its own and out of it; folded, only the open one, which a drop over lands
- * on top of rather than among. A task's child tasks in the section stand
- * nested under it (`nested-rows.ts`), so a row moves among its siblings as
- * they are drawn, its child tasks with it, and never out from under its
- * parent; a Manager stands at the top, among the tasks there, and moves
- * among them as any of them does.
+ * A section's agents as drawn open or folded: open, every one in the
+ * section's order, each Manager's agents nested under it, dragged among its
+ * own and out of it; folded, only the one standing, which a drop over lands
+ * on top of rather than among.
  */
 function SectionRows({
   drawn,
   context,
-  tasks,
-  managers,
+  agents,
   folded,
 }: {
   drawn: DrawnSection;
   context: SectionContext;
-  tasks: readonly TaskSummary[];
-  /** The Managers it draws among the tasks. */
-  managers: readonly SectionManager[];
+  /** The agents it draws, each with its entry, in the section's order. */
+  agents: readonly SectionManager[];
   folded: boolean;
 }): React.JSX.Element {
-  const nested = useNestedRows(tasks, context.opened, context.current, context.every);
-  const layout = useMemo(() => sectionLayout(drawn, nested, managers), [drawn, nested, managers]);
-  const { rows } = layout;
-  const keys = useMemo(() => rows.map(sectionDrawnKey), [rows]);
-  const listedAt = new Map(keys.map((key, at) => [key, at]));
-  const depths = rows.map(sectionDepthOf);
+  const tops = useMemo(() => agents.map(({ agent }) => agent), [agents]);
+  const order = useMemo(() => drawn.managers.map(({ entry }) => entry), [drawn.managers]);
   const sectionId = drawn.section.id;
 
-  // Note that a move lands the row's entry beside its sibling's, which alone orders the two as they are drawn.
-  const besideSibling = (from: number, beside: number | undefined) => {
-    const moving = layout.entries[from];
-    const by = beside === undefined ? undefined : layout.entries[beside];
-
-    if (moving === undefined || by === undefined) return;
-    context.dialogs.write(placeWritesWithin(layout.order, sectionId, moving, by));
-  };
-
+  // Note that a move lands the row's entry beside the entry of the row it was let go among.
   const move = folded
     ? undefined
-    : (from: number, to: number) => besideSibling(from, movedBeside(depths, from, to));
+    : (from: number, to: number) => {
+        const moving = agents[from]?.entry;
+        const beside = agents[to]?.entry;
 
-  const drag = useRunRowDrag(move, {
-    onDropOut: (from, zone, at) => {
-      const held = rows[from];
-
-      if (held === undefined) return;
-
-      if (held.kind === SIDEBAR_ENTRY.MANAGER) context.onDropManager(held.agent.id, zone, at);
-      else context.onDropRow(held.own.task, zone, at);
-    },
-    onCarried: context.onCarried,
-  });
-
-  const moveKeys = useRowMoveKeys(move);
-  const nests = nestsOf(depths);
-  const rowsShown = context.tasks.shown && context.inSight;
-
-  const keptPlace = useRowPlaces();
-
-  const placeOf = (key: string) => {
-    const at = listedAt.get(key);
-
-    if (move === undefined || at === undefined) return keptPlace(key, undefined);
-    const siblings = siblingsAt(depths, at);
-
-    return keptPlace(key, {
-      at: siblings.indexOf(at),
-      count: siblings.length,
-      onMove: (from: number, to: number) => {
-        const moved = siblings[from];
-
-        if (moved !== undefined) besideSibling(moved, siblings[to]);
-      },
-    });
-  };
+        if (moving === undefined || beside === undefined) return;
+        context.dialogs.write(
+          placeMemberWrites(order, moving, sectionId, order.indexOf(beside), Date.now()),
+        );
+      };
 
   return (
-    <SidebarRun
-      place={context.runs}
-      keys={keys}
-      drops={!folded}
-      onPointerDown={drag}
-      block={moveKeys}
-    >
-      {(index, place) => {
-        const entry = rows[index];
-        const key = keys[index];
-
-        if (entry === undefined || key === undefined) return null;
-        const nest = nests[index];
-
-        return (
-          <RowPlaced key={key} place={placeOf(key)}>
-            <SidebarEntryRow
-              entry={entry}
-              tasks={context.tasks}
-              shown={rowsShown}
-              place={place}
-              nest={nest}
-              onOpenManager={context.onOpenManager}
-              own={(held) => context.row(held, nest, place)}
-            />
-          </RowPlaced>
-        );
-      }}
-    </SidebarRun>
+    <ReplayMask>
+      <AgentRun
+        tops={tops}
+        tasks={context.tasks}
+        shown={context.tasks.shown && context.inSight}
+        runs={context.runs}
+        drops={!folded}
+        onMove={move}
+        onDropOut={context.onDropAgent}
+        onCarried={context.onCarried}
+      />
+    </ReplayMask>
   );
 }
 
-/** The widths of the tasks' names while the list is first read, uneven as names are. */
+/** The widths of the rows' names while the list is first read, uneven as names are. */
 export const LIST_SKELETON = ["72%", "54%", "64%", "46%"] as const;
 
 /** A section's rows while the list is first read: one row's room, since how many it holds is not known yet. */
 const SECTION_SKELETON = LIST_SKELETON.slice(0, 1);
 
 /**
- * Task rows while the list is first read, the sidebar's list and each of
- * its sections alike: a task row's room and its name's type for each block,
- * one line as a row's name is, so the rows land where the blocks stood.
+ * Agent rows while the list is first read, the sidebar's groups and each of
+ * its sections alike: a row's room and its name's type for each block, one
+ * line as a row's name is, so the rows land where the blocks stood.
  */
-export function TaskRowsSkeleton({ widths }: { widths: readonly string[] }): React.JSX.Element {
+export function AgentRowsSkeleton({ widths }: { widths: readonly string[] }): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading your tasks…">
+    <SkeletonRegion label="Reading your agents…">
       <div className="sidebar-skeleton">
         {widths.map((width) => (
           <div key={width} className="sidebar-skeleton-row">
@@ -972,12 +747,12 @@ export function TaskRowsSkeleton({ widths }: { widths: readonly string[] }): Rea
 }
 
 /**
- * What a section draws in place of its rows while the view leaves none
- * standing: a row's skeleton while the list is first read, nothing where it
- * could not be read, which the list's own line says, and once read a word
- * that tasks are dragged in; nothing while it draws rows. Note that under a
- * finger, which drags no row in, an empty section stands as its header
- * alone, as the iOS app's does.
+ * What a section draws in place of its rows while it holds none: a row's
+ * skeleton while the list is first read, nothing where it could not be read,
+ * which the list's own line says, and once read a word that agents are
+ * dragged in; nothing while it draws rows. Note that under a finger, which
+ * drags no row in, an empty section stands as its header alone, as the iOS
+ * app's does.
  */
 function SectionFoot({
   drawn,
@@ -988,20 +763,20 @@ function SectionFoot({
 }): React.JSX.Element | null {
   const coarse = useCoarsePointer();
 
-  if (drawn.tasks.length > 0 || drawn.managers.length > 0 || tasks.listFailed) return null;
+  if (drawn.managers.length > 0 || tasks.listFailed) return null;
 
-  if (!tasks.listRead) return <TaskRowsSkeleton widths={SECTION_SKELETON} />;
+  if (!tasks.listRead) return <AgentRowsSkeleton widths={SECTION_SKELETON} />;
 
   if (coarse) return null;
 
   return (
     <div className={SIDEBAR_SECTION_SLOT}>
-      <NoteLine look={NOTE_LINE_LOOK.INSET}>Drag tasks here</NoteLine>
+      <NoteLine look={NOTE_LINE_LOOK.INSET}>Drag agents here</NoteLine>
     </div>
   );
 }
 
-/** One section: its header, its menu, its rows, and what the view leaves out of them. */
+/** One section: its header, its menu, and its agents. */
 function SidebarSection({
   drawn,
   context,
@@ -1015,30 +790,27 @@ function SidebarSection({
   const { section } = drawn;
   const { tasks } = context;
   const folded = context.folded(section.id);
-  const standing = drawn.tasks.filter(context.current);
-  const openManager = tasks.agentView.agentId;
+  const groups = useContext(SidebarAgentGroupsContext);
+  const openAgent = tasks.agentView.agentId;
 
-  // The open Manager's row stands under the fold, as the open task's does.
-  const standingManagers = useMemo(
-    () => drawn.managers.filter(({ agent }) => agent.id === openManager),
-    [drawn.managers, openManager],
+  // The open agent's row stands under the fold, and a Manager's whose agent the window shows.
+  const standing = useMemo(
+    () =>
+      drawn.managers.filter(
+        ({ agent }) =>
+          agent.id === openAgent ||
+          agent.id === groups.shown ||
+          (groups.byManager.get(agent.id) ?? []).some((each) => each.id === groups.shown),
+      ),
+    [drawn.managers, openAgent, groups],
   );
 
-  const rowCount = drawn.tasks.length + drawn.managers.length;
-  // Note that a phone's header draws no ⋯, its menu a long press away, as the iOS app's is; its + stays.
+  const rowCount = drawn.managers.length;
+  // Note that a phone's header draws no ⋯, its menu a long press away, as the iOS app's is.
   const phone = usePhoneRoom();
   const menu = useMenu(tasks.shown && context.inSight);
   const ellipsis = useRef<HTMLButtonElement | null>(null);
-  const markRead = useReadMark();
-  const unread = useUnreadAmong(drawn.tasks, context.marks);
-
-  const groups = sectionActionGroups(drawn, context, unread, {
-    opener: ellipsis,
-    onMarkRead: () => {
-      for (const task of unread) markRead(task, false);
-    },
-  });
-
+  const groupsOfMenu = sectionActionGroups(drawn, context, ellipsis);
   const glyph = sectionGlyph(section.icon);
   const { edits } = context;
   const root = useRef<HTMLDivElement | null>(null);
@@ -1085,7 +857,7 @@ function SidebarSection({
             folded,
             onToggle: () => context.onToggle(section.id),
             count: rowCount,
-            noun: TASK_NOUN,
+            noun: TERM.AGENT,
           },
           phone,
         )}
@@ -1094,41 +866,23 @@ function SidebarSection({
         menuOpen={menu.open !== undefined}
         contextMenu={menu.contextMenu(ellipsis)}
         standing={
-          standing.length === 0 && standingManagers.length === 0 ? undefined : (
-            <SectionRows
-              drawn={drawn}
-              context={context}
-              tasks={standing}
-              managers={standingManagers}
-              folded
-            />
+          standing.length === 0 ? undefined : (
+            <SectionRows drawn={drawn} context={context} agents={standing} folded />
           )
         }
         actions={
-          <>
-            {phone ? null : (
-              <MoreButton
-                ref={ellipsis}
-                thing={section.title}
-                size={BUTTON_SIZE.COMPACT}
-                {...menu.trigger()}
-              />
-            )}
-            <NewTaskInButton
-              label={`New task in ${section.title}`}
-              onPress={() => context.onNewTaskIn(section.id)}
+          phone ? null : (
+            <MoreButton
+              ref={ellipsis}
+              thing={section.title}
+              size={BUTTON_SIZE.COMPACT}
+              {...menu.trigger()}
             />
-          </>
+          )
         }
       >
         {rowCount === 0 ? null : (
-          <SectionRows
-            drawn={drawn}
-            context={context}
-            tasks={drawn.tasks}
-            managers={drawn.managers}
-            folded={false}
-          />
+          <SectionRows drawn={drawn} context={context} agents={drawn.managers} folded={false} />
         )}
         <SectionFoot drawn={drawn} tasks={context.tasks} />
       </GroupHeader>
@@ -1137,7 +891,7 @@ function SidebarSection({
           label={`${section.title} actions`}
           replayUnmasked
           menu={menu.drawn}
-          groups={withRowMoves(groups, place)}
+          groups={withRowMoves(groupsOfMenu, place)}
           onClose={menu.close}
         />
       )}

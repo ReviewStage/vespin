@@ -1212,7 +1212,7 @@ export function TaskActions({
  * row with no task wears; and its assignee's, which a list holding the
  * tasks assigned to one member or grouped by assignee already says.
  */
-export interface RowFaces {
+interface RowFaces {
   readonly creator: boolean;
   readonly assignee: boolean;
 }

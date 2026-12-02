@@ -191,7 +191,7 @@ function sidebarOver(tasks: TasksControl): React.ReactElement {
   });
 }
 
-test("the sidebar's plans that could not be read say so, and Retry reads the list again", async () => {
+test("the sidebar's agents that could not be read say so, and Retry reads the list again", async () => {
   let retried = 0;
 
   const page = await mount(
@@ -206,21 +206,20 @@ test("the sidebar's plans that could not be read say so, and Retry reads the lis
   );
 
   const failure = readFailure(page);
-  assertSaidAlike(failure, "Your tasks could not be read.");
+  assertSaidAlike(failure, "Your agents could not be read.");
   failure.retry();
   assert.equal(retried, 1);
 });
 
 test("a signed-in sidebar whose workspace could not be read never names the app in the workspace's place", async () => {
   const page = await mount(sidebarOver(tasksControl({ listFailed: true, workspace: undefined })));
-  assertSaidAlike(readFailure(page), "Your tasks could not be read.");
+  assertSaidAlike(readFailure(page), "Your agents could not be read.");
   assert.equal(page.textContent?.includes(PRODUCT_NAME), false);
 });
 
-test("the sidebar's tasks that could not be read again while the app is offline stand with no line over them", async () => {
+test("the sidebar's list that could not be read again while the app is offline stands with no line over it", async () => {
   handState({}, { network: { online: false, reachable: true } });
   const page = await mount(sidebarOver(tasksControl({ listFailed: true, tasks: [TASK] })));
-  assert.ok(page.textContent?.includes(TASK.name), "the task held still stands");
   // Note that the window reads as connected until the document saying it is offline reaches its query.
   await vi.waitFor(() => assert.equal(page.querySelector('[role="alert"]') === null, true));
 });

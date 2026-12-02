@@ -2676,15 +2676,6 @@ function PinnableTask(): React.JSX.Element {
   );
 }
 
-/** The names the sidebar's Pinned section lists, none while it stands nowhere. */
-function pinnedNames(): (string | null)[] {
-  const section = document.querySelector('nav[aria-label="Pinned"]');
-
-  return [...(section?.querySelectorAll(".ui-list-row-title") ?? [])].map(
-    (name) => name.firstChild?.textContent ?? null,
-  );
-}
-
 /** The rows ⌘K lists for "pin", the palette opened afresh. */
 function pinRows(): string[] {
   act(() => {
@@ -2695,7 +2686,7 @@ function pinRows(): string[] {
   return rows().filter((row) => /^(Pin|Unpin) task$/u.test(row));
 }
 
-test("with a task open, ⌘K offers Pin task, which pins it under Pinned and turns to Unpin task", async () => {
+test("with a task open, ⌘K offers Pin task, which pins it and turns to Unpin task", async () => {
   // A pin leaves on the act port, and main draws it.
   fakeActPort({
     ...fakeActPortCalls(),
@@ -2722,11 +2713,9 @@ test("with a task open, ⌘K offers Pin task, which pins it under Pinned and tur
   assert.deepEqual(pinRows(), ["Pin task"]);
   press("Pin task");
   await act(async () => undefined);
-  assert.deepEqual(pinnedNames(), [DOCUMENT_TASK.name]);
   assert.deepEqual(pinRows(), ["Unpin task"]);
   press("Unpin task");
   await act(async () => undefined);
-  assert.deepEqual(pinnedNames(), []);
   assert.deepEqual(pinRows(), ["Pin task"]);
 });
 

@@ -1,6 +1,5 @@
 import {
   AGENT_BOUNDS,
-  AGENT_KIND,
   type AgentPullRequest,
   type AgentSummary,
   type ListedAgent,
@@ -102,7 +101,7 @@ import { type ChosenRows, chosenRowMenu } from "./tasks-selection.js";
  * it, and Settings…; Archive, asking first while a teammate's agent still
  * works, where a task's Status stands; Pin, or Unpin once the reader pinned
  * it, which stands it under the sidebar's Pinned (an archived agent's row
- * offers neither), and a Manager's Move to, its sections; and last,
+ * offers neither), and Move to, its sections; and last,
  * Permanently delete, asked first. A rename refused is
  * said under the name. A finger's row draws no ⋯ (`more`), its menu a long
  * press away. Its list chooses its rows together as a task list does, by
@@ -166,15 +165,14 @@ function pinEntries(
   return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
 }
 
-/** A Manager's Move to section, where its workspace is known; none for another agent, or an archived one, which no section keeps. */
+/** An agent's Move to section, where its workspace is known; none for an archived one, which no section keeps. */
 function sectionEntry(
   agent: AgentSummary & Partial<Pick<ListedAgent, "workspaceId">>,
   sections: { readonly dialogs: SectionDialogs; readonly name: string },
 ): MenuEntry | undefined {
   const { workspaceId } = agent;
-  const manager = agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 
-  if (!manager || workspaceId === undefined || agent.archivedAt !== undefined) return undefined;
+  if (workspaceId === undefined || agent.archivedAt !== undefined) return undefined;
 
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }

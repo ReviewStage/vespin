@@ -893,3 +893,52 @@ test("a Create sent again after its device left the list, nothing else changed, 
   );
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
 });
+
+test("an open agent stands nested under the Manager that started it, which folds it away, a finished one drops off, and one under no Manager stands under Other agents", async () => {
+  const working: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000020",
+    taskId: "0a1b2c3d-0000-4000-8000-000000000021",
+    title: "Invitations",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const finished: ListedAgent = {
+    ...working,
+    id: "0a1b2c3d-0000-4000-8000-000000000022",
+    title: "Digest",
+    status: AGENT_STATUS.COMPLETED,
+  };
+
+  const { startedByAgentId: _starter, ...unmanaged } = working;
+
+  const loose: ListedAgent = {
+    ...unmanaged,
+    id: "0a1b2c3d-0000-4000-8000-000000000023",
+    title: "Flaky test",
+  };
+
+  const sidebar = await mountSidebar([], undefined, [], [], [], [], {
+    agents: [working, finished, loose],
+    pullRequests: [],
+  });
+
+  const managers = sidebar.querySelector('nav[aria-label="Managers"]');
+  const others = sidebar.querySelector('nav[aria-label="Other agents"]');
+  const fold = managers?.querySelector('[aria-label="Agents of Frontend Manager"]');
+
+  assert.ok(
+    managers?.textContent?.includes("Invitations"),
+    "the working agent stands under its Manager",
+  );
+  assert.ok(!sidebar.textContent?.includes("Digest"), "the finished agent drops off");
+  assert.ok(
+    others?.textContent?.includes("Flaky test"),
+    "the agent under no Manager stands under Other agents",
+  );
+  assert.ok(fold instanceof HTMLElement, "the Manager's row folds its agents");
+
+  act(() => fold.click());
+  assert.ok(!managers?.textContent?.includes("Invitations"), "folded, its agent stands no more");
+});
