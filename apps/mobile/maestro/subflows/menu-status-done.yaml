@@ -1,0 +1,19 @@
+# menu-status-done.yaml -- picks Done under Status in a task row's long press menu, standing open.
+#
+# Note that each item is told from the screen behind the menu by the item
+# under it, the nearest above which is the menu's own (`index: -1`, the
+# lowest on the window): Status by Priority, and Done by Canceled, its
+# submenu's next. Maestro reads the whole tree, the list behind the menu
+# included (`config.yaml`), and takes the first match in the tree's order,
+# the one behind, so a bare tap on Status opened no submenu (run
+# 46763338728).
+appId: dev.vespin.ios
+---
+- tapOn:
+    text: "Status"
+    above: "Priority"
+    index: -1
+- tapOn:
+    text: "Done"
+    above: "Canceled"
+    index: -1
