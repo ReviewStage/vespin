@@ -156,17 +156,47 @@ function columnMetrics(
   return { ...metrics, minimumSecondaryColumnWidth: PAGE_FLOOR_LIFTED };
 }
 
-/** The root split view's column widths as the window and the reader's text size stand. */
-export function useColumnWidths() {
+/**
+ * The widths while the Inbox feed stands alone in the page column beside
+ * the sidebar (`useFeedStandsAlone`), as Reminders stands a list beside its
+ * lists: the sidebar's as the reader's text size stands them, and the list
+ * column at no width, which a person cannot drag open, with no floor of the
+ * page's set beside it. Note that the split view stays three columns and its
+ * list column only stands aside, because UIKit's three-column split view has
+ * no display mode that stands the sidebar beside the page without the list,
+ * and a split view of two columns is another split view, built anew with the
+ * whole window whenever the root's count of columns changes; and that the
+ * list's preferred width is left unset, which the split view's bridge skips,
+ * so its maximum alone holds it at none and it comes back at its own width,
+ * since a preferred width of none would be read as a fraction.
+ */
+function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMetrics {
+  const metrics: SplitColumnMetrics = {
+    minimumPrimaryColumnWidth: sidebar.min,
+    preferredPrimaryColumnWidthOrFraction: sidebar.ideal,
+    maximumPrimaryColumnWidth: sidebar.max,
+    minimumSupplementaryColumnWidth: 0,
+    maximumSupplementaryColumnWidth: 0,
+  };
+
+  if (!floored) return metrics;
+
+  return { ...metrics, minimumSecondaryColumnWidth: PAGE_FLOOR_LIFTED };
+}
+
+/** The root split view's column widths as the window and the reader's text size stand, the list column standing aside while the Inbox feed stands alone (`feedAlone`). */
+export function useColumnWidths(feedAlone: boolean) {
   const sidebar = useListColumnWidth(SIDEBAR_WIDTH);
   const list = useListColumnWidth(LIST_WIDTH);
-  const widened = list !== LIST_WIDTH;
+  const widened = list !== LIST_WIDTH && !feedAlone;
   const [floored, setFloored] = useState(false);
 
-  // Note that the page's floor is known set from the first widened layout on, for as long as the split view stands, so a return to a standard size lifts it.
+  // Note that the page's floor is known set from the first widened layout on, for as long as the split view stands, so a return to a standard size, or the feed standing alone, lifts it.
   useEffect(() => {
     if (widened) setFloored(true);
   }, [widened]);
+
+  if (feedAlone) return feedAloneMetrics(sidebar, floored);
 
   return columnMetrics(sidebar, list, floored);
 }
