@@ -280,6 +280,16 @@ interface Standing {
   listUnanswered?: boolean;
 }
 
+/**
+ * The Board's doors held by a part under the tab, as the sidebar's `SidebarDoors` holds them, so their effects run
+ * before the tab's own, as the window's do.
+ */
+function BoardDoorProbe({ tasks }: { tasks: TasksControl }): null {
+  boardDoor = useBoardDoor(tasks);
+
+  return null;
+}
+
 /** Home's own composer as New task reaches it: words that take the caret at each press while it stands. */
 function HomeComposerWords({ asks }: { asks: number }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null);
@@ -560,7 +570,6 @@ function mount(
     listedNow = useNamedTasks(control.typedNames, NAMED_ORDER.PINNED_FIRST, control.workspace?.id);
     everyNow = useNamedTasks(control.typedNames, NAMED_ORDER.PINNED_FIRST);
     // The routed places' doors, and how they stand, as the window's surfaces hold them.
-    boardDoor = useBoardDoor(control);
     adminDoor = useAdminDoor(control);
     automationsDoor = useAutomationsDoor(control);
     inboxDoor = useInboxDoor(control);
@@ -588,6 +597,7 @@ function mount(
     return createElement(
       Fragment,
       null,
+      createElement(BoardDoorProbe, { tasks: control }),
       held.history
         ? createElement(WindowHistoryProbe, {
             tasks: control,

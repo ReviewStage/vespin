@@ -40,6 +40,7 @@ import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
 import { useVersionHistoryExits } from "../version-history-route.js";
 import { useBoardRoute, usePersonRoute } from "../workspace-routes.js";
 import { useBackOr } from "./narrow-backs.js";
+import { ROUTED_PLACE, useWindowPlace } from "./routed-places.js";
 
 /** A way of landing that does nothing more than the move. */
 const NOTHING = (): void => undefined;
@@ -104,7 +105,10 @@ function movedOn(action: { readonly type: string }): boolean {
  * dropped, and opens the Board once one is listed, so Tasks pressed over the
  * loading sidebar never feels dead; the window moving on before then, by a
  * push or a step back or forth, drops it, since the press was made for the
- * place it left.
+ * place it left. Home standing at `/app`, under no workspace, is waited out: the
+ * tab turns it to the listed workspace's Home in the step's place as the
+ * workspace lands, after the effects of the parts under it, so the Board
+ * opens on the turn's draw rather than being turned away by it.
  */
 export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace">): BoardDoor {
   const route = useBoardRoute();
@@ -112,6 +116,8 @@ export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
   const { placeLeave, workspace } = tasks;
   const [held, hold] = useState(false);
   const listed = workspace === undefined ? undefined : stepOf(workspace);
+  const here = useWindowPlace();
+  const homeUnnamed = here.place === ROUTED_PLACE.HOME && here.params.workspace === undefined;
 
   // A held press is dropped by the window's first move on.
   useEffect(() => {
@@ -124,10 +130,10 @@ export function useBoardDoor(tasks: Pick<TasksControl, "placeLeave" | "workspace
 
   // A held press opens the Board as soon as a workspace is listed.
   useEffect(() => {
-    if (!held || listed === undefined) return;
+    if (!held || listed === undefined || homeUnnamed) return;
     hold(false);
     route.onOpen(listed);
-  }, [held, listed]);
+  }, [held, listed, homeUnnamed]);
 
   return {
     open: () =>
