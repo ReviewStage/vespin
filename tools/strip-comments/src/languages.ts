@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { basename, extname } from "node:path";
 import { createScanner, SyntaxKind } from "jsonc-parser";
-import { parseSync, Visitor } from "oxc-parser";
+import { type JSXChild, parseSync, Visitor } from "oxc-parser";
 import { parse as parseHtml } from "parse5";
 import postcss from "postcss";
 import tokenizer from "postcss/lib/tokenize";
@@ -24,6 +24,8 @@ const LANGUAGE = {
 export type Language = (typeof LANGUAGE)[keyof typeof LANGUAGE];
 
 type Grammar = { readonly wasm: string; readonly comments: ReadonlySet<string> };
+
+type TreeToken = { readonly type: string; readonly depth: number; readonly text: string };
 
 type Stripped = { readonly text: string; readonly removed: number };
 
@@ -126,6 +128,19 @@ const treeSitterFor = (language: Language, grammar: Grammar): Promise<TreeSitter
   return loading;
 };
 
+const isWordText = (child: JSXChild | undefined): boolean =>
+  child?.type === "JSXText" && /\S/.test(child.value);
+
+const emptyChildren = (children: readonly JSXChild[]): Span[] =>
+  children.flatMap((child, index) => {
+    if (child.type !== "JSXExpressionContainer" || child.expression.type !== "JSXEmptyExpression")
+      return [];
+
+    if (isWordText(children[index - 1]) && isWordText(children[index + 1])) return [];
+
+    return [{ start: child.start, end: child.end }];
+  });
+
 const scriptScan = (path: string, source: string): Scan => {
   const parsed = parseSync(SCRIPT_FILE.test(path) ? path : `${path}.js`, source);
 
@@ -134,10 +149,8 @@ const scriptScan = (path: string, source: string): Scan => {
 
   if (/\.[jt]sx$/.test(path)) {
     new Visitor({
-      JSXExpressionContainer(node) {
-        if (node.expression.type === "JSXEmptyExpression")
-          enclosures.push({ start: node.start, end: node.end });
-      },
+      JSXElement: (node) => enclosures.push(...emptyChildren(node.children)),
+      JSXFragment: (node) => enclosures.push(...emptyChildren(node.children)),
     }).visit(parsed.program);
   }
 
@@ -254,13 +267,15 @@ const treeComments = (node: Node, types: ReadonlySet<string>, comments: Span[]):
 const treeTokens = (
   node: Node,
   types: ReadonlySet<string>,
-  tokens: (readonly [string, string])[],
+  depth: number,
+  tokens: TreeToken[],
 ): void => {
   if (types.has(node.type)) return;
 
-  if (node.childCount === 0) tokens.push([node.type, node.text]);
+  tokens.push({ type: node.type, depth, text: node.childCount === 0 ? node.text : "" });
 
-  for (const child of node.children) if (child !== null) treeTokens(child, types, tokens);
+  for (const child of node.children)
+    if (child !== null) treeTokens(child, types, depth + 1, tokens);
 };
 
 const treeSitterRead = async (language: Language, grammar: Grammar, source: string) => {
@@ -268,20 +283,22 @@ const treeSitterRead = async (language: Language, grammar: Grammar, source: stri
 
   if (tree === null) throw new ParseError("tree-sitter answered no tree");
   const comments: Span[] = [];
-  const tokens: (readonly [string, string])[] = [];
+  const tokens: TreeToken[] = [];
   treeComments(tree.rootNode, grammar.comments, comments);
-  treeTokens(tree.rootNode, grammar.comments, tokens);
+  treeTokens(tree.rootNode, grammar.comments, 0, tokens);
   tree.delete();
 
   return { comments, tokens };
 };
 
-const sameTokens = (
-  left: readonly (readonly [string, string])[],
-  right: readonly (readonly [string, string])[],
-): boolean =>
+const sameTokens = (left: readonly TreeToken[], right: readonly TreeToken[]): boolean =>
   left.length === right.length &&
-  left.every(([type, text], index) => right[index]?.[0] === type && right[index]?.[1] === text);
+  left.every(
+    (token, index) =>
+      right[index]?.type === token.type &&
+      right[index]?.depth === token.depth &&
+      right[index]?.text === token.text,
+  );
 
 const treeSitterStripped = async (
   language: Language,

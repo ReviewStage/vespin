@@ -11,6 +11,8 @@ type Edit = { start: number; end: number; text: string };
 
 type Cut = Edit & { line: boolean };
 
+type Unit = Span & { readonly exact: boolean };
+
 type Stripped = { readonly text: string; readonly removed: number };
 
 const OPENERS = new Set(["{", "(", "[", ":"]);
@@ -20,6 +22,7 @@ const BLOCK_COMMENT = /^\/\*\*?[\s\S]*\*\/$/;
 
 const LINE_COMMENT = /^(\/\/|#(?!!))/;
 const RUN_GAP = /^[ \t]*\r?\n[ \t]*$/;
+const CONTINUED_LINE = /\\\r?\n$/;
 
 const columnOf = (source: string, at: number): number =>
   at - (source.lastIndexOf("\n", at - 1) + 1);
@@ -52,7 +55,7 @@ const reducedKnipTags = (text: string): string | undefined => {
 };
 
 const removableUnits = (source: string, scan: Scan) => {
-  const units: Span[] = [];
+  const units: Unit[] = [];
   const replacements: Edit[] = [];
   const kept: Span[] = [];
 
@@ -70,7 +73,7 @@ const removableUnits = (source: string, scan: Scan) => {
 
     const reduced = reducedKnipTags(text);
 
-    if (reduced === undefined) units.push(comment);
+    if (reduced === undefined) units.push({ ...comment, exact: false });
     else if (reduced !== text) replacements.push({ ...comment, text: reduced });
 
     if (reduced !== undefined) kept.push(comment);
@@ -87,7 +90,7 @@ const removableUnits = (source: string, scan: Scan) => {
 
     if (outside.length === units.length) continue;
     units.length = 0;
-    units.push(...outside, enclosure);
+    units.push(...outside, { ...enclosure, exact: true });
   }
 
   const removed = scan.comments.length - kept.length;
@@ -103,7 +106,7 @@ const maskOf = (length: number, units: readonly Span[]): Uint8Array => {
   return mask;
 };
 
-const cutFor = (source: string, mask: Uint8Array, unit: Span): Cut => {
+const cutFor = (source: string, mask: Uint8Array, unit: Unit): Cut => {
   const blank = (at: number) => mask[at] === 1 || isSpace(source[at]);
   const lineStart = source.lastIndexOf("\n", unit.start - 1) + 1;
   const newline = source.indexOf("\n", unit.end);
@@ -117,8 +120,15 @@ const cutFor = (source: string, mask: Uint8Array, unit: Span): Cut => {
   const leading = before === lineStart;
   const trailing = after === lineEnd;
 
+  const continued = CONTINUED_LINE.test(source.slice(Math.max(0, lineStart - 3), lineStart));
+
+  if (leading && trailing && continued)
+    return { start: lineStart, end: lineEnd, text: "", line: false };
+
   if (leading && trailing)
     return { start: lineStart, end: newline === -1 ? lineEnd : lineEnd + 1, text: "", line: true };
+
+  if (unit.exact) return { start: unit.start, end: unit.end, text: "", line: false };
 
   if (trailing)
     return {
@@ -132,6 +142,8 @@ const cutFor = (source: string, mask: Uint8Array, unit: Span): Cut => {
   const start = before < unit.start ? before : unit.start;
   const end = before < unit.start ? unit.end : after;
   const separator = !isSpace(source[end]) && needsSeparator(source[start - 1], source[end]);
+
+  if (source.slice(start, end).includes("\n")) return { start, end, text: "\n", line: false };
 
   return { start, end, text: separator ? " " : "", line: false };
 };
