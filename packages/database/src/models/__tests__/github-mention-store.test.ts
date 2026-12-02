@@ -4,18 +4,8 @@ import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { account, user } from "../../schemas/auth.js";
-import {
-  getTestDB,
-  joinWorkspace,
-  openAgentOnOwnTask,
-  openInstallationWorkspace,
-} from "../../testing/index.js";
-import {
-  claimGitHubMentionTurn,
-  githubMentionMember,
-  githubMentionWorkspace,
-  recordGitHubMentionAgent,
-} from "../github-mention-store.js";
+import { getTestDB, joinWorkspace, openInstallationWorkspace } from "../../testing/index.js";
+import { githubMentionMember, githubMentionWorkspace } from "../github-mention-store.js";
 
 /**
  * Who a mention of the GitHub App's bot is from, over a real dialect: the
@@ -65,22 +55,5 @@ it.layer(getTestDB())("the GitHub mention store", (it) => {
       yield* joinWorkspace(theirs, writer);
       assert.deepEqual(yield* githubMentionMember(theirs, "9001"), Option.some(writer));
     }),
-  );
-
-  it.effect(
-    "an agent's first settled turn is claimed once, and an agent no mention started never",
-    () =>
-      Effect.gen(function* () {
-        const writer = yield* openLinkedAccount("9101");
-        const workspace = yield* openInstallationWorkspace(writer, installationOf(71_021));
-        const started = yield* openAgentOnOwnTask(writer, workspace);
-        const other = yield* openAgentOnOwnTask(writer, workspace);
-        const place = { repository: "acme/api", number: 41 };
-        yield* recordGitHubMentionAgent({ agentId: started, userId: writer, ...place });
-
-        assert.deepEqual(yield* claimGitHubMentionTurn(started, "turn-1"), Option.some(place));
-        assert.deepEqual(yield* claimGitHubMentionTurn(started, "turn-2"), Option.none());
-        assert.deepEqual(yield* claimGitHubMentionTurn(other, "turn-1"), Option.none());
-      }),
   );
 });

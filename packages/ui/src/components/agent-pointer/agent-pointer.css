@@ -1,14 +1,3 @@
-/* agent-pointer.css -- the agent's pointer over a picture of what it works
-   in (agent-pointer.tsx): an arrow over the picture, never in it, taking no
-   pointer events.
-
-   Its inks follow the picture under it rather than only the window's theme:
-   the light mode's accent, the dark mode's brighter one over a dark ground
-   (`brand.css`'s accent on either ground), a white edge and a small shadow
-   that hold it apart from any picture, and a glow of its own copper while it
-   types. A pointer whose owner read no ground takes the theme's. The
-   recorder that draws it into a browser recording writes these values out
-   (`recording-cursor.ts`), as the Mac's helper does (`ComputerUse.swift`). */
 :root {
   --ui-color-agent-pointer: var(--ui-color-accent-on-light);
   --ui-color-agent-pointer-on-dark: var(--ui-color-accent-on-dark);
@@ -23,21 +12,12 @@
 }
 
 @layer components {
-  /* The box the pointer stands over, its owner's picture, which it fills
-     to place its tip by share and to read how near an edge it stands. */
   .ui-agent-pointer-box {
     position: absolute;
     inset: 0;
     pointer-events: none;
   }
 
-  /* It stands at the agent's point, a share of the box, and glides to each
-     new one over --ui-duration-fast on --ui-spring-fast, about the beat its
-     action waits; a still pointer jumps. While it shows it sways about its
-     tip, and it fades once it does not. A click presses it once it has
-     arrived, with a ripple at the point; typing bobs it, with a glow of its
-     amber under it. The sway and the bob are endless loops held by
-     --ui-loop-motion, so their periods may be literals (docs/DESIGN.md). */
   .ui-agent-pointer {
     --ui-agent-pointer-ink: light-dark(
       var(--ui-color-agent-pointer),
@@ -79,9 +59,6 @@
     transform-origin: 0 0;
   }
 
-  /* Near the box's right or bottom edge the arrow is mirrored about its tip,
-     so its body stays over the picture; the sway turns it with `rotate`
-     alone. */
   .ui-agent-pointer[data-flip-x] .ui-agent-pointer-sway {
     scale: -1 1;
   }
@@ -95,8 +72,6 @@
   }
 
   .ui-agent-pointer[data-shown]:not([data-still]) .ui-agent-pointer-sway {
-    /* One smooth sway there and back each 2s, starting upright midway through
-       its first leg, as the agent's cursor on a Mac sways (ComputerUse.swift). */
     animation: ui-agent-pointer-sway 1s ease-in-out -0.5s infinite alternate;
     animation-play-state: var(--ui-loop-motion);
   }
@@ -118,8 +93,6 @@
     transform-origin: 0 0;
   }
 
-  /* The glow behind the arrowhead while the agent types, centered a little
-     inside it from the tip, in the arrow's own amber. */
   .ui-agent-pointer-halo {
     position: absolute;
     top: calc(var(--ui-space-6) - var(--ui-space-40) / 2);

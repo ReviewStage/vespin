@@ -28,6 +28,7 @@ import {
   type AgentInboxRemindParams,
   type AgentInboxTakeBackParams,
   type AgentInboxTakenBackView,
+  type AgentInstructionsParams,
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
@@ -313,6 +314,7 @@ export type AgentClient = Pick<
   | "rename"
   | "switchServers"
   | "changeFace"
+  | "changeInstructions"
   | "followers"
   | "follow"
   | "setFollowerMachines"
@@ -1425,6 +1427,12 @@ function composed(
     ({ agentId, ...request }) => asked(client.changeFace(agentId, request)),
   );
 
+  /** A Manager's instructions written whole, which no row draws, so nothing is drawn before the service answers. */
+  const instructed = agentWrite<AgentInstructionsParams>(
+    () => () => ({}),
+    ({ agentId, ...request }) => asked(client.changeInstructions(agentId, request)),
+  );
+
   /**
    * An archive, drawn on the agent's row at once, stamped now by the member,
    * a dialog's that asked first among them. Note that an agent archived
@@ -1981,6 +1989,7 @@ function composed(
     AGENTS_SERVERS: declaredWrite(dependencies.pool, switched),
     AGENTS_PERMISSION_MODE: declaredWrite(dependencies.pool, moded),
     AGENTS_FACE: declaredWrite(dependencies.pool, faced),
+    AGENTS_INSTRUCTIONS: declaredWrite(dependencies.pool, instructed),
     // Note that a Manager's followers are asked of the service as its Settings shows them and held nowhere here, so each write answers them whole for the window to draw.
     AGENTS_FOLLOWERS: ({ agentId }) => asked(client.followers(agentId)),
     AGENTS_FOLLOW: ({ agentId }) => asked(client.follow(agentId, true)),

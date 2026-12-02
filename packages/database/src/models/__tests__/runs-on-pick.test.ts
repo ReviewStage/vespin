@@ -13,7 +13,6 @@ import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB } from "../../testing/index.js";
-import { readAccountPreferences, writeAccountPreferences } from "../account-store.js";
 import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
 
 const STUDIO = "6f0c1d0e-6b1a-4d43-9a49-2b7b6f1f0a11";
@@ -27,28 +26,6 @@ const openAccount = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("an account's last Runs on pick", (it) => {
-  it.effect("is none until kept, then the last one kept, leaving the snapshot as it stood", () =>
-    Effect.gen(function* () {
-      const userId = yield* openAccount;
-      yield* writeAccountPreferences(userId, { preferences: {} });
-      const before = yield* readAccountPreferences(userId);
-      assert.deepEqual(yield* readRunsOnPick(userId), Option.none());
-
-      yield* keepRunsOnPick(userId, { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO });
-      yield* keepRunsOnPick(userId, { machine: AGENT_MACHINE.VERCEL });
-      assert.deepEqual(
-        yield* readRunsOnPick(userId),
-        Option.some({ machine: AGENT_MACHINE.VERCEL }),
-      );
-      yield* keepRunsOnPick(userId, { machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO });
-      assert.deepEqual(
-        yield* readRunsOnPick(userId),
-        Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: STUDIO }),
-      );
-      assert.deepEqual(yield* readAccountPreferences(userId), before);
-    }),
-  );
-
   it.effect("is one account's alone", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount;

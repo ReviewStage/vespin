@@ -5,7 +5,9 @@
  * no task, theirs alone, made under their own account, which it serves
  * (`MANAGER_ROLE`, `agent_chief_of_staff`). It is made blank, as New
  * Manager makes one, so making it opens no session and costs nothing until
- * its member writes to it. Making one is idempotent: where the member
+ * its member writes to it, its instructions the starter ones
+ * (`chiefOfStaffStarterInstructions`), its member's name written into them,
+ * which its member may change. Making one is idempotent: where the member
  * already has one, archived or not, nothing is made, and of two makes at
  * once the one index lets a single row stand, the other answered as made
  * by its twin. A member's membership is read in the make's own transaction
@@ -21,11 +23,26 @@ import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { literal } from "../schemas/_helpers.js";
 import { agentTable } from "../schemas/agent.js";
+import { user } from "../schemas/auth.js";
 import type { ConversationRuntime } from "../storage-vocabulary.js";
 import { createAgent } from "./agent-store.js";
 
 /** The name every Chief of Staff goes by, which no one may change. */
-export const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+/** Who a Chief of Staff's starter instructions name where its member's name is blank. */
+const UNNAMED_MEMBER = "this member";
+
+/**
+ * The instructions a Chief of Staff is made with, its member's name written
+ * in, as the backfill wrote them for those made before
+ * (`20261202184548_manager_instructions`).
+ */
+function chiefOfStaffStarterInstructions(memberName: string): string {
+  const name = memberName.trim() === "" ? UNNAMED_MEMBER : memberName.trim();
+
+  return `You're ${name}'s point person. You set up the team's Managers, hand work to them, and check in on how things are going.`;
+}
 
 /** What a Chief of Staff is made on: the model and effort it runs on, the runtime that model's conversation is answered by, and how its tool calls are answered. */
 export interface ChiefOfStaffChoice {
@@ -70,6 +87,16 @@ const findChiefOfStaffId = SqlSchema.findOneOption({
     ),
 });
 
+/** The member's name, as their starter instructions name them; none for an account that is gone. */
+const findMemberName = SqlSchema.findOneOption({
+  Request: Schema.String,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: (userId) =>
+    Database.use((db) =>
+      db.select({ name: user.name }).from(user).where(eq(user.id, userId)).limit(1),
+    ),
+});
+
 /**
  * The member's Chief of Staff in the workspace, made blank on the choice
  * given where they have none yet: whether this call made it. Nothing is
@@ -84,6 +111,7 @@ export function ensureChiefOfStaff(
     const { userId, workspaceId } = membership;
 
     if (Option.isSome(yield* findChiefOfStaffId(membership))) return false;
+    const member = yield* findMemberName(userId);
 
     const made = yield* createAgent(userId, {
       taskId: null,
@@ -92,6 +120,12 @@ export function ensureChiefOfStaff(
       title: CHIEF_OF_STAFF_NAME,
       kind: AGENT_KIND.MANAGER,
       managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+      instructions: chiefOfStaffStarterInstructions(
+        Option.match(member, {
+          onNone: () => "",
+          onSome: ({ name }) => name,
+        }),
+      ),
       model: choice.model,
       effort: choice.effort,
       runtime: choice.runtime,

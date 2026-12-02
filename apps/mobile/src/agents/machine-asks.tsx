@@ -1,19 +1,3 @@
-/**
- * machine-asks.tsx -- an ask one of the developer's machines holds for an agent, put to them on the phone in a sheet over whatever screen stands, as that machine puts it over its own window.
- *
- * The account's asks are followed while it is signed in, with its
- * machines beside them for each machine's name (`MACHINE_ASKS_FOLLOW`,
- * `MACHINES_FOLLOW`), as the panel's card follows them
- * (`@repo/panel`'s `machine-ask-card.tsx`). The phone holds no ask of its
- * own, so the earliest whose window is still open is put to the developer,
- * one at a time; a sheet already open stays through its window's close,
- * since an Allow given then still lets the agent try again. Deny… asks for
- * the words a Deny hands the agent, and dragging the sheet away puts the ask
- * aside on this phone, leaving it to the developer's other devices. An
- * answer goes to the service, where the first given on any device stands,
- * and the sheet goes as the read carries it.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { type MachineAskLine, waitingMachineAsks } from "@repo/features/machine-ask-live";
@@ -30,23 +14,19 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useMenuPictureFiles } from "../menu-photos.js";
 import { useWrite } from "../use-write.js";
 
-/** What the sheet says beyond the card's own words. */
 const MACHINE_ASK_WORDS = {
   REFUSED: "Couldn't answer the machine's ask.",
   SOME_MACHINE: "your machine",
 } as const;
 
-/** No asks, one list for every draw. */
 const NO_ASKS: readonly MachineAskLine[] = [];
 
 const NO_ADDRESSES: readonly string[] = [];
 
-/** The account's asks the host holds, as a `select`; none until read. */
 function heldAsks(accountId: string) {
   return (state: AppStateSnapshot) => state[LIVE_READ.MACHINE_ASKS][accountId]?.rows;
 }
 
-/** The name of each of the account's machines the host holds, by its id, as a `select`. */
 function heldMachineNames(accountId: string) {
   return (state: AppStateSnapshot) =>
     state[LIVE_READ.MACHINES][accountId]?.rows?.map(
@@ -54,7 +34,6 @@ function heldMachineNames(accountId: string) {
     );
 }
 
-/** The asks of the signed-in account's machines, put to the developer one at a time; nothing while signed out. */
 export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
   const acts = useHostActs();
   const write = useWrite();
@@ -71,7 +50,6 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
     useQuery({ ...appStateQuery, select: useCallback(heldMachineNames(key), [key]) }).data ?? [],
   );
 
-  // Note that an ask answered or put aside here leaves at once, rather than standing until the read carries its answer.
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const asks = waitingMachineAsks(held).filter((ask) => !settled.has(ask.id));
@@ -82,7 +60,6 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
 
   useEffect(() => setOpened(shown?.id), [shown?.id]);
 
-  // Note that the app's icon, a PNG the machine drew, is written to a file of the app's caches, since SwiftUI draws a picture from a file alone.
   const app = shown !== undefined && "app" in shown.subject ? shown.subject.app : undefined;
 
   const iconAddress =
@@ -96,7 +73,6 @@ export function MachineAsks({ signedIn }: { readonly signedIn: boolean }) {
 
   const settle = () => setSettled((was) => new Set(was).add(shown.id));
 
-  // Note that an answer that did not go puts the ask back, so it can be given again; one set aside by a drag stays aside.
   const answer = async (decision: MachineAskDecision, note?: string) => {
     settle();
     const id = shown.id;

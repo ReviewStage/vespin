@@ -1,11 +1,6 @@
-/**
- * held-reminder-model.test.ts -- a card keeps the reminder come due it marked while its feed stays open, once viewing lets the reminder go, as a mark alone; a reminder standing again, the reader's own removal, and the next view draw what stands.
- */
-
 import { expect, test } from "vitest";
 import { heldReminders } from "./held-reminder-model.js";
 
-/** A reminder come due on message "m". */
 const DUE = { messageId: "m", due: true, at: 1_000 } as const;
 
 test("a reminder come due on a card the reader saw stays marked once viewing lets it go, and is drawn as it stands until then", () => {

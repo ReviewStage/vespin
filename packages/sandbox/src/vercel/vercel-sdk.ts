@@ -1,44 +1,3 @@
-/**
- * vercel-sdk.ts -- `Sandbox` as Vercel Sandbox answers it: every call made through `@vercel/sandbox` under the deployment's own OIDC token, and Vercel's answers read as the package's own words.
- *
- * Everything a caller asks of a sandbox — one deleted, stopped, resumed, or
- * got or created from an image or a snapshot, the drive it opens with
- * made, forked, mounted and deleted with it or by its name, a user made in
- * it and a command started as that user, a short command, a PTY, a network
- * policy, a snapshot, its tags and its public ports — is asked here, of the
- * SDK at the version the catalog pins, which loads in a function's bundle.
- * A sandbox's sessions are listed of Vercel's REST API itself under the
- * same token (`SESSIONS_API`).
- * The SDK tries a 429, a 5xx, and a failure to connect again before it answers (a
- * 429 waits out Vercel's `Retry-After` up to 20 seconds), so nothing here
- * tries again.
- *
- * Every call goes under the token `SandboxToken` reads and the `fetch`
- * `SandboxFetch` names: a call on a sandbox by name, a list, and a create
- * through the SDK's statics, and the calls on what runs in a sandbox
- * through the session the documented way reaches it (`Sandbox.get` by the
- * sandbox's name, without resuming it, then `currentSession`), looked up at
- * each call. A run a caller names is one of Vercel's sessions, and a
- * sandbox no longer in it answers as Vercel answers a session it no longer
- * holds.
- *
- * A drive is a Vercel Drive (https://vercel.com/docs/sandbox/concepts/drives),
- * mounted read-write at the path the ask names in the drive's region: a
- * base drive got or created by its name for a fill, or a sandbox's own drive,
- * named after the sandbox (`ownDriveName`), forked from its origin or made
- * empty as the sandbox is created, mounted again by a later create under its
- * name, and deleted with the sandbox; a base drive is deleted by its name
- * alone.
- *
- * A sandbox is found by a tag its caller gave it, whose value names few
- * sandboxes, so the first page is all of them. What is sent is a tag, a
- * name, and the argv of a command a caller wrote; what a failure carries is
- * the call that failed, and Vercel's status, error code and message, or the
- * cause's where Vercel never answered, every token-shaped run of it
- * redacted, and never what was sent. A deployment without an OIDC token
- * answers every call as unavailable.
- */
-
 import { EXCESS_KEYS, unparsedWire, valueFromJsonText, valueKind } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { getVercelOidcToken } from "@vercel/oidc";
@@ -97,72 +56,32 @@ import {
 } from "../vocabulary.js";
 import { openPtySocket } from "./pty.js";
 
-/** Vercel's answer for a sandbox, session, command, or snapshot already gone. */
 const NOT_FOUND_STATUS = 404;
 
-/** Vercel's answer for a create whose name another sandbox already holds. */
 const NAME_TAKEN_STATUS = 409;
 
-/**
- * Vercel's answer for a call to a session that has stopped, and the code its
- * body names: the session ended, as one its sandbox no longer runs did. Note
- * that Vercel's list may still name the sandbox running in that session.
- */
 const SESSION_STOPPED = { STATUS: 410, CODE: "sandbox_stopped" } as const;
 
-/**
- * Vercel's answer for a resume or a create whose snapshot is gone, expired
- * past the expiration it was kept for or deleted: a 410 whose body names the
- * snapshot, as its code (`snapshot_not_found`, which the SDK's own check
- * reads) or its words (`bad_request: Snapshot expired or deleted.`, which
- * Vercel also answers). Note that Vercel answers 410 for a call to a stopped
- * sandbox too (`SESSION_STOPPED`), which a resume mends and whose body names
- * no snapshot.
- */
 const SNAPSHOT_GONE = { STATUS: 410, BODY: /snapshot/iu } as const;
 
-/**
- * Vercel's answer for a call to a session that is stopping, or being
- * snapshotted, under it, and the codes its body names: what a resume of the
- * sandbox mends, as the SDK's own `withResume` reads it.
- */
 const SESSION_ENDING = {
   STATUS: 422,
   CODES: new Set(["sandbox_stopping", "sandbox_snapshotting"]),
 } as const;
 
-/**
- * Vercel's error code for a create on an image its registry has not finished
- * preparing for Sandbox, which its docs say to retry once the preparation
- * finishes (https://vercel.com/docs/sandbox/concepts/images).
- */
 const IMAGE_NOT_READY_CODE = "image_not_ready";
 
-/**
- * Vercel's error codes for a drive: one still mounted in a running sandbox,
- * which it refuses to delete, and one never written, which it refuses to
- * fork. Note that the first comes with the 409 a name taken comes with, so it
- * is told apart by its code.
- */
 const DRIVE_CODE = {
   ATTACHED: "drive_attached",
   NOT_INITIALIZED: "drive_not_initialized",
 } as const;
 
-/**
- * What a sandbox's own drive is named after the sandbox's name: the name
- * and this, so a delete of the name finds its drive whether the sandbox
- * still stands or not, and no base drive a caller names, which never ends so,
- * is taken for one.
- */
 const OWN_DRIVE_SUFFIX = "-drive";
 
-/** The statuses past which Vercel's answer says it may take the call another time: busy, or at fault. */
 const AGAIN_STATUS = { TOO_MANY_REQUESTS: 429, SERVER_ERROR: 500 } as const;
 
 const OK_STATUS = { FIRST: 200, LAST: 299 } as const;
 
-/** Vercel's statuses as the package names them; one named none of these (`failed`, `aborted`) reads as none. */
 const STATUS_OF_VERCEL: ReadonlyMap<string, SandboxStatus> = new Map([
   ["pending", SANDBOX_STATUS.STARTING],
   ["running", SANDBOX_STATUS.RUNNING],
@@ -171,77 +90,33 @@ const STATUS_OF_VERCEL: ReadonlyMap<string, SandboxStatus> = new Map([
   ["stopped", SANDBOX_STATUS.STOPPED],
 ]);
 
-/**
- * How a touch lengthens a running session (`touch`). Vercel's extension adds
- * to the session's timeout, so the touch reads where the session ends and
- * extends it by the difference to `SANDBOX_IDLE` from now: only where that
- * is more than `LEAST`, so touches close together cost one read and no
- * write, and never past `LONGEST_RUN` from the session's start, the longest
- * Vercel lets a session run on Pro and Enterprise, past which it refuses an
- * extension. Note that two touches at once may each extend, ending the
- * session up to twice `SANDBOX_IDLE` on, which is let be.
- */
 const TOUCH = { LEAST: Duration.seconds(30), LONGEST_RUN: Duration.hours(24) } as const;
 
 const SANDBOX_API = {
-  /**
-   * A tag's value names few sandboxes, so the first page is all of them.
-   * Note that the page is the API's widest, because a list asked for more is
-   * refused whole (`limit`'s maximum in Vercel's REST reference is 50).
-   */
   PAGE: 50,
-  /**
-   * How long a read of a command's exit waits for it. Vercel records a
-   * command's exit only once a read that waits for it (`wait=true`) has seen
-   * it, and a plain read answers no exit forever, so the read waits, and one
-   * that outlasts this finds the command still running.
-   */
   EXIT_WAIT: Duration.seconds(2),
 } as const;
 
-/**
- * A sandbox's sessions as Vercel's REST API lists them, newest first, a
- * page at a time. Note that the list is asked of the API itself, because
- * `@vercel/sandbox` does not export the client beneath it; the call goes
- * under the same token and `fetch` as the SDK's, though without the SDK's
- * own retries, which a caller's delivery again stands in for.
- */
 const SESSIONS_API = {
-  /** Vercel's API, and the list's path under it, as the SDK's own client joins them. */
   BASE: "https://vercel.com/api",
   PATH: "/v2/sandboxes/sessions",
-  /** The widest page the list takes, as `SANDBOX_API.PAGE` is for sandboxes. */
   PAGE: 50,
   ORDER: "desc",
 } as const;
 
-/**
- * How a delete waits on a session it stopped before reading what it used:
- * Vercel answers a stop at once and stops the session after, which took up
- * to 21 seconds of 38 stops read on Nov 17, 2026 (2.7 at the median), and
- * only a stopped session's figures are whole. Note that the wait is held to
- * ten seconds, slow reads and all, because a deleted workspace's deletes each run under 15
- * (`@repo/service`'s `ARCHIVE_DELETE.TIMEOUT`), and one cut off there leaves
- * its sandbox standing; a session still not stopped by the last read is left
- * uncharged.
- */
 const STOP_WAIT = {
   POLL: Duration.seconds(1),
   TRIES: 10,
-  /** How long the stop and the reads may take together, a slow read among them, before the delete goes on with none. */
   DEADLINE: Duration.seconds(10),
-  /** How long one read of a sandbox's sessions before its delete may take, a resume's among them. */
   READ: Duration.seconds(5),
 } as const;
 
-/** How a session Vercel lists ended, by its status; one still up, or on its way, ended in none. */
 const SESSION_END_OF_VERCEL: ReadonlyMap<string, SessionEnd> = new Map([
   ["stopped", SESSION_END.STOPPED],
   ["failed", SESSION_END.FAILED],
   ["aborted", SESSION_END.ABORTED],
 ]);
 
-/** The span each call is traced under, named for the call alone, never for what it was asked. */
 const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.CREATE]: "web/sandboxCreate",
   [SANDBOX_CALL.GET_OR_CREATE]: "web/sandboxGetOrCreate",
@@ -266,12 +141,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.RESIZE]: "web/sandboxResize",
 } as const satisfies Record<SandboxCall, string>;
 
-/**
- * Vercel could not be asked, or did not confirm what was asked, as this
- * adapter reads it before the package's own words: the call that failed,
- * the status where Vercel answered one, its error code where it named one,
- * and what went wrong in a line.
- */
 class Refused extends Data.TaggedError("Refused")<{
   readonly call: SandboxCall;
   readonly status?: number;
@@ -279,7 +148,6 @@ class Refused extends Data.TaggedError("Refused")<{
   readonly detail?: string;
 }> {}
 
-/** What a refusal's line says: Vercel's status where it answered one, and its words or the cause's. */
 function refusalDetail(refusal: Refused): string | undefined {
   if (refusal.status === undefined) return refusal.detail;
   const answered = `Vercel answered ${refusal.status}`;
@@ -287,7 +155,6 @@ function refusalDetail(refusal: Refused): string | undefined {
   return refusal.detail === undefined ? answered : `${answered}: ${refusal.detail}`;
 }
 
-/** A refusal in the package's words: what was named gone, its name taken, its snapshot gone, its run ending, its image not ready, or the call unavailable. */
 function neutralOf(refusal: Refused): SandboxError {
   const { call, status, code } = refusal;
 
@@ -322,29 +189,19 @@ function neutralOf(refusal: Refused): SandboxError {
   });
 }
 
-/**
- * The `fetch` the SDK sends on: the platform's own, and a suite's fake of
- * Vercel where a test provides one. Note that the default looks
- * `globalThis.fetch` up at each request rather than once, because a
- * reference keeps the default it first computed for the process's life.
- */
 export const SandboxFetch = Context.Reference<typeof globalThis.fetch>(
   "@repo/sandbox/SandboxFetch",
   { defaultValue: () => (input, init) => globalThis.fetch(input, init) },
 );
 
-/** How the deployment's own OIDC token is read: the function's in production, a fixed one in a test. */
 type OidcTokenRead = () => Promise<string>;
 
-/** How the deployment's own OIDC token is read: the function's in production, a fixed one under a suite's fake of Vercel. */
 export const SandboxToken = Context.Reference<OidcTokenRead>("@repo/sandbox/SandboxToken", {
   defaultValue: () => () => getVercelOidcToken(),
 });
 
-/** The OIDC token's claims the API is asked under: the project and team it names. */
 const OidcClaimsSchema = Schema.Struct({ project_id: Schema.String, owner_id: Schema.String });
 
-/** Vercel's answer to a call it refused: its error's code and message. */
 const ErrorAnswerSchema = Schema.Struct({
   error: Schema.Struct({
     code: Schema.optional(Schema.String),
@@ -352,7 +209,6 @@ const ErrorAnswerSchema = Schema.Struct({
   }),
 });
 
-/** A page of the project's sessions as Vercel lists it: the figures a session is billed on, and the cursor to the next page, null on the last. */
 const SessionPageSchema = Schema.Struct({
   sessions: Schema.Array(
     Schema.Struct({
@@ -377,19 +233,16 @@ const SessionPageSchema = Schema.Struct({
 
 type ListedSession = (typeof SessionPageSchema.Type)["sessions"][number];
 
-/** Vercel's answer to a list of sessions that was no page of them, read as the call's refusal (`sdkFailure`). */
 class SessionsUnread extends Data.TaggedError("SessionsUnread")<{
   readonly status: number;
   readonly text: string;
 }> {}
 
-/** Where a sandbox's own PTY server is served: Vercel's sandbox domain, as it addresses a sandbox's routes, on a secure socket. */
 const SANDBOX_SHELL_ADDRESS = {
   HOST_SUFFIX: ".vercel.run",
   PROTOCOLS: new Set(["wss:", "https:"]),
 } as const;
 
-/** Whether a minted PTY address is one of Vercel's sandboxes, by its protocol and host alone, so the shell's token is never sent anywhere else. */
 function isSandboxShellAddress(address: string): boolean {
   const url = Result.try(() => new URL(address));
 
@@ -408,40 +261,22 @@ const readClaims = readEither(OidcClaimsSchema, { excess: EXCESS_KEYS.DROP });
 const readErrorAnswer = readEither(ErrorAnswerSchema, { excess: EXCESS_KEYS.DROP });
 const readSessionPage = readEither(SessionPageSchema, { excess: EXCESS_KEYS.DROP });
 
-/** The most characters a failure's detail keeps, so one log line stays one line's worth. */
 const DETAIL_CHARS = 300;
 
-/** What a 2xx answer the SDK could not read is detailed as. */
 const UNREADABLE_DETAIL = "an answer that could not be read";
 
-/**
- * A run of characters shaped like a credential: twenty or more of a token's
- * alphabet unbroken, which a bearer, a provider key, a JWT, and an env value
- * we sent all are, and Vercel's prose, codes, and a URL's slashed path
- * segments mostly are not.
- */
 const TOKEN_LIKE = /[A-Za-z0-9._~+-]{20,}=*/gu;
 
-/** An error code as Vercel writes one: lowercase words joined by underscores. */
 const ERROR_CODE = /^[a-z]+(?:_[a-z]+){0,7}$/u;
 
-/** What a token-shaped run of a detail reads as. */
 const REDACTED_DETAIL = "[redacted]";
 
-/**
- * The text cut to `DETAIL_CHARS` and to one line, every token-shaped run
- * redacted first. Note that a detail is redacted by shape rather than by the
- * values sent, because Vercel, the SDK, or a cause may echo any of them
- * back, and a detail reaches the logs.
- */
 function capped(text: string): string {
   return clipped(text.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim());
 }
 
-/** How much of a dead command's stderr a log keeps: its end, where the reason it died is written. */
 const STDERR_TAIL_CHARS = 600;
 
-/** A stderr's tail as a log keeps it: every value named in `secrets`, whatever its shape, then every token-shaped run redacted, then its last `STDERR_TAIL_CHARS` on one line. */
 function stderrTail(stderr: string, secrets: readonly string[]): string {
   const named = secrets
     .filter((secret) => secret.length > 0)
@@ -452,15 +287,12 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
   return said.length > STDERR_TAIL_CHARS ? `…${said.slice(-STDERR_TAIL_CHARS)}` : said;
 }
 
-/** A line cut to `DETAIL_CHARS`. */
 function clipped(line: string): string {
   return line.length > DETAIL_CHARS ? `${line.slice(0, DETAIL_CHARS - 1)}…` : line;
 }
 
-/** How many causes deep a failure's detail reads, as a transport error wraps fetch's, which wraps the socket's. */
 const CAUSE_DEPTH = 3;
 
-/** A cause as a failure's detail: its name and message, and those of the causes under it, never anything else it holds. */
 function causeDetail(cause: unknown): string {
   const said: string[] = [];
   let at: unknown = cause;
@@ -473,14 +305,11 @@ function causeDetail(cause: unknown): string {
   return capped(said.length === 0 ? valueKind(cause) : said.join(" <- "));
 }
 
-/** Vercel's error code and message from a refusal's text, where it wrote them. */
 function errorDetail(text: string): string | undefined {
   const read = readErrorAnswer(unparsedWire(valueFromJsonText(text)));
 
   if (Result.isFailure(read)) return undefined;
   const { code, message } = read.success.error;
-  // Note that a code shaped as Vercel's are is kept whole, because one such as
-  // `unsupported_media_type` is token-shaped by length and names the refusal.
   const named = code !== undefined && ERROR_CODE.test(code) ? code : undefined;
 
   const said = [named === undefined ? code : undefined, message].filter(
@@ -494,7 +323,6 @@ function errorDetail(text: string): string | undefined {
   return rest === undefined ? named : clipped(`${named}: ${rest}`);
 }
 
-/** Vercel's error code in an answer's body, where it names one shaped as Vercel's are. */
 function errorCode(text: string): string | undefined {
   const read = readErrorAnswer(unparsedWire(valueFromJsonText(text)));
 
@@ -504,7 +332,6 @@ function errorCode(text: string): string | undefined {
   return code !== undefined && ERROR_CODE.test(code) ? code : undefined;
 }
 
-/** Whether the SDK's failure is Vercel's answer that the snapshot it opens from is gone (`SNAPSHOT_GONE`). */
 function snapshotGoneFailure(cause: unknown): boolean {
   return (
     cause instanceof APIError &&
@@ -517,7 +344,6 @@ function succeeded(status: number): boolean {
   return status >= OK_STATUS.FIRST && status <= OK_STATUS.LAST;
 }
 
-/** An answer as the failure it is: the call, its status and code, and Vercel's own words, or that a 2xx could not be read. */
 function refused(
   call: SandboxCall,
   answered: { readonly status: number; readonly text: string },
@@ -535,13 +361,6 @@ function refused(
   });
 }
 
-/**
- * What `@vercel/sandbox` threw as the failure it is: an `APIError` read as
- * Vercel's answer is, by its status and its body's text, never the SDK's own
- * message, which may quote the answer; a stream's error by its code and
- * message; and anything else as the cause. Note that the SDK has already
- * tried a 429, a 5xx, and a failure to connect again by then.
- */
 function sdkFailure(call: SandboxCall, cause: unknown): Refused {
   if (cause instanceof SessionsUnread) return refused(call, cause);
 
@@ -560,7 +379,6 @@ function sdkFailure(call: SandboxCall, cause: unknown): Refused {
   return new Refused({ call, detail: causeDetail(cause) });
 }
 
-/** One SDK call as an effect under the call's span, its failure read as the call's; interrupting it aborts the SDK's request. */
 function sdkCall<A>(
   call: SandboxCall,
   run: (signal: AbortSignal) => Promise<A>,
@@ -570,12 +388,10 @@ function sdkCall<A>(
   );
 }
 
-/** Whether a refusal is Vercel's answer that what was named is already gone. */
 function isGone(refusal: Refused): boolean {
   return refusal.status === NOT_FOUND_STATUS;
 }
 
-/** Whether a call on a session failed because the session ended: gone, or stopped under it, which leaves nothing of it running. */
 function sessionGone(refusal: Refused): boolean {
   return (
     isGone(refusal) ||
@@ -583,7 +399,6 @@ function sessionGone(refusal: Refused): boolean {
   );
 }
 
-/** The SDK's own name for a network policy, from the package's: the open internet by name, else every host open and each named host's rules as the SDK's matchers and transforms. */
 function sdkPolicyOf(policy: NetworkPolicy): SdkNetworkPolicy {
   const hosts = Object.entries(policy.hosts);
 
@@ -591,7 +406,6 @@ function sdkPolicyOf(policy: NetworkPolicy): SdkNetworkPolicy {
 
   return {
     allow: Object.fromEntries([
-      // Note that the wildcard leaves every other host open, as the open internet is.
       ["*", []],
       ...hosts.map(([host, rules]) => [
         host,
@@ -620,7 +434,6 @@ function sdkPolicyOf(policy: NetworkPolicy): SdkNetworkPolicy {
   };
 }
 
-/** The user made in the sandbox as the SDK makes one, its home's folders made and the home closed (`SandboxUser`), under the create's span. */
 async function madeUser(
   sandbox: SdkSandbox,
   made: SandboxUser,
@@ -639,12 +452,10 @@ async function madeUser(
   if (closed.exitCode !== 0) throw new Error(`${user.homeDir} could not be closed`);
 }
 
-/** A sandbox's own drive's name (`OWN_DRIVE_SUFFIX`). */
 function ownDriveName(sandboxName: string): string {
   return `${sandboxName}${OWN_DRIVE_SUFFIX}`;
 }
 
-/** The credentials and the `fetch` every SDK call is made under. */
 interface Under {
   readonly token: string;
   readonly projectId: string;
@@ -652,7 +463,6 @@ interface Under {
   readonly fetch: typeof globalThis.fetch;
 }
 
-/** What a create mounts: the drive, the path it is mounted at, whether this call forked or made it, and whether it is the sandbox's own as it stood. */
 interface MountedDrive {
   readonly drive: Drive;
   readonly at: string;
@@ -660,21 +470,11 @@ interface MountedDrive {
   readonly kept: boolean;
 }
 
-/** Nothing where the SDK's failure was Vercel's not-found, else the failure thrown on. */
 function absentIfNotFound(cause: unknown): undefined {
   if (cause instanceof APIError && cause.response.status === NOT_FOUND_STATUS) return undefined;
   throw cause;
 }
 
-/**
- * The drive a create opens with, ready to mount: for a fill, the base drive
- * got or created by its name; for its own, the sandbox's own where it
- * stands, as Vercel mounts the same drive in a later run to pick up where
- * the last left off, else one made empty under its name; for a fork, the
- * sandbox's own where it stands, as after a create whose snapshot lapsed,
- * else forked from its origin, which Vercel answers as not found where it is
- * missing.
- */
 async function driveFor(
   name: string,
   asked: SandboxDrive,
@@ -712,13 +512,6 @@ async function driveFor(
   };
 }
 
-/**
- * The sandbox `open` answers, opened with the drive its ask names made
- * ready first (`driveFor`); `open` calls `stands` once the sandbox stands.
- * Note that a drive this call forked or made for a sandbox that never stood is
- * deleted again, because the caller may open the name next from another
- * origin, which a fork left behind would stand in for.
- */
 async function openedWithDrive(
   ask: SandboxCreate,
   under: Under,
@@ -743,20 +536,12 @@ async function openedWithDrive(
   }
 }
 
-/** Whether a resume's failure says no sandbox stands to resume: none under the name, or one whose snapshot is gone, which a create replaces. */
 function noneToResume(cause: unknown): boolean {
   if (!(cause instanceof APIError)) return false;
 
   return cause.response.status === NOT_FOUND_STATUS || snapshotGoneFailure(cause);
 }
 
-/**
- * Whether a sandbox stood under the name to be deleted, as one whose
- * snapshot is gone is, so a create may take its name: what the SDK's own
- * `getOrCreate` does only for the code it reads (`SNAPSHOT_GONE`). Note
- * that the sandbox's own drive is left standing, for the create to mount
- * again.
- */
 async function clearedStale(
   name: string,
   under: Under,
@@ -774,19 +559,12 @@ async function clearedStale(
   return true;
 }
 
-/**
- * Whether a stopped sandbox under the name whose own drive stands was
- * deleted, its drive kept, so a create makes it again on that drive rather
- * than resuming its snapshot (`SandboxDrive`'s `own`). Note that one up, or
- * on its way down, is left to the resume, which answers it as it stands.
- */
 async function replacedOnOwnDrive(
   name: string,
   under: Under,
   signal: AbortSignal,
   captures: DeleteCapture[],
 ): Promise<boolean> {
-  // Note that the sessions are read beside the lookups rather than after, so a resume waits on no read of its own.
   const [standing, own, read] = await Promise.all([
     SdkSandbox.get({ ...under, name, resume: false, signal }).catch(absentIfNotFound),
     Drive.get({ ...under, name: ownDriveName(name), signal }).catch(absentIfNotFound),
@@ -796,24 +574,12 @@ async function replacedOnOwnDrive(
   if (standing === undefined || own === undefined) return false;
 
   if (STATUS_OF_VERCEL.get(standing.status) !== SANDBOX_STATUS.STOPPED) return false;
-  // Note that a read that saw a session still stopping, beside a lookup that saw it stopped, is read again, so its figures are not lost to the race.
   captures.push(unsettled(read) ? await captured(name, under, signal) : endedOf(read));
   await standing.delete({ deleteOrphanSnapshots: true, signal }).catch(absentIfNotFound);
 
   return true;
 }
 
-/**
- * A create as `@vercel/sandbox` takes it: not persistent, so a stop
- * discards its disk and Vercel keeps no snapshot of it, each run
- * `SANDBOX_IDLE` long, from the image or the snapshot the ask names, with
- * the drive mounted read-write at its path in the drive's own region where
- * it opens with one, as Vercel's drives must be, on the open internet. Note
- * that Vercel resumes no stopped sandbox that is not persistent
- * (https://vercel.com/docs/sandbox/concepts/persistent-sandboxes), so one
- * is made again on its own drive (`replacedOnOwnDrive`), while a sandbox
- * created persistent before keeps the setting it was created with.
- */
 function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
   return {
     ...("image" in ask.from
@@ -832,15 +598,8 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
   };
 }
 
-/** A sandbox as the SDK's list names it. */
 type ListedMetadata = Awaited<ReturnType<typeof SdkSandbox.list>>["sandboxes"][number];
 
-/**
- * The sandbox opened with each run `SANDBOX_IDLE` long: one created with
- * another timeout, which Vercel reapplies at every resume, has it replaced,
- * so its next run opens with this one. Note that the run already up keeps
- * the end it opened with, since Vercel only lengthens a running session.
- */
 async function idleTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkSandbox> {
   const idle = Duration.toMillis(SANDBOX_IDLE);
 
@@ -850,22 +609,12 @@ async function idleTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkS
   return sandbox;
 }
 
-/**
- * Closes every public port of a sandbox a resume woke, handed to the SDK as
- * its `onResume`. Note that Vercel keeps a sandbox's ports in its config and
- * serves them again at every resume, so without this a port opened in one
- * run would stay public in every later one.
- */
 function portsClosedOnResume(signal: AbortSignal) {
   return async (resumed: SdkSandbox) => {
     if (resumed.routes.length > 0) await resumed.update({ ports: [] }, { signal });
   };
 }
 
-/**
- * How much to lengthen a running session so it ends `SANDBOX_IDLE` from now
- * (`TOUCH`); nothing where that is `TOUCH.LEAST` or less.
- */
 function touchExtension(session: Session, now: number): number | undefined {
   const startedAt = (session.startedAt ?? session.createdAt).getTime();
   const endsAt = startedAt + session.timeout;
@@ -880,7 +629,6 @@ function touchExtension(session: Session, now: number): number | undefined {
   return extension > Duration.toMillis(TOUCH.LEAST) ? extension : undefined;
 }
 
-/** A listed sandbox as the package reads it. */
 function listedOf(listed: ListedMetadata): ListedSandbox {
   return {
     name: listed.name,
@@ -895,12 +643,10 @@ function listedOf(listed: ListedMetadata): ListedSandbox {
   };
 }
 
-/** The public routes the sandbox's session serves, each at the address the SDK names for its port. */
 function routesOf(sandbox: SdkSandbox): readonly SandboxRoute[] {
   return sandbox.routes.map(({ port }) => ({ port, url: sandbox.domain(port) }));
 }
 
-/** A sandbox the SDK answered whole, as the package reads it: the session it holds is the run it is up in now, whatever the sandbox's own record lags. */
 function openedOf(sandbox: SdkSandbox): OpenedSandbox {
   const session = sandbox.currentSession();
 
@@ -918,12 +664,10 @@ function openedOf(sandbox: SdkSandbox): OpenedSandbox {
   };
 }
 
-/** What a call on a session its sandbox no longer runs answers: Vercel's not-found, as it answers a session it no longer holds. */
 function sessionEnded(call: SandboxCall): Refused {
   return new Refused({ call, status: NOT_FOUND_STATUS, detail: "the session ended" });
 }
 
-/** The project and team a token names, read from its payload; Vercel verifies the token itself. */
 function claimsOf(
   token: string,
 ): { readonly projectId: string; readonly teamId: string } | undefined {
@@ -940,7 +684,6 @@ function claimsOf(
     : undefined;
 }
 
-/** The argv of a command as the SDK's `runCommand` takes it. */
 function commandParams(ask: CommandAsk) {
   return {
     cmd: ask.command,
@@ -949,7 +692,6 @@ function commandParams(ask: CommandAsk) {
   };
 }
 
-/** A listed session as the package reads it. */
 function sessionOfListed(listed: ListedSession): SandboxSession {
   return {
     id: listed.id,
@@ -974,7 +716,6 @@ function sessionOfListed(listed: ListedSession): SandboxSession {
   };
 }
 
-/** One page of the sessions Vercel lists, the project's or the named sandbox's, newest first, from the cursor given or the first. */
 async function sessionPageListed(
   under: Under,
   query: { readonly name: string; readonly cursor?: string | undefined },
@@ -1003,7 +744,6 @@ async function sessionPageListed(
   return page.success;
 }
 
-/** Every session of the named sandbox, every page of them. */
 async function sandboxSessions(
   name: string,
   under: Under,
@@ -1021,18 +761,10 @@ async function sandboxSessions(
   return found;
 }
 
-/** What was read of a sandbox's ended sessions just before its delete: the sessions, or why they could not be read. */
 type DeleteCapture =
   | { readonly name: string; readonly sessions: readonly SandboxSession[] }
   | { readonly name: string; readonly unread: Refused };
 
-/**
- * The named sandbox's sessions, ended or not, read before its delete;
- * never throws, so a delete goes on whatever the read answered. Note that
- * the read is cut off at `STOP_WAIT.READ` and answers unread, because a
- * resume waits on it beside its lookups, and a stalled list must not stall
- * every resume.
- */
 function sessionsRead(name: string, under: Under, signal: AbortSignal): Promise<DeleteCapture> {
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(Duration.toMillis(STOP_WAIT.READ))]);
 
@@ -1042,29 +774,20 @@ function sessionsRead(name: string, under: Under, signal: AbortSignal): Promise<
   );
 }
 
-/** Whether a read saw a session still up or on its way down, whose figures are not yet whole. */
 function unsettled(read: DeleteCapture): boolean {
   return "sessions" in read && read.sessions.some((each) => each.ended === undefined);
 }
 
-/** A read's ended sessions alone, what a delete hands on. */
 function endedOf(read: DeleteCapture): DeleteCapture {
   return "unread" in read
     ? read
     : { name: read.name, sessions: read.sessions.filter((each) => each.ended !== undefined) };
 }
 
-/** The named sandbox's ended sessions, read before its delete. */
 async function captured(name: string, under: Under, signal: AbortSignal): Promise<DeleteCapture> {
   return endedOf(await sessionsRead(name, under, signal));
 }
 
-/**
- * The ended sessions read before deletes handed to `EndedSessionsOnDelete`.
- * Note that a read that failed is logged and the delete it came before
- * stands, because a sandbox kept for its figures would hold a name a resume
- * needs; its sessions go uncharged.
- */
 const handedOn = (captures: readonly DeleteCapture[]) =>
   Effect.gen(function* () {
     const hand = yield* EndedSessionsOnDelete;
@@ -1080,18 +803,11 @@ const handedOn = (captures: readonly DeleteCapture[]) =>
     }
   });
 
-/** `Sandbox` over the SDK, under the token `SandboxToken` reads afresh for each call and the `fetch` `SandboxFetch` names, its PTY reached over the HTTP client given. */
 function vercelSandbox(
   readToken: OidcTokenRead,
   fetch: typeof globalThis.fetch,
   client: HttpClient.HttpClient,
 ): SandboxService {
-  /**
-   * The token's credentials for the call given, which a failure to read
-   * them names. Note that every call reads them, a session's too, because
-   * a deployment without a token must answer unavailable rather than fall
-   * into the SDK's own sign-in for a developer's terminal.
-   */
   const credentials = (call: SandboxCall) =>
     Effect.gen(function* () {
       const token = yield* Effect.tryPromise({
@@ -1108,23 +824,11 @@ function vercelSandbox(
       return { token, ...claims, fetch };
     });
 
-  /** A call of the SDK's statics, under the credentials and the fetch they are made with. */
   const asked = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal, under: Effect.Success<ReturnType<typeof credentials>>) => Promise<A>,
   ) => Effect.flatMap(credentials(call), (under) => sdkCall(call, (signal) => run(signal, under)));
 
-  /**
-   * A stopped sandbox under the ask's name resized to the vCPUs the ask
-   * names, where it stands at another size, so the resume that follows
-   * opens it at the ask's size with its disk as it stood: Vercel resumes a
-   * sandbox at the size it was created with, and a size it is updated to
-   * applies to its next session. Note that one up, or on its way down,
-   * keeps its size, so a running turn is never resized under; it moves at
-   * its next open after it stops. A resize that failed is logged and the
-   * sandbox resumes at its own size, since the work it holds matters more
-   * than its size.
-   */
   const resizedWhileStopped = (ask: SandboxCreate) => {
     const { vcpus } = ask;
 
@@ -1150,16 +854,9 @@ function vercelSandbox(
     );
   };
 
-  /** The named sandbox as it stands, without resuming it. */
   const found = (call: SandboxCall, name: string) =>
     asked(call, (signal, under) => SdkSandbox.get({ ...under, name, resume: false, signal }));
 
-  /**
-   * The target's session, looked up by the sandbox's name without resuming
-   * it: the one it runs now, or for a run named, that one alone, a sandbox
-   * gone or in another answering as Vercel answers a session it no longer
-   * holds.
-   */
   const sessionOf = (call: SandboxCall, target: SandboxTarget) =>
     Effect.flatMap(
       found(call, Predicate.isString(target) ? target : target.name).pipe(
@@ -1174,7 +871,6 @@ function vercelSandbox(
       },
     );
 
-  /** A call on the target's session. */
   const on = <A>(
     call: SandboxCall,
     target: SandboxTarget,
@@ -1184,7 +880,6 @@ function vercelSandbox(
       sdkCall(call, (signal) => run(session, signal, sandbox)),
     );
 
-  /** A call on a command the target's session ran. */
   const onCommand = <A>(
     call: SandboxCall,
     target: SandboxTarget,
@@ -1195,7 +890,6 @@ function vercelSandbox(
       run(await session.getCommand(commandId, { signal }), signal),
     );
 
-  /** The effect with its refusal in the package's words. */
   const said = <A>(effect: Effect.Effect<A, Refused>): Effect.Effect<A, SandboxError> =>
     Effect.mapError(effect, neutralOf);
 
@@ -1216,12 +910,6 @@ function vercelSandbox(
           .toSorted((first, second) => (second.createdAt ?? 0) - (first.createdAt ?? 0)),
     );
 
-  /**
-   * The named sandbox's ended sessions, read just before its delete: its
-   * running session stopped first, and the sessions read again until none is
-   * still on its way down, at most `STOP_WAIT.TRIES` times more. A sandbox gone
-   * has none, and a read that failed says so rather than failing the delete.
-   */
   const endedBeforeDelete = (name: string): Effect.Effect<DeleteCapture> =>
     Effect.gen(function* () {
       const sandbox = yield* found(SANDBOX_CALL.STOP, name).pipe(
@@ -1270,7 +958,6 @@ function vercelSandbox(
     sessionsOf: (name) =>
       said(
         asked(SANDBOX_CALL.SESSIONS, (signal, under) => sandboxSessions(name, under, signal)).pipe(
-          // A sandbox gone took its sessions with it.
           Effect.catchIf(isGone, () => Effect.succeed<readonly SandboxSession[]>([])),
         ),
       ),
@@ -1342,9 +1029,6 @@ function vercelSandbox(
           Effect.andThen(
             resizedWhileStopped(ask),
             asked(SANDBOX_CALL.GET_OR_CREATE, async (signal, under) => {
-              // Note that a sandbox standing under the name resumes with the drive it was created with,
-              // so the drive an ask names is made ready only where none stands to resume, or where
-              // one stopped on a drive of its own is made again on it.
               const replaced =
                 ask.drive !== undefined &&
                 "own" in ask.drive &&
@@ -1366,7 +1050,6 @@ function vercelSandbox(
               }
 
               return await openedWithDrive(ask, under, signal, async (mounted, stands) => {
-                /** A sandbox this call created, set up as the ask says before it is handed back. */
                 const setUp = async (created: SdkSandbox) => {
                   stands();
 
@@ -1386,7 +1069,6 @@ function vercelSandbox(
 
                 try {
                   const opened = await gotOrCreated().catch(async (cause: unknown) => {
-                    // A sandbox standing with its snapshot gone is replaced by a fresh one under its name.
                     if (!snapshotGoneFailure(cause)) throw cause;
 
                     if (!(await clearedStale(ask.name, under, signal, captures))) throw cause;
@@ -1398,7 +1080,6 @@ function vercelSandbox(
 
                   return await idleTimed(opened, signal);
                 } catch (failure) {
-                  // Note that the name is taken where the SDK tried again a create whose first answer was lost, so the sandbox holding it is the one this call created, which `onCreate` never saw; a drive still attached comes with the same status, and is the create's own refusal.
                   if (
                     !(failure instanceof APIError) ||
                     failure.response.status !== NAME_TAKEN_STATUS ||
@@ -1430,14 +1111,12 @@ function vercelSandbox(
         Effect.andThen(
           Effect.flatMap(endedBeforeDelete(name), (capture) => handedOn([capture])),
           asked(SANDBOX_CALL.DELETE, async (signal, under) => {
-            // Note that the lookup asks no resume, because a sandbox on its way out is never woken to be deleted.
             const [sandbox, own] = await Promise.all([
               SdkSandbox.get({ ...under, name, resume: false, signal }).catch(absentIfNotFound),
               Drive.get({ ...under, name: ownDriveName(name), signal }).catch(absentIfNotFound),
             ]);
 
             if (own !== undefined) {
-              // Vercel refuses to delete a drive mounted in a running sandbox, and a stop lets go of it at once.
               const session = sandbox?.currentSession();
 
               if (session !== undefined && UP_STATUSES.has(STATUS_OF_VERCEL.get(session.status))) {
@@ -1453,7 +1132,6 @@ function vercelSandbox(
       ),
     deleteDrive: (name) =>
       said(
-        // Note that Vercel refuses a drive still mounted in a running sandbox (`DRIVE_CODE.ATTACHED`), which reads as unavailable.
         asked(SANDBOX_CALL.DRIVE, async (signal, under) => {
           const drive = await Drive.get({ ...under, name, signal }).catch(absentIfNotFound);
           await drive?.delete({ signal });
@@ -1501,7 +1179,6 @@ function vercelSandbox(
     start: (target, ask) =>
       said(
         on(SANDBOX_CALL.CMD, target, async (session, signal, sandbox) => {
-          // Note that a user's command is started as the SDK starts one (`asUser(...).runCommand`), which writes its `env` on `sudo`'s command line.
           const command =
             "user" in ask
               ? await sandbox.asUser(ask.user).runCommand({
@@ -1524,7 +1201,6 @@ function vercelSandbox(
         }),
       ),
     writeStdin: (target, commandId, text) =>
-      // Note that the SDK asks where the stdin stands first and writes from there, so a write it tries again is never taken twice.
       said(
         onCommand(SANDBOX_CALL.STDIN, target, commandId, (command, signal) =>
           command.writeStdin(text, { abortSignal: signal }),
@@ -1533,7 +1209,6 @@ function vercelSandbox(
     commandExit: (target, commandId, within = SANDBOX_API.EXIT_WAIT) =>
       said(
         onCommand(SANDBOX_CALL.CMD, target, commandId, async (command, signal) => {
-          // Note that the read waits for the exit, because Vercel records an exit only once such a read has seen it.
           const finished = await command.wait({ signal });
 
           return finished.exitCode;
@@ -1541,7 +1216,6 @@ function vercelSandbox(
           Effect.timeoutOption(within),
           Effect.map((exit): CommandExit => (Option.isNone(exit) ? null : exit.value)),
           Effect.catchIf(sessionGone, () => Effect.succeed<CommandExit>(COMMAND_GONE)),
-          // Note that a wait Vercel ended before the command did answers it with no exit, which the SDK cannot read as a finished command.
           Effect.catchIf(
             (refusal) => refusal.status !== undefined && succeeded(refusal.status),
             () => Effect.succeed<CommandExit>(null),
@@ -1579,7 +1253,6 @@ function vercelSandbox(
     openInteractive: (target) =>
       said(
         Effect.gen(function* () {
-          // Note that the session's own call is made, never the sandbox's, because the sandbox's resumes a stopped sandbox to open it.
           const minted = yield* on(SANDBOX_CALL.INTERACTIVE, target, (session, signal) =>
             session.openInteractive({ signal }),
           );
@@ -1603,7 +1276,6 @@ function vercelSandbox(
     snapshot: (target, expiresAfter) =>
       said(
         on(SANDBOX_CALL.SNAPSHOT, target, async (session, signal) => {
-          // Vercel's create-a-snapshot takes 0 for a snapshot that never expires.
           const expiration = Duration.isFinite(expiresAfter) ? Duration.toMillis(expiresAfter) : 0;
 
           return (await session.snapshot({ expiration, signal })).snapshotId;
@@ -1632,7 +1304,6 @@ function vercelSandbox(
   };
 }
 
-/** `Sandbox` as the deployment runs it: Vercel Sandbox under the function's own OIDC token, its PTY reached over the runtime's HTTP client. */
 export const vercelSandboxLayer: Layer.Layer<Sandbox, never, HttpClient.HttpClient> = Layer.effect(
   Sandbox,
   Effect.gen(function* () {

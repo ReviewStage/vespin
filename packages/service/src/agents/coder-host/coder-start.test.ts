@@ -427,7 +427,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository where it names none, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -436,6 +436,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         yield* openWorkspace(outsider);
         const { opened, agentSessions } = fakeAgentSessions();
 
+        // Note that a released client still names the repositories its New Manager picked.
         const request: ManagerCreateRequest = {
           idempotencyKey: randomUUID(),
           workspaceId,
@@ -445,6 +446,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           model: AGENT_DEFAULT_CHOICE.model,
           effort: "high",
           face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+          instructions: "Triage billing bugs first.",
         };
 
         const made = (userId: string) =>
@@ -468,6 +470,8 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             agent.title,
             agent.prompt,
             agent.face,
+            agent.repository,
+            agent.instructions,
           ],
           [
             AGENT_KIND.MANAGER,
@@ -477,22 +481,11 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Billing",
             null,
             { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.PEACH },
+            null,
+            "Triage billing bugs first.",
           ],
         );
         assert.deepEqual(opened, [], "making a Manager opens no session");
-
-        const nowhere = yield* startManager(agentSessions, owner, {
-          ...request,
-          idempotencyKey: randomUUID(),
-          repositories: [],
-        }).pipe(Effect.provide(services));
-
-        const unhoused = Option.getOrThrow(yield* readAgent(owner, nowhere.agent.id));
-        assert.deepEqual(
-          [unhoused.kind, unhoused.repository],
-          [AGENT_KIND.MANAGER, null],
-          "a Manager named no repository works in none",
-        );
 
         const db = yield* Database;
 

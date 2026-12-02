@@ -18,12 +18,10 @@ import { guardSuppressionLines } from "./press-guard.ts";
  */
 export const CYCLE_GUARD_RULE = "import/no-cycle";
 
-/** The oxlint plugin that carries the rule, which the configuration must enable. */
 export const CYCLE_GUARD_PLUGIN = "import";
 
 const PLUGIN_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Each file's imports that may close a cycle, by path from the repository's root. */
 export type CycleBaseline = Readonly<Record<string, readonly string[]>>;
 
 const CycleBaselineSchema = Schema.Record(
@@ -31,23 +29,14 @@ const CycleBaselineSchema = Schema.Record(
   Schema.Array(Schema.NonEmptyString),
 );
 
-/** The import cycles that stood when the rule landed. */
 export const CYCLE_BASELINE: CycleBaseline = Schema.decodeUnknownSync(
   Schema.fromJsonString(CycleBaselineSchema),
 )(readFileSync(path.join(PLUGIN_DIRECTORY, "cycle-baseline.json"), "utf8"));
 
-/** The one directive the baseline allows, alone on its line, with or without a reason. */
 const BASELINED_DIRECTIVE = /^\s*\/\/\s*oxlint-disable-next-line\s+import\/no-cycle(?:\s+--.*)?$/u;
 
-/** The specifier an import or re-export line names after `from`, or a bare import's. */
 const IMPORTED_SPECIFIER = /(?:\bfrom\s*|^\s*import\s*)["']([^"']+)["']/u;
 
-/**
- * Each way `text`, the file at repository path `file`, breaks the baseline:
- * a directive silencing the rule that is not the baselined one over an
- * import the baseline lists for the file, and a listed import no directive
- * silences, whose row must go.
- */
 export function cycleSuppressionProblems(
   file: string,
   text: string,

@@ -21,13 +21,14 @@ import { chiefOfStaffEnsured } from "./chief-of-staff.js";
 /**
  * chief-of-staff.test.ts -- a member's Chief of Staff, made as a flow they
  * went through asks, starts on their Default permissions as any agent of
- * theirs does, and on a provider a credential of theirs pays for.
+ * theirs does, on a provider a credential of theirs pays for, and with
+ * starter instructions naming them.
  * Synthetic accounts.
  */
 
 it.layer(getTestDB())("a member's Chief of Staff as a join makes it", (it) => {
   it.effect(
-    "starts on the member's Default permissions, and on a provider a credential of theirs pays for",
+    "starts on the member's Default permissions, on a provider a credential of theirs pays for, and with starter instructions naming them",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -47,10 +48,21 @@ it.layer(getTestDB())("a member's Chief of Staff as a join makes it", (it) => {
 
         assert.deepEqual(
           yield* db
-            .select({ model: agentTable.model, permissionMode: agentTable.permissionMode })
+            .select({
+              model: agentTable.model,
+              permissionMode: agentTable.permissionMode,
+              instructions: agentTable.instructions,
+            })
             .from(agentTable)
             .where(eq(agentTable.userId, ada)),
-          [{ model: AGENT_DEFAULT_CHOICE.model, permissionMode: AGENT_PERMISSION_MODE.ASK }],
+          [
+            {
+              model: AGENT_DEFAULT_CHOICE.model,
+              permissionMode: AGENT_PERMISSION_MODE.ASK,
+              instructions:
+                "You're Ada's point person. You set up the team's Managers, hand work to them, and check in on how things are going.",
+            },
+          ],
         );
       }),
   );

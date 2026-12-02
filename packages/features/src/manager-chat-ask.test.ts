@@ -1,7 +1,3 @@
-/**
- * manager-chat-ask.test.ts -- a Manager chat thread's log: its asks' answers and Inbox replies laid among its chat messages by when each was written, a reply a chat row mirrors standing as that row alone, and a resolve without an answer standing as an answer would.
- */
-
 import { describe, expect, it } from "vitest";
 import {
   INBOX_ASK,
@@ -36,12 +32,10 @@ function inbox(id: string, author: InboxMessage["author"], createdAt: number): I
   return { id, author, text: "", createdAt };
 }
 
-/** Each line by its kind and the id of its message, so a log reads as one list. */
 function lineIds(lines: readonly ChatThreadLine<Chat, { key: string }>[]): readonly string[] {
   return lines.map((line) => `${line.kind}:${"message" in line ? line.message.id : ""}`);
 }
 
-// The root asks; the reader replies on the Inbox thread at the instant the chat's later message lands, then answers before the last.
 const FIRST: Chat = { id: ROOT, createdAt: 1_000 };
 const SECOND: Chat = { id: LATER, createdAt: 2_000 };
 const THIRD: Chat = { id: LAST, createdAt: 4_000 };
@@ -59,7 +53,6 @@ const ASKS = [
   },
 ];
 
-/** The reader's Inbox reply mirrored by a chat row of the thread. */
 const MIRROR: Chat = { id: TWIN, createdAt: 2_000, inboxMessageId: "reply" };
 
 describe("chatThreadLines", () => {
@@ -91,7 +84,6 @@ describe("chatThreadReplies", () => {
   it("counts a member's resolve of the thread's ask without an answer as a reply, under their face, when they resolved it", () => {
     const DEAN = { userId: "user-dean", name: "Dean" };
 
-    // The root asks; Dean resolves it from its ×, writing nothing, so the item closes under his name and the ask stands withdrawn by him.
     const item: InboxItem = {
       id: "item-1",
       agentId: "agent-manager",
@@ -134,7 +126,6 @@ describe("chatThreadReplies", () => {
 });
 
 describe("askSeededChat", () => {
-  /** A Manager's chat message as its read lands it, by its id, its place, and the root of the thread it stands in. */
   const chatMessage = (
     id: string,
     seq: number,
@@ -163,7 +154,6 @@ describe("askSeededChat", () => {
     withdrawn: false,
   };
 
-  // Note that the regression this catches is a push for an ask newer than the chat the phone kept landing on its chat's thread with nothing to draw until the chat answers.
   it("lays an ask the chat doesn't hold yet from its Inbox row, in the thread the chat holds its root of, and leaves a chat that holds it", () => {
     const kept = { messages: [chatMessage(ROOT, 7, null)] };
     const seeded = askSeededChat(kept, ROOT, { id: LATER, digest, authorName: "Release" });

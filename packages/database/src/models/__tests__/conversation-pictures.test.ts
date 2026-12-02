@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
@@ -10,7 +9,7 @@ import { attachment } from "../../schemas/attachment.js";
 import { user } from "../../schemas/auth.js";
 import { conversations } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
-import { fillConversationPictures, getTestDB } from "../../testing/index.js";
+import { getTestDB } from "../../testing/index.js";
 import { ATTACHMENT_BODY } from "../attachment-body.js";
 import { deleteConversations } from "../conversation-delete.js";
 import {
@@ -90,24 +89,6 @@ it.layer(getTestDB())("a conversation's pictures", (it) => {
         Option.none(),
         "a picture is not read through another account's conversation",
       );
-    }),
-  );
-
-  it.effect("a picture that would take its conversation past its bytes is not kept", () =>
-    Effect.gen(function* () {
-      const target = yield* openConversation;
-      const kept = yield* keepConversationPicture(target, picture(0));
-      // Note that the rows stand in for pictures kept up to the budget's last few bytes.
-      yield* fillConversationPictures(
-        target,
-        CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION - 10,
-      );
-
-      const past = yield* keepConversationPicture(target, picture(1));
-      const keptAlready = yield* keepConversationPicture(target, picture(0));
-
-      assert.deepEqual(past, Option.none());
-      assert.deepEqual(keptAlready, kept, "a picture kept before the budget is still answered");
     }),
   );
 

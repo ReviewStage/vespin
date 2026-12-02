@@ -8,6 +8,7 @@ import {
   AGENT_STATUS,
   CHECK_SUMMARY,
   type ListedAgent,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
@@ -20,7 +21,6 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { MANAGER_SORT, type ManagerSort } from "@repo/features/workspace-managers-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { act, createElement, useState } from "react";
@@ -48,7 +48,6 @@ import { hoveredCard } from "../testing/desktop-inbox.js";
 import { drawnSidebar, sidebarProps } from "../testing/desktop-sidebar.js";
 import {
   agentsControl,
-  NO_REPOSITORIES,
   newTaskControl,
   taskAgentsOf,
   tasksControl,
@@ -75,7 +74,7 @@ const WORKSPACE: Workspace = {
   github: { login: "ada", active: true },
 };
 
-/** The repository the account's tasks were about lately, which New Manager opens on. */
+/** The repository the Managers and their pull requests stand in. */
 const RELAY = "ada/relay";
 
 const FRONTEND = "0a1b2c3d-0000-4000-8000-00000000000a";
@@ -449,6 +448,49 @@ test("a Manager the reader pinned stands under Pinned alone, leaving Managers, a
   assert.deepEqual(opened, [FRONTEND]);
 });
 
+test("the reader's Chief of Staff, pinned before it became one, stands only as the place row at the sidebar's head, the one row marked while its chat is open", async () => {
+  const title = "Ada's Chief of Staff";
+
+  const chief: ListedAgent = {
+    ...MANAGER,
+    id: "0a1b2c3d-0000-4000-8000-0000000000c5",
+    title,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    startedBy: { userId: ACCOUNT_ID, name: "Ada" },
+  };
+
+  handState(
+    {},
+    { account: signedInAs({ id: ACCOUNT_ID, email: "ada@example.com", name: "Ada" }).account },
+  );
+  writeListedTasks({ taskAgentPins: [{ agentId: chief.id, taskId: null, pinnedAt: 5 }] });
+  fakeActPort(fakeActPortCalls());
+
+  const tasks = tasksControl({
+    me: ACCOUNT_ID,
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: [MANAGER, chief],
+    agentView: { agentId: chief.id, onOpen: () => undefined },
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(drawnSidebar(sidebarProps(tasks)))));
+  await settleQueries();
+
+  assert.ok(
+    !container.textContent?.includes(title),
+    "no row but the place row, named by its fixed name, draws the Chief of Staff",
+  );
+  assert.equal(
+    container.querySelectorAll('[aria-current="page"]').length,
+    1,
+    "one row stands marked as the open chat",
+  );
+});
+
 test("Managers folded leaves the open Manager's row standing and folds the rest away", async () => {
   const sidebar = await mountSidebar([], FRONTEND);
   const list = sidebar.querySelector('nav[aria-label="Managers"]');
@@ -674,7 +716,6 @@ const MAC: MacOffer = {
 /** Ada's Mac, as a Start names it. */
 const ON_MAC: TaskRunsOnRequest = { machine: AGENT_MACHINE.DEVICE, deviceId: MAC.deviceId };
 
-/** New Task's control as New Manager reads it: the recent repository, and the devices as `modelsRead` stands. */
 /** New task as New Manager reads it: its doors, and where the newest read of the models stands, which the window provides apart (`NewTaskShown.modelsRead`). */
 interface ManagerNewTask {
   readonly newTask: NewTask;
@@ -686,10 +727,7 @@ function newManagerTask({
   ...overrides
 }: Partial<NewTask> & { readonly modelsRead?: ModelsRead } = {}): ManagerNewTask {
   return {
-    newTask: newTaskControl({
-      repositoriesIn: () => ({ ...NO_REPOSITORIES, recent: [RELAY] }),
-      ...overrides,
-    }),
+    newTask: newTaskControl(overrides),
     modelsRead,
   };
 }
@@ -703,7 +741,7 @@ function newManagerTask({
 async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnRequest) {
   handState({});
 
-  const reads = handHostReads({
+  handHostReads({
     models: {
       rows: {
         models: [
@@ -726,7 +764,6 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     idempotencyKey: string;
     name: string;
     runsOn: unknown;
-    repositories: readonly string[];
   }[] = [];
 
   fakeActPort({
@@ -788,7 +825,7 @@ async function mountNewManager(newTask: ManagerNewTask, lastPick?: TaskRunsOnReq
     });
   };
 
-  return { created, reads, draw, button, press, name };
+  return { created, draw, button, press, name };
 }
 
 test("a Create sent again after an edit is a request of its own, under a key of its own", async () => {
@@ -807,49 +844,6 @@ test("a Create sent again after an edit is a request of its own, under a key of 
     ["Alpha", "Beta"],
   );
   assert.notEqual(created[0]?.idempotencyKey, created[1]?.idempotencyKey);
-});
-
-test("with no repository to default to, Create asks for one or No repository, even once the repositories are read, and No repository makes a Manager in none", async () => {
-  const { created, reads, press, name } = await mountNewManager(
-    newManagerTask({ repositoriesIn: () => ({ ...NO_REPOSITORIES, recent: [] }) }),
-  );
-
-  press("New Manager");
-  name("Alpha");
-  // The host lays the repositories the workspace's GitHub reaches: none.
-  act(() =>
-    reads.deliverRepositoryLists({
-      [EVERY_WORKSPACE]: {
-        rows: {
-          installed: true,
-          repositories: [],
-          installationUrl: "https://github.com/apps/vespin",
-        },
-      },
-    }),
-  );
-  await settleQueries();
-  press("Create Manager");
-  await vi.waitFor(() =>
-    assert.ok(
-      document.body.textContent?.includes("Choose a repository for the Manager, or No repository."),
-    ),
-  );
-  assert.equal(created.length, 0, "a default of none makes no Manager on its own");
-
-  // Note that the chip asks for the pick rather than reading No repository before one is made.
-  press("Choose a repository");
-
-  const none = [
-    ...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="dialog"] *'),
-  ].find((each) => each.textContent === "No repository" && each.children.length === 0);
-
-  assert.ok(none, "the chip's menu offers No repository");
-  act(() => none.click());
-  press("Create Manager");
-  await vi.waitFor(() => assert.equal(created.length, 1));
-
-  assert.deepEqual(created[0]?.repositories, []);
 });
 
 test("where the last pick is a device, Create waits on the read of the devices New Manager asks as it opens, and stands once that read lands", async () => {
