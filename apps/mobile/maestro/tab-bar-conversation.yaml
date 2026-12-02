@@ -15,7 +15,10 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture and opened on its invitations agent's
-# page by `-agent <id>`, as `agent.yaml` is, so nothing reaches a server.
+# page by `-agent <id>`, as `agent.yaml` is, so nothing reaches a server. Note
+# that the page is known by its composer, which stands at its foot on every
+# device, rather than by its task's words, which the Duo's narrow outer
+# display scrolls off as the page opens at its newest turn.
 - launchApp:
     clearState: true
     arguments:
@@ -27,7 +30,8 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible:
+      id: "composer-field"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -46,7 +50,8 @@ env:
           duration: 1200
       - waitForAnimationToEnd:
           timeout: 5000
-      - assertVisible: "Add a way to resend an invite that expired."
+      - assertVisible:
+          id: "composer-field"
       - assertNotVisible:
           id: "tasks-tab"
       - takeScreenshot: tab-bar-swipe-canceled
@@ -75,7 +80,8 @@ env:
           env:
             LINK: "vespin://tasks/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
       - extendedWaitUntil:
-          visible: "Add a way to resend an invite that expired."
+          visible:
+            id: "composer-field"
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000
