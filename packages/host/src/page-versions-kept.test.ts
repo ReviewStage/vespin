@@ -4,7 +4,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { TasksPageAnswer } from "@repo/features/tasks-view";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import { localHeldKept } from "./held-kept.js";
 import { openLocalDatabase } from "./local-database.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -51,11 +51,21 @@ it.effect(
 
         assert.deepEqual(yield* after.read(ASKED, 2, served(2)), versionOf(2));
         assert.deepEqual(yield* after.read(ASKED, 3, served(3)), versionOf(3));
-        // A read of version 2 that lands after version 3 leaves version 3 kept, and an ask through another task asks the service.
-        yield* after.read(ASKED, undefined, served(2));
-        assert.deepEqual(yield* after.read(ASKED, 3, served(3)), versionOf(3));
-        yield* after.read({ ...ASKED, taskId: "task-2" }, 3, served(3));
-        assert.deepEqual(asks, [2, 3, 2, 3]);
+        // A read of version 2 asked before version 4 but landing after it leaves version 4 kept.
+        const late = yield* Deferred.make<void>();
+
+        const lateRead = yield* Effect.forkChild(
+          after.read(ASKED, undefined, Effect.andThen(Deferred.await(late), served(2))),
+        );
+
+        yield* Effect.yieldNow;
+        yield* after.read(ASKED, 4, served(4));
+        yield* Deferred.succeed(late, undefined);
+        yield* Fiber.join(lateRead);
+        assert.deepEqual(yield* after.read(ASKED, 4, served(4)), versionOf(4));
+        // An ask through another task asks the service.
+        yield* after.read({ ...ASKED, taskId: "task-2" }, 4, served(4));
+        assert.deepEqual(asks, [2, 3, 4, 2, 4]);
       }),
     ).pipe(Effect.provide(platform)),
 );

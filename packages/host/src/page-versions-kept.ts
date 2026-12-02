@@ -76,17 +76,25 @@ export function pageVersionsKept(
     rowsOf: (page): KeptPage => page,
   });
 
-  // Note that an answer older than the version kept is not kept, so a read that lands after a later one never puts back the version it replaced.
+  /** Each page's reads in the order they were asked, and the latest asked of those kept. */
+  let asked = 0;
+  const keptAsk = new Map<string, number>();
+
+  // Note that a read is kept only where no read asked after it was kept already, so a read that lands late never puts back the version a later one replaced, while a version opened on purpose, an older one included, is kept.
   const servedAndKept = ({ taskId, pageId }: PageAsked, served: Effect.Effect<TasksPageAnswer>) =>
-    Effect.tap(served, (answer) =>
-      "page" in answer && answer.page.id === pageId
-        ? Effect.flatMap(kept.loaded(pageId), (standing) =>
-            standing !== undefined && standing.page.version > answer.page.version
-              ? Effect.void
-              : kept.keep(pageId, { taskId, page: answer.page }),
-          )
-        : Effect.void,
-    );
+    Effect.suspend(() => {
+      asked += 1;
+      const ask = asked;
+
+      return Effect.tap(served, (answer) => {
+        if (!("page" in answer) || answer.page.id !== pageId) return Effect.void;
+
+        if ((keptAsk.get(pageId) ?? 0) > ask) return Effect.void;
+        keptAsk.set(pageId, ask);
+
+        return kept.keep(pageId, { taskId, page: answer.page });
+      });
+    });
 
   return {
     read: ({ taskId, pageId }, version, served) =>
