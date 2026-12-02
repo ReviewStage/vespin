@@ -5,8 +5,9 @@
 # shots show a lone row, the header without its asks, and the compact
 # island's count in place of the Inbox glyph. An iPad has no Live
 # Activities, so its shots show the Home Screen and it asserts none of the
-# activity's words; an iPhone with a notch (`DYNAMIC_ISLAND` false) has no
-# island to expand, so only its Lock Screen's words are required.
+# activity's words; a device with no Dynamic Island, an iPhone with a notch
+# or the folded iPhone Duo (`DYNAMIC_ISLAND` false), has no island to shoot
+# or press, so it shoots and requires only the Lock Screen.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -49,22 +50,22 @@ appId: dev.vespin.ios
 # The island draws the app's activity once the app is in the background,
 # after its own animation in. Note that the compact island says no words
 # to wait on, only the count and a timer, so it waits for the island to settle.
-- waitForAnimationToEnd
-- takeScreenshot: live-activity-one-compact
 # A long press on the island expands it.
-- longPressOn:
-    point: "50%,4%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
     commands:
+      - waitForAnimationToEnd
+      - takeScreenshot: live-activity-one-compact
+      - longPressOn:
+          point: "50%,4%"
       - extendedWaitUntil:
           visible: "Resend expired invites"
           timeout: 5000
       - assertVisible: "1 working"
       - assertNotVisible: "1 needs you"
-- takeScreenshot: live-activity-one-expanded
-- pressKey: Home
+      - takeScreenshot: live-activity-one-expanded
+      - pressKey: Home
 # Launched again without the argument, the fixture run ends its activity, so
 # no other flow draws it.
 - launchApp:
