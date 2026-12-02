@@ -26,6 +26,20 @@ const REFUSED_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
   AGENT_FAILURE.MACHINE_SIGN_IN,
 ]);
 
+/**
+ * The failures the service's sweep settles a lapsed turn with and reports
+ * itself (`reconcile.ts`): its deadline, read on the wire as `abandoned`, a
+ * runner lost, no progress, and a line no runner took. Note that each is
+ * still the app's failure, so it keeps its Copy details, but opens no
+ * second issue here.
+ */
+const SWEPT_TURN_FAILURES: ReadonlySet<AgentFailure> = new Set([
+  AGENT_FAILURE.ABANDONED,
+  AGENT_FAILURE.RUNNER_LOST,
+  AGENT_FAILURE.NO_PROGRESS,
+  AGENT_FAILURE.LINE_UNTAKEN,
+]);
+
 export function useTurnEndSaid(ended: EndLineParts | undefined, working: boolean): void {
   const [sawRunning, setSawRunning] = useState(false);
 
@@ -64,6 +78,8 @@ export function AgentEndRow({
         about,
         ...(ended.failure !== undefined &&
           REFUSED_TURN_FAILURES.has(ended.failure) && { refused: true }),
+        ...(ended.failure !== undefined &&
+          SWEPT_TURN_FAILURES.has(ended.failure) && { reported: true }),
       })
     : undefined;
 
