@@ -2892,7 +2892,8 @@ function keptDrawing(held: HandedDrawing, next: HandedDrawing): HandedDrawing {
  * anew on each render never draws a row again; every field named `on…` is a
  * press, so one added later is held the same way. Note that a row the reader
  * opens lets the end go (`letGo`), so the call or fold they opened stays
- * where they pressed it rather than scrolling away under the body it opens.
+ * where they pressed it rather than scrolling away under the body it opens,
+ * and is held there as its body lands (`holdOpened`).
  */
 function useRowDrawing(
   drawing: HandedDrawing,
@@ -2900,7 +2901,7 @@ function useRowDrawing(
   placeCall: NonNullable<RowDrawing["placeCall"]>,
   onPickReaction: NonNullable<RowDrawing["onPickReaction"]>,
   onHoldReaction: NonNullable<RowDrawing["onHoldReaction"]>,
-  letGo: () => void,
+  letGo: (item: TranscriptItem) => void,
 ): RowDrawing {
   const handed = useRef(drawing);
   useLayoutEffect(() => {
@@ -2916,7 +2917,11 @@ function useRowDrawing(
       if (!isPress(field) || value === undefined) return [field, value] as const;
 
       const press: RowPress = (...pressed) => {
-        if (field === "onToggle") letGo();
+        if (field === "onToggle") {
+          // SAFETY: a row's toggle is pressed with the row it opens or closes (`RowDrawing["onToggle"]`).
+          letGo(pressed[0] as TranscriptItem);
+        }
+
         // SAFETY: a field named as a press holds a press, or nothing where it is not offered.
         const current = handed.current[field] as RowPress | undefined;
 
@@ -2940,6 +2945,12 @@ function useRowDrawing(
       ? row
       : { ...row, seated: { ...row, column: column - MESSAGE_SEAT } };
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
+}
+
+/** A row the reader opened or closed, by its key (`itemKey`), and how far below the list's top it stood on screen as they pressed it. */
+interface OpenedRow {
+  readonly key: string;
+  readonly at: number;
 }
 
 /** A row the transcript is asked to bring into view, the ask told apart by its serial: a call's, which then takes VoiceOver's focus, or a message's, by its row's id, which is lit once as it lands (`LandedWash`). */
@@ -3064,6 +3075,14 @@ export function AgentTranscript({
   const reduceMotion = useReduceMotion();
   const { bottom } = useSafeAreaInsets();
   const list = useRef<FlashListRef<TranscriptItem>>(null);
+  // The rows as they stand now, which a reveal and a held row read without being asked anew as each lands.
+  const itemsNow = useRef(items);
+  useEffect(() => {
+    itemsNow.current = items;
+  }, [items]);
+  // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
+  const opened = useRef<OpenedRow | undefined>(undefined);
+  const scrolledTo = useRef(0);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
@@ -3115,11 +3134,27 @@ export function AgentTranscript({
     [focusSentTo],
   );
 
-  // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
-  const letGo = useCallback(() => {
-    anchored.current = false;
-    setFollowsEnd(false);
+  // Where a row stands from the top of the list's content as it is drawn now, from the list's own layout of it, which counts the room a short list stands its rows under; none while it is not laid out.
+  const rowTop = useCallback((key: string) => {
+    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
+    const layout = index < 0 ? undefined : list.current?.getLayout(index);
+    const first = list.current?.getFirstItemOffset();
+
+    return layout === undefined || first === undefined ? undefined : layout.y + first;
   }, []);
+
+  // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens, and where it stood on screen is kept to hold it there (`holdOpened`).
+  const letGo = useCallback(
+    (item: TranscriptItem) => {
+      anchored.current = false;
+      setFollowsEnd(false);
+      const key = itemKey(item);
+      const top = rowTop(key);
+
+      opened.current = top === undefined ? undefined : { key, at: top - scrolledTo.current };
+    },
+    [rowTop],
+  );
 
   const rowDrawing = useRowDrawing(drawing, column, placeCall, setPicking, setHeld, letGo);
 
@@ -3146,6 +3181,7 @@ export function AgentTranscript({
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, () => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3153,6 +3189,7 @@ export function AgentTranscript({
 
   // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
   const jumpToLatest = useCallback(() => {
+    opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3172,13 +3209,24 @@ export function AgentTranscript({
     return () => offerLatest(undefined);
   }, [offerLatest, away, jumpToLatest, landedBelowReader]);
 
+  // Note that a row the reader opened is held where they pressed it as its body lands, since the room a short list stands its rows under goes as they outgrow the window, which would carry the row up by that much, the whole of it on a short window such as the folded Duo's. The scroll view keeps the hold within its content, so a row too near the top to stay put stands as low as the content allows.
+  const holdOpened = useCallback(() => {
+    const held = opened.current;
+    const top = held === undefined ? undefined : rowTop(held.key);
+
+    if (held === undefined || top === undefined) return;
+    list.current?.scrollToOffset({ offset: top - held.at, animated: false });
+  }, [rowTop]);
+
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback(() => {
     if (anchored.current) list.current?.scrollToEnd({ animated: false });
-  }, []);
+    else holdOpened();
+  }, [holdOpened]);
 
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
+    opened.current = undefined;
     anchored.current = false;
     setFollowsEnd(true);
   }, []);
@@ -3191,6 +3239,7 @@ export function AgentTranscript({
 
   // Note that only the reader's own scroll up reads an older page, never the list's as it opens at its newest row, and a read that failed waits for Try again.
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrolledTo.current = event.nativeEvent.contentOffset.y;
     setAway(fromEnd(event.nativeEvent) > LATEST_REACH);
     const pages = olderNow.current;
 
@@ -3229,12 +3278,6 @@ export function AgentTranscript({
     [rowDrawing, landed],
   );
 
-  // The rows as they stand now, which a reveal reads without being asked anew as each lands.
-  const itemsNow = useRef(items);
-  useEffect(() => {
-    itemsNow.current = items;
-  }, [items]);
-
   // Note that a revealed row lets the anchor go, so a row landing at the end does not scroll it away again.
   // Note that an ask made before the list has its width waits for it, since the list stands only once measured, and its scroll waits a frame, past the list's own first scroll to its newest row.
   useEffect(() => {
@@ -3244,6 +3287,8 @@ export function AgentTranscript({
     const row = itemsNow.current[index];
 
     if (row === undefined) return;
+    // Note that the reveal takes the list over from a row the reader opened before, so the row it brings into view is not scrolled away again as content lands under it.
+    opened.current = undefined;
     anchored.current = false;
 
     if ("callId" in reveal) {

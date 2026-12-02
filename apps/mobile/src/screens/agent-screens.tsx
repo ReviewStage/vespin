@@ -1413,8 +1413,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
+  // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
-    ? () => router.push({ pathname: onOwnTab("/tasks/agent/[id]/overview"), params: { id } })
+    ? () =>
+        router.push({
+          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          params: { id, workspace: shown.workspaceId },
+        })
     : undefined;
 
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.
@@ -1905,7 +1910,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 });
 
-/** A page the agent showed, opened whole, by the agent's task, read once the agent is. */
+/** A page the agent showed, opened whole, by the agent's task, read once the agent is, listed or not. */
 export function AgentPageScreen() {
   const {
     id = "",
@@ -1922,7 +1927,14 @@ export function AgentPageScreen() {
   return <AgentPage agentId={id} pageId={page} version={openedVersion(version)} title={title} />;
 }
 
-/** A page the agent showed, by the agent, the page, and its version. */
+/**
+ * A page the agent showed, by the agent, the page, and its version, read on
+ * the agent's task as the page draws the agent (`useShownAgentRead`): the
+ * list's row, or the agent's own read for one the list doesn't hold, such as
+ * a teammate's a link names. Note that the page is lost, rather than read for
+ * good, once that read is settled without the agent's task, and that its Try
+ * again reads the agent again, since the page cannot be read without it.
+ */
 function AgentPage({
   agentId,
   pageId,
@@ -1934,15 +1946,18 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const agent = useFollowedAgent(agentId);
+  const { agent, settled, retry } = useShownAgentRead(agentId);
+  const taskId = agent?.taskId ?? undefined;
 
   return (
     <PageScreen
       workspaceId={agent?.workspaceId}
-      taskId={agent?.taskId ?? undefined}
+      taskId={taskId}
       pageId={pageId}
       version={version}
       title={title}
+      lost={settled && taskId === undefined}
+      seekAgain={retry}
     />
   );
 }

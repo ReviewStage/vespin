@@ -20,9 +20,10 @@ import type { ReactElement } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { fileTypeAsset } from "./file-type-look.js";
 import { font } from "./font.js";
+import { GLYPH } from "./glyph.js";
 import { lineCount, lineCountInk } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
-import { FileTypeMark, UnreadDot } from "./marks.js";
+import { FileTypeMark, ToneGlyph, UnreadDot } from "./marks.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -58,7 +59,7 @@ export function ChangedFileRow({
   viewed = false,
 }: {
   readonly file: AgentChangedFile;
-  /** Whether the member marked the file viewed, which fades its name. */
+  /** Whether the member marked the file viewed, which fades its name and ticks it, muted, before its counts. */
   readonly viewed?: boolean | undefined;
 }) {
   const colors = useColors();
@@ -99,6 +100,7 @@ export function ChangedFileRow({
       ink={viewed ? colors.TEXT_MUTED : colors.TEXT_BODY}
       end={
         <HStack spacing={SPACE.TIGHT}>
+          {viewed ? <ToneGlyph glyph={GLYPH.CHECK} tone={STATUS_TONE.NEUTRAL} hidden /> : null}
           {count(file.additions, "+", lineCountInk(colors, CHANGES_COUNT.ADDED))}
           {count(file.deletions, "−", lineCountInk(colors, CHANGES_COUNT.REMOVED))}
         </HStack>

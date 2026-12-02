@@ -161,6 +161,22 @@ simulator_has_island() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1` turns the app with the device, read from
+# its device type as `simulator_has_island` reads it: `false` for the iPhone
+# Duo, whose folded window stood the app upright on its side while XCTest
+# read the screen as turned, so a flow found nothing past the upright
+# window's 466 pt (new-task-landscape, run 46859525145); else `true`.
+simulator_rotates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
@@ -264,10 +280,41 @@ run_maestro() {
         --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
+        --env "ROTATES=$rotates" \
         --test-output-dir "$2" \
         --debug-output "$2/debug" \
         --flatten-debug-output \
         "$3"
+}
+
+# Launches the app once on the booted simulator `$1` and waits out its first
+# draw, through maestro/warm/app-launch.yaml, whose header says why, before
+# a suite runs on it. Its output goes to a temporary directory, removed
+# after, and a failure is only said, since the suite's own launches wait as
+# they would without it. Note that it runs under the suite's watchdog
+# (`watch_suite`), so a driver that hangs here is stopped as one in a flow is.
+# Note too that a failed warm-up installs the app again where it is gone,
+# because its launch clears the app by reinstalling it, and a stop between
+# the uninstall and the install would leave the suite no app to launch.
+warm_app() {
+    echo "==> warming the app's first launch at $(date -u +%H:%M:%S)" >&2
+    local warm_output warm watcher status=0
+    warm_output=$(mktemp -d)
+    run_maestro "$1" "$warm_output" "$APP_DIRECTORY/maestro/warm/app-launch.yaml" >&2 &
+    warm=$!
+    watch_suite "$warm" "$warm_output" "$1" &
+    watcher=$!
+    wait "$warm" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    if ((status != 0)); then
+        echo "warning: the app's first launch was not warmed; the suite's first flow launches it cold" >&2
+        if ! xcrun simctl get_app_container "$1" "$bundle_id" >/dev/null 2>&1; then
+            xcrun simctl install "$1" "$app" ||
+                echo "warning: the app could not be installed again after the warm-up" >&2
+        fi
+    fi
+    rm -rf "$warm_output"
 }
 
 # Runs flows on the booted simulator `$1`, its output under `$2`: those
@@ -296,6 +343,7 @@ run_suite() {
         config=(--config "$2/flows.yaml")
     fi
     mkdir -p "$2"
+    warm_app "$1"
     # Note that Maestro runs in the background under `watch_suite`, its
     # console kept beside its output as well as printed, since the console
     # alone says each flow as it finishes, which a rerun after a hang reads.
@@ -307,6 +355,7 @@ run_suite() {
             ${config[@]+"${config[@]}"} \
             --env "FLOATING_TABS=$floating_tabs" \
             --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --env "ROTATES=$rotates" \
             --test-output-dir "$2" \
             --debug-output "$2/debug" \
             --flatten-debug-output \
@@ -625,6 +674,9 @@ for name in "$@"; do
     # A Live Activity's island presentations draw only on an iPhone with a
     # Dynamic Island (`maestro/live-activity.yaml`).
     dynamic_island=$(simulator_has_island "$udid")
+    # Whether the app turns with the device, which the folded Duo's does not
+    # (`maestro/new-task-landscape.yaml`).
+    rotates=$(simulator_rotates "$udid")
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"
