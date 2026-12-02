@@ -1,7 +1,3 @@
-/**
- * cursor.test.ts -- one Cursor launch of the runner against a scripted SDK playing the spike's recorded messages and a fake service: the agent made or resumed on the launch's key and mode, its store mirrored and read back, messages as runs and steers, Stop as a cancel, a run's failure, silence, and cut-off, a warm launch's idle and retire, a summary's instructions, our tools as custom tools, and every message out in order.
- */
-
 import assert from "node:assert/strict";
 import type { SDKMessage } from "@cursor/sdk";
 import { it } from "@effect/vitest";
@@ -36,7 +32,6 @@ afterEach(() => {
 
 const BEARER = "runner-bearer-for-tests";
 
-/** In the cloud's sandbox this is the launch's placeholder, the key itself set at its firewall, which the runner reads alike. */
 const CURSOR_KEY = "cursor-api-key-for-tests";
 const EVENTS_URL = "https://app.test/runner/events";
 const MCP_URL = "https://app.test/runner/mcp";
@@ -44,7 +39,6 @@ const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
 const FIRST_SEQUENCE = 21;
 const SESSION = "cursor-6f1d2a10-2c1d-4c7a-9a55-5e3b7b0f5f3e";
 
-/** A launch in the cloud's sandbox, which names no place. */
 const ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   [RUNNER_ENV.CURSOR_API_KEY]: CURSOR_KEY,
@@ -70,14 +64,12 @@ const LINE = {
   THIRD: "10000000-0000-4000-8000-000000000005",
 } as const;
 
-/** A message line as the service writes it. */
 function message(text: string, uuid: string): InputLine {
   return { type: INPUT_LINE.MESSAGE, uuid, content: [{ type: "text", text }] };
 }
 
 const IDS = { agent_id: SESSION, run_id: "run-1" } as const;
 
-/** A short turn as the spike recorded one, shortened: a status, thinking and words a token at a time, a read, and the turn's usage. */
 const RECORDED_TURN: readonly SDKMessage[] = [
   { type: "status", ...IDS, status: "RUNNING" },
   { type: "thinking", ...IDS, text: "The" },
@@ -117,12 +109,10 @@ const RECORDED_TURN: readonly SDKMessage[] = [
   },
 ];
 
-/** The fake events route these launches post to, which settles `seen` once a message applied holds `watchFor`, and answers its posts as `answers` says. */
 function fakeService(watchFor?: string, answers?: readonly Answer[]) {
   return makeFakeService({ url: EVENTS_URL, firstSequence: FIRST_SEQUENCE, watchFor, answers });
 }
 
-/** Our MCP server as the service answers it: one tool, each call's body and bearer kept, and `called` settled once a tool is called; a tool call never answered where `silent`. */
 function fakeMcpRoute(silent: boolean) {
   const calls: {
     readonly authorization: string | null;
@@ -159,7 +149,6 @@ function fakeMcpRoute(silent: boolean) {
   return { calls, called: Deferred.await(called), respond };
 }
 
-/** One launch over stdin lines the test writes, against a fake SDK, a fake MCP route, and a fake service. */
 function launch(
   runs: readonly FakeRun[],
   service: ReturnType<typeof fakeService>,
@@ -201,10 +190,6 @@ function launch(
   });
 }
 
-/**
- * The launch's outcome, the test clock moved on until it ends, for a launch
- * that waits on its store's mirror, each try of which waits on the clock.
- */
 const outcomeOf = Effect.fnUntraced(function* (run: Fiber.Fiber<RunnerEnd, unknown>) {
   for (let step = 0; step < 50 && run.pollUnsafe() === undefined; step += 1) {
     yield* TestClock.adjust(RUNNER_CONTROL.ANSWER_MS);
@@ -213,15 +198,12 @@ const outcomeOf = Effect.fnUntraced(function* (run: Fiber.Fiber<RunnerEnd, unkno
   return yield* Fiber.join(run);
 });
 
-/** Each message applied, in order. */
 function messagesOf(events: readonly RunnerEvent[]) {
   return events.map(({ message: posted }) => posted);
 }
 
-/** The most a call's body carries at the service, past which it refuses the call, as `runner-transcripts-app.ts` does. */
 const TRANSCRIPTS_MAX_BODY_BYTES = 4.5 * 1024 * 1024;
 
-/** The service's transcript store as `fetch` reaches it: every append kept but the first `refused`, which it fails, and a load answered with `held`. */
 function fakeTranscripts(held: readonly unknown[] = [], refused = 0) {
   const appended: { readonly key: unknown; readonly entries: readonly unknown[] }[] = [];
   let appends = 0;

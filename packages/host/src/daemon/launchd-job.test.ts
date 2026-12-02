@@ -1,11 +1,3 @@
-/**
- * launchd-job.test.ts -- a launchd job read from `launchctl print` as it prints a job that dies each time it starts, by an exit code or by a signal, and a print that states no run count read as no job.
- *
- * The print is an excerpt of the indented lines `launchctl print
- * gui/<uid>/dev.vespin.host` printed for a crash-looping host, with a
- * synthetic path.
- */
-
 import assert from "node:assert/strict";
 import { Option } from "effect";
 import { test } from "vitest";
@@ -30,7 +22,6 @@ const CRASH_LOOPING = `gui/501/dev.vespin.host = {
 }
 `;
 
-/** The same job where a signal ended each run, which launchd states in place of an exit code. */
 const SIGNALED = CRASH_LOOPING.replace(
   "last exit code = 1",
   "last terminating signal = Abort trap: 6",

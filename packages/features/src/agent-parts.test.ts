@@ -6,13 +6,6 @@ import { calledPicturesOf } from "./agent-pictures-model.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 import { settledToolPart, TOOL_CALL_SETTLEMENT } from "./turn-run/index.js";
 
-/**
- * agent-parts.test.ts -- the apps a conversation's computer calls used, each
- * named once: a call's row wears its app's real icon even where its own
- * answer kept none, and every spelling of an app finds the same one.
- * Synthetic words.
- */
-
 const ICON = {
   id: "e4a7c1f2-93b6-4d08-8a5e-6b1f0c2d9e47",
   mediaType: "image/png",
@@ -25,7 +18,6 @@ function computer(callId: string, input: WireRecord, output: WireRecord): WireRe
   return { type: "tool-computer", toolCallId: callId, state: "output-available", input, output };
 }
 
-/** Each call's app's icon, by its call, as its row wears it. */
 function iconsByCall(messages: readonly AgentTranscriptMessage[]): [string, string | undefined][] {
   return [...computerAppsOf(messages).byCall].map(([callId, app]) => [callId, app.icon]);
 }

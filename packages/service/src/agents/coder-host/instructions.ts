@@ -446,11 +446,11 @@ export function coderInstructions(
 export interface ManagerPlace {
   /** The Manager's name as its tab shows it; none before it is named. */
   readonly name: string | null;
-  /** The repositories it was made with, its checkout's first, which the tasks it makes work in. */
+  /** The repositories it works in, its workspace's own as its launch read them, which the tasks it makes work in. */
   readonly repositories: readonly string[];
   /** The part it plays for the member who owns it (`MANAGER_ROLE`), a Chief of Staff; none for a shared Manager. */
   readonly role?: ManagerRole | null | undefined;
-  /** A Chief of Staff's workspace's own repositories, which alone it offers to survey; none where they were not read, and for every other Manager. */
+  /** The same repositories where they were read, which alone a Chief of Staff offers to survey; none where they were not. */
   readonly workspaceRepositories?: readonly string[] | undefined;
 }
 
@@ -572,10 +572,8 @@ export interface AgentInstructionsContext {
   /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
-  /** The repositories the agent works in, its own first (`readAgentRepositories`), which a Manager is told; its row's alone, where unread. */
+  /** A Manager's workspace's own repositories, its installations' and those its members added on their tokens, which it works in and is told; none where they were not read, and its row's alone is told, and for a coder. */
   readonly repositories?: readonly string[] | undefined;
-  /** A Chief of Staff's workspace's own repositories, its installations' and those its members added on their tokens; none where they were not read, and for every other agent. */
-  readonly workspaceRepositories?: readonly string[] | undefined;
   /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */
   readonly place?:
     | {
@@ -643,7 +641,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       name: agent.title,
       repositories,
       role: agent.managerRole,
-      workspaceRepositories: context.workspaceRepositories,
+      workspaceRepositories: context.repositories,
     },
     asksInChat(context.standing),
   )}`;

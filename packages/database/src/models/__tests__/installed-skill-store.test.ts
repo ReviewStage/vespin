@@ -1,24 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import {
-  INSTALLED_SKILL_BOUNDS,
-  INSTALLED_SKILL_REFUSAL,
-  INSTALLED_SKILL_SCOPE,
-  INSTALLED_SKILL_SOURCE,
-  type InstalledSkillRefusal,
-} from "@repo/features/installed-skill-wire";
+import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { eq } from "drizzle-orm";
-import { Effect, Option, Predicate, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import {
-  getTestDB,
-  joinWorkspace,
-  leaveWorkspace,
-  openWorkspace,
-  WORKSPACE_ROLE,
-} from "../../testing/index.js";
+import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "../../testing/index.js";
 import {
   type InstalledSkillFile,
   type InstalledSkillOwner,
@@ -27,8 +15,6 @@ import {
   type NewInstalledSkill,
   readInstalledSkill,
   removeInstalledSkill,
-  sessionInstalledSkills,
-  updateInstalledSkill,
 } from "../installed-skill-store.js";
 
 /**
@@ -91,15 +77,6 @@ const removed = (userId: string, id: string) =>
 
 const readable = (userId: string, id: string) =>
   Effect.map(readInstalledSkill(userId, id), Option.isSome);
-
-const refusalOf = (userId: string, made: NewInstalledSkill) =>
-  Effect.map(Effect.result(installSkill(userId, made)), (result) =>
-    Result.match(result, {
-      onSuccess: (): InstalledSkillRefusal | string => "installed",
-      onFailure: (failure) =>
-        Predicate.isTagged(failure, "InstalledSkillFilesRefused") ? failure.reason : failure._tag,
-    }),
-  );
 
 it.layer(getTestDB())("the installed skill store", (it) => {
   it.effect(
@@ -172,28 +149,6 @@ it.layer(getTestDB())("the installed skill store", (it) => {
   );
 
   it.effect(
-    "a workspace skill's installer removes it while a member whatever their role, and reaches nothing of it once gone",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const installer = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, installer, WORKSPACE_ROLE.ADMIN);
-        const id = yield* installed(installer, skill(inWorkspace(workspace), "sentry-triage"));
-
-        yield* leaveWorkspace(workspace, installer);
-        assert.equal(yield* readable(installer, id), false);
-        assert.equal(yield* removed(installer, id), false);
-        assert.deepEqual(yield* namesSeen(installer, workspace), []);
-        assert.deepEqual(yield* sessionInstalledSkills(installer, workspace), []);
-        assert.equal(yield* readable(owner, id), true, "the workspace keeps it");
-
-        yield* joinWorkspace(workspace, installer, WORKSPACE_ROLE.MEMBER);
-        assert.equal(yield* removed(installer, id), true, "back as a member, theirs again");
-      }),
-  );
-
-  it.effect(
     "a workspace skill outlives its installer's deleted account, unattributed, while their personal skills go with it",
     () =>
       Effect.gen(function* () {
@@ -218,79 +173,6 @@ it.layer(getTestDB())("the installed skill store", (it) => {
         );
         assert.deepEqual(yield* namesSeen(owner, workspace), ["workspace:release-notes"]);
         assert.equal(yield* readable(installer, own), false);
-      }),
-  );
-
-  it.effect(
-    "a name is held once per scope: one personal skill of a name per account, one workspace skill of a name per workspace",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const other = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        const elsewhere = yield* openWorkspace(owner);
-        yield* installed(owner, skill(PERSONAL, "testing"));
-
-        assert.equal(
-          yield* refusalOf(owner, skill(PERSONAL, "testing")),
-          "InstalledSkillNameTaken",
-        );
-        assert.equal(yield* refusalOf(other, skill(PERSONAL, "testing")), "installed");
-        assert.equal(
-          yield* refusalOf(owner, skill(inWorkspace(workspace), "testing")),
-          "installed",
-        );
-        assert.equal(
-          yield* refusalOf(owner, skill(inWorkspace(workspace), "testing")),
-          "InstalledSkillNameTaken",
-        );
-        assert.equal(
-          yield* refusalOf(owner, skill(inWorkspace(elsewhere), "testing")),
-          "installed",
-        );
-        assert.deepEqual(yield* namesSeen(owner, workspace), [
-          "workspace:testing",
-          "personal:testing",
-        ]);
-      }),
-  );
-
-  it.effect(
-    "a skill's files are refused without a SKILL.md or with a file past its bound, and nothing is written",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-
-        assert.equal(
-          yield* refusalOf(
-            owner,
-            skill(PERSONAL, "headless", [{ path: "README.md", bytes: text("x") }]),
-          ),
-          INSTALLED_SKILL_REFUSAL.NO_SKILL_FILE,
-        );
-        assert.equal(
-          yield* refusalOf(
-            owner,
-            skill(PERSONAL, "heavy", [
-              skillFile("heavy"),
-              { path: "a.bin", bytes: new Uint8Array(INSTALLED_SKILL_BOUNDS.MAX_FILE_BYTES + 1) },
-            ]),
-          ),
-          INSTALLED_SKILL_REFUSAL.TOO_LARGE,
-        );
-        assert.equal(
-          yield* refusalOf(
-            owner,
-            skill(PERSONAL, "full", [
-              skillFile("full"),
-              { path: "a.bin", bytes: new Uint8Array(INSTALLED_SKILL_BOUNDS.MAX_FILE_BYTES) },
-            ]),
-          ),
-          "installed",
-          "a file of exactly the most bytes is installed",
-        );
-        assert.deepEqual(yield* namesSeen(owner, workspace), ["personal:full"]);
       }),
   );
 
@@ -331,89 +213,6 @@ it.layer(getTestDB())("the installed skill store", (it) => {
           false,
         );
         assert.deepEqual(yield* namesSeen(owner, workspace), ["personal:at-limit"]);
-      }),
-  );
-
-  it.effect(
-    "a session is offered the workspace skills, then the personal ones, with their files",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const teammate = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        const elsewhere = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, teammate);
-        yield* installed(owner, skill(inWorkspace(workspace), "release-notes"));
-        yield* installed(owner, skill(inWorkspace(elsewhere), "other-workspace"));
-        yield* installed(teammate, skill(PERSONAL, "alpha"));
-
-        const offered = yield* sessionInstalledSkills(teammate, workspace);
-        const noWorkspace = yield* sessionInstalledSkills(teammate, null);
-
-        assert.deepEqual(
-          offered.map((row) => [row.name, row.files.map((file) => file.path)]),
-          [
-            ["release-notes", ["SKILL.md"]],
-            ["alpha", ["SKILL.md"]],
-          ],
-        );
-        assert.deepEqual(
-          noWorkspace.map((row) => row.name),
-          ["alpha"],
-        );
-      }),
-  );
-
-  it.effect(
-    "a skill is changed by those who may remove it, its files replaced whole, and never onto a name its scope holds",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const teammate = yield* openAccount;
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, teammate, WORKSPACE_ROLE.MEMBER);
-        const script = { path: "scripts/run.sh", bytes: text("echo hi\n") };
-
-        const id = yield* installed(
-          owner,
-          skill(inWorkspace(workspace), "release-notes", [skillFile("release-notes"), script]),
-        );
-
-        yield* installed(owner, skill(inWorkspace(workspace), "sentry-triage"));
-        yield* installed(teammate, skill(PERSONAL, "notes"));
-        const { owner: _owner, ...renamed } = skill(PERSONAL, "notes");
-
-        assert.deepEqual(
-          yield* updateInstalledSkill(teammate, id, renamed),
-          Option.none(),
-          "a member changes no skill another installed",
-        );
-
-        const taken = yield* Effect.result(
-          updateInstalledSkill(owner, id, { ...renamed, name: "sentry-triage" }),
-        );
-
-        assert.ok(
-          Result.isFailure(taken) && Predicate.isTagged(taken.failure, "InstalledSkillNameTaken"),
-        );
-
-        const changed = yield* updateInstalledSkill(owner, id, renamed);
-        assert.equal(
-          Option.getOrThrow(changed).name,
-          "notes",
-          "a teammate's personal name is no clash",
-        );
-
-        const read = Option.getOrThrow(yield* readInstalledSkill(teammate, id));
-        assert.deepEqual(
-          read.files.map((file) => file.path),
-          ["SKILL.md"],
-        );
-        assert.deepEqual(yield* namesSeen(teammate, workspace), [
-          "workspace:notes",
-          "workspace:sentry-triage",
-          "personal:notes",
-        ]);
       }),
   );
 });

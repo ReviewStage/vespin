@@ -1,7 +1,3 @@
-/**
- * checkout-snapshot.test.ts -- the checkout's snapshot before a turn, taken by git in a repository of the test's own.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +9,6 @@ import { Effect, Layer } from "effect";
 import { CheckoutSnapshots, checkoutSnapshotsLive } from "./checkout-snapshot.js";
 import { CHECKOUT_SNAPSHOT } from "./protocol.js";
 
-/** The snapshots through git itself, on the test's own path and home, as the runner provides them. */
 const LIVE = checkoutSnapshotsLive({ PATH: process.env.PATH, HOME: process.env.HOME }).pipe(
   Layer.provide(
     NodeChildProcessSpawner.layer.pipe(
@@ -24,7 +19,6 @@ const LIVE = checkoutSnapshotsLive({ PATH: process.env.PATH, HOME: process.env.H
 
 const AGENT = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 
-/** Where the agent's snapshots stand. */
 const AGENT_REFS = `${CHECKOUT_SNAPSHOT.REF_PREFIX}${AGENT}/`;
 
 const LINE = {
@@ -33,7 +27,6 @@ const LINE = {
   THIRD: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e03",
 } as const;
 
-/** A git command run in the repository, its output trimmed. */
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -50,7 +43,6 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-/** A repository on `main` with one commit: a tracked file, and an ignore of `out/`. */
 function repository(): string {
   const cwd = mkdtempSync(join(tmpdir(), "checkout-snapshot-"));
   git(cwd, "init", "--quiet", "--initial-branch=main");
@@ -62,7 +54,6 @@ function repository(): string {
   return cwd;
 }
 
-/** The paths and contents of the tree, as `ls-tree` and `show` read them. */
 function treeOf(cwd: string, commit: string): Record<string, string> {
   const paths = git(cwd, "ls-tree", "-r", "--name-only", commit).split("\n");
 
@@ -107,7 +98,6 @@ it.layer(LIVE)("the checkout's snapshot", (it) => {
           "kept.txt": "as edited",
           "made.txt": "by a shell command",
         });
-        // The checkout stands as it was: its branch, its HEAD, and what its index and tree say.
         assert.equal(git(cwd, "rev-parse", "HEAD"), head);
         assert.equal(git(cwd, "symbolic-ref", "--short", "HEAD"), "main");
         assert.equal(git(cwd, "status", "--porcelain"), before);

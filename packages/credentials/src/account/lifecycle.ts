@@ -1,12 +1,3 @@
-/**
- * lifecycle.ts -- the account session's lifecycle: its kinds, the moves between them, and the one guard every move takes.
- */
-
-/**
- * What an account session is doing apart from the account it holds: nothing,
- * a first sign-in's trip, a sign-in again's trip over a session that stands,
- * or a sign-out others wait on. Exactly one stands at a time.
- */
 export const ACCOUNT_LIFECYCLE = {
   IDLE: "idle",
   SIGNING_IN: "signing-in",
@@ -16,12 +7,6 @@ export const ACCOUNT_LIFECYCLE = {
 
 export type AccountLifecycleKind = (typeof ACCOUNT_LIFECYCLE)[keyof typeof ACCOUNT_LIFECYCLE];
 
-/**
- * Every move the lifecycle may make. A trip ends back at idle or is ended by
- * a sign-out; a sign-out ends at idle, or stands as itself with its waiting
- * presses withdrawn. Nothing starts while a sign-out stands: a sign-in waits
- * for it first.
- */
 export const ACCOUNT_LIFECYCLE_MOVES = {
   [ACCOUNT_LIFECYCLE.IDLE]: [
     ACCOUNT_LIFECYCLE.SIGNING_IN,
@@ -33,12 +18,10 @@ export const ACCOUNT_LIFECYCLE_MOVES = {
   [ACCOUNT_LIFECYCLE.SIGNING_OUT]: [ACCOUNT_LIFECYCLE.IDLE, ACCOUNT_LIFECYCLE.SIGNING_OUT],
 } as const satisfies Record<AccountLifecycleKind, readonly AccountLifecycleKind[]>;
 
-/** One lifecycle value, each kind carrying the payload its holder gives it. */
 export type AccountLifecycle<Payloads extends Record<AccountLifecycleKind, object>> = {
   [Kind in AccountLifecycleKind]: { readonly kind: Kind } & Payloads[Kind];
 }[AccountLifecycleKind];
 
-/** The next lifecycle value, asserting the move is one the table allows. */
 export function moveAccountLifecycle<Next extends { readonly kind: AccountLifecycleKind }>(
   from: { readonly kind: AccountLifecycleKind },
   next: Next,

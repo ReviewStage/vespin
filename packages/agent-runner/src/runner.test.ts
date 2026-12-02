@@ -1,7 +1,3 @@
-/**
- * runner.test.ts -- one launch of the runner against a scripted CLI playing P00's recorded stream and a fake service: the config line in, messages in, Stop, every event out in order through failed posts, a heartbeat while the CLI says nothing, and the launch's end where the agent's turn ends.
- */
-
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Server } from "node:net";
@@ -57,12 +53,6 @@ import {
 
 const BEARER = "runner-bearer-for-tests";
 
-/**
- * What the CLI's credential variable holds, which the runner hands on and
- * takes out of every event alike: in a sandbox the launch's placeholder, on a
- * host the plan's token. Note the quote, the backslash, and the newline, which
- * a token's JSON spells escaped.
- */
 const CLAUDE_TOKEN = 'plan-token-"for\\tests\n';
 const EVENTS_URL = "https://app.test/runner/events";
 const FIRST_SEQUENCE = 7;
@@ -87,7 +77,6 @@ const CONFIG: RunnerConfig = {
   integrations: [{ name: "linear", url: "https://app.test/runner/mcp/integrations/linear" }],
 };
 
-/** The integration server the config hands the agent. */
 const LINEAR_SERVER = { name: "linear", url: "https://app.test/runner/mcp/integrations/linear" };
 
 const FIRST_MESSAGE: InputLine = {
@@ -101,7 +90,6 @@ const FIRST_MESSAGE: InputLine = {
   ],
 };
 
-/** The fake events route these launches post to. */
 function fakeService(answers: readonly Answer[] = [], watchFor?: string) {
   return makeFakeService({
     url: EVENTS_URL,
@@ -111,14 +99,12 @@ function fakeService(answers: readonly Answer[] = [], watchFor?: string) {
   });
 }
 
-/** The events applied, less each ACCEPTED, which its own test follows, so a turn's shape reads alone. */
 function withoutAccepted(events: readonly RunnerEvent[]): RunnerEvent[] {
   return events.filter(
     ({ message }) => !("type" in message && message.type === RUNNER_EVENT.ACCEPTED),
   );
 }
 
-/** The `type`, and `subtype` where it has one, of each message applied but an ACCEPTED, in order. */
 function kinds(events: readonly RunnerEvent[]): string[] {
   return withoutAccepted(events).map(({ message }) => {
     if (!("type" in message)) return message.method;
@@ -128,7 +114,6 @@ function kinds(events: readonly RunnerEvent[]): string[] {
   });
 }
 
-/** One launch over stdin lines the test writes, against a fake CLI and a fake service. */
 function launch(
   steps: readonly Step[],
   service: ReturnType<typeof fakeService>,
@@ -171,7 +156,6 @@ function launch(
   });
 }
 
-/** A launch's outcome, with the test clock moved on until it has one, for the retries' waits. */
 function settled<A, E>(fiber: Fiber.Fiber<A, E>) {
   return Effect.gen(function* () {
     for (;;) {
@@ -282,7 +266,6 @@ it.effect(
 
 const ASK_CONFIG: RunnerConfig = { ...CONFIG, permissionMode: PERMISSION_MODE.ASK };
 
-/** The ask events the service took, in order. */
 function asks(events: readonly RunnerEvent[]) {
   return events.flatMap(({ message }) =>
     "type" in message &&
@@ -351,10 +334,8 @@ it.effect.each([
         toolUseId: "toolu_Bash",
         toolName: "Bash",
         title: BASH_ASK.title,
-        // The CLI's suggested rule names a prefix, which the member's Always allow keeps past the launch.
         commandPrefix: ["cat"],
       });
-      // The ask carries the start of a long command, while the CLI is handed it whole.
       const command = String(input.command);
       assert.ok(command.length < ASKED_COMMAND.length / 2);
       assert.ok(ASKED_COMMAND.startsWith(command.slice(0, -1)));
@@ -399,7 +380,6 @@ it.effect.each([
     Effect.gen(function* () {
       const { cli, write, run } = yield* launch(SHORT_TURN, fakeService());
 
-      // The starter's always-allowed commands, one no plain prefix, which would widen its rule.
       const allowedCommands = [
         ["pnpm", "test"],
         ["git", "log;rm"],
@@ -412,15 +392,12 @@ it.effect.each([
       const options = cli.options;
       assert.ok(options);
       assert.equal(options.permissionMode, cliMode);
-      // Under full access nothing could call it.
       assert.equal(options.canUseTool !== undefined, asking);
 
       for (const unasked of ["Read", "WebFetch"]) {
         assert.equal(options.allowedTools?.includes(unasked), asking, unasked);
       }
 
-      // Our server is named in every mode, so the first turn waits on it; an integration is allowed by a hook
-      // in a mode that asks, since a rule naming it would hold the first turn while it connects.
       assert.ok(options.allowedTools?.includes("mcp__team"));
       assert.ok(!options.allowedTools?.includes("mcp__linear"));
 
@@ -558,7 +535,6 @@ it.effect(
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
-      // Note that a header's credential is taken out on its own, and a routing header's short value left in the words.
       assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
         type: "assistant",
         message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
@@ -622,7 +598,6 @@ it.effect("posts each event once and in order through posts Vespin failed or nev
   }),
 );
 
-/** A fake service that answers nothing, as a network that is down does, until `isUp` says it is back. */
 function downUntil(service: ReturnType<typeof fakeService>, isUp: () => boolean): typeof service {
   return {
     ...service,
@@ -690,7 +665,6 @@ it.effect(
       yield* write(CONFIG);
       yield* write({ ...FIRST_MESSAGE, uuid: first });
       yield* service.seen;
-      // A line that names no uuid is still accepted, under one the runner minted.
       yield* write({ type: INPUT_LINE.MESSAGE, content: [{ type: "text", text: "Also this." }] });
       yield* Queue.take(prompted);
       yield* Queue.take(prompted);
@@ -702,7 +676,6 @@ it.effect(
         ({ message }) => "type" in message && message.type === RUNNER_EVENT.ACCEPTED,
       );
 
-      // The first message opens a turn, so its ACCEPTED carries the checkout as it stood before it; the second landed in that turn, so its carries none.
       assert.deepEqual(
         accepted.map(({ message }) => message),
         cli.prompts.map((prompt, index) => ({
@@ -714,7 +687,6 @@ it.effect(
       assert.equal(cli.prompts[0]?.uuid, first);
       assert.notEqual(cli.prompts[1]?.uuid, undefined);
       assert.deepEqual(service.applied[0]?.message, accepted[0]?.message);
-      // The turn the launch's end ended says what it changed since the snapshot its first message opened on.
       assert.deepEqual(service.applied.at(-1)?.message, {
         type: RUNNER_EVENT.END,
         reason: RUNNER_END.TURN_ENDED,
@@ -765,15 +737,12 @@ it.effect(
       assert.deepEqual(options.settingSources, ["project"]);
       assert.equal(options.permissionMode, "bypassPermissions");
       assert.equal(options.includePartialMessages, true);
-      // A thought's words reach the transcript only where the CLI asks for them summarized.
       assert.deepEqual(options.extraArgs, { "thinking-display": "summarized" });
 
-      // The tools the prompt names that CLI 2.1.304 leaves out of its default set, and the built-ins beside our own.
       for (const tool of ["Glob", "Grep", "TaskCreate", "TaskUpdate"]) {
         assert.ok(options.allowedTools?.includes(tool), tool);
       }
 
-      // The CLI's own wakeup among them, since it holds the sandbox up for the whole wait.
       for (const tool of [
         "ListAgents",
         "CronCreate",
@@ -784,7 +753,6 @@ it.effect(
         assert.ok(options.disallowedTools?.includes(tool), tool);
       }
 
-      // In the cloud's sandbox the CLI reaches our server over HTTP under the bearer, which no other option carries.
       const { mcpServers, ...rest } = options;
       assert.deepEqual(mcpServers?.team, {
         type: "http",
@@ -795,13 +763,9 @@ it.effect(
       assert.ok(!JSON.stringify(rest).includes(BEARER));
       assert.equal(options.env?.[RUNNER_ENV.BEARER], undefined);
       assert.equal(options.env?.[RUNNER_ENV.CLAUDE_TOKEN], CLAUDE_TOKEN);
-      // A command's Playwright looks for its browsers in its own package: the image's where it installed them, a repository's where the agent may install them.
       assert.equal(options.env?.PLAYWRIGHT_BROWSERS_PATH, "0");
-      // The first turn waits on no server the CLI may connect in the background.
       assert.equal(options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS, "0");
 
-      // The main conversation alone keeps its prompt cache for an hour, and only where the config asks for it,
-      // whatever the runner's own environment holds.
       const inheritedEnv = {
         ...ENV,
         CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
@@ -840,7 +804,6 @@ it.effect(
       const directory = mkdtempSync(join(tmpdir(), "agent-runner-argv-"));
       const argvFile = join(directory, "argv");
       const executable = join(directory, "claude");
-      // A CLI that writes down the argv it was started with and exits.
       writeFileSync(executable, `#!/bin/sh\nprintf '%s\\0' "$@" > '${argvFile}'\n`);
       chmodSync(executable, 0o755);
       const listen = vi.spyOn(Server.prototype, "listen");
@@ -912,7 +875,6 @@ it.effect(
     }),
 );
 
-/** The stored session a rewind cuts: two answered prompts, each followed by the answer's entries. */
 const REWOUND_CHAIN = [
   "10000000-0000-4000-8000-000000000001",
   "10000000-0000-4000-8000-000000000002",
@@ -920,7 +882,6 @@ const REWOUND_CHAIN = [
   "10000000-0000-4000-8000-000000000004",
 ];
 
-/** A resume of each kind, and whether its store loads the main transcript from the latest compaction. */
 const RESUMES: ReadonlyArray<{
   readonly resumed: string;
   readonly config: Pick<ClaudeCodeConfig, "rewindBefore" | "fork">;

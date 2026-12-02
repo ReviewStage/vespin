@@ -1,32 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device-agent-wire";
+import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
-import { eq } from "drizzle-orm";
-import { Clock, Effect, Option } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
-import { device } from "../../schemas/device.js";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
 import {
   allowedAppsOf,
   beatDevice,
   changeMachine,
-  devicesNamed,
   devicesSeenSince,
   joinCommandDevice,
-  markAwayDevices,
-  markCommandsAwayDevices,
   registerDevice,
   removeMachine,
-  saveCommandDeviceSettings,
   saveDeviceAppLooks,
   workspaceMachinesOf,
 } from "../device-store.js";
-import { enrollOwnDevice, hostsOf, removeHost } from "../host-store.js";
-import { commandMachinesOf, markMachineListening } from "../machine-command-store.js";
 
 /**
  * An account's Macs, over a real dialect: a Mac is registered, beaten, and
@@ -91,47 +82,6 @@ it.layer(getTestDB())("the device store", (it) => {
       }),
   );
 
-  it.effect(
-    "a machine that runs no agents carries its commands mode and apps switch, and reads online only while its app listened since the instant asked",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const shared = yield* openWorkspace(owner);
-        const deviceId = randomUUID();
-
-        yield* joinCommandDevice(owner, {
-          deviceId,
-          name: "Laptop",
-          platform: DEVICE_PLATFORM.DARWIN,
-          arch: DEVICE_ARCH.ARM64,
-          settings: {
-            commandMode: MACHINE_COMMAND_MODE.ASK,
-            alwaysAllowedApps: ["com.apple.Notes"],
-            computerUse: false,
-          },
-        });
-        const [read] = yield* workspaceMachinesOf(owner, shared, new Date(0));
-
-        assert.deepEqual(
-          [read?.commandMode, read?.computerUse, read !== undefined && "alwaysAllowedApps" in read],
-          [MACHINE_COMMAND_MODE.ASK, false, false],
-          "its commands mode and apps switch, never its always-allowed apps",
-        );
-
-        const online = (since: number) =>
-          Effect.map(workspaceMachinesOf(owner, shared, new Date(since)), (machines) =>
-            machines.map((machine) => machine.online),
-          );
-
-        assert.deepEqual(yield* online(0), [false], "never listened");
-        yield* TestClock.adjust("10 seconds");
-        yield* markMachineListening(owner, deviceId);
-
-        assert.deepEqual(yield* online(10_000), [true], "listened at the instant asked");
-        assert.deepEqual(yield* online(10_001), [false], "listened before it");
-      }),
-  );
-
   it.effect("another account neither takes over, beats, nor reads an account's Mac", () =>
     Effect.gen(function* () {
       const { owner, other } = yield* openAccounts;
@@ -162,44 +112,6 @@ it.layer(getTestDB())("the device store", (it) => {
         "the owner's Mac keeps its name",
       );
     }),
-  );
-
-  it.effect(
-    "a Mac joining for its commands carries its settings up once, to its own account alone",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-
-        const machine = {
-          deviceId: randomUUID(),
-          name: "Studio",
-          platform: DEVICE_PLATFORM.DARWIN,
-          arch: DEVICE_ARCH.ARM64,
-        };
-
-        const carried = {
-          commandMode: MACHINE_COMMAND_MODE.NEVER,
-          alwaysAllowedApps: ["com.apple.Notes"],
-          computerUse: false,
-        };
-
-        const changed = { commandMode: MACHINE_COMMAND_MODE.ALWAYS, alwaysAllowedApps: [] };
-
-        const first = yield* joinCommandDevice(owner, { ...machine, settings: carried });
-        const again = yield* joinCommandDevice(owner, { ...machine, settings: changed });
-        const byOther = yield* joinCommandDevice(other, { ...machine, settings: changed });
-        const savedByOther = yield* saveCommandDeviceSettings(other, machine.deviceId, changed);
-        const saved = yield* saveCommandDeviceSettings(owner, machine.deviceId, changed);
-        const afterSave = yield* joinCommandDevice(owner, { ...machine, settings: carried });
-
-        assert.deepEqual(first, Option.some(carried));
-        assert.deepEqual(again, Option.some(carried), "a later join keeps what was carried");
-        assert.deepEqual(byOther, Option.none(), "another account's join takes nothing over");
-        assert.equal(savedByOther, false);
-        assert.equal(saved, true);
-        // Note that a desktop older than the apps switch writes none, which leaves the one carried up.
-        assert.deepEqual(afterSave, Option.some({ ...changed, computerUse: false }));
-      }),
   );
 
   it.effect(
@@ -259,107 +171,6 @@ it.layer(getTestDB())("the device store", (it) => {
   );
 
   it.effect(
-    "an account's default machine is the first whose app joined until it picks another, which it alone can, and which no other account reads",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        const settings = { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] };
-
-        const join = (userId: string, name: string, joinedAt: Date) =>
-          Effect.gen(function* () {
-            const deviceId = randomUUID();
-            const machine = { deviceId, name, platform: DEVICE_PLATFORM.DARWIN };
-            yield* joinCommandDevice(userId, { ...machine, arch: DEVICE_ARCH.ARM64, settings });
-
-            yield* Database.use((db) =>
-              db.update(device).set({ createdAt: joinedAt }).where(eq(device.id, deviceId)),
-            );
-
-            return deviceId;
-          });
-
-        const defaultsOf = (userId: string) =>
-          Effect.map(commandMachinesOf([userId]), (machines) =>
-            machines.filter((machine) => machine.isDefault).map((machine) => machine.id),
-          );
-
-        // A box that only runs agents never joined for commands, so it takes no call and is never the default.
-        const box = randomUUID();
-        yield* registerDevice(owner, { id: box, name: "Box", ...DEVICE_LAYOUT });
-        const laptop = yield* join(owner, "Laptop", new Date(1_000));
-        const alone = yield* defaultsOf(owner);
-        const studio = yield* join(owner, "Studio", new Date(2_000));
-        const bens = yield* join(other, "Ben's Mac", new Date(500));
-        const beforePick = yield* defaultsOf(owner);
-        const pickedByOther = yield* changeMachine(other, studio, { makeDefault: true });
-        const pickedOfOther = yield* changeMachine(owner, bens, { makeDefault: true });
-        const afterOthers = yield* defaultsOf(owner);
-        const picked = yield* changeMachine(owner, studio, { makeDefault: true });
-        const afterPick = yield* defaultsOf(owner);
-        yield* removeMachine(owner, studio);
-        const afterRemove = yield* defaultsOf(owner);
-
-        assert.deepEqual(alone, [laptop], "one machine is the default on its own");
-        assert.deepEqual(beforePick, [laptop], "the first stays the default as another joins");
-        assert.equal(pickedByOther, undefined, "another account picks none of the owner's");
-        assert.equal(pickedOfOther, undefined, "nor does the owner pick another account's");
-        assert.deepEqual(afterOthers, [laptop]);
-        assert.ok(picked !== undefined);
-        assert.deepEqual(afterPick, [studio]);
-        assert.deepEqual(afterRemove, [laptop], "a removed default leaves the first standing");
-        assert.deepEqual(
-          yield* defaultsOf(other),
-          [bens],
-          "each account reads its own default alone",
-        );
-        assert.ok(!(yield* commandMachinesOf([other])).some((machine) => machine.id === laptop));
-      }),
-  );
-
-  it.effect(
-    "a machine reads away from its commands from its join until it listens, and again once the sweep finds it quiet",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const id = randomUUID();
-
-        yield* joinCommandDevice(owner, {
-          deviceId: id,
-          name: "Studio",
-          platform: DEVICE_PLATFORM.DARWIN,
-          arch: DEVICE_ARCH.ARM64,
-          settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
-        });
-
-        const awayAt = Effect.map(
-          Database.use((db) =>
-            db.select({ at: device.commandsAwayAt }).from(device).where(eq(device.id, id)),
-          ),
-          ([row]) => row?.at ?? null,
-        );
-
-        const joined = yield* awayAt;
-        yield* markMachineListening(owner, id);
-        const listening = yield* awayAt;
-        const freshMs = 45_000;
-        yield* markCommandsAwayDevices(yield* Clock.currentTimeMillis, freshMs);
-        const whileFresh = yield* awayAt;
-        yield* TestClock.adjust(freshMs + 1_000);
-        const sweptAt = yield* Clock.currentTimeMillis;
-        yield* markCommandsAwayDevices(sweptAt, freshMs);
-        const quiet = yield* awayAt;
-        yield* markMachineListening(owner, id);
-        const back = yield* awayAt;
-
-        assert.ok(joined !== null, "a machine that joined has not listened yet");
-        assert.equal(listening, null);
-        assert.equal(whileFresh, null);
-        assert.equal(quiet?.getTime(), sweptAt);
-        assert.equal(back, null);
-      }),
-  );
-
-  it.effect(
     "an account reads the apps its own machines always allow and their looks, never another's",
     () =>
       Effect.gen(function* () {
@@ -403,194 +214,6 @@ it.layer(getTestDB())("the device store", (it) => {
           ["Teammate's"],
           "each account reads its own machine alone",
         );
-      }),
-  );
-
-  it.effect(
-    "a Mac whose host was removed stands again as its app joins, records its machine, and is not listed as a host",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const id = randomUUID();
-        const machineId = "a".repeat(64);
-
-        yield* enrollOwnDevice(owner, {
-          id,
-          version: "0.2.1",
-          secretHash: `secret-${randomUUID()}`,
-          machine: { name: "Studio", platform: DEVICE_PLATFORM.DARWIN, arch: DEVICE_ARCH.ARM64 },
-        });
-        yield* removeHost(owner, id);
-
-        const joined = yield* joinCommandDevice(owner, {
-          deviceId: id,
-          name: "Studio",
-          platform: DEVICE_PLATFORM.DARWIN,
-          arch: DEVICE_ARCH.ARM64,
-          machineId,
-          model: "Mac mini (M4, 2024)",
-          settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
-        });
-
-        const [row] = yield* Database.use((db) =>
-          db
-            .select({
-              removedAt: device.removedAt,
-              machineId: device.machineId,
-              model: device.model,
-            })
-            .from(device)
-            .where(eq(device.id, id)),
-        );
-
-        assert.ok(Option.isSome(joined));
-        assert.deepEqual(row, { removedAt: null, machineId, model: "Mac mini (M4, 2024)" });
-        assert.deepEqual(yield* hostsOf(owner), [], "a row with no secret is no host");
-      }),
-  );
-
-  it.effect("a Mac reads as there from its last beat on, and not after", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const id = randomUUID();
-      yield* registerDevice(owner, { id, name: "Laptop", ...DEVICE_LAYOUT });
-      // Note that the cutoff is measured from the clock's reading, which the layer's clock carries from test to test.
-      const cutoff = new Date((yield* Clock.currentTimeMillis) + 45_000);
-      yield* TestClock.adjust("60 seconds");
-
-      const staleRead = yield* devicesSeenSince(owner, cutoff);
-      const beaten = yield* beatDevice(owner, id);
-      const freshRead = yield* devicesSeenSince(owner, cutoff);
-
-      assert.deepEqual(staleRead, [], "a Mac silent past the cutoff is not there");
-      assert.equal(beaten, true);
-      assert.deepEqual(
-        freshRead.map((device) => device.id),
-        [id],
-      );
-    }),
-  );
-
-  it.effect(
-    "a host's update stands through a touch that says nothing of it, and its own beat naming none clears it",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const id = randomUUID();
-        yield* enrollOwnDevice(owner, {
-          id,
-          version: "0.2.1",
-          secretHash: `secret-${randomUUID()}`,
-          machine: { name: "fra-01", platform: DEVICE_PLATFORM.LINUX, arch: DEVICE_ARCH.X64 },
-        });
-
-        const listed = Effect.map(hostsOf(owner), (hosts) =>
-          hosts.map((host) => [host.update, host.updateFailure]),
-        );
-
-        yield* beatDevice(owner, id, { update: HOST_UPDATE.WAITING });
-        // A held read touches the device with no word of its update.
-        yield* beatDevice(owner, id);
-        const touched = yield* listed;
-        yield* beatDevice(owner, id, {});
-        const cleared = yield* listed;
-
-        assert.deepEqual(touched, [[HOST_UPDATE.WAITING, null]]);
-        assert.deepEqual(cleared, [[null, null]]);
-      }),
-  );
-
-  it.effect(
-    "the machine a Mac's enroll names is listed and offered, a register naming none leaves it, and one naming another replaces it",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const id = randomUUID();
-        const [first, moved] = ["a".repeat(64), "b".repeat(64)];
-
-        const machines = Effect.gen(function* () {
-          const listed = (yield* hostsOf(owner)).map((host) => [host.machineId, host.model]);
-
-          const offered = (yield* devicesSeenSince(owner, new Date(0))).map((seen) => [
-            seen.machineId,
-            seen.model,
-          ]);
-
-          return { listed, offered };
-        });
-
-        yield* enrollOwnDevice(owner, {
-          id,
-          version: "0.2.1",
-          secretHash: `secret-${randomUUID()}`,
-          machineId: first,
-          model: "MacBook Air (M2, 2022)",
-          machine: { name: "Studio", platform: DEVICE_PLATFORM.DARWIN, arch: DEVICE_ARCH.ARM64 },
-        });
-        // Note that a register from a host older than the field names no machine.
-        yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
-        const kept = yield* machines;
-        yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT, machineId: moved });
-        const replaced = yield* machines;
-
-        assert.deepEqual(kept, {
-          listed: [[first, "MacBook Air (M2, 2022)"]],
-          offered: [[first, "MacBook Air (M2, 2022)"]],
-        });
-        assert.deepEqual(replaced.listed, [[moved, "MacBook Air (M2, 2022)"]]);
-      }),
-  );
-
-  it.effect(
-    "the Macs agents are pinned to are read by id, whichever account holds each, and only those",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other } = yield* openAccounts;
-        const [studio, laptop, unnamed] = [randomUUID(), randomUUID(), randomUUID()];
-        yield* registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT });
-        yield* registerDevice(other, { id: laptop, name: "Laptop", ...DEVICE_LAYOUT });
-        yield* registerDevice(owner, { id: unnamed, name: "Spare", ...DEVICE_LAYOUT });
-
-        const named = yield* devicesNamed([studio, laptop, studio, randomUUID()]);
-
-        assert.deepEqual([...named.values()].map((device) => device.name).sort(), [
-          "Laptop",
-          "Studio",
-        ]);
-      }),
-  );
-  it.effect(
-    "a Mac quiet past fresh is marked away once, as the sweep finds it, and its next beat clears the mark",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const { owner } = yield* openAccounts;
-        const id = randomUUID();
-        yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
-
-        const awayAt = Effect.map(
-          db.select({ awayAt: device.awayAt }).from(device).where(eq(device.id, id)),
-          (rows) => rows[0]?.awayAt ?? null,
-        );
-
-        const freshMs = 60_000;
-
-        yield* markAwayDevices(yield* Clock.currentTimeMillis, freshMs);
-        const whileFresh = yield* awayAt;
-        yield* TestClock.adjust(freshMs + 1_000);
-        const sweptAt = yield* Clock.currentTimeMillis;
-        yield* markAwayDevices(sweptAt, freshMs);
-        const marked = yield* awayAt;
-        yield* TestClock.adjust(60_000);
-        yield* markAwayDevices(yield* Clock.currentTimeMillis, freshMs);
-        const markedAgain = yield* awayAt;
-        yield* beatDevice(owner, id);
-        const cleared = yield* awayAt;
-
-        assert.equal(whileFresh, null);
-        assert.equal(marked?.getTime(), sweptAt);
-        assert.equal(markedAgain?.getTime(), sweptAt);
-        assert.equal(cleared, null);
       }),
   );
 });

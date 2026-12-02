@@ -1,21 +1,9 @@
-/**
- * recorded-stream.ts -- P00's recorded stream, as the runner's tests replay it: the SDK messages of the probe's workflow turn and its stopped turn, cut into the steps the CLI took between the service's lines.
- *
- * P00 merged with a placeholder live recording, so this is its hermetic
- * stream, in the pinned SDK's (0.3.304) message shapes. What that stream does not
- * show is built from the SDK's own types and marked as such: the partial
- * messages `includePartialMessages` adds (`SDKPartialAssistantMessage`), and
- * the Stop hook's input before each `result` (`StopHookInput`'s
- * `background_tasks` and `session_crons`).
- */
-
 import type {
   BackgroundTaskSummary,
   PermissionUpdate,
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 
-/** One JSON value, as a message crosses the CLI's stdout. */
 type Recorded =
   | string
   | number
@@ -27,10 +15,8 @@ type Recorded =
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const NONCE = "a1b2c3d4e5f6";
 
-/** The words the probe's turns end on (`tools/claude-code-probe/src/verdict.ts`'s `TURN_DONE`). */
 export const TURN_DONE = { FIRST: "AGENT-PROBE-TURN-1-DONE" } as const;
 
-/** The marker of the probe's stopped command (`tools/claude-code-probe/src/turns.ts`'s `STOPPED_COMMAND`). */
 export const STOPPED_COMMAND = "sleep 600";
 
 let uuid = 0;
@@ -88,7 +74,6 @@ function said(text: string): Recorded {
   };
 }
 
-/** A token of what `said` then delivers whole. Built from the SDK's `SDKPartialAssistantMessage`. */
 function partial(text: string): Recorded {
   return {
     type: "stream_event",
@@ -110,7 +95,6 @@ function result(subtype: string, said: { readonly local_command?: string } = {})
   } satisfies Recorded;
 }
 
-/** What a Stop hook reports in flight. Built from the SDK's `StopHookInput`. */
 export interface StopReport {
   readonly background_tasks: BackgroundTaskSummary[];
   readonly session_crons: SessionCronSummary[];
@@ -133,10 +117,6 @@ const WAKEUP: SessionCronSummary = {
   prompt: "Continue Vespin's probe from step 4.",
 };
 
-/**
- * A tool call the CLI asks its host about, as the SDK hands `canUseTool` one.
- * Built from the SDK's `CanUseTool` options, since P00 ran with every call unasked.
- */
 export interface PermissionAsk {
   readonly toolName: string;
   readonly input: Record<string, string>;
@@ -146,12 +126,6 @@ export interface PermissionAsk {
   readonly suggestions?: PermissionUpdate[];
 }
 
-/**
- * What the fake CLI does next: emit a message, a `result` naming the prompts
- * its turn took unless it names none, run the Stop hook, ask its host about a
- * tool call, take the service's next message into the turn, or hold until it
- * is interrupted or the test releases it.
- */
 export type Step =
   | { readonly emit: Recorded; readonly namesNoPrompt?: true }
   | { readonly stopHook: StopReport }
@@ -160,12 +134,6 @@ export type Step =
   | { readonly untilInterrupted: true }
   | { readonly untilReleased: true };
 
-/**
- * P00's workflow turn, from its prompt: an edit, the leak check, a background
- * command, and a `ScheduleWakeup`, after which the model turn ends while both
- * are pending; then the wakeup's own model turn, which finishes the work and
- * ends with nothing pending.
- */
 export const WORKFLOW_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: toolUse("Write", { file_path: `agent-probe/${NONCE}.txt`, content: NONCE }) },
@@ -195,7 +163,6 @@ export const WORKFLOW_TURN: readonly Step[] = [
   { emit: result("success") },
 ];
 
-/** P00's stopped turn: a long foreground command, held until the service's stop interrupts it. */
 export const STOPPED_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: toolUse("Bash", { command: STOPPED_COMMAND }) },
@@ -203,11 +170,6 @@ export const STOPPED_TURN: readonly Step[] = [
   { emit: result("error_during_execution") },
 ];
 
-/**
- * A turn held at work until the test releases it, so the service's second message
- * arrives while it runs and is left for the next turn, which the CLI starts
- * on that message as soon as the first ends.
- */
 export const FOLLOW_UP_TURNS: readonly Step[] = [
   { emit: INIT },
   { emit: said("Working on the first message.") },
@@ -220,7 +182,6 @@ export const FOLLOW_UP_TURNS: readonly Step[] = [
   { emit: result("success") },
 ];
 
-/** A turn that ends at its first `result`, with nothing pending. */
 export const SHORT_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: said("Done.") },
@@ -228,10 +189,8 @@ export const SHORT_TURN: readonly Step[] = [
   { emit: result("success") },
 ];
 
-/** A shell command an agent whose mode asks must have allowed: a write long past what its ask carries whole. */
 export const ASKED_COMMAND = `cat > notes.md <<'EOF'\n${"A line the agent wrote.\n".repeat(400)}EOF`;
 
-/** The CLI's ask for `ASKED_COMMAND`, with the rule it suggests for allowing the like of it. */
 export const BASH_ASK: PermissionAsk = {
   toolName: "Bash",
   input: { command: ASKED_COMMAND, description: "Write the notes" },
@@ -248,7 +207,6 @@ export const BASH_ASK: PermissionAsk = {
   ],
 };
 
-/** A turn whose shell command the CLI asks its host about, going on once the host answers. */
 export const ASKED_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: toolUse("Bash", BASH_ASK.input) },
@@ -258,7 +216,6 @@ export const ASKED_TURN: readonly Step[] = [
   { emit: result("success") },
 ];
 
-/** A turn whose ask a stop withdraws, as the CLI cancels its request on an interrupt. */
 export const ASKED_STOPPED_TURN: readonly Step[] = [
   { emit: INIT },
   { emit: toolUse("Bash", BASH_ASK.input) },

@@ -1,18 +1,9 @@
-/**
- * agent-ports-client.ts -- a coding agent's listening ports, as the desktop's host asks the service for them while it forwards them: the ports read, the tunnel address one port's socket opens on, and one port shared by public link.
- *
- * Every call is a procedure of the hosted contract over the one account
- * call (`hosted-link.ts`), answering what the service said or how the call
- * failed (`hostedCall`); the host reads any failure as no new look.
- */
-
 import type { HostedServiceTarget } from "./account-call.js";
 import type { AgentPortsForwarding } from "./contract/agent-ports.js";
 import { hostedCall } from "./hosted-call.js";
 import { type HostedClient, hostedClient } from "./hosted-link.js";
 import { SANDBOX_TUNNEL, TUNNEL_KIND } from "./sandbox-tunnel-wire.js";
 
-/** The tunnel address one forwarded port's socket opens on, at the service's socket origin. */
 export function portForwardAddress(
   socketOrigin: string,
   ask: { readonly agentId: string; readonly port: number },
@@ -36,7 +27,6 @@ export class HostedAgentPortsClient {
     });
   }
 
-  /** The ports listened on in the agent's sandbox, and whether it runs; a stopped sandbox is never woken by it. A read that says the Mac `forwarder` names forwards them holds the running sandbox up, and one that says it stopped lets go of that hold. */
   list(
     agentId: string,
     forward?: { readonly forwarding: AgentPortsForwarding; readonly forwarder: string },
@@ -44,17 +34,14 @@ export class HostedAgentPortsClient {
     return hostedCall(this.#hosted.agentPorts.list, { id: agentId, ...forward });
   }
 
-  /** The port shared by a public link, replacing any shared before, answering the link; a sandbox not running is refused as stopped and never woken. */
   share(agentId: string, port: number) {
     return hostedCall(this.#hosted.agentPorts.share, { params: { id: agentId }, body: { port } });
   }
 
-  /** The shared port's link closed. */
   unshare(agentId: string) {
     return hostedCall(this.#hosted.agentPorts.unshare, { id: agentId });
   }
 
-  /** The port shared now and its link; none where nothing is shared or the sandbox is not running. */
   shared(agentId: string) {
     return hostedCall(this.#hosted.agentPorts.shared, { id: agentId });
   }

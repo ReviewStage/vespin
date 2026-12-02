@@ -45,9 +45,9 @@ import {
   PersonHead,
   RowList,
   Screen,
-  StackBarMenu,
   useColors,
   useMinute,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -63,6 +63,7 @@ import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestsOf, useAgentWindow, useTaskWindow } from "../tasks/task-windows.js";
 import {
@@ -214,6 +215,7 @@ function PersonPage({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
+  const rail = useSideRail();
   useLiveFollow(workspaceId, (each) =>
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
   );
@@ -389,11 +391,7 @@ function PersonPage({
       />
       {/* Note that the ⋯ stands while their name is still looked up, and goes once the page says they are not in the workspace, whose link would open that same missing page. */}
       {menu === undefined || (name === undefined && membersRead) ? null : (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.View>
-            <StackBarMenu menu={menu} />
-          </Stack.Toolbar.View>
-        </Stack.Toolbar>
+        <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
       )}
     </>
   );

@@ -17,11 +17,6 @@ const REFUSED = "Example did not grant access.";
 
 const CALLBACK = "https://app.example.test/ios/oauth/callback";
 
-/**
- * One trip whose authentication session answers what `caught` builds from
- * the authorization the trip composed, as the sheet would hand back the
- * redirect it caught, with the exchange recorded rather than performed.
- */
 function trip(caught: (authorization: LoopbackAuthorization) => AuthSessionAnswer) {
   let authorization: LoopbackAuthorization | undefined;
   const exchanges: { code: string; redirectUri: string }[] = [];
@@ -56,7 +51,6 @@ function trip(caught: (authorization: LoopbackAuthorization) => AuthSessionAnswe
   return { outcome: Effect.scoped(consent.signInEffect()), exchanges };
 }
 
-/** A flow's options, with the authorization page and the exchange `overrides` gives. */
 function flow(
   overrides: Pick<LoopbackConsentOptions<{ token: string }>, "authorizationUrl" | "exchange">,
 ): LoopbackConsentOptions<{ token: string }> {
@@ -74,9 +68,6 @@ function flow(
 
 const redirected = (url: string): AuthSessionAnswer => ({ end: AUTH_SESSION_END.REDIRECTED, url });
 
-// Note that the regression these catch is a caught redirect taken without this trip's own state or
-// on another address, so a code from another trip, or one a page planted, is exchanged as the person's own.
-/** One caught answer a trip must end on without exchanging a code, and the reason it ends on. */
 type Ended = readonly [
   label: string,
   caught: (authorization: LoopbackAuthorization) => AuthSessionAnswer,

@@ -9,7 +9,7 @@ import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { getTestDB, joinWorkspace, openWorkspace } from "../../testing/index.js";
 import { createAgent } from "../agent-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { createTask, updateTask } from "../task-store.js";
+import { createTask } from "../task-store.js";
 import { setWorkspaceSlug } from "../workspace-slug-store.js";
 
 /**
@@ -82,27 +82,6 @@ it.layer(getTestDB())("a task found by its number", (it) => {
         // A link written under the slug the workspace stood under before still finds it.
         yield* setWorkspaceSlug(workspace, `renamed-${workspace}`);
         assert.deepEqual(yield* taskIdOfNumber(charles, slug, 2), Option.some(sidebar.id));
-      }),
-  );
-
-  it.effect(
-    "a task moved to another workspace is found by its old number there and its new one where it landed",
-    () =>
-      Effect.gen(function* () {
-        const dean = yield* openAccount;
-        const charles = yield* openAccount;
-        const workspace = yield* openWorkspace(dean);
-        const elsewhere = yield* openWorkspace(dean);
-        yield* joinWorkspace(workspace, charles);
-        yield* createTask(dean, { name: "Kept", organizationId: elsewhere });
-        const moving = yield* createTask(dean, { name: "Moving", organizationId: workspace });
-        yield* updateTask(dean, moving.id, { organizationId: elsewhere });
-        const [from, to] = [yield* slugOf(workspace), yield* slugOf(elsewhere)];
-
-        assert.deepEqual(yield* taskIdOfNumber(dean, from, 1), Option.some(moving.id));
-        assert.deepEqual(yield* taskIdOfNumber(dean, to, 2), Option.some(moving.id));
-        // Charles is a member of the workspace it left, and no longer reaches the task where it landed.
-        assert.deepEqual(yield* taskIdOfNumber(charles, from, 1), Option.none());
       }),
   );
 

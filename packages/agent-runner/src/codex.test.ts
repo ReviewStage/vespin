@@ -1,7 +1,3 @@
-/**
- * codex.test.ts -- one Codex launch of the runner against a scripted app-server playing P16's recorded notifications and a fake service: the config line in, app-server started with the plan's provider, messages as turns and steers, Stop as an interrupt, a refreshed token as a restart between turns or, on a host's plan, the runner's token command run again mid-turn, and in a sandbox app-server signed in on host-supplied tokens and refreshed on asking, every notification out in order, and the launch's end at the turn's.
- */
-
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,11 +43,9 @@ it.effect(
   "on an OpenAI API key, app-server reads it through the provider's env_key, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists",
   () =>
     Effect.gen(function* () {
-      // Note that in a sandbox this is the launch's placeholder, the key itself set at its firewall, which the runner reads alike.
       const apiKey = "openai-api-key-for-tests";
       const service = fakeService("sleep 600");
 
-      // On its API key it asks no token.
       const { spawned, write, run } = yield* launch([STOPPED], service, {
         ...SANDBOX_ENV,
         [RUNNER_ENV.OPENAI_API_KEY]: apiKey,
@@ -61,7 +55,6 @@ it.effect(
       yield* write({ type: INPUT_LINE.MODEL, fast: true, ultrafast: true });
       yield* write(message("Run sleep 600.", LINE.FIRST));
       yield* service.seen;
-      // The catalog app-server reads in place of its bundled one, while it runs: every bundled model, each listing Ultrafast.
       const catalogPath = JSON.parse(override(spawned[0], "model_catalog_json") ?? '""');
       const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
       const bundled = JSON.parse(CODEX_BUNDLED_MODELS_JSON);
@@ -94,7 +87,6 @@ it.effect(
           'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "OPENAI_API_KEY"]',
         ),
       );
-      // An Ultrafast version runs on Codex's ultrafast tier, turned on beside the fast one.
       assert.ok(overrides.includes("features.fast_mode=true"));
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");
@@ -106,7 +98,6 @@ it.effect(
 
 const TOKEN_URL = "https://app.test/api/agents/runner-token";
 
-/** A launch on a host, which runs Codex on the machine's own login. */
 const ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
@@ -114,7 +105,6 @@ const ENV = {
   PATH: "/usr/bin",
 };
 
-/** A launch in the cloud's sandbox, whose bearer is the launch's placeholder and whose plan is signed in on host-supplied tokens. */
 const SANDBOX_ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   CODEX_HOME: "/home/agent/.codex",
@@ -136,17 +126,14 @@ const CONFIG: CodexConfig = {
   tokenUrl: TOKEN_URL,
 };
 
-/** A message line of text alone, under the service's id for the line where one is given. */
 function message(text: string, uuid?: string): InputLine {
   const line = { type: INPUT_LINE.MESSAGE, content: [{ type: "text" as const, text }] };
 
   return uuid === undefined ? line : { ...line, uuid };
 }
 
-/** P16's first phase: initialize, initialized, thread/start, turn/start, turn/steer, turn/start, turn/interrupt. */
 const FIRST = recordedExchanges("first");
 
-/** P16's resumed phase, after a restart: initialize, initialized, thread/resume, turn/start. */
 const RESUMED = recordedExchanges("resumed");
 
 function exchange(exchanges: readonly Exchange[], index: number): Exchange {
@@ -160,19 +147,15 @@ function exchange(exchanges: readonly Exchange[], index: number): Exchange {
 const OPEN = [exchange(FIRST, 0), exchange(FIRST, 1), exchange(FIRST, 2)];
 const RESUME = [exchange(RESUMED, 0), exchange(RESUMED, 1), exchange(RESUMED, 2)];
 
-/** The probe's `sleep 600` turn, interrupted. */
 const STOPPED: Script = { exchanges: [...OPEN, exchange(FIRST, 5), exchange(FIRST, 6)] };
 
-/** The resumed turn, cut where its last two notifications (idle, turn/completed) begin. */
 const RESUMED_TURN = exchange(RESUMED, 3);
 
-/** The service's ids for the lines a test writes, as it sends them. */
 const LINE = {
   FIRST: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e01",
   STEERED: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e02",
 } as const;
 
-/** One Codex launch over stdin lines the test writes, against scripted app-servers and a fake service. */
 function launch(
   scripts: readonly Script[],
   service: ReturnType<typeof makeFakeService>,
@@ -180,7 +163,6 @@ function launch(
   extra: {
     readonly http?: Layer.Layer<HttpClient.HttpClient>;
     readonly probe?: ReturnType<typeof fakeProbe>;
-    /** Whether each turn changed files (`fakeFilesOf`). */
     readonly changed?: boolean;
   } = {},
 ) {
@@ -238,7 +220,6 @@ it.effect(
       const home = mkdtempSync(join(tmpdir(), "codex-home-"));
       const subpath = `sessions/2026/11/06/rollout-2026-11-06T18-00-00-${THREAD}.jsonl`;
       const segment = subpath.replace(".jsonl", "_01a1c22e-c54f-77b3-8748-7037accf178c.jsonl");
-      // A subpath another agent's runner appended, carried with its copy, names a place outside the home.
       const escaping = "../escaped.jsonl";
 
       const kept = [
@@ -253,7 +234,6 @@ it.effect(
         },
       ];
 
-      // The store answers the thread's file a line a page, so the restore joins both pages in order.
       vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
         const call = JSON.parse(String(init?.body));
 
@@ -321,18 +301,12 @@ it.effect("ends the launch as failed when app-server exits, its secrets taken ou
   }),
 );
 
-/** The value of the `-c` override `key` a process was started with, where it has one. */
 function override(process: Spawned | undefined, key: string): string | undefined {
   const prefix = `${key}=`;
 
   return process?.args.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
 }
 
-/**
- * The service's token route as the runner reaches it: each ask under the
- * runner's bearer answers the next fresh token, `plan-token-1`, `-2`, …, and
- * the workspace given, where one is.
- */
 function fakeTokenRoute(chatgptAccountId?: string) {
   const bearers: (string | null)[] = [];
   let issued = 0;
@@ -347,10 +321,8 @@ function fakeTokenRoute(chatgptAccountId?: string) {
   return { bearers, respond };
 }
 
-/** The workspace the fake token route says the plan pays from. */
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-/** App-server's ask for fresh tokens after a 401, as its own request of the runner. */
 const REFRESH_REQUEST: RecordedMessage = {
   id: "refresh-1",
   method: "account/chatgptAuthTokens/refresh",
@@ -373,7 +345,6 @@ it.effect(
         reply: [{ id: 0, result: { type: "chatgptAuthTokens" } }],
       };
 
-      // App-server asks for fresh tokens as the thread resumes, and the turn goes out once the runner answered.
       const resumed: Exchange = {
         ...exchange(RESUMED, 2),
         reply: [REFRESH_REQUEST, ...exchange(RESUMED, 2).reply],
@@ -422,7 +393,6 @@ it.effect(
         },
       ]);
       assert.deepEqual(route.bearers, [`Bearer ${BEARER}`, `Bearer ${BEARER}`]);
-      // Codex's own OpenAI provider carries the sign-in: the runner names none of its own.
       assert.equal(override(process, "model_provider"), undefined);
 
       const posted = service.bodies.join("\n");

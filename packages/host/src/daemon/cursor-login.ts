@@ -1,31 +1,9 @@
-/**
- * cursor-login.ts -- `vespin-host cursor-login`: the Mac's own Cursor sign-in, which its local Cursor agents run on, made through the very Cursor SDK the host keeps for them.
- *
- * Cursor's SDK runs on the key it is handed, else `CURSOR_API_KEY`, else
- * the sign-in its own `Cursor.auth.login()` keeps at
- * `~/.cursor/sdk/auth.json`, readable by the member alone. A local agent's
- * runner hands it no key and takes `CURSOR_API_KEY` out of its environment,
- * so that sign-in is the one a Mac's Cursor agents run on, and the service
- * holds no credential of Cursor's for a Mac. A sign-in of Cursor's own command
- * line is not it: the SDK reads none.
- *
- * The command runs that login: it opens the member's browser on Cursor's
- * sign-in page, waits for them to approve it there, and the SDK keeps the
- * key it mints, named for the Mac and expiring as Cursor's logins do, in its
- * own file. Nothing of the key passes through this program's output or the
- * service: the command prints the page's address and the account's email
- * alone. A Mac already signed in is told so and signs in again only with
- * `--again`. A machine that keeps no Cursor SDK (`HostOs.agentClis`), a
- * Linux host, runs no Cursor agent, and is told so.
- */
-
 import { pathToFileURL } from "node:url";
 import type { AgentToolPin } from "@repo/agent-runner/pins";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option, Result } from "effect";
 import { localAgentTool } from "../local-agent-tools.js";
 
-/** How the command exits: signed in, or already so; the sign-in failed or was not approved; or the machine runs no Cursor agent. */
 export const CURSOR_LOGIN_EXIT = {
   SIGNED_IN: 0,
   FAILED: 1,
@@ -34,31 +12,19 @@ export const CURSOR_LOGIN_EXIT = {
 
 type CursorModule = typeof import("@cursor/sdk");
 
-/** The SDK's word for a sign-in that stands. */
 const LOGGED_IN = "logged-in";
 
-/** The SDK the host keeps, imported from its entry; none where it could not be loaded. */
 const cursorModuleAt = (entry: string) =>
   Effect.tryPromise((): Promise<CursorModule> => import(pathToFileURL(entry).href)).pipe(
     Effect.option,
   );
 
-/** Words for whom the sign-in stands for, where the SDK knows their email. */
 const asWhom = (email: string | undefined): string => (email === undefined ? "" : ` as ${email}`);
 
-/**
- * The Mac signed in to Cursor through the SDK it keeps under its state
- * root, fetched first where it is not kept yet, answering the exit the
- * command ends with. It writes what it says through `say`, one line at a
- * time, as it happens.
- */
 export const cursorLogin = Effect.fnUntraced(function* (input: {
   readonly stateRoot: string;
-  /** The SDK build the OS keeps, none where it keeps none. */
   readonly pin: AgentToolPin | undefined;
-  /** The machine's own name, which the key Cursor mints is named for. */
   readonly deviceName: string;
-  /** Whether to sign in again where a sign-in already stands. */
   readonly again: boolean;
   readonly say: (line: string) => void;
 }) {
@@ -98,7 +64,6 @@ export const cursorLogin = Effect.fnUntraced(function* (input: {
     return CURSOR_LOGIN_EXIT.SIGNED_IN;
   }
 
-  // Note that the page's address is printed as well as opened, so a browser that did not open still lets the member sign in.
   const signedIn = yield* Effect.tryPromise(() =>
     auth.login({
       apiKeyName: `${PRODUCT_NAME} on ${input.deviceName}`,
