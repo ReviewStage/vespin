@@ -894,6 +894,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const large = useAccessibilitySize();
   const short = heightClass(useWindowDimensions().height) === WINDOW_SIZE_CLASS.COMPACT;
   const page = props.look === COMPOSER_LOOK.PAGE;
+
   const lines = oneLine
     ? FIELD_LINES.ONE_LINE
     : page
