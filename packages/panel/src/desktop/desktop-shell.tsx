@@ -42,6 +42,7 @@ import {
   useCallback,
   useContext,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,6 +59,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   useAdminDoor,
@@ -840,6 +842,14 @@ export function DesktopShell({
   const signedInId = account.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined;
   const [finishedHere, setFinishedHere] = useState<string>();
   const setup = useSetupGate(tasks, signedInId, finishedHere === signedInId);
+
+  // Note that a window opening on the sign-in, setup, or update screen waits on a person rather than on the launch, so its first usable screen is left untimed.
+  const beforeApp =
+    updateNeeded || gated || (setup === SETUP_GATE.OWED && signedInId !== undefined);
+
+  useEffect(() => {
+    if (beforeApp) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+  }, [beforeApp]);
 
   const keptStanding =
     !gated && tasks.signedIn && tab !== PANEL_TAB.SETTINGS && !tasks.history.open;

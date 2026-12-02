@@ -39,6 +39,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { appBridge } from "../app-bridge.js";
 import { runAppCommand } from "../app-commands.js";
+import {
+  endWindowSpan,
+  installPanelSpanRecorder,
+  markWindowStart,
+  PANEL_SPAN,
+} from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { type PlaceLeave, usePlaceLeave } from "../places/place-leave.js";
 import type { StepTitle } from "../places/window-steps.js";
@@ -665,6 +671,35 @@ test("the window is called by what stands in it: the plan on screen in its own w
     region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
   });
   assert.equal(document.title, "Automations — Acme");
+});
+
+test("a window opening on the sign-in screen leaves its first usable screen untimed, as it waits on a person rather than on the launch", () => {
+  const timed: string[] = [];
+  const uninstall = installPanelSpanRecorder((span) => timed.push(span.name));
+
+  const opened = (account: SettingsPanelProps["account"]) => {
+    markWindowStart();
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const tasks = tasksControl({ signedIn: account.status === ACCOUNT_STATUS.SIGNED_IN });
+    const props = shellProps(tasks, PANEL_TAB.TASKS, ignore, {});
+
+    const shell = createElement(DesktopShell, {
+      ...props,
+      gates: { ...props.gates, accountRequired: true },
+      settings: { ...SETTINGS, account },
+    });
+
+    act(() => root?.render(withQueryClient(underRouter(overListedTasks(tasks, shell)))));
+    // The list's first read lands, as it would once the reader signs in.
+    endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+    act(() => root?.unmount());
+  };
+
+  opened({ status: ACCOUNT_STATUS.SIGNED_OUT });
+  opened(SETTINGS.account);
+  uninstall();
+
+  assert.deepEqual(timed, [PANEL_SPAN.WINDOW_FIRST_USABLE]);
 });
 
 /** Lets every promise settled so far run its continuations. */
