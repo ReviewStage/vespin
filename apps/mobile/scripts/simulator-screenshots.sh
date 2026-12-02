@@ -179,6 +179,20 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
+# A suite is taken as hung once its Maestro log has said nothing for this
+# many seconds, once Maestro logs the simulator unreachable, or once one flow
+# has run this long. Note that the XCUITest driver can stop answering in the
+# middle of a flow, and Maestro then waits on it with no clock of its own: an
+# iPad's driver never answered the `isScreenStatic` after a tap, Maestro said
+# "Device became unreachable" seven minutes in and waited on, and the lane
+# stood 46 minutes until the job was canceled (run 46822594837). A healthy
+# log goes no more than a minute or two quiet, its longest wait two minutes
+# (inbox.yaml's Quick Look), so five minutes' silence is a hang; and the
+# slowest flow that passed ran 20 minutes on a loaded runner (agent.yaml, run
+# 46763338728), so the flow's own clock stops at 45.
+MAESTRO_SILENT_SECONDS=300
+MAESTRO_FLOW_SECONDS=2700
+
 # Boots the simulator `$1`, hands it the app, and warms its notification
 # stack (`warm_notifications`).
 prepare_simulator() {
@@ -281,15 +295,58 @@ run_suite() {
         printf '  - %s\n' "${named[@]}" >>"$2/flows.yaml"
         config=(--config "$2/flows.yaml")
     fi
-    maestro --udid "$1" test \
-        ${config[@]+"${config[@]}"} \
-        --env "FLOATING_TABS=$floating_tabs" \
-        --env "DYNAMIC_ISLAND=$dynamic_island" \
-        --test-output-dir "$2" \
-        --debug-output "$2/debug" \
-        --flatten-debug-output \
-        --format junit --output "$2/report.xml" \
-        "$APP_DIRECTORY/maestro"
+    mkdir -p "$2"
+    # Note that Maestro runs in the background under `watch_suite`, its
+    # console kept beside its output as well as printed, since the console
+    # alone says each flow as it finishes, which a rerun after a hang reads.
+    # Note too that Maestro and the `tee` that keeps its console run as one
+    # background pipeline, which is waited on whole, so the console is
+    # written out to its last line before anything reads it.
+    {
+        maestro --udid "$1" test \
+            ${config[@]+"${config[@]}"} \
+            --env "FLOATING_TABS=$floating_tabs" \
+            --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --test-output-dir "$2" \
+            --debug-output "$2/debug" \
+            --flatten-debug-output \
+            --format junit --output "$2/report.xml" \
+            "$APP_DIRECTORY/maestro" 2>&1 | tee "$2/console.log"
+    } &
+    local suite=$! watcher status=0
+    watch_suite "$suite" "$2" "$1" &
+    watcher=$!
+    wait "$suite" || status=$?
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$status"
+}
+
+# Watches the suite Maestro runs as the process `$1` on the simulator `$3`,
+# its output under `$2`, and stops it once it hangs (`MAESTRO_SILENT_SECONDS`
+# and `MAESTRO_FLOW_SECONDS`), naming the flow it hung in, as Maestro's log
+# names it, in `$2/hung`. Maestro and the `xcodebuild` that runs its driver on
+# that simulator are stopped; the reboot after it stops the driver itself.
+watch_suite() {
+    local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 10
+        [[ -f "$log" ]] || continue
+        current=$(grep -o 'Running flow .*' "$log" | tail -n 1 || true)
+        if [[ "$current" != "$flow" ]]; then
+            flow=$current
+            started=$SECONDS
+        fi
+        quiet=$(($(date +%s) - $(stat -f %m "$log")))
+        if grep -q 'Device became unreachable' "$log" ||
+            ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
+            printf '%s\n' "${flow#Running flow }" >"$2/hung"
+            echo "==> Maestro hung in ${flow#Running flow } on $3 (quiet ${quiet}s); stopping it" >&2
+            pkill -f "maestro.*--udid $3" || true
+            pkill -f "xcodebuild.*$3" || true
+            return 0
+        fi
+    done
 }
 
 # Prints, one a line, each flow under the output `$1` that failed, by its
@@ -357,6 +414,71 @@ rerun_switcher_hidden() {
     [[ "$failed" == "$hidden" ]]
 }
 
+# Prints, one a line, each flow the suite runs where no flows are named to
+# it, by its file under maestro/: those --flows named, or else every flow at
+# maestro/'s top, as `run_suite` and Maestro choose them, so a rerun after a
+# hang knows which were left.
+suite_flows() {
+    if ((!all_flows)); then
+        printf '%s\n' "${flows[@]}"
+        return 0
+    fi
+    local flow
+    for flow in "$APP_DIRECTORY"/maestro/*.yaml; do
+        [[ "$(basename "$flow")" == "config.yaml" ]] || basename "$flow"
+    done
+}
+
+# Prints, one a line, each flow the suite under `$1` finished, by its file
+# under maestro/, its result `$2` (`Passed`, `Failed`, or both as a pattern)
+# as its console said it.
+finished_flows() {
+    grep -oE "\[($2)\] [A-Za-z0-9_-]+" "$1/console.log" 2>/dev/null |
+        sed -E 's/^\[[A-Za-z]+\] //; s/$/.yaml/' |
+        sort -u || true
+}
+
+# Runs once more, on the simulator `$1` rebooted in the appearance `$3`, the
+# flow the suite under the output `$2` hung in and every flow it never
+# reached, their output under `$2/after-hang`, and succeeds where they pass
+# and no flow it finished before the hang failed. Note that this is an
+# infrastructure rerun, as the switcher's is, not a test's: a hung driver
+# says nothing of the app, and only a reboot clears it, so a flow that hangs
+# again on the fresh simulator stands failed.
+rerun_hung() {
+    [[ -f "$2/hung" ]] || return 1
+    local hung finished failed flow left=()
+    hung=$(cat "$2/hung")
+    finished=$(finished_flows "$2" 'Passed|Failed')
+    failed=$(finished_flows "$2" 'Failed')
+    while IFS= read -r flow; do
+        grep -qxF "$flow" <<<"$finished" || left+=("$flow")
+    done < <(suite_flows)
+    echo "==> Maestro hung in $hung; rebooting and running it and the ${#left[@]} flows left again" >&2
+    # Note that each hang is counted in the job's summary, as the switcher's
+    # reruns are, so a reader sees whether drivers hang more often.
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s, %s: Maestro hung in %s, run again after a reboot with the %s flows left\n\n' \
+            "$name" "$3" "$hung" "${#left[@]}" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    # Note that each step of the reboot is checked, because this runs under
+    # `||`, where a failed command does not stop the script, and a shutdown
+    # that failed would leave the hung simulator booted for the rerun.
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl bootstatus "$1" -b || return 1
+    warm_notifications "$1" || return 1
+    set_appearance "$1" "$3" || return 1
+    ((${#left[@]} > 0)) || return 1
+    if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
+        if [[ -f "$2/after-hang/hung" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '%s, %s: Maestro hung again, in %s; failed\n\n' \
+                "$name" "$3" "$(cat "$2/after-hang/hung")" >>"$GITHUB_STEP_SUMMARY"
+        fi
+        return 1
+    fi
+    [[ -z "$failed" ]]
+}
+
 # Runs one round of the notification flow on the booted simulator `$1`, its
 # output under `$2`: the app installed afresh and let notify, launched and
 # sent to the background, the payload `$3` pushed to it, and the flow `$4`
@@ -420,7 +542,15 @@ run_flows() {
     if ((granted)); then
         set_notifications "$1" unset || failed=1
     fi
-    run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
+    # Note that a hung suite is rerun from its hang, and any other failure
+    # is read for the app switcher, below.
+    if ! run_suite "$1" "$2"; then
+        if [[ -f "$2/hung" ]]; then
+            rerun_hung "$1" "$2" "$3" || failed=1
+        else
+            rerun_switcher_hidden "$1" "$2" "$3" || failed=1
+        fi
+    fi
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
         granted=1

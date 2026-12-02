@@ -158,7 +158,12 @@ to upload in time. A failed flow is not run again, so a pass is a
 pass, but for one whose failed step read SpringBoard's app switcher
 (`SBSwitcherWindow`) as the screen rather than the app: the script
 reboots the simulator and runs those once more, under
-`<light|dark>/rerun/`, since such a flow never reached the app. The notification flow, whose push Maestro cannot
+`<light|dark>/rerun/`, since such a flow never reached the app. Likewise
+a suite whose Maestro hung (its log five minutes quiet, "Device became
+unreachable", or one flow past 45 minutes) is stopped, the simulator
+rebooted, and the flow it hung in run once more with every flow it never
+reached, under `<light|dark>/after-hang/`; a second hang fails. Each rerun is
+counted in the job's summary. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
