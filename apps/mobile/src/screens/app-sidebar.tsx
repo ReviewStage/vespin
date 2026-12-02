@@ -141,6 +141,26 @@ function useSidebarHere(): string | undefined {
 }
 
 /**
+ * The row a press opened a page from without picking it, such as a
+ * Manager's chat or the call standing, handed to the sidebar's list for one
+ * render and then let go, so the list stands what is picked again. Note that
+ * the system's list keeps the row it was pressed on selected and lets it go
+ * only when the selection it is handed changes, as `RowList`'s pick list
+ * echoes its picks, so a Manager's row the sidebar never stood selected kept
+ * the system's selection and took no second press once its page was gone
+ * back from (manager-chat-dock.yaml, #11719's run 46764462093).
+ */
+function useOpenedEcho(): readonly [string | undefined, (id: string) => void] {
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (opened !== undefined) setOpened(undefined);
+  }, [opened]);
+
+  return [opened, setOpened];
+}
+
+/**
  * An iPad's sidebar, the first column of the system's split view at the
  * root, as the panel's sidebar stands beside its pages: the workspace
  * switcher heading it, its menu holding the workspaces, Manage, and the
@@ -163,6 +183,8 @@ export function AppSidebarPane() {
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
   const feedOn = useInboxFeedOn();
+  // The row a press opened a page from without picking it, a Manager's or the call's, handed to the list for one render (`useOpenedEcho`).
+  const [opened, echoOpened] = useOpenedEcho();
 
   const go = (id: string) => {
     // Note that a pick, a place's or a task's, steps the sidebar aside in an upright window, where it stands over the page, as Mail's mailboxes do.
@@ -170,6 +192,8 @@ export function AppSidebarPane() {
 
     switch (id) {
       case SIDEBAR_PLACE.CALL:
+        echoOpened(id);
+
         return call?.open();
       case SIDEBAR_PLACE.SEARCH:
         return router.navigate("/search");
@@ -181,7 +205,11 @@ export function AppSidebarPane() {
         return router.navigate("/automations");
     }
 
-    if (tasks?.opens(id) === true) return;
+    if (tasks?.opens(id) === true) {
+      echoOpened(id);
+
+      return;
+    }
 
     // Note that a task opens beside the sidebar on Tasks, picked through Tasks' root as its list column picks it, or opening Tasks on it from another place.
     pickTask(id);
@@ -190,7 +218,12 @@ export function AppSidebarPane() {
   return (
     <SidebarColumn
       view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go} newAbove={tasks?.newAbove}>
+        <RowList
+          look={LIST_LOOK.SIDEBAR}
+          selected={opened ?? here}
+          onSelect={go}
+          newAbove={tasks?.newAbove}
+        >
           {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings; New task's compose leads the list's bar instead (`ListComposeContext`), so it stands in one place whether the sidebar stands or not. */}
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>
