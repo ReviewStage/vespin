@@ -86,11 +86,19 @@ env:
 # The Manager's ask on its chat message stands as a card of its own, since
 # no one replied to that message yet, its foot the thread's own box with the
 # ask's options over its field, as the thread's page holds them. It is the
-# newer of the two Manager cards, so it stands above the thread's.
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
-    direction: DOWN
-    timeout: 20000
+# newer of the two Manager cards, so it stands above the thread's. Note that
+# the feed is drawn down in slow swipes until the card shows, as the
+# Manager's answer is below, since a scroll's swipes flung the list past the
+# card into the Manager's thread (run 46845389829, iPhone, light).
+- repeat:
+    times: 10
+    while:
+      notVisible: "The Resend button lands today.*"
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 35%"
+          duration: 2000
 # Note that the card's last option is scrolled to the middle of the screen,
 # since an option standing behind the floating tab bar reads as visible to
 # a scroll that stops on it, and the one under it stays off screen. An
@@ -245,12 +253,25 @@ env:
     env:
       LIST: "All"
 # Note that the reader is scrolled down first, since "↑ N new" stands only
-# over a reader scrolled down.
-- scrollUntilVisible:
-    element: "The Resend button lands today.*"
-    direction: DOWN
-    timeout: 20000
-    centerElement: true
+# over a reader scrolled down: the feed is drawn down in slow swipes until
+# the Resend card shows, and once more a quarter of the window, so the reader
+# stands scrolled down even where the card showed at once, the card still in
+# sight.
+- repeat:
+    times: 10
+    while:
+      notVisible: "The Resend button lands today.*"
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 35%"
+          duration: 2000
+- swipe:
+    start: "50%, 60%"
+    end: "50%, 35%"
+    duration: 2000
+- waitForAnimationToEnd:
+    timeout: 5000
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 30000
