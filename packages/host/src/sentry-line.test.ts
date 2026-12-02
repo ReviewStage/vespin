@@ -42,6 +42,12 @@ it.each([
     call: "error",
   },
   {
+    case: "a step still failing at its 5th try while the service refuses this build stays a warning",
+    message: "this Mac's host: could not read the account's hosts, so it is tried again",
+    attributes: { attempt: 5, updateNeeded: true as const },
+    call: "warn",
+  },
+  {
     case: "a failure not tried again is an error",
     message: "this Mac's host: could not remove it",
     attributes: undefined,
@@ -51,6 +57,12 @@ it.each([
     case: "a line that says nothing failed is a log line",
     message: "this Mac's host was registered",
     attributes: undefined,
+    call: "info",
+  },
+  {
+    case: "a log line stays one while the service refuses this build",
+    message: "this Mac's host was registered",
+    attributes: { updateNeeded: true as const },
     call: "info",
   },
 ])("$case", ({ message, attributes, call }) => {
