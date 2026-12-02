@@ -5,8 +5,8 @@
  * The owner alone deletes a workspace, though never the account's own first
  * workspace, which goes only with the account, and, where it is asked
  * `ifAlone`, never one anyone else is a member of or that holds an agent
- * but its owner's Chief of Staff never written to, as setup's Just me asks
- * of the team's workspace it made without asking.
+ * but its owner's Chief of Staff never written to nor kept a memory for, as
+ * setup's Just me asks of the team's workspace it made without asking.
  *
  * Every turn under way among the workspace's agents not archived, any
  * member's, one the owner cannot see among them, is stopped first under the
@@ -25,6 +25,7 @@
  */
 
 import { type Agent, listAgentsOfDeletedWorkspace } from "@repo/database/models/agent-store";
+import { listMemories, MEMORY_SCOPE } from "@repo/database/models/memory-store";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { deleteWorkspaceRows } from "@repo/database/models/organization-store";
 import { storeWriter } from "@repo/database/models/writer";
@@ -67,10 +68,14 @@ const workspaceAgentsToStop = Effect.fn("web/workspaceAgentsToStop")(function* (
 
 /**
  * The agents that keep a workspace from Just me's cleanup: every one but a
- * Chief of Staff no turn was ever opened in, which was made with the
- * workspace (`chief-of-staff.ts`) rather than by anyone's work in it.
+ * Chief of Staff no turn was ever opened in and no memory kept for, which
+ * was made with the workspace (`chief-of-staff.ts`) rather than by anyone's
+ * work in it.
  */
-const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (agents: readonly Agent[]) {
+const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (
+  workspaceId: string,
+  agents: readonly Agent[],
+) {
   const chiefs = agents.filter(isChiefOfStaff);
 
   if (chiefs.length === 0) return agents;
@@ -79,7 +84,21 @@ const agentsKeeping = Effect.fn("web/agentsKeeping")(function* (agents: readonly
     latestTurnsOfReached(chiefs.map((chief) => chief.conversationId)),
   );
 
-  return agents.filter((agent) => !isChiefOfStaff(agent) || turned.has(agent.conversationId));
+  // Note that a memory kept in its Settings before its first message is work the cleanup must not take with it.
+  const remembering = yield* Effect.forEach(chiefs, (chief) =>
+    Effect.map(
+      hostedStoreOrUnavailable(
+        listMemories(workspaceId, { kind: MEMORY_SCOPE.MANAGER, managerId: chief.id }),
+      ),
+      (kept) => (kept.length > 0 ? [chief.id] : []),
+    ),
+  );
+
+  const used = new Set(remembering.flat());
+
+  return agents.filter(
+    (agent) => !isChiefOfStaff(agent) || turned.has(agent.conversationId) || used.has(agent.id),
+  );
 });
 
 /**
@@ -101,7 +120,7 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
   if (ifAlone) {
     const members = yield* hostedStoreOrUnavailable(listMembers(workspace.id));
 
-    const kept = yield* agentsKeeping(agents);
+    const kept = yield* agentsKeeping(workspace.id, agents);
 
     if (kept.length > 0 || members.some((member) => member.userId !== userId)) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);

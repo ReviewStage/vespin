@@ -9,6 +9,7 @@ import {
 import { createAgent } from "@repo/database/models/agent-store";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { createWorkspaceInvitation } from "@repo/database/models/invitation-store";
+import { MEMORY_SCOPE, rememberMemory } from "@repo/database/models/memory-store";
 import { createTask, readTask, updateTask } from "@repo/database/models/task-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
@@ -1754,10 +1755,19 @@ it.effect(
         yield* openChiefOfStaff(grace, solo);
         const working = yield* openTeam(plugin.api, alan, []);
         yield* openAgentOnOwnTask(alan, working);
+        // One whose Chief of Staff holds a memory its owner kept in its Settings holds the workspace, though no turn was opened.
+        const linus = yield* openGithubAccount("Linus Torvalds");
+        const remembered = yield* openTeam(plugin.api, linus, []);
+        const rememberer = yield* openChiefOfStaff(linus, remembered);
+        yield* rememberMemory(remembered, linus, "Standups are on Mondays.", undefined, undefined, {
+          kind: MEMORY_SCOPE.MANAGER,
+          managerId: rememberer.id,
+        });
 
         const ofJoined = yield* deletingIfAlone(plugin, ada, joined);
         const ofWorking = yield* deletingIfAlone(plugin, alan, working);
         const ofSolo = yield* deletingIfAlone(plugin, grace, solo);
+        const ofRemembered = yield* deletingIfAlone(plugin, linus, remembered);
 
         const notPermitted = refusedAs(
           HOSTED_HTTP_STATUS.FORBIDDEN,
@@ -1768,6 +1778,7 @@ it.effect(
         assert.equal((yield* membersOf(joined)).length, 2);
         assert.deepEqual(ofWorking, notPermitted);
         assert.equal((yield* membersOf(working)).length, 1);
+        assert.deepEqual(ofRemembered, notPermitted);
         assert.deepEqual(ofSolo, { status: HOSTED_HTTP_STATUS.OK, body: { workspaceId: solo } });
         assert.deepEqual(yield* membersOf(solo), []);
       }).pipe(Effect.provide(plugin.database));
