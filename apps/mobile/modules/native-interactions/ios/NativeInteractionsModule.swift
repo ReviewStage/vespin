@@ -1303,7 +1303,7 @@ private final class KeepsFieldInViewView: UIView {
   /// The collection view watched, and what watches its offset and its content's size.
   private weak var list: UICollectionView?
   private var watches: [NSKeyValueObservation] = []
-  /// What hears the keyboard come, move and go.
+  /// What hears the keyboard come, move and go, and a field take or let go of it.
   private var keyboardWatches: [NSObjectProtocol] = []
   /// The keyboard's frame on the screen as it was last told, none while it is down.
   private var keyboard: CGRect?
@@ -1333,7 +1333,15 @@ private final class KeepsFieldInViewView: UIView {
       center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.mark() }
       },
-    ]
+    ] + [
+      UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification,
+      UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+    ].map { name in
+      // Note that a field taken up as it takes the keyboard is marked where it stands then, since a tap from one row's field to another's moves neither the offset nor the keyboard, and a field first seen as its row grows would be read with that growth already in it.
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.mark() }
+      }
+    }
   }
 
   required init?(coder: NSCoder) {
