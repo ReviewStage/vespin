@@ -216,9 +216,25 @@ env:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
 - assertNotVisible: "Ready to merge"
-- tapOn:
-    text: "Back"
-    optional: true
+# Note that the page is gone back from by its back button's id where it has
+# one, because the folded Duo draws it as a bare chevron in its side rail,
+# which no "Back" names, so the page stayed (run 46778043561); a window that
+# draws none, as an iPad's split view, is left as it stands.
+- runFlow:
+    when:
+      visible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      notVisible:
+        id: "BackButton"
+    commands:
+      - tapOn:
+          text: "Back"
+          optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "Agents"
