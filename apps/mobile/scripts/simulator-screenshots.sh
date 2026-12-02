@@ -193,10 +193,36 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 MAESTRO_SILENT_SECONDS=300
 MAESTRO_FLOW_SECONDS=2700
 
-# Boots the simulator `$1`, hands it the app, and warms its notification
-# stack (`warm_notifications`).
+# Boots the simulator `$1` and waits for it, erasing it and booting it again
+# where its first boot's data migration failed. Note that `bootstatus` ends
+# on a failed migration as on a finished one, saying only "Data Migration
+# Failed", and the lane booted so went on with the system's first-run state
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
+# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# Each such erase is counted in the job's summary, as the reruns are.
+boot_simulator() {
+    local said
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    grep -q 'Data Migration Failed' <<<"$said" || return 0
+    echo "==> the first boot's data migration failed on $1; erasing it and booting it again" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s: the first boot'"'"'s data migration failed on %s; erased and booted again\n\n' \
+            "${name:-simulator}" "$1" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl erase "$1" || return 1
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    if grep -q 'Data Migration Failed' <<<"$said"; then
+        echo "warning: the data migration failed again on $1 after an erase; going on" >&2
+    fi
+}
+
+# Boots the simulator `$1` (`boot_simulator`), hands it the app, and warms
+# its notification stack (`warm_notifications`).
 prepare_simulator() {
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
 }
@@ -483,7 +509,7 @@ rerun_switcher_hidden() {
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
     xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
@@ -548,7 +574,7 @@ rerun_hung() {
     # `||`, where a failed command does not stop the script, and a shutdown
     # that failed would leave the hung simulator booted for the rerun.
     xcrun simctl shutdown "$1" || return 1
-    xcrun simctl bootstatus "$1" -b || return 1
+    boot_simulator "$1" || return 1
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
