@@ -927,7 +927,8 @@ function PullRequestPage({
     (open &&
       (pullRequest?.merging === undefined || parts.pullRequest.standing !== HELD_STANDING.LIVE));
 
-  const closeAsks = closing !== undefined && sameKey(closing, key) && mayBeQueued;
+  // Note that a Close asked stays asked while the pull request still offers it, open, even once a later read says it holds no place in the queue, since the reader's answer to the question standing is still theirs to give: one let go with its sheet up would make its press do nothing.
+  const closeAsks = closing !== undefined && sameKey(closing, key) && open;
 
   // Note that a question is dropped as soon as the pull request no longer offers what it asks about, rather than only when its alert says it went, so it never stands again by itself the next time it offers that.
   useEffect(() => {
