@@ -178,6 +178,19 @@ const THINKING_DISPLAY = {
 /** The API's host where no base URL is set. */
 const ANTHROPIC_API_HOST = "api.anthropic.com";
 
+/** Where Claude Code's custom headers part: one `Name: Value` pair per line (https://code.claude.com/docs/en/llm-gateway-connect). */
+const HEADER_LINE = /\r?\n/;
+
+/** The separator between a custom header's name and its value. */
+const HEADER_COLON = ":";
+
+/**
+ * The shortest custom header value taken out of events on its own. Note that
+ * a shorter one, such as a routing header's `prod`, names no credential, and
+ * taking it out of every word that holds it would garble the transcript.
+ */
+const HEADER_SECRET_MIN_LENGTH = 16;
+
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(Object.values(EFFORT));
 
 /** Whether a model line's effort is one the CLI takes. */
@@ -1303,9 +1316,27 @@ function valuesOf(
   });
 }
 
-/** The gateway credentials a host's launch runs with, its user's own, which no event the runner posts carries. */
+/**
+ * The gateway credentials a host's launch runs with, its user's own, which
+ * no event the runner posts carries: each variable's whole value, and each
+ * custom header's value long enough to be a credential on its own, since a
+ * tool's output may hold one header's value without the rest of the block.
+ */
 function gatewaySecretsOf(env: Readonly<Record<string, string | undefined>>): Redacted.Redacted[] {
-  return valuesOf(env, GATEWAY_CREDENTIALS);
+  const headers = (env[GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS] ?? "").split(HEADER_LINE);
+
+  const headerValues = headers.flatMap((line) => {
+    const colon = line.indexOf(HEADER_COLON);
+
+    return colon === -1 ? [] : [line.slice(colon + 1).trim()];
+  });
+
+  return [
+    ...valuesOf(env, GATEWAY_CREDENTIALS),
+    ...headerValues
+      .filter((value) => value.length >= HEADER_SECRET_MIN_LENGTH)
+      .map((value) => Redacted.make(value)),
+  ];
 }
 
 /**

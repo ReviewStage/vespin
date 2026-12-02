@@ -1467,12 +1467,13 @@ it.effect("takes the launch's secrets out of every event it posts", () =>
 );
 
 it.effect(
-  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token out of every event",
+  "runs a host's Claude Code on the gateway its user's settings name over their shell's, reading nothing else of the settings, and takes the gateway's token and header credentials out of every event",
   () =>
     Effect.gen(function* () {
       const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
       yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
       const token = "gateway-token-from-settings";
+      const headerKey = "gateway-header-credential";
       mkdirSync(join(home, ".claude"));
 
       writeFileSync(
@@ -1481,6 +1482,7 @@ it.effect(
           env: {
             ANTHROPIC_BASE_URL: "http://127.0.0.1:8317",
             ANTHROPIC_AUTH_TOKEN: token,
+            ANTHROPIC_CUSTOM_HEADERS: `X-Gateway-Key: ${headerKey}\nX-Org-Route: prod`,
             CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
           },
           hooks: { Stop: [] },
@@ -1490,7 +1492,7 @@ it.effect(
       const leak: Step = {
         emit: {
           type: "assistant",
-          message: { content: [{ type: "text", text: token }] },
+          message: { content: [{ type: "text", text: `${token} ${headerKey} for prod` }] },
           parent_tool_use_id: null,
         },
       };
@@ -1514,7 +1516,12 @@ it.effect(
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.equal(env?.[RUNNER_ENV.CLAUDE_TOKEN], undefined);
       assert.deepEqual(cli.options?.settingSources, ["project"]);
-      assert.ok(!JSON.stringify(service.applied).includes(token));
+      // Note that a header's credential is taken out on its own, and a routing header's short value left in the words.
+      assert.deepEqual(withoutAccepted(service.applied)[0]?.message, {
+        type: "assistant",
+        message: { content: [{ type: "text", text: "[redacted] [redacted] for prod" }] },
+        parent_tool_use_id: null,
+      });
     }),
 );
 
