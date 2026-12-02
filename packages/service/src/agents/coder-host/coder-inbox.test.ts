@@ -15,6 +15,7 @@ import {
   getTestDB,
   joinWorkspace,
   leaveWorkspace,
+  openChiefOfStaff,
   openRunningTurn,
   openWorkspace,
   startTask,
@@ -436,6 +437,41 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
         const [item] = yield* agentInboxItems(manager);
 
         assert.equal(item?.waitsOn?.userId, askerId);
+      }),
+  );
+
+  it.effect(
+    "a Chief of Staff's ask waits on its member alone: one naming no to waits on them though a teammate opened its turn, and one naming the teammate is refused",
+    () =>
+      Effect.gen(function* () {
+        const userId = yield* openUser;
+        const teammate = yield* openUser;
+        const workspaceId = yield* openWorkspace(userId);
+        yield* joinWorkspace(workspaceId, teammate);
+        const chief = yield* openChiefOfStaff(userId, workspaceId);
+
+        const poster = {
+          userId,
+          taskId: null,
+          agentId: chief.id,
+          organizationId: workspaceId,
+          conversationId: chief.conversationId,
+          managerRole: chief.managerRole,
+        } satisfies ThreadPoster;
+
+        yield* openRunningTurn({ userId, conversationId: chief.conversationId }, [
+          { member: teammate },
+        ]);
+
+        assert.equal(
+          refusalOf(yield* post(poster, { ...QUEUE, to: person(teammate) })),
+          INBOX_REFUSAL.NOT_YOUR_MEMBER,
+        );
+        const posted = yield* postToInbox(poster, input(QUEUE), noSandbox);
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const [item] = yield* agentInboxItems(poster);
+
+        assert.equal(item?.waitsOn?.userId, userId);
       }),
   );
 

@@ -87,6 +87,7 @@ import {
   agentMessageReplyLine,
   CHECK_SUMMARY,
   CONTEXT_WINDOW,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import {
@@ -4215,6 +4216,43 @@ test("message_agent hands another agent of the workspace the words under the sen
   }
 
   assert.equal(agentSessions.sent.length, sentBefore);
+});
+
+test("message_agent hands another member's Chief of Staff the words by its whole id, though list_agents lists it not and read_agent reads it not", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const host = hostOf();
+  const chief = agents.teammates;
+  await database.run(
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({
+          kind: AGENT_KIND.MANAGER,
+          taskId: null,
+          managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+          servesUserId: chief.userId,
+        })
+        .where(eq(agentTable.id, chief.id)),
+    ),
+  );
+  const call = await peerCaller(host, agents.caller, agentSessions.services);
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  assert.ok(
+    !listed.agents.some((agent) => isRecord(agent) && agent.id === chief.id),
+    JSON.stringify(listed),
+  );
+  assert.deepEqual(await call(AGENT_TOOL.READ_AGENT, { agentId: chief.id }), {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason: AGENT_TOOL_REFUSAL.NO_AGENT,
+  });
+
+  const sent = await directMessage(host, agents.caller, chief, agentSessions.services);
+
+  assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
+  assert.ok(sentWords(agentSessions.sent.at(-1)?.body).includes(NOTE));
 });
 
 test("add_suggestion keeps the start or the send a suggestion runs, answers the link the agent writes it by, and refuses a send to the agent itself a field its kind does not take, or a start naming no model", async () => {

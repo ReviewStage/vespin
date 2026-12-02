@@ -50,6 +50,7 @@ import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
+  openChiefOfStaff,
   openTaskAgent,
   openWorkspace,
   startTask,
@@ -2894,6 +2895,31 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const asked = yield* askTaskPage(erin, "", page);
         assert.deepEqual(idsOf(asked.tasks), [erins.seed, ...erins.ids].toSorted());
         assert.ok(!idsOf(asked.tasks).some((id) => ids.includes(id)));
+      }),
+  );
+
+  it.effect(
+    "a member's Chief of Staff is listed for that member alone, whole and past a sync id",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const { workspaceId } = yield* startTask(dana, { name: "Teammate invitations" });
+        yield* joinWorkspace(workspaceId, eli);
+        const danas = yield* openChiefOfStaff(dana, workspaceId);
+        const elis = yield* openChiefOfStaff(eli, workspaceId);
+        const whole = yield* askTasks(dana, "");
+        const past = whole.tasks.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* startTurn(dana, danas.id);
+        yield* startTurn(eli, elis.id);
+        const moved = yield* askTasks(dana, past);
+
+        assert.deepEqual(
+          [idsOf(whole.agents), idsOf(moved.agents), moved.agents.gone],
+          [[danas.id], [danas.id], undefined],
+        );
       }),
   );
 

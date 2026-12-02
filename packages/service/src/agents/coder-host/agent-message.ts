@@ -6,6 +6,7 @@ import {
   AGENT_MESSAGE_LEAD,
   AGENT_STATUS,
   agentMessageReplyLine,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
@@ -32,7 +33,7 @@ import {
   callerWorkspace,
   orStoreRefusal,
 } from "../agent-tools.js";
-import { workspaceAgent, workspaceAgentsByIdPrefix } from "../workspace-agents.js";
+import { workspaceAgentsByIdPrefix, workspaceMessageableAgent } from "../workspace-agents.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 
@@ -50,7 +51,9 @@ import { agentLineSender, steerAgent } from "./steer.js";
  * both written here rather than by the model, so the receiving agent reads
  * them as a colleague's word, never the developer's or the app's. The message
  * stands in the two transcripts and nowhere else. It reaches any agent of the sender's
- * workspace, on any task, held to what a steer into it is held to; one
+ * workspace, on any task, held to what a steer into it is held to, and
+ * another member's Chief of Staff by its whole id, though the sender reads
+ * nothing of it (`agentMessageableBy`); one
  * whose starter has left the workspace, one whose task stands done or
  * canceled (`settledTaskRefusal`), an archived one, which only
  * `unarchive_agent` brings back, or the sender itself, takes none.
@@ -237,6 +240,16 @@ export function messageRefusalWords(refusal: HostedRefusal): string {
     : `${words} It resets at ${new Date(refusal.resetsAt).toISOString()}.`;
 }
 
+/**
+ * The account the line is handed to the agent under: the sender's, or a
+ * Chief of Staff's own member's, since none but that member reads it, so
+ * the steer's reads of it as the sender's would find no agent. Note that
+ * the line is written in the agent's conversation, its member's, either way.
+ */
+function handedAs(userId: string, target: Agent): string {
+  return target.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? target.userId : userId;
+}
+
 /** The line the other agent receives: who sent it, by its mention link, the words, and how to answer. */
 function messageLine(sender: Agent, senderMention: string, text: string): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${senderMention} to you:`;
@@ -267,12 +280,18 @@ export const steerAgentMessage = (
       step,
     );
 
-    return yield* steerAgent(call.agentSessionsAs(target.userId), call.writer, userId, target, {
-      text: messageLine(sender, mention, text),
-      clientKey: call.clientKey,
-      sender: agentLineSender(sender),
-      metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
-    }).pipe(Effect.result);
+    return yield* steerAgent(
+      call.agentSessionsAs(target.userId),
+      call.writer,
+      handedAs(userId, target),
+      target,
+      {
+        text: messageLine(sender, mention, text),
+        clientKey: call.clientKey,
+        sender: agentLineSender(sender),
+        metadata: { channel: MESSAGE_CHANNEL.AGENT_MESSAGE },
+      },
+    ).pipe(Effect.result);
   });
 
 /**
@@ -289,7 +308,7 @@ const askedAgent = Effect.fnUntraced(function* (
   sender: Agent,
 ) {
   if (asked.kind === AGENT_ID_ASKED.WHOLE) {
-    const found = yield* workspaceAgent(userId, workspaceId, asked.id, sender.id);
+    const found = yield* workspaceMessageableAgent(userId, workspaceId, asked.id);
 
     if (Option.isSome(found)) return Result.succeed(found.value);
     const head = asked.id.slice(0, MIN_ID_PREFIX_CHARS);
