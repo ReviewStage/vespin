@@ -23,13 +23,13 @@ env:
 - waitForAnimationToEnd
 # Photos picks one of the simulator's sample pictures, as a person would
 # share one; its first launch is the simulator's own cold start, so it is
-# waited on.
+# waited on for half a minute, as every launch is.
 - launchApp:
     appId: com.apple.mobileslideshow
 # Note that Photos may stand its What's New sheet over the grid as it opens or after any tap, which Continue puts away.
 - extendedWaitUntil:
     visible: "Select|Continue"
-    timeout: 20000
+    timeout: 30000
 - runFlow:
     when:
       visible: "Continue"
