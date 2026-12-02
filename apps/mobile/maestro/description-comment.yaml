@@ -1,4 +1,4 @@
-# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread.
+# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread; and, while the field holds the keyboard, the caret's block's ⋯ offering Comment on that block.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -240,4 +240,50 @@ env:
 - assertVisible: "Is this the right heading?"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-mark-opened
+- tapOn: "Close"
+- waitForAnimationToEnd
+# While the field holds the keyboard, the caret's block stands its ⋯ ("Block
+# actions") at its trailing edge, as Notion's block handle stands on the
+# block typed in; its menu offers Comment on the whole block, apart from the
+# edit menu's Comment on words selected, which opens a new thread on the
+# block with its words quoted. Note that the Goal heading is pressed and
+# drawn into sight as the word Comment above draws it, clear of an iPad's
+# bar, before the tap: a press in the middle of a paragraph of several lines
+# puts the caret a block on, at the end of the heading after it, on main as
+# here, so a one-line block is the one pressed.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Goal"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Goal"
+            DIRECTION: UP
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
+- tapOn: "Goal"
+- extendedWaitUntil:
+    visible: "Block actions"
+    timeout: 10000
+- tapOn: "Block actions"
+- assertVisible: "Comment"
+- waitForAnimationToEnd
+- takeScreenshot: description-block-actions
+- tapOn: "Comment"
+- assertVisible: "Add a comment"
+- assertVisible: "“Goal”"
+- waitForAnimationToEnd
+- takeScreenshot: description-block-comment
 - tapOn: "Close"

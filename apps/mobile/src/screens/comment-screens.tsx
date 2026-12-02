@@ -105,15 +105,19 @@ export function useOpenCommentThread(): (
 ) => void {
   const router = useRouter();
 
-  return (taskId, threadId, pageId) =>
-    router.push({
-      pathname: COMMENT_ROUTE.THREAD,
-      params: {
-        id: threadId,
-        task: taskId,
-        ...(pageId === undefined ? undefined : { page: pageId }),
-      },
-    });
+  // Note that the opener stands while the router does, so a page holding it in a memo's dependencies reads nothing again on each render.
+  return useCallback(
+    (taskId: string, threadId: string, pageId?: string) =>
+      router.push({
+        pathname: COMMENT_ROUTE.THREAD,
+        params: {
+          id: threadId,
+          task: taskId,
+          ...(pageId === undefined ? undefined : { page: pageId }),
+        },
+      }),
+    [router],
+  );
 }
 
 /** A new thread's span: a block's, by its Markdown offsets and the words it quotes, or words selected, with the Markdown they were measured in. */
@@ -130,21 +134,24 @@ type NewCommentSpan =
 export function useOpenNewComment(): (taskId: string, span: NewCommentSpan) => void {
   const router = useRouter();
 
-  return (taskId, span) => {
-    const { from, to, quote } = span;
-    const params = { task: taskId, from: `${from}`, to: `${to}`, quote };
+  return useCallback(
+    (taskId: string, span: NewCommentSpan) => {
+      const { from, to, quote } = span;
+      const params = { task: taskId, from: `${from}`, to: `${to}`, quote };
 
-    if (!("text" in span)) {
-      router.push({ pathname: COMMENT_ROUTE.NEW, params });
+      if (!("text" in span)) {
+        router.push({ pathname: COMMENT_ROUTE.NEW, params });
 
-      return;
-    }
+        return;
+      }
 
-    const held = randomUUID();
-    const block = { from, to, quote, scope: DESCRIPTION_COMMENT_SCOPE.WORDS };
-    selectedSpans.set(held, { text: span.text, block });
-    router.push({ pathname: COMMENT_ROUTE.NEW, params: { ...params, held } });
-  };
+      const held = randomUUID();
+      const block = { from, to, quote, scope: DESCRIPTION_COMMENT_SCOPE.WORDS };
+      selectedSpans.set(held, { text: span.text, block });
+      router.push({ pathname: COMMENT_ROUTE.NEW, params: { ...params, held } });
+    },
+    [router],
+  );
 }
 
 /**
