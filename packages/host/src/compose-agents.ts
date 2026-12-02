@@ -202,6 +202,7 @@ import {
   agentPullRequests,
   type PullRequestListing,
   type PullRequestParts,
+  pullRequestRefusals,
   type RepositoryPullRequestKey,
   type RepositoryPullRequestPartsDependencies,
   repositoryKeyOf,
@@ -380,6 +381,13 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptModels?: KeptModels;
   /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
+  /**
+   * Where the account keeps the pull requests' parts and chapters across a
+   * launch, on a platform whose screens draw a kept read as kept (the
+   * iPhone's, `heldAnswer`); none keeps nothing past the session, as the
+   * panel, which draws every read as the service's, keeps none.
+   */
+  keptPullRequests?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -693,6 +701,9 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
     });
 
+    // Note that the parts and the chapters share one refusals, and one store where the platform keeps them, so a refusal either hears reaches both.
+    const refusals = pullRequestRefusals(dependencies.keptPullRequests);
+
     const repositoryChapters = yield* heldRepositoryChapters({
       seal: (key, poll, userId, after) =>
         asked(
@@ -710,6 +721,7 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
+      refusals,
     });
 
     const origins = yield* heldAgentOrigins({
@@ -849,6 +861,7 @@ export function composeAgents(
           ),
         accountId: dependencies.accountId,
       },
+      refusals,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 

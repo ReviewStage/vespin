@@ -579,7 +579,12 @@ encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. On the Mac your sign-in tokens
+Protection, and deletes it when you sign out. In it the iOS app also keeps, of the
+pull requests you opened most recently, up to 20, each one's title,
+description, state, checks, chapters, and conversation (its newest comments,
+reviews, and review threads, with who wrote them) as GitHub last answered
+them, so one opens at once; it lets go of a pull request's copy as soon as
+GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
 are kept encrypted under a key in the macOS Keychain. That key stays in the
 Keychain, and a build of Vespin signed by another Apple developer team than
 the one that made it can read it only when you allow it, which macOS asks

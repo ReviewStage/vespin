@@ -10,7 +10,9 @@
  * (`useWrite`): it stands as being made until it answers, the chapters it
  * answers are drawn as soon as they land and stand until the held read
  * moves, so the chapters made never give way to what was there before, and
- * a refusal says why in the failure notice.
+ * a refusal says why in the failure notice. They read as a held read
+ * (`useHeld`), so the chapters the phone kept from an earlier launch draw
+ * at once until the service's answer replaces them.
  */
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
@@ -20,12 +22,12 @@ import type { PullRequestChaptersAnswerView } from "@repo/features/pull-request-
 import { PULL_REQUEST_CHAPTERS_FAILURE_KIND } from "@repo/features/pull-request-chapters-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { BUZZ } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs, useHostFollow } from "../host/host-provider.js";
+import { useHeld } from "../host/use-held.js";
 import { useWrite } from "../use-write.js";
 import type { PullRequestKey } from "./use-pull-request.js";
 
@@ -68,20 +70,19 @@ export function usePullRequestChapters(key: PullRequestKey): PullRequestChapters
     ),
   );
 
-  const read = useQuery({
-    ...appStateQuery,
-    select: useCallback(
+  const read = useHeld(
+    useCallback(
       (state: AppStateSnapshot) =>
         state[LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS][workspaceId]?.[repository]?.[
           String(number)
         ],
       [workspaceId, repository, number],
     ),
-  }).data;
+  );
 
-  // Note that a read that failed with nothing kept from before draws as failed; one asked again stands as it last answered until it answers.
+  // Note that a read that never answered and failed draws as failed; one that holds chapters, kept or live, stands as it last answered until it answers.
   const readAnswer: PullRequestChaptersAnswerView | undefined =
-    read?.rows ?? (read?.failed === true ? UNANSWERED : undefined);
+    heldValue(read) ?? (read.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
   const [generated, setGenerated] = useState<
     { readonly of: unknown; readonly answer: PullRequestChaptersAnswerView } | undefined

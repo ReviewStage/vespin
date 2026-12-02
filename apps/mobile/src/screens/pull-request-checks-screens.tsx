@@ -9,7 +9,7 @@ import {
   PULL_REQUEST_READ_WORDS,
 } from "@repo/features/pull-request-model";
 import { workingTime } from "@repo/features/time-format";
-import { answerFailed, landedAnswer } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   BAR_TITLE,
   CHECK_LOOK,
@@ -94,13 +94,13 @@ export function PullRequestChecksScreen() {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const parts = usePullRequestParts(key, CHECKS_PART);
   const retry = usePullRequestRetry(key);
-  const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
+  const checks = heldValue(parts.checks)?.pullRequest?.checks;
   // Each row a press opens, by its id: its check's run.
   const opens = new Set((checks ?? []).flatMap((check) => (check.url === null ? [] : [check.url])));
 
   const empty =
     checks === undefined ? (
-      answerFailed(parts.checks) ? (
+      parts.checks.standing === HELD_STANDING.NEVER_FAILED ? (
         <EmptyState
           title={PULL_REQUEST_READ_WORDS.CHECKS_FAILED}
           symbol={GLYPH.FAILED}
