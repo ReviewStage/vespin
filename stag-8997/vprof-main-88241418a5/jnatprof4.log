@@ -1,0 +1,65 @@
+VespinRigHermesProfile.mm
+VespinRigHermesProfile.podspec
+?? apps/mobile/modules/rig-hermes-profile/
+built main 88241418a5 + modules/rig-hermes-profile (3 files from 4b0330b60c, uncommitted)
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 02:00:06 25675 MB
+curve 02:00:36 25388 MB
+curve 02:01:06 23387 MB
+curve 02:01:36 23165 MB
+curve 02:02:06 23152 MB
+curve 02:02:36 23081 MB
+curve 02:03:07 23024 MB
+curve 02:03:37 22630 MB
+curve 02:04:07 23067 MB
+curve 02:04:37 23038 MB
+curve 02:05:07 22993 MB
+curve 02:05:37 22803 MB
+curve 02:06:08 22692 MB
+curve 02:06:38 22663 MB
+curve 02:07:08 22615 MB
+curve 02:07:38 22600 MB
+curve 02:08:08 22580 MB
+curve 02:08:38 22561 MB
+curve 02:09:08 22538 MB
+curve 02:09:39 22517 MB
+curve 02:10:09 22494 MB
+curve 02:10:39 22467 MB
+curve 02:11:09 22404 MB
+curve 02:11:39 22284 MB
+curve 02:12:09 22247 MB
+curve 02:12:39 22211 MB
+curve 02:13:10 22177 MB
+curve 02:13:40 22136 MB
+curve 02:14:10 22101 MB
+curve 02:14:40 21980 MB
+curve 02:15:10 21908 MB
+curve 02:15:41 21386 MB
+curve 02:16:11 21293 MB
+curve 02:16:41 21146 MB
+curve 02:17:11 21003 MB
+curve 02:17:41 20921 MB
+curve 02:18:12 20787 MB
+curve 02:18:42 20740 MB
+curve 02:19:12 20705 MB
+curve 02:19:42 20636 MB
+curve 02:20:12 20181 MB
+curve 02:20:42 20097 MB
+curve 02:21:12 20052 MB
+curve 02:21:43 20024 MB
+curve 02:22:13 20031 MB
+curve 02:22:43 20002 MB
+curve 02:23:13 19982 MB
+curve 02:23:43 19965 MB
+curve 02:24:13 19854 MB
+curve 02:24:44 19849 MB
+curve 02:25:14 19826 MB
+curve 02:25:44 19801 MB
+BUILD EXIT 0 02:26:14
+sizes: Assets.car 25561880 bytes (main Vmain27.app 25566472), .app 130640 KB (main 130396 KB), zipped .app 49817532 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnatprof4.app: replacing existing signature
