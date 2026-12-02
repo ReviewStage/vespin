@@ -119,7 +119,12 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * counting, and says a read that failed, or one still out past its bound,
  * with Retry, because a start sent before the list is read names no device, and
  * the service starts such an agent in the cloud for good: Cloud is only ever
- * where an agent runs because the chip said Cloud. The repository chip starts on the one the press chose
+ * where an agent runs because the chip said Cloud. Where that read failed
+ * and no earlier one listed the models, the card says so with Retry and
+ * holds an agent's start on Cloud too, since nothing then tells whether
+ * anything of the account's pays for its model, and the task it made could
+ * not run; a bare task, which needs no agent, still starts, and its refusal
+ * is said over that note. The repository chip starts on the one the press chose
  * (a repository group's +), else the one its draft kept beside its words, as
  * iOS's does, which the card writes there as the words or the pick change,
  * else the newest the workspace's tasks were about
@@ -268,7 +273,7 @@ const TOO_LONG = CREATE_WITH_AGENT_WORDS.TOO_LONG;
 const REPOSITORY_HELD = "A sub-task and its parent share one repository";
 
 /**
- * What the card says where the models' read, which lists the member's devices beside them, failed, with Retry, rather than starting the task in the cloud.
+ * What the card says where the models' read, which lists the member's devices beside them, failed, with Retry, rather than starting the task in the cloud, or an agent on Cloud no model of the account's may pay for.
  * Note that it names that read rather than the devices alone, because the catalog is what failed, and a member new to devices would not know what theirs are.
  */
 const DEVICES_UNREAD: Failure = {
@@ -610,7 +615,13 @@ export function NewTaskComposer({
   const unpaid =
     models === undefined || choice === undefined ? undefined : unrunnableChoice(models, choice);
 
-  const canStart = !devicesUnread && unpaid === undefined && filled;
+  // Note that an agent is held too where the models' read failed and none was ever listed, because `unpaid` can't then be told and the task it made could not run.
+  const catalogFailed = runsOnStands && newTask.models === undefined && newTask.modelsFailed;
+  const agentHeld = unpaid !== undefined || catalogFailed;
+  // Note that a start's refusal is said over the models' failed read, because a bare task still starts and nothing else says why it was refused.
+  const catalogSaid = catalogFailed && starts.refusal === undefined;
+
+  const canStart = !devicesUnread && !agentHeld && filled;
   // What an `@` and a `/` offer: the chosen repository's, read through the workspace, as on an agent's page no task holds.
   const reader = useMentionedReader();
 
@@ -728,7 +739,7 @@ export function NewTaskComposer({
 
   // Note that each press mints its own key, since a blank start carries nothing a Retry could ask again.
   const talk = (call: CallWhenStarted) => {
-    if (devicesUnread || unpaid !== undefined) return call(undefined);
+    if (devicesUnread || agentHeld) return call(undefined);
 
     const ask: AgentAsk = {
       repository,
@@ -762,7 +773,7 @@ export function NewTaskComposer({
   // An automation's agent is handed its brief, so it starts on words alone and offers no Talk.
   const startsTalk = forAutomation
     ? undefined
-    : { start: talk, starting: starting || devicesUnread || unpaid !== undefined };
+    : { start: talk, starting: starting || devicesUnread || agentHeld };
 
   // ⌘Return on a box with nothing in it starts a bare task: no call and no agent.
   const bare = () => begin();
@@ -830,11 +841,15 @@ export function NewTaskComposer({
       starts.clear();
     },
     sending: starting,
-    // Note that a read of the last pick or the devices that failed is said over any note before it, and read again by its Retry.
-    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed ? DEVICES_UNREAD : note,
+    // Note that a read of the last pick, the devices, or the models that failed is said over any note before it, and read again by its Retry.
+    note: pickFailed ? LAST_PICK_UNREAD : devicesFailed || catalogSaid ? DEVICES_UNREAD : note,
     closed: undefined,
     send: start,
-    retry: pickFailed ? runsOnPick.retry : devicesFailed ? () => readModels.current() : start,
+    retry: pickFailed
+      ? runsOnPick.retry
+      : devicesFailed || catalogSaid
+        ? () => readModels.current()
+        : start,
     sent: [],
   };
 
@@ -901,9 +916,7 @@ export function NewTaskComposer({
         startsGoal={!forAutomation}
         wording={startsBare ? BARE_WORDS : PURPOSE_WORDS[purpose]}
         // Note that an automation's agent is held without words, since its brief fences them as the request, files alone saying none.
-        sendable={
-          !devicesUnread && (startsBare || unpaid === undefined) && (!forAutomation || requested)
-        }
+        sendable={!devicesUnread && (startsBare || !agentHeld) && (!forAutomation || requested)}
         model={choice === undefined ? undefined : { choice, note: undefined, choose }}
         models={models}
         modelsFailed={newTask.modelsFailed}
