@@ -22,6 +22,15 @@
 
     {
       "paths": [
+        "apps/mobile/src/tab-stack.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+        "apps/mobile/maestro/tab-bar-conversation.yaml",
+        "patches/react-native-screens"
+      ],
+      "flows": ["tab-bar-conversation", "navigation", "select", "transcript-open"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/app/(app)/settings/",
         "apps/mobile/src/settings-button.tsx",
         "packages/ui-native/src/settings-form.tsx"
