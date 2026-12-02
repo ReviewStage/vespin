@@ -179,10 +179,12 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Boots the simulator `$1` and hands it the app.
+# Boots the simulator `$1`, hands it the app, and warms its notification
+# stack (`warm_notifications`).
 prepare_simulator() {
     xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
+    warm_notifications "$1"
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -217,6 +219,26 @@ set_notifications() {
 # Lets the app notify on the simulator `$1`.
 allow_notifications() {
     set_notifications "$1" YES
+}
+
+# Warms the notification stack of the simulator `$1`, booted and holding the
+# app: the app is let notify and handed one push, then installed afresh with
+# its permission unset, as a fresh install stands. Note that on the first
+# suite after a boot, usernotificationsd never answered the app's first read
+# of its notification settings, so light's sign-in.yaml drew no ask, while
+# the same read answered in dark, after the notification rounds had pushed
+# to the app (STAG-8992). The push here has the daemon serve the app once
+# before any flow reads it. A push that fails is only said, since the suite
+# can still pass without it.
+warm_notifications() {
+    echo "==> warming the notification stack at $(date -u +%H:%M:%S)" >&2
+    if ! { allow_notifications "$1" &&
+        xcrun simctl push "$1" "$bundle_id" "$APP_DIRECTORY/maestro/notification/ask.apns"; }; then
+        echo "warning: no push reached the app; its notification stack is not warmed" >&2
+    fi
+    xcrun simctl uninstall "$1" "$bundle_id" || true
+    xcrun simctl install "$1" "$app" || return 1
+    set_notifications "$1" unset
 }
 
 # Runs the Maestro flow or flows at `$3` on the simulator `$1`, its output
@@ -326,6 +348,7 @@ rerun_switcher_hidden() {
     fi
     xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
+    warm_notifications "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
@@ -392,8 +415,8 @@ run_flows() {
     # that follows the notification rounds, because the grant they set
     # outlives Maestro's clear, which reinstalls the app, so the next
     # appearance's sign-in.yaml found its prompt already allowed
-    # (STAG-5095). It is left alone before the first suite, where nothing
-    # has asked yet.
+    # (STAG-5095). The first suite needs none here, since the warm-up after
+    # boot unsets the grant it took (`warm_notifications`).
     if ((granted)); then
         set_notifications "$1" unset || failed=1
     fi
