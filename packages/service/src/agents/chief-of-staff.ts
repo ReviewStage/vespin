@@ -11,7 +11,7 @@
  * making it costs nothing until its member writes to it.
  *
  * A make that hangs off another flow (a sign-up, an accepted invitation, a
- * new workspace) never fails that flow: a failure is logged by its kind
+ * new workspace, the account's own read of its workspaces) never fails that flow: a failure is logged by its kind
  * alone, and the sweep (`chiefsOfStaffBackfilled`) makes it within a
  * minute, as it made one for every member who stood before there were any.
  */
@@ -23,6 +23,7 @@ import {
   ensureChiefOfStaff,
   membersWithoutChiefOfStaff,
   type WorkspaceMembership,
+  workspacesWithoutChiefOfStaff,
 } from "@repo/database/models/chief-of-staff";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
@@ -74,6 +75,26 @@ export function chiefOfStaffEnsured(
 ): Effect.Effect<void, never, DatabaseServices> {
   return catchAllButInterrupt(Effect.asVoid(madeChiefOfStaff(membership)), (cause) =>
     Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
+  );
+}
+
+/**
+ * The account's Chief of Staff made in each workspace it is in that it has
+ * none in, as its own read of its workspaces asks (`live-procedures.ts`),
+ * so an account that stood before there were any, or whose make was left
+ * undone, has one the moment it opens the app, wherever no sweep runs, as
+ * on a Preview. Note that once it has one everywhere this is one indexed
+ * read that finds none; a failure is logged and left to the sweep, never
+ * failing the read.
+ */
+export function chiefsOfStaffEnsuredFor(
+  userId: string,
+): Effect.Effect<void, never, DatabaseServices> {
+  return catchAllButInterrupt(
+    Effect.flatMap(workspacesWithoutChiefOfStaff(userId), (missing) =>
+      Effect.forEach(missing, chiefOfStaffEnsured, { discard: true }),
+    ),
+    (cause) => Effect.logWarning(`Chiefs of Staff not read: ${causeKind(cause)}`),
   );
 }
 

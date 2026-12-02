@@ -14,6 +14,7 @@ import {
   CHIEF_OF_STAFF_NAME,
   ensureChiefOfStaff,
   membersWithoutChiefOfStaff,
+  workspacesWithoutChiefOfStaff,
 } from "../chief-of-staff.js";
 
 /**
@@ -144,12 +145,18 @@ it.layer(getTestDB())("a member's Chief of Staff", (it) => {
       }),
   );
 
-  it.effect("is looked for, by the sweep's read, on the index it is unique on", () =>
-    Effect.gen(function* () {
-      const [planned] = yield* plansOf(membersWithoutChiefOfStaff(50));
+  it.effect(
+    "is looked for, by the sweep's read and an account's own, on the index it is unique on",
+    () =>
+      Effect.gen(function* () {
+        const planned = [
+          ...(yield* plansOf(membersWithoutChiefOfStaff(50))),
+          ...(yield* plansOf(workspacesWithoutChiefOfStaff("user-planned"))),
+        ];
 
-      assert.ok(planned);
-      assert.match(planned.plan, /agent_chief_of_staff/);
-    }),
+        assert.equal(planned.length, 2);
+
+        for (const { plan } of planned) assert.match(plan, /agent_chief_of_staff/);
+      }),
   );
 });

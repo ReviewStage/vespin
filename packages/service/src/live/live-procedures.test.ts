@@ -41,7 +41,7 @@ import {
 } from "@repo/database/models/task-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
-import { user } from "@repo/database/schemas/auth";
+import { member, user } from "@repo/database/schemas/auth";
 import { memoryRecall } from "@repo/database/schemas/memory";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
@@ -1757,6 +1757,45 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
       assert.equal(first.length, 1);
       assert.deepEqual(yield* workspaceIds, first, "a second read makes no second workspace");
     }),
+  );
+  it.effect(
+    "an account that stood before there were Chiefs of Staff finds one, its own, in each of its workspaces once it reads them, and only one",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const gus = yield* openUser;
+        const owner = yield* openUser;
+        const own = yield* openWorkspace(gus);
+        const joined = yield* openWorkspace(owner);
+        yield* joinWorkspace(joined, gus);
+        const path = "/api/live/workspaces";
+
+        const chiefs = db
+          .select({
+            organizationId: agentTable.organizationId,
+            servesUserId: agentTable.servesUserId,
+          })
+          .from(agentTable)
+          .where(eq(agentTable.userId, gus));
+
+        assert.deepEqual(yield* chiefs, []);
+        assert.equal((yield* ask({ bearer: gus, path })).status, HOSTED_HTTP_STATUS.OK);
+        assert.equal((yield* ask({ bearer: gus, path })).status, HOSTED_HTTP_STATUS.OK);
+
+        const made = yield* chiefs;
+
+        // Note that the read makes the account its personal workspace too, so each of its workspaces is read back.
+        const memberships = yield* db
+          .select({ organizationId: member.organizationId })
+          .from(member)
+          .where(eq(member.userId, gus));
+
+        const workspaceIds = memberships.map((each) => each.organizationId).toSorted();
+
+        assert.ok(workspaceIds.includes(own) && workspaceIds.includes(joined));
+        assert.deepEqual(made.map((chief) => chief.organizationId).toSorted(), workspaceIds);
+        assert.ok(made.every((chief) => chief.servesUserId === gus));
+      }),
   );
 });
 
