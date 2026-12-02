@@ -169,6 +169,14 @@ test.each([
   expect(window.shown).toBe(true);
 });
 
+test("a panel window whose launch is quit before its page draws stays unseen while the quit tears down", () => {
+  const { window } = drawnPanel();
+  quit.tearingDown = true;
+  vi.advanceTimersByTime(3_000);
+
+  expect(window.shown).toBe(false);
+});
+
 test("a panel whose renderer goes loads its page again after the pause, and says why", () => {
   const { window, gone } = drawnPanel();
   expect(window.loads).toBe(1);

@@ -479,7 +479,8 @@ export class PanelManager {
     this.#showOnDraw.set(window, () => {
       clearTimeout(unseen);
 
-      if (window.isDestroyed()) return;
+      // Note that a quit waiting on its teardown leaves the window as it stands, so a launch quit before it drew never flashes its window forward.
+      if (window.isDestroyed() || this.#closing()) return;
 
       if (placement.zoomed) window.maximize();
 
