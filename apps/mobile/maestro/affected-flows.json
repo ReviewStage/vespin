@@ -31,6 +31,7 @@
         "name": "iPhone Duo@27.2",
         "flows": ["duo-"],
         "paths": [
+          "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-thinking.yaml",
           "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",

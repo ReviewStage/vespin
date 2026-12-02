@@ -671,7 +671,10 @@ env:
 # The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
 # new agent and Rewind conversation to here, since the teammate's line
 # follows it. Note that its ⋯ is found as the "More" under the turn's last
-# words, because the page's own ⋯ in the bar is "More" too and stands first.
+# words, because the page's own ⋯ in the bar is "More" too and stands first;
+# and as the ⋯ beside the turn's own Share…, because on the folded Duo the
+# bar stands as a rail at the window's side, its ⋯ beside the words, and the
+# tap went to it and opened the page's menu (#11984's run 46847184625).
 # Note too that the words are scrolled to clear under the bar (`BELOW`), so
 # the row of acts under them stands well above the dock; a centered scroll
 # left the row under the dock's chips on the dark iPhone, where the tap
@@ -685,6 +688,7 @@ env:
 - tapOn:
     text: "More"
     below: ".*71 of the 120 invites sent were accepted.*"
+    rightOf: "Share…"
 - assertVisible: "Fork to new agent"
 - assertVisible: "Rewind conversation to here"
 - waitForAnimationToEnd:
