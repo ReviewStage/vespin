@@ -47,10 +47,11 @@ interface OpenLed {
 
 /**
  * The taps that led to a page, in the window laid as it first rendered,
- * where a row's or a dock capsule's pick reached JavaScript to open it: how
- * long from the touch that ended in the window just before the first pick
- * to the render (from the pick itself where event timing kept no such
- * touch), how many picks reached JavaScript, and what the first was on. A
+ * where a row's or a dock capsule's pick reached JavaScript to open it, of
+ * the latest run of picks on one kind of control: how long from the touch
+ * that ended in the window just before the run's first pick to the render
+ * (from the pick itself where event timing kept no such touch), how many
+ * picks of the run reached JavaScript, and what they were on. A
  * long wait from one pick is an open the app was slow to answer; several
  * picks are taps that queued behind it. None where no pick led to it, such
  * as a notification's open. Note that it is
@@ -59,14 +60,17 @@ interface OpenLed {
  */
 function openLed({ from, to }: LedWindow): OpenLed | undefined {
   const picks = picksBetween(from, to);
-  const firstPick = picks[0];
+  const lastPick = picks.at(-1);
 
-  if (firstPick === undefined) return undefined;
+  if (lastPick === undefined) return undefined;
+  // Note that only the latest run of picks on one kind of control led here, since a pick on another, such as a row on a page that counts no open of its own, pushed something else and must never lend this open its source or its wait.
+  const led = picks.slice(picks.findLastIndex((pick) => pick.from !== lastPick.from) + 1);
+  const firstPick = led[0] ?? lastPick;
   const tapAt = lastTouchBetween(from, firstPick.at) ?? firstPick.at;
 
   return {
     tap_ms: productOpenMilliseconds(to - tapAt),
-    presses: productLoadCount(picks.length),
+    presses: productLoadCount(led.length),
     opened_from: firstPick.from,
   };
 }
