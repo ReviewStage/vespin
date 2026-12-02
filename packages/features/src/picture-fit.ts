@@ -25,6 +25,8 @@ function qualityLadder(first: number): readonly number[] {
     ladder.push(Math.round(quality * 100) / 100);
   }
 
+  if (first > LEAST_QUALITY && ladder.at(-1) !== LEAST_QUALITY) ladder.push(LEAST_QUALITY);
+
   return ladder;
 }
 

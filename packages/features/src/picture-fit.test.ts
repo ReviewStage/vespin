@@ -15,8 +15,12 @@ describe("encodeWithin", () => {
     await expect(encodeWithin(encode, 600, 0.8)).resolves.toBe(base64Of(585));
   });
 
+  it("fits a picture that only meets the bound at the minimum quality", async () => {
+    await expect(encodeWithin(encode, 280, 0.85)).resolves.toBe(base64Of(270));
+  });
+
   it("answers the last try where no quality fits, so the bound still says it is too large", async () => {
-    // The least quality tried from 0.8 is 0.35, which weighs 315 bytes.
-    await expect(encodeWithin(encode, 100, 0.8)).resolves.toBe(base64Of(315));
+    // The minimum quality weighs 270 bytes.
+    await expect(encodeWithin(encode, 100, 0.8)).resolves.toBe(base64Of(270));
   });
 });

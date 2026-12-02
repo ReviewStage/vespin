@@ -55,6 +55,7 @@ describe("a scheduled automation's next run", () => {
 
     expect(refusal("every morning", "UTC")).toBe(SCHEDULE_REFUSAL.CRON);
     expect(refusal("0 0 9 * * *", "UTC")).toBe(SCHEDULE_REFUSAL.CRON);
+    expect(refusal("0 9 31 2 *", "UTC")).toBe(SCHEDULE_REFUSAL.CRON);
     expect(refusal(SCHEDULE_PRESET.DAILY, "Mars/Olympus_Mons")).toBe(SCHEDULE_REFUSAL.TIMEZONE);
     expect(refusal("* * * * *", "UTC")).toBe(SCHEDULE_REFUSAL.TOO_FREQUENT);
     expect(refusal("0,5 9 * * *", "UTC")).toBe(SCHEDULE_REFUSAL.TOO_FREQUENT);

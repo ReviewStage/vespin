@@ -65,6 +65,7 @@ test("a month and its day is the nearest such day, unless a year is written", ()
   assert.equal(startOf("2026-12-24"), "2026-12-24");
   assert.equal(startOf("12/31"), "2026-12-31");
   assert.equal(startOf("2/3/27"), "2027-02-03");
+  assert.equal(startOf("feb 29"), "2028-02-29");
   assert.equal(startOf("feb 30"), undefined);
   assert.equal(startOf("2026-02-29"), undefined);
   // A month's name alone names no day, so a person called May is not taken for one.
