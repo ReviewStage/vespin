@@ -86,7 +86,7 @@ import {
   type LiveActivityContentState,
   type LiveActivityManager,
 } from "@repo/features/live-activity-wire";
-import { agentName } from "@repo/features/model-label";
+import { agentName, providerOf } from "@repo/features/model-label";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Cause, Clock, Duration, Effect, Option } from "effect";
@@ -150,7 +150,7 @@ function epochSeconds(ms: number): number {
   return Math.floor(ms / 1000);
 }
 
-/** The running agents the activity lists, the newest turn first; an agent gone meanwhile is left out. */
+/** The running agents the activity lists, the newest turn first, each with the harness whose mark leads its row; an agent gone meanwhile is left out. */
 function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
   return Effect.gen(function* () {
     const shown = running.slice(0, LIVE_ACTIVITY_BOUNDS.MAX_AGENTS);
@@ -158,13 +158,16 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
     const listed = yield* Effect.forEach(shown, (turn) =>
       Effect.map(
         readAgent(userId, turn.agentId),
-        Option.map(
-          (agent): LiveActivityAgent => ({
+        Option.map((agent): LiveActivityAgent => {
+          const listed = {
             id: agent.id,
             title: clipped(agentName(agent), LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS),
             startedAt: turn.startedAt.getTime(),
-          }),
-        ),
+          };
+          const harness = providerOf(agent.model);
+
+          return harness === undefined ? listed : { ...listed, harness };
+        }),
       ),
     );
 

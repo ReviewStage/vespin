@@ -193,7 +193,9 @@ it.layer(getTestDB())("a member's live activity", (it) => {
             "content-state": {
               running: 1,
               waiting: 0,
-              agents: [{ id: first.agentId, title: "Fix the refresh", startedAt: 0 }],
+              agents: [
+                { id: first.agentId, title: "Fix the refresh", startedAt: 0, harness: "anthropic" },
+              ],
             },
             "stale-date": 900,
             alert: { title: "Fix the refresh", body: "Started working." },
@@ -225,8 +227,9 @@ it.layer(getTestDB())("a member's live activity", (it) => {
                   id: second.agentId,
                   title: "Ship the invitations",
                   startedAt: 60_000,
+                  harness: "anthropic",
                 },
-                { id: first.agentId, title: "Fix the refresh", startedAt: 0 },
+                { id: first.agentId, title: "Fix the refresh", startedAt: 0, harness: "anthropic" },
               ],
             },
             "stale-date": 960,
@@ -288,7 +291,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
               { id: triage.id, name: "Triage desk", face: triage.face, working: 1 },
             ],
             unmanaged: [
-              { id: loose.agentId, title: "Answer the reviewers", startedAt: loose.startedAt },
+              {
+                id: loose.agentId,
+                title: "Answer the reviewers",
+                startedAt: loose.startedAt,
+                harness: "anthropic",
+              },
             ],
           },
         );

@@ -26,6 +26,7 @@ import {
   liveActivityContentStateSchema,
 } from "@repo/features/live-activity-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -45,23 +46,26 @@ const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000
 /** The fixture's activity once none works, as the service's end leaves it: none running, none listed, and the working fixture's one ask still waiting, so both of the header's labels stand where they stood. */
 const FIXTURE_DONE_STATE: LiveActivityContentState = { running: 0, waiting: 1, agents: [] };
 
-/** The fixture's three agents, the newest turn first, as of `now`. */
+/** The fixture's three agents, the newest turn first, each in a harness of its own so the shots draw each kind of tile, as of `now`. */
 function fixtureAgents(now: number): LiveActivityContentState["agents"] {
   return [
     {
       id: "fixture-live-activity-invites",
       title: "Resend expired invites",
       startedAt: now - FIXTURE_TURN_AGES.INVITES,
+      harness: MODEL_PROVIDER.ANTHROPIC,
     },
     {
       id: "fixture-live-activity-refresh",
       title: "Fix the token refresh",
       startedAt: now - FIXTURE_TURN_AGES.REFRESH,
+      harness: MODEL_PROVIDER.OPENAI,
     },
     {
       id: "fixture-live-activity-activities",
       title: "Add Live Activities",
       startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+      harness: MODEL_PROVIDER.CURSOR,
     },
   ];
 }

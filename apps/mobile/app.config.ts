@@ -241,6 +241,8 @@ type AppExtension = {
   readonly SYMBOLS?: readonly string[];
   /** Whether its catalog holds a Manager's faces and their fills, as the app's does (`writeManagerFaces`). */
   readonly MANAGER_FACES?: boolean;
+  /** The app's own vector images (`IMAGE_SETS`) its catalog holds too, by name. */
+  readonly IMAGES?: readonly (typeof IMAGE_SETS)[number]["NAME"][];
   readonly ENTITLEMENTS?: Readonly<Record<string, PlistValue>>;
   readonly INFO?: Readonly<Record<string, PlistValue>>;
   /**
@@ -336,9 +338,11 @@ const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as cons
 // ones, as the app's are: the Inbox's, the asks' Split, SquareCheck and
 // PenLine, as the app's Inbox row leads them, and a call's waveform, mutes,
 // and hang-up, as its card draws them, End call in the danger red; the
-// agents' working and done marks are the panel's own status marks; and
-// a Manager's faces are the app's own, with the hairline an emoji face's
-// disc wears in the light.
+// agents' working and done marks are the panel's own status marks; an
+// agent's row leads with the app's agent tile, its harness's mark on the
+// well, or the HardHat where the harness is not known; and a Manager's
+// faces are the app's own, with the hairline an emoji face's disc wears in
+// the light.
 const LIVE_ACTIVITY: AppExtension = {
   TARGET: "AgentsLiveActivity",
   BUNDLE_IDENTIFIER: `${BUNDLE_IDENTIFIER}.AgentsLiveActivity`,
@@ -363,10 +367,12 @@ const LIVE_ACTIVITY: AppExtension = {
     TextMuted: "TEXT_MUTED",
     Danger: "DANGER_FILL",
     ManagerFaceEdge: "CHIP_EDGE_STRONG",
+    Well: "WELL",
   },
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
+    "HardHat",
     "Split",
     "SquareCheck",
     "PenLine",
@@ -379,6 +385,7 @@ const LIVE_ACTIVITY: AppExtension = {
     "SquarePen",
   ],
   MANAGER_FACES: true,
+  IMAGES: ["ClaudeMark", "OpenAIMark", "CursorMark", "GeminiMark"],
   ENTITLEMENTS: APP_GROUP_ENTITLEMENTS,
 };
 
@@ -713,7 +720,8 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
     throw new Error(`${extension.TARGET} names symbols with no template: ${missing.join(", ")}`);
 
   const faces = extension.MANAGER_FACES === true;
-  const catalogued = colors.length > 0 || symbols.length > 0 || faces;
+  const images = IMAGE_SETS.filter(({ NAME }) => (extension.IMAGES ?? []).includes(NAME));
+  const catalogued = colors.length > 0 || symbols.length > 0 || faces || images.length > 0;
 
   const written = withDangerousMod(config, [
     "ios",
@@ -755,6 +763,9 @@ const withAppExtension = (config: ExpoConfig, extension: AppExtension): ExpoConf
 
       if (faces)
         writeManagerFaces(join(folder, extensionCatalogName(extension)), projectRoot, true);
+
+      for (const set of images)
+        writeImageSet(join(folder, extensionCatalogName(extension)), set, projectRoot);
 
       return modConfig;
     },
@@ -937,6 +948,38 @@ const writeManagerFaces = (catalog: string, projectRoot: string, fills = false) 
 /** One appearance's SVG: a file of the brand's, or drawn here. */
 type ImageSource = { readonly FILE: string } | { readonly SVG: string };
 
+// One of `IMAGE_SETS` as a vector image set of the asset catalog given, its
+// dark appearance beside its light one where it has one.
+const writeImageSet = (catalog: string, set: (typeof IMAGE_SETS)[number], projectRoot: string) => {
+  const svgOf = (source: ImageSource) =>
+    "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
+
+  const imageSet = join(catalog, `${set.NAME}.imageset`);
+  mkdirSync(imageSet, { recursive: true });
+
+  const appearances = [
+    { file: `${set.NAME}.svg`, source: set.LIGHT, dark: false },
+    ...("DARK" in set ? [{ file: `${set.NAME}-dark.svg`, source: set.DARK, dark: true }] : []),
+  ];
+
+  for (const { file, source } of appearances) writeFileSync(join(imageSet, file), svgOf(source));
+
+  const contents = {
+    images: appearances.map(({ file, dark }) => ({
+      ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
+      filename: file,
+      idiom: "universal",
+    })),
+    info: { author: "xcode", version: 1 },
+    properties: {
+      "preserves-vector-representation": true,
+      "template-rendering-intent": set.TEMPLATE ? "template" : "original",
+    },
+  };
+
+  writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+};
+
 // Each of `IMAGE_SETS` as a vector image set of the asset catalog, its dark
 // appearance beside its light one where it has one, and every one of Lucide's
 // glyphs as a symbol set, a custom SF Symbol from the brand's outlined
@@ -952,38 +995,7 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
       const { projectRoot } = modConfig.modRequest;
       const catalog = join(IOSConfig.Paths.getSourceRoot(projectRoot), "Images.xcassets");
 
-      const svgOf = (source: ImageSource) =>
-        "FILE" in source ? readFileSync(join(projectRoot, source.FILE), "utf8") : source.SVG;
-
-      for (const set of IMAGE_SETS) {
-        const imageSet = join(catalog, `${set.NAME}.imageset`);
-        mkdirSync(imageSet, { recursive: true });
-
-        const appearances = [
-          { file: `${set.NAME}.svg`, source: set.LIGHT, dark: false },
-          ...("DARK" in set
-            ? [{ file: `${set.NAME}-dark.svg`, source: set.DARK, dark: true }]
-            : []),
-        ];
-
-        for (const { file, source } of appearances)
-          writeFileSync(join(imageSet, file), svgOf(source));
-
-        const contents = {
-          images: appearances.map(({ file, dark }) => ({
-            ...(dark && { appearances: [{ appearance: "luminosity", value: "dark" }] }),
-            filename: file,
-            idiom: "universal",
-          })),
-          info: { author: "xcode", version: 1 },
-          properties: {
-            "preserves-vector-representation": true,
-            "template-rendering-intent": set.TEMPLATE ? "template" : "original",
-          },
-        };
-
-        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
-      }
+      for (const set of IMAGE_SETS) writeImageSet(catalog, set, projectRoot);
 
       const marksFolder = join(catalog, INTEGRATION_MARKS_FOLDER);
       mkdirSync(marksFolder, { recursive: true });

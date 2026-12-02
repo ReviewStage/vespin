@@ -32,6 +32,8 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var title: String
     /// When its turn began, in epoch milliseconds.
     var startedAt: Double
+    /// The provider whose harness it runs in (`MODEL_PROVIDER`), whose mark leads its row; none where it is not known, or from a service before it.
+    var harness: String?
 
     var turnStart: Date { Date(timeIntervalSince1970: startedAt / 1000) }
   }

@@ -30,6 +30,7 @@
 
 import { Schema as EffectSchema } from "effect";
 import { managerFaceSchema } from "./manager-face.js";
+import { modelProviderSchema } from "./models-wire.js";
 import { pushDeviceTokenSchema, pushEnvironmentSchema } from "./push-device-wire.js";
 
 /** The activity's type as the widget's Swift names it, which a push-to-start's `attributes-type` says; its `attributes` are empty, since one activity covers every running agent. */
@@ -55,6 +56,8 @@ const liveActivityAgentSchema = EffectSchema.Struct({
   title: EffectSchema.String.check(EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS)),
   /** When its running turn started, in epoch milliseconds, from which the widget counts the time elapsed. */
   startedAt: EffectSchema.Number.check(EffectSchema.isGreaterThanOrEqualTo(0)),
+  /** The provider whose harness it runs in, whose mark leads its row as the app's agent tile leads it; none where its model names no provider, and from a service before it. */
+  harness: EffectSchema.optionalKey(modelProviderSchema),
 });
 
 export type LiveActivityAgent = typeof liveActivityAgentSchema.Type;

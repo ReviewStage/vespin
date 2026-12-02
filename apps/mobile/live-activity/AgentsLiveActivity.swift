@@ -10,7 +10,8 @@
 // Manager the member sees, each its own row, in four rows at most
 // (`ManagedList`); where none works under a Manager, or a service from
 // before Managers pushed it, they list up to three agents. An agent's row
-// holds its title and the time its turn has run, and no control: stopping
+// holds its harness's tile (`AgentTileMark`), its title, and the time its
+// turn has run, and no control: stopping
 // an agent is a press on its page in the app. Every such
 // time is an `ElapsedTime`, which fits its
 // widest reading and reads hours and minutes once the screen dims. While
@@ -305,14 +306,56 @@ struct AgentRow: View {
   let agent: AgentsActivityAttributes.Agent
 
   var body: some View {
-    HStack(spacing: 4) {
-      Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
-      Spacer(minLength: 4)
-      ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
-        .contentTransition(.numericText(countsDown: false))
-        .font(.caption)
-        .foregroundStyle(.secondary)
+    // Note that the tile stands where a Manager's row stands its face, at the same side and gap, so the titles of both kinds line up.
+    HStack(spacing: 8) {
+      AgentTileMark(harness: agent.harness, size: ManagerRow.faceSide)
+      HStack(spacing: 4) {
+        Text(agent.title).font(.subheadline.weight(.medium)).lineLimit(1)
+        Spacer(minLength: 4)
+        ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .trailing)
+          .contentTransition(.numericText(countsDown: false))
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     }
+  }
+}
+
+/// An agent's tile, as the app's rows lead an agent with it (`@repo/ui-native`'s `AgentTile`): a rounded square on the well, the mark of the harness it runs in on it, Claude's spark and Gemini's in their own colors and OpenAI's blossom and Cursor's cube in the ink, or the agents' HardHat where the harness is not known. It is never heard, as the app's is not, since it stands beside the title it leads.
+struct AgentTileMark: View {
+  /// How round the tile's corners stand, and how much of it a mark or the HardHat fills, of its side, as the app's tile (`TILE_ROUNDING`, `TILE_MARK_SCALE`, `TILE_GLYPH_SCALE`).
+  static let rounding: CGFloat = 0.28
+  static let markScale: CGFloat = 0.72
+  static let glyphScale: CGFloat = 0.5
+
+  /// Each harness's mark, by its provider, as the app's catalog names them (`HARNESS_MARK_ASSET`).
+  static let marks = [
+    "anthropic": "ClaudeMark",
+    "openai": "OpenAIMark",
+    "cursor": "CursorMark",
+    "google": "GeminiMark",
+  ]
+
+  let harness: String?
+  let size: CGFloat
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: size * Self.rounding).fill(Color("Well"))
+      if let mark = harness.flatMap({ Self.marks[$0] }) {
+        Image(mark)
+          .resizable()
+          .scaledToFit()
+          .frame(width: size * Self.markScale, height: size * Self.markScale)
+          .foregroundStyle(Color("Text"))
+      } else {
+        Image("HardHat")
+          .font(.system(size: size * Self.glyphScale))
+          .foregroundStyle(Color("Text"))
+      }
+    }
+    .frame(width: size, height: size)
+    .accessibilityHidden(true)
   }
 }
 
@@ -457,10 +500,10 @@ extension AgentsActivityAttributes.ContentState {
     agents: [
       .init(
         id: "a1", title: "Fix the token refresh",
-        startedAt: Date.now.addingTimeInterval(-94).timeIntervalSince1970 * 1000),
+        startedAt: Date.now.addingTimeInterval(-94).timeIntervalSince1970 * 1000, harness: "anthropic"),
       .init(
         id: "a2", title: "Add Live Activities",
-        startedAt: Date.now.addingTimeInterval(-612).timeIntervalSince1970 * 1000),
+        startedAt: Date.now.addingTimeInterval(-612).timeIntervalSince1970 * 1000, harness: "openai"),
       .init(
         id: "a3", title: "Resend expired invites",
         startedAt: Date.now.addingTimeInterval(-8).timeIntervalSince1970 * 1000),
