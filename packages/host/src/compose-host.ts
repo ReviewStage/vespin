@@ -462,6 +462,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         focus,
         pool,
+        held: local?.held,
         client: new HostedIntegrationsClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -494,6 +495,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
         taskListKinds: listKinds,
+        held: local?.held,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -563,6 +565,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         focus,
         keptModels: keptModelsOf(settings),
         held: local?.held,
+        // Note that only a platform keeping collections on disk, the phone, keeps the Manager threads page, since its screens read the read's standing and the desktop's panel does not yet.
+        keptManagerThreads: local?.keepsCollections === true ? local.held : undefined,
+        // Note that only a platform keeping collections on disk, the iPhone, keeps the pull requests' parts, since the panel draws a kept read as the service's answer.
+        keptPullRequests: local?.keepsCollections === true ? local.held : undefined,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -622,6 +628,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
+        held: local?.held,
       }),
     );
 
@@ -631,6 +638,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
+        held: local?.held,
         client: new HostedAutomationClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -644,6 +652,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
+        held: local?.held,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -855,6 +864,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         // Note that where the platform keeps the Inbox on disk, as the iPhone does, its follow opens first, so its kept rows draw and its catch-up goes out behind no other concern, a step that never ends among them; a host keeping it whole opens it with the agents, after the tasks its kept holders are written from.
         if (local?.keepsCollections === true) yield* agents.openInbox;
 
+        // Note that the small kept lists are laid before the task list stands, which reads every kept task, so the switcher, the sidebar, Search, and the Tasks tab's view draw from the device rather than waiting on it.
+        yield* workspaces.laid;
+        yield* accountAsks.laid;
+        yield* automations.open;
         yield* tasks.open;
         yield* passed(GATE_STEP.TASKS);
         yield* workspaces.open;
@@ -862,7 +875,6 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* agents.open;
         yield* passed(GATE_STEP.AGENTS);
         yield* accountAsks.open;
-        yield* automations.open;
         yield* integrations.open;
         yield* installedSkills.open;
         yield* passed(GATE_STEP.OPEN);

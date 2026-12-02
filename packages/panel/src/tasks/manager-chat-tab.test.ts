@@ -2,6 +2,8 @@
 
 import assert from "node:assert/strict";
 import type { ApprovalAnswerRequest } from "@repo/features/agent-approval-wire";
+import { type AgentBoot, BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
+import { BOOT_WORDS, bootFailedWords } from "@repo/features/agent-boot-words";
 import {
   AGENT_CALL_FAILURE,
   type AgentMarkReadParams,
@@ -14,11 +16,13 @@ import {
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_REACTION_REFUSED_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -33,9 +37,11 @@ import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
-import { managerChatQuery, managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
+import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { ShellRoomContext } from "../stage-room.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { copyingInto, fakeAppPlatform } from "../testing/app-platform.js";
 import { handMembers, handState } from "../testing/app-state.js";
@@ -52,6 +58,8 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
+import { appStateQuery } from "../use-app-state.js";
+import { askChiefComposer } from "./chief-composer.js";
 import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider } from "./manager-chat-threads.js";
 
@@ -92,6 +100,20 @@ const MANAGER: AgentSummary = {
 };
 
 /** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+
+/** Lays the Manager's chat over the window's document with `messages`, newest first, as the host lays an answer of its read. */
+function layChat(messages: readonly ManagerChatLiveMessage[]): void {
+  testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
+    document === undefined
+      ? undefined
+      : {
+          ...document,
+          version: document.version + 1,
+          [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages, sending: [] } } },
+        },
+  );
+}
+
 function pressWords(scope: Element, words: string): void {
   const button =
     [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
@@ -191,6 +213,8 @@ async function drawChat(
     readonly manager?: AgentSummary;
     readonly sending?: readonly ManagerChatSending[];
     readonly transcript?: readonly AgentTranscriptMessage[];
+    /** The Manager's first launch as its transcript's page carries it; none once it settled. */
+    readonly boot?: AgentBoot;
     readonly opened?: string;
     /** Where the page older than `rows` stands, where the chat's start is not read. */
     readonly before?: number;
@@ -210,6 +234,10 @@ async function drawChat(
     readonly openedMark?: NewLineMark;
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
     readonly linkedUnder?: string;
+    /** The catalog as last read, which says whether anything of the reader's runs the Manager's model; unread where none is named. */
+    readonly models?: readonly CatalogModel[];
+    /** The room the panel's stage gives; wide where none is named. */
+    readonly room?: ShellRoom;
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -290,12 +318,14 @@ async function drawChat(
       cursor: "1:0",
       status: AGENT_STATUS.COMPLETED,
       title: null,
+      ...(held.boot === undefined ? undefined : { boot: held.boot }),
     },
   ]);
 
   const control = agentsControl({
     agents: [manager],
     me: DEAN.userId,
+    models: held.models,
     onAnswerApproval: (_agentId, approvalId, request) => {
       answered.push(request);
 
@@ -310,28 +340,32 @@ async function drawChat(
     root.render(
       withQueryClient(
         createElement(
-          OpenPersonProvider,
-          { value: (userId: string) => people.push(userId) },
-          createElement(MemberDirectory, {
-            workspace: { id: "workspace-acme", memberCount: 2 },
-            readerId: DEAN.userId,
-            children: createElement(
-              LinkWorkspaceProvider,
-              { value: held.linkedUnder },
-              createElement(
-                FindScope,
-                { active: held.findable === true, subject: { agent: manager.id } },
-                createElement(ChatBesideThread, {
-                  agent: manager,
-                  control,
-                  opened: held.opened,
-                  alone: held.alone === true,
-                  openedMark: held.openedMark,
-                }),
-                createElement(ToastHost),
+          ShellRoomContext,
+          { value: held.room ?? SHELL_ROOM.WIDE },
+          createElement(
+            OpenPersonProvider,
+            { value: (userId: string) => people.push(userId) },
+            createElement(MemberDirectory, {
+              workspace: { id: "workspace-acme", memberCount: 2 },
+              readerId: DEAN.userId,
+              children: createElement(
+                LinkWorkspaceProvider,
+                { value: held.linkedUnder },
+                createElement(
+                  FindScope,
+                  { active: held.findable === true, subject: { agent: manager.id } },
+                  createElement(ChatBesideThread, {
+                    agent: manager,
+                    control,
+                    opened: held.opened,
+                    alone: held.alone === true,
+                    openedMark: held.openedMark,
+                  }),
+                  createElement(ToastHost),
+                ),
               ),
-            ),
-          }),
+            }),
+          ),
         ),
       ),
     ),
@@ -423,6 +457,70 @@ test("each message is a row under its sender's name where their run opens, a tea
 
   assert.deepEqual(sent, ["And the nightly?"]);
   assert.deepEqual(threads, ["first"]);
+});
+
+test("the reader's own Chief of Staff's chat opens on a card asking for an agent where nothing of theirs runs its model, holding Send, and a shared Manager's on neither", async () => {
+  const unpaid: readonly CatalogModel[] = [
+    {
+      id: MANAGER.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["high"],
+      credentialMissing: true,
+    },
+  ];
+
+  const chief = {
+    ...MANAGER,
+    id: "5d2b7c1e-8a4f-4e3b-9c6d-2f1a0b9e8d7c",
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  };
+
+  const own = await drawChat([], { manager: chief, models: unpaid });
+  typeInComposer(own.container, "Read the repo");
+  pressInComposer(own.container, "Enter");
+  await settleQueries();
+
+  const ownSaid = {
+    card: own.container.textContent?.includes("Connect an agent so your Chief of Staff can work"),
+    sent: own.sent,
+  };
+
+  act(() => own.root.unmount());
+  own.container.remove();
+
+  const shared = await drawChat([], { models: unpaid });
+  typeInComposer(shared.container, "Read the repo");
+  pressInComposer(shared.container, "Enter");
+  await settleQueries();
+
+  assert.deepEqual(ownSaid, { card: true, sent: [] });
+  assert.deepEqual(
+    {
+      card: shared.container.textContent?.includes("Chief of Staff"),
+      sent: shared.sent,
+    },
+    { card: false, sent: ["Read the repo"] },
+  );
+});
+
+test("⌘N's ask made as a phone moves to the reader's own Chief of Staff hands its box the caret once the chat it opens stands", async () => {
+  const chief = {
+    ...MANAGER,
+    id: "6e3c8d2f-9b5a-4f4c-8d7e-3a2b1c0d9e8f",
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  };
+
+  askChiefComposer();
+  const { container } = await drawChat([], { manager: chief, room: SHELL_ROOM.NARROW });
+
+  await vi.waitFor(() =>
+    assert.equal(
+      container.querySelector(".ProseMirror")?.contains(document.activeElement),
+      true,
+      "the box holds the caret",
+    ),
+  );
 });
 
 test("a message's menu, a right-click or a long press, leads with its reactions, then Reply in thread, which opens its thread beside the chat", async () => {
@@ -696,12 +794,7 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
   const reply = async (id: string, seq: number) => {
     thread.push({ ...row(id, seq, "The web app's.", CHARLES), threadRoot: "first" });
 
-    act(() =>
-      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
-        messages: thread.toReversed(),
-        sending: [],
-      }),
-    );
+    act(() => layChat(thread.toReversed()));
     await settleQueries();
   };
 
@@ -883,10 +976,7 @@ test.each(THREAD_OPENINGS)(
     // The tab's look reads the thread through, the chat delivers every reply, and Charles replies after.
     thread.push({ ...row("again", 3, "The web app's.", CHARLES), threadRoot: "first" });
     act(() => {
-      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
-        messages: thread.toReversed(),
-        sending: [],
-      });
+      layChat(thread.toReversed());
       testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
         threads: [view(2_500)],
       });
@@ -961,6 +1051,31 @@ test("a message on its way stands in its sender's run as its row will, under the
   assert.equal(
     container.querySelector('[role="log"] [data-manager-working]')?.textContent,
     "Iris is working…",
+  );
+});
+
+test("a Manager's first message waiting for its workspace's drive says Building… in the working line's place", async () => {
+  const { container } = await drawChat([row("ask", 1, "What's open?", DEAN)], {
+    manager: { ...MANAGER, status: AGENT_STATUS.STARTING, turnId: null },
+    boot: { phase: BOOT_PHASE.STARTING, since: 1_000, building: true },
+  });
+
+  assert.ok(container.textContent?.includes(BOOT_WORDS.BUILDING));
+  assert.equal(container.querySelector('[role="log"] [data-manager-working]'), null);
+});
+
+test("a Manager's first launch that failed says why after the messages, with Retry", async () => {
+  const failed = await drawChat([row("ask", 1, "What's open?", DEAN)], {
+    boot: { phase: BOOT_PHASE.FAILED, since: 1_000, failure: BOOT_FAILURE.MACHINE_UNAVAILABLE },
+  });
+
+  assert.ok(
+    failed.container.textContent?.includes(bootFailedWords(BOOT_FAILURE.MACHINE_UNAVAILABLE)),
+  );
+  assert.ok(
+    [...failed.container.querySelectorAll("button")].some(
+      (each) => each.textContent === BOOT_WORDS.RETRY,
+    ),
   );
 });
 

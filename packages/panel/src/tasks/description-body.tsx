@@ -15,16 +15,14 @@ import {
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { agoText, dateOfText, momentText, sinceText } from "@repo/features/time-format";
-import { readingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Button,
   DocumentRule,
   EDITABLE_BLOCK_CLASS,
+  ErrorState,
   IconButton,
   SavedTick,
-  Skeleton,
-  SkeletonRegion,
   STATUS_TONE,
   TEXT_BUTTON_LINES,
   TEXT_TONE,
@@ -61,6 +59,7 @@ import {
   type DescriptionEditorHandle,
   HISTORY_STEP,
 } from "../description-editor/contract.js";
+import { unreadShown } from "../failure-report.js";
 import { useEditedLinksHost } from "../link-menu.js";
 import {
   type LinkDrawer,
@@ -553,11 +552,8 @@ const BODY_CLASS = "description-body";
  */
 const HEAD_KEY = "head";
 
-/** What the description's placeholder says to a reader. */
-const DESCRIPTION_LOADING_LABEL = readingWords("the description");
-
-/** How wide each line of the description's text stands while it is read: a paragraph's, the last line short. */
-const TEXT_LINE_WIDTHS = ["96%", "90%", "94%", "62%"] as const;
+/** What the description says where it was never read on this device and its read failed. */
+const DESCRIPTION_FAILED_LINE = "The description could not be read.";
 
 type UnitsAfterResult = { readonly views: readonly UnitView[]; readonly nextId: number };
 
@@ -1120,17 +1116,19 @@ function DescriptionBodyColumn({
 }
 
 /**
- * A task's description while it is read, drawn from its row in the list: its
- * path, its title and its standing chips, and what the page draws at its head,
- * its agents and its pages, which stand at once since none of them waits on
- * the description, over its text's lines held, so the description lands in
- * place under them. Note that the add menu hangs nowhere yet, because the row
- * names none of the task's blocks.
+ * A task's description never read on this device, drawn from its row in
+ * the list: its path, its title and its standing chips, and what the page
+ * draws at its head, its agents and its pages, which stand at once since
+ * none of them waits on the description, over no text until its read lands
+ * in place under them, or, where that read failed (`onRetry`), Try again in
+ * the text's place. Note that the add menu hangs nowhere yet, because the
+ * row names none of the task's blocks.
  */
-export function DescriptionBodySkeleton({
+export function ListedDescriptionBody({
   task,
   standing,
   head,
+  onRetry,
 }: {
   /** The task as the list holds it. */
   task: TaskSummary;
@@ -1138,6 +1136,8 @@ export function DescriptionBodySkeleton({
   standing?: TaskStandingDoor | undefined;
   /** What the task's own page draws at the head of its text, as `DescriptionBody`'s `head`. */
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
+  /** Reads the description again, where its read failed; none while it is read. */
+  onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
   const scroller = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -1153,11 +1153,11 @@ export function DescriptionBodySkeleton({
         )}
         <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
         <DocumentRule />
-        <SkeletonRegion label={DESCRIPTION_LOADING_LABEL}>
-          {TEXT_LINE_WIDTHS.map((width) => (
-            <Skeleton key={width} width={width} />
-          ))}
-        </SkeletonRegion>
+        {onRetry === undefined ? null : (
+          <ErrorState failure={unreadShown(FAILURE_SURFACE.TASK_DOCUMENT_READ)} onRetry={onRetry}>
+            {DESCRIPTION_FAILED_LINE}
+          </ErrorState>
+        )}
       </DescriptionBodyColumn>
     </DocumentScroll>
   );

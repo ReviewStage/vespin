@@ -1,17 +1,3 @@
-/**
- * sounds-procedures.ts -- the sounds an account keeps of its own: one's clip read back, one added under its name, renamed, and removed, and one chosen for either of its two sounds.
- *
- * Each resolves the caller before it touches a row, and every row it
- * touches is the caller's own, so no account reads, renames, removes, or
- * chooses another's sound: one of another account's answers as one that is
- * not there. An add reads the clip off its `data:` URL as the wire does
- * (`@repo/features/sound-clip-wire`), its type sniffed from its bytes, and
- * refuses one that does not read as invalid. No bound is set on how many
- * sounds an account keeps or how long one plays; a clip is held only to the
- * bytes a request can carry. Nothing of a sound, its bytes, its name, or
- * its hash, is counted, traced, or logged here.
- */
-
 import {
   addSound,
   chooseSound,
@@ -29,12 +15,10 @@ import {
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 
-/** What the sounds' procedures reach beyond the store: who the bearer is. */
 export interface SoundsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-/** What a removal answers: the sound is no longer kept. */
 const GONE = { sound: null } as const;
 
 export function soundsProcedures(seams: SoundsProcedureSeams) {

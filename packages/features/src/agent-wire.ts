@@ -119,6 +119,8 @@ export const AGENT_BOUNDS = {
   MAX_SERVER_CHARS: 64,
   /** The most messages one page of a transcript carries; a page with fewer holds everything past its cursor as the transcript stood when it was read. */
   MESSAGES_PAGE: 200,
+  /** The most messages a transcript's newest page carries, the page a tab opens on, below which every page carries `MESSAGES_PAGE`; a device keeps no fewer of a transcript's newest messages than this across a launch, so the page that replaces them draws nothing above them. */
+  NEWEST_PAGE: 50,
   /**
    * The most characters a tool part's output, as JSON text, or a reasoning
    * part's words may spell on a transcript page a reader asked cut: past it
@@ -267,6 +269,19 @@ export const AGENT_KIND = {
 } as const;
 
 export type AgentKind = (typeof AGENT_KIND)[keyof typeof AGENT_KIND];
+
+/**
+ * What part a Manager plays for one member beyond the workspace's shared
+ * Managers: a member's Chief of Staff, their own Manager, which serves that
+ * member alone and is never listed among the shared ones. A Manager with no
+ * role is a shared one, and a coder never has one. The member it serves is
+ * kept by the service alone, never on the wire.
+ */
+export const MANAGER_ROLE = {
+  CHIEF_OF_STAFF: "chief_of_staff",
+} as const;
+
+export type ManagerRole = (typeof MANAGER_ROLE)[keyof typeof MANAGER_ROLE];
 
 /**
  * What outside the app an agent was started from, which a list marks it by:
@@ -1375,6 +1390,8 @@ export const agentSummarySchema = EffectSchema.Struct({
   kind: optionalReadingUnknown(EffectSchema.Literal(AGENT_KIND.MANAGER)),
   /** A Manager's face (`@repo/features/manager-face`), which the service picked as it was made; absent for a coder, and from a service older than it. */
   face: EffectSchema.optionalKey(managerFaceSchema),
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a Chief of Staff; absent for a shared Manager, a coder, and from a service older than it, as a role this build does not know reads. */
+  managerRole: optionalReadingUnknown(EffectSchema.Literals(Object.values(MANAGER_ROLE))),
   /** How far the reader read the agent (`read-mark.ts`), the service's instant: a Manager's chat, else its start; for a coder, carried by the task list's row alone (`listedAgentOf`), which the Inbox feed reads an agent that failed by; absent from a service older than it. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   /** That the reader marked the agent unread (Mark as unread) and has not read it since, which reads it unread whoever wrote after `readThrough`; for a coder, carried by the task list's row alone; absent otherwise, and from a service older than it. */

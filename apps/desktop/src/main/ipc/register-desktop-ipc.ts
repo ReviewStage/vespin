@@ -212,6 +212,9 @@ export function registerDesktopIpc(services: DesktopServices): void {
     ...windowSurfaceReports({ recordProductEvent }),
     reportOnline: (_context, online) => services.tellOnline(online),
     notifyReady: async (context) => {
+      // Note that only a panel's first frame is heard: the call window shows itself on its own terms.
+      if (!panels.owns(context.sender)) return;
+      panels.drawn(context.sender);
       windows.panelReady();
 
       if (!launch.captureOutput) return;

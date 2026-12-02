@@ -37,8 +37,9 @@
  * so the page come back to by any door, Back among them, stands as it was
  * left, a thread since gone shut quietly. While Messages shows, the page marks itself a chat (`data-chat`), so
  * both sides' bubbles stand at one width, and take the column in a phone's
- * room, as desktop.css says. The agent is read from the task list where
- * it carries it, and else once by its id.
+ * room, as desktop.css says. The agent is drawn from the task list's row
+ * where it holds one, kept or live, and else read once by its id, once the
+ * list is drawn without it.
  * Until then the page stands in a Manager's own shape saying Reading, its
  * head, its views' row, and its chat's last messages over its box, since a
  * Manager is the agent on no task the window opens; an
@@ -77,6 +78,7 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
+  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -110,7 +112,7 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
@@ -126,6 +128,8 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentName } from "../tasks/agent-model.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
+import { useChiefAsks } from "../tasks/chief-composer.js";
+import { isOwnChiefOfStaff } from "../tasks/chief-setup.js";
 import { OptionKeysContext, useOptionKeysIn } from "../tasks/inbox-ask-controls.js";
 import { useInboxResolver } from "../tasks/inbox-close.js";
 import { ManagerInboxFeed } from "../tasks/inbox-feed.js";
@@ -145,6 +149,7 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
@@ -258,12 +263,19 @@ function placeFound(agent: ListedAgent): AgentFound {
   return agent.taskId === null ? { agent } : { taskId: agent.taskId };
 }
 
-/** The agent of `agentId` as the task list carries it, else as its one read by its id answered. */
+/**
+ * The agent of `agentId` as the task list holds it, kept from a launch
+ * before or followed live, else as its one read by its id answered. Note
+ * that the row draws the page whatever the list says of itself, so a
+ * Manager the device kept draws in the page's first frame; and that the
+ * agent's own read is asked only once the list is drawn without it, or its
+ * read failed, so it never races the list's own rows landing.
+ */
 function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
   // Note that the agent is read by its id alone, so a step of any other agent's turn draws the page nothing.
-  const row = useTaskListRow(useTaskListCollections().agents, agentId);
-  const listed = tasks.agentsCarried ? row : undefined;
-  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: listed === undefined });
+  const listed = useTaskListRow(useTaskListCollections().agents, agentId);
+  const unlisted = listed === undefined && (tasks.agentsCarried || tasks.listFailed);
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: unlisted });
 
   if (listed !== undefined) return placeFound(listed);
 
@@ -506,7 +518,8 @@ function OwnAgentHead({
       ) : (
         <PhoneHead
           place={PHONE_PLACE}
-          start={<PhoneBack back={away} />}
+          // Note that the reader's own Chief of Staff is a phone's first place, under its places bar (`mobile-bar.tsx`), so it has no way back.
+          start={isOwnChiefOfStaff(agent, tasks.me) ? null : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
           end={more}
@@ -628,6 +641,8 @@ function OwnAgentPage({
   const setView = (next: ManagerView) => held.view.setState(() => next);
   // Note that a page narrowed to a phone's room while another view stood goes back to the chat, which no row leads away from there.
   const view = tabbed ? chosenView : MANAGER_VIEW.MESSAGES;
+  // Note that ⌘N on the reader's own Chief of Staff's page goes back to its chat, whose box it hands the caret (`chief-composer.ts`).
+  useChiefAsks(() => setView(MANAGER_VIEW.MESSAGES), manager && isOwnChiefOfStaff(agent, tasks.me));
   // A link to one of the Manager's messages goes back to its chat, where the message is landed on.
   const messageAsked = useMessageAsked(agent.id);
 
@@ -1140,6 +1155,74 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
         </Fill>
       </Fill>
     </>
+  );
+}
+
+/** What the workspace's root says where the live list carries no Chief of Staff of the reader's. */
+const CHIEF_OF_STAFF_MISSING = {
+  TITLE: "Your Chief of Staff isn't here yet",
+  DETAIL: "It's set up as you join a workspace. Check back in a moment.",
+} as const;
+
+/**
+ * What the workspace's root draws, the address a window opens on, a
+ * workspace is switched to on, and an old Home link names: the reader's
+ * Chief of Staff's page, which it opens in the root's own place, so Back
+ * goes where the window stood before and never to the root again. Until the
+ * live list carries the Chief of Staff it stands as a Manager's page being
+ * read (`ManagerPageSkeleton`), and where the read carries none, as before
+ * the member's was made, it says so in that page's place.
+ */
+export function ChiefOfStaffHome({
+  tasks,
+  away,
+}: {
+  tasks: TasksControl;
+  /** A phone's way back out of the page, the window's Back; none elsewhere. */
+  away?: TaskHeadBack | undefined;
+}): React.JSX.Element {
+  const { workspace } = tasks;
+  const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
+  const navigate = useNavigate();
+  const step = workspace?.slug ?? workspace?.id;
+  const chiefId = chief.agent?.id;
+
+  useEffect(() => {
+    if (chiefId === undefined || step === undefined) return;
+    void navigate({
+      to: "/$workspace/agent/$agentId",
+      params: { workspace: step, agentId: chiefId },
+      replace: true,
+    });
+  }, [navigate, chiefId, step]);
+
+  // Note that the root is a phone's first place, so its phone head holds no way back, only the room one would stand in.
+  const back = away === undefined ? undefined : null;
+  const missing = chief.read && chief.agent === undefined;
+
+  return (
+    <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
+      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
+        {missing ? (
+          <>
+            {back === undefined ? (
+              <Toolbar />
+            ) : (
+              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
+            )}
+            <EmptyState
+              icon={<GLYPH.MANAGER />}
+              title={CHIEF_OF_STAFF_MISSING.TITLE}
+              replayUnmasked
+            >
+              {CHIEF_OF_STAFF_MISSING.DETAIL}
+            </EmptyState>
+          </>
+        ) : (
+          <ManagerPageSkeleton back={back} />
+        )}
+      </Fill>
+    </div>
   );
 }
 

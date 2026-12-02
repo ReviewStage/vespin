@@ -12,12 +12,9 @@
  * (`ManagerFaceWell`, saved through `AgentsControl.onFace`), and its name,
  * renamed by pressing it (`RenamableName`), as a workspace's name and a
  * machine's are, through the agent's own rename. Under it every row is what
- * a coding agent shows of the same thing: its repositories, on the chip
- * New Manager picks them with (`RepositoriesChip`), its checkout named and
- * the rest counted after it, held, since an agent's repositories are fixed
- * once it starts, whatever its kind, its card listing every one; and,
- * read off its own message box (`useAgentBox`), so they cannot drift from
- * it, where it runs, the box's place chip, moving it where a coder's moves,
+ * a coding agent shows of the same thing, read off its own message box
+ * (`useAgentBox`), so they cannot drift from it: where it runs, the box's
+ * place chip, moving it where a coder's moves,
  * and its model, the box's model chip with its permission mode and the
  * models its machine runs. A refusal is said under its row.
  *
@@ -32,11 +29,14 @@
  * workspace Settings › Memory's own section at the Manager's scope
  * (`MemorySection`), so a memory added there is kept for it alone.
  *
- * Every section reads the Manager's workspace as the dialog reads it once,
- * by the Manager's own read by id, whichever surface opened it, since only
- * the Manager's own page knows it beside the agent; none reads it on its own.
- * While that read is out each section stands on its own skeleton, and where
- * it failed every section but General offers Try again.
+ * Every section reads the Manager's workspace as the dialog hands it: the
+ * one the task list's row the surface opened it from names, so each draws
+ * at once, kept or live; none reads it on its own. The dialog reads the
+ * Manager once by its id as it opens, for every repository it works in,
+ * which the row names only by its checkout, and for its workspace where the
+ * surface handed none. A read that fails leaves what stands; only where
+ * nothing names the workspace does every section but General offer Try
+ * again in its place.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
@@ -81,8 +81,6 @@ import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
-import { CHIP_PLACE, RepositoriesChip } from "../tasks/repository-chip.js";
-import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import type { MenuAction } from "./action-menu.js";
@@ -118,8 +116,6 @@ const UNNAMED = "Manager settings";
 /** What the rows say. */
 const WORDS = {
   NAME: "Manager name",
-  REPOSITORIES: "Repositories",
-  REPOSITORIES_HELD: "Set when this Manager was made.",
   MACHINE: "Machine",
   MODEL: "Model",
   ARCHIVE: "Archive",
@@ -144,20 +140,17 @@ const WORDS = {
 
 /** What a Manager's Settings is handed of it by the surface that opens it. */
 export type ManagerSettingsSubject = AgentSummary & {
-  /** Its checkout, the first repository it works in; none where the surface does not know it. */
-  readonly repository?: string | null | undefined;
+  /** The workspace it stands in, as the task list's row names it; none where the surface does not know it. */
+  readonly workspaceId?: string | undefined;
 };
 
 /**
  * The Manager as every section reads it: what the surface handed, and the
- * workspace it stands in, read once by the dialog by the Manager's own read
- * by id, none until that read answers; and every repository it works in, its
- * checkout first, which that read names whole and the surface only by its
- * checkout until then.
+ * workspace it stands in, as the surface's row names it, else as the
+ * Manager's own read by id names it, none until that read answers.
  */
 type SettingsManager = ManagerSettingsSubject & {
   readonly workspaceId: string | undefined;
-  readonly repositories: readonly string[];
 };
 
 /** What a Manager's Settings saves through: the control its agent is listed in, as its box reads it. */
@@ -307,36 +300,6 @@ function ModelRow({
   );
 }
 
-/** Takes no pick, since the chip is held. */
-function heldPick(): void {}
-
-/**
- * The Repositories row: the chip New Manager picks them with, its checkout
- * named and the rest counted after it, held, its card listing every one in
- * order and saying why it is held; none for a Manager with none.
- */
-function RepositoriesRow({ agent }: { agent: SettingsManager }): React.JSX.Element | null {
-  const { repositories } = agent;
-  const chooser = useRepositoryChooser(agent.workspaceId);
-
-  if (repositories.length === 0) return null;
-
-  return (
-    <SettingsRow label={WORDS.REPOSITORIES}>
-      {() => (
-        <RepositoriesChip
-          place={CHIP_PLACE.FIELD}
-          width={CHIP_WIDTH.FIELD}
-          values={repositories}
-          chooser={chooser}
-          onToggle={heldPick}
-          held={WORDS.REPOSITORIES_HELD}
-        />
-      )}
-    </SettingsRow>
-  );
-}
-
 /** General: the Manager's own rows, then its Archive and its Permanently delete. */
 function GeneralSection({
   agent,
@@ -357,7 +320,6 @@ function GeneralSection({
     <>
       <SettingsSection>
         <IdentityRow agent={agent} agents={agents} />
-        <RepositoriesRow agent={agent} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
       </SettingsSection>
@@ -513,21 +475,19 @@ export function useManagerSettingsDialog(
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  // Note that the Manager's workspace is read once, by its own read by id, which answers for every Manager, an archived one's included, and is already held on its page, whichever surface opened the dialog; it is handed to every section, so none reads it on its own.
+  // Note that the Manager is read once by its id, which answers for every Manager, an archived one's included, for the repositories the row names only by its checkout.
   const read = useQuery({ ...agentPageQueryOptions(agent.id), enabled: open && shown });
   const answer = read.data;
 
   const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const workspaceId = page?.workspaceId;
-  // Note that a service before the page named them all names its checkout alone, as the surface does until the read answers.
-  const checkout = page === undefined ? agent.repository : page.repository;
+  // Note that the workspace is the row's the surface handed, so every section draws at once; the read names it only where the surface handed none.
+  const workspaceId = agent.workspaceId ?? page?.workspaceId;
 
-  const repositories =
-    page?.repositories ?? (checkout === null || checkout === undefined ? [] : [checkout]);
+  // Note that a failed read replaces the sections only where nothing names the workspace they stand on.
+  const unread =
+    workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
 
-  const unread = read.isError || (answer !== undefined && "failure" in answer);
-
-  const manager: SettingsManager = { ...agent, workspaceId, repositories };
+  const manager: SettingsManager = { ...agent, workspaceId };
 
   const dialog = (
     <SettingsDialog

@@ -300,7 +300,6 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
-import { AgentTabSkeleton, TranscriptSkeleton } from "./agent-tab-skeleton.js";
 import { ComputerDock } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionNames, useServerName } from "./connection-names.js";
@@ -2770,7 +2769,6 @@ function AgentTranscriptView({
   endTrail,
   signIn,
   bringIn,
-  holding = false,
   boot,
   starting,
   payerSubscriptionId,
@@ -2784,8 +2782,6 @@ function AgentTranscriptView({
   starting?: ReactNode;
   /** The plan the agent runs on, whose reset credit its pause's notice offers where the plan is the reader's own. */
   payerSubscriptionId?: string | undefined;
-  /** Whether the log waits to draw for what stands around it, saying it is loading meanwhile. */
-  holding?: boolean;
   /** Where the transcript hands the door that brings a message whose row is not drawn into view, which a link to the message asks through; none where nothing asks. */
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   /** What the agent was handed first: the description, drawn as the description's card, a prompt, drawn as the developer's message, or nothing, for one started blank, whose first line is drawn as any other; unsaid reads as the description. */
@@ -2855,7 +2851,7 @@ function AgentTranscriptView({
   endTrail?: ReactNode;
   /** What the card a launch its Mac's GitHub sign-in could not reach the repository for draws and presses, in the end line's place (`github-sign-in-card.tsx`); none where the tab offers it none, which draws the line. */
   signIn?: GitHubSignInDoors | undefined;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const connected = useConnected();
   const ownCall = useVoiceCall().call;
   const { members, former } = useMemberDirectory();
@@ -3034,7 +3030,7 @@ function AgentTranscriptView({
     sameRailLines,
   );
 
-  if (!holding && messages.length > 0) {
+  if (messages.length > 0) {
     const { todos, first, opening, placed, writing, calls, delegated } = placing;
 
     // Whose call each call was, by its caller: a teammate's, or none for the reader's own.
@@ -3225,14 +3221,13 @@ function AgentTranscriptView({
     );
   }
 
+  // Note that a read that holds nothing to draw offers Try again in the log's place, rather than a page over the tab.
   if (failed) {
-    return (
-      <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} centered />
-    );
+    return <TranscriptReadFailed failedWith={failedWith} agentId={agentId} onRetry={onRetry} />;
   }
 
-  // The log's first page, and what stands around it, wait in the tab's own placeholder, which it opened on (`AgentTab`).
-  if (holding || (reading && ended === undefined)) return <TranscriptSkeleton />;
+  // Note that a transcript never read on this device draws nothing until its first page lands, rather than a placeholder, since one kept from a launch before draws at once.
+  if (reading && ended === undefined) return null;
 
   // Note that a start under way says so at the log's top, where its first line lands, rather than centered in whatever room the docks leave, so it stands still as they come and go.
   if (ended === undefined && boot === undefined) {
@@ -3317,11 +3312,8 @@ function AgentTabView({
   continuedNote,
   continuable = false,
   bringIn,
-  holding = false,
 }: {
   agent: AgentSummary;
-  /** Whether the log waits to draw for what stands around it, while it says it is loading. */
-  holding?: boolean;
   /** Where the transcript hands the door that brings a message whose row is not drawn into view. */
   bringIn?: RefObject<MessageBringer | undefined> | undefined;
   /** Where a replay the agent opens on is drawn (`replay-card.tsx`); none where none is read. */
@@ -3717,8 +3709,7 @@ function AgentTabView({
                                   cards,
                                   standings: transcript.subagents,
                                 }}
-                                reading={(transcript.reading && !firstBoot) || holding}
-                                holding={holding}
+                                reading={transcript.reading && !firstBoot}
                                 failed={transcript.failed}
                                 failedWith={transcript.failedWith}
                                 // Note that a line sent draws no working line until its answer names the turn it queued, so the line stands once, from there.
@@ -3907,13 +3898,12 @@ type AgentTabProps = AgentTabDoors &
  */
 /**
  * An agent's tab, by the agent's id alone: its transcript is followed from
- * the moment the tab stands, while the agent itself may still be on its way with the task's list of agents. What needs
- * the agent, its composer, its model, its pull request, and how its log is
- * headed, waits for it, the tab standing in its own shape meanwhile
- * (`AgentTabSkeleton`): the log's placeholder lines, which stand on until
- * the first page lands, over the composer's card, which the composer then
- * takes the place of. So a task opened on an agent reads its transcript
- * beside the list rather than after it, and nothing moves as either lands.
+ * the moment the tab stands, while the agent itself may still be on its way
+ * with the task's list of agents, which the device keeps. What needs the
+ * agent, its composer, its model, its pull request, and how its log is
+ * headed, waits for it, the tab standing empty in its frame meanwhile. So a
+ * task opened on an agent reads its transcript beside the list rather than
+ * after it, and draws what the device kept of both at once.
  */
 export function AgentTab(props: AgentTabProps): React.JSX.Element {
   const { agent, control, shown, onHeld, agentId: _agentId, ...rest } = props;
@@ -3934,8 +3924,8 @@ export function AgentTab(props: AgentTabProps): React.JSX.Element {
     onHeld(agentId, { messages, status, runStartedAt, title: undefined, subagentTitles });
   }, [onHeld, agentId, messages, pageStatus, runStartedAt, subagentTitles]);
 
-  // The tab stands in its own shape until the agent is here; its log stands the same lines until its first page is (`TranscriptSkeleton`).
-  if (agent === undefined) return <AgentTabSkeleton />;
+  // Note that the tab stands empty in its own frame until the list names the agent, which the device keeps, so it draws nothing in a placeholder's shape.
+  if (agent === undefined) return <AgentTabFrame>{null}</AgentTabFrame>;
 
   return (
     <AgentTabBody {...rest} agent={agent} control={control} shown={shown} transcript={transcript} />
@@ -4020,12 +4010,6 @@ function AgentTabBody({
 
   useForwardToast(agent);
   // Note that the log never waits on the pull request's dock over the box, because its read asks GitHub and would hold every tab's first draw for a second or more.
-  // Note that nothing counts as landed before the first page.
-  const surroundsLanded = messages.length > 0;
-  const opened = useRef(false);
-
-  if (surroundsLanded) opened.current = true;
-  const holding = messages.length > 0 && !opened.current;
   const copyWithToast = useCopyToast();
   const openGitHub = (url: string) => appPlatform().openGitHub(url);
   // A link to one of its messages is answered once the transcript has landed, here or by saying it is gone.
@@ -4086,7 +4070,6 @@ function AgentTabBody({
       <AgentTabView
         agent={agent}
         bringIn={bringIn}
-        holding={holding}
         box={box}
         transcript={transcript}
         composer={composer}

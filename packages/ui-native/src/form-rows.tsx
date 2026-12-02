@@ -20,6 +20,7 @@ import {
   autocorrectionDisabled,
   buttonStyle,
   datePickerStyle,
+  disabled,
   frame,
   lineLimit,
   listRowBackground,
@@ -256,6 +257,8 @@ type PickRowProps = {
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
   readonly onPick: (id: string) => void;
+  /** Whether it stands dimmed and opens no menu. */
+  readonly disabled?: boolean | undefined;
 };
 
 /**
@@ -271,7 +274,13 @@ type PickRowProps = {
  * label draws the value as `PickedValue`, its mark `GLYPH_GAP.ROW` from its
  * words.
  */
-export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
+export function MenuPickRow({
+  label,
+  options,
+  picked,
+  onPick,
+  disabled: off = false,
+}: PickRowProps) {
   const colors = useColors();
   const toneInk = (tone: StatusTone) => toneColor(colors, tone);
 
@@ -304,7 +313,7 @@ export function MenuPickRow({ label, options, picked, onPick }: PickRowProps) {
             />
           </HStack>
         }
-        modifiers={[menuIndicator("hidden"), tint(colors.TEXT_MUTED)]}
+        modifiers={[menuIndicator("hidden"), tint(colors.TEXT_MUTED), disabled(off)]}
       >
         <Picker<string | null> label={label} {...picker} modifiers={[pickerStyle("inline")]}>
           {options.map((option) => (

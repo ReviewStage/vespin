@@ -43,7 +43,7 @@ describe("the menu bar's gate", () => {
     assert.deepEqual(labelsOf(appMenuTemplate("Vespin"), "Go"), [
       "Command Palette",
       "-",
-      "Home",
+      "Chief of Staff",
       "Inbox",
       "Tasks",
       "Automations",
@@ -66,7 +66,7 @@ describe("the menu bar's gate", () => {
     assert.deepEqual(labelsOf(withoutInbox, "Go"), [
       "Command Palette",
       "-",
-      "Home",
+      "Chief of Staff",
       "Tasks",
       "Automations",
       "-",
@@ -207,7 +207,7 @@ describe("the menu bar's dimmed items", () => {
     );
 
     assert.deepEqual(enabledIn(offering, "File"), [
-      ["New Task", true],
+      ["Message Chief of Staff", true],
       ["New Tab", false],
       ["New Terminal", false],
       ["Reopen Closed Tab", false],

@@ -19,6 +19,7 @@ import { dayAndTimeText } from "@repo/features/time-format";
 import { readingWords, showMoreWords, VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -108,27 +109,28 @@ const RESTORE_BAR = "Restore";
 /**
  * Restores a version of a task's description, as the panel's Restore this
  * version does: at once, Restored said with its Undo once it lands, which
- * puts back `undoTo`, the version that stood as it was pressed, and a
- * refusal said with Try again. Every restore of the description, an Undo
- * among them, is newer than a refused one, whose Try again then sends
- * nothing. Answers once the restore settles.
+ * puts back the version the restore took the place of, as the restore's own
+ * answer names it, never as a list kept from an earlier launch said it as
+ * it was pressed, and no Undo where the restore changed nothing; and a
+ * refusal said with Try again. Every restore of
+ * the description, an Undo among them, is newer than a refused one, whose
+ * Try again then sends nothing. Answers once the restore settles.
  */
-function useRestoreVersion(
-  taskId: string,
-): (seq: number, undoTo: number | undefined) => Promise<boolean> {
+function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
   const acts = useHostActs();
   const write = useWrite();
   const notices = useFailureNotices();
 
-  return (seq, undoTo) => {
+  return (seq) => {
     const subject = { kind: WRITE_SUBJECT.TASK_DESCRIPTION, id: taskId };
 
-    const undo =
+    const undoOf = (undoTo: number | undefined) =>
       undoTo === undefined || undoTo === seq
         ? undefined
         : () =>
             void write(() => acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq: undoTo }), {
-              refused: (restored) => (restored ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED),
+              refused: ({ restored }) =>
+                restored ? undefined : VERSION_HISTORY_WORDS.UNDO_REFUSED,
               unanswered: VERSION_HISTORY_WORDS.UNDO_REFUSED,
               // Note that a refused Undo offers Try again, as its words say; a newer restore of the description holds it off (`subject`).
               retry: true,
@@ -136,17 +138,33 @@ function useRestoreVersion(
               went: BUZZ.SUCCESS,
             });
 
-    return write(() => acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq }), {
-      refused: (restored) => (restored ? undefined : VERSION_HISTORY_WORDS.RESTORE_REFUSED),
-      unanswered: VERSION_HISTORY_WORDS.RESTORE_REFUSED,
-      // Note that a refused restore offers Try again, as its words say, since nothing else on screen sends it again.
-      retry: true,
-      subject,
-      went: BUZZ.SUCCESS,
-      // Note that Restored and its Undo are said on the restore that landed, a Try again's included.
-      done: () =>
-        notices.say({ kind: NOTICE_KIND.DONE, words: VERSION_HISTORY_WORDS.RESTORED, undo }),
-    });
+    // The version the restore that landed took the place of, as its answer names it.
+    let replaced: number | undefined;
+
+    return write(
+      () =>
+        acts[ACT_KIND.TASKS_RESTORE]({ taskId, seq }).then((answer) => {
+          replaced = answer.replaced;
+
+          return answer;
+        }),
+      {
+        refused: ({ restored }) => (restored ? undefined : VERSION_HISTORY_WORDS.RESTORE_REFUSED),
+        unanswered: VERSION_HISTORY_WORDS.RESTORE_REFUSED,
+        // Note that a refused restore offers Try again, as its words say, since nothing else on screen sends it again.
+        retry: true,
+        subject,
+        went: BUZZ.SUCCESS,
+        // Note that Restored and its Undo are said on the restore that landed, a Try again's included, its answer naming the version it replaced.
+        done: () => {
+          notices.say({
+            kind: NOTICE_KIND.DONE,
+            words: VERSION_HISTORY_WORDS.RESTORED,
+            undo: undoOf(replaced),
+          });
+        },
+      },
+    );
   };
 }
 
@@ -217,33 +235,36 @@ function History({ taskId: id }: { readonly taskId: string }) {
               onPress: () => openInSafari(link),
             },
           ],
-      current
+      // Note that Restore waits while the versions are only what the phone kept, since which one is current is the service's to say.
+      current || history.read.standing === HELD_STANDING.KEPT
         ? []
         : [
             {
               label: VERSION_HISTORY_WORDS.RESTORE,
               symbol: GLYPH.RESTORE,
               tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: () => void restoreVersion(seq, newest),
+              onPress: () => void restoreVersion(seq),
             },
           ],
     ];
   };
 
   const now = useMinute();
-  const revisions = history.page?.revisions ?? [];
-  const earlier = history.page?.earlier;
+  const page = heldValue(history.read);
+  const revisions = page?.revisions ?? [];
+  const earlier = page?.earlier;
   const newest = revisions[0]?.seq;
 
+  // Note that the versions draw from what the phone kept of them at once, so only a history it never read stands reading, and only one whose read then failed offers Try again.
   const body =
-    history.read === HISTORY_READ.FAILED ? (
+    history.read.standing === HELD_STANDING.NEVER_FAILED ? (
       <EmptyState
         title={VERSION_HISTORY_WORDS.UNREAD}
         symbol={GLYPH.FAILED}
         readFailed
         retry={history.retry}
       />
-    ) : history.read === HISTORY_READ.READING ? (
+    ) : history.read.standing === HELD_STANDING.NEVER ? (
       <EmptyState title={readingWords("the version history")} symbol={HISTORY_SYMBOL} loading />
     ) : revisions.length === 0 ? (
       <EmptyState title={VERSION_HISTORY_WORDS.NONE} symbol={HISTORY_SYMBOL} />
@@ -288,7 +309,11 @@ function History({ taskId: id }: { readonly taskId: string }) {
                   ? readingWords("older versions")
                   : showMoreWords(earlier - 1)
               }
-              disabled={history.older === HISTORY_READ.READING}
+              // Note that Show more waits for the history's first answer while it is only what the phone kept, since that answer takes the kept page's place whole, older pages laid under it among it.
+              disabled={
+                history.older === HISTORY_READ.READING ||
+                history.read.standing === HELD_STANDING.KEPT
+              }
               onPress={history.readOlder}
             />
           )}
@@ -310,7 +335,7 @@ function History({ taskId: id }: { readonly taskId: string }) {
  * over the newest, which is the description as it stands, and restores at
  * once, as the panel's does: a restore that went goes back to the history,
  * where it now stands at the head, and says so in the app's notice with
- * Undo, which restores the version that was newest before it.
+ * Undo, which restores the version it took the place of.
  */
 export function VersionScreen() {
   const {
@@ -382,7 +407,7 @@ function VersionWords({
   );
 }
 
-/** One version and its restore; `at` its latest save, which titles it, and `newest` the description as it stands, which a restore's Undo puts back, each none where the route did not carry it. */
+/** One version and its restore; `at` its latest save, which titles it, and `newest` the description as it stood in the list it was opened from, which marks it current until the history read says otherwise, each none where the route did not carry it. */
 function Version({
   taskId,
   seq,
@@ -402,8 +427,8 @@ function Version({
   const version = useTaskVersion(taskId, seq);
   const [restoring, setRestoring] = useState(false);
   // The version that stands now, as the history beneath this screen follows it, else as the list stood when it was left.
-  const standingNow = useNewestVersion(taskId) ?? newest;
-  const current = standingNow === seq;
+  const standing = useNewestVersion(taskId);
+  const current = (standing.seq ?? newest) === seq;
   const answer = version.data;
   const read = answer === undefined || "failure" in answer ? undefined : answer.revision;
 
@@ -433,7 +458,7 @@ function Version({
   const restore = () => {
     if (restoring) return;
     setRestoring(true);
-    void restoreVersion(seq, standingNow).then(() => setRestoring(false));
+    void restoreVersion(seq).then(() => setRestoring(false));
 
     // Note that the screen goes back as the restore is sent rather than once it lands, which waits on the service and then on the change reaching the app: the description takes the version as it arrives, Restored stands with its Undo then, and a refusal says why in the failure notice.
     if (navigation.isFocused()) router.back();
@@ -464,14 +489,14 @@ function Version({
   return (
     <>
       <Stack.Screen options={{ title: name }} />
-      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing. */}
+      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing; it restores by the version's number alone, so it stands before the version's words are read, but it waits while the history is only what the phone kept, since which version is current is the service's to say. */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           tintColor={colors.TEXT}
           accessibilityLabel={
             current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : VERSION_HISTORY_WORDS.RESTORE
           }
-          disabled={current || read === undefined || restoring}
+          disabled={current || restoring || standing.kept}
           onPress={restore}
         >
           {RESTORE_BAR}

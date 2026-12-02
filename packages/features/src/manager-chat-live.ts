@@ -347,6 +347,21 @@ export interface ManagerChatPageView {
   readonly before?: number;
 }
 
+/** One message of a Manager's chat as a reader draws it (`ManagerChatLiveMessage`), as the devices keep it across a launch (`held-kept.ts`): its row, its reactions zipped into one list. */
+export const managerChatLiveMessageSchema = EffectSchema.Struct(
+  managerChatMessageRowFields,
+).mapFields((fields) => ({
+  ...Struct.omit(fields, [
+    "reactionKinds",
+    "reactionCounts",
+    "reactionsReacted",
+    "reactionEmoji",
+    "reactorKinds",
+    "reactorNames",
+  ]),
+  reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
+}));
+
 /**
  * A page of a Manager's chat as a reader draws it (`ManagerChatPageView`),
  * as the phone keeps its newest page across a launch (`held-kept.ts`): each
@@ -354,19 +369,7 @@ export interface ManagerChatPageView {
  * older page stands before.
  */
 export const managerChatPageViewSchema = EffectSchema.Struct({
-  messages: EffectSchema.Array(
-    EffectSchema.Struct(managerChatMessageRowFields).mapFields((fields) => ({
-      ...Struct.omit(fields, [
-        "reactionKinds",
-        "reactionCounts",
-        "reactionsReacted",
-        "reactionEmoji",
-        "reactorKinds",
-        "reactorNames",
-      ]),
-      reactions: EffectSchema.optionalKey(EffectSchema.Array(managerChatReactionCountSchema)),
-    })),
-  ),
+  messages: EffectSchema.Array(managerChatLiveMessageSchema),
   before: EffectSchema.optionalKey(countedNumber),
 });
 

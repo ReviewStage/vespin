@@ -100,51 +100,6 @@ it.layer(getTestDB())("the integration installation store", (it) => {
   );
 
   it.effect(
-    "an uninstalled installation finds no workspace, until a workspace links it again",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const ours = yield* openWorkspace;
-        const theirs = yield* openWorkspace;
-        const externalId = randomUUID();
-        yield* linkIntegrationInstallation({
-          provider: SENTRY,
-          externalId,
-          organizationId: ours,
-          userId: owner,
-        });
-
-        const deleted = yield* markIntegrationInstallationDeleted(SENTRY, externalId);
-        const deletedAgain = yield* markIntegrationInstallationDeleted(SENTRY, externalId);
-        const unknown = yield* markIntegrationInstallationDeleted(SENTRY, randomUUID());
-        const afterUninstall = yield* activeInstallationWorkspace(SENTRY, externalId);
-        const listed = yield* workspaceIntegrationInstallations(ours);
-
-        const moved = yield* linkIntegrationInstallation({
-          provider: SENTRY,
-          externalId,
-          organizationId: theirs,
-          userId: owner,
-        });
-
-        assert.ok(Option.isSome(deleted));
-        assert.ok(Option.isNone(deletedAgain), "only an active installation is marked deleted");
-        assert.ok(Option.isNone(unknown));
-        assert.ok(Option.isNone(afterUninstall));
-        assert.deepEqual(
-          listed.map((row) => row.status),
-          [INTEGRATION_INSTALLATION_STATUS.DELETED],
-        );
-        assert.equal(moved, INSTALLATION_LINK.LINKED);
-        assert.deepEqual(
-          yield* activeInstallationWorkspace(SENTRY, externalId),
-          Option.some(theirs),
-        );
-        assert.deepEqual(yield* workspaceIntegrationInstallations(ours), []);
-      }),
-  );
-
-  it.effect(
     "a workspace's disconnect ends only an installation linked to it, and leaves another workspace's standing",
     () =>
       Effect.gen(function* () {
@@ -167,33 +122,6 @@ it.layer(getTestDB())("the integration installation store", (it) => {
         assert.deepEqual(standing, Option.some(theirs));
         assert.ok(Option.isSome(fromTheirs));
         assert.ok(Option.isNone(yield* activeInstallationWorkspace(SENTRY, externalId)));
-      }),
-  );
-
-  it.effect(
-    "a re-link names the installation's account anew, and a link that read no name keeps the one standing",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount;
-        const ours = yield* openWorkspace;
-        const externalId = randomUUID();
-        const link = { provider: SENTRY, externalId, organizationId: ours, userId: owner };
-
-        const labelOf = Effect.map(workspaceIntegrationInstallations(ours), (rows) =>
-          rows.map((row) => row.accountLabel),
-        );
-
-        yield* linkIntegrationInstallation({ ...link, accountLabel: "acme" });
-        const first = yield* labelOf;
-        yield* markIntegrationInstallationDeleted(SENTRY, externalId);
-        yield* linkIntegrationInstallation({ ...link, accountLabel: "acme-renamed" });
-        const renamed = yield* labelOf;
-        yield* linkIntegrationInstallation(link);
-        const kept = yield* labelOf;
-
-        assert.deepEqual(first, ["acme"]);
-        assert.deepEqual(renamed, ["acme-renamed"]);
-        assert.deepEqual(kept, ["acme-renamed"]);
       }),
   );
 

@@ -6,70 +6,36 @@ import type { ExperimentChoices } from "./experiments.js";
 import type { SoundWhen } from "./sound-when.js";
 
 export const SETTINGS_PAGE = {
-  /** Who is signed in and the ways out, the page Settings opens on. */
   ACCOUNT: "account",
-  /** How the app works for the account wherever it signs in: where links and new tasks open, how agents send and commit, and how a finished agent tells the account. */
   PREFERENCES: "preferences",
   APPEARANCE: "appearance",
-  /** The window's own shortcuts, listed to be found rather than changed. */
   SHORTCUTS: "shortcuts",
-  /** What the workspace's coding agents remember, shared by its members, which is the workspace's on the service rather than a stored setting. */
   MEMORY: "memory",
-  /**
-   * The coding agents' default model and effort and the account's own provider API keys, which are the account's on
-   * the service rather than stored settings.
-   */
   AGENTS: "agents",
-  /** The member's own machines that run their local agents, Linux servers and Macs alike, each the service's rather than a stored setting. */
   HOSTS: "hosts",
-  /** The services the account connects for its agents, each the account's on the service rather than a stored setting. */
   INTEGRATIONS: "integrations",
-  /** The outside agents the account lets into its MCP server and how to connect one, and the `vespin` command's install and sign-in, each the account's on the service rather than a stored setting. */
   MCP: "mcp",
-  /** The skills the account installs into the app for its agents, its own and its workspace's, each the service's rather than a stored setting. */
   SKILLS: "skills",
-  /** A workspace the account is in: its name and the account's role, its members, and its GitHub repositories, each the service's rather than a stored setting. */
   WORKSPACE: "workspace",
-  /** A workspace's billing, for its owners and admins: this month's usage against the included allowance, and where billing is set up and managed; listed only while billing is on. */
   BILLING: "billing",
-  /** What the workspace's cloud agents start with: the environment variables it hands them, their values never shown, its install script, and each repository's setup script, the service's rather than a stored setting. */
   ENVIRONMENT: "environment",
-  /** What this Mac lets agents do on it, the stored switch for running commands here, and whether the app opens as it starts. */
   THIS_MAC: "this-mac",
-  /** The features the account can turn on before they are finished, each the account's on the service rather than a stored setting. */
   EXPERIMENTAL: "experimental",
-  /** The running version, its updates, and the changelog. */
   ABOUT: "about",
 } as const;
 
 export type SettingsPage = (typeof SETTINGS_PAGE)[keyof typeof SETTINGS_PAGE];
 
-/**
- * Which run of rows inside a page draws a setting. A page is not always one
- * list: This Mac draws its microphone's route under the permission that lets
- * the app listen, and a setting has to say which run it stands in rather than
- * leave the section to pick its own members.
- */
 export const SETTING_SECTION = {
-  /** The page's own plain run of rows, for a page that has only one. */
   MAIN: "main",
-  /** What a diff marks, the first group of how code and diffs are drawn under Appearance's own rows: its layout, changed words, indicators, and backgrounds. */
   DIFF: "diff",
-  /** How lines run, the second: wrap, numbers, and minimized comments. */
   LINES: "lines",
-  /** How code looks, the third: the syntax themes, the type, its size and line height, and ligatures. */
   TEXT: "text",
-  /** Where the account's app links open, and whether a task New task starts opens, the first group on Preferences. */
   GENERAL: "general",
-  /** Whether this copy of the app counts how its features are used, a group of its own on Account, under who is signed in. */
   PRIVACY: "privacy",
-  /** The voice a call speaks with, a card of its own on Agents under the harnesses' cards. */
   VOICE: "voice",
-  /** How an agent's message box sends while its turn runs, and who authors its commits, a group of its own on Preferences, under General. */
   AGENTS: "agents",
-  /** How a new agent's actions are approved, under the default model's rows in Settings › Agents' New agents group. */
   NEW_AGENTS: "new-agents",
-  /** Whether and which sound plays, and whether a notification is posted, as an agent finishes, a group of its own on Preferences, under Agents. */
   NOTIFICATIONS: "notifications",
 } as const;
 
@@ -81,11 +47,6 @@ export const SETTINGS_RESET_SCOPE = {
 
 export type SettingsResetScope = (typeof SETTINGS_RESET_SCOPE)[keyof typeof SETTINGS_RESET_SCOPE];
 
-/**
- * Which side effect a write to a setting runs. It names an effect rather than
- * holding one: the host and the client each keep a table over the whole of this
- * set, so an id added here does not build until both sides say what it does.
- */
 export const SETTING_SIDE_EFFECT = {
   NONE: "none",
   LOGIN_ITEM: "login-item",
@@ -94,20 +55,15 @@ export const SETTING_SIDE_EFFECT = {
 
 export type SettingSideEffectId = (typeof SETTING_SIDE_EFFECT)[keyof typeof SETTING_SIDE_EFFECT];
 
-/** Who draws a field's row. */
 export const SETTING_ROWS = {
-  /** `SchemaSettingRows` draws it, from this entry alone. */
   SCHEMA: "schema",
-  /** A named component draws it, because its control is not a switch or a pop-up. */
   BESPOKE: "bespoke",
 } as const;
 
 type SettingRows = (typeof SETTING_ROWS)[keyof typeof SETTING_ROWS];
 
-/** The concrete runtime families a stored setting may use after its schema guard. */
 export type StoredSettingValue = string | number | boolean | undefined;
 
-/** How a description reads the settings as they stand, field by field. */
 export type AppSettingReader = (field: string) => StoredSettingValue;
 
 export interface SettingGuardResult<Value> {
@@ -115,59 +71,27 @@ export interface SettingGuardResult<Value> {
   value: Value;
 }
 
-/**
- * What a row's visibility and its dynamic options may be judged from: the
- * settings themselves, and the few facts about the surface around them that
- * decide whether a row stands at all. One record, read by the panel to decide
- * what to draw and by the settings search to decide what to offer, so a result
- * never leads to a page without its row.
- */
 export interface SettingsVisibility {
-  /** The experiments the account has on, which a gated feature's row stands on, and when a sound plays, which the sound's own row stands on; none stored reads as its default. */
   settings: { experiments: ExperimentChoices; soundWhen?: SoundWhen | undefined };
   accountDrawn: boolean;
-  /** What the platform offers, which a platform feature's row stands on. */
   capabilities: readonly HostCapability[];
 }
 
-/** One option a row's control draws: the token it stores by, and the words it shows. */
 export interface SettingOption {
   value: string;
   label: string;
-  /** What the option does, said under its name; none where its name says it. */
   hint?: string | undefined;
-  /** The heading it stands under where the set is drawn in groups, such as a voice's language. */
   group?: string | undefined;
-  /** A short word of what it is, said after its name, such as how a voice presents. */
   tag?: string | undefined;
 }
 
-/**
- * What a choice row's control offers, for a choice its own values cannot
- * stand in for: options observed rather than fixed by the build, or a
- * token for no choice at all that no stored value could collide with. Its
- * parts are one declaration because a token the options offer is a token
- * `stored` has to answer for.
- */
 export interface SettingControl<Value> {
-  /** The token the control draws for the value stored now. */
   value: (stored: Value) => string;
-  /** The words the control's search field holds while empty, for a list long enough to search; none draws no search. */
   search?: string | undefined;
   options: (view: SettingsVisibility) => readonly SettingOption[];
-  /** What one of those tokens means as a stored value; nothing means cleared. */
   stored: (token: string, view: SettingsVisibility) => Value | undefined;
 }
 
-/**
- * One stored setting, declared once. Everything about it that any consumer
- * needs is here: the store reads `default` and `guard`, the panel reads `page`,
- * `section`, `order`, `rows`, `visible`, `control`, and `describe`, the
- * settings search reads `ids` and `describe`, the host's and the client's
- * side-effect tables are keyed by `sideEffect`, and the counter reads
- * `analytics`. There is no second record of any of it, and no `switch`
- * anywhere over which setting this is.
- */
 export interface AppSettingSchemaEntry<
   Field extends string = string,
   Value = unknown,
@@ -179,27 +103,15 @@ export interface AppSettingSchemaEntry<
   readonly guard: (value: UnparsedWireValue) => SettingGuardResult<Value>;
   readonly page: SettingsPage;
   readonly section: SettingSection;
-  /**
-   * Where in its section it stands, ascending. An explicit number because an
-   * object literal's order is one a formatter, a merge, or an alphabetizing
-   * lint rule can silently change.
-   */
   readonly order: number;
   readonly resetScope?: SettingsResetScope | undefined;
   readonly sideEffect: SettingSideEffectId;
   readonly rows: SettingRows;
-  /** The setting ids this one field is named by. */
   readonly ids: readonly Id[];
-  /** The descriptions it builds, or none for a field whose row is drawn by hand. */
   readonly describe: (
     settings: AppSettingReader,
   ) => DescribedSetting | readonly DescribedSetting[] | undefined;
-  /** Whether its row is drawn right now. Absent means always drawn. */
   readonly visible?: ((view: SettingsVisibility) => boolean) | undefined;
   readonly control?: SettingControl<Value> | undefined;
-  /**
-   * How a change to it is counted. The id is derived: a change rides one
-   * stored write, and `ids[0]` is the id that write is counted under.
-   */
   readonly analytics?: { readonly value: (value: StoredSettingValue) => ProductSettingValue };
 }

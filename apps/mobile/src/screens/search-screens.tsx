@@ -95,6 +95,7 @@ import {
 import { FaceAsking } from "../agents/face-ask.js";
 import { useWorkspaceManagers } from "../agents/use-managers.js";
 import { AUTOMATIONS_ROUTE, automationRoute } from "../automations/automation-routes.js";
+import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -875,21 +876,23 @@ function SearchRecentList({ leave }: { readonly leave: (() => void) | undefined 
 /**
  * Whether the Search tab has been shown since launch, by the route's
  * segments (`(tabs)`, `(search)`, ...): its root or a page pushed on its own
- * stack. Note that Recent stands from then on, as a tab's whole-list read
+ * stack; or since the launch settled (`useLaunchSettled`), so its first
+ * showing finds Recent drawn. Note that Recent stands from then on, as a tab's whole-list read
  * stays once begun (`useWholeListRead`), so a return finds its rows and its
- * scroll where they were rather than read and drawn again; before Search is
- * first shown it reads nothing. Note that the first showing begins Recent in
+ * scroll where they were rather than read and drawn again; before either
+ * it reads nothing. Note that the first showing begins Recent in
  * a transition, because its first render reads the task list and the Inbox
  * whole, and inside the tab's own switch it held a bare page about 0.9 s on
  * a busy account; Managers and Go to stand drawn meanwhile.
  */
 function useSearchTabBegun(): boolean {
   const shown = iosTabOfGroup(tabGroupOf(useSegments())) === IOS_TAB.SEARCH;
+  const settled = useLaunchSettled();
   const [begun, begin] = useState(false);
 
   useEffect(() => {
-    if (shown) startTransition(() => begin(true));
-  }, [shown]);
+    if (shown || settled) startTransition(() => begin(true));
+  }, [shown, settled]);
 
   return begun;
 }

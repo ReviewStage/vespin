@@ -29,6 +29,10 @@ import {
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
+import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
   type AgentPermissionMode,
@@ -52,10 +56,12 @@ import {
   AGENT_KIND,
   AGENT_RUNTIME,
   AGENT_STATUS,
+  type AgentPage,
   type AgentQueueChange,
   type AgentStatus,
   type AgentSummary,
   CHECK_SUMMARY,
+  MANAGER_ROLE,
   PULL_REQUEST_STATE,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
@@ -385,6 +391,7 @@ const AGENT = {
   TRIAGE_MANAGER: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f",
   ALERTS_MANAGER: "b5b6d859-9a7c-4d3b-85e6-2b3c4d5e6f70",
   ALERTS: "c6c7e96a-ab8d-4e4c-96f7-3c4d5e6f7081",
+  CHIEF_OF_STAFF: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
 } as const;
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -1525,6 +1532,20 @@ const PLACED_MANAGERS: readonly AgentSummary[] = [
   },
 ];
 
+/**
+ * The account's own Chief of Staff, its Manager alone, which heads the
+ * sidebar's places and which the window opens on, never listed among the
+ * workspace's Managers: at rest, its chat empty, so it stands on the
+ * greeting it opens on.
+ */
+const CHIEF_OF_STAFF: AgentSummary = {
+  ...agentOn(AGENT.CHIEF_OF_STAFF, "", "Chief of Staff", AGENT_STATUS.COMPLETED, 4 * DAY),
+  taskId: null,
+  kind: AGENT_KIND.MANAGER,
+  managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.BLUE },
+};
+
 /** The reader's pins of the docs and alerts Managers, which stand on no task: the docs one pinned after the digest task, the alerts one before it. */
 const MANAGER_PINS = [
   { agentId: AGENT.DOCS_MANAGER, taskId: null, pinnedAt: LANDED - DAY },
@@ -2307,6 +2328,13 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     settledAt: MANAGER.createdAt,
   };
 
+  const chiefOfStaff = {
+    ...CHIEF_OF_STAFF,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: null,
+    settledAt: CHIEF_OF_STAFF.createdAt,
+  };
+
   const placedManagers = PLACED_MANAGERS.map((agent) => ({
     ...agent,
     workspaceId: FIXTURE_IDS.WORKSPACE,
@@ -2329,16 +2357,19 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
     tasks,
     listed: true,
     listStatus: TASKS_READ.READY,
+    listAnswered: true,
     taskAgents: [
       ...(list.taskAgents ?? []).filter(
         (agent) =>
           agent.id !== manager.id &&
+          agent.id !== chiefOfStaff.id &&
           agent.id !== failedAgent.id &&
           !placedManagers.some(({ id }) => id === agent.id) &&
           !followed.some(({ id }) => id === agent.id),
       ),
       ...followed,
       manager,
+      chiefOfStaff,
       ...placedManagers,
       failedAgent,
     ],
@@ -3645,6 +3676,8 @@ export function inboxAppState(
             ? LONG_MANAGER_CHAT
             : reactedManagerChat(),
       },
+      // Note that the Chief of Staff's chat is read whole and holds nothing yet, so it opens on its greeting.
+      [AGENT.CHIEF_OF_STAFF]: { rows: { messages: [] } },
     },
     [LIVE_READ.MANAGER_THREADS]: {
       [ADA.userId]: {
@@ -3655,6 +3688,17 @@ export function inboxAppState(
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    // Note that the account stored no choices, so its default reads as the models' fallback, which is drawn only once the preferences are known (`selectAgentDefault`); where a run lays its own, they stand.
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...state[LIVE_READ.ACCOUNT_PREFERENCES],
+      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
+        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      },
+    },
+    // Note that every staged agent stands as its own read answers it, so a page of one the list doesn't hold, such as the fallbacks agent, names it as a live run's would.
+    [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
+      stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
+    ),
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
@@ -4252,9 +4296,15 @@ function stagedItem(itemId: string): InboxItem | undefined {
 
 /** One staged agent by its id, on whichever task it works, or a Manager, on none. */
 function stagedAgent(agentId: string): AgentSummary | undefined {
+  return stagedAgents().find((each) => each.id === agentId);
+}
+
+/** Every agent the profiles stage, listed or not. */
+function stagedAgents(): readonly AgentSummary[] {
   return [
     ...AGENTS.values(),
     MANAGER,
+    CHIEF_OF_STAFF,
     ...PLACED_MANAGERS,
     DESCRIPTION_AGENT,
     STEERED_AGENT,
@@ -4267,7 +4317,27 @@ function stagedAgent(agentId: string): AgentSummary | undefined {
     ...ENDED_AGENTS,
     FALLBACKS_AGENT,
     FAILED_ALERTS_AGENT,
-  ].find((each) => each.id === agentId);
+  ];
+}
+
+/** A staged agent as its own read answers it: in the fixture's workspace, working in its task's repository, or in every repository a Manager works in. */
+function stagedAgentPage(held: AgentSummary): AgentPage {
+  const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
+
+  const repositories: readonly string[] =
+    held.id === AGENT.MANAGER
+      ? MANAGER_REPOSITORIES
+      : task?.repository == null
+        ? []
+        : [task.repository];
+
+  return {
+    ...held,
+    automationId: null,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    repository: repositories[0] ?? null,
+    repositories,
+  };
 }
 
 /* ----- The automations ----- */
@@ -4774,7 +4844,7 @@ const ANSWERS: StagedAnswers = {
       previous: seq > 1 ? { body: invitesVersionBody(seq - 1), assumptions: [] } : null,
     },
   }),
-  [ACT_KIND.TASKS_RESTORE]: () => true,
+  [ACT_KIND.TASKS_RESTORE]: () => ({ restored: true }),
   // Note that a note to the people who make the app is taken as the feedback service takes one, and goes nowhere, so a run that sends one mails no one.
   [ACT_KIND.FEEDBACK_SEND]: () => ({ delivered: true }),
   // Note that a memory's words are kept as the service keeps them, by Ada, a correction keeping its memory's id, though nothing here moves; the mobile fixture lays the saved words over the list itself (`savedMemoriesAppState`).
@@ -4793,6 +4863,8 @@ const ANSWERS: StagedAnswers = {
     fixtureThinkingPart(agentId, messageId, index),
   // Note that a picture's source is its own `data:` address, read as its bytes are read above, since a fixture run has no service for the loader to read.
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
+  // Note that a fixture's pictures are each their own `data:` address, so the window asks for each rather than building it from the service's origin.
+  [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
   // Note that an answer to the invitations agent's held call is taken as the service takes one, the call settled as answered, though its row still holds it, so the window draws its own answer.
   [ACT_KIND.AGENTS_ANSWER_APPROVAL]: ({ approvalId, answer }) => ({
@@ -4936,25 +5008,9 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PAGE]: ({ agentId }) => {
     const held = stagedAgent(agentId);
 
-    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-    const task = [...OWN_TASKS, ...LISTED_TASKS].find((each) => each.id === held.taskId);
-
-    const repositories: readonly string[] =
-      held.id === AGENT.MANAGER
-        ? MANAGER_REPOSITORIES
-        : task?.repository == null
-          ? []
-          : [task.repository];
-
-    return {
-      agent: {
-        ...held,
-        automationId: null,
-        workspaceId: FIXTURE_IDS.WORKSPACE,
-        repository: repositories[0] ?? null,
-        repositories,
-      },
-    };
+    return held === undefined
+      ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+      : { agent: stagedAgentPage(held) };
   },
   [ACT_KIND.AGENTS_STOP]: ({ agentId }) => {
     const held = stagedAgent(agentId);

@@ -513,15 +513,19 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Note that the ⋯ still stands open on Unpin; a tap off it near the screen's
-# foot, which no menu reaches, puts it away, so the bar's own More can be
-# reached again.
+# Note that the ⋯ still stands open on Unpin; a tap off it at the window's
+# leading edge, which no menu reaches, puts it away, so the bar's own More can
+# be reached again. Note that the point is not dismiss.yaml's own near the
+# foot, because the folded Duo's short window stands the bar's ⋯ down to its
+# foot, where that tap pressed Permanently delete (run 46815630458).
 - runFlow:
     when:
       visible: "Permanently delete"
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
+          env:
+            POINT: "4%, 50%"
 - assertNotVisible: "Permanently delete"
 - assertVisible: "Invite by email"
 # Archive asks first, in the panel's words, since the agent still works and

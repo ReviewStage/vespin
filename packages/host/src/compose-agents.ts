@@ -49,7 +49,13 @@ import {
   type ManagerChatReactParams,
   type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
-import { AGENT_ARCHIVER, type AgentSummary, CONTEXT_WINDOW } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  type AgentPage,
+  type AgentSummary,
+  agentPageAnswerSchema,
+  CONTEXT_WINDOW,
+} from "@repo/features/agent-wire";
 import {
   PRODUCT_ROW_KIND,
   type ProductRowKind,
@@ -85,6 +91,7 @@ import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-reque
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -128,6 +135,7 @@ import {
   agentDefaultWritten,
   chaptersProviderWritten,
   heldAccountPreferences,
+  keptAccountPreferences,
 } from "./account-preferences-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
@@ -155,8 +163,14 @@ import {
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
-import type { HeldKept, HeldKeptStore } from "./held-kept.js";
+import {
+  type AccountHeld,
+  accountHeld,
+  type HeldFetch,
+  heldFetch,
+  unfetched,
+} from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -201,6 +215,7 @@ import {
   agentPullRequests,
   type PullRequestListing,
   type PullRequestParts,
+  pullRequestRefusals,
   type RepositoryPullRequestKey,
   type RepositoryPullRequestPartsDependencies,
   repositoryKeyOf,
@@ -379,6 +394,15 @@ export interface AgentsDependencies extends AccountGateDependencies {
   keptModels?: KeptModels;
   /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
+  /** Where the account keeps its Manager threads' newest page across a launch: the phone's store alone for now, since the desktop's panel draws the threads read with no standing of its own and would take a kept page's marks as the service's; none keeps nothing past the session. */
+  keptManagerThreads?: HeldKeptStore | undefined;
+  /**
+   * Where the account keeps the pull requests' parts and chapters across a
+   * launch, on a platform whose screens draw a kept read as kept (the
+   * iPhone's, `heldAnswer`); none keeps nothing past the session, as the
+   * panel, which draws every read as the service's, keeps none.
+   */
+  keptPullRequests?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -692,6 +716,9 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
     });
 
+    // Note that the parts and the chapters share one refusals, and one store where the platform keeps them, so a refusal either hears reaches both.
+    const refusals = pullRequestRefusals(dependencies.keptPullRequests);
+
     const repositoryChapters = yield* heldRepositoryChapters({
       seal: (key, poll, userId, after) =>
         asked(
@@ -709,6 +736,7 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
+      refusals,
     });
 
     const origins = yield* heldAgentOrigins({
@@ -748,6 +776,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      held: dependencies.keptManagerThreads,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
@@ -799,6 +828,7 @@ export function composeAgents(
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
         dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
+      kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
     });
 
     // Note that the row is held for the session rather than by a window, so the read stands until the session's reads close.
@@ -847,6 +877,7 @@ export function composeAgents(
           ),
         accountId: dependencies.accountId,
       },
+      refusals,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 
@@ -945,6 +976,55 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   /** The windows' hold on the models, under the account signed in. */
   readonly modelsHold: AccountHeld;
+  /** Each agent the task list doesn't hold that a window draws, as its own read answers it, by the agent. */
+  readonly shownAgents: HeldFetch<string, AgentPage>;
+}
+
+/** How many agents' own reads are kept across a launch, the oldest kept let go first. */
+const KEPT_SHOWN_AGENTS = 40;
+
+/** What an agent's own read keeps on disk: all it says of the agent but the run that started it, whose prompt and webhook payload a page never draws from what was kept. */
+function keptAgentOf({ origin: _origin, ...agent }: AgentPage): AgentPage {
+  return agent;
+}
+
+/**
+ * Lays a model choice the service took on the agent's own read where a
+ * window holds it, so a page of an agent the list doesn't hold, which no
+ * pool row draws, shows the reader's pick at once, its context window gone
+ * where the choice names none; its next read confirms it. Nothing where the
+ * read holds no agent.
+ */
+function choiceShown(
+  shownAgents: HeldFetch<string, AgentPage>,
+  agentId: string,
+  { model, effort, contextWindow }: Omit<AgentChooseParams, "agentId">,
+): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const held = shownAgents.rowsOf(agentId);
+
+    if (held === undefined) return Effect.void;
+    const { contextWindow: _, ...rest } = held;
+    const chosen = { ...rest, model, effort };
+
+    return shownAgents.answered(
+      agentId,
+      contextWindow === undefined ? chosen : { ...chosen, contextWindow },
+    );
+  });
+}
+
+/** Each agent's own read kept in `store` across a launch, so its page names it, and says whether it is a Manager, before the service answers. */
+function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
+  return keptHeld(store, {
+    read: "shownAgent",
+    version: 1,
+    entries: KEPT_SHOWN_AGENTS,
+    keyOf: (agentId: string) => agentId,
+    schema: agentPageAnswerSchema.fields.agent,
+    keptOf: keptAgentOf,
+    rowsOf: (agent: AgentPage) => agent,
+  });
 }
 
 /**
@@ -993,10 +1073,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
+    const shownAgents = yield* heldFetch<typeof LIVE_READ.SHOWN_AGENTS, string>({
+      empty: NO_KEYS_HELD,
+      path: (agentId) => [agentId],
+      gate,
+      focus,
+      fetch: (agentId) =>
+        Effect.flatMap(asked(client.agent(agentId)), (answer) =>
+          "failure" in answer
+            ? answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
+              ? Effect.fail(agentGoneFacts(answer.cause))
+              : unfetched(answer.cause)
+            : Effect.succeed(Option.some(answer.agent)),
+        ),
+      kept: dependencies.held === undefined ? undefined : keptShownAgents(dependencies.held),
+      // Note that an agent the service no longer finds, deleted or out of the account's reach, lets go of what the device kept of it, so its page says it could not be read rather than naming it for good.
+      refuses: isAgentGone,
+      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
+    });
+
     return {
       tools,
       models,
       modelsHold: yield* accountHeld(models, accountId),
+      shownAgents,
     };
   });
 }
@@ -1020,7 +1120,7 @@ function composed(
   }: SessionReads,
   /** The pull requests' chapters, the agents' origins, the Managers' chats, and the Manager threads the account is in the windows hold. */
   { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
-  { tools, models, modelsHold }: FetchedReads,
+  { tools, models, modelsHold, shownAgents }: FetchedReads,
   /** The parts of the pull requests the windows' Pull request tabs hold. */
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
@@ -1294,7 +1394,10 @@ function composed(
       effort: choice.effort,
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
     }),
-    ({ agentId, ...choice }) => asked(client.choose(agentId, choice)),
+    ({ agentId, ...choice }) =>
+      Effect.tap(asked(client.choose(agentId, choice)), (answer) =>
+        "failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice),
+      ),
   );
 
   /** A rename, drawn on the agent's row at once, an empty title clearing it. */
@@ -1429,9 +1532,10 @@ function composed(
 
         if (!("deleted" in answer)) return { refused: answer };
         yield* kept.forget(keptOfAgent(agentId));
-        // Note that what the device kept of the agent's transcript and chat goes with it, so a link to it never draws the messages deleted.
+        // Note that what the device kept of the agent's transcript, chat, and own read goes with it, so a link to it never draws the messages deleted, or names the agent.
         yield* transcriptSlice.forget(new TranscriptKey({ agentId, callId: undefined }));
         yield* managerChats.forget(agentId);
+        yield* shownAgents.forget(agentId, agentGoneFacts(undefined));
 
         return { answer, txid: answer.txid };
       }),
@@ -2018,6 +2122,11 @@ function composed(
       hold: ({ agentId }) => tools.hold(agentId),
       retry: ({ agentId }) => tools.retry(agentId),
     },
+    // An agent the task list doesn't hold is held by its own read for the windows while its page shows, and kept across a launch.
+    AGENTS_SHOWN_FOLLOW: {
+      hold: ({ agentId }) => shownAgents.hold(agentId),
+      retry: ({ agentId }) => shownAgents.retry(agentId),
+    },
     // A task's inbox is held for the windows while the Inbox shows it.
     AGENTS_INBOX_FOLLOW: {
       hold: (scope) => holders.hold(new InboxScopeKey({ kind: scope.kind, id: scope.id })),
@@ -2095,6 +2204,7 @@ function composed(
     older.clear();
     yield* preferences.end;
     yield* tools.end;
+    yield* shownAgents.end;
     yield* models.end;
     yield* parts.end;
     yield* repositoryParts.end;
@@ -2114,6 +2224,7 @@ function composed(
     yield* managerThreadsHold.open;
     yield* modelsHold.open;
     yield* tools.open;
+    yield* shownAgents.open;
     yield* parts.open;
     yield* repositoryParts.open;
   });

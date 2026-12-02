@@ -445,6 +445,7 @@ const FIXTURE_TASK_LIST: ListedTasksView = {
     ...FIXTURE_OTHER_TASKS,
   ],
   listStatus: TASKS_READ.READY,
+  listAnswered: true,
   workspaces: FIXTURE_WORKSPACES,
   github: { connected: true, login: null },
   // Every task's agents as the list followed live carries them: none, where no profile stages one.

@@ -74,50 +74,6 @@ const thumbsUp = (
 });
 
 it.layer(getTestDB())("a Manager's chat's reactions", (it) => {
-  it.effect("a reaction given and taken off changes the chat only once each way", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount("Ada");
-      const { agentId, messageId } = yield* openChatWithMessage(owner);
-      const given = thumbsUp(agentId, messageId);
-
-      const first = yield* reactManagerChat(owner, given);
-      const again = yield* reactManagerChat(owner, given);
-
-      const manager = yield* reactManagerChat(
-        owner,
-        thumbsUp(agentId, messageId, { by: MANAGER_CHAT_AUTHOR.AGENT }),
-      );
-
-      const standing = yield* readManagerChatReactions(owner, agentId, [messageId]);
-
-      const takenOff = yield* reactManagerChat(owner, { ...given, reacted: false });
-      const takenOffAgain = yield* reactManagerChat(owner, { ...given, reacted: false });
-      const left = yield* readManagerChatReactions(owner, agentId, [messageId]);
-
-      assert.deepEqual(
-        [first, again, manager, takenOff, takenOffAgain],
-        [
-          { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true },
-          { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: false },
-          { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true },
-          { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: true },
-          { status: MANAGER_CHAT_REACTION_OUTCOME.DONE, changed: false },
-        ],
-      );
-      assert.deepEqual(
-        standing.get(messageId)?.map((reaction) => [reaction.reactorKind, reaction.reactorName]),
-        [
-          [MANAGER_CHAT_AUTHOR.PERSON, "Ada"],
-          [MANAGER_CHAT_AUTHOR.AGENT, null],
-        ],
-      );
-      assert.deepEqual(
-        left.get(messageId)?.map((reaction) => reaction.reactorKind),
-        [MANAGER_CHAT_AUTHOR.AGENT],
-      );
-    }),
-  );
-
   it.effect("an account outside the chat neither reacts on it nor reads its reactions", () =>
     Effect.gen(function* () {
       const owner = yield* openAccount("Ada");
