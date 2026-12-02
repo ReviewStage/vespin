@@ -73,6 +73,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import {
+  type Href,
   type NativeStackNavigationProp,
   Stack,
   useFocusEffect,
@@ -97,6 +98,7 @@ import { useLaunchSettled } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useMemberPictures } from "../member-pictures.js";
+import { DETAIL_ROOT } from "../menu-commands/window-back.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
 import { forgetRecentOpened } from "../search/recent-opened.js";
 import {
@@ -227,6 +229,13 @@ function dropStalePick(root: SearchRootNavigation | null): void {
   pendingPick = null;
 }
 
+function besideHref(route: string): Href {
+  const [pathname = route, query = ""] = route.split("?");
+  const params = Object.fromEntries(new URLSearchParams(query));
+
+  return { pathname, params: { ...params, [DETAIL_ROOT.PARAM]: DETAIL_ROOT.ROOT } };
+}
+
 function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: () => void): void {
   const root = searchRoot;
   const pages = (root?.getState().routes.length ?? 1) - 1;
@@ -237,9 +246,9 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   if (pendingPick !== null) {
     pendingPick = { ...pendingPick, route, kept };
   } else if (root === null || pages === 0) {
-    router.push(route);
+    router.push(besideHref(route));
   } else if (pages === 1) {
-    router.replace(route);
+    router.replace(besideHref(route));
   } else {
     const stop = root.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
@@ -248,7 +257,7 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
       pendingPick = null;
 
       if (latest === null) return;
-      router.push(latest.route);
+      router.push(besideHref(latest.route));
       latest.kept();
     });
 

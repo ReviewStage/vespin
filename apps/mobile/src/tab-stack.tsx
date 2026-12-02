@@ -16,7 +16,7 @@ import { Stack } from "expo-router";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
-import { tabStackFloor } from "./menu-commands/window-back.js";
+import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -49,32 +49,6 @@ const TAB_ROOT = {
 } as const;
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
-
-/** A screen's own stack, as far as `screenOptions` reads it: the routes standing in it, its root first. */
-type StackRoutes = {
-  readonly getState: () => {
-    readonly routes: readonly { readonly key: string; readonly name: string }[];
-  };
-};
-
-/**
- * Whether a screen stands above its tab's root as the lowest place Back
- * pops to (`tabStackFloor`): an iPad's Search result, standing in the empty
- * detail's place as its root, with no Back or back swipe to "No result
- * selected", where a page pushed over the result still goes back to it.
- * Note that a pick replaces this page (`openBeside`), so the result picked
- * next stands here too.
- */
-function standsAsFloor(
-  routeKey: string | undefined,
-  navigation: StackRoutes,
-  detailBeside: boolean,
-): boolean {
-  const { routes } = navigation.getState();
-  const floor = tabStackFloor(routes, detailBeside);
-
-  return floor > 0 && routes[floor]?.key === routeKey;
-}
 
 /** A route's own `index`, which its name in the stack holds and its address leaves off. */
 const INDEX_SEGMENT = /(^|\/)index$/u;
@@ -199,7 +173,7 @@ export function TabStack() {
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
       {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
-      screenOptions={({ route, navigation }) => ({
+      screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
         headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
@@ -222,8 +196,8 @@ export function TabStack() {
             headerBackVisible: true,
             unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
           }),
-        // Note that the floor is said last, so a lead given its page above keeps its own items but never brings its Back again.
-        ...(standsAsFloor(route.key, navigation, APP_SIDEBAR && !compact) && {
+        // Note that a Search result standing as its detail's root is said last, so a lead given its page above keeps its own items but never brings its Back again.
+        ...(standsAsDetailRoot(route, APP_SIDEBAR && !compact) && {
           headerBackVisible: false,
           gestureEnabled: false,
         }),
