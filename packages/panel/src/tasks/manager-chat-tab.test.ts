@@ -33,7 +33,7 @@ import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FindScope } from "../find-in-tab.js";
-import { managerChatQuery, managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery } from "../live-reads.js";
 import { MemberDirectory } from "../member-directory.js";
 import { OpenPersonProvider } from "../person-door.js";
 import { FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
@@ -52,6 +52,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { standingToastWords } from "../testing/toast.js";
 import { ToastHost } from "../toast.js";
+import { appStateQuery } from "../use-app-state.js";
 import { ManagerChatTab, ManagerThreadTab } from "./manager-chat-tab.js";
 import { ThreadDoorsProvider } from "./manager-chat-threads.js";
 
@@ -92,6 +93,20 @@ const MANAGER: AgentSummary = {
 };
 
 /** Presses the button in `scope` whose words are `words`, as a refused message's Retry. */
+
+/** Lays the Manager's chat over the window's document with `messages`, newest first, as the host lays an answer of its read. */
+function layChat(messages: readonly ManagerChatLiveMessage[]): void {
+  testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
+    document === undefined
+      ? undefined
+      : {
+          ...document,
+          version: document.version + 1,
+          [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages, sending: [] } } },
+        },
+  );
+}
+
 function pressWords(scope: Element, words: string): void {
   const button =
     [...scope.querySelectorAll("button")].find((each) => each.textContent === words) ??
@@ -696,12 +711,7 @@ test("a thread opened beside the chat moves the reader's own mark of it while th
   const reply = async (id: string, seq: number) => {
     thread.push({ ...row(id, seq, "The web app's.", CHARLES), threadRoot: "first" });
 
-    act(() =>
-      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
-        messages: thread.toReversed(),
-        sending: [],
-      }),
-    );
+    act(() => layChat(thread.toReversed()));
     await settleQueries();
   };
 
@@ -883,10 +893,7 @@ test.each(THREAD_OPENINGS)(
     // The tab's look reads the thread through, the chat delivers every reply, and Charles replies after.
     thread.push({ ...row("again", 3, "The web app's.", CHARLES), threadRoot: "first" });
     act(() => {
-      testQueryClientNow().setQueryData(managerChatQuery(MANAGER.id).queryKey, {
-        messages: thread.toReversed(),
-        sending: [],
-      });
+      layChat(thread.toReversed());
       testQueryClientNow().setQueryData(managerThreadsQuery(DEAN.userId).queryKey, {
         threads: [view(2_500)],
       });

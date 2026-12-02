@@ -573,14 +573,28 @@ versions of its description and when, up to 20, and the comment threads of the p
 you opened most recently, up to 20, as they last showed them, so one opens at
 once while the app asks for what changed, and the view choices you last made on any
 device (how Tasks are grouped and filtered, and how Managers and DMs are
-sorted), so those lists stand as you left them from the first moment. All
+sorted), so those lists stand as you left them from the first moment. It also
+keeps your account's settings as last read (your default model, where your
+agents run, your chapters model, your Slack notifications switch, and your
+sounds' names), so New task and New Manager start on your own default at once.
+It keeps, the same way, the runs of the automations and workspaces whose runs
+you opened most recently, up to 20 of each: what fired each run, with the title,
+branch and link of the GitHub event, the first line and link of the Slack
+message, or the title and link of the Sentry issue that fired it, when it fired
+and settled, how it stands, and its agent's title, whether or not it started an
+agent. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. On the Mac your sign-in tokens
+Protection, and deletes it when you sign out. In it the iOS app also keeps, of the
+pull requests you opened most recently, up to 20, each one's title,
+description, state, checks, chapters, and conversation (its newest comments,
+reviews, and review threads, with who wrote them) as GitHub last answered
+them, so one opens at once; it lets go of a pull request's copy as soon as
+GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
 are kept encrypted under a key in the macOS Keychain. That key stays in the
 Keychain, and a build of Vespin signed by another Apple developer team than
 the one that made it can read it only when you allow it, which macOS asks

@@ -74,14 +74,16 @@ export type SetupGate = (typeof SETUP_GATE)[keyof typeof SETUP_GATE];
  * where setup stands: once setup has started on any machine it stands until
  * finished, whatever it has connected or made meanwhile. Until the account's
  * preferences are read, which say whether it started or finished on another
- * machine, its workspaces, which say whether a team invited it, and the
- * agent's read answer, a new account waits on them rather than glimpsing
- * setup or the app, even with an agent connected; one a team invited is let
- * in meanwhile, since most have an agent.
+ * machine, its task list, which says whether it has worked, its workspaces,
+ * which say whether a team invited it, and the agent's read answer, a new
+ * account waits on them rather than glimpsing setup or the app, even with an
+ * agent connected; one a team invited is let in meanwhile, since most have an
+ * agent.
  */
 export function setupGate(account: {
   readonly id: string | undefined;
-  readonly fresh: boolean;
+  /** Whether the account holds no task; nothing while its task list is still read. */
+  readonly fresh: boolean | undefined;
   /** Whether the account finished setup, on any machine. */
   readonly finished: boolean;
   /** Whether the account's preferences were read, so `finished` and `started` speak for every machine. */
@@ -98,17 +100,20 @@ export function setupGate(account: {
   if (account.started) return account.accountRead ? SETUP_GATE.OWED : SETUP_GATE.WAIT;
 
   if (account.agent === true) {
-    return account.fresh && !account.accountRead ? SETUP_GATE.WAIT : SETUP_GATE.NONE;
+    return account.fresh !== false && !account.accountRead ? SETUP_GATE.WAIT : SETUP_GATE.NONE;
   }
 
   if (account.invited === true) {
     return account.accountRead && account.agent === false ? SETUP_GATE.OWED : SETUP_GATE.NONE;
   }
 
-  if (!account.fresh) return SETUP_GATE.NONE;
+  if (account.fresh === false) return SETUP_GATE.NONE;
 
   const unread =
-    !account.accountRead || account.invited === undefined || account.agent === undefined;
+    account.fresh === undefined ||
+    !account.accountRead ||
+    account.invited === undefined ||
+    account.agent === undefined;
 
   return unread ? SETUP_GATE.WAIT : SETUP_GATE.OWED;
 }

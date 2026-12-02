@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
+import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
 import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
@@ -175,6 +176,7 @@ export default function GuardedScreens() {
   useNewTaskDraftsSignOut(signedIn);
   useCommentDraftsSignOut(signedIn);
   useHeldSendsSignOut(signedIn);
+  useHandedAgentSignOut(signedIn);
   useCrashReports();
   useCrashReportAccount();
   // Note that the account's clear runs before the offline notice is said, since effects run in order and a clear after it would take a launch's offline notice away.
