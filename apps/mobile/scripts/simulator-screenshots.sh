@@ -322,11 +322,42 @@ run_suite() {
     return "$status"
 }
 
+# Prints, one a line, every process under the process `$1`, the deepest
+# first.
+descendants() {
+    local child
+    for child in $(pgrep -P "$1" || true); do
+        descendants "$child"
+        echo "$child"
+    done
+}
+
+# Stops the suite running as the process `$1` on the simulator `$2`: Maestro
+# and the `xcodebuild` that runs its driver on that simulator are asked to
+# stop, and where the suite still runs half a minute later, every process
+# under it is killed; the reboot after it stops the driver itself. Note that
+# Maestro outlived the ask: run 46871980527's iPad asked it at 13:03:54, and
+# its JVM, still waiting on the driver that hung, logged on to 13:10:36 and
+# held the suite until the job was canceled, so the rerun never began.
+stop_suite() {
+    pkill -f "maestro.*--udid $2" || true
+    pkill -f "xcodebuild.*$2" || true
+    for _ in {1..6}; do
+        sleep 5
+        kill -0 "$1" 2>/dev/null || return 0
+    done
+    echo "==> Maestro outlived the stop on $2; killing it" >&2
+    local pid
+    for pid in $(descendants "$1"); do
+        kill -KILL "$pid" 2>/dev/null || true
+    done
+    pkill -KILL -f "xcodebuild.*$2" || true
+}
+
 # Watches the suite Maestro runs as the process `$1` on the simulator `$3`,
 # its output under `$2`, and stops it once it hangs (`MAESTRO_SILENT_SECONDS`
 # and `MAESTRO_FLOW_SECONDS`), naming the flow it hung in, as Maestro's log
-# names it, in `$2/hung`. Maestro and the `xcodebuild` that runs its driver on
-# that simulator are stopped; the reboot after it stops the driver itself.
+# names it, in `$2/hung`, and stops it (`stop_suite`).
 watch_suite() {
     local log="$2/debug/maestro.log" flow="" current started=$SECONDS quiet
     while kill -0 "$1" 2>/dev/null; do
@@ -341,9 +372,8 @@ watch_suite() {
         if grep -q 'Device became unreachable' "$log" ||
             ((quiet > MAESTRO_SILENT_SECONDS || SECONDS - started > MAESTRO_FLOW_SECONDS)); then
             printf '%s\n' "${flow#Running flow }" >"$2/hung"
-            echo "==> Maestro hung in ${flow#Running flow } on $3 (quiet ${quiet}s); stopping it" >&2
-            pkill -f "maestro.*--udid $3" || true
-            pkill -f "xcodebuild.*$3" || true
+            echo "==> Maestro hung in ${flow#Running flow } on $3 at $(date -u +%H:%M:%S), its log quiet ${quiet}s; stopping it" >&2
+            stop_suite "$1" "$3"
             return 0
         fi
     done
