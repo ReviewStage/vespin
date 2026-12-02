@@ -67,7 +67,13 @@ env:
           direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-pin
-      - tapOn: "Pin"
+      # Note that the swipe's Pin is the highest one under the Managers head
+      # (`index: 0`), since Pinned's head above wears a pin glyph heard as
+      # "Pin", which a bare tap took, folding Pinned.
+      - tapOn:
+          text: "Pin"
+          below: "Managers.*"
+          index: 0
       - waitForAnimationToEnd
       - assertVisible: "No Managers yet."
       - assertVisible:
@@ -157,11 +163,12 @@ env:
 - assertNotVisible: "Reading the invitations task before I answer."
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
-# Under its first answer stand the reactions it was given, a chip to each:
-# the account's 👍 among two lit, Grace's 🎉 and the Manager's 👀.
-- assertVisible: "You and 1 other reacted with thumbs up"
-- assertVisible: "1 reacted with :tada:"
-- assertVisible: "1 reacted with :eyes:"
+# Under its first answer stand the reactions it was given, a chip to each,
+# heard by who gave it (#11731): the account's 👍 with Grace's, the
+# Manager's 🎉 and Grace's 👀.
+- assertVisible: "You and Grace Hopper reacted with thumbs up"
+- assertVisible: "Release manager reacted with :tada:"
+- assertVisible: "Grace Hopper reacted with :eyes:"
 # Its long press offers Add reaction, 👍 and 👎 first, then More emoji…,
 # which opens the app's one icon picker over every emoji, Quick reactions
 # leading, searched by an emoji's Unicode name or a name Slack gives it.
