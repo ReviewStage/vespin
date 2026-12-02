@@ -35,7 +35,8 @@ import {
 } from "@repo/features/tasks-model";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
-import { neverBusyAct } from "@repo/ui/confirm-state";
+import type { ConfirmAct } from "@repo/ui/confirm-state";
+import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
@@ -98,12 +99,24 @@ function archivedManagerWords(name: string | undefined): StopAgentsWords {
   };
 }
 
-/** A change held for its question: what it asks, what its button says while it goes out, where a refusal is filed, and what it sends once confirmed. */
+/** What a Manager's change refused in its question says there. */
+const MANAGER_UNCHANGED_LINE = "The Manager could not be changed. Try again.";
+
+/**
+ * What a change that asked first answers where the question was withdrawn:
+ * not kept, and nothing refused it, so its caller puts back what it moved
+ * with it and says nothing (`useStandingDoor`).
+ */
+export const STANDING_WITHDRAWN = "standing-withdrawn";
+
+/** A change held for its question: what it asks, whether its words name someone, what its button says while it goes out, where a refusal is filed, what it sends once confirmed, answering whether the service kept it, and who hears it withdrawn. */
 interface HeldAsk {
   readonly words: StopAgentsWords;
+  readonly bodyMasked: boolean;
   readonly running: string;
   readonly surface: typeof FAILURE_SURFACE.TASK_SETTLE | typeof FAILURE_SURFACE.TASK_STANDING;
-  readonly run: () => void;
+  readonly run: () => Promise<Kept>;
+  readonly onWithdrawn?: (() => void) | undefined;
 }
 
 /** The tasks as the list holds them, or the open document where the list does not hold one yet. */
@@ -274,12 +287,43 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
 
   // A settle confirmed is sent as one that stops the tasks' agents, and a change off an archived Manager as asked; the question stands while the surface does.
   const [held, setHeld] = useState<HeldAsk>();
+  // Note that the question waits on what it sends, so a refusal is said in it rather than under a check.
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState<ActionResult | undefined>(undefined);
 
-  const confirm = useConfirmDialog(
+  const act: ConfirmAct = {
+    run: () => {
+      if (held === undefined) return Promise.resolve();
+      setSending(true);
+      setRefused(undefined);
+
+      return held.run().then((kept) => {
+        setSending(false);
+
+        if (!kept.kept) {
+          setRefused({ status: ACTION_RESULT_STATUS.REJECTED, reason: MANAGER_UNCHANGED_LINE });
+        }
+      });
+    },
+    busy: sending,
+    refused,
+    reset: () => setRefused(undefined),
+  };
+
+  const question = useConfirmDialog(
     { subject: held !== undefined, surfaceOpen: true },
-    neverBusyAct(() => held?.run()),
+    act,
     confirmFailure(held?.surface ?? FAILURE_SURFACE.TASK_SETTLE),
   );
+
+  // Note that a question withdrawn, by Cancel, Escape, or a press outside it, tells the change that asked it, so it puts back what it moved with it.
+  const confirm = {
+    ...question,
+    keep: () => {
+      question.keep();
+      held?.onWithdrawn?.();
+    },
+  };
 
   // Done or Canceled asks first where an agent of a task it changes is running.
   // Answers whether it asked, which leaves the change to the answer.
@@ -295,9 +339,15 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     if (working === 0) return false;
     setHeld({
       words: settleStopWords(status, working),
+      bodyMasked: false,
       running: RUNNING.STOPPING,
       surface: FAILURE_SURFACE.TASK_SETTLE,
-      run: () => settled(asked, status, true),
+      // Note that a settle says how it went in a toast of its own, so its question is done once it is sent.
+      run: () => {
+        settled(asked, status, true);
+
+        return Promise.resolve(KEPT);
+      },
     });
     confirm.ask();
 
@@ -335,15 +385,23 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     if (managerAgentId !== undefined && !managerRestorable(taskId)) {
       const was = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.name;
 
-      setHeld({
-        words: archivedManagerWords(was),
-        running: RUNNING.CHANGING_MANAGER,
-        surface: FAILURE_SURFACE.TASK_STANDING,
-        run: () => void sendStanding(taskId, standing, names),
-      });
-      confirm.ask();
+      // Note that the change answers once the question does: kept once confirmed and kept, withdrawn where it is withdrawn, and a refusal is said in the question, which stays.
+      return new Promise<Kept>((answer) => {
+        setHeld({
+          words: archivedManagerWords(was),
+          bodyMasked: true,
+          running: RUNNING.CHANGING_MANAGER,
+          surface: FAILURE_SURFACE.TASK_STANDING,
+          run: () =>
+            sendStanding(taskId, standing, names).then((kept) => {
+              if (kept.kept) answer(KEPT);
 
-      return Promise.resolve(KEPT);
+              return kept;
+            }),
+          onWithdrawn: () => answer(notKept(STANDING_WITHDRAWN)),
+        });
+        question.ask();
+      });
     }
 
     const assignee =
@@ -387,6 +445,8 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
           running: held?.running ?? RUNNING.STOPPING,
           loss: CONFIRM_LOSS.IRREVERSIBLE,
           replayUnmasked: true,
+          // Note that the archived Manager's question names it, a member's words, so its body stays masked in a recording.
+          bodyReplayMasked: held?.bodyMasked === true,
         }}
       />
     ),
