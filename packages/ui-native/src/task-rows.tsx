@@ -452,6 +452,7 @@ function AgentStateWords({
   readonly words: string;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -461,8 +462,8 @@ function AgentStateWords({
           font({ textStyle: TYPE_ROLE.ROW_LINE }),
           // Note that Failed stands muted beside the failed mark, which already carries the red, as the panel marks a failed agent by its glyph alone.
           foregroundStyle(colors.TEXT_MUTED),
-          // Note that the words keep to one line, so where a narrow line, such as the folded Duo's, gives a pull request's mark the room first, they are cut ("Work…") rather than wrapped.
-          lineLimit(1),
+          // Note that the words keep to one line, so where a narrow line, such as the folded Duo's, gives a pull request's mark the room first, they are cut ("Work…") rather than wrapped; at the accessibility sizes each fact stands on a line of its own (`RowLine`), where they wrap rather than cut.
+          ...(stacked ? [] : [lineLimit(1)]),
         ]}
       >
         {words}
