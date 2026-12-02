@@ -10,6 +10,7 @@ import {
   readAgent,
   readAgentRouting,
 } from "@repo/database/models/agent-store";
+import { appendSessionEntries } from "@repo/database/models/claude-session-entries";
 import { registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
@@ -40,7 +41,6 @@ import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { GOAL_PART, SESSION_CLEARED_PART } from "@repo/wire/ui-messages";
-import { MockLanguageModelV4 } from "ai/test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
@@ -65,6 +65,7 @@ import {
   runnerSandboxApi,
   stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
+import { changedAgent } from "../agent-change.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { AgentImage } from "./agent-image.js";
@@ -72,7 +73,6 @@ import { queueAfterSettle } from "./agent-queue.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { codexSessions } from "./codex-sessions.js";
-import type { SummaryModelOf } from "./replay-summary.js";
 import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
 import { STEER_OUTCOME, steerAgentWritten } from "./steer.js";
@@ -143,24 +143,17 @@ const GOAL_SET = {
   },
 };
 
-/** The summary's model, answering one recap whatever it is asked. */
+/** What Claude Code wrote as it compacted the agent's session, as its own transcript keeps it: longer than the room a written summary is held to, which a stored one is never held to. */
 const RECAP = "Recap of the oldest steps.";
+const RECAP_WORDS = `${RECAP} ${"r".repeat(60_000)}`;
 
-const recapModel: SummaryModelOf = () =>
-  Effect.succeed({
-    model: new MockLanguageModelV4({
-      doGenerate: async () => ({
-        content: [{ type: "text", text: RECAP }],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage: {
-          inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
-          outputTokens: { total: 1, text: 1, reasoning: 0 },
-        },
-        warnings: [],
-      }),
-    }),
-    providerOptions: {},
-  });
+/** The summary entry Claude Code appends to a session's main transcript as it compacts it. */
+const COMPACT_SUMMARY = {
+  type: "user",
+  isCompactSummary: true,
+  uuid: "00000000-0000-4000-8000-000000000003",
+  message: { role: "user", content: [{ type: "text", text: RECAP_WORDS }] },
+};
 
 /** An API key of the provider's saved for the account, sealed as Settings saves it. */
 const savedKey = (userId: string, provider: ProviderKeyProvider) => {
@@ -348,7 +341,7 @@ afterEach(() => {
 
 it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
   it.effect(
-    "goes on in a fresh session there, handed its history behind the switch's note, its oldest steps in a file and summarized where a key writes one, and back again fresh",
+    "goes on in a fresh session there, handed its history behind the switch's note, its oldest steps in a file and standing as the old harness's own compaction summary where it wrote one, and back again fresh",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -381,11 +374,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           ]);
         }
 
-        const switchTo = (model: string, summaryModel?: SummaryModelOf) =>
+        const switchTo = (model: string) =>
           Effect.gen(function* () {
             const choice: ModelChoice = { model, effort: "high" };
 
-            return yield* switchedAgent(userId, yield* agentNow(agent), choice, summaryModel);
+            return yield* switchedAgent(userId, yield* agentNow(agent), choice);
           }).pipe(Effect.provide(Layer.merge(reached, analytics.layer)));
 
         /** The next message, sent on the harness the agent runs on now, and the launch its delivery started. */
@@ -402,7 +395,14 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             return { line, command, launched, opening: yield* openingOf(userId, command) };
           });
 
-        // To Codex, with no summary model: the oldest steps go to the file alone.
+        // To Codex from a Claude Code session that compacted: the oldest steps stand as its summary, and go to the file.
+        yield* appendSessionEntries(
+          userId,
+          agent.conversationId,
+          { projectKey: "-workspace", sessionId: SESSION },
+          [COMPACT_SUMMARY],
+        );
+
         yield* switchTo(GPT);
 
         // The halted Claude Code runner's late batch is refused, its bearer retired.
@@ -449,6 +449,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         )?.[1];
 
         assert.match(toCodex.opening, /Step 3\./u, "the newest step goes verbatim");
+        assert.match(toCodex.opening, new RegExp(RECAP, "u"));
         const [[filePath, firstFile] = []] = olderStepsUploaded(api);
         // The file the note names is the one written, outside the checkout.
         assert.deepEqual([filePath, filePath?.startsWith(CODER.CHECKOUT_PATH)], [named, false]);
@@ -462,8 +463,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         sequence.next = toCodex.launched.firstSequence + codexDone.length;
         assert.equal(yield* post(toCodex.launched, codexDone), 200);
 
-        // Back to Claude Code, a summary model at hand: the oldest steps summarized, and in the file still.
-        yield* switchTo(CLAUDE, recapModel);
+        // Back to Claude Code from Codex, which keeps no summary that reads: the oldest steps in the file alone.
+        yield* switchTo(CLAUDE);
         const toClaude = yield* nextLaunch(claude, "Wrap up.");
 
         const claudeConfig = stdinRead(
@@ -476,7 +477,6 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           toClaude.opening,
           /The developer switched you from Codex \(gpt-6\.1-sol\) to Claude Code/u,
         );
-        assert.match(toClaude.opening, new RegExp(RECAP, "u"));
         assert.equal(olderStepsUploaded(api).length, 2);
 
         const claudeDone = numbered(
@@ -501,9 +501,66 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           analytics.recorded
             .filter((event) => event.name === SERVER_EVENT.AGENT_HARNESS_SWITCH)
             .map((event) => ("history" in event.properties ? event.properties.history : undefined)),
-          ["file", "summarized"],
+          ["summarized", "file"],
         );
       }),
+  );
+
+  // The regression: a recap the first launch has no room for dropped, and the steps it stood for with it, so the new
+  // harness was handed no history inline though its newest step fit.
+  it.effect("hands the newest steps inline where the first launch has no room for the recap", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+
+      const { userId, agent } = yield* accountWith({
+        keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+        model: CLAUDE,
+        switchOn: true,
+      });
+
+      const { api, sequence, claude, codex, reached, launches } = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(reached);
+      const sent = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* claude.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+      yield* claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [first] = yield* launches;
+      assert.ok(first !== undefined);
+      const finished = numbered(first.firstSequence, FINISHED.claude_code(sent.lineId));
+      sequence.next = first.firstSequence + finished.length;
+      assert.equal(yield* post(first, finished), 200);
+
+      for (let step = 0; step < LONG_STEPS; step += 1) {
+        yield* transcriptRow(agent, 1_000 + step, MESSAGE_ROLE.ASSISTANT, [
+          { type: "text", text: `Step ${step}. ${"x".repeat(STEP_CHARS)}` },
+        ]);
+      }
+
+      // A recap longer than any step, which the switch keeps in place of them all.
+      yield* appendSessionEntries(
+        userId,
+        agent.conversationId,
+        { projectKey: "-workspace", sessionId: SESSION },
+        [
+          {
+            ...COMPACT_SUMMARY,
+            message: { role: "user", content: `${RECAP} ${"r".repeat(170_000)}` },
+          },
+        ],
+      );
+
+      yield* switchedAgent(userId, yield* agentNow(agent), { model: GPT, effort: "high" }).pipe(
+        Effect.provide(reached),
+      );
+
+      // Words long enough that the recap no longer fits beside them, though the newest step does.
+      const line = yield* writtenLine(agent, `Go on. ${"w".repeat(140_000)}`);
+      const handed = yield* codex.send(opened.sessionId, line);
+      assert.equal(handed.outcome, SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(handed));
+      yield* codex.deliverTurn(opened.sessionId, agent.conversationId);
+
+      assert.match(yield* openingOf(userId, api.commands.at(-1)), /Step 3\./u);
+    }),
   );
 
   /** An agent on Claude Code whose turn is under way, its workspace's switch on, with what ends that turn and runs the queue's step at its end, as the settled-turn listener does. */
@@ -533,12 +590,10 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     assert.ok(first !== undefined);
 
     const pickGpt = Effect.gen(function* () {
-      return yield* switchedAgent(
-        userId,
-        yield* agentNow(agent),
-        { model: GPT, effort: "high" },
-        undefined,
-      ).pipe(Effect.provide(reach));
+      return yield* switchedAgent(userId, yield* agentNow(agent), {
+        model: GPT,
+        effort: "high",
+      }).pipe(Effect.provide(reach));
     });
 
     const turnEnds = Effect.gen(function* () {
@@ -560,7 +615,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     return { userId, agent, api, codex, launches, reach, opened, pickGpt, turnEnds, runtimeNow };
   });
 
-  // The regression: a switch picked mid-turn refused, applied to the old harness's runner, or the words sent meanwhile steered into it.
+  // The regression: a switch picked mid-turn refused, applied to the old harness's runner, the words sent meanwhile
+  // steered into it, or handed the history as it stood at the pick, missing a compaction the turn made after it.
   it.effect(
     "picked while a turn runs, waits for the turn's end, then goes on in Codex with the words sent meanwhile",
     () =>
@@ -579,6 +635,20 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         } = yield* midTurn;
 
         const picked = yield* pickGpt;
+
+        // Claude Code compacts its long history before the turn ends, after the pick.
+        for (let step = 0; step < LONG_STEPS; step += 1) {
+          yield* transcriptRow(agent, 1_000 + step, MESSAGE_ROLE.ASSISTANT, [
+            { type: "text", text: `Step ${step}. ${"x".repeat(STEP_CHARS)}` },
+          ]);
+        }
+
+        yield* appendSessionEntries(
+          userId,
+          agent.conversationId,
+          { projectKey: "-workspace", sessionId: SESSION },
+          [COMPACT_SUMMARY],
+        );
 
         const meanwhile = yield* steerAgentWritten(
           yield* routedSessions(userId),
@@ -624,6 +694,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           ],
         );
         assert.match(opening, /The developer switched you from Claude Code/u);
+        assert.match(
+          opening,
+          new RegExp(RECAP, "u"),
+          "the compaction during the turn is handed on",
+        );
         assert.match(((yield* launches).at(-1)?.texts ?? []).join("\n"), /Also the emails\./u);
       }),
   );
@@ -641,6 +716,34 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         [CONVERSATION_RUNTIME.CLAUDE_CODE, CLAUDE],
       );
     }),
+  );
+
+  // The regression: a pick of the old harness's model, its harness read before a switch landed, written over the
+  // switch, which left the conversation on Codex and the agent on Claude, so every launch was refused.
+  it.effect(
+    "a pick of the old harness's model read before the switch landed is refused, the agent left on the new one",
+    () =>
+      Effect.gen(function* () {
+        const { agent, reach, pickGpt, turnEnds, runtimeNow } = yield* midTurn;
+        yield* pickGpt;
+        const readBefore = yield* agentNow(agent);
+        yield* turnEnds;
+
+        const picked = yield* Effect.result(
+          changedAgent(agent.userId, readBefore, {
+            choice: { model: CLAUDE, effort: "medium" },
+          }).pipe(Effect.provide(reach)),
+        );
+
+        assert.deepEqual(
+          [
+            Result.isFailure(picked) ? picked.failure._tag : undefined,
+            yield* runtimeNow,
+            (yield* agentNow(agent)).model,
+          ],
+          ["ChoiceOffHarness", CONVERSATION_RUNTIME.CODEX, GPT],
+        );
+      }),
   );
 
   /** A refusal: what the account keeps, how its agent stands, and who asks for which model. */
@@ -709,15 +812,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const account = refusedCase.byAnother === true ? `user-${randomUUID()}` : userId;
 
       const switched = yield* Effect.result(
-        switchedAgent(
-          account,
-          agent,
-          {
-            model: refusedCase.to,
-            effort: "high",
-          },
-          undefined,
-        ).pipe(Effect.provide(reached)),
+        switchedAgent(account, agent, { model: refusedCase.to, effort: "high" }).pipe(
+          Effect.provide(reached),
+        ),
       );
 
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
