@@ -35,6 +35,7 @@ import type { ViewChoiceKey, ViewChoiceValue } from "@repo/features/view-choice-
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue as heldRows } from "@repo/host/held-read";
 import { heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
@@ -44,6 +45,7 @@ import { Settings } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
+import { useHeld } from "./host/use-held.js";
 import { useWrite } from "./use-write.js";
 
 /** No choices, one list for every draw. */
@@ -76,9 +78,9 @@ function pendingOf(book: PendingBook, accountId: string | undefined): PendingVie
     : NO_PENDING_VIEW_CHOICES;
 }
 
-/** The account's view choices the host holds, as a `select`; none until read. */
+/** The account's view choices the host holds, as a `select`: kept from an earlier launch or live, or none until read. */
 function heldChoices(accountId: string) {
-  return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId]?.rows;
+  return (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES][accountId];
 }
 
 /** One view choice as a screen reads it: its value, none where the account keeps none or keeps one this build cannot read; whether the host has read the account's choices; the account it is read for, none while none is signed in; and the press that keeps another, or forgets it with null, answering whether the account kept it. */
@@ -118,12 +120,10 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     acts[ACT_KIND.VIEW_CHOICES_FOLLOW](),
   );
 
-  const heldRows = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldChoices(held), [held]),
-  }).data;
-
-  const rows = heldRows ?? NO_CHOICES;
+  // Note that the choices the phone kept from an earlier launch are drawn at once, so a list stands grouped and sorted as the account chose on its first frame, and the service's answer replaces them in place.
+  const choices = useHeld(useCallback(heldChoices(held), [held]));
+  const rows = heldRows(choices) ?? NO_CHOICES;
+  const live = choices.standing === HELD_STANDING.LIVE ? rows : undefined;
   const pending = pendingOf(useHeldValue(PENDING), accountId);
   const own = workspaceId === undefined ? undefined : pendingViewChoice(pending, key, workspaceId);
 
@@ -150,7 +150,9 @@ export function useViewChoice<Key extends ViewChoiceKey>(
       // Note that a choice answered once another account is signed in leaves that account's book as it stands.
       if (book.accountId !== accountId) return went;
       const state = client.getQueryData(appStateQuery.queryKey);
-      const read = state === undefined ? undefined : heldChoices(accountId)(state);
+      const answer = state === undefined ? undefined : heldChoices(accountId)(state);
+      // Note that only the service's answer is read as carrying the choice, never what the phone kept.
+      const read = answer?.kept === true ? undefined : answer?.rows;
 
       PENDING.set({
         accountId,
@@ -168,10 +170,10 @@ export function useViewChoice<Key extends ViewChoiceKey>(
     const book = PENDING.read();
 
     if (accountId === undefined || book.accountId !== accountId) return;
-    const pending = viewChoicesRead(book.pending, heldRows);
+    const pending = viewChoicesRead(book.pending, live);
 
     if (pending !== book.pending) PENDING.set({ accountId, pending });
-  }, [accountId, heldRows]);
+  }, [accountId, live]);
 
   // Note that the value is decoded once for the rows read, and once for a choice made, so a record or a list stands as one object across draws until either moves, and an effect over it runs only then.
   const stored = useMemo(
@@ -183,7 +185,8 @@ export function useViewChoice<Key extends ViewChoiceKey>(
 
   return {
     value,
-    answered: workspaceId !== undefined && heldRows !== undefined,
+    // Note that a choice is answered only once the service has, since one made over a kept choice another device has since changed would write it back.
+    answered: workspaceId !== undefined && live !== undefined,
     accountId,
     choose,
   };
