@@ -2131,16 +2131,10 @@ export function Markdown({
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
   // Note that the width measured is the drawn words', so a recycled row's words handed another item measure theirs anew rather than hold the last item's (`useRecycledRowState`).
-  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined);
-  const [measuredAt, setMeasuredAt] = useState(width);
+  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured too, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
+  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
   // Note that the blocks a recycled row drew for another item are drawn anew, so nothing one of them held of its item (a table's widths, a picture's size, a fold left open, a block's scroll) stands under the next; the same item's words growing as it streams keep them.
   const row = useRecycledRow();
-
-  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
-  if (measuredAt !== width) {
-    setMeasuredAt(width);
-    setMeasured(undefined);
-  }
 
   const blocks = useMemo(
     () =>
