@@ -23,7 +23,18 @@ env:
 # The picture's menu, which the system opens over it lifted. Note that the
 # message's second picture is held, which stands whole below the first once
 # the message is scrolled up to, where the first stands under the bar and a
-# hold there lands on the bar instead.
+# hold there lands on the bar instead. Note that on a compact window it is
+# brought to the window's middle first, because on the folded iPhone Duo's
+# short window it stood half under the reply box, and the hold at its middle
+# landed on the box (run 46763338728).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "The invite settings"
 - longPressOn: "The invite settings"
 - assertVisible: "Save to Photos"
 - assertVisible: "Share…"
@@ -130,12 +141,15 @@ env:
       - assertVisible:
           id: "picture-viewer-close"
 # On an iPad the share sheet is a popover from the share button, whose acts
-# stand in the system's own process, out of the app's tree, and which takes
-# the viewer's controls out of the tree while it stands, as a context menu
-# does. So the popover is read by the region UIKit stands behind it,
-# `PopoverDismissRegion` ("dismiss popup"), the one named control it leaves,
-# and put away by a tap on that region, as a tap beside a popover puts it
-# away; the viewer's controls are then asserted back. Note that the region's
+# stand in the tree beside the viewer's own controls, since the flows read
+# XCTest's whole tree (`config.yaml`'s `snapshotKeyHonorModalViews: false`,
+# #11708), which keeps the controls under the popover in it (run
+# 46763338728). So the popover is read by what it alone holds, as that
+# config's note asks, its acts, and by the region
+# UIKit stands behind it, `PopoverDismissRegion` ("dismiss popup"), and put
+# away by a tap on that region, as a tap beside a popover puts it away; its
+# acts are then asserted gone and the viewer's controls still standing. Note
+# that the region's
 # middle falls above the popover, which stands from the share button at the
 # window's foot, so the tap lands on the region and never on an act.
 - runFlow:
@@ -144,8 +158,7 @@ env:
     commands:
       - assertVisible:
           id: "PopoverDismissRegion"
-      - assertNotVisible:
-          id: "picture-viewer-close"
+      - assertVisible: "Save Image"
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share
       - tapOn:
@@ -153,6 +166,7 @@ env:
       - waitForAnimationToEnd
       - assertNotVisible:
           id: "PopoverDismissRegion"
+      - assertNotVisible: "Save Image"
       - assertVisible:
           id: "picture-viewer-close"
 - tapOn:

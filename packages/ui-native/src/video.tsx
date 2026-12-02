@@ -109,7 +109,7 @@ type VideoProps = {
   readonly source: PictureRef | null | undefined;
   /** What the video is, its file's name, heard in its place. */
   readonly label: string;
-  /** Opens the video where it plays, offered where the system's player cannot read it; none offers nothing. */
+  /** Opens the video where it plays, offered where the system's player cannot read it or its bytes could not be read; none offers nothing. */
   readonly onOpenElsewhere?: (() => void) | undefined;
   /** A tile's fixed shape, width over height, as wide as its tile; the video's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
@@ -156,7 +156,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way.
+  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way, and still offers where it plays, since Safari reads it under its own sign-in.
   if (source === null) {
     return (
       <MediaBox frame={frame}>
@@ -164,6 +164,11 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
           heard={`${label} ${MEDIA_READ_WORDS.COULD_NOT_READ}`}
           onRetry={onRetry}
+          elsewhere={
+            onOpenElsewhere === undefined
+              ? undefined
+              : { label: OPEN_IN_SAFARI, onPress: onOpenElsewhere }
+          }
           style={[styles.frame, tiled]}
         />
       </MediaBox>

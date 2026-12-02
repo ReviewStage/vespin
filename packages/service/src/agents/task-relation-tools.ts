@@ -151,7 +151,7 @@ export function runChangeTaskRelation(
 
       if (Option.isNone(after)) return agentToolRejected(UPDATE_TASK_REFUSAL.NO_TASK);
 
-      return yield* taskUpdateAnswer(userId, after.value.task, {
+      return yield* taskUpdateAnswer(call.caller, after.value.task, {
         already: !moved.success,
         section: undefined,
         parentNamed: true,

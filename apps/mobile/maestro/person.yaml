@@ -93,8 +93,8 @@ env:
     commands:
       - tapOn:
           id: "BackButton"
-# Note that the thread is known by the line its chip was pressed on, since it
-# comes back where the reader left it, its first message above the window.
+# Note that the thread stands as it was left, at the chip scrolled to; its
+# first message's line went above the window on that scroll, on an iPhone.
 - assertVisible: ".*reviewed the flow.*"
 - runFlow:
     file: subflows/scroll-to.yaml

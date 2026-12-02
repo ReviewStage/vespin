@@ -82,7 +82,6 @@ const DEPLOYMENT_SEAMS: HostedRouterSeams = {
   keepAwake,
 };
 
-/** The deployment's hosted oRPC route. */
 /** The deployment's hosted oRPC route, with the native harnesses its agent procedures reach (`native-agents.ts`). */
 export const orpcRoute: Route = routeFromHostedFetch(
   hostedFetch(hostedRouter(DEPLOYMENT_SEAMS)),

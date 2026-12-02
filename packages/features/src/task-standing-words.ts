@@ -44,6 +44,12 @@ export const TASK_PRIORITY_WORDS = {
 /** What the assignee's chip and its first row say of a task no one is assigned to, as its hover card does, and what the Tasks page calls the tasks with none. */
 export const NO_ASSIGNEE_WORDS = "No assignee";
 
+/** What a task's Manager is called beside its assignee: its chip, its submenu, the Tasks page's filter and grouping. */
+export const MANAGER_WORDS = "Manager";
+
+/** What the Manager's chip and its first row say of a task under no Manager, and what the Tasks page calls the tasks under none. */
+export const NO_MANAGER_WORDS = "No Manager";
+
 /** Each kind as the menu's kind row, its submenu, the task's menus, and a related row's pill name it. */
 export const TASK_RELATION_WORDS = {
   [TASK_RELATION_KIND.SUB_TASK]: "Sub-task",

@@ -15,11 +15,14 @@
 # swiped at 85% across the window, inside the detail column in either
 # orientation. Each swipe's points are written out whole, because Maestro
 # reads a swipe's percentages as numbers when it loads the flow, before any
-# `${}` in them is filled in.
+# `${}` in them is filled in. With `PARTIAL` true, an element taller than the
+# window, which no scroll can stand whole, is taken as shown once any of it
+# stands (`agent-thinking.yaml`'s opened thought on the folded Duo).
 appId: dev.vespin.ios
 env:
   DIRECTION: ${DIRECTION || 'DOWN'}
   BESIDE: ${BESIDE || 'false'}
+  PARTIAL: ${PARTIAL || 'false'}
 ---
 - runFlow:
     when:
@@ -34,10 +37,15 @@ env:
                 start: "50%, 40%"
                 end: "50%, 65%"
                 duration: 1200
-      - scrollUntilVisible:
-          element: "${ELEMENT}"
-          direction: UP
-          timeout: 40000
+      - runFlow:
+          when:
+            true: ${PARTIAL != 'true'}
+          commands:
+            - scrollUntilVisible:
+                element: "${ELEMENT}"
+                direction: UP
+                timeout: 40000
+      - assertVisible: "${ELEMENT}"
 - runFlow:
     when:
       true: ${BESIDE != 'true' && DIRECTION != 'UP'}
@@ -51,10 +59,15 @@ env:
                 start: "50%, 65%"
                 end: "50%, 40%"
                 duration: 1200
-      - scrollUntilVisible:
-          element: "${ELEMENT}"
-          direction: DOWN
-          timeout: 40000
+      - runFlow:
+          when:
+            true: ${PARTIAL != 'true'}
+          commands:
+            - scrollUntilVisible:
+                element: "${ELEMENT}"
+                direction: DOWN
+                timeout: 40000
+      - assertVisible: "${ELEMENT}"
 - runFlow:
     when:
       true: ${BESIDE == 'true' && DIRECTION == 'UP'}

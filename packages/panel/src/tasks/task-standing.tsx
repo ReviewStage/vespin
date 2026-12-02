@@ -1,13 +1,18 @@
+import type { ListedAgent } from "@repo/features/agent-wire";
+import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
+  MANAGER_WORDS,
   NO_ASSIGNEE_WORDS,
+  NO_MANAGER_WORDS,
   TASK_PRIORITY_WORDS,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import {
   TASK_PRIORITY_ORDER,
   TASK_STATUS_ORDER,
+  type TaskManagerRef,
   type TaskPriority,
   type TaskStanding,
   type TaskStatus,
@@ -36,6 +41,8 @@ import {
   TEXT_VARIANT,
   Text,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useState } from "react";
 import { ACTOR_SIZE, ActorMark, UnassignedMark } from "../actor-ref.js";
@@ -49,6 +56,7 @@ import { useTaskCard } from "./chip-cards.js";
 import { FollowingChip } from "./following-chip.js";
 import { type RepositoryChooser, useRepositoryMenu } from "./repository-chip.js";
 import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.js";
+import { useWorkspaceManagers } from "./workspace-managers.js";
 
 /**
  * task-standing.tsx -- a task's head over its description: the path to it, then the chips that say and change where it stands, how much it matters, and who is on it.
@@ -65,7 +73,9 @@ import { TaskRelationAsked, type TaskRelationsDoor } from "./task-relation-menu.
  * window's own menu (`picker-row.tsx`): the status, each of the five with
  * its mark, the priority, each with its bars, and the assignee, each member
  * of the workspace by face and name, the reader first, and No assignee on
- * the dashed unassigned mark; then the task's followers (`following-chip.tsx`); then, where the page hands their door, the
+ * the dashed unassigned mark; then the Manager the task is under, each of
+ * the workspace's Managers by face and title, and No Manager on the same
+ * dashed mark; then the task's followers (`following-chip.tsx`); then, where the page hands their door, the
  * box the add menu hangs from when the task's menus or ⌘K ask for it
  * (`task-relation-menu.tsx`). The task's sub-tasks and relations stand as
  * groups of their own under the byline (`overview-relations.tsx`). A pick
@@ -204,6 +214,128 @@ function TaskAssigneePicker({
         const picked = id === NO_ASSIGNEE ? null : id;
 
         if (picked !== (assignee?.userId ?? null)) onPick?.(picked);
+      }}
+    />
+  );
+}
+
+/** The row of the Manager's menu that puts the task under no Manager, apart from every agent's id. */
+export const NO_MANAGER = "no-manager";
+
+/** No Manager's mark: the dashed mark No assignee wears, its words beside it. */
+function NoManagerMark(): React.JSX.Element {
+  return <UnassignedMark size={ACTOR_SIZE.INLINE} decorative />;
+}
+
+/** A Manager's mark among words: its face, or the Manager's glyph from a service that names none. */
+export function ManagerMark({ face }: { face: ManagerFaceValue | undefined }): React.JSX.Element {
+  return face === undefined ? (
+    <GLYPH.MANAGER />
+  ) : (
+    <ManagerFace face={face} size={MANAGER_FACE_SIZE.WORDS} />
+  );
+}
+
+/** A listed Manager as a task names it, by its title, the word Manager until it has one; none from a service that names no face. */
+export function managerRefOf(
+  agent: Pick<ListedAgent, "id" | "title" | "face">,
+): TaskManagerRef | undefined {
+  return agent.face === undefined
+    ? undefined
+    : { agentId: agent.id, name: agent.title ?? MANAGER_WORDS, face: agent.face };
+}
+
+/**
+ * The Managers a task of `workspaceId` may be put under: the workspace's
+ * unarchived Managers, as the sidebar's Managers lists them
+ * (`useWorkspaceManagers`), which leaves out a member's Chief of Staff
+ * (`workspaceManagersOf`). Note that it reads the live list's agents
+ * whatever the window's gates, so it lists none until they land.
+ */
+export function useManagerChoices(workspaceId: string | undefined): readonly ListedAgent[] {
+  return useWorkspaceManagers(workspaceId, true, true).managers ?? [];
+}
+
+/**
+ * The Manager's menu, as the assignee's lists the members (`assigneeRows`):
+ * No Manager, then each Manager offered by its face and title, with the one
+ * the task is under after them where they do not list it, as one archived
+ * since, so it still stands checked by the name the task carries.
+ */
+function managerRows(
+  managers: readonly ListedAgent[],
+  manager: TaskSummary["manager"],
+): readonly MenuRow[] {
+  const listed: readonly MenuRow[] = [
+    { id: NO_MANAGER, label: NO_MANAGER_WORDS, icon: <NoManagerMark /> },
+    ...managers.map((agent) => {
+      const label = agent.title ?? MANAGER_WORDS;
+
+      return {
+        id: agent.id,
+        label,
+        icon: <ManagerMark face={agent.face} />,
+        terms: [label],
+        replayMasked: true,
+      };
+    }),
+  ];
+
+  if (manager === undefined || listed.some((row) => row.id === manager.agentId)) return listed;
+
+  return [
+    ...listed,
+    {
+      id: manager.agentId,
+      label: manager.name,
+      icon: <ManagerMark face={manager.face} />,
+      replayMasked: true,
+    },
+  ];
+}
+
+/** The Manager's menu for a task (`managerRows`): what its chip, a row's Manager submenu, and ⌘K's Set Manager all list. */
+export function useManagerRows(
+  workspaceId: string | undefined,
+  manager: TaskSummary["manager"],
+): readonly MenuRow[] {
+  return managerRows(useManagerChoices(workspaceId), manager);
+}
+
+/**
+ * The Manager chip, beside the assignee's and drawn as it is: the Manager
+ * the task is under by its face and name, or No Manager, dropping the
+ * workspace's Managers (`managerRows`); a pick of one is handed to `onPick`
+ * by its id, and No Manager as null.
+ */
+function TaskManagerPicker({
+  task,
+  onPick,
+}: {
+  task: Pick<TaskSummary, "workspaceId" | "manager">;
+  /** Where a pick is sent; without one the chip only says. */
+  onPick: ((managerAgentId: string | null) => void) | undefined;
+}): React.JSX.Element {
+  const { manager } = task;
+
+  return (
+    <Picker
+      replayUnmasked
+      label={MANAGER_WORDS}
+      value={manager?.agentId ?? NO_MANAGER}
+      valueLabel={manager?.name ?? NO_MANAGER_WORDS}
+      valueIcon={manager === undefined ? <NoManagerMark /> : <ManagerMark face={manager.face} />}
+      rows={useManagerRows(task.workspaceId, manager)}
+      placeholder="Set Manager"
+      noMatch={noMatchWords(TERM.MANAGER)}
+      align={POPOVER_ALIGN.START}
+      width={CHIP_WIDTH.AUTO}
+      look={CHIP_LOOK.TOOLBAR}
+      disabled={onPick === undefined}
+      onPick={(id) => {
+        const picked = id === NO_MANAGER ? null : id;
+
+        if (picked !== (manager?.agentId ?? null)) onPick?.(picked);
       }}
     />
   );
@@ -517,7 +649,7 @@ function TaskStatusPicker({
 }
 
 /**
- * The task's status, priority, and assignee chips on one line under its
+ * The task's status, priority, assignee, and Manager chips on one line under its
  * title, each a toolbar's chip, then the box the add menu hangs from, where
  * the page hands its door. A task from a service before statuses draws no
  * chips, and still that box.
@@ -594,6 +726,13 @@ export function TaskStandingChips({
           <TaskAssigneePicker
             assignee={task.assignee}
             onPick={onSet === undefined ? undefined : (assigneeId) => onSet({ assigneeId })}
+          />
+        </ReplayWords>
+        {/* Note that the chip names the Manager where there is one, so it shows only while it says No Manager. */}
+        <ReplayWords unmasked={task.manager === undefined}>
+          <TaskManagerPicker
+            task={task}
+            onPick={onSet === undefined ? undefined : (managerAgentId) => onSet({ managerAgentId })}
           />
         </ReplayWords>
         <FollowingChip task={task} editable={onSet !== undefined} />
