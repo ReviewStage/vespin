@@ -209,20 +209,29 @@ export function showPlaceList(): void {
  * nothing to show, such as the Inbox with no thread picked, or Search with
  * nothing found opened, as Mail opens a mailbox on its messages rather than
  * on an empty message: as the page first stands empty, as when the app
- * opens on it, as it comes back to empty or in front, and as the window
- * turns upright over it, but never again while the reader keeps the page
- * alone after putting the list away. Note that it asks only while the empty
- * page is in front, since one covered by a page pushed over it, such as a
- * person opened from Search, still runs its effects, and its list then came
- * over that page.
+ * opens on it, as it comes back to empty, and as the window turns upright
+ * over it, but never again while the reader keeps the page alone after
+ * putting the list away. Note that an ask made while the empty page is
+ * covered, such as a turn upright under a person opened from Search, waits
+ * until the page is in front again, since the list then came over the page
+ * covering it; and that coming back in front alone, as a sheet over it such
+ * as Settings closes, asks nothing, since the reader had put the list away.
  */
 export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
   const upright = width < height;
   const inFront = useIsFocused();
+  const asked = useRef(false);
 
   useEffect(() => {
-    if (empty && upright && inFront) showPlaceList();
+    asked.current = empty && upright;
+  }, [empty, upright]);
+
+  useEffect(() => {
+    if (!asked.current || !inFront) return;
+
+    asked.current = false;
+    showPlaceList();
   }, [empty, upright, inFront]);
 }
 
