@@ -19,12 +19,16 @@ committed copy from them, and what those copies are.
   Every Lucide glyph's template is outlined only when the iOS app's catalog
   is written (`scripts/every-lucide-symbol.mjs`), never committed; only their
   names are.
+  Each file type's icon and the rules naming a file's type are read from the
+  window's file tree, `@pierre/trees` (`scripts/file-type-icons.mjs`), and
+  each type's ink is `brand-palette.mjs`' `FILE_TYPE_INK`, which the panel's
+  file type icon reads too.
 
 Regenerate the generated files (under `src/generated/`, `assets/`, and
 `@repo/ui`'s `src/tokens/geist.css`, `brand.css`, `identity.css`, `file-icon.css`, and
 `motion-tokens.css`,
 and `@repo/ui-native`'s `src/tokens/brand-colors.ts`, `identity-hues.ts`,
-`lucide-symbols.ts`, `every-lucide-symbol.ts`, `file-icon-inks.ts`, and `task-status-symbols.ts`)
+`lucide-symbols.ts`, `every-lucide-symbol.ts`, `file-icon-inks.ts`, `file-type-icons.ts`, and `task-status-symbols.ts`)
 from the sources rather than hand-editing; `pnpm --filter @repo/brand check`
 reports drift when run by hand, and `scripts/repository-checks.sh` runs the
 surface generator's half of it.

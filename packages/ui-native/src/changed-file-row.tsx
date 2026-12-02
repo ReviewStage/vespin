@@ -18,10 +18,11 @@ import {
 } from "@repo/features/changed-files";
 import type { ReactElement } from "react";
 import { useScaledSize } from "./accessibility.js";
+import { fileTypeAsset } from "./file-type-look.js";
 import { font } from "./font.js";
 import { lineCount, lineCountInk } from "./line-counts.js";
 import { RowFrame, RowHead } from "./list-row.js";
-import { UnreadDot } from "./marks.js";
+import { FileTypeMark, UnreadDot } from "./marks.js";
 import { Text } from "./text.js";
 import { STATUS_TONE, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
 import { MARK_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -42,7 +43,8 @@ function countsHeard(file: AgentChangedFile): string {
 
 /**
  * A changed file's row: the letter of what became of it (A, M, D, R) in
- * its tone in the lead column, its name in the row title's style, and at
+ * its tone in the lead column, its type's icon in its ink as the window's
+ * file tree draws it (`fileTypeAsset`), its name in the row title's style, and at
  * the line's end the lines it adds, in green, and removes, in red, each
  * left out where it is none, as GitHub's file list counts them. The folder
  * it stands in is a muted line under its name, in the name's column, cut
@@ -61,6 +63,7 @@ export function ChangedFileRow({
 }) {
   const colors = useColors();
   const leadWidth = useScaledSize(MARK_SIZE.LEAD);
+  const typeSize = useScaledSize(MARK_SIZE.GLYPH);
   const { folder, name } = folderAndName(file.path);
 
   const count = (amount: number, sign: string, ink: string) =>
@@ -91,6 +94,7 @@ export function ChangedFileRow({
           {STATUS_LETTER[file.status]}
         </Text>
       }
+      beside={<FileTypeMark asset={fileTypeAsset(file.path)} size={typeSize} />}
       title={name}
       ink={viewed ? colors.TEXT_MUTED : colors.TEXT_BODY}
       end={
@@ -102,7 +106,7 @@ export function ChangedFileRow({
     />
   );
 
-  // Note that the folder's line keeps the unread dot's margin and the lead's column empty, as an Inbox thread's lines under its task's do, so it starts where the name does.
+  // Note that the folder's line keeps the unread dot's margin, the lead's column and the type icon's empty, as an Inbox thread's lines under its task's do, so it starts where the name does.
   const row: ReactElement =
     folder === "" ? (
       head
@@ -113,6 +117,7 @@ export function ChangedFileRow({
           <UnreadDot unread={false} />
           <HStack spacing={SPACE.ROW}>
             <HStack modifiers={[frame({ width: leadWidth })]}>{null}</HStack>
+            <HStack modifiers={[frame({ width: typeSize })]}>{null}</HStack>
             <Text
               modifiers={[
                 font({ textStyle: TYPE_ROLE.TIME }),
