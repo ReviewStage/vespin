@@ -187,7 +187,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large"]
+      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus"]
     },
     {
       "paths": [
@@ -520,13 +520,13 @@
       "paths": ["patches/@expo__ui@"],
       "flows": [
         "lists-new-above",
+        "inbox-feed-landing-focus",
         "inbox",
         "inbox-feed",
         "tasks",
         "large-titles",
         "skeleton",
-        "navigation",
-        "transcript-open"
+        "navigation"
       ]
     },
     {

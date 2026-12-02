@@ -1,0 +1,42 @@
+# inbox-feed-landing-focus.yaml -- a card's field keeps the reader's words and the keyboard while a thread lands above it, since the recycled slot its card stands in is never moved among its siblings or handed another card.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that the words are typed twice, a landing between them, and read back
+# whole from the one field: a slot detached by a move lets the keyboard go,
+# so the second words land nowhere, and a slot handed another card puts them
+# in that card's field, so neither leaves the whole words standing.
+appId: dev.vespin.ios
+---
+# Launched on the host's Inbox fixture with the feed on and `-landThreads
+# true`, which lands an ask on the digest's task every eight seconds, six in
+# all (`compose-mobile.ts`'s `LANDED_THREAD_EVERY`), each above the card read
+# in Needs you; nothing reaches a server.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxFeed: "true"
+      landThreads: "true"
+- extendedWaitUntil:
+    visible: "Build teammate invitations"
+    timeout: 30000
+- tapOn:
+    id: "feed-card-composer-field"
+    below: "The sender, or any admin of the.*"
+- extendedWaitUntil:
+    visible: "space|[Dd]elete"
+    timeout: 15000
+- inputText: "Holding my place"
+# Note that a thread lands every eight seconds, so nine hold one at least while the field holds the keyboard; nothing on screen says when one lands, so the wait runs out its time.
+- extendedWaitUntil:
+    visible: "Never on screen"
+    timeout: 9000
+    optional: true
+- inputText: " still"
+- assertVisible: "Holding my place still"
+- assertVisible: "space|[Dd]elete"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-landing-focus
