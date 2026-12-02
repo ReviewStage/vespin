@@ -23,7 +23,7 @@ import { TASK_STATUS_WORDS } from "./task-standing-words.js";
 import type { TaskSummary } from "./task-wire.js";
 import type { Workspace } from "./workspace-wire.js";
 
-export const SPOTLIGHT_DOMAIN = {
+const SPOTLIGHT_DOMAIN = {
   TASK: "task",
   THREAD: "thread",
 } as const;
@@ -50,7 +50,7 @@ export interface ContinuedActivity {
   readonly pullRequest?: number;
 }
 
-export interface SpotlightChanges {
+interface SpotlightChanges {
   readonly index: readonly SpotlightItem[];
   readonly remove: readonly string[];
 }
@@ -219,7 +219,7 @@ function sameItem(one: SpotlightItem, other: SpotlightItem): boolean {
   return one.domain === other.domain && one.title === other.title && one.summary === other.summary;
 }
 
-export function spotlightChanges(
+function spotlightChanges(
   indexed: ReadonlyMap<string, SpotlightItem>,
   next: readonly SpotlightItem[],
 ): SpotlightChanges {

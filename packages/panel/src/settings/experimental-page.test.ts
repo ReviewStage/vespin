@@ -140,7 +140,7 @@ test("the workspace's experiments and the account's own stand in two groups, eac
     [
       "Gemini",
       "Suggestions",
-      "Switch harness mid-chat",
+      "Switch providers mid-chat",
       "Computer use",
       "Inbox feed",
       "Rewind restores files",

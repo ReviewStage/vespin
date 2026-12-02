@@ -104,7 +104,7 @@ function reactionCount(
   return counted;
 }
 
-export function withReaction(
+function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,

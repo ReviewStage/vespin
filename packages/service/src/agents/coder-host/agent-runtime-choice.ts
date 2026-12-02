@@ -13,6 +13,11 @@
  *   no Ultrafast one, which OpenAI limits to few plans (`accountFastOffer`), where the account
  *   keeps a ChatGPT sign-in (`chatgpt_oauth`)
  *   that OpenAI has not signed out and the deployment can still open.
+ * - Gemini's `agy`, paid for by the account's Google AI plan on a Gemini
+ *   model, where the account keeps the sign-in `agy`'s own login wrote
+ *   (`gemini_plan`), not refused since and still opening under the
+ *   deployment's ring, behind its workspace's `EXPERIMENT.GEMINI`
+ *   (`gemini-sessions.ts`).
  *
  * A Start runs the agent on the plan where the account keeps a subscription
  * of it, and on the account's own API key for the model's provider
@@ -92,6 +97,8 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
+  type ProviderKeyKind,
+  type ProviderKeyProvider,
   planLimitResetsAt,
   planNamesOf,
   planStanding,
@@ -184,12 +191,27 @@ const keyRowsOf = (
 ): Effect.Effect<AccountKeyRows, StoreFailure, DatabaseServices> =>
   rows === undefined ? listAccountProviderKeyRows(userId) : Effect.succeed(rows);
 
+/** The provider's plans whose sealed sign-in must open under the deployment's ring to pay: ChatGPT's, and `agy`'s Google sign-in. */
+const SEALED_SIGN_IN: ReadonlyMap<
+  string,
+  { readonly provider: ProviderKeyProvider; readonly kind: ProviderKeyKind }
+> = new Map([
+  [
+    MODEL_PROVIDER.OPENAI,
+    { provider: PROVIDER_KEY_PROVIDER.OPENAI, kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH },
+  ],
+  [
+    MODEL_PROVIDER.GOOGLE,
+    { provider: PROVIDER_KEY_PROVIDER.GOOGLE, kind: PROVIDER_KEY_KIND.GEMINI_PLAN },
+  ],
+]);
+
 /**
  * The subscriptions of the plan the provider's harness launches on, as the
  * account keeps them among `rows`, in the account's order, or none, as
- * above. A ChatGPT sign-in must also open under the deployment's ring as it
- * stands, since a row sealed under a key since rotated out still reads as
- * its last stored status.
+ * above. A sealed sign-in, a ChatGPT plan's or a Google AI plan's, must
+ * also open under the deployment's ring as it stands, since a row sealed
+ * under a key since rotated out still reads as its last stored status.
  */
 function keptPlans(
   userId: string,
@@ -197,9 +219,6 @@ function keptPlans(
   ring: Redacted.Redacted | undefined,
   rows: AccountKeyRows,
 ): readonly ProviderKeyRow[] {
-  // Note that Gemini keeps no plan yet, so the ChatGPT sign-ins below, which are OpenAI's, never pay for its agents.
-  if (provider === MODEL_PROVIDER.GOOGLE) return [];
-
   if (provider === MODEL_PROVIDER.ANTHROPIC) {
     return rows.filter(
       (row) =>
@@ -208,20 +227,18 @@ function keptPlans(
     );
   }
 
+  // Note that each provider reads its own plan's rows alone, so a ChatGPT sign-in never pays for a Gemini agent.
+  const plan = SEALED_SIGN_IN.get(provider);
   const parsed = ring === undefined ? undefined : parseKeyRing(ring);
 
-  if (parsed === undefined || Result.isFailure(parsed)) return [];
+  if (plan === undefined || parsed === undefined || Result.isFailure(parsed)) return [];
 
-  const owner = {
-    userId,
-    provider: PROVIDER_KEY_PROVIDER.OPENAI,
-    kind: PROVIDER_KEY_KIND.CHATGPT_OAUTH,
-  };
+  const owner = { userId, ...plan };
 
   return rows.filter(
     (row) =>
-      row.kind === PROVIDER_KEY_KIND.CHATGPT_OAUTH &&
-      row.provider === PROVIDER_KEY_PROVIDER.OPENAI &&
+      row.kind === plan.kind &&
+      row.provider === plan.provider &&
       !UNUSABLE_SIGN_IN.has(row.status) &&
       Result.isSuccess(openProviderKey(parsed.success, owner, row)),
   );
@@ -551,36 +568,42 @@ function firstPayerRow(
 }
 
 /**
- * Who pays for the next turn of the account's agent on the provider's
- * harness, chosen now and written on the agent (`recordAgentPayer`), as
- * above: the first of its subscriptions and its saved API keys, in the
- * account's order, with room; else its first key; else a Preview's
- * stand-in key; else the plan on the subscription whose limit resets
- * soonest, or its first, whose own refusal the harness answers in the
- * plan's words, as it would with no subscription at all.
+ * Who would pay for the next turn of the account's agents on the provider's
+ * harness, as above, chosen now and written nowhere: the first of its
+ * subscriptions and its saved API keys, in the account's order, with room;
+ * else its first key; else a Preview's stand-in key; else the plan on the
+ * subscription whose limit resets soonest, or its first, whose own refusal
+ * the harness answers in the plan's words, as it would with no subscription
+ * at all.
  */
-const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  agentId: string,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
   const { rows, plans, ordered, environment, now } = yield* payersOf(userId, provider);
   const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
 
-  let chosen: TurnPayer =
-    first?.kind === PROVIDER_KEY_KIND.API_KEY
+  if (first !== undefined) {
+    return first.kind === PROVIDER_KEY_KIND.API_KEY
       ? { payer: AGENT_PAYER.API_KEY, subscriptionId: first.id }
-      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first?.id };
-
-  if (first === undefined) {
-    chosen = (yield* keepsApiKey(userId, provider, rows, environment))
-      ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
-      : {
-          payer: planPayerOfHarness(harnessOfProvider(provider)),
-          subscriptionId: soonestReset(plans, now)?.id,
-        };
+      : { payer: planPayerOfHarness(harnessOfProvider(provider)), subscriptionId: first.id };
   }
 
+  return (yield* keepsApiKey(userId, provider, rows, environment))
+    ? { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined }
+    : {
+        payer: planPayerOfHarness(harnessOfProvider(provider)),
+        subscriptionId: soonestReset(plans, now)?.id,
+      };
+});
+
+/** Who pays for the next turn of the account's agent on the provider's harness, chosen now as `nextTurnPayerOf` chooses it, and written on the agent (`recordAgentPayer`). */
+const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agentId: string,
+  provider: ModelProvider,
+): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices> {
+  const chosen = yield* nextTurnPayerOf(userId, provider);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
   return chosen;
