@@ -11,7 +11,7 @@ import {
   ShowSidebarContext,
   SplitView,
 } from "@repo/ui-native";
-import { Stack, useIsFocused } from "expo-router";
+import { type NativeStackNavigationProp, Stack, useIsFocused, useNavigation } from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -270,15 +270,32 @@ export function showPlaceList(): void {
  * putting the list away. Note that an ask made while the empty page is
  * covered, such as a turn upright under a person opened from Search, waits
  * until the page is in front again, since the list then came over the page
- * covering it; and that coming back in front alone, as a sheet over it such
- * as Settings closes, asks nothing, since the reader had put the list away.
+ * covering it; that a page pushed over it and gone back from, such as a
+ * person opened from Search's results or a conversation from DMs, brings the
+ * list back as the page's own transition back in ends, since the push had
+ * put the list away to stand the page (`TabStack`), and the reader goes back
+ * to the list it came from, as Mail's Back returns to its messages; and that
+ * coming back in front alone, as a sheet over it such as Settings closes,
+ * asks nothing, since the reader had put the list away and a sheet ends no
+ * transition of the page's own.
  */
 export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
   const upright = width < height;
   const inFront = useIsFocused();
   const expanded = useContext(SplitExpandedContext);
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
   const asked = useRef(false);
+
+  useEffect(
+    () =>
+      navigation.addListener("transitionEnd", (event) => {
+        if (event.data.closing || !(empty && upright && expanded)) return;
+
+        showPlaceList();
+      }),
+    [navigation, empty, upright, expanded],
+  );
 
   // Note that the split view expanding from one column, as a narrow window widens, asks as a turn upright does, since a list asked while it was collapsed was never shown.
   useEffect(() => {

@@ -1,4 +1,4 @@
-# portrait-detail.yaml -- an upright iPad's places, as Mail and Notes stand theirs: the page alone at the window's width, its list brought over it as the system's overlay, out of reach under it, as a place opens on an empty page; a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, each under the stack's bar with its Back, and Back returning to the task still picked; that task's page, drawn upright, turned wide at its column's width; a search's result opened upright; and DMs' conversations over its empty page; skipped on a compact window, which stands no list beside its detail.
+# portrait-detail.yaml -- an upright iPad's places, as Mail and Notes stand theirs: the page alone at the window's width, its list brought over it as the system's overlay, out of reach under it, as a place opens on an empty page; a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, each under the stack's bar with its Back, and Back returning to the task still picked; that task's page, drawn upright, turned wide at its column's width; a search's result opened upright; and DMs' conversations over its empty page, coming back over it as Back leaves a conversation; skipped on a compact window, which stands no list beside its detail.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -186,3 +186,20 @@ onFlowComplete:
           timeout: 30000
       - assertNotVisible: "No conversation selected"
       - takeScreenshot: portrait-dms
+      # A conversation opened from the list stands alone at the window's
+      # width, and Back brings the list back over the empty page, as Mail's
+      # Back returns to its messages.
+      - tapOn: "Release manager"
+      - extendedWaitUntil:
+          visible:
+            id: "BackButton"
+          timeout: 20000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Release manager"
+      - assertNotVisible: "No conversation selected"
+      - takeScreenshot: portrait-dms-back
