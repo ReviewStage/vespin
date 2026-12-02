@@ -72,7 +72,7 @@ import {
   TASK_RELATION_ORDER,
   TASK_RELATION_VERBS,
 } from "@repo/features/task-relation-model";
-import type { TaskSection, TaskSectionIcon } from "@repo/features/task-section-wire";
+import type { TaskSection } from "@repo/features/task-section-wire";
 import {
   MOVE_TO_SECTION,
   NEW_SECTION,
@@ -140,8 +140,6 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
-  CHOICE_MARK,
-  type ChoiceMark,
   type ColumnBar,
   ConfirmAsk,
   DocumentField,
@@ -191,6 +189,7 @@ import {
   Screen,
   SECTION_LOOK,
   type StandingMenus,
+  sectionChoice,
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
@@ -490,24 +489,6 @@ function settleSwipes(
 }
 
 /**
- * How a section leads its choice in Move to section's menu, as the panel's
- * menu leads each with its icon: its glyph, or its emoji as the item's
- * image, so every section's name lines up.
- */
-function sectionChoiceLead(
-  title: string,
-  icon: TaskSectionIcon | undefined,
-):
-  | { readonly label: string; readonly symbol: Glyph }
-  | { readonly label: string; readonly mark: ChoiceMark } {
-  const emoji = sectionEmoji(icon);
-
-  return emoji === undefined
-    ? { label: title, symbol: sectionGlyph(icon) }
-    : { label: title, mark: { kind: CHOICE_MARK.EMOJI, emoji } };
-}
-
-/**
  * A task's Move to section as a menu, as the panel's offers it: the member's
  * sections of its workspace, the one it stands in checked, a press putting it
  * on top of another, New section, which makes one with the task in it, and
@@ -537,14 +518,15 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   return {
     label: MOVE_TO_SECTION,
     symbol: GLYPH.MOVE,
-    choices: placing.sections.map((section) => ({
-      ...sectionChoiceLead(section.title, section.icon),
-      id: section.id,
-      on: section.id === standing,
-      onPress: () => {
-        if (section.id !== standing) placing.moveToSection(task.id, section.id);
-      },
-    })),
+    choices: placing.sections.map((section) =>
+      sectionChoice(section.title, section.icon, {
+        id: section.id,
+        on: section.id === standing,
+        onPress: () => {
+          if (section.id !== standing) placing.moveToSection(task.id, section.id);
+        },
+      }),
+    ),
     actions: [
       ...make,
       ...(standing === undefined

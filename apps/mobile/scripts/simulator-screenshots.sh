@@ -80,6 +80,11 @@ bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.pl
 # runtime or else the newest that runs it, as CI's fresh runner needs. Note
 # that a name alone takes the first device of that name, which on GitHub's
 # image ran iOS 27.0, where 27.2 was meant, so CI pins every simulator.
+# Note too that on GitHub Actions (`GITHUB_ACTIONS`) a device of that name
+# is always created for the job rather than taken from the image, and its
+# udid recorded in `created_simulators`, so a device the script may erase
+# (`boot_simulator`) is only ever one it made itself; run anywhere else, a
+# developer's own device is taken, and never erased.
 simulator_udid() {
     local name=${1%@*} version="" runtime="" udid
     if [[ "$1" == *@* ]]; then
@@ -110,7 +115,8 @@ simulator_udid() {
             return 1
         }
     fi
-    udid=$(xcrun simctl list devices available --json |
+    udid=""
+    [[ "${GITHUB_ACTIONS:-}" == true ]] || udid=$(xcrun simctl list devices available --json |
         node -e '
           const [name, runtime] = process.argv.slice(1);
           const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -123,6 +129,7 @@ simulator_udid() {
     if [[ -z "$udid" ]]; then
         echo "creating a \"$1\" simulator" >&2
         udid=$(xcrun simctl create "$name" "$name" ${runtime:+"$runtime"}) || udid=""
+        [[ -z "$udid" ]] || printf '%s\n' "$udid" >>"$created_simulators"
     fi
     if [[ -z "$udid" ]]; then
         echo "error: no \"$1\" simulator exists and none could be created; an installed iOS runtime must support that device type" >&2
@@ -161,10 +168,29 @@ simulator_has_island() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1` turns the app with the device, read from
+# its device type as `simulator_has_island` reads it: `false` for the iPhone
+# Duo, whose folded window stood the app upright on its side while XCTest
+# read the screen as turned, so a flow found nothing past the upright
+# window's 466 pt (new-task-landscape, run 46859525145); else `true`.
+simulator_rotates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
-trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true' EXIT
+# The udids of the simulators this run created (`simulator_udid`), which
+# alone may be erased (`boot_simulator`).
+created_simulators=$(mktemp)
+trap '[[ -n "$udid" ]] && xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -f "$created_simulators"' EXIT
 
 # The appearances every flow is shot in, as `xcrun simctl ui` names them.
 APPEARANCES=(light dark)
@@ -193,10 +219,43 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 MAESTRO_SILENT_SECONDS=300
 MAESTRO_FLOW_SECONDS=2700
 
-# Boots the simulator `$1`, hands it the app, and warms its notification
-# stack (`warm_notifications`).
+# Boots the simulator `$1` and waits for it, erasing it and booting it again
+# where its first boot's data migration failed. Note that `bootstatus` ends
+# on a failed migration as on a finished one, saying only "Data Migration
+# Failed", and the lane booted so went on with the system's first-run state
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
+# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# Each such erase is counted in the job's summary, as the reruns are. Note
+# that only a device this run created on GitHub Actions is erased (see
+# `simulator_udid`), since an erase wipes every app and its data: anywhere
+# else, a developer's own simulator among them, the failure is only said.
+boot_simulator() {
+    local said
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    grep -q 'Data Migration Failed' <<<"$said" || return 0
+    if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
+        echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
+        return 0
+    fi
+    echo "==> the first boot's data migration failed on $1; erasing it and booting it again" >&2
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s: the first boot'"'"'s data migration failed on %s; erased and booted again\n\n' \
+            "${name:-simulator}" "$1" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    xcrun simctl shutdown "$1" || return 1
+    xcrun simctl erase "$1" || return 1
+    said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
+    printf '%s\n' "$said" >&2
+    if grep -q 'Data Migration Failed' <<<"$said"; then
+        echo "warning: the data migration failed again on $1 after an erase; going on" >&2
+    fi
+}
+
+# Boots the simulator `$1` (`boot_simulator`), hands it the app, and warms
+# its notification stack (`warm_notifications`).
 prepare_simulator() {
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
 }
@@ -264,6 +323,7 @@ run_maestro() {
         --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
+        --env "ROTATES=$rotates" \
         --test-output-dir "$2" \
         --debug-output "$2/debug" \
         --flatten-debug-output \
@@ -338,6 +398,7 @@ run_suite() {
             ${config[@]+"${config[@]}"} \
             --env "FLOATING_TABS=$floating_tabs" \
             --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --env "ROTATES=$rotates" \
             --test-output-dir "$2" \
             --debug-output "$2/debug" \
             --flatten-debug-output \
@@ -483,7 +544,10 @@ rerun_switcher_hidden() {
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
     xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
@@ -548,7 +612,10 @@ rerun_hung() {
     # `||`, where a failed command does not stop the script, and a shutdown
     # that failed would leave the hung simulator booted for the rerun.
     xcrun simctl shutdown "$1" || return 1
-    xcrun simctl bootstatus "$1" -b || return 1
+    boot_simulator "$1" || return 1
+    # Note that the app is installed before the warm-up, since an erase in
+    # the reboot takes it, and the warm-up's push needs it there.
+    xcrun simctl install "$1" "$app" || return 1
     warm_notifications "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
@@ -656,6 +723,9 @@ for name in "$@"; do
     # A Live Activity's island presentations draw only on an iPhone with a
     # Dynamic Island (`maestro/live-activity.yaml`).
     dynamic_island=$(simulator_has_island "$udid")
+    # Whether the app turns with the device, which the folded Duo's does not
+    # (`maestro/new-task-landscape.yaml`).
+    rotates=$(simulator_rotates "$udid")
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"

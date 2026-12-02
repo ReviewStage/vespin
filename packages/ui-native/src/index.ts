@@ -478,6 +478,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,

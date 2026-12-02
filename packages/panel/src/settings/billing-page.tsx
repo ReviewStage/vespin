@@ -16,7 +16,7 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { billingStatusQuery } from "../billing.js";
@@ -120,13 +120,13 @@ function UsageSection({ status }: { status: BillingStatusAnswer }): React.JSX.El
 function StatusSection({
   workspace,
   status,
-  readFresh,
+  stale,
   onSetupOpened,
 }: {
   workspace: Workspace;
   status: BillingStatusAnswer;
-  /** The status read again, where the latest read failed and `status` may no longer say whether billing is set up; undefined while it stands read. */
-  readFresh: (() => Promise<BillingStatusAnswer>) | undefined;
+  /** Whether the latest read of the status failed, so `status` may no longer say whether billing is set up. */
+  stale: boolean;
   /** Called once Stripe's Checkout has opened, so the page reads the status until setup is recorded. */
   onSetupOpened: () => void;
 }): React.JSX.Element {
@@ -134,6 +134,7 @@ function StatusSection({
   const { mutateAsync: sendPortal } = useMutation(actMutation(ACT_KIND.WORKSPACE_BILLING_PORTAL));
   // Note that a second press while the browser is being sent is taken as none.
   const opening = useAsyncAction(rejectionWords);
+  const queryClient = useQueryClient();
   const workspaceId = workspace.id;
 
   // Note that billing set up and in good standing says nothing beside its Manage billing button.
@@ -149,7 +150,11 @@ function StatusSection({
   const press = () =>
     void opening
       .run(async () => {
-        const current = readFresh === undefined ? status : await readFresh();
+        // Note that the read is fetched on the pressed workspace's own key, never through the page's observer, which may have moved to another workspace by the time it answers.
+        const current = stale
+          ? await queryClient.fetchQuery({ ...billingStatusQuery(workspaceId), staleTime: 0 })
+          : status;
+
         setupSent = !current.setUp;
         await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
       })
@@ -227,11 +232,7 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
       <StatusSection
         workspace={workspace}
         status={status}
-        readFresh={
-          billing.isError
-            ? () => billing.refetch({ throwOnError: true }).then((read) => read.data ?? status)
-            : undefined
-        }
+        stale={billing.isError}
         onSetupOpened={() => setWaitingSince(Date.now())}
       />
     </Fragment>
