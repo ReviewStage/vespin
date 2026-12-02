@@ -128,8 +128,14 @@ const PULL_REQUEST: AgentPullRequest = {
   changedFiles: 3,
 };
 
-/** What a list reads of an agent: its row without the text it was handed, whether that was a prompt, and its automation's name. */
-function listedLine({ descriptionSnapshot, prompt, automationOrigin, ...row }: Agent) {
+/** What a list reads of an agent: its row without the text it was handed or a Manager's instructions, whether that was a prompt, and its automation's name. */
+function listedLine({
+  descriptionSnapshot,
+  prompt,
+  automationOrigin,
+  instructions: _instructions,
+  ...row
+}: Agent) {
   const brief =
     prompt !== null
       ? AGENT_BRIEF.PROMPT

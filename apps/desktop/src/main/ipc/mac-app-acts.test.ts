@@ -7,14 +7,6 @@ import { Effect } from "effect";
 import type { WebContents } from "electron";
 import { macAppProcedures } from "./mac-app-acts";
 
-/**
- * An app an agent uses brought forward as main carries it: a panel's press
- * brings the app it names to the front, one that could not open is refused
- * so the press says so, and any other window is refused, since a page must
- * not open apps on the Mac. Synthetic names throughout.
- */
-
-/** Every act port a fixture opened, closed once its test is done. */
 const ports: TestActPort<WebContents>[] = [];
 
 afterEach(() => {

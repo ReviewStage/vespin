@@ -1,15 +1,3 @@
-/**
- * comment.ts -- `vespin comment list`, `add`, `reply`, `resolve`, and `reopen`: a task's comment threads read, one started on words of its description, answered, or settled and brought back.
- *
- * Every command goes through the procedures the app's margin writes with
- * (`descriptionComments.read`, `start`, and `act`), so a comment reaches the
- * agents its thread and its `@` mentions reach, as one typed in the window
- * does. `list` reads the description's threads, or one page's with `--page`;
- * `add` finds its words in the description as saved, the one place they
- * stand (`locatedPhrase`), as the MCP server's `comment_on_description`
- * does.
- */
-
 import { randomUUID } from "node:crypto";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
@@ -32,14 +20,12 @@ import { answer, CommandFailed, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveTaskId } from "../tasks.js";
 
-/** Which threads `list` prints: the open ones, the resolved ones, or every one. */
 const LISTED = {
   OPEN: DESCRIPTION_COMMENT_STATUS.OPEN,
   RESOLVED: DESCRIPTION_COMMENT_STATUS.RESOLVED,
   ALL: "all",
 } as const;
 
-/** Why a write to a thread took nothing, in words for the person running the command. */
 const REFUSAL_WORDS: Record<DescriptionCommentRefusal, string> = {
   [DESCRIPTION_COMMENT_REFUSAL.TOO_MANY]:
     "The description holds as many threads as it may, or the thread as many comments.",
@@ -64,7 +50,6 @@ const wordsFlag = Flag.String("file").pipe(
   Flag.withDescription("The comment, from a file or - for stdin"),
 );
 
-/** Who wrote an entry, as a line names them. */
 function writerOf(entry: DescriptionCommentEntry): string {
   const { writer } = entry;
 
@@ -74,7 +59,6 @@ function writerOf(entry: DescriptionCommentEntry): string {
   return writer.by?.name ?? "A former member";
 }
 
-/** One entry's lines: a comment's writer and words, or a line of what happened to the thread. */
 function entryLines(entry: DescriptionCommentEntry): readonly string[] {
   const writer = writerOf(entry);
 
@@ -94,7 +78,6 @@ function entryLines(entry: DescriptionCommentEntry): readonly string[] {
   }
 }
 
-/** Where a thread stands: the description's words, or a page's element or whole page. */
 function placeOf(thread: DescriptionCommentThread): string {
   if (thread.page !== undefined) {
     const on = thread.page.element === undefined ? "the whole page" : thread.page.element;
@@ -107,7 +90,6 @@ function placeOf(thread: DescriptionCommentThread): string {
   return thread.section === "" ? `description${deleted}` : `${thread.section}${deleted}`;
 }
 
-/** A thread's lines: its id, where it stands, its quote, and its entries. */
 function threadLines(thread: DescriptionCommentThread): readonly string[] {
   return [
     `${thread.id}  [${thread.status}]  ${placeOf(thread)}`,
@@ -117,7 +99,6 @@ function threadLines(thread: DescriptionCommentThread): readonly string[] {
   ];
 }
 
-/** The thread a write left, as each reader takes it, or why nothing was taken. */
 const written = Effect.fnUntraced(function* (
   saved: DescriptionCommentThreadAnswer,
   line: (thread: DescriptionCommentThread) => string,
@@ -148,7 +129,6 @@ const written = Effect.fnUntraced(function* (
   });
 });
 
-/** One thing done to a thread of the task, answered as the thread now stands. */
 const actedOn = Effect.fnUntraced(function* (
   task: string,
   thread: string,
@@ -319,7 +299,6 @@ const reopenCommand = Command.make(
   ]),
 );
 
-/** The comment group: list, add, reply, resolve, and reopen. */
 export const commentCommand = Command.make("comment").pipe(
   Command.withDescription("Read, start, answer, and resolve comment threads on a task"),
   Command.withSubcommands([listCommand, addCommand, replyCommand, resolveCommand, reopenCommand]),

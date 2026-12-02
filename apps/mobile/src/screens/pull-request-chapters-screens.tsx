@@ -1,5 +1,3 @@
-// pull-request-chapters-screens.tsx -- a pull request's chapters, on a screen of their own pushed from the pull request's page: each chapter in reading order with its summary, how risky it is and why, what to review, and its files, Generate where none stand, as the panel's Chapters view tells them.
-
 import { PULL_REQUEST_PART } from "@repo/features/agent-view";
 import { iosPullRequestFilesRoute } from "@repo/features/ios-app-links";
 import type { Chapter } from "@repo/features/pull-request-chapters";
@@ -38,37 +36,30 @@ import { type PullRequestKey, usePullRequestParts } from "../pull-requests/use-p
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** The one part this screen holds live beside the chapters: the pull request, whose head says whether they are stale. */
 const PULL_REQUEST_ONLY = [PULL_REQUEST_PART.PULL_REQUEST] as const;
 
-/** A chapter's risk as its row marks it, in the tone the panel's risk chip takes. */
 const RISK_LOOK = {
   high: { symbol: GLYPH.FAILED, tone: STATUS_TONE.DANGER },
   medium: { symbol: GLYPH.FAILED, tone: STATUS_TONE.ATTENTION },
   low: { symbol: GLYPH.RESOLVED, tone: STATUS_TONE.COMPLETE },
 } as const satisfies Record<ChapterRisk, { readonly symbol: Glyph; readonly tone: StatusTone }>;
 
-/** The id of a chapter's files row, by its place, which a press opens Files changed from. */
 function filesRowOf(at: number): string {
   return `files-${at}`;
 }
 
-/** How many files a chapter holds, each it names once. */
 function fileCount(chapter: Chapter): number {
   return new Set(chapter.hunkRefs.map((ref) => ref.path)).size;
 }
 
-/** What a chapter's risk says in Markdown: why, one reason to a line. */
 function reasonsWords(reasons: readonly string[]): string {
   return reasons.map((reason) => `- ${reason}`).join("\n");
 }
 
-/** What a chapter's What to review says in Markdown: each change a reviewer should weigh, one to a line. */
 function reviewWords(chapter: Chapter): string {
   return chapter.keyChanges.map((change) => `- ${change.content}`).join("\n");
 }
 
-/** The screen's empty state for every state but ready chapters: a wait, a failure with Try again, or no chapters with Generate where the member can make them. */
 function emptyOf(
   shown: ChaptersShown,
   retry: () => void,
@@ -116,18 +107,6 @@ function emptyOf(
   }
 }
 
-/**
- * A pull request's chapters, by its workspace, its repository and its
- * number, held live while the screen is in focus and read again on a pull
- * down, as the panel's Chapters view tells them (`chaptersShown`): each
- * chapter in reading order under its place and title, "Other changes"
- * last, with its summary, how risky it is and why, what to review, and a
- * row counting its files that opens Files changed. Chapters made for an
- * older head say so first, with Regenerate where the member can make them.
- * Where none stand, the screen offers Generate; while they are made, it
- * waits; a generation that failed says why. The model that told them is
- * named at the foot.
- */
 export function PullRequestChaptersScreen() {
   const {
     workspace = "",
@@ -155,10 +134,8 @@ export function PullRequestChaptersScreen() {
     files: head,
   });
 
-  // Note that with the pull request's head not read yet nothing says the chapters are out of date, as the panel's tab counts them.
   const stale = shown.kind === CHAPTERS_SHOWN.READY && shown.stale && head !== undefined;
   const ready = shown.kind === CHAPTERS_SHOWN.READY ? shown : undefined;
-  // Each chapter's files row, which a press opens Files changed from.
   const filesRows = new Set((ready?.chapters ?? []).map((_, at) => filesRowOf(at)));
 
   return (

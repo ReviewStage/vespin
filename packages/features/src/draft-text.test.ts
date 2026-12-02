@@ -1,15 +1,6 @@
 import { expect, it } from "vitest";
 import { DRAFT_KIND, type DraftKind, draftCopy, readDraft } from "./draft-text.js";
 
-/**
- * draft-text.test.ts -- a draft copies as Slack and Mail paste it: a Slack
- * message's marks as their elements only where Slack would read them (never
- * inside a word, across a line, or inside a code span), its links as anchors
- * with the address after the label in the plain words, every line break a
- * `<br>`, words escaped; an email's subject is read off its first line and
- * left out of the body it copies. Expected values are written by hand.
- */
-
 it.each<{ name: string; kind: DraftKind; text: string; html: string; plain: string }>([
   {
     name: "a Slack message's marks, nested and in a code span",

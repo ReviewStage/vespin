@@ -1,14 +1,3 @@
-/**
- * compose-this-mac-host.test.ts -- This Mac's host kept as the member and the account say: nothing enrolled until This Mac is turned on, then enrolled under a new id, its record written and its agent registered; turned off by unregistering its agent and removing the host; a record of the account's kept under its id, never enrolled again while it stands, registered again after an app update; a build that does not register running the install script and the install's own uninstall in their place; an agent macOS holds for approval left for the member and told the windows; a refused record removed; the agent unregistered with its files kept where its account signs out, and left alone by a run never signed in; how the member keeps this Mac awake handed to the host; a record that is not the account's left alone; and This Mac told the windows as its record moves.
- *
- * The composer runs over a real state folder of its own, a fake service
- * that enrolls the Mac, lists the account's hosts, serves the install
- * script, and takes a host's leave, and a fake `SMAppService` and account
- * install that say what they were asked and hold the agent's status, on the test's clock; the state folder is watched as the
- * app watches it, and the settings are told again by the test. Synthetic
- * ids and secrets throughout.
- */
-
 import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
@@ -50,48 +39,33 @@ const SECRET = `${HOST_WIRE.DEVICE_SECRET_PREFIX}${"c".repeat(43)}`;
 const OLD_SECRET = `${HOST_WIRE.DEVICE_SECRET_PREFIX}${"d".repeat(43)}`;
 const AGENT_ID = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 
-/** Where the fake service takes an enroll, so its responder reads the version the enroll carried, and a host's leave. */
 const ENROLL_URL = `${SERVICE}/enroll`;
 const LEAVE_URL = `${SERVICE}${HOSTED_SERVICE_PATH.DEVICE_AGENT_LEAVE}`;
 
-/** The install script the fake service serves, and where. */
 const INSTALL_URL = `${SERVICE}${HOST_WIRE.INSTALL_SCRIPT_PATH}`;
 const INSTALL_SCRIPT = "echo install fixture";
 const FILES = Layer.merge(NodeFileSystem.layer, NodePath.layer);
-/** The desktop's own window, as the Gateway hands a method its caller. */
 
 interface MacOptions {
-  /** Whether an account is signed in as the composer starts; one is by default. */
   readonly signedIn?: boolean;
-  /** The devices the service lists among the account's hosts, beside each it enrolls. */
   readonly listed?: readonly string[];
-  /** Where macOS stands on the agent as the app launches; not registered by default. */
   readonly status?: ThisMacAgentStatus;
-  /** Whether this app's own version registered the agent; it did by default. */
   readonly registeredHere?: boolean;
-  /** Whether macOS holds the agent for the member's approval once it is registered. */
   readonly heldForApproval?: boolean;
-  /** How many registers fail before one lands. */
   readonly failedRegisters?: number;
-  /** Whether this build registers the agent; a signed release's does by default. */
   readonly registers?: boolean;
-  /** Whether the service takes a host's leave; it does by default. */
   readonly leaveTaken?: boolean;
-  /** An agent's folder whose removal fails, as one the member's own permissions lock. */
   readonly lockedFolder?: string;
 }
 
-/** The clock nudged, and the state folder's reads and writes, which wait on no clock, let land, until the condition holds. */
 const until = (holds: () => boolean) =>
   Effect.gen(function* () {
-    // Note that no count of rounds bounds the wait, because the reads and writes run on the disk however slowly it answers; a condition that never holds ends at the test's timeout.
     while (!holds()) {
       yield* TestClock.adjust(Duration.millis(100));
       yield* Effect.yieldNow;
     }
   });
 
-/** The clock nudged, and the state folder's reads and writes let land, for the time given. */
 const nudged = (time: Duration.Input) =>
   Effect.gen(function* () {
     const rounds = Duration.toMillis(time) / 100;
@@ -102,14 +76,6 @@ const nudged = (time: Duration.Input) =>
     }
   });
 
-/**
- * The disk with each of its calls run whole once begun. Note that Node lands a
- * call its fiber was interrupted out of all the same, so a case that ended
- * while the host was mid-step, such as making `~/.local/bin` for its link
- * after a register, had the call land in the temporary folder as its scope
- * removed it, which failed the removal (ENOTEMPTY); run whole, the scope's
- * close waits for the call to land instead.
- */
 const wholeCalls = <Disk extends object>(disk: Disk): Disk =>
   // SAFETY: each entry is the disk's own, a method's Effect only made uninterruptible, so the record keeps the disk's shape.
   Object.fromEntries(
@@ -125,13 +91,6 @@ const wholeCalls = <Disk extends object>(disk: Disk): Disk =>
     ]),
   ) as Disk;
 
-/**
- * This Mac's host composed over a state folder of its own, with what each
- * fake was asked, in the order it was asked: the service's enrolls, by the
- * device id and the version they carried, and leaves, and the agent's
- * registers and unregisters; and This Mac as the windows were last told it,
- * under the account.
- */
 const thisMac = (stateRoot: string, options: MacOptions = {}) =>
   Effect.gen(function* () {
     const asked: string[] = [];
@@ -290,23 +249,19 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
     yield* composer.lifetime;
     const held = (): AppThisMacHost | undefined => told?.[USER_ID]?.rows;
 
-    /** Run agents on this Mac turned on or off, as its switch turns it; what it answered. */
     const turn = (on: boolean, deleteFolders?: boolean) =>
       composer.acts.HOSTS_THIS_MAC_SET(
         deleteFolders === undefined ? { on } : { on, deleteFolders },
       );
-    /** The member allowing the agent in Login Items, which tells the app nothing. */
 
     const allow = () => {
       status = THIS_MAC_AGENT_STATUS.ENABLED;
     };
 
-    /** launchd's job for the agent as `launchctl print` would state it now. */
     const launchd = (now: LaunchdJob) => {
       job = Option.some(now);
     };
 
-    /** Keep this Mac awake chosen, and the settings told again, as its menu in Settings does. */
     const keepAwakeChosen = (choice: KeepAwake) =>
       Effect.suspend(() => {
         keepAwake = choice;
@@ -314,7 +269,6 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
         return PubSub.publish(settingsTold, undefined);
       });
 
-    /** The account signed out, and the settings told again, as a sign-out does. */
     const signOut = Effect.suspend(() => {
       userId = undefined;
 
@@ -336,7 +290,6 @@ const thisMac = (stateRoot: string, options: MacOptions = {}) =>
     };
   });
 
-/** A state folder of the test's own, standing empty beside the home its host runs with (`homeOf`), which a removal of the host deletes. */
 const freshState = Effect.gen(function* () {
   const stateRoot = join(yield* temporaryDirectoryScoped("this-mac-"), "state");
   yield* (yield* FileSystem.FileSystem).makeDirectory(stateRoot);
@@ -344,17 +297,13 @@ const freshState = Effect.gen(function* () {
   return stateRoot;
 });
 
-/** The home the host runs with, beside its state folder. */
 const homeOf = (stateRoot: string) => join(dirname(stateRoot), "home");
 
-/** The launcher inside the app, which `~/.local/bin/vespin-host` is linked to once the agent is registered. */
 const launcherOf = (stateRoot: string) =>
   join(dirname(stateRoot), "Vespin.app", "Contents", "MacOS", "vespin-host");
 
-/** An agent's folder the host made, under its home. */
 const agentFolderOf = (stateRoot: string) => join(homeOf(stateRoot), ".vespin", "agents", AGENT_ID);
 
-/** The state folder with the record given written, as the host would have left it. */
 const recorded = (record: HostDevice) =>
   Effect.gen(function* () {
     const stateRoot = yield* freshState;
@@ -363,13 +312,10 @@ const recorded = (record: HostDevice) =>
     return stateRoot;
   });
 
-/** The account's standing record, as its host left it. */
 const STANDING = { deviceId: KEPT_ID, deviceSecret: OLD_SECRET, serviceOrigin: SERVICE } as const;
 
-/** What turning This Mac on or off answers over another account's host. */
 const ANOTHER_ACCOUNTS = { failure: "not-found", anotherAccount: true } as const;
 
-/** What This Mac reads as with no record, as the windows draw it. */
 const UNENROLLED = {
   machineId: MACHINE_ID,
   enrolled: false,
@@ -450,7 +396,6 @@ it.effect(
         yield* until(() => mac.held() !== undefined);
         assert.deepEqual(mac.held(), UNENROLLED);
 
-        // As the host daemon writes it once it pairs, apart from this app.
         yield* writeHostDevice(stateRoot, STANDING);
         yield* until(() => mac.held()?.deviceId !== undefined);
 
@@ -477,7 +422,6 @@ it.effect(
         const mac = yield* thisMac(stateRoot, { listed: [KEPT_ID] });
 
         yield* until(() => mac.asked.includes("register"));
-        // Note that the link is moved on the disk, which takes no clock, so the test reads it until it names the launcher, the test's timeout bounding a move that never lands; a link gone between its removal and its making reads as none.
         const linked = Effect.orElseSucceed(fileSystem.readLink(link), () => undefined);
 
         while ((yield* linked) !== launcherOf(stateRoot)) yield* nudged(Duration.millis(100));
@@ -603,7 +547,6 @@ it.effect(
         yield* until(() => mac.held() !== undefined);
         yield* nudged(Duration.minutes(1));
 
-        // Note that launchd starts a dead agent again once a minute, its throttle, so five minutes hold five more failed runs.
         mac.launchd({ runs: 6, lastExit: 1, lastSignal: undefined });
         yield* until(() => mac.held()?.wontStart === true);
         mac.launchd({ runs: 11, lastExit: 1, lastSignal: undefined });
@@ -619,7 +562,6 @@ it.effect(
           ],
         );
 
-        // A fixed bundle runs, so launchd starts it once more and no more.
         mac.launchd({ runs: 12, lastExit: 1, lastSignal: undefined });
         yield* until(() => mac.held()?.wontStart === false);
         assert.equal(mac.reported.filter(quitLine).length, 1);
@@ -638,7 +580,6 @@ it.effect(
         yield* fileSystem.makeDirectory(folder, { recursive: true });
         yield* keepOwnedAgent(stateRoot, AGENT_ID);
         const mac = yield* thisMac(stateRoot, { status: THIS_MAC_AGENT_STATUS.ENABLED });
-        // Note that the removal deletes real folders, which take no clock to finish, so the test waits on the report the composer makes once they are gone.
         yield* until(() =>
           mac.reported.some((line) => line.includes("removed, as the service refused")),
         );
@@ -659,7 +600,6 @@ it.effect(
       Effect.gen(function* () {
         const stateRoot = yield* freshState;
         const mac = yield* thisMac(stateRoot, { failedRegisters: 1 });
-        // Note that the launch's read and the keep it began settle first, so the register counted is the turn's alone.
         yield* until(() => mac.held() !== undefined);
         yield* nudged(Duration.minutes(1));
         yield* mac.turn(true);
@@ -718,7 +658,6 @@ it.effect.each([
           status: THIS_MAC_AGENT_STATUS.ENABLED,
         });
 
-        // Note that a build that does not register runs the install script at launch, as it keeps the account's host running, so the turn is asked only once the launch's own steps have landed, and only what the turn asked is read.
         yield* until(() => mac.held()?.enrolled === true && mac.asked.length >= launched.length);
         yield* nudged(Duration.minutes(1));
         assert.deepEqual(mac.asked, launched);
@@ -822,7 +761,6 @@ it.effect.each([
         yield* nudged(Duration.minutes(1));
         assert.deepEqual(yield* on.turn(false), answer);
 
-        // Note that the length is asserted rather than the list, which an assertion would narrow to an empty one.
         assert.equal(on.asked.length, 0);
         assert.deepEqual(Option.getOrUndefined(yield* readHostDevice(stateRoot)), record);
       }).pipe(Effect.provide(FILES)),

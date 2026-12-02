@@ -6,13 +6,6 @@ import { type Cause, Effect, Fiber, Option, Queue, Redacted, Stream } from "effe
 import type { RelayFrame, RelaySocket } from "../terminal/relay.js";
 import { relayTunnel, type TunnelDependencies } from "./relay.js";
 
-/**
- * One tunnel as the relay pipes it, over sockets and a sandbox that answer
- * from a script, on the test clock: a stopped sandbox is never woken, for
- * any kind, and the tunnel closes as not running; a running one starts the port bridge,
- * and once it is ready frames cross both ways until the desktop leaves.
- */
-
 const ASK = {
   userId: "user-1",
   agentId: "agent-1",
@@ -24,7 +17,6 @@ const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const OPEN = JSON.stringify({ type: "open", channel: 1 });
 const DATA = JSON.stringify({ type: "data", channel: 1, data: "aGk=" });
 
-/** One side of the relay as a test drives it: frames pushed in, what the relay sent, and how it closed, kept. */
 const scriptedSocket = Effect.gen(function* () {
   const inbound = yield* Queue.make<RelayFrame, Cause.Done>();
   const sent: RelayFrame[] = [];
@@ -51,7 +43,6 @@ const scriptedSocket = Effect.gen(function* () {
 
 type Scripted = Effect.Success<typeof scriptedSocket>;
 
-/** The relay's world: the agent reached, and its sandbox standing as given. */
 function world(pty: Scripted, standing: SandboxState = SANDBOX_STATE.RUNNING) {
   const deps: TunnelDependencies = {
     reach: () => Effect.succeed(Option.some({ sessionId: "wrun_1" })),
@@ -67,7 +58,6 @@ function world(pty: Scripted, standing: SandboxState = SANDBOX_STATE.RUNNING) {
   return deps;
 }
 
-/** Lets every fiber the last step woke run to its next wait. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
   discard: true,
 });
@@ -103,7 +93,6 @@ it.effect("frames cross once the bridge is ready, until the desktop leaves", () 
 
     const relay = yield* Effect.forkChild(Effect.scoped(relayTunnel(device.socket, ASK, deps)));
     yield* settle;
-    // Sent before the bridge is ready, so it waits rather than reaching a PTY that would echo it.
     yield* device.push({ text: OPEN });
     yield* settle;
     const [first] = pty.sent;

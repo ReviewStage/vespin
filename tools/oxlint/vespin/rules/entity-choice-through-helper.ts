@@ -6,7 +6,6 @@ import {
   isMobileSource,
 } from "../shared/entity-choice-guard.ts";
 
-/** A property's name where it is written plainly, as `symbol` or `"symbol"`. */
 function keyName(property: ESTree.ObjectProperty): string | undefined {
   if (property.computed) return undefined;
   if (property.key.type === "Identifier") return property.key.name;
@@ -16,7 +15,6 @@ function keyName(property: ESTree.ObjectProperty): string | undefined {
   return undefined;
 }
 
-/** The entity glyph a value names, as the message words it: `STATUS_MARK_SYMBOL[…]` or `GLYPH.PERSON`; none for any other glyph. */
 function entityGlyph(value: ESTree.Expression): string | undefined {
   if (value.type !== "MemberExpression" || value.object.type !== "Identifier") return undefined;
   const table = value.object.name;
@@ -27,7 +25,6 @@ function entityGlyph(value: ESTree.Expression): string | undefined {
   return ENTITY_GLYPH.test(value.property.name) ? `GLYPH.${value.property.name}` : undefined;
 }
 
-/** Whether an object literal is a menu's choice: it says whether it is on, or takes its press from a spread, as a helper's choices do. */
 function isChoice(node: ESTree.ObjectExpression): boolean {
   return node.properties.some(
     (property) =>
@@ -36,13 +33,6 @@ function isChoice(node: ESTree.ObjectExpression): boolean {
   );
 }
 
-/**
- * In the iOS app, a menu's choice for an entity (a task's status, its
- * priority, a person, no one) is built by `@repo/ui-native`'s helpers,
- * which carry the entity's own mark every menu draws, never as a choice
- * holding the entity's bare glyph as its `symbol`, which every menu draws as
- * a gray template, as the iPhone's View options did.
- */
 export const entityChoiceThroughHelperRule = defineRule({
   meta: {
     type: "problem",

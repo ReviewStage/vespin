@@ -964,6 +964,8 @@ export interface AgentsControl {
   onPermissionMode: PermissionModeWriter;
   /** Changes a Manager's face, drawn at once by the host wherever the Manager is drawn, and taken back should the service refuse it. */
   onFace: (agentId: string, face: ManagerFace) => Promise<AgentActAnswer>;
+  /** Writes a Manager's instructions whole, empty clearing them, which its next turn reads; answers whether the service took them. */
+  onInstructions: (agentId: string, instructions: string) => Promise<AgentActAnswer>;
   /** Answers one tool call an agent holds: allow, allow for the agent, or deny with words. */
   onAnswerApproval: ApprovalAnswerWriter;
   /** Opens Settings on its Integrations page, where an MCP server is connected. */
@@ -1356,6 +1358,10 @@ export function useAgents(input: {
   );
 
   const { mutateAsync: sendFace } = useMutationCalls(actMutation(ACT_KIND.AGENTS_FACE));
+
+  const { mutateAsync: sendInstructions } = useMutationCalls(
+    actMutation(ACT_KIND.AGENTS_INSTRUCTIONS),
+  );
 
   const { mutateAsync: sendApprovalAnswer } = useMutationCalls(
     actMutation(ACT_KIND.AGENTS_ANSWER_APPROVAL),
@@ -2267,6 +2273,12 @@ export function useAgents(input: {
     [sendFace],
   );
 
+  const onInstructions = useCallback(
+    (agentId: string, instructions: string) =>
+      sendInstructions({ agentId, instructions }).catch(agentUnreached),
+    [sendInstructions],
+  );
+
   const onAnswerApproval = useCallback<ApprovalAnswerWriter>(
     (agentId, approvalId, request) =>
       sendApprovalAnswer({ agentId, approvalId, ...request }).catch(agentUnreached),
@@ -2561,6 +2573,7 @@ export function useAgents(input: {
     onSwitchServers,
     onPermissionMode,
     onFace,
+    onInstructions,
     onAnswerApproval,
     onOpenIntegrations: () => latest.current.onOpenIntegrations(),
     me: input.me,

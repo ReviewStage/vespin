@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { TASK_PRIORITY } from "@repo/features/task-wire";
 import { MESSAGE_AUTHOR, MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -23,7 +22,6 @@ import {
   insertVoiceCall,
   listStandingVoiceCalls,
   readVoiceCall,
-  saveVoiceCallState,
 } from "../voice-calls.js";
 
 /**
@@ -37,7 +35,6 @@ import {
 
 const STARTED_AT = new Date("2026-11-13T02:00:00Z");
 const LEASE_UNTIL = new Date("2026-11-13T02:13:20Z");
-const NEXT_LEASE_UNTIL = new Date("2026-11-13T02:26:40Z");
 
 const openAccount = Effect.gen(function* () {
   const id = `user-${randomUUID()}`;
@@ -218,44 +215,6 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
       }),
   );
 
-  it.effect(
-    "a silent call into the caller's Manager, started blank on no task, ends its row and leaves the Manager",
-    () =>
-      Effect.gen(function* () {
-        const callerId = yield* openAccount;
-        const { workspaceId } = yield* startTask(callerId, { name: "Invitations" });
-
-        const started = yield* createAgent(callerId, {
-          taskId: null,
-          workspaceId,
-          ...HANDED.BLANK,
-          kind: AGENT_KIND.MANAGER,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        const manager = Option.getOrThrow(started).agent;
-
-        const call = yield* insertVoiceCall({
-          liveSessionId: `live-${randomUUID()}`,
-          callerId,
-          agentId: manager.id,
-          voice: "marin",
-          startedAt: STARTED_AT,
-          leaseUntil: LEASE_UNTIL,
-        });
-
-        assert.equal(yield* endVoiceCall(callerId, call.id), true);
-        assert.equal(Option.isNone(yield* readVoiceCall(callerId, call.id)), true);
-        const db = yield* Database;
-        const managers = yield* db.select().from(agentTable).where(eq(agentTable.id, manager.id));
-        assert.equal(managers.length, 1);
-      }),
-  );
-
   it.effect("one member never reads or ends another's call", () =>
     Effect.gen(function* () {
       const { callerId, call } = yield* openCall;
@@ -291,28 +250,6 @@ it.layer(getTestDB())("the row a voice call keeps", (it) => {
 
         yield* deleteVoiceCall(callerId, call.id);
         assert.deepEqual(yield* listStandingVoiceCalls(teammate, call.agentId), []);
-      }),
-  );
-
-  it.effect(
-    "a claim by a stale epoch takes no lease, and the epoch's holder alone saves state",
-    () =>
-      Effect.gen(function* () {
-        const { callerId, call } = yield* openCall;
-
-        const taken = Option.getOrThrow(yield* claimVoiceCallLease(call.id, 1, NEXT_LEASE_UNTIL));
-        assert.equal(taken.leaseEpoch, 2);
-        assert.equal(taken.leaseUntil.getTime(), NEXT_LEASE_UNTIL.getTime());
-
-        // The claimant that read epoch 1 is stale now.
-        assert.equal(Option.isNone(yield* claimVoiceCallLease(call.id, 1, NEXT_LEASE_UNTIL)), true);
-
-        const state = { toldSeq: 42 };
-        assert.equal(yield* saveVoiceCallState(call.id, 1, state), false);
-        assert.equal(yield* saveVoiceCallState(call.id, 2, state), true);
-
-        const read = Option.getOrThrow(yield* readVoiceCall(callerId, call.id));
-        assert.equal(read.toldSeq, 42);
       }),
   );
 

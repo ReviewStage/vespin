@@ -24,10 +24,7 @@ RuleTester.it = it;
 const tester = new RuleTester();
 
 tester.run("agent-box-reads-agent", agentBoxReadsAgentRule, {
-  valid: [
-    // The one file that reads an agent for its box reads it.
-    { code: READS, filename: BOX_FILE },
-  ],
+  valid: [{ code: READS, filename: BOX_FILE }],
   invalid: [
     {
       code: READS,
