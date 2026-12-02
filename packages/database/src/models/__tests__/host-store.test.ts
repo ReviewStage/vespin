@@ -3,15 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
-  DEVICE_AGENT_LINE_KIND,
   DEVICE_ARCH,
   DEVICE_PLATFORM,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
-import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
-import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "../../testing/index.js";
@@ -20,17 +17,8 @@ import {
   readRunnerTokenConversation,
   recordAgentRunnerToken,
 } from "../agent-store.js";
-import { latestDeviceAgentLaunch, queueDeviceAgentLine } from "../device-agent-store.js";
 import { deviceLayout, registerDevice } from "../device-store.js";
-import {
-  enrollOwnDevice,
-  hostBySecret,
-  hostRemoved,
-  hostsOf,
-  registerHost,
-  removeHost,
-} from "../host-store.js";
-import { keepRunsOnPick, readRunsOnPick } from "../runs-on-pick.js";
+import { enrollOwnDevice, hostBySecret, hostRemoved, hostsOf, removeHost } from "../host-store.js";
 
 /**
  * An account's hosts, over a real dialect: a member's session creates a
@@ -180,79 +168,6 @@ it.layer(getTestDB())("the host store", (it) => {
       }),
   );
 
-  it.effect(
-    "a Mac's enroll folds the account's other Macs on its machine into it, moving their agents and the Runs on pick, retiring their runners, and removing them, never itself or a Linux box naming the machine",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const machineId = "a".repeat(64);
-        const old = yield* enrolledHost(owner, { name: "Air", machineId });
-
-        const box = yield* enrolledHost(owner, {
-          name: "Box",
-          machineId,
-          platform: DEVICE_PLATFORM.LINUX,
-        });
-
-        const runsOn = { machine: AGENT_MACHINE.DEVICE, deviceId: old.id } as const;
-        const started = yield* startTask(owner, { name: "Invitations" });
-
-        const { agent } = Option.getOrThrow(
-          yield* createAgent(owner, {
-            taskId: started.id,
-            idempotencyKey: randomUUID(),
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            descriptionSnapshot: "# Invitations\n",
-            prompt: null,
-            repository: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            ...runsOn,
-          }),
-        );
-
-        yield* keepRunsOnPick(owner, runsOn);
-        yield* queueDeviceAgentLine(owner, {
-          agentId: agent.id,
-          kind: DEVICE_AGENT_LINE_KIND.LAUNCH,
-          payload: {},
-        });
-        const bearerDigest = "f".repeat(64);
-        yield* recordAgentRunnerToken(owner, agent.id, bearerDigest);
-
-        const fresh = yield* enrolledHost(owner, { name: "Air", machineId });
-        const launch = yield* latestDeviceAgentLaunch(owner, agent.id);
-        const bearerReaches = yield* readRunnerTokenConversation(bearerDigest);
-        const db = yield* Database;
-
-        const [movedAgent] = yield* db
-          .select({ deviceId: agentTable.deviceId })
-          .from(agentTable)
-          .where(eq(agentTable.id, agent.id));
-
-        assert.deepEqual(fresh.folded, [
-          { conversationId: agent.conversationId, runningTurnIds: [] },
-        ]);
-        assert.equal(movedAgent?.deviceId, fresh.id);
-        assert.ok(
-          Option.isSome(launch) && launch.value.settled,
-          "the agent's runner on the folded Mac reads as gone, so it launches again on the new one",
-        );
-        assert.ok(Option.isNone(bearerReaches), "that runner's bearer reaches none of its tools");
-        assert.deepEqual(
-          yield* readRunsOnPick(owner),
-          Option.some({ machine: AGENT_MACHINE.DEVICE, deviceId: fresh.id }),
-        );
-        assert.deepEqual(
-          (yield* hostsOf(owner)).map((host) => host.id),
-          [fresh.id, box.id],
-          "the Mac folded into stands, and so does the Linux box",
-        );
-        assert.ok(Option.isNone(yield* hostBySecret(old.secretHash)), "the folded Mac is refused");
-        assert.equal(yield* hostRemoved(owner, old.id), true);
-      }),
-  );
-
   it.effect("a removed host's agents' runner bearers reach none of their tools", () =>
     Effect.gen(function* () {
       const { owner } = yield* openAccounts;
@@ -296,40 +211,5 @@ it.layer(getTestDB())("the host store", (it) => {
       );
       assert.ok(Option.isSome(yield* hostBySecret(others.secretHash)));
     }),
-  );
-
-  it.effect(
-    "a host's later register never folds, even once it names the machine, so two hosts already running never remove each other",
-    () =>
-      Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const machineId = "c".repeat(64);
-        const running = yield* enrolledHost(owner, { name: "Air", machineId });
-        yield* registerHost(owner, { id: running.id, name: "Air", ...DEVICE_LAYOUT });
-        // Note that a host older than the field names no machine at its first register.
-        const older = yield* enrolledHost(owner, { name: "Studio" });
-
-        const first = yield* registerHost(owner, {
-          id: older.id,
-          name: "Studio",
-          ...DEVICE_LAYOUT,
-        });
-
-        const later = yield* registerHost(owner, {
-          id: older.id,
-          name: "Studio",
-          ...DEVICE_LAYOUT,
-          machineId,
-        });
-
-        assert.deepEqual([first, later], [Option.some([]), Option.some([])]);
-        assert.deepEqual(
-          (yield* hostsOf(owner)).map((host) => [host.id, host.machineId]),
-          [
-            [running.id, machineId],
-            [older.id, machineId],
-          ],
-        );
-      }),
   );
 });

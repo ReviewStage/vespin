@@ -1,7 +1,3 @@
-/**
- * inbox-digest.test.ts -- a write drawn over a thread's row, which carries a digest of its thread rather than the thread: what the row then says it still asks, and its latest words; and the thread a row's screen draws from it and the messages kept.
- */
-
 import { describe, expect, it } from "vitest";
 import { inboxRowDrawn, inboxRowOf, inboxThreadOfRow } from "./inbox-digest.js";
 import {
@@ -19,7 +15,6 @@ import { answeredNow } from "./inbox-writes.js";
 const OLDER_ASK = "0b6e2f1a-3c4d-4e5f-8a9b-1c2d3e4f5a60";
 const LATEST_ASK = "1c7f3a2b-4d5e-4f60-9b0c-2d3e4f5a6b71";
 
-/** An agent's message at `at`, asking which way to go where `asks` names its id. */
 function message(id: string, at: number, asks = false): InboxMessage {
   return {
     id,
@@ -40,7 +35,6 @@ function message(id: string, at: number, asks = false): InboxMessage {
 
 describe("inboxRowDrawn", () => {
   it("keeps an older ask still open, from beyond the row's tail, once the reader answers the latest", () => {
-    // Note that the older ask stands seven messages back, past the six the row's tail keeps.
     const thread = [
       message(OLDER_ASK, 1, true),
       ...[2, 3, 4, 5, 6, 7].map((at) => message(`said-${at}`, at)),
@@ -83,7 +77,6 @@ describe("inboxRowDrawn", () => {
 });
 
 describe("inboxRowDrawn over a row whose thread it does not carry whole", () => {
-  /** A thread of `messages`, read and open, as its row is kept. */
   function rowOf(messages: readonly InboxMessage[]) {
     return inboxRowOf({
       id: "item-2",
@@ -118,7 +111,6 @@ describe("inboxRowDrawn over a row whose thread it does not carry whole", () => 
       },
     };
 
-    // Note that the answered ask stands eight messages back, past the six the row's tail keeps, and is no longer open.
     const thread = [asked, ...[2, 3, 4, 5, 6, 7, 8].map((at) => message(`said-${at}`, at)), answer];
 
     const drawn = inboxRowDrawn(rowOf(thread), (whole) => ({ ...whole, unread: true }));
@@ -154,7 +146,6 @@ describe("inboxThreadOfRow", () => {
       updatedAt: 8,
     });
 
-    // Note that the thread drawn so far holds the seventh as a send draws it, with its photo's words, and lacks the eighth, which the row carries.
     const sent = { ...message("said-7", 7), text: "Sent with a photo" };
     const drawn = inboxThreadOfRow(digest, [sent]);
 

@@ -14,6 +14,7 @@ import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -69,11 +70,21 @@ const phoneOf = (userId: string) =>
     return { phone, startToken };
   });
 
-/** An agent of the member's titled as given, with a turn running from now; its id and a door to settle the turn. */
-const runningAgent = (userId: string, title: string) =>
+/** Where an agent stands toward a Manager: its task's Manager, and the agent that started it. */
+interface ManagedPlace {
+  readonly managerAgentId?: string;
+  readonly startedByAgentId?: string;
+}
+
+/** An agent of the member's titled as given, with a turn running from now, under the Manager its place names; its id and a door to settle the turn. */
+const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
-    const task = yield* startTask(userId, { name: title });
+    const { managerAgentId, startedByAgentId } = place;
+
+    const task = yield* managerAgentId === undefined
+      ? startTask(userId, { name: title })
+      : startTask(userId, { name: title, managerAgentId });
 
     const started = yield* createAgent(userId, {
       taskId: task.id,
@@ -84,6 +95,7 @@ const runningAgent = (userId: string, title: string) =>
       descriptionSnapshot: `# ${title}\n`,
       prompt: null,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      startedByAgentId,
     });
 
     assert.ok(Option.isSome(started));
@@ -111,6 +123,31 @@ const runningAgent = (userId: string, title: string) =>
       .where(eq(turns.id, turn.id));
 
     return { agentId: agent.id, startedAt: now.getTime(), settle };
+  });
+
+/** A Manager of the member's test workspace, titled as given. */
+const openManager = (userId: string, title: string) =>
+  Effect.gen(function* () {
+    const { workspaceId } = yield* startTask(userId, { name: `${title}'s desk` });
+
+    const started = yield* createAgent(userId, {
+      taskId: null,
+      workspaceId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: null,
+      descriptionSnapshot: null,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      kind: AGENT_KIND.MANAGER,
+      title,
+    });
+
+    const { agent } = Option.getOrThrow(started);
+    assert.ok(agent.face);
+
+    return { id: agent.id, face: agent.face };
   });
 
 /** What a push said: the token it went to, its priority, and its `aps` beside the event. */
@@ -156,7 +193,9 @@ it.layer(getTestDB())("a member's live activity", (it) => {
             "content-state": {
               running: 1,
               waiting: 0,
-              agents: [{ id: first.agentId, title: "Fix the refresh", startedAt: 0 }],
+              agents: [
+                { id: first.agentId, title: "Fix the refresh", startedAt: 0, harness: "anthropic" },
+              ],
             },
             "stale-date": 900,
             alert: { title: "Fix the refresh", body: "Started working." },
@@ -188,8 +227,9 @@ it.layer(getTestDB())("a member's live activity", (it) => {
                   id: second.agentId,
                   title: "Ship the invitations",
                   startedAt: 60_000,
+                  harness: "anthropic",
                 },
-                { id: first.agentId, title: "Fix the refresh", startedAt: 0 },
+                { id: first.agentId, title: "Fix the refresh", startedAt: 0, harness: "anthropic" },
               ],
             },
             "stale-date": 960,
@@ -216,6 +256,50 @@ it.layer(getTestDB())("a member's live activity", (it) => {
 
         yield* refreshLiveActivity(member, LIVE_ACTIVITY_CAUSE.ROUTINE);
         assert.equal(sender.sent.length, 3);
+      }).pipe(Effect.provide(sender.layer));
+    },
+  );
+
+  it.effect(
+    "the running agents are drawn by the Managers they work under, the busiest first, then those under none by themselves",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const member = yield* openUser;
+        yield* phoneOf(member);
+        const release = yield* openManager(member, "Release desk");
+        const triage = yield* openManager(member, "Triage desk");
+        yield* runningAgent(member, "Ship the invitations", { startedByAgentId: triage.id });
+        yield* runningAgent(member, "Fix the refresh", { managerAgentId: release.id });
+        // Note that the task's Manager wins over the Manager that started the agent.
+        yield* runningAgent(member, "Cut the release", {
+          managerAgentId: release.id,
+          startedByAgentId: triage.id,
+        });
+        const loose = yield* runningAgent(member, "Answer the reviewers");
+
+        yield* refreshLiveActivity(member, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        const state = said(sender.sent[0]).aps["content-state"];
+        assert.ok(state);
+        assert.deepEqual(
+          { running: state.running, managers: state.managers, unmanaged: state.unmanaged },
+          {
+            running: 4,
+            managers: [
+              { id: release.id, name: "Release desk", face: release.face, working: 2 },
+              { id: triage.id, name: "Triage desk", face: triage.face, working: 1 },
+            ],
+            unmanaged: [
+              {
+                id: loose.agentId,
+                title: "Answer the reviewers",
+                startedAt: loose.startedAt,
+                harness: "anthropic",
+              },
+            ],
+          },
+        );
       }).pipe(Effect.provide(sender.layer));
     },
   );

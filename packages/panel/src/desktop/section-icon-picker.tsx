@@ -46,47 +46,6 @@ import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
 import { useAccountChoice } from "../view-choices.js";
 
-/**
- * section-icon-picker.tsx -- how a sidebar section's icon is drawn, and the icon well that changes it: a button wearing the icon, hanging a picker of every Lucide glyph, each asked its color once pressed, and every emoji, the icons the account picked last and the suggested ones first, under one search.
- *
- * A glyph travels by its Lucide name (`task-section-wire.ts`) and is drawn,
- * and offered in the picker's grid, by `@repo/ui`'s glyphs
- * (`icon-picker-glyphs.tsx`), which load Lucide whole the first time a
- * section or the picker needs a glyph outside the suggested ones. The emoji,
- * `@repo/features/emoji-data`'s, load the first time the picker's Emoji tab
- * is shown or a search is typed; `@repo/ui`'s `IconPickerEmoji` draws them
- * and the emoji a search finds, and its `IconPickerColors` draws a glyph's
- * colors.
- *
- * The well is the section's icon, or a quiet add-icon glyph where it has
- * none, and hangs the picker in a popover of its own, so neither a sidebar's
- * column nor a dialog's card cuts it. The picker opens on its search. With
- * nothing searched it shows the tab chosen: Icons offers Recent, the icons
- * the account chose last (kept on the account, the newest first),
- * each glyph among them in the color it was chosen in, then Suggested, led
- * by the section's own glyph where Recent does not hold it, then every
- * other glyph by name, in the text's own ink but the one chosen, in its
- * color; Emoji offers every emoji by category. A search finds glyphs and
- * emoji alike, each under its kind, and an emoji typed or picked into it
- * (⌃⌘Space) is offered first, so one newer than the grid's still can be
- * chosen. An emoji pressed is chosen at once. A glyph pressed floats its
- * colors from it, asked every time, as a submenu would, placed by the
- * window's edges rather than the scrolling grid's (`IconPickerChoice`'s
- * flyout), so on a phone's narrow window they turn, slide, and stand over
- * the picker's own choices rather than being cut: the text's own
- * and the palette's, starting on the icon's own color where the glyph is the
- * icon chosen and on the color it was chosen in last where it is a recent
- * one; a color pressed there chooses the glyph in it, so a glyph is
- * recolored by pressing it again. Choosing hands the icon on, and the owner
- * puts the picker away. The grid is one tab stop moved through with the
- * arrows, and so are a glyph's colors, which Escape closes; Enter in the
- * search presses the first thing found. A choice is named for a reader by its
- * label alone, since a tooltip on each of some two thousand buttons would
- * cost more than it says.
- * Remove icon stands only while the section wears one.
- */
-
-/** The picker's two tabs. */
 const ICON_TAB = {
   ICONS: "icons",
   EMOJI: "emoji",
@@ -94,13 +53,10 @@ const ICON_TAB = {
 
 type IconTab = (typeof ICON_TAB)[keyof typeof ICON_TAB];
 
-/** What the recent icons are offered under. */
 const RECENT = "Recent";
 
-/** What the picker says where a search found neither a glyph nor an emoji. */
 const NO_MATCH_EITHER = noMatchWords({ one: "icon or emoji", many: "icons or emoji" });
 
-/** A section's icon: its emoji, its glyph in its color, or nothing for a section without one, which wears none. */
 export function sectionGlyph(icon: TaskSectionIcon | undefined): React.JSX.Element | undefined {
   if (icon === undefined) return undefined;
 
@@ -118,22 +74,18 @@ export function sectionGlyph(icon: TaskSectionIcon | undefined): React.JSX.Eleme
   return <NamedGlyph glyph={icon.glyph} color={icon.color} />;
 }
 
-/** Where an earlier build kept the icons this Mac chose last, newest first, moved up to the account once. */
 const KEPT_RECENT = keptKey(
   "app.recentSectionIcons",
   Schema.fromJsonString(Schema.Array(taskSectionIconSchema)),
 );
 
-/** No icon chosen yet, one list for every draw. */
 const NO_RECENT: readonly TaskSectionIcon[] = [];
 
-/** The icons chosen last, newest first, which Recent offers, and the door that keeps one more among them. */
 interface RecentIcons {
   readonly recent: readonly TaskSectionIcon[];
   readonly keep: (icon: TaskSectionIcon) => void;
 }
 
-/** The icons the account chose last, kept on the account (`VIEW_CHOICE_KEY.RECENT_SECTION_ICONS`) so every device offers them, Recent's worth of them. */
 function useRecentIcons(): RecentIcons {
   const [left, forgetLeft] = useKeptLeaving(KEPT_RECENT);
 
@@ -151,29 +103,24 @@ function useRecentIcons(): RecentIcons {
   };
 }
 
-/** Whether a glyph is the icon chosen, a name Lucide draws alike (`flask` and `flask-conical`) being the same glyph. */
 function chosenGlyph(icon: TaskSectionIcon | undefined, glyph: string): boolean {
   return icon?.kind === TASK_SECTION_ICON_KIND.GLYPH && glyphKey(icon.glyph) === glyphKey(glyph);
 }
 
-/** Whether an emoji is the icon chosen. */
 function chosenEmoji(icon: TaskSectionIcon | undefined, emoji: string): boolean {
   return icon?.kind === TASK_SECTION_ICON_KIND.EMOJI && icon.emoji === emoji;
 }
 
-/** The emoji chosen, none where the icon chosen is no emoji. */
 function chosenEmojiOf(icon: TaskSectionIcon | undefined): string | undefined {
   return icon?.kind === TASK_SECTION_ICON_KIND.EMOJI ? icon.emoji : undefined;
 }
 
-/** Whether `one` is the icon chosen. */
 function chosenIcon(icon: TaskSectionIcon | undefined, one: TaskSectionIcon): boolean {
   return one.kind === TASK_SECTION_ICON_KIND.EMOJI
     ? chosenEmoji(icon, one.emoji)
     : chosenGlyph(icon, one.glyph);
 }
 
-/** A glyph in a color, as the wire carries it, with no color where none is chosen. */
 function glyphIcon(glyph: string, color: TaskSectionIconColor | undefined): TaskSectionIcon {
   return {
     kind: TASK_SECTION_ICON_KIND.GLYPH,
@@ -182,34 +129,23 @@ function glyphIcon(glyph: string, color: TaskSectionIconColor | undefined): Task
   };
 }
 
-/** What an icon is called for a reader. */
 function iconLabel(icon: TaskSectionIcon): string {
   return icon.kind === TASK_SECTION_ICON_KIND.EMOJI ? icon.emoji : sectionGlyphWords(icon.glyph);
 }
 
-/** The glyph chosen, none where the icon chosen is no glyph. */
 function chosenGlyphOf(icon: TaskSectionIcon | undefined): string | undefined {
   return icon?.kind === TASK_SECTION_ICON_KIND.GLYPH ? icon.glyph : undefined;
 }
 
-/** The colors a glyph is asked in: the text's own first, then each of the palette's, two rows of five. */
 const GLYPH_COLORS: readonly (TaskSectionIconColor | undefined)[] = [
   undefined,
   ...Object.values(TASK_SECTION_ICON_COLOR),
 ];
 
-/** What the text's own ink is called as the window draws it: white over a dark ground, black over a light one. */
 function textInkLabel(): string {
   return textInkWords(drawnDark());
 }
 
-/**
- * A pressed glyph's colors, floated from it: the glyph drawn in each of
- * them, the text's own first, which the window's theme draws white or black
- * as it draws the text, then the palette's, which answer the theme too. The
- * one it starts on is pressed and takes the focus as they open; a press
- * chooses the glyph in that color.
- */
 function glyphColors(
   glyph: string,
   starts: TaskSectionIconColor | undefined,
@@ -232,7 +168,6 @@ function glyphColors(
   );
 }
 
-/** What the grids are handed: the icon chosen, the glyph whose colors stand open, and where an emoji, a glyph's press, a color, and its colors put away go. */
 interface GridProps {
   readonly icon: TaskSectionIcon | undefined;
   readonly opened: IconPickerOpenedGlyph | undefined;
@@ -241,7 +176,6 @@ interface GridProps {
   readonly glyphs: IconPickerGlyphColors;
 }
 
-/** The color a glyph's strip starts on: the icon's own where the glyph is the icon chosen, else `kept`, the color it was chosen in last. */
 function startingColor(
   icon: TaskSectionIcon | undefined,
   glyph: string,
@@ -252,7 +186,6 @@ function startingColor(
     : kept;
 }
 
-/** A recent icon's choice: an emoji chosen at once, a glyph in the color it was chosen in, whose press opens its colors starting there. */
 function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): React.JSX.Element {
   if (one.kind === TASK_SECTION_ICON_KIND.EMOJI) {
     return (
@@ -296,12 +229,6 @@ function recentChoice(one: TaskSectionIcon, props: GridProps, stop: boolean): Re
   );
 }
 
-/**
- * The Icons tab with nothing searched: Recent, each glyph in the color it
- * was chosen in, then `@repo/ui`'s Suggested and every other glyph by name,
- * in the text's own ink; the one chosen, or the first, is the grid's tab
- * stop.
- */
 function GlyphPanel(props: GridProps & { recent: readonly TaskSectionIcon[] }): React.JSX.Element {
   const { icon, recent } = props;
   const holdsChosen = recent.some((one) => chosenIcon(icon, one));
@@ -334,7 +261,6 @@ function GlyphPanel(props: GridProps & { recent: readonly TaskSectionIcon[] }): 
   );
 }
 
-/** The Emoji tab with nothing searched: every emoji under its category's name, read the first time the tab is shown. */
 const EmojiPanel = memo(function EmojiPanel({
   icon,
   onEmoji,
@@ -355,12 +281,6 @@ const EmojiPanel = memo(function EmojiPanel({
   );
 });
 
-/**
- * What a search found, glyphs and emoji alike, each under its kind: an
- * emoji typed into the search first, then the glyphs, then the emoji whose
- * name it matches (`IconPickerEmoji`, the glyphs beside its own). The first
- * found is the grid's tab stop.
- */
 function FoundPanel(props: GridProps & { query: string }): React.JSX.Element {
   const emoji = useEmojiGroups();
 
@@ -383,15 +303,6 @@ function FoundPanel(props: GridProps & { query: string }): React.JSX.Element {
   );
 }
 
-/**
- * The picker a section's icon well hangs: its search, which `search` names
- * so the popover opens on it, and Icons and Emoji over what it offers. An
- * emoji pressed is chosen at once; a glyph pressed opens its colors under
- * its row, asked every time, and the color pressed there chooses the glyph
- * in it. A choice is handed to `onIcon` and kept among the account's recent
- * ones (`kept`), which Recent offers as they stood when the picker opened;
- * Remove icon hands on none.
- */
 function SectionIconPicker({
   icon,
   search,
@@ -417,7 +328,6 @@ function SectionIconPicker({
     [ICON_TAB.EMOJI]: useId(),
   } satisfies Record<IconTab, string>;
 
-  // Note that the grid's doors read the latest owner and opened glyph through refs, so they stand the same from draw to draw and a press redraws none of the cells it reaches.
   const latest = useRef({ onIcon, opened, keep: kept.keep });
   latest.current = { onIcon, opened, keep: kept.keep };
 
@@ -426,7 +336,6 @@ function SectionIconPicker({
     latest.current.onIcon(next);
   }, []);
 
-  // A glyph pressed again closes the colors it opened, as a disclosure does.
   const open = useCallback((group: string, glyph: string) => {
     setOpened((was) =>
       was?.group === group && was.glyph === glyph ? undefined : { group, glyph },
@@ -511,12 +420,6 @@ function SectionIconPicker({
   );
 }
 
-/**
- * A section's icon well: a button wearing the section's icon, or the
- * add-icon glyph where it has none, hanging the picker while `open`.
- * Choosing an icon, a glyph in the color asked for it included, hands it on
- * and puts the picker away.
- */
 export function SectionIconWell({
   icon,
   open,
@@ -529,17 +432,14 @@ export function SectionIconWell({
 }: {
   icon: TaskSectionIcon | undefined;
   open: boolean;
-  /** Hears the picker stand or go; `away` where a press away from it put it away. */
   onOpenChange: (open: boolean, away: boolean) => void;
   onIcon: (icon: TaskSectionIcon | undefined) => void;
   size?: ButtonSize | undefined;
   variant?: ButtonVariant | undefined;
   disabled?: boolean | undefined;
-  /** What the picker is called: a section's icon, or a run action's. */
   title?: string | undefined;
 }): React.JSX.Element {
   const search = useRef<HTMLInputElement | null>(null);
-  // Note that the icons chosen last are read while the well stands, so the picker opens on them.
   const kept = useRecentIcons();
   const label = icon === undefined ? "Add icon" : "Change icon";
 

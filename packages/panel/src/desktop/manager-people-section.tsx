@@ -38,33 +38,6 @@ import { SwitchRow } from "../settings/switch-row.js";
 import { useToast } from "../toast.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 
-/**
- * manager-people-section.tsx -- Manager Settings › People: who follows the Manager, whether it may use each one's machines, the reader's own switch, and adding or removing a follower.
- *
- * A Manager's followers stand in for a task's, so the section says what the
- * task's Following popover says (`following-chip.tsx`) with the Manager in
- * the task's place: one row a follower, the reader's first, each with their
- * face, their name, You on the reader's own, Owner on the Manager's owner,
- * and a line saying whether the Manager may use their machines. A row's ⋯
- * holds Remove, or Unfollow on the reader's own; the owner's holds nothing,
- * since they always follow it with their machines on, so their Owner ends at
- * the row's edge as any row without a ⋯ does. Add person, at the
- * head, lists the workspace's members who do not follow yet, the reader as
- * You among them, as every people menu lists them (`memberRows`). Under the
- * list stands the reader's own switch, Let agents here use my machines,
- * which turns on a follow where they do not follow yet, and stands locked
- * on for the owner. The followers are read as the section shows (held
- * nowhere in the host), each write's answer laid over that read at once, and
- * a refusal said in a toast, as the popover's are.
- */
-
-/**
- * A follower's row while the followers are read: their face at a card's
- * size, the line under the name, the role, and the ⋯. Note that it is
- * built as the skeleton draws, because the dialog that holds this section
- * is reached from the faces' own module, so their sizes are not read yet as
- * this module loads.
- */
 function followerRowSkeleton(): SettingsRowSkeletonLayout {
   return {
     described: true,
@@ -74,18 +47,30 @@ function followerRowSkeleton(): SettingsRowSkeletonLayout {
   };
 }
 
-/** How many rows stand for the followers while they are read: the owner, and one more. */
 const FOLLOWERS_SKELETON_ROWS = 2;
 
-/** A follower write's answer as the window hears it: the host's, or one that never arrived. */
 type FollowerAnswer =
   | AgentFollowersAnswerView
   | Unreached<typeof AGENT_FOLLOWER_FAILURE.UNANSWERED>;
 
-/** What the window draws for a follower write that never answered. */
 const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
 
-/** A Manager's followers as the section reads and writes them: the read, and each write, whose answer is laid over the read or said in a toast. */
+class FollowersUnread extends Error {
+  constructor(answer: Extract<AgentFollowersAnswerView, { readonly failure: unknown }>) {
+    super("The Manager's followers could not be read.", { cause: answer.cause });
+  }
+}
+
+function readFollowers(agentId: string): Promise<AgentFollowersAnswerView> {
+  return askAct(ACT_KIND.AGENTS_FOLLOWERS, { agentId }).then((answer) => {
+    if ("failure" in answer && answer.failure !== AGENT_FOLLOWER_FAILURE.NOT_FOUND) {
+      throw new FollowersUnread(answer);
+    }
+
+    return answer;
+  });
+}
+
 function useManagerFollowers(agentId: string) {
   const queries = useQueryClient();
   const toast = useToast();
@@ -93,7 +78,7 @@ function useManagerFollowers(agentId: string) {
 
   const read = useQuery({
     queryKey: key,
-    queryFn: () => askAct(ACT_KIND.AGENTS_FOLLOWERS, { agentId }),
+    queryFn: () => readFollowers(agentId),
     retry: false,
   });
 
@@ -107,13 +92,11 @@ function useManagerFollowers(agentId: string) {
   const { mutateAsync: sendAdd } = useMutation(actMutation(ACT_KIND.AGENTS_ADD_FOLLOWER));
   const { mutateAsync: sendRemove } = useMutation(actMutation(ACT_KIND.AGENTS_REMOVE_FOLLOWER));
 
-  // Note that a write answers the followers whole, so its answer stands in the read's place; a refusal leaves the read as it stood.
   const asked = (sent: () => Promise<AgentFollowersAnswerView>): Promise<boolean> =>
     sent()
       .catch(followerUnreached)
       .then(async (answer: FollowerAnswer) => {
         if (!("failure" in answer)) {
-          // Note that a read still under way is canceled first, so its older followers cannot land over the write's.
           await queries.cancelQueries({ queryKey: key, exact: true });
           queries.setQueryData(key, answer);
 
@@ -142,7 +125,6 @@ function useManagerFollowers(agentId: string) {
 
 type FollowerWrites = ReturnType<typeof useManagerFollowers>;
 
-/** The followers the reader's list draws: the reader's own first, then the rest as the service ordered them, the owner first. */
 function readerFirst(
   followers: readonly AgentFollowerWire[],
   readerId: string | undefined,
@@ -152,7 +134,6 @@ function readerFirst(
   return [...reader, ...followers.filter((each) => each.userId !== readerId)];
 }
 
-/** One follower's row: their face, name, and whether the Manager may use their machines, Owner on the owner, and Remove or Unfollow behind its ⋯. */
 function FollowerRow({
   follower,
   workspaceId,
@@ -213,7 +194,6 @@ function FollowerRow({
   );
 }
 
-/** Add person: the workspace's members who do not follow the Manager yet, the reader as You, each added at a pick. */
 function AddPerson({
   followers,
   workspaceId,
@@ -262,7 +242,6 @@ function AddPerson({
   );
 }
 
-/** The reader's own switch: on where they let the Manager use their machines, a follow where they do not follow yet, and locked on for the owner. */
 function OwnMachines({
   reader,
   writes,
@@ -272,11 +251,9 @@ function OwnMachines({
 }): React.JSX.Element {
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const machines = useQuery(machinesQuery(accountId));
-  // Note that nothing is said until the machines are read, so the switch never flashes None set up.
   const noneSetUp = machines.data !== undefined && !machines.data.some(machineLetsAgents);
 
   const turn = (on: boolean) => {
-    // Note that a follow starts with the machines off, so turning the switch on where the reader does not follow follows first.
     if (reader === undefined) {
       if (on) void writes.follow().then((followed) => followed && writes.setMachines(true));
 
@@ -298,7 +275,6 @@ function OwnMachines({
   );
 }
 
-/** Manager Settings › People, for the Manager `agentId` of the workspace `workspaceId`. */
 export function ManagerPeopleSection({
   agentId,
   workspaceId,

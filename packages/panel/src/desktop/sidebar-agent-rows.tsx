@@ -1,22 +1,3 @@
-/**
- * sidebar-agent-rows.tsx -- one agent as a row of the sidebar, a Manager's with the agents that work under it nested beneath, and the run every list of the sidebar's agents draws them in.
- *
- * The sidebar lists agents, not tasks (`@repo/features/sidebar-agents-model`).
- * Every agent's row is an `AgentListRow` in the sidebar's look, so its menu,
- * rename, pin, Move to section, unread weight, and pull request chip are the
- * row's own wherever it is drawn: Pinned, a section, Managers, or Other
- * agents. A Manager's row opens its page and wears a fold over the agents
- * working under it (`SidebarAgentGroups.byManager`), open until folded, the
- * fold kept on this device (`folded-groups.ts`); folded, the agent the window
- * shows still stands under it. Any other agent's row opens its tab on its
- * task, says how many of its threads wait on the reader, names its pull
- * request, and is marked while its tab stands open; like a Manager's, it
- * says nothing of where it runs, so its name keeps the room. A list is a run of these
- * rows (`AgentRun`): each list's own agents at the top, in its order, each
- * Manager's agents nested after it, a row dragged among the list's own or
- * out of it into Pinned, a section, or Managers.
- */
-
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
@@ -38,29 +19,19 @@ import { type SidebarTasksControl, useSidebarOpen } from "./sidebar-open.js";
 import { SidebarRun, type SidebarRunsPlace } from "./sidebar-run.js";
 import { useRunRowDrag } from "./use-row-drag.js";
 
-/** What the fold over a Manager's agents is called, before its name. */
 const AGENTS_OF = "Agents of";
 
-/** What every agent row of the sidebar reads beside its own agent, the column's, handed once to them all. */
 export interface SidebarAgentGroups {
-  /** The agents standing under each Manager (`sidebarAgentGroups`), by its id. */
   readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
-  /** Whether a Manager's agents stand folded under its row, by its id. */
   readonly folded: (managerId: string) => boolean;
   readonly onToggle: (managerId: string) => void;
-  /** The agent the window shows, which stands under a fold. */
   readonly shown: string | undefined;
-  /** Whether the open agent's row is marked: only while its own place stands on the Tasks tab. */
   readonly marking: boolean;
-  /** The pull request each agent opened, which its row names. */
   readonly pullRequests: ReadonlyMap<string, AgentPullRequest>;
-  /** How many threads of each agent wait on the reader. */
   readonly waits: ReadonlyMap<string, number>;
-  /** Opens an agent: a Manager's page, or another agent's tab on its task. */
   readonly onOpen: (agent: ListedAgent) => void;
 }
 
-/** No groups, before the column hands its own. */
 const NO_GROUPS: SidebarAgentGroups = {
   byManager: new Map(),
   folded: () => false,
@@ -72,19 +43,15 @@ const NO_GROUPS: SidebarAgentGroups = {
   onOpen: () => undefined,
 };
 
-/** Where the column hands its rows the groups. */
 export const SidebarAgentGroupsContext = createContext<SidebarAgentGroups>(NO_GROUPS);
 
-/** One row of an agent list: the agent, and how deep it stands, a Manager's agent nested under it at one. */
 export interface SidebarAgentEntry {
   readonly agent: ListedAgent;
   readonly depth: number;
 }
 
-/** No agents nested, the same list each time. */
 const NONE: readonly ListedAgent[] = [];
 
-/** The agents nested under `manager`'s row: all of them while it and its group stand open, the shown one alone while either is folded. */
 function nestedUnder(
   manager: ListedAgent,
   groups: SidebarAgentGroups,
@@ -98,7 +65,6 @@ function nestedUnder(
     : agents;
 }
 
-/** Whether a top row stands under its group's fold: the agent the window shows, or a Manager with that agent under it. Every folded list, and the walk, read this one rule. */
 export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups): boolean {
   return (
     agent.id === groups.shown ||
@@ -106,12 +72,6 @@ export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups):
   );
 }
 
-/**
- * The rows a list draws of `tops`, its own agents in its order: each, then
- * the agents nested under it where it is a Manager. Under its group's fold
- * (`groupFolded`), a Manager standing there nests only the agent the window
- * shows, as its own fold does.
- */
 export function withNested(
   tops: readonly ListedAgent[],
   groups: SidebarAgentGroups,
@@ -123,11 +83,6 @@ export function withNested(
   ]);
 }
 
-/**
- * One Manager as a row of agents, an `AgentListRow` saying nothing of where
- * it runs, its press opening its page, marked where its page stands open,
- * and folding the agents under it where any stand.
- */
 function SidebarManagerRow({
   agent,
   tasks,
@@ -139,21 +94,15 @@ function SidebarManagerRow({
 }: {
   agent: ListedAgent;
   tasks: SidebarTasksControl;
-  /** Whether it stands under its group's fold, where its own fold is offered no press, since the group's holds its agents. */
   groupFolded: boolean;
-  /** Whether the row is in sight, which its menu asks on. */
   shown: boolean;
-  /** Where it stands in its list's run, where the list draws only the rows near the view (`SidebarRun`). */
   place?: VirtualRowPlace | undefined;
-  /** Where it stands among the rows nested beside it. */
   nest?: ListRowNest | undefined;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
   const more = !useCoarsePointer();
   const groups = useContext(SidebarAgentGroupsContext);
-  // Note that the row acts through the window's agents control as it stands, which moves as a task opens, so it reads it itself rather than the sidebar handing it on (`sidebar-open.tsx`).
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
-  // Note that the press stands across draws, because the column hands one made anew on each, and the row holds while what it is handed does (`ManagerRow`).
   const open = useSteadyDoor(onOpen);
   const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
   const folded = groups.folded(agent.id);
@@ -191,13 +140,6 @@ function SidebarManagerRow({
   );
 }
 
-/**
- * Any agent but a Manager as a row of the sidebar: its own agent read by its
- * id, so a step of its turn draws this row alone; its waiting threads, its
- * pull request, and where it runs; marked while its tab stands open on its
- * task, or its page where it stands on none. Held while what it is handed
- * does (`memo`).
- */
 const SidebarCoderRow = memo(function SidebarCoderRow({
   agent: handed,
   tasks,
@@ -241,7 +183,6 @@ const SidebarCoderRow = memo(function SidebarCoderRow({
   const pullRequest = pullRequests.get(id);
   const open = () => groups.onOpen(agent);
 
-  // The pull request's chip opens its Pull request tab on the agent's task, as the agent's row on a person's page does.
   const openPullRequest = () => {
     const url = pullRequest?.url;
     const address = url === undefined ? undefined : pullRequestAddressOf(url);
@@ -274,7 +215,6 @@ const SidebarCoderRow = memo(function SidebarCoderRow({
   );
 });
 
-/** One row of an agent list, a Manager's or another agent's, at its depth. */
 function SidebarAgentEntryRow({
   entry,
   tasks,
@@ -285,17 +225,14 @@ function SidebarAgentEntryRow({
 }: {
   entry: SidebarAgentEntry;
   tasks: SidebarTasksControl;
-  /** Whether the list is in sight, which a row's menu asks on. */
   shown: boolean;
   place: VirtualRowPlace | undefined;
   nest: ListRowNest | undefined;
-  /** Whether its list is a folded group's standing rows. */
   groupFolded: boolean;
 }): React.JSX.Element {
   const groups = useContext(SidebarAgentGroupsContext);
   const { agent, depth } = entry;
 
-  // Note that the row stands in the run bare, wrapped in nothing, because the run counts its rows as its own items; the row masks its name itself.
   return isManager(agent) ? (
     <SidebarManagerRow
       agent={agent}
@@ -318,21 +255,12 @@ function SidebarAgentEntryRow({
   );
 }
 
-/** A row's key in a run: its agent's id, since a list draws an agent once, a nested one never also at its top. */
 function entryKey(entry: SidebarAgentEntry): string {
   return entry.agent.id;
 }
 
-/** No depth, read off an entry, for the nest helpers. */
 const depthOf = (entry: SidebarAgentEntry) => ({ depth: entry.depth });
 
-/**
- * A list of the sidebar's agents as one run (`SidebarRun`): `tops`, its own
- * agents in its order, each Manager's agents nested after it. A row at the
- * top moves among the others by a drag or Move up and Move down where the
- * list keeps an order (`onMove`, counted among `tops`); any row is dragged
- * out of it into another list (`onDropOut`).
- */
 export function AgentRun({
   tops,
   tasks,
@@ -346,18 +274,12 @@ export function AgentRun({
 }: {
   tops: readonly ListedAgent[];
   tasks: SidebarTasksControl;
-  /** Whether the list is in sight, which a row's menu asks on. */
   shown: boolean;
   runs: SidebarRunsPlace;
-  /** Whether a row carried in from another list lands at a place among these. */
   drops: boolean;
-  /** Stands the top row at `from` at `to`; none where the list keeps its own order. */
   onMove: ((from: number, to: number) => void) | undefined;
-  /** Hears a row let go over another list, by its zone, at the place among its rows it lands at; none where a row stays. */
   onDropOut: ((agent: ListedAgent, zone: string, at: number) => void) | undefined;
-  /** Hears a row lifted into a drag and that drag ended. */
   onCarried?: ((carried: boolean) => void) | undefined;
-  /** Whether these are the rows a folded group leaves standing, whose Managers nest only the agent shown. */
   folded?: boolean | undefined;
 }): React.JSX.Element {
   const groups = useContext(SidebarAgentGroupsContext);
@@ -367,10 +289,8 @@ export function AgentRun({
   const nests = nestsOf(depths);
   const topAt = new Map(tops.map((agent, at) => [agent.id, at]));
 
-  // The rows as they stood when a row was pressed, so a drop acts on the agent picked even where a live update moved the rows since.
   const pressed = useRef<readonly SidebarAgentEntry[]>(entries);
 
-  // Note that a move counts the rows drawn, nested ones among them, so a row lands beside the top row it was let go among; the landing is read among the rows as they stand now, since the run reads the slot from the row drawn there.
   const moveAgent = (agentId: string | undefined, to: number) => {
     const from = entries.findIndex((entry) => entry.agent.id === agentId);
     const beside = from < 0 ? undefined : movedBeside(depths, from, to);
@@ -388,7 +308,6 @@ export function AgentRun({
       : (from: number, to: number) => moveAgent(entries[from]?.agent.id, to);
 
   const drag = useRunRowDrag(
-    // The source is the row pressed, read among the rows as they stood at the press.
     onMove === undefined ? undefined : (from, to) => moveAgent(pressed.current[from]?.agent.id, to),
     {
       onDropOut:

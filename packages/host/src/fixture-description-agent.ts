@@ -1,12 +1,3 @@
-/**
- * fixture-description-agent.ts -- the Inbox fixture's agent started on its task's description: a long description as its first line, and one finished turn, so its page opens on the Description card the panel stands it in.
- *
- * The Inbox fixture stages it on the rounding task, answering its page and
- * laying its transcript where the host holds one (`LIVE_READ.TRANSCRIPT`),
- * but lists it in no task's agents, so every list the fixture stages counts
- * as it did. Every word here is invented.
- */
-
 import {
   AGENT_BRIEF,
   AGENT_SENDER,
@@ -19,13 +10,10 @@ import type { AppTranscript } from "./app-state.js";
 
 const MINUTE = 60_000;
 
-/** The agent's id, which a fixture run opens its page by (`-agent <id>`). */
 export const FIXTURE_DESCRIPTION_AGENT_ID = "eb754400-68d7-4d86-a13a-3610dceb64d5";
 
-/** The agent's title, as its page names it in the bar. */
 const TITLE = "Split ledger exports by currency";
 
-/** One section of the description, numbered `n`: a heading, its points, and a closing line. */
 function section(n: number): string {
   return [
     `## Part ${n}`,
@@ -38,7 +26,6 @@ function section(n: number): string {
   ].join("\n");
 }
 
-/** The task's description as the agent was handed it, as long as a real one runs, which stands as tall as many screens where it is drawn whole. */
 const DESCRIPTION = [
   "# Split ledger exports by currency",
   "",
@@ -51,11 +38,9 @@ const DESCRIPTION = [
   "- Every currency's file reconciles with its ledger.",
 ].join("\n");
 
-/** The agent's one turn on the description, finished. */
 const ANSWER =
   "The export now writes one file per currency beside the combined one, and each reconciles with its ledger to the cent.";
 
-/** The agent as its page reads it, from the fields `base` holds of any fixture agent: its own id and title, handed the task's description, finished. */
 export function fixtureDescriptionAgent(base: AgentSummary): AgentSummary {
   return {
     ...base,
@@ -66,7 +51,6 @@ export function fixtureDescriptionAgent(base: AgentSummary): AgentSummary {
   };
 }
 
-/** The agent's transcript, its instants counted from `startedAt`: the description `starter` handed it, then its one finished turn. */
 export function fixtureDescriptionTranscript(
   startedAt: number,
   starter: { readonly userId: string; readonly name: string },

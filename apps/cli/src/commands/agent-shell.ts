@@ -1,28 +1,3 @@
-/**
- * agent-shell.ts -- `vespin agent shell` and `vespin agent shells`: one of a coding agent's Terminal tab shells attached to this terminal, and the shells listed.
- *
- * A shell is a tmux session in the agent's sandbox, which outlives any
- * connection to it, so attaching starts nothing but a socket: the relay the
- * desktop's Terminal tab attaches through (`terminal-wire.ts`), opened under
- * the account's credential (`@repo/features/relay-credential`) over `ws`
- * (`@repo/features/node`). It speaks the tab's frames: typing as binary
- * frames, a resize as the relay's text frame, the shell's output back as
- * bytes, and the relay's `attached` and `exited` frames and close codes read
- * as the host's terminal composer reads them (`compose-terminals.ts`). With
- * no shell named, the command starts one (`agents.openTerminal`) and attaches
- * to it.
- *
- * The local terminal is in raw mode for as long as the socket is attached,
- * so every key, Ctrl-C among them, reaches the shell; Ctrl-] detaches, as it
- * does in telnet, and leaves the shell running. Raw mode is the scope's, so
- * it is restored however the command ends. A socket that drops once the
- * shell attached (a network change, the relay function's own bound) is
- * opened again after half a second, as the tab's is; one that never attached is asked
- * again on a backoff a few times before the command gives up. Output is
- * paced to what this terminal takes: the socket stops being read while
- * stdout is full. Nothing a shell printed is kept here.
- */
-
 import { HOSTED_API_ERROR, terminalRelayAddress, webSocketOrigin } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -55,48 +30,33 @@ import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, SIGN_IN_HINT, session } from "../session.js";
 
-/** The byte a terminal sends for Ctrl-], which detaches. */
 const DETACH_BYTE = 0x1d;
 
-/** The bounds of a size the relay takes (`terminalRelayResizeSchema`). */
 const SIZE_BOUNDS = { MIN: 1, MAX: 1_000 } as const;
 
-/** The size a terminal that reports none is taken as. */
 const FALLBACK_SIZE = { cols: 80, rows: 24 } as const;
 
-/** How long a socket that never attached waits before it is asked again, doubling to the longest, and how many times. */
 const REOPEN = {
-  /** The first wait, and the wait before a socket that dropped once attached opens again. */
   FIRST: Duration.millis(500),
   LONGEST: Duration.seconds(10),
   TIMES: 5,
 } as const;
 
-/** The status a relay refuses an upgrade with for want of an account it answers for. */
 const UNAUTHORIZED_STATUS = 401;
 
-/** The status of an upgrade to a path the deployment does not serve. */
 const NOT_FOUND_STATUS = 404;
 
-/** The status of an upgrade a server refused for want of itself rather than the ask: it may answer the next one. */
 const SERVER_ERROR_STATUS = 500;
 
-/** The most typing held for the next socket while one reopens; typing past it is let go. */
 const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
 
-/** How an attached shell's session ended, where it was not a failure. */
 const SHELL_ENDING = {
-  /** The person pressed Ctrl-]; the shell keeps running. */
   DETACHED: "detached",
-  /** The shell itself exited. */
   EXITED: "exited",
 } as const;
 
-/** How one socket's life ended, where the session does not end with a failure. */
 const SOCKET_ENDING = {
-  /** The shell exited. */
   EXITED: "exited",
-  /** The shell had attached, and the socket dropped: it is opened again. */
   DROPPED: "dropped",
 } as const;
 
@@ -104,14 +64,11 @@ type SocketEnding =
   | { readonly ending: typeof SOCKET_ENDING.EXITED; readonly code: number | undefined }
   | { readonly ending: typeof SOCKET_ENDING.DROPPED };
 
-/** The socket dropped, or never opened, before the shell attached. */
 class RelayDropped extends Data.TaggedError("RelayDropped") {}
 
-/** What to do about a stopped sandbox, whether starting a shell or the relay said so. */
 const SANDBOX_STOPPED_WORDS =
   "The agent's sandbox is stopped; resume it from the agent's Terminal tab, then run this again.";
 
-/** Why the relay ended a shell's socket for good, in words for a person. */
 const ENDED_WORDS = {
   [RELAY_SOCKET_END.STOPPED]: SANDBOX_STOPPED_WORDS,
   [RELAY_SOCKET_END.STARTING]: "The agent hasn't opened its sandbox yet.",
@@ -122,14 +79,12 @@ const readServiceFrame = Schema.decodeUnknownOption(
   Schema.fromJsonString(terminalRelayServiceFrameSchema),
 );
 
-/** One dimension of the terminal's size, within what the relay takes. */
 function bounded(value: number | undefined, fallback: number): number {
   if (value === undefined || value < SIZE_BOUNDS.MIN) return fallback;
 
   return Math.min(value, SIZE_BOUNDS.MAX);
 }
 
-/** This terminal's size as it stands. */
 function terminalSize() {
   return {
     cols: bounded(process.stdout.columns, FALLBACK_SIZE.cols),
@@ -137,12 +92,10 @@ function terminalSize() {
   };
 }
 
-/** The relay's resize frame for a size. */
 function resizeFrame(size: { readonly cols: number; readonly rows: number }): string {
   return JSON.stringify({ type: TERMINAL_RELAY_FRAME.RESIZE, ...size });
 }
 
-/** This terminal in raw mode for the scope's life, so every key reaches the shell; the scope's close restores it. */
 const rawMode: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
   Effect.sync(() => {
     process.stdin.setRawMode(true);
@@ -155,7 +108,6 @@ const rawMode: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
     }),
 );
 
-/** What is typed, as it comes. */
 const typed = Stream.callback<Uint8Array>((queue) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -168,7 +120,6 @@ const typed = Stream.callback<Uint8Array>((queue) =>
   ),
 );
 
-/** Each time this terminal is resized. */
 const resized = Stream.callback<void>((queue) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -181,7 +132,6 @@ const resized = Stream.callback<void>((queue) =>
   ),
 );
 
-/** Bytes written to this terminal, the socket left unread until stdout drains where it is full. */
 function written(socket: TerminalSocket, bytes: Uint8Array) {
   return Effect.gen(function* () {
     if (process.stdout.write(bytes)) return;
@@ -193,10 +143,6 @@ function written(socket: TerminalSocket, bytes: Uint8Array) {
   });
 }
 
-/**
- * One shell attached to this terminal until it exits, the person detaches,
- * or the relay ends it; the session's ending, or a failure that says why.
- */
 function attached(agentId: string, terminalId: string) {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -213,10 +159,8 @@ function attached(agentId: string, terminalId: string) {
       const current = yield* Ref.make<TerminalSocket | undefined>(undefined);
       const held = yield* Ref.make<readonly Uint8Array[]>([]);
       const detached = yield* Deferred.make<void>();
-      // Note that typing and an attach's flush of what was held take turns, so new typing never overtakes held typing.
       const inOrder = (yield* Semaphore.make(1)).withPermits(1);
 
-      /** Typing sent to the shell, or held while the socket reopens. */
       const send = (bytes: Uint8Array) =>
         inOrder(
           Effect.gen(function* () {
@@ -234,7 +178,6 @@ function attached(agentId: string, terminalId: string) {
           }),
         );
 
-      /** One socket's life: opened, read until it closes, and its close read as how the session stands. */
       const attempt = Effect.scoped(
         Effect.gen(function* () {
           const size = terminalSize();
@@ -294,14 +237,12 @@ function attached(agentId: string, terminalId: string) {
             return inOrder(
               Effect.gen(function* () {
                 yield* Ref.set(current, socket);
-                // A resize while the socket opened reached no socket, so the size is set right now.
                 const now = terminalSize();
 
                 if (now.cols !== size.cols || now.rows !== size.rows) {
                   yield* socket.send({ text: resizeFrame(now) });
                 }
 
-                // What was typed while the socket was away reaches the shell first, in the order it was typed.
                 const typedWhileAway = yield* Ref.getAndSet(held, []);
                 yield* Effect.forEach(typedWhileAway, (bytes) => socket.send({ bytes }), {
                   discard: true,
@@ -329,7 +270,6 @@ function attached(agentId: string, terminalId: string) {
         }),
       );
 
-      // The socket opened, and opened again after each drop, until the shell exits or the relay ends it.
       const reopening = attempt.pipe(
         Effect.retry({
           while: (failure): boolean => Predicate.isTagged(failure, "RelayDropped"),
@@ -389,7 +329,6 @@ function attached(agentId: string, terminalId: string) {
 
 const agentArgument = Argument.String("agent").pipe(Argument.withDescription("The agent's id"));
 
-/** `vespin agent shell`: attach to one of the agent's shells, or a new one. */
 export const shellCommand = Command.make(
   "shell",
   {
@@ -412,7 +351,6 @@ export const shellCommand = Command.make(
         });
       }
 
-      // Note that this is checked before a shell is started, so a piped run leaves none behind.
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
@@ -461,7 +399,6 @@ export const shellCommand = Command.make(
   ]),
 );
 
-/** `vespin agent shells`: the agent's shells, as its Terminal tab lists them. */
 export const shellsCommand = Command.make("shells", { agent: agentArgument }, ({ agent: id }) =>
   Effect.gen(function* () {
     const { hosted } = yield* session;

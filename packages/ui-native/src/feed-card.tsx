@@ -51,7 +51,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { MessageWashProvider, PictureSetProvider } from "./held-menu.js";
-import { holdsPlace, stackScrollEdge } from "./interactions.js";
+import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
@@ -147,7 +147,10 @@ function FeedRow({
  * again. A card landing above a reader scrolled down leaves the card they
  * read where it stood, and "↑ N new" stands over the list's top until they
  * go up (`useListNewAbove`, over the list's own hold, on iOS 27 only); a
- * reader at the top sees it land there.
+ * reader at the top sees it land there. While a card's box holds the
+ * keyboard, that card is the one held, and its box stays over the keyboard as
+ * the card grows, such as while an `@` stands its list over the field
+ * (`keepsFieldInView`).
  * Its pictures are one set the viewer swipes through, every card's
  * together.
  */
@@ -181,6 +184,8 @@ export function FeedList<Entry>({
   const keys = useMemo(() => entries.map(keyOf), [entries, keyOf]);
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
+  // Note that the list's place is held by its cards' keys only while it draws them, since the empty state stands in their place.
+  const shown = empty === undefined || empty === null;
 
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => (
@@ -202,7 +207,8 @@ export function FeedList<Entry>({
             scrollContentBackground("hidden"),
             background(colors.GROUND),
             stackScrollEdge(),
-            holdsPlace(),
+            holdsPlace(shown ? { keys, lead: scopes === undefined ? 0 : 1 } : undefined),
+            keepsFieldInView(),
             landed.scroll,
             ...(onRefresh === undefined ? [] : [refreshable(onRefresh)]),
           ]}
@@ -212,7 +218,7 @@ export function FeedList<Entry>({
               <ScopeControl {...scopes} />
             </HStack>
           )}
-          {empty !== undefined && empty !== null ? (
+          {!shown ? (
             <HStack modifiers={PLAIN_ROW}>
               <InsidePageScroll>{empty}</InsidePageScroll>
             </HStack>

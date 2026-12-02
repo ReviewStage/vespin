@@ -1,0 +1,73 @@
+import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
+
+let asked = 0;
+
+const ASK_WAITS_MS = 2000;
+
+let pendingUntil: number | undefined;
+
+const hearers = new Set<() => void>();
+
+function hearAsks(hear: () => void): () => void {
+  hearers.add(hear);
+
+  return () => hearers.delete(hear);
+}
+
+function asksNow(): number {
+  return asked;
+}
+
+export function askChiefComposer(): void {
+  asked += 1;
+  pendingUntil = performance.now() + ASK_WAITS_MS;
+
+  for (const hear of hearers) hear();
+}
+
+export function useChiefAsks(heard: () => void, hears: boolean): void {
+  const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
+  const seen = useRef(asks);
+  const heardNow = useRef(heard);
+  heardNow.current = heard;
+
+  useEffect(() => {
+    if (asks === seen.current) return;
+    seen.current = asks;
+
+    if (hears) heardNow.current();
+  }, [asks, hears]);
+}
+
+export function useChiefComposerAsks(box: RefObject<HTMLElement | null>, hears: boolean): void {
+  const asks = useSyncExternalStore(hearAsks, asksNow, asksNow);
+
+  useEffect(() => {
+    if (!hears || pendingUntil === undefined) return;
+    let frame = 0;
+
+    const take = () => {
+      if (pendingUntil === undefined || performance.now() > pendingUntil) {
+        pendingUntil = undefined;
+
+        return;
+      }
+
+      const field = box.current?.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+
+      if (field === null || field === undefined) {
+        frame = requestAnimationFrame(take);
+
+        return;
+      }
+
+      field.focus();
+      pendingUntil = undefined;
+    };
+
+    take();
+
+    return () => cancelAnimationFrame(frame);
+  }, [box, asks, hears]);
+}

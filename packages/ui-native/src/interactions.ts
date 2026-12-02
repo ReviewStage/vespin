@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list keeping its focused field over the keyboard, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -11,6 +11,8 @@ import { ROW_INSET } from "./tokens/space.js";
 /** The names the native module registers each modifier under, which its Swift names too. */
 const MODIFIER = {
   CELL_FOCUS_RING_OFF: "vespinCellFocusRingOff",
+  PROMINENT_INK: "vespinProminentInk",
+  FILL_OFF_PROMINENCE: "vespinFillOffProminence",
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
@@ -18,6 +20,7 @@ const MODIFIER = {
   ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
   FLOATING_FIELD_ROOM: "vespinFloatingFieldRoom",
+  KEEPS_FIELD_IN_VIEW: "vespinKeepsFieldInView",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
   DROP_LINK: "vespinDropLink",
@@ -35,6 +38,30 @@ export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 /** A list's row whose cell draws no keyboard focus ring, such as a row of a list that keeps a selection, which its own fill already shows; the views inside the row keep their own focus effects. */
 export function cellFocusRingOff(): ModifierConfig {
   return createModifier(MODIFIER.CELL_FOCUS_RING_OFF, {});
+}
+
+/** A mark's own ink: a color, or the system's secondary style, as a sidebar row's time takes. */
+export type OwnInk = { readonly color: string } | { readonly secondary: true };
+
+/**
+ * A mark's ink on a list's selection: the system's primary style while its
+ * row stands on a prominent selection (the sidebar's tint while its list
+ * holds the focus), and its `own` ink otherwise, as on the selection's soft
+ * gray. Note that it stands in the place of the mark's own ink rather than
+ * inside it, since the primary style resolves against the ink around it and
+ * took the mark's own copper on the copper fill. With `tint`, it sets the
+ * view's tint, such as a gauge's, rather than its foreground.
+ */
+export function prominentInk(
+  own: OwnInk,
+  { tint = false }: { readonly tint?: boolean } = {},
+): ModifierConfig {
+  return createModifier(MODIFIER.PROMINENT_INK, { ...own, tint });
+}
+
+/** A capsule of `color` under a view, such as a needs-you count's, left off while its row stands on a prominent selection, whose tint the capsule vanished into. */
+export function fillOffProminence(color: string): ModifierConfig {
+  return createModifier(MODIFIER.FILL_OFF_PROMINENCE, { color });
 }
 
 /**
@@ -120,6 +147,12 @@ export function rowMinHeight(height: number): ModifierConfig {
   return createModifier(MODIFIER.ROW_MIN_HEIGHT, { height });
 }
 
+/** A list's rows as its caller keys them, all in one section: `lead` rows standing before the keyed ones, then a row per key in the order they stand. */
+export interface KeyedRows {
+  readonly keys: readonly string[];
+  readonly lead: number;
+}
+
 /**
  * A list whose rows stand still on the screen as rows land above them, as
  * Mail's and Slack's do, so the row a thumb is about to tap stays under it;
@@ -127,10 +160,15 @@ export function rowMinHeight(height: number): ModifierConfig {
  * the app's own, since SwiftUI's `scrollPosition(id:)` holds a lazy stack
  * but never a `List`, and it leaves the list as the system scrolls it under
  * the reader's finger, on an iOS it was not proven on, or where it finds no
- * one collection view.
+ * one collection view. Handed its rows' keys (`rows`), it keeps the row the
+ * reader reads by its key, so a row drawn anew, moved, or landing above
+ * never moves the list; without them, by where the rows stand.
  */
-export function holdsPlace(): ModifierConfig {
-  return createModifier(MODIFIER.HOLDS_PLACE, {});
+export function holdsPlace(rows?: KeyedRows): ModifierConfig {
+  return createModifier(
+    MODIFIER.HOLDS_PLACE,
+    rows === undefined ? {} : { keys: [...rows.keys], lead: rows.lead, keyed: true },
+  );
 }
 
 /**
@@ -144,6 +182,19 @@ export function holdsPlace(): ModifierConfig {
  */
 export function floatingFieldRoom(): ModifierConfig {
   return createModifier(MODIFIER.FLOATING_FIELD_ROOM, {});
+}
+
+/**
+ * A list that keeps the field holding the keyboard over the keyboard as the
+ * row it stands in grows, lifting it just over the keyboard, such as a feed
+ * card whose box stands an `@`'s list over its field, as the system keeps a
+ * focused field in view. Note that it is the app's own, since a `List`
+ * scrolls a field into view only as it takes the keyboard, and SwiftUI's
+ * `scrollPosition(id:)` never moves a `List`; a field the reader scrolled out
+ * of view is left there.
+ */
+export function keepsFieldInView(): ModifierConfig {
+  return createModifier(MODIFIER.KEEPS_FIELD_IN_VIEW, {});
 }
 
 /** A view dragged out as its link: another app takes it as a URL, and a place here that takes a link reads it back. */

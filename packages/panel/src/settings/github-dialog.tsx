@@ -51,7 +51,7 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 
 /** What the token's paste says: its steps, its field, and the check while a save is out. */
 const PASTE_WORDS = {
-  CREATE: "Create a classic token with repo ticked",
+  CREATE: "Create a classic token",
   OPEN: "Open GitHub",
   LABEL: "Paste the token",
   RUNNING: "Checking the token",

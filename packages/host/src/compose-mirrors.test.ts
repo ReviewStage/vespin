@@ -8,12 +8,10 @@ import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { composeMirrors } from "./compose-mirrors.js";
 
-/** The machine's own file system and processes, which a mirror's folders and scripts run on. */
 const NODE = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 
-/** Agents with a mirror on disk: one the task list holds live, one it shows archived, and two it does not hold, their agents deleted, whose worktrees stand. */
 const AGENT = {
   LIVE: "0b1e2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
   ARCHIVED: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
@@ -21,7 +19,6 @@ const AGENT = {
   ALSO_GONE: "3e4f5a6b-7c8d-4e9f-8a0b-2c3d4e5f6a7b",
 } as const;
 
-/** The task list as the test draws it: the live agent and the archived one. */
 const LISTED = new Map<string, { repository: null; sandboxOpen?: boolean; archivedAt?: number }>([
   [AGENT.LIVE, { repository: null, sandboxOpen: true }],
   [AGENT.ARCHIVED, { repository: null, archivedAt: 1 }],
@@ -49,7 +46,6 @@ describe("composeMirrors", () => {
         const opened = yield* Queue.unbounded<string>();
         const drawings = yield* PubSub.unbounded<unknown>();
 
-        // Each run is a host's start over the same folder, the task list already drawn.
         const run = Effect.gen(function* () {
           const mirrors = yield* composeMirrors({
             kernel: {
@@ -58,7 +54,6 @@ describe("composeMirrors", () => {
               runMode: { sendsNetwork: true },
             },
             account: { credential: {} },
-            // Note that every tunnel hangs once asked, as a relay slow to answer does, so only the pass's own wait moves it on.
             openSocket: (url) =>
               Effect.andThen(
                 Queue.offer(

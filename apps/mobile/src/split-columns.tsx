@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Dimensions } from "react-native";
 import type {
@@ -36,6 +37,25 @@ const SIDEBAR_WIDTH = { min: 260, ideal: 320, max: 380 } as const;
 
 /** How wide the list stands up to the accessibility sizes, and how far a person drags it, as Mail's messages do: it can't be folded away, but its edge moves. */
 const LIST_WIDTH = { min: 280, ideal: 340, max: 480 } as const;
+
+/**
+ * How wide the inspector stands, holding a Manager chat's open thread
+ * beside the chat (`thread-panel.tsx`), as the desktop's thread pane opens
+ * no narrower than its own least width (`THREAD_PANE` in
+ * `desktop-agent-page.tsx`): wide enough for the thread's composer, its
+ * field, Dictate and Send in a row, which the system's own 280 pt left
+ * past the screen's edge, and no wider than the pane opens at, so a
+ * portrait window still leaves the chat beside it more than the desktop's
+ * least chat width.
+ */
+const INSPECTOR_WIDTH = { min: 320, ideal: 320, max: 420 } as const;
+
+/** The inspector's widths, the same in every display mode, as the split view's bridge names them. */
+const INSPECTOR_METRICS = {
+  minimumInspectorColumnWidth: INSPECTOR_WIDTH.min,
+  preferredInspectorColumnWidthOrFraction: INSPECTOR_WIDTH.ideal,
+  maximumInspectorColumnWidth: INSPECTOR_WIDTH.max,
+} as const satisfies SplitColumnMetrics;
 
 /** The system split view's display modes the app names, as react-native-screens names UISplitViewController's. */
 const DISPLAY_MODE = {
@@ -82,6 +102,42 @@ function sidebarBeside(listStands = true): boolean {
 /** Keeps the root split view's commands, as its `ref`. */
 export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
+}
+
+/** Whether the app's places stand, as the screens under the root say it (`useHoldPlacesStanding`); none until they say so. */
+let placesStanding = false;
+
+const placesListeners = new Set<() => void>();
+
+function subscribePlaces(listener: () => void): () => void {
+  placesListeners.add(listener);
+
+  return () => placesListeners.delete(listener);
+}
+
+function readPlacesStanding(): boolean {
+  return placesStanding;
+}
+
+/**
+ * Says whether the app's places, the tabs, stand under the root split view,
+ * from the screens that choose them (`(app)/_layout.tsx`), which stand
+ * below the split view; the root reads it (`usePlacesStanding`). Note that
+ * the screens hold the answer rather than the root reading the account
+ * again, since the setup gate holds a follow and a state of its own, which
+ * a second read would hold twice.
+ */
+export function useHoldPlacesStanding(standing: boolean): void {
+  useEffect(() => {
+    placesStanding = standing;
+
+    for (const listener of placesListeners) listener();
+  }, [standing]);
+}
+
+/** Whether the app's places stand, so the root split view stands its sidebar and list beside them; false while the sign-in, setup, the update screen, or a scratch page stands alone. */
+export function usePlacesStanding(): boolean {
+  return useSyncExternalStore(subscribePlaces, readPlacesStanding);
 }
 
 /**
@@ -177,6 +233,7 @@ function columnMetrics(
     minimumSupplementaryColumnWidth: list.min,
     preferredSupplementaryColumnWidthOrFraction: list.ideal,
     maximumSupplementaryColumnWidth: list.max,
+    ...INSPECTOR_METRICS,
   };
 
   if (list !== LIST_WIDTH) return { ...metrics, minimumSecondaryColumnWidth: PAGE_LEAST_WIDTH };
@@ -207,6 +264,7 @@ function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMe
     maximumPrimaryColumnWidth: sidebar.max,
     minimumSupplementaryColumnWidth: 0,
     maximumSupplementaryColumnWidth: 0,
+    ...INSPECTOR_METRICS,
   };
 
   if (!floored) return metrics;

@@ -18,7 +18,6 @@ import {
   resizable,
   scaleEffect,
   strokeBorder,
-  tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { GLYPH_STATE, GLYPH_STATE_WORDS } from "@repo/features/glyph-state";
@@ -41,6 +40,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage, UNASSIGNED_UNDER } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
+import { fillOffProminence, prominentInk } from "./interactions.js";
 import {
   MANAGER_FACE_EDGE_WIDTH,
   MANAGER_FACE_EMOJI_SCALE,
@@ -66,7 +66,7 @@ import {
   WORKING_SIDE,
   WORKING_TRACK,
 } from "./mark-look.js";
-import { RowOnSelectionContext, SELECTION_INK, useImageInk, useRowInk } from "./selection-ink.js";
+import { RowOnSelectionContext, useImageInk, useRowInk, useRowTint } from "./selection-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -657,27 +657,29 @@ export function NeedsYouDot({ count }: { readonly count?: number | undefined } =
       <Circle
         modifiers={[
           frame({ width: dot, height: dot }),
-          foregroundStyle(onSelection ? SELECTION_INK : colors.ATTENTION),
+          onSelection
+            ? prominentInk({ color: colors.ATTENTION })
+            : foregroundStyle(colors.ATTENTION),
           accessibilityLabel(NEEDS_YOU.LABEL),
         ]}
       />
     );
   }
 
-  // Note that on the sidebar's selection the count stands in the selection's one ink with no capsule of its own, which vanished into the selection's copper and left its figures in the fill's own ink, black beside the row's white words in dark; it keeps the capsule's room, so the row's end stays put as the selection comes and goes.
+  // Note that on the sidebar's focused selection the count stands in the selection's ink with no capsule of its own, which vanished into the selection's copper and left its figures in the fill's own ink, black beside the row's white words in dark; it keeps the capsule's room, so the row's end stays put as the selection comes and goes. On the selection's soft gray it keeps its capsule (`fillOffProminence`).
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
         monospacedDigit(),
-        foregroundStyle(onSelection ? SELECTION_INK : colors.ON_ACCENT),
+        onSelection ? prominentInk({ color: colors.ON_ACCENT }) : foregroundStyle(colors.ON_ACCENT),
         lineLimit(1),
         fixedSize(),
         padding({ horizontal: COUNT_INSET }),
         frame({ minWidth: side, minHeight: side }),
-        ...(onSelection
-          ? []
-          : [background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule())]),
+        onSelection
+          ? fillOffProminence(colors.ATTENTION_FILL)
+          : background(colors.ATTENTION_FILL, SwiftModifiers.shapes.capsule()),
         accessibilityLabel(needsYouWords(count)),
       ]}
     >
@@ -736,7 +738,7 @@ export function WorkingMark({
         cornerRadius={cell / 4}
         modifiers={[
           frame({ width: cell, height: cell }),
-          foregroundStyle(ink),
+          ...ink,
           opacity(shade),
           offset({
             x: (WORKING_INSET + column * WORKING_PITCH) * scale,
@@ -789,8 +791,8 @@ export function SubTaskProgress({
 }) {
   const colors = useColors();
   const ink = useRowInk(colors.TEXT_MUTED);
-  // Note that on the sidebar's selection the ring takes the selection's one ink too, as its figures do, where the working blue stood apart on the fill.
-  const ring = useRowInk(colors.WORKING);
+  // Note that on the sidebar's focused selection the ring takes the selection's ink too, as its figures do, where the working blue stood apart on the fill.
+  const ring = useRowTint(colors.WORKING);
   const size = useScaledSize(MARK_SIZE.GLYPH - 2);
 
   return (
@@ -799,7 +801,7 @@ export function SubTaskProgress({
         value={total > 0 ? done / total : 0}
         modifiers={[
           gaugeStyle("circularCapacity"),
-          tint(ring),
+          ...ring,
           scaleEffect(size / GAUGE_SIDE),
           frame({ width: size, height: size }),
         ]}
@@ -808,7 +810,7 @@ export function SubTaskProgress({
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME }),
           monospacedDigit(),
-          foregroundStyle(ink),
+          ...ink,
           lineLimit(1),
           fixedSize(),
         ]}

@@ -53,17 +53,6 @@
       "additionalProperties": false,
       "description": "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked."
     },
-    "repositories": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "maxLength": 140,
-        "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/(?!\\.{1,2}$)[A-Za-z0-9_.-]+$"
-      },
-      "minItems": 1,
-      "maxItems": 10,
-      "description": "The GitHub repositories it works in, as owner/name, the first its checkout; left out, your own."
-    },
     "model": {
       "type": "string",
       "minLength": 1,

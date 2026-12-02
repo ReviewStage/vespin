@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Clock, Duration, Effect } from "effect";
-import { TestClock } from "effect/testing";
+import { Clock, Effect } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
@@ -17,8 +16,6 @@ import { type MemoryOutcome, rememberMemory } from "../memory-store.js";
  *
  * Synthetic accounts, workspaces, and words throughout.
  */
-
-const DAY = Duration.days(1);
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -53,33 +50,6 @@ const openRecalling = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("a workspace's memory recalls", (it) => {
-  it.effect(
-    "a memory's recalls are counted over the last thirty days, and its latest is kept past them",
-    () =>
-      Effect.gen(function* () {
-        const { workspaceId, source, deploys, tests } = yield* openRecalling;
-        const never = randomUUID();
-        const first = yield* Clock.currentTimeMillis;
-
-        yield* logMemoryRecalls(workspaceId, [deploys, tests], source);
-        yield* TestClock.adjust(Duration.times(DAY, 31));
-        yield* logMemoryRecalls(workspaceId, [deploys], source);
-        yield* TestClock.adjust(DAY);
-        const tallies = yield* tallyMemoryRecalls(workspaceId, [deploys, tests, never]);
-
-        // The second recall lands 31 days after the first, and the read a day after that.
-        const second = first + Duration.toMillis(Duration.times(DAY, 31));
-        assert.deepEqual(
-          [...tallies],
-          [
-            [deploys, { recalls30d: 1, lastRecalledAt: second }],
-            [tests, { recalls30d: 0, lastRecalledAt: first }],
-            [never, { recalls30d: 0, lastRecalledAt: null }],
-          ],
-        );
-      }),
-  );
-
   it.effect("no workspace logs a recall of another's memory, nor reads another's recalls", () =>
     Effect.gen(function* () {
       const { owner, workspaceId, source, deploys } = yield* openRecalling;

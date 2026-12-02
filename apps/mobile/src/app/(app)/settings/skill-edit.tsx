@@ -35,6 +35,7 @@ import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldRead } from "@repo/host/held-read";
 import {
   ActionRow,
   BUZZ,
@@ -102,10 +103,18 @@ function draftView(
   return drafted.data;
 }
 
-/** The skill the host holds of the workspace's, by id, as a `select`; none until read or where it is gone. */
+/**
+ * The skill the host holds of the workspace's, by id, as a `select`; none
+ * until read live or where it is gone. Note that skills the phone kept from
+ * an earlier launch fill no form, since a save sends the skill whole and
+ * would write over a change made meanwhile.
+ */
 function heldSkill(workspaceId: string, skillId: string) {
-  return (state: AppStateSnapshot) =>
-    state[LIVE_READ.INSTALLED_SKILLS][workspaceId]?.rows?.find((each) => each.id === skillId);
+  return (state: AppStateSnapshot) => {
+    const read = state[LIVE_READ.INSTALLED_SKILLS][workspaceId];
+
+    return read?.kept === true ? undefined : read?.rows?.find((each) => each.id === skillId);
+  };
 }
 
 export default function SkillEditScreen() {
@@ -138,13 +147,24 @@ function EditSkill({
     select: useCallback(heldSkill(workspace.id, skillId), [workspace.id, skillId]),
   });
 
-  // Note that the skill is read afresh each time Edit opens and kept for no later page, since a read held from before a save would write the old words back.
+  // Where the workspace's skills stand: kept from an earlier launch, answered by the service, or neither yet.
+  const { data: skillsStanding } = useQuery({
+    ...appStateQuery,
+    select: useCallback(
+      (state: AppStateSnapshot) =>
+        heldRead(state[LIVE_READ.INSTALLED_SKILLS][workspace.id]).standing,
+      [workspace.id],
+    ),
+  });
+
+  // Note that the skill is read afresh each time Edit opens, once its live summary stands, and kept for no later page, since a read held from before a save, or one paired with a newer summary, would write the old words back.
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
     queryFn: () => acts[ACT_KIND.INSTALLED_SKILLS_READ]({ skillId }),
     retry: false,
     gcTime: 0,
     refetchOnMount: "always",
+    enabled: summary !== undefined,
   });
 
   const content =
@@ -164,6 +184,34 @@ function EditSkill({
   if (held !== undefined) return <SkillForms workspace={workspace} editing={held} />;
 
   const failed = read.isError || (read.data !== undefined && "failure" in read.data);
+
+  // Note that an edit waiting on the skills' live read over those the phone kept offers to read them again, since a refresh that fails leaves the kept skills standing and says nothing, and the edit would otherwise wait on it for good.
+  // Note that a skill the live list does not hold, deleted meanwhile or no longer the reader's, says so rather than reading on for good.
+  if (summary === undefined && skillsStanding === HELD_STANDING.LIVE) {
+    return (
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <EmptyState title={SKILLS_LINE.GONE} symbol={GLYPH.SKILL} />
+      </Screen>
+    );
+  }
+
+  if (!failed && summary === undefined && skillsStanding === HELD_STANDING.KEPT) {
+    return (
+      <Screen ground={SCREEN_GROUND.GROUPED}>
+        <EmptyState
+          title={readingWords("the skill")}
+          symbol={GLYPH.SKILL}
+          action={{
+            label: TRY_AGAIN_WORDS,
+            onPress: () =>
+              void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId: workspace.id }).catch(
+                (cause: unknown) => console.error("Reading the skills again did not go.", cause),
+              ),
+          }}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>

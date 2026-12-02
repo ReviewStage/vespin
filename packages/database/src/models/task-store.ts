@@ -2511,16 +2511,12 @@ const assignUnassigned = SqlSchema.findOneOption({
 
 /**
  * Assigns a task no one is assigned to the account, as a coding agent it
- * started on the task by hand does, and answers whether it did. A task
- * already assigned, to the account or anyone else, stands as it was, and so
- * does one the account does not reach, which a member alone does; the check
- * and the write are one statement, and like any change it is not a save.
+ * started on the task by hand does, and answers the transaction it committed
+ * in. A task already assigned, to the account or anyone else, stands as it
+ * was, and so does one the account does not reach, which a member alone does;
+ * the check and the write are one statement, and like any change it is not a
+ * save. None where it stood as it was.
  */
-export function assignUnassignedTask(userId: string, taskId: string): TaskStoreEffect<boolean> {
-  return Effect.map(assignUnassignedTaskCommitted(userId, taskId), Option.isSome);
-}
-
-/** The task assigned, as `assignUnassignedTask` assigns it, and the transaction it committed in; none where it stood as it was. */
 export function assignUnassignedTaskCommitted(
   userId: string,
   taskId: string,

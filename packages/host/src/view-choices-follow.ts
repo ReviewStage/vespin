@@ -13,8 +13,9 @@ import {
   type RowKind,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, Equal, Predicate, type Scope } from "effect";
+import { Effect, Equal, Predicate, Schema, type Scope } from "effect";
 import { type AppViewChoices, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -24,8 +25,30 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * A window holds them while it draws a surface that reads one, so a choice
  * made on any device draws on every open window within the service's
  * coalesce window. Only the account's own choices are read, never a
- * teammate's (`VIEW_CHOICES_READ`).
+ * teammate's (`VIEW_CHOICES_READ`). Where the platform keeps held reads
+ * (`held-kept.ts`), the choices last answered are kept across a launch, so
+ * the Tasks tab's grouping and the DMs' sort stand on their first frame
+ * rather than on the defaults until the service answers.
  */
+
+/** How many accounts' choices are kept, though the store is the account's own, so one stands. */
+const KEPT_ACCOUNTS = 1;
+
+/** The choices as they are kept: the rows the service last answered, each as the read decodes it. */
+const keptChoicesSchema = Schema.Array(VIEW_CHOICES_READ.parts.choices.row);
+
+/** The account's view choices kept in `store` across a launch, whole, since they are a few small rows. */
+function keptViewChoices(store: HeldKeptStore): HeldKept<string, readonly ViewChoiceLiveRow[]> {
+  return keptHeld(store, {
+    read: "viewChoices",
+    version: 1,
+    entries: KEPT_ACCOUNTS,
+    keyOf: (userId: string) => userId,
+    schema: keptChoicesSchema,
+    keptOf: (rows: readonly ViewChoiceLiveRow[]) => rows,
+    rowsOf: (rows) => rows,
+  });
+}
 
 /** Plain rows keyed by their ids, whose changes and removals are drawn as `fieldKind` draws them. */
 const PLAIN = fieldKind((row: ViewChoiceLiveRow) => row.id);
@@ -62,6 +85,8 @@ export interface ViewChoicesFollowDependencies {
   /** The sync engine's pool, which the account's view choices stand in while they are followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppViewChoices) => void;
+  /** Where the choices last answered are kept across a launch; none keeps them for the session alone. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 /** The held lifetime over the account's view choices the windows hold, keyed by the account, as `heldMachines` holds the machines. */
@@ -92,6 +117,7 @@ export function heldViewChoices(
         answers,
       ),
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? undefined : keptViewChoices(dependencies.held),
   });
 }
 

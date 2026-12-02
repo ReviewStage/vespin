@@ -21,6 +21,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ActionRow,
   askForName,
@@ -50,9 +51,10 @@ import { GitHubSection } from "../../../github/github-connection.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
+import { useHeld } from "../../../host/use-held.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { refusalOf, useLatestWrites, useWrite } from "../../../use-write.js";
-import { heldPeople } from "../../../workspace-people.js";
+import { heldInvitations, heldMembers } from "../../../workspace-people.js";
 import { pickWorkspacePhoto } from "../../../workspace-photo.js";
 import { selectPhotos, switcherWorkspace } from "../../../workspace-switcher.js";
 
@@ -112,13 +114,13 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
     acts[ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]({ workspaceId: id }),
   );
 
-  const { data: held } = useQuery({
-    ...appStateQuery,
-    select: useCallback(heldPeople(workspaceId), [workspaceId]),
-  });
-
-  const members = held?.members?.rows?.members;
-  const invitations = held?.invitations?.rows;
+  // Note that the members and invitations the phone kept draw at once, and only a read never answered says it failed.
+  const membersHeld = useHeld(useCallback(heldMembers(workspaceId), [workspaceId]));
+  const invitationsHeld = useHeld(useCallback(heldInvitations(workspaceId), [workspaceId]));
+  const members = heldValue(membersHeld)?.members;
+  const invitations = heldValue(invitationsHeld);
+  const membersFailed = membersHeld.standing === HELD_STANDING.NEVER_FAILED;
+  const invitationsFailed = invitationsHeld.standing === HELD_STANDING.NEVER_FAILED;
   const [asking, setAsking] = useState<Asking | undefined>(undefined);
   // Note that each refusal says why in place, in the host's words through the one write door, never an error's own text.
   const write = useWrite();
@@ -235,15 +237,15 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
             title="Members"
             count={members?.length}
             footer={
-              held?.members?.failed === true
+              membersFailed
                 ? WORKSPACE_READ_FAILED.MEMBERS
                 : ownerAlone
                   ? LEAVE_WORDS.OWNER_NO_ADMIN
                   : undefined
             }
-            footerTone={held?.members?.failed === true ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}
+            footerTone={membersFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.NOTE}
           >
-            {members === undefined && held?.members?.failed !== true ? (
+            {membersHeld.standing === HELD_STANDING.NEVER ? (
               <LoadingRow words={readingWords("the members")} />
             ) : null}
             {(members ?? []).map((member) => (
@@ -263,13 +265,11 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               title="Invitations"
               count={invitations?.length}
               footer={
-                held?.invitations?.failed === true
+                invitationsFailed
                   ? WORKSPACE_READ_FAILED.INVITATIONS
                   : invite.said.join(" ") || undefined
               }
-              footerTone={
-                held?.invitations?.failed === true ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.FAILURE
-              }
+              footerTone={invitationsFailed ? FOOTER_TONE.READ_FAILED : FOOTER_TONE.FAILURE}
             >
               <ActionRow
                 label={INVITATION_WORDS.INVITE}
@@ -293,7 +293,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
                   })
                 }
               />
-              {invitations === undefined && held?.invitations?.failed !== true ? (
+              {invitationsHeld.standing === HELD_STANDING.NEVER ? (
                 <LoadingRow words={readingWords("the invitations")} />
               ) : null}
               {(invitations ?? []).map((invitation) => (

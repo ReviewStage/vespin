@@ -1,73 +1,25 @@
-// lucide-symbols.mjs -- Lucide's glyphs as SF Symbols custom symbol templates, their strokes outlined, for the iOS app's asset catalog.
-//
-// Lucide draws strokes, round-capped and round-joined, on a 24-unit square,
-// and a symbol template holds filled outlines, so each stroke is outlined
-// here. A template carries three weights (Ultralight-S, Regular-S, Black-S)
-// that iOS interpolates point by point into every weight and scale, which
-// only works when the three hold the same paths and, per path, the same
-// commands. So the outline of a stroke is built from the stroke's geometry
-// alone and only its points move with the width: a ring is two circles, a
-// run of tangent segments is its two offset sides joined by round caps, and
-// a corner splits a run into two, each round-capped, whose overlap draws the
-// round join. A curve is offset piece by piece, a fixed number of pieces per
-// curve, so the count of commands never depends on the width either.
-// `symbolTemplate` asserts the three agree before it answers.
-
-// The template's own geometry, as Xcode's minimal template writers lay it
-// out: an 800 by 600 board whose small row's cap line stands at 76 and
-// baseline at 146, a cap height of 70, with each weight centered in its own
-// column. The medium and large rows hold only their guides, since iOS
-// derives both scales from the small row, save in a template of one weight,
-// which actool asks to draw it at Medium.
 const CAPLINE = 76;
 const BASELINE = 146;
 const CAP_HEIGHT = BASELINE - CAPLINE;
 const WEIGHT_CENTER = { ULTRALIGHT: 265, REGULAR: 465, BLACK: 665 };
 
-// Note that Lucide's 24-unit square stands at one and a half cap heights at
-// the medium scale, the size SF Symbols draws its own outlined glyphs at
-// beside text (a circle spans about 1.25 cap heights, as Lucide's 20-unit
-// drawings then do). The template draws only the small row, which stands
-// about a fifth smaller than medium, and iOS derives the medium and large
-// scales from it as it does its own symbols', so the square is drawn here
-// at the small scale's share of that size. Drawn at the medium size, every
-// glyph stood a quarter larger than the SF Symbol beside it, and largest in
-// a bar, which asks for the large scale.
 const BOX = 24;
 const SMALL_SCALE = 0.8;
 
-// The rows a template draws a glyph in, each by its cap line and the
-// square's size there: the small row, which a variable template draws, and
-// the medium row, at the full size the small row's derived medium stands at,
-// which a template of one weight draws, since actool asks such a template
-// for its Regular glyph at Medium.
 const ROW = {
   SMALL: { id: "S", capline: CAPLINE, boxSize: CAP_HEIGHT * 1.5 * SMALL_SCALE },
   MEDIUM: { id: "M", capline: CAPLINE + 200, boxSize: CAP_HEIGHT * 1.5 },
 };
 
-// Each weight's stroke, in Lucide's units, so it scales with the square:
-// Regular is Lucide's own 2, which stands as thick as SF Symbols' regular
-// strokes at each scale iOS derives; Black stops
-// short of 4, where a stroke's inner side would close Lucide's tightest
-// curve, the pull request's corner of radius 2.
 const STROKE = { ULTRALIGHT: 0.6, REGULAR: 2, BLACK: 3.4 };
 
-// Two segments that meet within this turn are one run, their offsets joined
-// by a line too short to see; a sharper turn is a corner.
 const TANGENT_TOLERANCE = (8 * Math.PI) / 180;
 
-// The control point distance a quarter circle's cubic sits at.
 const QUARTER = (4 / 3) * Math.tan(Math.PI / 8);
 
-// The pieces a curve is cut into before each is offset as a cubic of its own,
-// fine enough that a piece of Lucide's tightest curve bends little.
 const CUBIC_PIECES = 4;
 
-// A length below which two points are one.
 const NEAR = 1e-9;
-
-// ---------- Vectors ----------
 
 const add = (a, b) => ({ x: a.x + b.x, y: a.y + b.y });
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
@@ -78,23 +30,16 @@ const dot = (a, b) => a.x * b.x + a.y * b.y;
 const length = (a) => Math.hypot(a.x, a.y);
 const lerp = (a, b, t) => add(a, times(sub(b, a), t));
 
-// The normal on a stroke's first side, a quarter turn from its direction.
 const normalOf = (direction) => ({ x: direction.y, y: -direction.x });
 const turnBetween = (a, b) => Math.abs(Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y));
 
-// ---------- Lucide's drawing, read into segments ----------
-
-// A cubic Bézier from `from` to `to` by its two control points.
 const cubicSegment = (from, c1, c2, to) => ({ kind: "cubic", from, c1, c2, to });
 
-// A quadratic Bézier, raised to the cubic that draws it.
 const quadraticSegment = (from, control, to) =>
   cubicSegment(from, lerp(from, control, 2 / 3), lerp(to, control, 2 / 3), to);
 
 const lineSegment = (from, to) => ({ kind: "line", from, to });
 
-// An elliptical arc as cubics, one per quarter turn or less of its own sweep
-// (SVG 1.1's implementation notes, F.6.5 and F.6.6, for its center).
 function ellipticalArcSegments(from, rx, ry, rotation, largeArc, sweep, to) {
   const phi = (rotation * Math.PI) / 180;
   const [cos, sin] = [Math.cos(phi), Math.sin(phi)];
@@ -152,8 +97,6 @@ function ellipticalArcSegments(from, rx, ry, rotation, largeArc, sweep, to) {
   return segments;
 }
 
-// An arc in the SVG's endpoint form, read into its center form: a circle's
-// arc kept as one, whose offset is exact, and an ellipse's as cubics.
 function arcSegments(from, rx, ry, rotation, largeArc, sweep, to) {
   if (length(sub(to, from)) < NEAR) return [];
 
@@ -178,8 +121,6 @@ function arcSegments(from, rx, ry, rotation, largeArc, sweep, to) {
   return [{ kind: "arc", from, to, center, radius, start, delta }];
 }
 
-// A segment's direction at its start, or at its end, which for a cubic is its
-// first control leg that has a length.
 function directionAt(segment, end) {
   if (segment.kind === "line") return unit(sub(segment.to, segment.from));
 
@@ -198,8 +139,6 @@ function directionAt(segment, end) {
   return times(polar(angle + Math.PI / 2), Math.sign(segment.delta));
 }
 
-// A path's data as its subpaths, each a list of segments: moves, lines,
-// arcs, cubic and quadratic curves with their smooth forms, and closes.
 function subpathsOf(data) {
   const tokens = data.match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/g) ?? [];
   const subpaths = [];
@@ -208,15 +147,11 @@ function subpathsOf(data) {
   let current;
   let command;
   let index = 0;
-  // The control point a smooth curve reflects, kept only after a curve of its kind.
   let cubicControl;
   let quadraticControl;
   const number = () => Number(tokens[index++]);
   const point = () => ({ x: number(), y: number() });
 
-  // Note that an arc's flags are one character each and may stand unspaced
-  // against what follows ("a1 1 0 01.5.5"), so a flag takes its token's first
-  // character and leaves the rest for the next.
   const flag = () => {
     const token = tokens[index];
 
@@ -226,7 +161,6 @@ function subpathsOf(data) {
     return token[0] === "1";
   };
 
-  // The subpath a segment joins, begun where the pen stands after a close.
   const draw = (...segments) => {
     if (current === undefined) {
       current = [];
@@ -312,7 +246,6 @@ function subpathsOf(data) {
         at = start;
         current = undefined;
 
-        // Note that a close takes no numbers, so one standing after it is refused, because it would loop here.
         if (index < tokens.length && !/^[a-zA-Z]$/.test(tokens[index])) {
           throw new Error(`lucide-symbols: a number "${tokens[index]}" follows a close`);
         }
@@ -329,7 +262,6 @@ function subpathsOf(data) {
   return subpaths;
 }
 
-// A subpath as its runs: its segments split wherever two meet at a corner.
 function runsOf(segments) {
   const runs = [];
 
@@ -347,8 +279,6 @@ function runsOf(segments) {
   return runs;
 }
 
-// A rectangle's outline as path data, its corners rounded where it names a
-// radius (one radius standing for both where it names one), as SVG draws it.
 function rectData(value, attributes) {
   const [x, y, width, height] = [value("x") || 0, value("y") || 0, value("width"), value("height")];
   const named = (name) => (attributes[name] === undefined ? undefined : value(name));
@@ -367,7 +297,6 @@ function rectData(value, attributes) {
   ].join("");
 }
 
-// A polyline's or a polygon's points as path data, a polygon's closed.
 function pointsData(points, closed) {
   const numbers = points.trim().split(/[\s,]+/u);
   const pairs = [];
@@ -378,7 +307,6 @@ function pointsData(points, closed) {
   return `M${pairs.join("L")}${closed ? "Z" : ""}`;
 }
 
-// Each element read as the path data that draws it.
 const PATH_DATA = {
   path: (_, attributes) => attributes.d,
   rect: rectData,
@@ -392,9 +320,6 @@ const PATH_DATA = {
   },
 };
 
-// Lucide's icon node as what is outlined: rings and runs, in drawing order.
-// Note that a rectangle, a polyline, a polygon, and an ellipse are read as
-// the path data that draws each, so one reader outlines them all.
 function strokesOf(node) {
   const strokes = [];
 
@@ -411,7 +336,6 @@ function strokesOf(node) {
       const from = { x: value("x1"), y: value("y1") };
       const to = { x: value("x2"), y: value("y2") };
 
-      // Note that a line of no length is a dot, as a round cap draws it.
       strokes.push(
         length(sub(to, from)) < NEAR
           ? { kind: "dot", center: from }
@@ -434,11 +358,6 @@ function strokesOf(node) {
   return strokes;
 }
 
-// ---------- Outlines ----------
-
-// An arc of `radius` about `center`, from `start` through `delta`, as cubics:
-// one per quarter turn or less of the drawing's own arc, so the count never
-// depends on the width.
 function arcCubics(center, radius, start, delta) {
   const pieces = Math.max(1, Math.ceil(Math.abs(delta) / (Math.PI / 2) - 1e-9));
   const step = delta / pieces;
@@ -458,8 +377,6 @@ function arcCubics(center, radius, start, delta) {
   return cubics;
 }
 
-// A half circle of `radius` about `point`, from the side `from` faces round
-// through `ahead`, as two quarter cubics.
 function capCubics(point, radius, from, ahead) {
   const quarter = (u, v) => ({
     command: "C",
@@ -473,7 +390,6 @@ function capCubics(point, radius, from, ahead) {
   return [quarter(from, ahead), quarter(ahead, times(from, -1))];
 }
 
-// A cubic's point and slope at `t`.
 const cubicPoint = ({ from, c1, c2, to }, t) => {
   const u = 1 - t;
 
@@ -492,7 +408,6 @@ const cubicSlope = ({ from, c1, c2, to }, t) => {
   );
 };
 
-// A cubic cut at `t` into the two that draw it (de Casteljau).
 function cubicCut(segment, t) {
   const { from, c1, c2, to } = segment;
   const [a, b, c] = [lerp(from, c1, t), lerp(c1, c2, t), lerp(c2, to, t)];
@@ -502,7 +417,6 @@ function cubicCut(segment, t) {
   return [cubicSegment(from, a, d, middle), cubicSegment(middle, e, c, to)];
 }
 
-// A cubic as `CUBIC_PIECES` pieces of equal parameter.
 function cubicPieces(segment) {
   const pieces = [];
   let rest = segment;
@@ -516,9 +430,6 @@ function cubicPieces(segment) {
   return [...pieces, rest];
 }
 
-// A cubic's offset by `distance` along its normal, as one cubic: its ends
-// moved along their normals and its control legs kept in direction, scaled so
-// its middle lands on the true offset's middle.
 function cubicOffset(segment, distance) {
   const from = add(segment.from, times(normalOf(directionAt(segment, false)), distance));
   const to = add(segment.to, times(normalOf(directionAt(segment, true)), distance));
@@ -533,11 +444,8 @@ function cubicOffset(segment, distance) {
   return cubicSegment(from, add(from, times(lead, scale)), add(to, times(tail, scale)), to);
 }
 
-// The radius an offset arc shrinks to no further: past the center, a stroke's
-// inner side meets at its center, which a radius this small stands for.
 const LEAST_RADIUS = 0.01;
 
-// One side of a segment, `side` the normal's sign, traveled forward or back.
 function sideOf(segment, half, side, forward) {
   if (segment.kind === "cubic") {
     const pieces = cubicPieces(segment).map((piece) => cubicOffset(piece, half * side));
@@ -560,8 +468,6 @@ function sideOf(segment, half, side, forward) {
     return { start, commands: [{ command: "L", points: [end] }] };
   }
 
-  // Note that an arc's offset is an arc about the same center, its radius
-  // grown or shrunk by the half width as the side faces out or in.
   const radius = Math.max(LEAST_RADIUS, segment.radius + half * side * Math.sign(segment.delta));
   const start = forward ? segment.start : segment.start + segment.delta;
   const delta = forward ? segment.delta : -segment.delta;
@@ -572,8 +478,6 @@ function sideOf(segment, half, side, forward) {
   };
 }
 
-// A run's outline: out along its first side, round its end, back along its
-// second, and round its start.
 function runOutline(segments, half) {
   const commands = [];
 
@@ -601,8 +505,6 @@ function runOutline(segments, half) {
   return commands;
 }
 
-// A ring's outline: its outer circle one way and its inner the other, so the
-// inside stays open under the nonzero fill.
 function ringOutline({ center, radius }, half) {
   const circle = (r, delta) => [
     { command: "M", points: [add(center, { x: r, y: 0 })] },
@@ -616,7 +518,6 @@ function ringOutline({ center, radius }, half) {
   ];
 }
 
-// A dot's outline: a disc as wide as the stroke.
 const dotOutline = ({ center }, half) => [
   { command: "M", points: [add(center, { x: half, y: 0 })] },
   ...arcCubics(center, half, 0, 2 * Math.PI),
@@ -630,8 +531,6 @@ const OUTLINE = {
 };
 
 const outlineOf = (stroke, half) => OUTLINE[stroke.kind](stroke, half);
-
-// ---------- The template ----------
 
 const coordinate = (value) => {
   if (!Number.isFinite(value)) throw new Error("lucide-symbols: an outline reached no number");
@@ -675,13 +574,6 @@ const WEIGHTS = [
   ["Black", "BLACK"],
 ];
 
-/**
- * A template's weights (`drawn`, all three unless named) in `row`, each the
- * outlines `outlinesAt` draws at that weight's half stroke, as an SF Symbols
- * custom symbol template. Note that every row's cap line and baseline stand
- * whatever it draws, because actool refuses a template missing the small
- * row's baseline.
- */
 function templateOf(outlinesAt, drawn = WEIGHTS, row = ROW.SMALL) {
   const weights = drawn.map(([name, weight]) =>
     weightGroup(name, outlinesAt(STROKE[weight] / 2, weight), weight, row),
@@ -713,24 +605,12 @@ function templateOf(outlinesAt, drawn = WEIGHTS, row = ROW.SMALL) {
   ].join("");
 }
 
-/**
- * A Lucide icon's node (`lucide-react`'s `__iconData.node`) as an SF Symbols
- * custom symbol template, version 3.0, whose three weights iOS interpolates.
- */
 export function symbolTemplate(node) {
   const strokes = strokesOf(node);
 
   return templateOf((half) => strokes.map((stroke) => outlineOf(stroke, half)));
 }
 
-/**
- * A Lucide icon's node as a template of its Regular weight alone, drawn at
- * Medium as actool asks of a template with one weight, every row's guides
- * kept, for the many glyphs only a section's chosen icon may wear
- * (`every-lucide-symbol.mjs`). Note that it holds a third of a variable
- * template's outlines, since all of them weighed some 20 MB in the app's
- * Assets.car, and a section's glyph is drawn at Regular.
- */
 export function regularSymbolTemplate(node) {
   const strokes = strokesOf(node);
 
@@ -741,16 +621,6 @@ export function regularSymbolTemplate(node) {
   );
 }
 
-// ---------- A task's status mark ----------
-
-// A mark's parts are a ring, its dashes, discs, and cuts: strokes outlined as
-// Lucide's are, and fills, all in one path, so a cut wound against the fill
-// beneath it leaves a hole under the nonzero fill. Its 14-unit square stands
-// where Lucide's 24-unit square does, as the panel draws both in the same
-// glyph cell, and its line is weighed against Lucide's stroke: as much wider
-// at each weight as it is at Regular.
-
-/** Twice a closed outline's signed area, from its points and control points, whose sign is the way it winds. */
 function windingOf(commands) {
   const points = commands.flatMap(({ points: at }) => at);
 
@@ -761,7 +631,6 @@ function windingOf(commands) {
   }, 0);
 }
 
-/** A closed outline traced the other way round. */
 function reversedOutline(commands) {
   const [move, ...rest] = commands.filter(({ command }) => command !== "Z");
   let at = move.points[0];
@@ -786,21 +655,18 @@ function reversedOutline(commands) {
   return [...reversed, { command: "Z", points: [] }];
 }
 
-/** An outline wound the way `like` winds, or against it where `against`. */
 function wound(commands, like, against = false) {
   const same = Math.sign(windingOf(commands)) === Math.sign(windingOf(like));
 
   return same === against ? reversedOutline(commands) : commands;
 }
 
-/** A disc of `radius` about `center`. */
 const discOutline = (center, radius) => [
   { command: "M", points: [add(center, { x: radius, y: 0 })] },
   ...arcCubics(center, radius, 0, 2 * Math.PI),
   { command: "Z", points: [] },
 ];
 
-/** One side of a polyline offset by `half` along each segment's normal, round at a corner it turns away from and mitred where it turns toward. */
 function polylineSide(points, half) {
   const directions = points.slice(1).map((point, index) => unit(sub(point, points[index])));
   const offset = (point, direction) => add(point, times(normalOf(direction), half));
@@ -815,7 +681,6 @@ function polylineSide(points, half) {
       commands.push({ command: "L", points: [offset(points[index], a)] });
       commands.push(...arcCubics(points[index], half, Math.atan2(na.y, na.x), turn));
     } else {
-      // Note that the two offset lines meet on the corner's bisector, half over the cosine of half the turn out.
       const meet = add(points[index], times(add(na, nb), half / (1 + dot(na, nb))));
       commands.push({ command: "L", points: [meet] });
     }
@@ -826,7 +691,6 @@ function polylineSide(points, half) {
   return commands;
 }
 
-/** A polyline stroked `half` each side, round-capped and round-joined, as one outline that never crosses itself. */
 function polylineOutline(points, half) {
   const first = unit(sub(points[1], points[0]));
   const last = unit(sub(points.at(-1), points.at(-2)));
@@ -842,7 +706,6 @@ function polylineOutline(points, half) {
   ];
 }
 
-/** Where two straight cuts cross within both, the square of their two bands that both cut, which is wound back in so the crossing stays cut. */
 function crossingOutline([a0, a1], [b0, b1], half) {
   const [da, db] = [unit(sub(a1, a0)), unit(sub(b1, b0))];
   const across = da.x * db.y - da.y * db.x;
@@ -873,7 +736,6 @@ function crossingOutline([a0, a1], [b0, b1], half) {
   ];
 }
 
-/** A dashed ring's dashes, as SVG lays a dash array along a circle from its rightmost point, a last dash cut short by the start joined to the first. */
 function dashOutlines({ center, radius, dash }, half) {
   const [on, off] = dash;
   const round = 2 * Math.PI * radius;
@@ -904,7 +766,6 @@ function dashOutlines({ center, radius, dash }, half) {
   });
 }
 
-/** A fill path's own outline, its segments as lines and cubics. */
 function fillOutlines(data) {
   return subpathsOf(data).map((segments) => [
     { command: "M", points: [segments[0].from] },
@@ -920,7 +781,6 @@ function fillOutlines(data) {
   ]);
 }
 
-/** A cut path's polylines; a cut is drawn of straight lines only. */
 function cutPolylines(data) {
   return subpathsOf(data).map((segments) => {
     if (segments.some(({ kind }) => kind !== "line"))
@@ -930,7 +790,6 @@ function cutPolylines(data) {
   });
 }
 
-/** A mark's parts as one outline at a line's `half`, its points on the mark's square. */
 function markOutline(parts, half, grow, { roles, elements }) {
   const forward = discOutline({ x: 0, y: 0 }, 1);
   const outline = [];
@@ -945,7 +804,6 @@ function markOutline(parts, half, grow, { roles, elements }) {
         ...(part.dash === undefined ? [ringOutline(stroke, half)] : dashOutlines(stroke, half)),
       );
     } else if (part.role === roles.FILL && part.element === elements.CIRCLE) {
-      // Note that a disc's edge moves with the weight as a line's does, since it stands where a ring's outer edge would.
       outline.push(discOutline(center, part.r + grow));
     } else if (part.role === roles.FILL && part.element === elements.PATH) {
       outline.push(...fillOutlines(part.d).map((commands) => wound(commands, forward)));
@@ -971,18 +829,12 @@ function markOutline(parts, half, grow, { roles, elements }) {
   return outline.flat();
 }
 
-/** An outline on a mark's square scaled onto Lucide's. */
 const scaledOutline = (commands, scale) =>
   commands.map(({ command, points }) => ({
     command,
     points: points.map((point) => times(point, scale)),
   }));
 
-/**
- * A task's status or priority mark (`task-status-marks.mjs`) as an SF
- * Symbols custom symbol template, its parts one outline, so a cut leaves a
- * hole, and its line weighed at each weight as Lucide's stroke is.
- */
 export function markTemplate(parts, { box, lineWidth, roles, elements }) {
   const scale = BOX / box;
 
