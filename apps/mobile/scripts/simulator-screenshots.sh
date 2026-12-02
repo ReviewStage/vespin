@@ -200,17 +200,22 @@ prepare_simulator() {
     xcrun simctl bootstatus "$1" -b
     xcrun simctl install "$1" "$app"
     warm_notifications "$1"
-    answer_link_consent "$1"
+    answer_link_consent "$1" || return 1
 }
 
 # Answers "Open in “Vespin”?" once on the booted simulator `$1`, holding the
 # app, through maestro/warm/link-consent.yaml, whose header says why: as the
 # simulator is readied, and again after each reboot and `warm_notifications`'
-# fresh install, as the notification stack is warmed. Its output goes to a
-# temporary directory, removed after, and a failure is only said, since a
-# flow can still answer the question itself. Note that it runs under the
-# suite's watchdog (`watch_suite`), so a driver that hangs here is stopped
-# as one that hangs in a flow is, rather than holding the lane to its limit.
+# fresh install, as the notification stack is warmed. A failure is only
+# said, since a flow can still answer the question itself, and its output is
+# kept under the device's own, as `link-consent/`, for the artifact to carry;
+# a warm-up that went is not kept. Note that it runs under the suite's
+# watchdog (`watch_suite`), so a driver that hangs here is stopped as one
+# that hangs in a flow is, rather than holding the lane to its limit. Note
+# too that the simulator is booted again after it where it went down, because
+# an iPad's simulator stood shut down after a warm-up whose driver never
+# started in six minutes, and the suite then failed every flow unread (run
+# 46893965353).
 answer_link_consent() {
     echo "==> answering the link question at $(date -u +%H:%M:%S)" >&2
     local warm_output warm watcher status=0
@@ -224,8 +229,11 @@ answer_link_consent() {
     wait "$watcher" 2>/dev/null || true
     if ((status != 0)); then
         echo "warning: the link question was not answered; the first flow to open a link answers it" >&2
+        rm -rf "$device_output/link-consent"
+        mv "$warm_output" "$device_output/link-consent" || true
     fi
     rm -rf "$warm_output"
+    xcrun simctl bootstatus "$1" -b >/dev/null || return 1
 }
 
 # Sets the simulator `$1`'s appearance to `$2`. Note that the simulator's own
@@ -433,7 +441,7 @@ rerun_switcher_hidden() {
     xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
     warm_notifications "$1" || return 1
-    answer_link_consent "$1"
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
@@ -495,7 +503,7 @@ rerun_hung() {
     xcrun simctl shutdown "$1" || return 1
     xcrun simctl bootstatus "$1" -b || return 1
     warm_notifications "$1" || return 1
-    answer_link_consent "$1"
+    answer_link_consent "$1" || return 1
     set_appearance "$1" "$3" || return 1
     ((${#left[@]} > 0)) || return 1
     if ! run_suite "$1" "$2/after-hang" "${left[@]}"; then
