@@ -17,6 +17,7 @@
  */
 
 import type { FailureFacts } from "@repo/features/failure-facts";
+import { TASKS_READ, type TasksView } from "@repo/features/tasks-view";
 import type { AppHostRead } from "./app-state.js";
 
 /** Where a held read stands, as a screen draws it. */
@@ -30,6 +31,8 @@ export const HELD_STANDING = {
   /** Never read on this device, and its read failed: the one state that offers Try again. */
   NEVER_FAILED: "neverFailed",
 } as const;
+
+export type HeldStanding = (typeof HELD_STANDING)[keyof typeof HELD_STANDING];
 
 /** A held read as a screen draws it: its value where it holds one, kept or live, or why it holds none. */
 export type HeldRead<Value> =
@@ -64,6 +67,28 @@ export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Ro
   return read.cause === undefined
     ? NEVER_FAILED
     : { standing: HELD_STANDING.NEVER_FAILED, cause: read.cause };
+}
+
+/**
+ * Where the account's task list stands, as `heldRead` says a held read
+ * stands, its agents and pull requests with it, since one follow reads
+ * them all: the service's answer once it answered this session
+ * (`listAnswered`), whatever it failed since; the rows the device kept,
+ * drawn until then, a read that failed meanwhile among them; and otherwise
+ * never read, failed where its read failed. Note that only `LIVE` says a
+ * thing the list does not name is not there, since a kept list is an
+ * earlier session's.
+ */
+export function taskListStanding(
+  view: Pick<TasksView, "listStatus" | "listAnswered" | "listed">,
+): HeldStanding {
+  if (view.listAnswered === true) return HELD_STANDING.LIVE;
+
+  if (view.listStatus === TASKS_READ.READY) return HELD_STANDING.KEPT;
+
+  if (view.listStatus !== TASKS_READ.FAILED) return HELD_STANDING.NEVER;
+
+  return view.listed === true ? HELD_STANDING.KEPT : HELD_STANDING.NEVER_FAILED;
 }
 
 /** The value `read` holds, kept or live; none where it holds none. */

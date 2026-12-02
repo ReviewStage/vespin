@@ -1819,6 +1819,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
+            listAnswered: true,
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
           };
