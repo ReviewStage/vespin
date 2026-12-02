@@ -679,6 +679,7 @@ export function HeldMenu({
   // Note that views lifted on a ground stand inset on it by its reach, taken back outside it so they stand where they stood, and a width measured there takes the reach back off; a ground of a wash over the page reaches only as far as the wash does.
   const across =
     ground === undefined ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+
   const down = ground === undefined ? 0 : CARD_REACH.DOWN;
 
   return (
