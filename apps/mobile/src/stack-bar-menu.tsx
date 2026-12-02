@@ -1,4 +1,4 @@
-// stack-bar-menu.tsx -- a `BarMenu` as the native stack bar's own menu (UIKit's), for a bar that hosts no SwiftUI view, such as the folded iPhone Duo's rail.
+// stack-bar-menu.tsx -- a pushed page's ⋯ in the native stack's bar: SwiftUI's menu hosted in it, or the bar's own menu where the window stands its bars as a side rail, as the folded iPhone Duo's.
 
 import {
   type BarMenu,
@@ -7,13 +7,23 @@ import {
   choiceLook,
   type Glyph,
   glyphSymbol,
-  groupKey,
   isMenuEntry,
   MENU_ICON,
+  type MenuChoice,
   type MenuLead,
+  StackBarMenu,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
+import {
+  type NativeStackHeaderItem,
+  type NativeStackHeaderItemMenu,
+  type NativeStackHeaderItemMenuAction,
+  type NativeStackHeaderItemMenuSubmenu,
+  Stack,
+} from "expo-router";
 import type { ReactElement } from "react";
+
+/** One item of the bar's own menu: an act or a choice, or a menu within it. */
+type NativeMenuItem = NativeStackHeaderItemMenuAction | NativeStackHeaderItemMenuSubmenu;
 
 /**
  * The glyph a lead stands as in UIKit's menu, which takes a symbol's name
@@ -34,99 +44,155 @@ function leadGlyph(lead: MenuLead): Glyph | undefined {
   }
 }
 
-/** A lead's glyph as a stack bar's menu item takes it, none where it has none. */
-function leadIcon(lead: MenuLead) {
-  const glyph = leadGlyph(lead);
-
-  return glyph === undefined ? {} : { icon: glyphSymbol(glyph) };
+/** A glyph as the bar's own menu takes its icon, none where there is none. */
+function iconOf(glyph: Glyph | undefined) {
+  return glyph === undefined
+    ? {}
+    : { icon: { type: "sfSymbol" as const, name: glyphSymbol(glyph) } };
 }
 
 /** One entry of a group: an act, with what it says under its words, dimmed or red as it asks, or a menu within it. */
-function entryItem(entry: BarMenuEntry): ReactElement {
+function entryItem(entry: BarMenuEntry): NativeMenuItem {
   if (isMenuEntry(entry))
+    return {
+      type: "submenu",
+      label: entry.label,
+      ...iconOf(entry.symbol),
+      items: menuItems(entry),
+    };
+
+  const item: NativeStackHeaderItemMenuAction = {
+    type: "action",
+    label: entry.label,
+    ...iconOf(leadGlyph(entry)),
+    disabled: entry.disabled === true,
+    destructive: entry.destructive === true,
+    onPress: entry.onPress,
+  };
+
+  if (entry.detail !== undefined) item.description = entry.detail;
+
+  return item;
+}
+
+/** A switch, checked as the system checks it, with what it says under its words where it says anything. */
+function choiceItem(choice: MenuChoice): NativeMenuItem {
+  const item: NativeStackHeaderItemMenuAction = {
+    type: "action",
+    label: choice.label,
+    ...iconOf(leadGlyph(choice)),
+    state: choice.on ? "on" : "off",
+    onPress: choice.onPress,
+  };
+
+  if (choice.detail !== undefined) item.description = choice.detail;
+
+  return item;
+}
+
+/** A group's switches, then its entries in the order they stand. */
+function groupItems(group: BarMenuGroup): NativeMenuItem[] {
+  return [...(group.choices ?? []).map(choiceItem), ...group.items.map(entryItem)];
+}
+
+/**
+ * What a menu holds as the bar's own menu: its choices, acts and menus
+ * within it, then each of its groups as an inline menu, which the system
+ * sets apart with a rule, headed by its title where it has one, in the order
+ * `BarMenuButton` draws the same menu in SwiftUI.
+ */
+function menuItems(menu: BarMenu): NativeMenuItem[] {
+  return [
+    ...groupItems({ choices: menu.choices, items: [...menu.actions, ...(menu.submenus ?? [])] }),
+    ...(menu.groups ?? []).map(
+      (group): NativeMenuItem => ({
+        type: "submenu",
+        label: group.title ?? "",
+        inline: true,
+        items: groupItems(group),
+      }),
+    ),
+  ];
+}
+
+/** A menu as the bar's own item: its glyph alone, titled by its label, which names it where the bar folds it away and is what VoiceOver hears, dimmed where the menu stands so. */
+function nativeMenu(menu: BarMenu): NativeStackHeaderItemMenu {
+  return {
+    type: "menu",
+    label: menu.label,
+    accessibilityLabel: menu.label,
+    ...iconOf(menu.symbol),
+    disabled: menu.disabled === true,
+    menu: { items: menuItems(menu) },
+  };
+}
+
+/** An item of the bar's own menu as `Stack.Toolbar`'s child, which it reads back into the same item. */
+function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
+  const icon = item.icon?.type === "sfSymbol" ? { icon: item.icon.name } : {};
+
+  if (item.type === "submenu")
     return (
-      <Stack.Toolbar.Menu key={entry.label} title={entry.label} icon={glyphSymbol(entry.symbol)}>
-        {stackMenuItems(entry)}
+      <Stack.Toolbar.Menu key={at} title={item.label} {...icon} inline={item.inline === true}>
+        {item.items.map(toolbarItem)}
       </Stack.Toolbar.Menu>
     );
 
   return (
     <Stack.Toolbar.MenuAction
-      key={entry.label}
-      {...leadIcon(entry)}
-      {...(entry.detail === undefined ? {} : { subtitle: entry.detail })}
-      disabled={entry.disabled === true}
-      destructive={entry.destructive === true}
-      onPress={entry.onPress}
+      key={at}
+      {...icon}
+      {...(item.description === undefined ? {} : { subtitle: item.description })}
+      {...(item.state === undefined ? {} : { isOn: item.state === "on" })}
+      disabled={item.disabled === true}
+      destructive={item.destructive === true}
+      onPress={item.onPress}
     >
-      {entry.label}
+      {item.label}
     </Stack.Toolbar.MenuAction>
   );
 }
 
-/** A group's switches, each checked as the system checks it, then its entries in the order they stand. */
-function groupItems(group: BarMenuGroup): ReactElement[] {
-  return [
-    ...(group.choices ?? []).map((choice) => (
-      <Stack.Toolbar.MenuAction
-        key={choice.id ?? choice.label}
-        {...leadIcon(choice)}
-        {...(choice.detail === undefined ? {} : { subtitle: choice.detail })}
-        isOn={choice.on}
-        onPress={choice.onPress}
-      >
-        {choice.label}
-      </Stack.Toolbar.MenuAction>
-    )),
-    ...group.items.map(entryItem),
-  ];
+/**
+ * A pushed page's ⋯ as its bar's item, for a bar declared as header items
+ * (`unstable_headerRightItems`): SwiftUI's menu hosted in the bar
+ * (`StackBarMenu`), which keeps each lead's mark in its tone, or, where the
+ * window stands a side rail (`useSideRail`), the bar's own menu.
+ *
+ * Note that the folded iPhone Duo stands a pushed page's bar as a rail down
+ * the window's side, which draws the bar's own buttons and menus but drops an
+ * item that hosts a view, so a hosted ⋯ stood nowhere there (run
+ * 46782351875); every other window keeps SwiftUI's. UIKit's menu draws each
+ * lead's glyph in its own ink, so there a status's ring stands untoned and a
+ * harness's mark or a Manager's face stands out.
+ */
+export function barMenuItem(menu: BarMenu, rail: boolean): NativeStackHeaderItem {
+  return rail ? nativeMenu(menu) : { type: "custom", element: <StackBarMenu menu={menu} /> };
 }
 
 /**
- * What a menu holds in the stack bar's `Stack.Toolbar.Menu`: its choices,
- * acts and menus within it, then each of its groups as an inline menu, which
- * the system sets apart with a rule, headed by its title where it has one,
- * in the order `BarMenuButton` draws the same menu in SwiftUI. Note that it
- * answers the items themselves rather than a component of its own, since the
- * bar reads its menu's children by their type.
+ * A pushed page's ⋯ as `Stack.Toolbar`'s child, as `barMenuItem` chooses
+ * it. Note that it is a call rather than a component, since the bar reads
+ * its children by their type.
  */
-function stackMenuItems(menu: BarMenu): ReactElement[] {
-  return [
-    ...groupItems({
-      choices: menu.choices,
-      items: [...menu.actions, ...(menu.submenus ?? [])],
-    }),
-    ...(menu.groups ?? []).map((group) => (
-      <Stack.Toolbar.Menu key={groupKey(group)} title={group.title ?? ""} inline>
-        {groupItems(group)}
-      </Stack.Toolbar.Menu>
-    )),
-  ];
-}
+export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
+  if (!rail)
+    return (
+      <Stack.Toolbar.View>
+        <StackBarMenu menu={menu} />
+      </Stack.Toolbar.View>
+    );
 
-/**
- * A page's ⋯ as the stack bar's own item, UIKit's bar button and its menu,
- * its glyph alone, titled by its label, which names it where the bar folds
- * it away and is what VoiceOver hears, dimmed where the menu stands so.
- * Note that it is built from the bar's own items rather than hosting
- * SwiftUI's menu (`StackBarMenu`), because the folded iPhone Duo stands a
- * pushed page's bar as a rail down the window's side, which draws the bar's
- * own buttons and menus but drops an item that hosts a view, so a hosted ⋯
- * stood nowhere there (run 46782351875). Note that UIKit's menu draws each
- * lead's glyph in its own ink, so a status's ring stands untoned and a
- * harness's mark stands out; a menu whose marks carry its meaning, such as
- * a status picker, keeps SwiftUI's. It is a call rather than a component,
- * since the bar reads its children by their type.
- */
-export function stackBarMenu(menu: BarMenu): ReactElement {
+  const item = nativeMenu(menu);
+
   return (
     <Stack.Toolbar.Menu
       icon={glyphSymbol(menu.symbol)}
-      accessibilityLabel={menu.label}
-      disabled={menu.disabled === true}
+      accessibilityLabel={item.label}
+      disabled={item.disabled === true}
     >
-      <Stack.Toolbar.Label>{menu.label}</Stack.Toolbar.Label>
-      {stackMenuItems(menu)}
+      <Stack.Toolbar.Label>{item.label}</Stack.Toolbar.Label>
+      {item.menu.items.map(toolbarItem)}
     </Stack.Toolbar.Menu>
   );
 }

@@ -100,7 +100,6 @@ import {
   Screen,
   SettingsForm,
   SkillSuggestions,
-  StackBarMenu,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -120,6 +119,7 @@ import {
   useChipMarkOf,
   useColors,
   useKept,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   withEndLine,
@@ -220,6 +220,7 @@ import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
+import { barMenuItem } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
@@ -294,6 +295,8 @@ type AgentBarLook = {
   readonly overview: (() => void) | undefined;
   readonly archive: { readonly archived: boolean; readonly onPress: () => void } | undefined;
   readonly pin: { readonly pinned: boolean; readonly onPress: () => void } | undefined;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu (`barMenuItem`). */
+  readonly rail: boolean;
 };
 
 /** A bar's act as the native stack's button: its glyph alone, heard by its words. */
@@ -322,12 +325,10 @@ function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStac
  * nearest the ⋯, since on the desktop it is never hidden beside the chat.
  */
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, hideThread, overview, archive, pin } = look;
+  const { more, hideThread, overview, archive, pin, rail } = look;
 
   return [
-    ...(more === undefined
-      ? []
-      : [{ type: "custom" as const, element: <StackBarMenu menu={more} /> }]),
+    ...(more === undefined ? [] : [barMenuItem(more, rail)]),
     ...(hideThread === undefined
       ? []
       : [barButton(MENU_WORDS.HIDE_THREAD, GLYPH.INSPECTOR, hideThread)]),
@@ -367,6 +368,7 @@ const NO_BAR_ITEMS: AgentBarLook = {
   overview: undefined,
   archive: undefined,
   pin: undefined,
+  rail: false,
 };
 
 /** The agent's route's params the first bar reads: the agent, and the words a start sheet started it on, which name it until the list does. */
@@ -383,6 +385,7 @@ type AgentRouteBarReads = {
   readonly agentOf: (agentId: string) => ListedAgent | undefined;
   readonly document: () => AppStateSnapshot | undefined;
   readonly regular: boolean;
+  readonly rail: boolean;
 };
 
 /**
@@ -417,6 +420,7 @@ function agentFirstBar(
           pin: reads.regular
             ? { pinned: state !== undefined && selectAgentPinned(id)(state), onPress: NO_PRESS }
             : undefined,
+          rail: reads.rail,
         };
 
   return { title: cardTitle(words), unstable_headerRightItems: () => agentBarItems(look) };
@@ -787,14 +791,16 @@ export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
   const queryClient = useQueryClient();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const rail = useSideRail();
 
   return useMemo(
     () => ({
       agentOf,
       document: () => queryClient.getQueryData(appStateQuery.queryKey),
       regular,
+      rail,
     }),
-    [agentOf, queryClient, regular],
+    [agentOf, queryClient, regular, rail],
   );
 }
 
@@ -916,6 +922,7 @@ const AgentConversation = memo(function AgentConversation({
   const onTab = useOnTab();
   const navigation = useNavigation();
   const colors = useColors();
+  const rail = useSideRail();
   const agent = useFollowedAgent(id);
   // Note that an agent the list doesn't hold is named and placed from its own read, while what acts on it reads the list alone.
   const shown = useShownAgent(id);
@@ -1734,7 +1741,7 @@ const AgentConversation = memo(function AgentConversation({
     </>
   );
 
-  // Note that the ⋯ is SwiftUI's own menu, as every bar's menu stands (`StackBarMenu`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
+  // Note that the ⋯ is SwiftUI's own menu, or the bar's own where the window stands a side rail (`barMenuItem`), its groups in the panel's order (`agentMenuGroups`): where it opens its task and its Manager's overview, the copies, then the name, then where it opens, then going on, then moving and archiving, and Permanently delete last and alone.
   const moreMenu =
     copyable || openable || openTask !== undefined
       ? menuOfGroups(MENU_WORDS.MORE, GLYPH.MORE, [
@@ -1890,6 +1897,7 @@ const AgentConversation = memo(function AgentConversation({
     overview: openOverview,
     archive: barActs ? { archived, onPress: archived ? actions.unarchive : askArchive } : undefined,
     pin: barActs ? { pinned: actions.pinned, onPress: actions.pin } : undefined,
+    rail,
   };
 
   // Note that the page stands its bar as the stack's first bar stood it (`agentRouteBar`), from the one build of its items, so the bar the push slid in under is the bar it keeps.

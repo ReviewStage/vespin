@@ -705,6 +705,8 @@ export {
   useAsyncAction,
 } from "./use-async-action.js";
 
+export { useSideRail } from "./use-side-rail.js";
+
 export { useWindowSizeClass } from "./use-window-size-class.js";
 
 export { Video } from "./video.js";

@@ -1,6 +1,6 @@
 // tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
 
-import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
+import { BAR_TITLE, useBarScheme, useColors, useSideRail } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
@@ -73,6 +73,7 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
+  const rail = useSideRail();
 
   return (
     <Stack
@@ -93,7 +94,7 @@ export function TabStack() {
       })}
     >
       {agentRouteBar(agentBarReads)}
-      {threadRouteBar()}
+      {threadRouteBar(rail)}
     </Stack>
   );
 }

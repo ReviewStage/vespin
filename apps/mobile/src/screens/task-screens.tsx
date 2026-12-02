@@ -212,6 +212,7 @@ import {
   useDockRoom,
   useMinute,
   useRowAsker,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
   WORDS_KIND,
@@ -265,6 +266,7 @@ import {
   useSplitPicked,
   useSplitSelection,
 } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
@@ -4369,6 +4371,7 @@ export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
   const colors = useColors();
+  const rail = useSideRail();
   const found = useFoundTask(id, workspace);
   // Note that the page's related tasks and agents are read once its push starts, so the push waits on the task as the list holds it alone (`useTaskOverview`).
   const pushStarted = usePushStarted();
@@ -4446,9 +4449,7 @@ export function TaskScreen() {
       <InlineBar chrome={chrome}>
         {menu === undefined || overview === undefined ? null : (
           <Stack.Toolbar placement="right">
-            <Stack.Toolbar.View>
-              <StackBarMenu menu={menu} />
-            </Stack.Toolbar.View>
+            {stackBarMenu(menu, rail)}
             {/* Note that New agent stands as a glyph before ⋯, as a split view's detail bar stands a page's main act; it is written after ⋯ because a right bar's first item stands at its edge. */}
             <Stack.Toolbar.Button
               icon={glyphSymbol(GLYPH.AGENT)}

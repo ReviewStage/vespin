@@ -119,11 +119,11 @@ import {
   RowList,
   Screen,
   STATUS_TONE,
-  StackBarMenu,
   ThreadRow,
   useColors,
   useFailureNotices,
   useMinute,
+  useSideRail,
   WORDS_EDGE,
   WordsRow,
   WriteNoteRow,
@@ -145,6 +145,7 @@ import {
   useReviewOptions,
 } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChapters } from "../pull-requests/use-pull-request-chapters.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -677,34 +678,35 @@ function ReviewBar({
  * place.
  */
 function PullRequestToolbar({ url }: { readonly url: string | undefined }) {
+  const rail = useSideRail();
+
   return (
     <Stack.Toolbar placement="right">
-      {/* Note that ⋯ is SwiftUI's own menu, as every other bar's ⋯ stands (`StackBarMenu`), dimmed until the pull request's address is read. */}
-      <Stack.Toolbar.View>
-        <StackBarMenu
-          menu={{
-            label: MENU_WORDS.MORE,
-            symbol: GLYPH.MORE,
-            choices: [],
-            disabled: url === undefined,
-            actions:
-              url === undefined
-                ? []
-                : [
-                    {
-                      label: MENU_WORDS.COPY_GITHUB_LINK,
-                      symbol: GLYPH.LINK,
-                      onPress: () => copyLink(url),
-                    },
-                    {
-                      label: MENU_WORDS.OPEN_ON_GITHUB,
-                      symbol: GLYPH.OPEN_EXTERNALLY,
-                      onPress: () => openInSafari(url),
-                    },
-                  ],
-          }}
-        />
-      </Stack.Toolbar.View>
+      {/* Note that ⋯ stands as every pushed page's does (`stackBarMenu`), dimmed until the pull request's address is read. */}
+      {stackBarMenu(
+        {
+          label: MENU_WORDS.MORE,
+          symbol: GLYPH.MORE,
+          choices: [],
+          disabled: url === undefined,
+          actions:
+            url === undefined
+              ? []
+              : [
+                  {
+                    label: MENU_WORDS.COPY_GITHUB_LINK,
+                    symbol: GLYPH.LINK,
+                    onPress: () => copyLink(url),
+                  },
+                  {
+                    label: MENU_WORDS.OPEN_ON_GITHUB,
+                    symbol: GLYPH.OPEN_EXTERNALLY,
+                    onPress: () => openInSafari(url),
+                  },
+                ],
+        },
+        rail,
+      )}
     </Stack.Toolbar>
   );
 }

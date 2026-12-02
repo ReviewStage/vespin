@@ -132,6 +132,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -1004,6 +1005,8 @@ type ThreadBarItems = {
   readonly previous: (() => void) | undefined;
   readonly next: (() => void) | undefined;
   readonly menu: BarMenu;
+  /** Whether the window stands its bars as a side rail (`useSideRail`), where ⋯ stands as the bar's own menu. */
+  readonly rail: boolean;
 };
 
 /**
@@ -1014,12 +1017,12 @@ type ThreadBarItems = {
  * stands dimmed rather than gone, so the other one never moves under the
  * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
  * is, because a top bar loads an `xcasset` as a React Native image, which
- * drew our Lucide symbol sets as empty glass. Note that ⋯ is the bar's own
- * menu (`stackBarMenu`) rather than SwiftUI's hosted in it, because the
- * folded iPhone Duo stands a pushed page's bar as a rail that drops a hosted
- * view, so the thread's Remind me, Resolve and read mark stood nowhere.
+ * drew our Lucide symbol sets as empty glass. Note that ⋯ stands as every
+ * pushed page's does (`stackBarMenu`): SwiftUI's menu, or the bar's own where
+ * the window stands a side rail, as the folded iPhone Duo's, which drops a
+ * hosted view.
  */
-function threadBar({ previous, next, menu }: ThreadBarItems) {
+function threadBar({ previous, next, menu, rail }: ThreadBarItems) {
   return (
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Button
@@ -1038,7 +1041,7 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
       >
         {STEP_WORDS.NEXT}
       </Stack.Toolbar.Button>
-      {stackBarMenu(menu)}
+      {stackBarMenu(menu, rail)}
     </Stack.Toolbar>
   );
 }
@@ -1059,10 +1062,10 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
  * no press while a push slides and the page's own replace them as it
  * mounts, so a dimmed stand-in would only light up under the reader's eye.
  */
-export function threadRouteBar() {
+export function threadRouteBar(rail: boolean) {
   return (
     <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
-      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING })}
+      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING, rail })}
     </Stack.Screen>
   );
 }
@@ -1257,6 +1260,7 @@ function ThreadDetail({
 
   // Note that a pushed thread stands its arrows' steps for the iPad's K and J while it's the screen in front; a split view's list stands its own (`InboxSplitScreen`).
   const focused = useIsFocused();
+  const rail = useSideRail();
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
@@ -1306,7 +1310,7 @@ function ThreadDetail({
 
   const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
 
-  // Note that a compact window's ⋯ is the stack bar's own menu (`threadBar`), headed by the thread's path over its task and agent, then the thread's acts and menus, as a split view's bar stands them.
+  // Note that a compact window's ⋯ is headed by the thread's path over its task and agent, then the thread's acts and menus, as a split view's bar stands them.
   const compactMenu: BarMenu = {
     label: menu.label,
     symbol: menu.symbol,
@@ -1500,6 +1504,7 @@ function ThreadDetail({
         previous: stepOf(place.steps.previous),
         next: stepOf(place.steps.next),
         menu: compactMenu,
+        rail,
       })}
       <GlassDock
         bar={
@@ -2548,6 +2553,7 @@ export function InboxThreadScreen() {
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined ? undefined : id;
 
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
+  const rail = useSideRail();
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.THREAD, listed !== undefined);
 
@@ -2559,7 +2565,7 @@ export function InboxThreadScreen() {
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED })}
+          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
           <Screen>
             <ThreadNotDrawn feed={feed} onRetry={retry} />
           </Screen>
