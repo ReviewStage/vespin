@@ -28,9 +28,9 @@ import type { HeldKeptStore } from "./held-kept.js";
 import type { ListMove } from "./list-moves.js";
 import {
   agentPullRequests,
-  keptPullRequests,
   type ListDrawing,
   type PullRequestListing,
+  pullRequestRefusals,
   type RepositoryPullRequestKey,
   repositoryPullRequestParts,
 } from "./pull-request-parts.js";
@@ -379,7 +379,7 @@ function repositorySubject(
           poll ? live.poll(after) : Effect.succeed(live.first()),
         accountId: () => "user-reader",
       },
-      kept: options.held === undefined ? undefined : keptPullRequests(options.held),
+      refusals: pullRequestRefusals(options.held),
       tell: {
         [LIVE_READ.REPOSITORY_PULL_REQUEST]: telling(LIVE_READ.REPOSITORY_PULL_REQUEST),
         [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: telling(
@@ -617,14 +617,13 @@ it.effect(
 );
 
 it.effect(
-  "a refusal heard on one part stands every part a window holds of that pull request as the refusal, what it drew before among them",
+  "a refusal heard on one part stands every part a window holds of that pull request as the refusal, what it drew before among them, on a host that keeps nothing too",
   () =>
     Effect.gen(function* () {
       const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
       const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
 
       const open = yield* repositorySubject(new Set(), {
-        held: memoryHeldKept(),
         refusing: new Set([PULL_REQUEST_PART.CHECKS]),
       });
 

@@ -17,8 +17,8 @@ import { pushedFailure, pushLive } from "./live-push.js";
 import {
   isDenied,
   KEPT_PULL_REQUEST_READ,
-  type KeptPullRequests,
   keptKeyOf,
+  type PullRequestRefusals,
   type RepositoryPullRequestKey,
 } from "./pull-request-parts.js";
 
@@ -56,8 +56,8 @@ export interface ChaptersFollowDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>) => void;
-  /** How the account keeps the pull requests' parts across a launch (`keptPullRequests`), on a platform that keeps them; none keeps nothing past the session. */
-  readonly kept?: KeptPullRequests | undefined;
+  /** The pull requests refused this session, and where their chapters are kept (`pullRequestRefusals`), shared with the parts; none refuses and keeps nothing. */
+  readonly refusals?: PullRequestRefusals | undefined;
 }
 
 /** How many pull requests' chapters are kept across a launch, those opened most recently. */
@@ -103,7 +103,7 @@ function followChapters(
     const drawn = pullRequestChaptersOfLive(rows, key.number, generator);
 
     // Note that chapters of a pull request refused this session stand as the refusal, whatever an answer still on its way says.
-    if (dependencies.kept?.refused(key) === true) answers.refused();
+    if (dependencies.refusals?.refused(key) === true) answers.refused();
     else if ("failure" in drawn) answers.unanswered();
     else answers.answered(drawn);
   };
@@ -114,8 +114,8 @@ function followChapters(
         ? dependencies.seal(key, poll, userId, after).pipe(
             // Note that a refusal saying the reader may no longer read the pull request lets go of every part of it the device kept, not only its chapters, whichever window asked.
             Effect.tap((sealed) =>
-              dependencies.kept !== undefined && "failure" in sealed && isDenied(sealed)
-                ? dependencies.kept.refuse(key)
+              dependencies.refusals !== undefined && "failure" in sealed && isDenied(sealed)
+                ? dependencies.refusals.refuse(key)
                 : Effect.void,
             ),
             Effect.map((sealed) => {
@@ -164,14 +164,17 @@ export function heldRepositoryChapters(
       gate: dependencies.gate,
       follow: (key, answers) => followChapters(dependencies, key, answers),
       tell: dependencies.tell,
-      kept: dependencies.kept === undefined ? undefined : keptChapters(dependencies.kept.store),
+      kept:
+        dependencies.refusals?.store === undefined
+          ? undefined
+          : keptChapters(dependencies.refusals.store),
     }),
     // Note that a Try again asks a pull request refused this session anew, as its parts' does.
     (slice) => ({
       ...slice,
       retry: (key: RepositoryPullRequestKey) =>
         Effect.andThen(
-          Effect.sync(() => dependencies.kept?.asked(key)),
+          Effect.sync(() => dependencies.refusals?.asked(key)),
           slice.retry(key),
         ),
     }),
