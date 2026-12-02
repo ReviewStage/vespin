@@ -99,7 +99,7 @@ export function PullRequestFilesScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       >
-        {/* Note that the field stands under the title rather than tucking away, as the relation picker's does, so the bar follows the list and the rows pass under the field inside the system's scroll edge. */}
+        {/* Note that the field stands under the title rather than tucking away, as the relation picker's does, so the bar follows the list and the rows pass under the field inside the system's hard scroll edge (`searchStands`). */}
         <Stack.SearchBar
           placeholder={FILES_WORDS.FIND}
           hideWhenScrolling={false}
@@ -145,6 +145,7 @@ export function PullRequestFilesScreen() {
       <Screen>
         <RowList
           look={LIST_LOOK.PLAIN}
+          searchStands
           searched={search}
           empty={empty}
           onRefresh={changes.refresh}

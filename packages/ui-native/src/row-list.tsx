@@ -48,6 +48,7 @@ import {
   rotationEffect,
   scrollContentBackground,
   scrollDismissesKeyboard,
+  scrollEdgeEffectStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
 import { searchTokens } from "@repo/features/search-tokens";
@@ -244,6 +245,8 @@ type RowListProps = {
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
   /** Whether its rows stand still on the screen as rows land above them (`holdsPlace`), for a list that grows at its top while it is read, such as the Inbox. */
   readonly holdsRows?: boolean | undefined;
+  /** Whether a search field stands in the bar over it (`hideWhenScrolling` off), as a pull request's Find a file does, so its top edge is the system's hard one, which hides the rows scrolled under the field's glass where the soft one let their words show through in dark. */
+  readonly searchStands?: boolean | undefined;
   /**
    * The rows it lists, by their keys, first to last, newest first, where rows
    * land at its top while the reader reads further down, as a page of runs or
@@ -392,6 +395,7 @@ export function RowList({
   empty,
   onChooseStart,
   holdsRows = false,
+  searchStands = false,
   newAbove,
   children,
 }: RowListProps) {
@@ -509,6 +513,7 @@ export function RowList({
         scrollDismissesKeyboard("immediately"),
         // Note that the stack's bar follows the list, so a tab root's large title collapses as it scrolls. Its top edge effect is the system's automatic one, as the HIG asks: soft where nothing pins, and the more opaque edge under a plain list's pinned section header, which the system draws attached to the bar, as Contacts' and Music's are. A forced soft edge left a pinned header standing over the rows under it.
         stackScrollEdge(),
+        ...(searchStands ? [scrollEdgeEffectStyle("hard", "top")] : []),
         ...(holds ? [holdsPlace()] : []),
         ...(newAbove === undefined ? [] : [landed.scroll]),
         ...(onRefresh === undefined || choosing !== undefined ? [] : [refreshable(onRefresh)]),
