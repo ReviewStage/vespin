@@ -38,15 +38,18 @@ export function readAppGroupFile(name: AppGroupFile): string | undefined {
   }
 }
 
-export function removeAppGroupFile(name: AppGroupFile): void {
+/** Removes the file named, where it stands; whether this call removed it, rather than finding it gone. */
+export function removeAppGroupFile(name: AppGroupFile): boolean {
   const file = groupFile(name);
 
-  if (file?.exists !== true) return;
+  if (file?.exists !== true) return false;
 
-  // Note that an extension may remove the file between the check and the delete, which leaves it removed as asked.
+  // Note that an extension may remove the file between the check and the delete, which leaves it removed as asked, though not by this call.
   try {
     file.delete();
+
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
