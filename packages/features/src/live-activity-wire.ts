@@ -11,8 +11,9 @@
  * milliseconds in a JSON number, never a date, since ActivityKit decodes a
  * Swift `Date` as seconds since 2001; the widget converts it itself.
  *
- * The running agents are drawn by the Managers they work under
- * (`managers`, `others`), which builds from before them never read: a
+ * The running agents are drawn by the Managers they work under, and those
+ * under none by themselves (`managers`, `unmanaged`), which builds from
+ * before them never read: a
  * Swift `Codable` decode passes over a key it does not name, so the state
  * gains them as optional keys and keeps carrying the agents those builds
  * draw, and a build that reads them takes a state without them as one from
@@ -41,8 +42,10 @@ export const LIVE_ACTIVITY_BOUNDS = {
   MAX_AGENTS: 3,
   /** The most characters of an agent's title the content state carries; Apple caps a Live Activity's payload at 4 KB. */
   MAX_TITLE_CHARS: 80,
-  /** The most rows the Managers take, the "Other agents" row among them: as many as the Lock Screen's height fits. */
+  /** The most rows the Managers take: as many as the Lock Screen's height fits. */
   MAX_MANAGER_ROWS: 4,
+  /** The most rows a list holding an agent's own row takes, Managers' among them: an agent's row stands taller, by its Stop, so three of them fill the Lock Screen as they always have. */
+  MAX_ROWS_WITH_AGENTS: 3,
 } as const;
 
 /** One running agent as the activity lists it. */
@@ -75,12 +78,15 @@ export type LiveActivityManager = typeof liveActivityManagerSchema.Type;
 /**
  * The activity's content state: how many of the member's agents run, how
  * many asks wait on them, and up to `LIVE_ACTIVITY_BOUNDS.MAX_AGENTS` of
- * the running agents, the newest turn first; and the Managers those agents
- * work under, the busiest first, with how many work under none the member
- * sees, in at most `LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS` rows between
- * them. A Manager past the rows is drawn in none, its agents counted in
- * `running` alone. The end's state runs none and lists none; the widget
- * says it is done on its own.
+ * the running agents, the newest turn first; and, where any of them works
+ * under a Manager the member sees, those Managers, the busiest first, in at
+ * most `LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS` rows, then the agents under
+ * none, the newest turn first, each its own row, while the rows number
+ * fewer than `LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS`. What the rows
+ * leave out is counted in `running` alone. A member none of whose running
+ * agents works under a Manager is sent neither, and the widget lists
+ * `agents` as it always has. The end's state runs none and lists none; the
+ * widget says it is done on its own.
  */
 export const liveActivityContentStateSchema = EffectSchema.Struct({
   running: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
@@ -88,14 +94,18 @@ export const liveActivityContentStateSchema = EffectSchema.Struct({
   agents: EffectSchema.Array(liveActivityAgentSchema).check(
     EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_AGENTS),
   ),
-  /** The Managers the running agents work under, each a row; absent from a service before them. */
+  /** The Managers the running agents work under, each a row; absent from a service before them, and where none of them works under one. */
   managers: EffectSchema.optionalKey(
     EffectSchema.Array(liveActivityManagerSchema).check(
       EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS),
     ),
   ),
-  /** How many of the running agents work under no Manager the member sees, the "Other agents" row; absent beside an absent `managers`. */
-  others: EffectSchema.optionalKey(EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0))),
+  /** The running agents under no Manager the member sees, each its own row after the Managers', the newest turn first; absent beside an absent `managers`. */
+  unmanaged: EffectSchema.optionalKey(
+    EffectSchema.Array(liveActivityAgentSchema).check(
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS),
+    ),
+  ),
 });
 
 export type LiveActivityContentState = typeof liveActivityContentStateSchema.Type;

@@ -6,11 +6,12 @@
 // newest turn's time while any works, which the system advances itself, so
 // the island shows work moving. The expanded one and the Lock Screen list
 // the Managers the running agents work under, up to four rows, each with
-// its face, its name, and how many of its agents are working, and one
-// "Other agents" row for those under no Manager the member sees
-// (`WorkRowList`). An activity a service from before Managers pushed lists
-// up to three agents instead, each with its title, the time its turn has
-// run, and Stop (`StopAgentIntent`). Every such time is an `ElapsedTime`, which fits its
+// its face, its name, and how many of its agents are working, then the
+// agents under no Manager the member sees, each its own row while three
+// rows leave room (`ManagedList`); where none works under a Manager, or a
+// service from before Managers pushed it, they list up to three agents,
+// each with its title, the time its turn has run, and Stop
+// (`StopAgentIntent`). Every such time is an `ElapsedTime`, which fits its
 // widest reading and reads hours and minutes once the screen dims. While
 // agents work the count stands as words alone, with no mark beside it,
 // since a Live Activity runs no animation of its own and a still working
@@ -97,9 +98,9 @@ struct ActivityContentView: View {
     case .small:
       VStack(alignment: .leading, spacing: 2) {
         CountLabel(state: state)
-        if let row = state.workRows?.first {
-          Text(row.name).font(.caption).lineLimit(1)
-          Text(row.workingText).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+        if let manager = state.managers?.first {
+          Text(manager.name).font(.caption).lineLimit(1)
+          Text(manager.workingText).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
         } else if let agent = state.agents.first {
           Text(agent.title).font(.caption).lineLimit(1)
           ElapsedTime(start: agent.turnStart, fields: ElapsedTime.Fields.row, alignment: .leading)
@@ -112,7 +113,7 @@ struct ActivityContentView: View {
     default:
       // Note that once none works the header stands alone, in the same row as while agents work, so the done mark and the asks stand where the count and the asks stood, centered top to bottom by the even padding.
       // Note that the rows stand closer under the header while a Manager's are drawn, so four of them and the header fit the Lock Screen's 160 points.
-      VStack(alignment: .leading, spacing: state.workRows == nil ? 10 : 8) {
+      VStack(alignment: .leading, spacing: state.managers == nil ? 10 : 8) {
         HeaderRow(state: state)
         if state.running > 0 {
           RunningRows(state: state)
@@ -189,56 +190,56 @@ struct WaitingLabel: View {
   }
 }
 
-/// The rows the running agents stand in: their Managers' and "Other agents", or, from a service before Managers, the agents themselves.
+/// The rows the running agents stand in: their Managers' and then those under none, or, where none works under a Manager or from a service before Managers, the agents themselves.
 struct RunningRows: View {
   let state: AgentsActivityAttributes.ContentState
 
   var body: some View {
-    if let rows = state.workRows {
-      WorkRowList(rows: rows)
+    if let managers = state.managers {
+      ManagedList(managers: managers, agents: state.unmanaged ?? [])
     } else {
       AgentList(state: state)
     }
   }
 }
 
-/// The Managers the running agents work under, the busiest first, and "Other agents" last.
-struct WorkRowList: View {
-  /// The room between two rows, in points.
+/// The Managers the running agents work under, the busiest first, then the agents under none, each its own row, as many as the Lock Screen's height fits (`LIVE_ACTIVITY_BOUNDS`).
+struct ManagedList: View {
+  /// The most rows of Managers alone, and of a list holding an agent's row, whose Stop stands it taller.
+  static let mostManagers = 4
+  static let mostWithAgents = 3
+  /// The room between two Managers' rows, in points; an agent's row keeps its own (`AgentList.spacing`), so its Stop's target reaches halfway into the gap.
   static let spacing: CGFloat = 6
 
-  let rows: [WorkRow]
+  let managers: [AgentsActivityAttributes.Manager]
+  let agents: [AgentsActivityAttributes.Agent]
 
   var body: some View {
-    VStack(spacing: Self.spacing) {
-      ForEach(rows) { row in
-        WorkRowView(row: row)
+    VStack(spacing: agents.isEmpty ? Self.spacing : AgentList.spacing) {
+      ForEach(managers.prefix(Self.mostManagers)) { manager in
+        ManagerRow(manager: manager)
+      }
+      ForEach(agents.prefix(max(0, Self.mostWithAgents - managers.count))) { agent in
+        AgentRow(agent: agent)
       }
     }
   }
 }
 
-/// One row: the Manager's face, or the agents' HardHat for "Other agents", its name, and how many of its agents are working. Note that it holds no Stop, since a Manager's row stands for several agents.
-struct WorkRowView: View {
-  let row: WorkRow
+/// One Manager's row: its face, its name, and how many of its agents are working. Note that it holds no Stop, since it stands for several agents.
+struct ManagerRow: View {
+  /// A face's side, in points: a sidebar row's.
+  static let faceSide: CGFloat = 20
+
+  let manager: AgentsActivityAttributes.Manager
 
   var body: some View {
     HStack(spacing: 8) {
-      Group {
-        if let face = row.face {
-          ManagerFaceMark(face: face, size: WorkRow.faceSide)
-        } else {
-          Image("HardHat")
-            .font(.system(size: WorkRow.faceSide * ManagerFaceMark.glyphScale))
-            .foregroundStyle(.secondary)
-            .frame(width: WorkRow.faceSide, height: WorkRow.faceSide)
-        }
-      }
-      .accessibilityHidden(true)
-      Text(row.name).font(.subheadline.weight(.medium)).lineLimit(1)
+      ManagerFaceMark(face: manager.face, size: Self.faceSide).accessibilityHidden(true)
+      Text(manager.name).font(.subheadline.weight(.medium)).lineLimit(1)
       Spacer(minLength: 4)
-      Text(row.workingText)
-        .contentTransition(.numericText(value: Double(row.working)))
+      Text(manager.workingText)
+        .contentTransition(.numericText(value: Double(manager.working)))
         .font(.caption)
         .monospacedDigit()
         .foregroundStyle(.secondary)
@@ -249,9 +250,8 @@ struct WorkRowView: View {
 
 /// A Manager's face, as the app draws it (`@repo/ui-native`'s `ManagerFace`), at rest: its character, one vector picture of the catalog in its color, or its emoji on a disc of its color's fill, inside a hairline in the light. A character or a color this build does not know draws as the set's first, as the app reads one.
 struct ManagerFaceMark: View {
-  /// How much of the disc an emoji fills, and of the seat a glyph is set at, as the app's faces do.
+  /// How much of the disc an emoji fills, as the app's faces do.
   static let emojiScale: CGFloat = 0.62
-  static let glyphScale: CGFloat = 0.8
 
   @Environment(\.colorScheme) private var scheme
   let face: AgentsActivityAttributes.Face
@@ -455,33 +455,12 @@ struct RunningCount: View {
 
 // MARK: - The state as drawn
 
-/// One row the running agents stand in: a Manager's, or "Other agents" for those under no Manager the member sees, which wears no face.
-struct WorkRow: Identifiable, Hashable {
-  /// The most rows drawn, as many as the Lock Screen's height fits (`LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS`).
-  static let most = 4
-  /// A face's side, in points: a sidebar row's.
-  static let faceSide: CGFloat = 20
-
-  let id: String
-  let name: String
-  let face: AgentsActivityAttributes.Face?
-  let working: Int
-
+extension AgentsActivityAttributes.Manager {
   /// How many of its agents are working, in the count's words.
   var workingText: String { "\(working) working" }
 }
 
 extension AgentsActivityAttributes.ContentState {
-  /// The rows the running agents stand in, their Managers' first and "Other agents" last; none from a service before Managers, whose state lists the agents instead.
-  var workRows: [WorkRow]? {
-    guard let managers else { return nil }
-    let others = self.others ?? 0
-    let managed = managers.map { WorkRow(id: $0.id, name: $0.name, face: $0.face, working: $0.working) }
-    let unmanaged = others > 0 ? [WorkRow(id: "others", name: "Other agents", face: nil, working: others)] : []
-
-    return Array((managed + unmanaged).prefix(WorkRow.most))
-  }
-
   /// The count's words: how many are working, or that they all finished.
   var countText: String { running > 0 ? "\(running) working" : "Done" }
 
@@ -517,19 +496,25 @@ extension AgentsActivityAttributes.ContentState {
         id: "a3", title: "Resend expired invites",
         startedAt: Date.now.addingTimeInterval(-8).timeIntervalSince1970 * 1000),
     ])
-  /// Four rows, as many as stand: Managers in a character's face and an emoji's, and the agents under none.
+  /// Managers in a character's face and an emoji's, then an agent under none, in its own row.
   fileprivate static let managed = Self(
-    running: 5, waiting: 1, agents: working.agents,
+    running: 4, waiting: 1, agents: working.agents,
+    managers: [
+      .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
+      .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
+    ],
+    unmanaged: [working.agents[2]])
+  /// Four Managers, as many rows as stand, and no agent under none.
+  fileprivate static let managersOnly = Self(
+    running: 5, waiting: 0, agents: working.agents,
     managers: [
       .init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2),
       .init(id: "m2", name: "Docs manager", face: .init(character: "mug", color: "green"), working: 1),
-      .init(id: "m3", name: "Launch desk", face: .init(character: "ghost", color: "pink", emoji: "🚀"), working: 1),
+      .init(id: "m3", name: "Triage manager", face: .init(character: "ghost", color: "purple", emoji: "🧭"), working: 1),
+      .init(id: "m4", name: "Alerts manager", face: .init(character: "planet", color: "orange"), working: 1),
     ],
-    others: 1)
-  fileprivate static let waitingOnYou = Self(
-    running: 2, waiting: 1, agents: Array(working.agents.prefix(2)),
-    managers: [.init(id: "m1", name: "Release manager", face: .init(character: "planet", color: "blue"), working: 2)],
-    others: 0)
+    unmanaged: [])
+  fileprivate static let waitingOnYou = Self(running: 2, waiting: 1, agents: Array(working.agents.prefix(2)))
   /// Turns past an hour, the newest 22 hours and 38 minutes in, where the timers read their widest.
   fileprivate static let longRunning = Self(
     running: 2, waiting: 1,
@@ -541,13 +526,14 @@ extension AgentsActivityAttributes.ContentState {
         id: "a5", title: "Watch the release",
         startedAt: Date.now.addingTimeInterval(-(23 * 3600 + 59 * 60)).timeIntervalSince1970 * 1000),
     ])
-  fileprivate static let done = Self(running: 0, waiting: 0, agents: [], managers: [], others: 0)
+  fileprivate static let done = Self(running: 0, waiting: 0, agents: [])
 }
 
 #Preview("Lock Screen", as: .content, using: AgentsActivityAttributes()) {
   AgentsLiveActivity()
 } contentStates: {
   AgentsActivityAttributes.ContentState.managed
+  AgentsActivityAttributes.ContentState.managersOnly
   AgentsActivityAttributes.ContentState.working
   AgentsActivityAttributes.ContentState.waitingOnYou
   AgentsActivityAttributes.ContentState.longRunning
@@ -573,6 +559,7 @@ extension AgentsActivityAttributes.ContentState {
   AgentsLiveActivity()
 } contentStates: {
   AgentsActivityAttributes.ContentState.managed
+  AgentsActivityAttributes.ContentState.managersOnly
   AgentsActivityAttributes.ContentState.working
   AgentsActivityAttributes.ContentState.waitingOnYou
   AgentsActivityAttributes.ContentState.longRunning

@@ -10,8 +10,9 @@
  * the running agents, the newest turn first, each with its name and when its
  * turn started, which builds from before Managers draw, and the Managers
  * those agents work under (`readAgentManagers`), each with its face, its
- * name, and how many of them work, the busiest first, and how many work
- * under none the member sees, as "Other agents". Note that no agent's current step is carried: it changed
+ * name, and how many of them work, the busiest first, then the agents
+ * under none the member sees, each its own row as before; a member none of
+ * whose agents works under a Manager is sent the agents alone. Note that no agent's current step is carried: it changed
  * more often than Apple's push budget allows, so it stood stale, and it put
  * the work's words on a locked phone.
  * Each phone that registered its tokens is then pushed what it lacks: a
@@ -134,13 +135,7 @@ const LIVE_ACTIVITY_PUSH = {
 } as const;
 
 /** The state an end to a phone set to never take a push carries: nothing of what ran after it was set so. */
-const NOTHING_SHOWN: LiveActivityContentState = {
-  running: 0,
-  waiting: 0,
-  agents: [],
-  managers: [],
-  others: 0,
-};
+const NOTHING_SHOWN: LiveActivityContentState = { running: 0, waiting: 0, agents: [] };
 
 /** What the start's alert says under the newest agent's name. */
 const START_ALERT_BODY = "Started working.";
@@ -179,11 +174,20 @@ function listedAgents(userId: string, running: readonly RunningAgentTurn[]) {
 
 /**
  * The Managers the running agents work under, each a row with how many of
- * them work under it, the busiest first, and how many work under none the
- * member sees, which take one row of their own; a Manager past the rows is
- * left out, its agents counted in the state's `running` alone.
+ * them work under it, the busiest first, then the agents under none the
+ * member sees, each its own row, the newest turn first, while the rows
+ * leave room (`LIVE_ACTIVITY_BOUNDS`); none of either where no running agent
+ * works under a Manager, so the widget lists the agents as it always has.
+ * What the rows leave out is counted in the state's `running` alone.
  */
-function managerRowsOf(userId: string, running: readonly RunningAgentTurn[]) {
+function managerRowsOf(
+  userId: string,
+  running: readonly RunningAgentTurn[],
+): Effect.Effect<
+  Pick<LiveActivityContentState, "managers" | "unmanaged">,
+  StoreFailure,
+  DatabaseServices
+> {
   return Effect.gen(function* () {
     const managerOf = yield* readAgentManagers(
       userId,
@@ -191,13 +195,13 @@ function managerRowsOf(userId: string, running: readonly RunningAgentTurn[]) {
     );
 
     const rows = new Map<string, LiveActivityManager>();
-    let others = 0;
+    const loose: RunningAgentTurn[] = [];
 
     for (const turn of running) {
       const manager = managerOf.get(turn.agentId);
 
       if (manager === undefined) {
-        others += 1;
+        loose.push(turn);
         continue;
       }
 
@@ -215,11 +219,16 @@ function managerRowsOf(userId: string, running: readonly RunningAgentTurn[]) {
       );
     }
 
-    const room = LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS - (others > 0 ? 1 : 0);
-    // Note that the sort is stable, so Managers as busy as each other keep the order of their newest turns.
-    const managers = [...rows.values()].sort((a, b) => b.working - a.working).slice(0, room);
+    if (rows.size === 0) return {};
 
-    return { managers, others };
+    // Note that the sort is stable, so Managers as busy as each other keep the order of their newest turns.
+    const managers = [...rows.values()]
+      .sort((a, b) => b.working - a.working)
+      .slice(0, LIVE_ACTIVITY_BOUNDS.MAX_MANAGER_ROWS);
+
+    const room = Math.max(0, LIVE_ACTIVITY_BOUNDS.MAX_ROWS_WITH_AGENTS - managers.length);
+
+    return { managers, unmanaged: yield* listedAgents(userId, loose.slice(0, room)) };
   });
 }
 

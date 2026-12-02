@@ -6,8 +6,9 @@
 // copies it beside the widget's Swift. The content state is the payload
 // `@repo/features/live-activity-wire` declares, key for key. Note that an
 // instant is epoch milliseconds, because ActivityKit decodes a `Date` as
-// seconds since 2001. The Managers and the "Other agents" count are optional,
-// since an activity a service from before them started carries neither.
+// seconds since 2001. The Managers and the agents under none are optional,
+// since an activity a service from before them started carries neither, and
+// a member none of whose agents works under a Manager is sent neither.
 
 import ActivityKit
 import Foundation
@@ -20,10 +21,10 @@ struct AgentsActivityAttributes: ActivityAttributes {
     var waiting: Int
     /// Up to three running agents, the newest turn first.
     var agents: [Agent]
-    /// The Managers the running agents work under, the busiest first; none from a service before them.
+    /// The Managers the running agents work under, the busiest first; none from a service before them, or where none of them works under one.
     var managers: [Manager]?
-    /// How many of the running agents work under no Manager the member sees.
-    var others: Int?
+    /// The running agents under no Manager the member sees, each its own row after the Managers', the newest turn first.
+    var unmanaged: [Agent]?
   }
 
   struct Agent: Codable, Hashable, Identifiable {

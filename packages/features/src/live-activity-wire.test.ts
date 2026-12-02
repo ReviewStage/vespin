@@ -30,7 +30,7 @@ describe("liveActivityContentStateSchema", () => {
           working: 1,
         },
       ],
-      others: 1,
+      unmanaged: [{ id: "agent-2", title: "Resend invites", startedAt: 1_762_794_000_000 }],
     });
 
     expect(JSON.parse(JSON.stringify(encoded))).toStrictEqual({
@@ -52,7 +52,7 @@ describe("liveActivityContentStateSchema", () => {
           working: 1,
         },
       ],
-      others: 1,
+      unmanaged: [{ id: "agent-2", title: "Resend invites", startedAt: 1762794000000 }],
     });
   });
 });

@@ -194,8 +194,6 @@ it.layer(getTestDB())("a member's live activity", (it) => {
               running: 1,
               waiting: 0,
               agents: [{ id: first.agentId, title: "Fix the refresh", startedAt: 0 }],
-              managers: [],
-              others: 1,
             },
             "stale-date": 900,
             alert: { title: "Fix the refresh", body: "Started working." },
@@ -230,8 +228,6 @@ it.layer(getTestDB())("a member's live activity", (it) => {
                 },
                 { id: first.agentId, title: "Fix the refresh", startedAt: 0 },
               ],
-              managers: [],
-              others: 2,
             },
             "stale-date": 960,
           },
@@ -247,7 +243,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           aps: {
             timestamp: 60,
             event: "end",
-            "content-state": { running: 0, waiting: 0, agents: [], managers: [], others: 0 },
+            "content-state": { running: 0, waiting: 0, agents: [] },
             "dismissal-date": 660,
           },
         });
@@ -262,7 +258,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
   );
 
   it.effect(
-    "the running agents are drawn by the Managers they work under, the busiest first, and those under none as one row",
+    "the running agents are drawn by the Managers they work under, the busiest first, then those under none by themselves",
     () => {
       const sender = recordingApnsSender();
 
@@ -278,20 +274,22 @@ it.layer(getTestDB())("a member's live activity", (it) => {
           managerAgentId: release.id,
           startedByAgentId: triage.id,
         });
-        yield* runningAgent(member, "Answer the reviewers");
+        const loose = yield* runningAgent(member, "Answer the reviewers");
 
         yield* refreshLiveActivity(member, LIVE_ACTIVITY_CAUSE.ROUTINE);
         const state = said(sender.sent[0]).aps["content-state"];
         assert.ok(state);
         assert.deepEqual(
-          { running: state.running, managers: state.managers, others: state.others },
+          { running: state.running, managers: state.managers, unmanaged: state.unmanaged },
           {
             running: 4,
             managers: [
               { id: release.id, name: "Release desk", face: release.face, working: 2 },
               { id: triage.id, name: "Triage desk", face: triage.face, working: 1 },
             ],
-            others: 1,
+            unmanaged: [
+              { id: loose.agentId, title: "Answer the reviewers", startedAt: loose.startedAt },
+            ],
           },
         );
       }).pipe(Effect.provide(sender.layer));
@@ -601,13 +599,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         yield* refreshLiveActivity(member, LIVE_ACTIVITY_CAUSE.ROUTINE);
         assert.deepEqual(events(sender.sent), ["start", "end"]);
         const end = said(sender.sent[1]).aps;
-        assert.deepEqual(end["content-state"], {
-          running: 0,
-          waiting: 0,
-          agents: [],
-          managers: [],
-          others: 0,
-        });
+        assert.deepEqual(end["content-state"], { running: 0, waiting: 0, agents: [] });
         // Note that it leaves the lock screen at once, since the turn still runs and "Done" would say it finished.
         assert.equal(end["dismissal-date"], end.timestamp);
       }).pipe(Effect.provide(sender.layer));
@@ -632,8 +624,6 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         running: 0,
         waiting: 0,
         agents: [],
-        managers: [],
-        others: 0,
       });
       const [ended] = yield* listLiveActivityPhones(member);
       assert.equal(ended?.startedAt, null);

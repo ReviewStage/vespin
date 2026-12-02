@@ -32,7 +32,11 @@ import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SERVICE_ORIGIN } from "../host/compose-mobile.js";
 import { APP_VERSION, useHostActs } from "../host/host-provider.js";
-import { LAUNCH_LIVE_ACTIVITY, launchLiveActivity } from "../host/launch-arguments.js";
+import {
+  LAUNCH_LIVE_ACTIVITY,
+  type LaunchLiveActivity,
+  launchLiveActivity,
+} from "../host/launch-arguments.js";
 import { registeredPushDevice, useFixtureRun, usePushDeviceKey } from "../push-device.js";
 import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 
@@ -40,36 +44,52 @@ import { type KeptPhone, liveActivityModule } from "./live-activity-module.js";
 const FIXTURE_TURN_AGES = { REFRESH: 94_000, ACTIVITIES: 612_000, INVITES: 8_000 } as const;
 
 /** The fixture's activity once none works, as the service's end leaves it: none running, none listed, and the working fixture's one ask still waiting, so both of the header's labels stand where they stood. */
-const FIXTURE_DONE_STATE: LiveActivityContentState = {
-  running: 0,
-  waiting: 1,
-  agents: [],
-  managers: [],
-  others: 0,
-};
+const FIXTURE_DONE_STATE: LiveActivityContentState = { running: 0, waiting: 1, agents: [] };
+
+/** The fixture's three agents, the newest turn first, as of `now`. */
+function fixtureAgents(now: number): LiveActivityContentState["agents"] {
+  return [
+    {
+      id: "fixture-live-activity-invites",
+      title: "Resend expired invites",
+      startedAt: now - FIXTURE_TURN_AGES.INVITES,
+    },
+    {
+      id: "fixture-live-activity-refresh",
+      title: "Fix the token refresh",
+      startedAt: now - FIXTURE_TURN_AGES.REFRESH,
+    },
+    {
+      id: "fixture-live-activity-activities",
+      title: "Add Live Activities",
+      startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
+    },
+  ];
+}
+
+/** The fixture's activity with no agent under a Manager, as a member with none sees it: three agents working and one ask waiting, each agent its own row. */
+function fixtureAgentsState(now: number): LiveActivityContentState {
+  return { running: 3, waiting: 1, agents: fixtureAgents(now) };
+}
 
 /**
- * The fixture's activity: five agents working and one ask waiting, the
- * newest three listed, the newest turn first, as of `now`, under the inbox
- * fixture's Managers in their faces, one wearing an emoji in its place, and
- * one under none, so all four rows stand.
+ * The fixture's activity: four agents working and one ask waiting, under
+ * the inbox fixture's Managers in their faces, one wearing an emoji in its
+ * place, and the newest agent under none in a row of its own.
  */
 function fixtureContentState(now: number): LiveActivityContentState {
+  const agents = fixtureAgents(now);
+
   return {
-    running: 5,
+    running: 4,
     waiting: 1,
+    agents,
     managers: [
       {
         id: "fixture-live-activity-release-manager",
         name: "Release manager",
         face: { character: MANAGER_FACE_CHARACTER.PLANET, color: MANAGER_FACE_COLOR.BLUE },
         working: 2,
-      },
-      {
-        id: "fixture-live-activity-docs-manager",
-        name: "Docs manager",
-        face: { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.GREEN },
-        working: 1,
       },
       {
         id: "fixture-live-activity-triage-manager",
@@ -82,26 +102,16 @@ function fixtureContentState(now: number): LiveActivityContentState {
         working: 1,
       },
     ],
-    others: 1,
-    agents: [
-      {
-        id: "fixture-live-activity-invites",
-        title: "Resend expired invites",
-        startedAt: now - FIXTURE_TURN_AGES.INVITES,
-      },
-      {
-        id: "fixture-live-activity-refresh",
-        title: "Fix the token refresh",
-        startedAt: now - FIXTURE_TURN_AGES.REFRESH,
-      },
-      {
-        id: "fixture-live-activity-activities",
-        title: "Add Live Activities",
-        startedAt: now - FIXTURE_TURN_AGES.ACTIVITIES,
-      },
-    ],
+    unmanaged: agents.slice(0, 1),
   };
 }
+
+/** The fixture's activity each launch asks for, as of `now`. */
+const FIXTURE_STATE = {
+  [LAUNCH_LIVE_ACTIVITY.WORKING]: fixtureContentState,
+  [LAUNCH_LIVE_ACTIVITY.AGENTS]: fixtureAgentsState,
+  [LAUNCH_LIVE_ACTIVITY.DONE]: () => FIXTURE_DONE_STATE,
+} as const satisfies Record<LaunchLiveActivity, (now: number) => LiveActivityContentState>;
 
 /** Logs what the service did not take of a token or an end; the next launch tells it again. */
 function logRefusal(answer: { readonly failure: string } | { readonly done: true }): void {
@@ -273,15 +283,14 @@ export function useLiveActivity(signedIn: boolean): void {
 
     const asked = launchLiveActivity();
 
-    const state =
-      asked === LAUNCH_LIVE_ACTIVITY.DONE ? FIXTURE_DONE_STATE : fixtureContentState(Date.now());
-
     // Note that the state is encoded through the service's own Schema, so the widget decodes the bytes a push would carry.
     const started =
       asked === undefined
         ? liveActivityModule.endAll()
         : liveActivityModule.startFixture(
-            JSON.stringify(Schema.encodeSync(liveActivityContentStateSchema)(state)),
+            JSON.stringify(
+              Schema.encodeSync(liveActivityContentStateSchema)(FIXTURE_STATE[asked](Date.now())),
+            ),
           );
 
     started.catch((cause: unknown) =>

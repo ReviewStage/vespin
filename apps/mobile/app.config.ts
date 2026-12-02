@@ -337,8 +337,7 @@ const APP_TARGET_INTENTS = [...LIVE_ACTIVITY_INTENTS, START_TASK_INTENT] as cons
 // ones, as the app's are: the Inbox's, the asks' Split, SquareCheck and
 // PenLine, as the app's Inbox row leads them, and a call's waveform, mutes,
 // and hang-up, as its card draws them, End call in the danger red; the
-// agents' working and done marks are the panel's own status marks, and the
-// HardHat their "Other agents" row leads with is the app's agent glyph; and
+// agents' working and done marks are the panel's own status marks; and
 // a Manager's faces are the app's own, with the hairline an emoji face's
 // disc wears in the light.
 const LIVE_ACTIVITY: AppExtension = {
@@ -369,7 +368,6 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
-    "HardHat",
     "Split",
     "SquareCheck",
     "PenLine",
