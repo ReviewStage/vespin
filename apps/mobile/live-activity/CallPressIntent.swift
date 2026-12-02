@@ -2,7 +2,7 @@
 //
 // The widget draws the buttons and the app runs them: iOS runs a
 // `LiveActivityIntent` in the app's process, so `app.config.ts` builds this
-// file into both targets, as it does `StopAgentIntent.swift`. A call keeps
+// file into both targets. A call keeps
 // the app running for as long as it stands (`UIBackgroundModes: audio`), so
 // the press needs no queue and no waiting: it pings the app's `LiveActivity`
 // module, which hands it to the call's JavaScript at once. Each button

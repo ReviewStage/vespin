@@ -252,9 +252,10 @@ export function useListNewAbove(
     });
   }, [keys, narrowing, seen, shown]);
 
+  // Note that the way up forgets the top it remembered, so where the list drawn anew rests is its top: a stack's bar keeps its large title folded, or stays hidden on the iPhone Duo, as the list is drawn anew under it, which stood the list past `LIST_AWAY` from the old top, so the reader read as still away and the count came back as rows landed.
   const onShow = useCallback(() => {
     setCounted(NONE);
-    setPlace((was) => (was.away ? { ...was, away: false } : was));
+    setPlace((was) => ({ ...was, top: undefined, away: false }));
     setDrawn((was) => was + 1);
   }, []);
 

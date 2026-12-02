@@ -239,11 +239,13 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const openModels = agent === undefined ? undefined : () => setShown(true);
   // Note that a regular window's model choices pop over from the model chip rather than rising as a sheet; with no chip standing they keep the sheet.
   const pops = regular && openModels !== undefined && pick.model !== undefined;
+  // Note that the composer is handed no chip while none draws, before the model is read or where it can't be changed, so at an accessibility size no empty line stands under the field where the chip's own would.
+  const chipped = pick.model !== undefined && openModels !== undefined;
   const chip = <AgentModelChip pick={pick} onOpen={openModels} />;
   const choices = agentModelChoices(pick, mode);
 
   return {
-    trailing: pops ? (
+    trailing: !chipped ? undefined : pops ? (
       <ModelChoicePopover
         chip={chip}
         presented={shown}

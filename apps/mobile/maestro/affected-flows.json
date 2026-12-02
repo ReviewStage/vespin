@@ -32,10 +32,15 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/maestro/agent-thinking.yaml",
+          "apps/mobile/maestro/answer.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
+          "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
+          "apps/mobile/maestro/subflows/inbox-scope.yaml",
+          "apps/mobile/maestro/tasks.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
@@ -52,8 +57,10 @@
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
+          "apps/mobile/maestro/subflows/open-foot-row.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
           "apps/mobile/src/app/(app)/_layout.tsx",
@@ -67,6 +74,7 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/thread-page.tsx",
@@ -93,7 +101,10 @@
       ],
       "flows": []
     },
-
+    {
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+    },
     {
       "paths": [
         "apps/mobile/src/app/(app)/settings/",
@@ -105,6 +116,10 @@
     {
       "paths": ["packages/ui-native/src/form-rows.tsx"],
       "flows": ["managers", "settings"]
+    },
+    {
+      "paths": ["packages/ui-native/src/icon-picker"],
+      "flows": ["managers", "tasks-headers"]
     },
     {
       "paths": [
@@ -507,7 +522,7 @@
         "apps/mobile/modules/live-activity/",
         "apps/mobile/live-activity/"
       ],
-      "flows": ["live-activity"]
+      "flows": ["live-activity", "live-activity-one"]
     },
     {
       "paths": [
@@ -542,10 +557,11 @@
     {
       "paths": [
         "packages/ui-native/src/accessibility.ts",
+        "packages/ui-native/src/column-width-model.ts",
         "packages/ui-native/src/font.ts",
         "packages/ui-native/src/text.tsx"
       ],
-      "flows": ["accessibility", "accessibility-ax3"]
+      "flows": ["accessibility", "accessibility-ax3", "ipad-accessibility"]
     }
   ]
 }

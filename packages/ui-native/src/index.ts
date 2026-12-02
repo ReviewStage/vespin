@@ -45,9 +45,7 @@ export {
   type ButtonLook,
   type ButtonSize,
   barPress,
-  CHIP_LOOK,
   Chip,
-  type ChipLook,
   type FieldAct,
   FieldChip,
   type FieldMenu,
@@ -100,6 +98,8 @@ export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-nam
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
+
+export { type ColumnWidth, listColumnWidth, PAGE_LEAST_WIDTH } from "./column-width-model.js";
 
 export {
   COMPOSER_LOOK,
@@ -174,6 +174,7 @@ export {
   type FeedCardThread,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
@@ -569,6 +570,7 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
+  useListColumnWidth,
 } from "./split-view.js";
 
 export {

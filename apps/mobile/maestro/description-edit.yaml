@@ -211,7 +211,11 @@ env:
 # stands in sight above the paragraph however tall the field grows. The
 # word is selected as a person selects without a double tap: a tap stands
 # the caret at the word, a tap on the caret opens the edit menu, and its
-# Select takes the word, so no step waits on a double tap's timing.
+# Select takes the word, so no step waits on a double tap's timing. Note
+# that a phone's next page stands the rest of the menu in a list that scrolls
+# in place, Format at its foot below the list's edge, where a tap falls
+# through onto the bar over the keyboard (the iPhone 18 Pro's Link), so the
+# list is dragged up from Look Up, inside it, until Format is drawn.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -250,6 +254,17 @@ env:
       notVisible: "Format"
     commands:
       - tapOn: "Next Page"
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            visible: "Look Up"
+          commands:
+            - swipe:
+                from:
+                  text: "Look Up"
+                direction: UP
+                duration: 800
+            - waitForAnimationToEnd
 - tapOn: "Format"
 - assertVisible: "Turn into"
 - waitForAnimationToEnd

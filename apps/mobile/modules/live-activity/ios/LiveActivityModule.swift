@@ -1,4 +1,4 @@
-// LiveActivityModule.swift -- the app's side of its Live Activities: the tokens the service pushes to, the agents' activity's end, the Stop button's send, and a fixture's activity started on the phone; a voice call's activity, started, set, and ended on the phone, and its presses; and the Inbox widget drawn again once the app moves its snapshot.
+// LiveActivityModule.swift -- the app's side of its Live Activities: the tokens the service pushes to, the agents' activity's end, and a fixture's activity started on the phone; a voice call's activity, started, set, and ended on the phone, and its presses; and the Inbox widget drawn again once the app moves its snapshot.
 //
 // The service starts, updates, and ends the activity by push, so the app
 // only hands it tokens: the push-to-start token, and the update token of
@@ -19,9 +19,7 @@
 // under the access token the share sheet reads (`ShareToken`), to the phone
 // JavaScript kept here once the service held it (`keepPhone`); where that
 // send fails, as with an access token past its 50 minutes, the next launch's
-// JavaScript sends the kept token. A Stop pressed on the activity
-// (`StopAgentIntent`, in the app's target) is sent to the service the same
-// way (`AgentStop`). A fixture run starts
+// JavaScript sends the kept token. A fixture run starts
 // an activity of its own (`startFixture`), since no push reaches a
 // simulator, and ends it (`endAll`). A voice call's activity is the
 // phone's alone (`CallActivityAttributes`): JavaScript starts it as a call
@@ -58,44 +56,24 @@ private struct KeptPhone: Codable {
 
 /// The defaults key of the phone a send from Swift goes beside, which JavaScript keeps (`keepPhone`).
 private let keptPhoneKey = "dev.vespin.live-activity.phone"
-/// The longest a send from Swift waits on the service, inside the few seconds iOS gives a woken app or an intent.
+/// The longest a send from Swift waits on the service, inside the few seconds iOS gives a woken app.
 private let keptPhoneTimeout: TimeInterval = 10
 
 /// A POST to the service at `path`, under the phone JavaScript kept and the share sheet's access token, with the JSON `body` names; none where no phone is kept or the token has expired.
-private func keptPhoneRequest(path: String, body: ((KeptPhone) -> [String: String])? = nil)
-  -> URLRequest?
-{
+private func keptPhoneRequest(path: String, body: (KeptPhone) -> [String: String]) -> URLRequest? {
   guard let data = UserDefaults.standard.data(forKey: keptPhoneKey),
     let phone = try? JSONDecoder().decode(KeptPhone.self, from: data),
     let url = URL(string: phone.origin + path),
-    let access = ShareToken.read()
+    let access = ShareToken.read(),
+    let encoded = try? JSONEncoder().encode(body(phone))
   else { return nil }
   var request = URLRequest(url: url, timeoutInterval: keptPhoneTimeout)
   request.httpMethod = "POST"
-  if let body {
-    guard let encoded = try? JSONEncoder().encode(body(phone)) else { return nil }
-    request.httpBody = encoded
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-  }
+  request.httpBody = encoded
+  request.setValue("application/json", forHTTPHeaderField: "Content-Type")
   request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
   for (name, value) in phone.headers { request.setValue(value, forHTTPHeaderField: name) }
   return request
-}
-
-/// The Live Activity's Stop, sent to the service from Swift (`StopAgentIntent`, in the app's target).
-public enum AgentStop {
-  /// The characters an agent's id keeps in its path, so an id can never reach another route.
-  private static let idCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
-
-  /// Stops `agentId` (`POST /api/agents/{id}/stop`); whether the service took it, and false where it couldn't be sent, as under an access token past its 50 minutes, or the service refused it.
-  public static func send(agentId: String) async -> Bool {
-    guard let id = agentId.addingPercentEncoding(withAllowedCharacters: idCharacters),
-      let request = keptPhoneRequest(path: "/api/agents/\(id)/stop")
-    else { return false }
-    let answer = try? await URLSession.shared.data(for: request)
-    guard let status = (answer?.1 as? HTTPURLResponse)?.statusCode else { return false }
-    return (200..<300).contains(status)
-  }
 }
 
 /// How highly iOS ranks a voice call's activity among the app's, which decides the one the Dynamic Island shows: above the agents' activity, whose pushes carry no score and so rank at none, since a call standing is what the member is doing now.

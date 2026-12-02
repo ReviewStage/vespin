@@ -114,6 +114,9 @@ export const MESSAGE_FOOT = {
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
 
+/** The least a list's row stands, in points: a press's least size, as iOS's own rows stood before iOS 26 raised them to about 52 pt and as round 4's layout draws them, so a row of one line stands on its own padding (`ROW_INSET.VERTICAL`). */
+export const ROW_MIN_HEIGHT = PRESS_SIZE;
+
 /** How tall a bar of glass at a screen's foot stands holding one line, such as the composer's pill: a press (`PRESS_SIZE`) with a hair of glass around it, as Messages' field stands. */
 export const BAR_HEIGHT = 48;
 
