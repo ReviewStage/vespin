@@ -2567,7 +2567,9 @@ it.effect(
       yield* second.local.open("user-dana", after.refused);
       after.sealTranscript(LIVE_ANSWERED);
       after.pageNewest(OFFLINE);
-      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      // The agent's page, which stands open through the delete and closes after it, as deleting an agent from its own page does.
+      const page = yield* Scope.make();
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED).pipe(Scope.provide(page));
       yield* settled;
       assert.deepEqual(idsOf(after), ["m-1:0"]);
       assert.equal(opened(after)?.kept, true);
@@ -2587,6 +2589,8 @@ it.effect(
       assert.equal(opened(after)?.rows?.before, "9");
       assert.equal(opened(after)?.kept, undefined);
       yield* after.acts.AGENTS_DELETE({ agentId: AGENT_ID });
+      yield* settled;
+      yield* Scope.close(page, Exit.void);
       yield* settled;
       yield* second.quit;
 
