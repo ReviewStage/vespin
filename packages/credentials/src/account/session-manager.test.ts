@@ -258,7 +258,10 @@ it.effect(
               ? jsonResponse({ sub: STORED.id, email: STORED.email })
               : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
         ),
-        renewalWindow: { open: () => open, whileFinishing: (effect) => effect },
+        renewalWindow: {
+          open: () => open,
+          whileFinishing: (use) => use(Effect.succeed(Duration.infinity)),
+        },
       });
 
       subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
@@ -600,6 +603,84 @@ it.effect(
       yield* Fiber.join(later);
 
       assert.equal(tokens.service.wiped, false);
+    }),
+);
+
+/** A hold that ends `ms` after it is read first, counted down on the test's clock. */
+function holdEndingIn(clock: Clock.Clock, ms: number): AccountRenewalWindow {
+  const endsAt = clock.currentTimeMillisUnsafe() + ms;
+
+  return {
+    open: () => true,
+    whileFinishing: (use) =>
+      use(Effect.sync(() => Duration.millis(endsAt - clock.currentTimeMillisUnsafe()))),
+  };
+}
+
+it.effect(
+  "no grant is sent with too little of the platform's hold left for the request's own deadline, so none is cut off with its token spent",
+  () =>
+    Effect.gen(function* () {
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() => {
+          grants += 1;
+
+          return Promise.resolve(
+            jsonResponse({ access_token: "renewed-access", refresh_token: "renewed-refresh" }),
+          );
+        }),
+        // Less than the account client's 15-second deadline on one request.
+        renewalWindow: holdEndingIn(yield* Clock.Clock, 10_000),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      yield* subject.instance.refresh();
+
+      assert.equal(grants, 0);
+      assert.equal(subject.stored()?.refreshToken, STORED.refreshToken);
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
+it.effect(
+  "a grant whose answer was lost is sent again only while the hold has room for it, since a resend may be the one that rotates",
+  () =>
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      const holdEndsAt = clock.currentTimeMillisUnsafe() + 22_000;
+      const leftAtEachSend: number[] = [];
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(() => {
+          leftAtEachSend.push(holdEndsAt - clock.currentTimeMillisUnsafe());
+
+          return Promise.reject(new TypeError("The network connection was lost."));
+        }),
+        renewalWindow: holdEndingIn(clock, 22_000),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, so each lost answer settles before the clock moves past its wait.
+      for (let second = 0; second < 60; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(renewing);
+
+      // The account client's deadline on one request is 15 seconds.
+      assert.notEqual(leftAtEachSend.length, 0);
+      assert.ok(
+        leftAtEachSend.every((left) => left >= 15_000),
+        String(leftAtEachSend),
+      );
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
     }),
 );
 

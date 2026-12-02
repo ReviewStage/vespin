@@ -9,7 +9,7 @@ import {
   wireRecord,
 } from "@repo/wire";
 import { webResponseFromClientResponse } from "@repo/wire/effect";
-import { Data, Duration, Effect, type Layer, Predicate } from "effect";
+import { Clock, Data, Duration, Effect, type Layer, Predicate } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -407,9 +407,19 @@ export class AccountClient {
     });
   }
 
+  /**
+   * A token grant and the read of its answer under one deadline. Note that
+   * the body streams in after the headers, and a renewal has only as long
+   * as the platform holds the app to keep its answer, so a body that stalls
+   * past the deadline fails rather than holding the grant open: as the
+   * refusal its headers already named, or as a timeout where they named
+   * success and the answer itself was lost.
+   */
   #token(fields: Record<string, string>): Effect.Effect<WireRecord, AccountClientFailure> {
-    return Effect.flatMap(
-      timedRequest(
+    return Effect.gen({ self: this }, function* () {
+      const deadline = (yield* Clock.currentTimeMillis) + this.#timeoutMs;
+
+      const response = yield* timedRequest(
         this.#client,
         HttpClientRequest.post(`${this.#baseUrl}/oauth2/token`, {
           body: HttpBody.raw(new URLSearchParams(fields).toString(), {
@@ -417,9 +427,25 @@ export class AccountClient {
           }),
         }),
         this.#timeoutMs,
-      ),
-      responseRecord,
-    );
+      );
+
+      const left = Math.max(0, deadline - (yield* Clock.currentTimeMillis));
+
+      return yield* responseRecord(response).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(left),
+          orElse: () =>
+            Effect.fail(
+              response.ok
+                ? transportError(new DOMException("The request timed out", "TimeoutError"))
+                : new AccountClientError({
+                    message: `Account service returned ${response.status}`,
+                    status: response.status,
+                  }),
+            ),
+        }),
+      );
+    });
   }
 }
 
