@@ -15,7 +15,7 @@ onFlowComplete:
       true: ${FLOATING_TABS == 'true'}
     commands:
       # Launched on the host's Inbox fixture, as `navigation.yaml` is, so the
-      # sidebar lists the fixture's Managers, Pinned, Following and sections
+      # sidebar lists the fixture's Pinned, Following and sections
       # and no server is reached.
       - launchApp:
           clearState: true

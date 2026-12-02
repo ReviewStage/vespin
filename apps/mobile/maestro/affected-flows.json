@@ -410,6 +410,15 @@
     },
     {
       "paths": [
+        "apps/mobile/src/app/(app)/(tabs)/(dms)/",
+        "apps/mobile/src/screens/dms-screens.tsx",
+        "apps/mobile/src/agents/use-dms.ts",
+        "packages/features/src/dms-list-model.ts"
+      ],
+      "flows": ["managers"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/screens/person-screens.tsx",
         "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/tasks/person",
         "packages/ui-native/src/person-head.tsx"

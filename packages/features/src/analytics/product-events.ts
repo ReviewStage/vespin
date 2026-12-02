@@ -362,6 +362,8 @@ export const PRODUCT_SURFACE = {
   MERGE_QUEUE: "merge_queue",
   /** The iOS app's Search tab, its field over what it finds. */
   SEARCH: "search",
+  /** The iOS app's DMs tab, its list of the reader's Managers and agents. */
+  DMS: "dms",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];

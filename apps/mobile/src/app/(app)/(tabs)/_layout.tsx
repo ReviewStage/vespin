@@ -1,4 +1,4 @@
-// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window over a conversation or while the Inbox stands in Select mode. An iPad stands the place its sidebar picked, with no tabs.
+// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, DMs, with its count of unread conversations, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window over a conversation or while the Inbox stands in Select mode. An iPad stands the place its sidebar picked, with no tabs.
 
 import {
   IOS_TAB,
@@ -18,6 +18,7 @@ import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
+import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
@@ -107,7 +108,9 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // Pinned, Following, and the member's sections as groups atop its list.
 // Tabs stay mounted across a fold, a rotation, or a resize, so each keeps
 // the open thread or task.
-// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `automations-tab`, `search-tab`),
+// DMs, the reader's Managers and agents, carries how many of them read unread
+// (`useDmsBadge`), hidden at none, in the same fill as Activity's.
+// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `dms-tab`, `automations-tab`, `search-tab`),
 // since a list's title, a back button, and a split view's search field
 // share their names, and a flow taps a tab by it.
 //
@@ -175,6 +178,7 @@ function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
   const waiting = useInboxTabBadge();
+  const unreadDms = useDmsBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
@@ -217,6 +221,13 @@ function AppTabs() {
       <NativeTabs.Trigger name="(tasks)" accessibilityLabel="Tasks" testID="tasks-tab">
         <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
         <NativeTabs.Trigger.Label>Tasks</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(dms)" accessibilityLabel="DMs" testID="dms-tab">
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
+        <NativeTabs.Trigger.Label>DMs</NativeTabs.Trigger.Label>
+        {unreadDms === 0 ? null : (
+          <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
+        )}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(automations)"

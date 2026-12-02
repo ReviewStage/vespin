@@ -171,9 +171,8 @@ env:
 # A swipe from the leading edge reveals Unpin, which a full swipe would
 # press at once, so the flow swipes partway across the digest's row, and a
 # tap on the row's own words closes it unpressed. Note that the swipe starts
-# on the row itself rather than at a point of the window, because Pinned
-# stands Managers among its tasks by their pins, Docs manager above the
-# digest, and a point that once fell on the digest's row now falls on his.
+# on the row itself rather than at a point of the window, so it lands on the
+# digest's row wherever Pinned stands it.
 # Note that the row is closed before anything else is pressed, because a row
 # left open takes the next press on the list, the long press below among
 # them, only to close itself; and that a regular window, whose swipes read
