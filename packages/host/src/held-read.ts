@@ -31,8 +31,6 @@ export const HELD_STANDING = {
   NEVER_FAILED: "neverFailed",
 } as const;
 
-export type HeldStanding = (typeof HELD_STANDING)[keyof typeof HELD_STANDING];
-
 /** A held read as a screen draws it: its value where it holds one, kept or live, or why it holds none. */
 export type HeldRead<Value> =
   | {
