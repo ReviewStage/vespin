@@ -1,3 +1,4 @@
+-- jprofland: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
 pinned to 1a006cd97a
 == bundle PJjprofland base 1a006cd97a6
   built 1a006cd97a6 base app Vmain-current.app ()
@@ -5,8 +6,8 @@ pinned to 1a006cd97a
   typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
   export 0 (simulator-bundle.sh)
   signed 0
-prof-A: no app pid after the probe
-prof-B: no app pid after the probe
-prof-C: no app pid after the probe
-prof-D: no app pid after the probe
+prof-A: run A flow land-rows-probe t0 1796195547 pid 34043 probe-exit-t 67 samples        3
+prof-B: run B flow land-rows-probe t0 1796195770 pid 36225 probe-exit-t 57 samples        3
+prof-C: run C flow land-rows-top t0 1796196019 pid 39737 probe-exit-t 52 samples        1
+prof-D: run D flow land-rows-norows t0 1796196247 pid 48968 probe-exit-t 67 samples        1
   after runs not run (AFTER11700 unset, or #11700 could not be bundled)
