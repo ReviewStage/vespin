@@ -9,22 +9,27 @@
  * agent, so it hands it over as it opens it (`useHandAgent`), and the sheet
  * draws it only until its own read settles, which always wins, a Manager
  * deleted or refused since among it. One agent is held at a time, the last
- * handed, since one sheet opens at a time, and only for the account that
- * handed it, so a link opening the sheet after a switch never draws another
- * account's agent.
+ * handed, since one sheet opens at a time; only for the account that handed
+ * it; and only once, by the sheet it was handed to, within a few seconds of
+ * the hand, so a link opening the sheet later, after a sign-out or a switch,
+ * never draws what an earlier session handed.
  */
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 
-/** The agent the last door handed over, as it drew it then, and the account it drew it for. */
+/** How long a hand waits for the sheet it opens, in milliseconds: well past a push's mount, and far short of any sign-out and back. */
+const HAND_LIFE_MILLIS = 3000;
+
+/** The agent the last door handed over, as it drew it then, the account it drew it for, and when. */
 interface Handed {
   readonly accountId: string;
   readonly agent: FollowedAgent;
+  readonly at: number;
 }
 
 /** The last hand; none before any door handed an agent. */
@@ -41,7 +46,7 @@ export function useHandAgent(): (agent: FollowedAgent) => void {
 
   return useCallback(
     (agent) => {
-      handed = accountId === undefined ? undefined : { accountId, agent };
+      handed = accountId === undefined ? undefined : { accountId, agent, at: Date.now() };
     },
     [accountId],
   );
@@ -57,11 +62,19 @@ export function useHandAgent(): (agent: FollowedAgent) => void {
 export function useHandedAgent(agentId: string): FollowedAgent | undefined {
   const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
 
-  const [held] = useState(() =>
-    handed !== undefined && handed.accountId === accountId && handed.agent.id === agentId
-      ? handed.agent
+  const [taken] = useState(() =>
+    handed !== undefined &&
+    handed.accountId === accountId &&
+    handed.agent.id === agentId &&
+    Date.now() - handed.at <= HAND_LIFE_MILLIS
+      ? handed
       : undefined,
   );
 
-  return held;
+  // Note that a hand is taken once: the sheet that took it lets it go, so no later open draws from it.
+  useEffect(() => {
+    if (taken !== undefined && handed === taken) handed = undefined;
+  }, [taken]);
+
+  return taken?.agent;
 }
