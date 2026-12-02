@@ -20,16 +20,21 @@ appId: dev.vespin.ios
       inboxFeed: "true"
       landThreads: "true"
 - extendedWaitUntil:
-    visible: "Build teammate invitations"
+    visible: "Needs you.*"
     timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "feed-card-composer-field"
+    timeout: 10000
+# Note that the top card's field is the one typed in, whichever card it is, since a slow launch may already have landed threads over the cards it opened on and pushed their fields out of sight.
 - tapOn:
     id: "feed-card-composer-field"
-    below: "The sender, or any admin of the.*"
+    index: 0
 - extendedWaitUntil:
     visible: "space|[Dd]elete"
     timeout: 15000
 - inputText: "Holding my place"
-# Note that a thread lands every eight seconds, so nine hold one at least while the field holds the keyboard; nothing on screen says when one lands, so the wait runs out its time.
+# Note that a thread lands every eight seconds until all six have, so nine hold one while the field holds the keyboard on any launch that reaches it within forty seconds; nothing on screen says when one lands, so the wait runs out its time.
 - extendedWaitUntil:
     visible: "Never on screen"
     timeout: 9000
