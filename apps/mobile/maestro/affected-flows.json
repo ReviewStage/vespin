@@ -32,7 +32,6 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
-          "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/use-window-size-class.ts",
