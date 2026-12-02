@@ -95,13 +95,17 @@ env:
 # account's answer to its ask in the Inbox among its replies.
 - runFlow: subflows/lower-keyboard.yaml
 # Note that the rule stands over the replies, which the reply sent scrolled
-# to on a phone, so it is read scrolled back to.
-- scrollUntilVisible:
-    element: "4 replies.*"
-    direction: UP
-    timeout: 10000
+# to on a phone, so it is read scrolled back to, by counted swipes rather
+# than a clock a loaded Duo ran out of (`scroll-in.yaml`), and on an iPad
+# inside the thread's column beside the chat.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "4 replies.*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - takeScreenshot: manager-thread-replied
-# Back in the chat, or with the inspector hidden from the chat's bar, the
+# Back in the chat, or with the thread's column closed from its own ✕, the
 # summary counts the reply, which still stands in the thread alone.
 - runFlow:
     file: subflows/leave-thread.yaml
