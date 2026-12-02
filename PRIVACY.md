@@ -566,10 +566,10 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them, and the newest page
-of the Manager chat threads you are in, each thread's Manager, its first
-message and latest replies, and your read marks and reminders on it, so one
-opens at once while the app asks for what changed, and the view choices you
+and tools an agent ran and what they answered among them, and (on the iPhone)
+the newest page of the Manager chat threads you are in, each thread's Manager,
+its first message and latest replies, and your read marks and reminders on it,
+so one opens at once while the app asks for what changed, and the view choices you
 last made on any device (how Tasks are grouped and filtered, and how Managers
 and DMs are sorted), so those lists stand as you left them from the first
 moment. All

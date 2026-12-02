@@ -59,7 +59,6 @@ import { type MessageReminder, threadMessageReminder } from "@repo/features/inbo
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
-import { LIVE_READ } from "@repo/features/live-wire";
 import {
   CHAT_THREAD_LINE,
   type ChatAskResolve,
@@ -133,7 +132,6 @@ import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
-import { appStateQuery } from "../use-app-state.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import {
   ApprovalsProvider,
@@ -1578,11 +1576,6 @@ interface ThreadNewLooking {
   readonly opened: ThreadOpening | undefined;
 }
 
-/** Whether `mark` reads its thread through `at` or later, as a look since then reads it. */
-function readSince(mark: NewLineMark, at: number): boolean {
-  return mark.readThrough !== null && mark.readThrough >= at;
-}
-
 /**
  * The id of the reply a thread's tab stands New over: the first reply
  * someone else wrote past the reader's own mark of the thread (`thread_read`,
@@ -1621,27 +1614,10 @@ function useThreadNewLine({
     },
   });
 
-  // Note that the threads page the device kept from an earlier launch may hold a mark another device has since moved, so the line waits on the service's own page, as the phone's does.
-  const { data: threadsKept = false } = useQuery({
-    ...appStateQuery,
-    select: (state) =>
-      readerId !== undefined && state[LIVE_READ.MANAGER_THREADS][readerId]?.kept === true,
-  });
-
   // Note that each stay on the tab holds its own line, so one shown again weighs New afresh, by the threads read's mark alone, since the press's mark stood for the stay it opened, which keeps it as the tab mounts.
-  const [stay, setStay] = useState(() => ({
-    shown,
-    holds: newLineHolds(),
-    opened: opened?.mark,
-    at: Date.now(),
-    overKept: false,
-  }));
+  const [stay, setStay] = useState(() => ({ shown, holds: newLineHolds(), opened: opened?.mark }));
 
-  if (stay.shown !== shown) {
-    setStay({ shown, holds: newLineHolds(), opened: undefined, at: Date.now(), overKept: false });
-  } else if (threadsKept && stay.opened !== undefined && !stay.overKept) {
-    setStay({ ...stay, overKept: true });
-  }
+  if (stay.shown !== shown) setStay({ shown, holds: newLineHolds(), opened: undefined });
 
   // Note that the press's mark is let go once the tab keeps it, so the tab drawn again, as its strip's press brings it back, weighs the mark the threads read then holds.
   const takenOpening = opened?.taken;
@@ -1650,14 +1626,7 @@ function useThreadNewLine({
   }, [takenOpening]);
 
   const lines = replies.map((reply) => threadLineMessage(reply.message, readerId));
-
-  // Note that a press's mark read off the kept page gives way to the service's, but not where the service's says the thread was read since the stay began, as the opening's own look reads it.
-  const live = threadsKept ? undefined : held?.mark;
-
-  const mark =
-    stay.overKept && live !== undefined && !readSince(live, stay.at)
-      ? live
-      : (stay.opened ?? held?.mark);
+  const mark = stay.opened ?? held?.mark;
 
   // Note that the replies the threads read holds are weighed beside the chat's, since it may deliver one the chat has yet to.
   const delivered = (held?.replies ?? NOT_IN_THREADS.replies).map((reply) =>
@@ -1667,7 +1636,7 @@ function useThreadNewLine({
   // Note that the line is taken as the thread is first drawn with its mark read, before the tab's first look moves that mark.
   const line = stay.holds.line(
     root,
-    shown && rootLine !== undefined && mark !== undefined && !threadsKept,
+    shown && rootLine !== undefined && mark !== undefined,
     mark === undefined ? null : paneNewLineOf([lines, delivered], mark),
   );
 

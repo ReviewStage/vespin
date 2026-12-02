@@ -377,8 +377,10 @@ export interface AgentsDependencies extends AccountGateDependencies {
   focus: WindowFocus;
   /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
   keptModels?: KeptModels;
-  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened and the Manager threads among them; none keeps nothing past the session. */
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`), each Manager's chat a window opened among them; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
+  /** Where the account keeps its Manager threads' newest page across a launch: the phone's store alone for now, since the desktop's panel draws the threads read with no standing of its own and would take a kept page's marks as the service's; none keeps nothing past the session. */
+  threadsHeld?: HeldKeptStore | undefined;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
@@ -748,7 +750,7 @@ export function composeAgents(
       gate,
       now: dependencies.kernel.now,
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
-      held: dependencies.held,
+      held: dependencies.threadsHeld,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);

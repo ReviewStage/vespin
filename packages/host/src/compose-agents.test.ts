@@ -2567,7 +2567,7 @@ it.effect(
         harness.managerThreads().at(-1)?.["user-dana"];
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ held: first.local.held });
+      const before = yield* subject({ threadsHeld: first.local.held });
       yield* first.local.open("user-dana", before.refused);
       before.live.managerThreads.set(rows);
       yield* Effect.scoped(
@@ -2576,7 +2576,7 @@ it.effect(
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ held: second.local.held });
+      const after = yield* subject({ threadsHeld: second.local.held });
       yield* second.local.open("user-dana", after.refused);
       yield* after.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
@@ -2602,7 +2602,7 @@ it.effect(
       const { root, rows } = oneManagerThread();
       const name = { read: "managerThreads", version: 1, key: "user-dana" };
       const store = yield* localStore(stateRoot);
-      const harness = yield* subject({ held: store.local.held });
+      const harness = yield* subject({ threadsHeld: store.local.held });
       yield* store.local.open("user-dana", harness.refused);
       harness.live.managerThreads.set({ threads: [], messages: [] });
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
@@ -2627,7 +2627,7 @@ it.effect(
       const { root, reply, rows } = oneManagerThread();
       const name = { read: "managerThreads", version: 1, key: "user-dana" };
       const store = yield* localStore(stateRoot);
-      const harness = yield* subject({ held: store.local.held });
+      const harness = yield* subject({ threadsHeld: store.local.held });
       yield* store.local.open("user-dana", harness.refused);
       harness.live.managerThreads.set(rows);
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);

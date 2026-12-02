@@ -563,6 +563,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         focus,
         keptModels: keptModelsOf(settings),
         held: local?.held,
+        // Note that only a platform keeping collections on disk, the phone, keeps the Manager threads page, since its screens read the read's standing and the desktop's panel does not yet.
+        threadsHeld: local?.keepsCollections === true ? local.held : undefined,
         reader: () => {
           const signedIn = account.session.snapshot();
 
