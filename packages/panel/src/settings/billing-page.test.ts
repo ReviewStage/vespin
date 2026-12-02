@@ -78,9 +78,11 @@ test("billing already drawn stays drawn, its setup held, when the read on regain
 
   assert.match(container.textContent ?? "", /\$12\.34/);
   assert.doesNotMatch(container.textContent ?? "", /Billing could not be read/);
+
   const setUp =
     [...container.querySelectorAll("button")].find(
       (each) => each.textContent === "Set up billing",
     ) ?? assert.fail("no Set up billing button");
+
   assert.equal(setUp.disabled, true);
 });
