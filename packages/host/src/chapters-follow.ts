@@ -1,4 +1,3 @@
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type ChaptersGenerator,
@@ -10,7 +9,7 @@ import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chap
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 import type { RepositoryPullRequestKey } from "./pull-request-parts.js";
 
 /**
@@ -48,11 +47,6 @@ export interface ChaptersFollowDependencies {
   readonly tell: (held: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>) => void;
 }
 
-/** A refusal that names nothing the account reaches, after which the read is followed no longer. */
-function goneAfter(failure: string): boolean {
-  return failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
-}
-
 /**
  * Follows `key`'s chapters live until let go, each change told through
  * `answers`: the newest claim as the read answers it, with whether
@@ -68,6 +62,8 @@ function followChapters(
 ): Effect.Effect<void> {
   // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
   const userId = dependencies.accountId();
+  /** Whether that account still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
   let rows: readonly unknown[] | undefined;
   let generator: ChaptersGenerator | undefined;
 
@@ -83,9 +79,7 @@ function followChapters(
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
         ? Effect.map(dependencies.seal(key, poll, userId, after), (sealed) => {
-            if ("failure" in sealed) {
-              return { failure: sealed.failure, gone: goneAfter(sealed.failure) };
-            }
+            if ("failure" in sealed) return pushedFailure(sealed, stands());
 
             if (generator === undefined || !sameGenerator(sealed, generator)) {
               generator = sealed;

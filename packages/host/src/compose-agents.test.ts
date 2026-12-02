@@ -66,7 +66,7 @@ import type { KeptModels } from "./compose-agents.js";
 import { INBOX_CHANGE, INBOX_KEEPING, INBOX_THREAD, placedRow } from "./inbox-collections.js";
 import { INBOX_MESSAGE } from "./inbox-messages.js";
 import { inboxRowsSource } from "./inbox-rows.js";
-import { LIVE_RESTART } from "./live-follow.js";
+import { FOLLOW_RESEAL, LIVE_RESTART } from "./live-follow.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
@@ -2230,6 +2230,28 @@ it.effect(
         [false, NOW, NOW + 60_000, 2, reply.id],
       );
       assert.ok(asked.includes(`remindThread:${AGENT_ID}:${root.id}:${NOW + 60_000}:${reply.id}`));
+    }),
+);
+
+it.effect(
+  "the account's Manager threads, refused as signed out while the account still stands, are read again after a rest and drawn once the service answers, with nothing pressed",
+  () =>
+    Effect.gen(function* () {
+      const { acts, live, managerThreads } = yield* subject();
+      const held = () => managerThreads().at(-1)?.["user-dana"];
+
+      // A launch's read whose token was not renewed in time, as the app coming back to the foreground may ask it.
+      live.managerThreads.refuse(LIVE_SIGNED_OUT);
+      yield* acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      assert.equal(held()?.failed, true);
+
+      live.managerThreads.refuse(undefined);
+      live.managerThreads.set({ threads: [], messages: [] });
+      yield* TestClock.adjust(FOLLOW_RESEAL.FIRST);
+      yield* settled;
+
+      assert.deepEqual(held()?.rows?.threads, []);
     }),
 );
 
