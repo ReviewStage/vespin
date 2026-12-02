@@ -1002,7 +1002,7 @@ private final class HoldsPlaceView: UIView {
   /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
-  /// Where that row stood among the list's rows, how many rows the list held, and where each other row on the screen stood, by its cell, when it was kept.
+  /// Where that row stood among the list's rows, how many rows its section held, and where each other row of that section on the screen stood, by its cell, when it was kept.
   private var anchorPath: IndexPath?
   private var anchorCount = 0
   private var others: [(cell: HeldCell, path: IndexPath)] = []
@@ -1072,18 +1072,21 @@ private final class HoldsPlaceView: UIView {
     anchor = top
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
     anchorPath = top.flatMap { list.indexPath(for: $0) }
-    anchorCount = rowCount(of: list)
+    anchorCount = anchorPath.map { list.numberOfItems(inSection: $0.section) } ?? 0
     kept = anchorPath.flatMap { keptRow(at: $0, in: list) }
+    // Note that only the kept row's own section is read, since a row landing in it moves its later rows and none of the sections after it.
     others = list.visibleCells.compactMap { cell in
-      guard cell !== top, let path = list.indexPath(for: cell) else { return nil }
+      guard cell !== top, let path = list.indexPath(for: cell), path.section == anchorPath?.section else { return nil }
       return (HeldCell(cell), path)
     }
   }
 
-  /// How many rows the list holds, across its sections.
-  private func rowCount(of list: UICollectionView) -> Int {
-    (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+  /// How many rows the section `path` stands in holds now; none where that section is gone.
+  private func sectionCount(of path: IndexPath?, in list: UICollectionView) -> Int? {
+    guard let path, path.section < list.numberOfSections else { return nil }
+    return list.numberOfItems(inSection: path.section)
   }
+
 
   /// The keyed list's one section, and its rows as the caller's keys name them, where the list stands as those keys say; none otherwise.
   private func keyedRows(of list: UICollectionView) -> (rows: KeyedRows, count: Int)? {
@@ -1125,11 +1128,11 @@ private final class HoldsPlaceView: UIView {
   /// the keyboard up (STAG-8895). So a list whose caller hands its rows'
   /// keys, such as the feed, finds the row by its key. In one that hands
   /// none, such as a sectioned list, rows landing, leaving or moving above
-  /// carry every cell on the screen to a new place together, while a cell
-  /// handed to another row moves alone. So where most of the other cells
-  /// kept their places, the row is found where it stood; where they moved,
-  /// or with none to tell by and the count of rows changed, it is followed
-  /// by its cell, which moves with it.
+  /// carry the cells after it in its section to new places together, while
+  /// a cell handed to another row moves alone. So where most of the other
+  /// cells of its section kept their places, the row is found where it
+  /// stood; where they moved, or with none to tell by and its section's
+  /// count of rows changed, it is followed by its cell, which moves with it.
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
     // Note that a list whose caller keys its rows finds the kept row by its key, whatever its cell or its place among the rows did.
     if rows != nil, let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
@@ -1137,7 +1140,7 @@ private final class HoldsPlaceView: UIView {
     guard followed != anchorPath else { return followed }
     let now = others.compactMap { other in other.cell.value.flatMap { list.indexPath(for: $0) }.map { ($0, other.path) } }
     let stayed = now.filter { $0.0 == $0.1 }.count
-    let handed = now.isEmpty ? rowCount(of: list) == anchorCount : stayed * 2 > now.count
+    let handed = now.isEmpty ? sectionCount(of: anchorPath, in: list) == anchorCount : stayed * 2 > now.count
     guard handed else { return followed }
     guard let path = anchorPath, path.section < list.numberOfSections,
       path.item < list.numberOfItems(inSection: path.section)
