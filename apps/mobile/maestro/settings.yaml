@@ -6,6 +6,8 @@
 # (`@repo/host/fixture-inbox`), and no server or APNs is reached. The
 # fixture is signed in as Ada Lovelace.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -70,6 +72,15 @@ appId: dev.vespin.ios
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
+# Note that the scroll stops once the line stands anywhere on screen, which
+# on the folded Duo was under the sheet's bar, where the tap went to the bar
+# (run 46763338728); the account's row heads the list, so the list is drawn
+# the rest of the way to its top.
+- swipe:
+    start: "50%, 30%"
+    end: "50%, 70%"
+    duration: 600
+- waitForAnimationToEnd
 - tapOn: "Signed in with GitHub"
 - waitForAnimationToEnd
 - assertVisible: "Share usage data"
@@ -119,6 +130,18 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "katherine@example.com"
+# Note that on an iPad the row can stand on screen below the form sheet's
+# foot, where a tap lands on the dimmed page behind it and puts Settings away
+# (run 46763338728), so there the sheet's list is drawn up inside the sheet.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "50%, 70%"
+          end: "50%, 40%"
+          duration: 600
+      - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invitations
 # An invitation's row pushes its page: its role and expiry, Copy invite link,

@@ -42,13 +42,16 @@ env:
 - waitForAnimationToEnd
 # Note that the drag that brings the words into sight can leave the card
 # mid-list with its Merge under the dock's chips and composer, which take
-# its tap, so where Merge stands below the dock's Approval the transcript is
-# lifted once by a quarter of the screen, which stands the card above them.
+# its tap, so unless Merge stands clear above the dock's Approval the
+# transcript is lifted once by a quarter of the screen, which stands the card
+# above them. Note that it is asked whether Merge stands above, not below,
+# because a Merge level with the chips is neither, and its tap opened the
+# dock's Inbox (run 46763338728, iPad, dark).
 - runFlow:
     when:
-      visible:
+      notVisible:
         text: "Merge"
-        below: "Approval"
+        above: "Approval"
     commands:
       - swipe:
           start: "75%, 60%"
