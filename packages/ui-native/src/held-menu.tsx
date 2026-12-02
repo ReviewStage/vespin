@@ -657,6 +657,7 @@ export function HeldMenu({
   title,
   width: known,
   ground,
+  reaches = true,
   children,
 }: {
   readonly acts: readonly HeldAct[];
@@ -668,6 +669,8 @@ export function HeldMenu({
   readonly width?: number | undefined;
   /** What the views lift on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for views that draw their own, such as a picture. */
   readonly ground?: readonly string[] | undefined;
+  /** Whether the ground reaches past the views (`CARD_REACH`), as it does round a message's words; not where they fill a card of their own to its edge, such as a folded card's head, whose border the reach would cover. */
+  readonly reaches?: boolean | undefined;
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);
@@ -679,10 +682,10 @@ export function HeldMenu({
   if (acts.length === 0 && groups.length === 0) return children;
 
   // Note that views lifted on a ground stand inset on it by its reach, taken back outside it so they stand where they stood, and a width measured there takes the reach back off; a ground of a wash over the page reaches only as far as the wash does.
-  const across =
-    ground === undefined ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
+  const reach = ground !== undefined && reaches;
+  const across = !reach ? 0 : ground.length > 1 ? CARD_REACH.WASHED : CARD_REACH.ACROSS;
 
-  const down = ground === undefined ? 0 : CARD_REACH.DOWN;
+  const down = reach ? CARD_REACH.DOWN : 0;
 
   return (
     <View
@@ -706,12 +709,15 @@ export function HeldMenu({
  * A card a message's words stand folded in, such as an automation's prompt,
  * whose long press offers Copy message, Copy link where it has an address,
  * and Share, as the panel's card offers Copy under it; no Select text, since
- * its words stand folded away from where the menu is held.
+ * its words stand folded away from where the menu is held. Its head lifts on
+ * the card's own fill, `surface`, so at rest it stands as the card does, and
+ * reaches no further than itself, inside the card's border.
  */
 export function CardMenu({
   words,
   link,
   width,
+  surface,
   children,
 }: {
   readonly words: string;
@@ -719,13 +725,16 @@ export function CardMenu({
   readonly link?: string | undefined;
   /** The width it stands in where the caller knows it before it is laid out (`HeldMenu`'s `width`). */
   readonly width?: number | undefined;
+  /** The fill of the card it stands in, such as `SURFACE`. */
+  readonly surface: string;
   readonly children: ReactElement;
 }) {
   return (
     <HeldMenu
       acts={useMessageActs(words, link, [], undefined)}
       width={width}
-      ground={useMessageGround()}
+      ground={[surface]}
+      reaches={false}
     >
       {children}
     </HeldMenu>

@@ -1641,6 +1641,7 @@ function OpeningCard({
         words={item.words}
         link={drawing.messageLink?.(item.place.row)}
         width={rowWidth(drawing.column)}
+        surface={colors.SURFACE}
       >
         <Press
           onPress={() => drawing.onToggle(item)}
