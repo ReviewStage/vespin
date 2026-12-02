@@ -4,7 +4,10 @@
 # folds the bar's trailing buttons into the system's More at its end, Turn
 # into among them, and a list item's Indent too, so the act is pressed from
 # there wherever it stands off the bar. The More is the one right of Bold,
-# since the page's own ⋯ is heard as More too.
+# since the page's own ⋯ is heard as More too. Note that the act's press is
+# waited out before the flow goes on, because Turn into's submenu expands in
+# place inside More, and a block pressed while it still moved missed its row
+# on the Duo (835d2c68fa's run).
 appId: dev.vespin.ios
 ---
 - runFlow:
@@ -16,3 +19,4 @@ appId: dev.vespin.ios
           rightOf: "Bold"
       - waitForAnimationToEnd
 - tapOn: ${ACT}
+- waitForAnimationToEnd
