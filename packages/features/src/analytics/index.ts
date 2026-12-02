@@ -56,6 +56,7 @@ export {
   type ProductLoadCount,
   type ProductLoadMilliseconds,
   type ProductLoadWindow,
+  type ProductLongTask,
   type ProductOpenMilliseconds,
   type ProductOpenOrder,
   type ProductPageData,
@@ -89,6 +90,7 @@ export {
   productOpenMilliseconds,
   productPictureBytes,
   productResumeCounted,
+  productReturnHeld,
   productSessionCountBucket,
   type RecordProductEvent,
 } from "./product-events.js";
