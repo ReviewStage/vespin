@@ -42,18 +42,10 @@ import { DescriptionBody } from "./description-body.js";
 import { descriptionEditMutation } from "./description-edit-mutation.js";
 import { useDescriptionWordsUnsaved } from "./use-description-editing.js";
 
-/**
- * The editor itself is TipTap in a bundle of its own (`../description-editor/`),
- * tested beside it. Here the document mounts a stand-in for that bundle at
- * its one boundary, the bundle's importer, and the tests speak as the
- * editor would: the text it hands over, its finish, and its leaving up.
- */
-
 const BODY = DOCUMENT_TASK.description.body;
 
 const CHARLES = { userId: "user-charles", name: "Charles Pan" };
 
-/** Every editor the document mounted, newest last, with what it was handed, what it was asked to take, where a press on its room put its caret, and the history it left as it was taken down. */
 const mounted: {
   props: DescriptionEditorProps;
   destroyed: boolean;
@@ -62,16 +54,12 @@ const mounted: {
   left: EditorHistory[];
 }[] = [];
 
-/** Where the line of the words the stand-in opened on stands in the window, as a laid-out editor answers; none, as when the words were not found, unless a test lays it out. */
 let wordsLine: (() => number) | undefined;
 
-/** The words the stand-in's caret stands in as it closes, as a laid-out editor answers; none unless a test lays them out. */
 let caretOn: PlacedWords | undefined;
 
-/** The words last typed into the stand-in through `type`, which the history it leaves ends on. */
 let typed: string | undefined;
 
-/** The stand-in for the editor's bundle: it records what it is handed and takes a merged answer whole. */
 const STAND_IN: DescriptionEditorModule = {
   mount: (_host, props) => {
     const took: [string, string][] = [];
@@ -102,7 +90,6 @@ const STAND_IN: DescriptionEditorModule = {
       removePicture: () => undefined,
       selectionSpan: () => undefined,
       blockSpan: () => undefined,
-      // Note that the stand-in's history ends on the last words the test typed, as a TipTap editor's ends on its text.
       history: () => {
         const history = { markdown: typed ?? props.markdown, undoes: true, redoes: true };
         left.push(history);
@@ -123,7 +110,6 @@ const STAND_IN: DescriptionEditorModule = {
   messageClipboard: () => assert.fail("the description document copies no message"),
 };
 
-/** The diagram bundle's stand-in: a picture named by the code and the appearance it was asked to draw. */
 const diagramPicture = (code: string, appearance: string) =>
   `data:image/svg+xml,${encodeURIComponent(`${appearance}:${code}`)}`;
 
@@ -134,7 +120,6 @@ const DIAGRAM_STAND_IN: DiagramModule = {
 
 let bundles: SideBundles;
 
-// Landed before any document renders, as both are once a description has been shown in this window.
 beforeAll(async () => {
   bundles = await Effect.runPromise(
     landedBundles({
@@ -148,7 +133,6 @@ const roots: Root[] = [];
 
 beforeEach(() => {
   installScrollIntoView();
-  // A document arriving is drawn at once where motion is held still.
   holdMotion();
   const ignore = () => undefined;
   Object.defineProperty(window, "matchMedia", {
@@ -166,7 +150,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
 
   for (const root of roots.splice(0)) act(() => root.unmount());
-  // Note that the saves a description left as it went answer before the test's client is cleared.
   await settledWrites();
   document.body.innerHTML = "";
   mounted.length = 0;
@@ -192,12 +175,10 @@ function commentsOver(threads: readonly DescriptionCommentThread[]): Description
   };
 }
 
-/** What the window tells its shell of the descriptions' words, drawn beside the description as a shell would read it. */
 function UnsavedWords(): ReactElement {
   return createElement("output", { "data-unsaved-words": String(useDescriptionWordsUnsaved()) });
 }
 
-/** Main's document handed again with a teammate signed in, as an account switch hands it. */
 function signInTeammate(): void {
   writeAppState(
     stateWith(NO_EXPERIMENTS, {
@@ -212,7 +193,6 @@ function signInTeammate(): void {
   );
 }
 
-/** Whether the window says a description holds words not saved. */
 function unsavedWords(container: HTMLElement): boolean {
   return (
     container.querySelector("[data-unsaved-words]")?.getAttribute("data-unsaved-words") === "true"
@@ -245,7 +225,6 @@ function mount(
     return Promise.resolve(true);
   };
 
-  // Note that a description with no comments control draws none, as a template does.
   const commented = (page: ReactElement) =>
     threads === undefined
       ? page
@@ -279,7 +258,6 @@ function mount(
       }),
     );
 
-  /** The description as a task's page draws it, saving through `edit` by the task's id. */
   const renderPage = (task: Task, edit: TaskEdit) =>
     draw(createElement(TaskPage, { task, edit, onRename }));
 
@@ -293,10 +271,8 @@ function mount(
   return { container, sent, renamed, render, renderPage, unmount };
 }
 
-/** How a task's page saves a description's edit: by the task's id. */
 type TaskEdit = (taskId: string, request: DescriptionEditRequest) => Promise<TasksEditAnswer>;
 
-/** The description as a task's page draws it, its edits saved through `edit` with the open task's id. */
 function TaskPage({
   task,
   edit,
@@ -320,7 +296,6 @@ function block(container: HTMLElement, label: string): HTMLElement {
   return found;
 }
 
-/** The editor open now, as the document handed it over. */
 function open(): DescriptionEditorProps {
   const editor = mounted.filter((held) => !held.destroyed).at(-1);
   assert.ok(editor, "an open editor");
@@ -457,7 +432,6 @@ test("words a description was left with go once another account signs in, so nei
   assert.equal(unsavedWords(container), false);
 });
 
-/** The description as a teammate's save left it: their text, saved after the one the page opened on, by them. */
 function savedBy(body: string, updatedAt: number, by = CHARLES): Task {
   return {
     ...DOCUMENT_TASK,
@@ -489,19 +463,16 @@ test("an open editor holding unsaved words keeps them as a teammate saves, saves
     act(() => block(container, "Goal").click());
     const [editor] = mounted;
     act(() => open().onDraft(mine));
-    // The editor hands its words over once the typing pauses.
     act(() => vi.advanceTimersByTime(200));
 
     render(savedBy(`${BODY}Charles's.\n`, 3), door);
     await settle();
     assert.deepEqual(editor?.took, [], "nothing is laid over words not yet saved");
 
-    // The words save a beat later, as a change from the text they were typed over, which the service lays over Charles's.
     act(() => vi.advanceTimersByTime(1_000));
     await settle();
     assert.deepEqual(sent, [{ description: { base: BODY, value: mine } }]);
 
-    // The host draws the description the save answered, the developer's last, before the save's answer arrives.
     render(savedBy(merged, 4, { userId: "user-me", name: "Me" }), door);
     answer({ saved: true });
     await settle();
