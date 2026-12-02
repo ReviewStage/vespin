@@ -130,9 +130,8 @@ env:
       - assertVisible:
           id: "picture-viewer-close"
 # On an iPad the share sheet is a popover from the share button, whose acts
-# stand in the system's own process, out of the app's tree, and which takes
-# the viewer's controls out of the tree while it stands, as a context menu
-# does. So the popover is read by the region UIKit stands behind it,
+# stand in the system's own process, out of the app's tree. So the popover is
+# read by the region UIKit stands behind it,
 # `PopoverDismissRegion` ("dismiss popup"), the one named control it leaves,
 # and put away by a tap on that region, as a tap beside a popover puts it
 # away; the viewer's controls are then asserted back. Note that the region's
@@ -142,10 +141,11 @@ env:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      # Note that the viewer's close is not asserted gone under the popover,
+      # since Maestro reads the whole tree (`config.yaml`), the viewer behind
+      # the popover included.
       - assertVisible:
           id: "PopoverDismissRegion"
-      - assertNotVisible:
-          id: "picture-viewer-close"
       - waitForAnimationToEnd
       - takeScreenshot: keep-viewer-share
       - tapOn:
