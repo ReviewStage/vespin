@@ -290,6 +290,10 @@ export const MEMBER_MCP_EXCLUSIONS = {
     startChatGptDeviceLogin: NEEDS_BROWSER,
     pollChatGptDeviceLogin: NEEDS_BROWSER,
     cancelChatGptDeviceLogin: NEEDS_BROWSER,
+    startGeminiPlanLogin: NEEDS_BROWSER,
+    pollGeminiPlanLogin: NEEDS_BROWSER,
+    sendGeminiPlanLoginCode: NEEDS_BROWSER,
+    cancelGeminiPlanLogin: NEEDS_BROWSER,
   },
   admin: {
     billing: INTERNAL,

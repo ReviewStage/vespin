@@ -43,13 +43,14 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { taskSync } from "@repo/database/sync/tables";
+import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   mutableFunctionsOf,
   openedPullRequest,
+  openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -1534,6 +1535,73 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           ].toSorted((a, b) => a.id.localeCompare(b.id)),
           "the child and both its parents are sent, each counted anew",
         );
+      }),
+  );
+
+  it.effect(
+    "name a task's Manager as the held list does, to no teammate who does not see it, and send its tasks again past a sync id once the Manager is renamed",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const managed = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(managed.workspaceId, teammate);
+        yield* startTask(owner, { name: "Billing export" });
+        const manager = yield* openManagerAgent(owner, managed.workspaceId);
+        yield* updateTask(owner, managed.id, { managerAgentId: manager.id });
+
+        const managerOf = (list: {
+          readonly tasks: readonly Pick<TaskSummary, "id" | "manager">[];
+        }) => list.tasks.find(({ id }) => id === managed.id)?.manager;
+
+        assert.deepEqual(managerOf(yield* liveListOf(owner, NOW)), {
+          agentId: manager.id,
+          name: manager.model,
+          face: manager.face,
+        });
+        assert.deepEqual(
+          managerOf(yield* liveListOf(owner, NOW)),
+          managerOf(yield* heldListOf(owner, NOW)),
+        );
+
+        yield* renameAgentCommitted(owner, manager.id, "Release Manager");
+
+        const moved: SyncMoved = {
+          keys: (table) => (table === agentSync ? [manager.id] : []),
+          topics: () => [],
+        };
+
+        const { delta } = tasksRead;
+        assert.ok(delta !== undefined, "the list answers deltas");
+
+        const statements = Option.getOrThrow(
+          delta.statements({ userId: owner, liveSince: EVERY_TASK }, moved),
+        );
+
+        const rows = yield* Schema.decodeUnknownEffect(
+          Schema.Array(TASK_LIST_READ.parts.tasks.row),
+        )(yield* runLive(statements.tasks));
+
+        assert.deepEqual(
+          rows.map(({ id, managerName }) => ({ id, managerName })),
+          [{ id: managed.id, managerName: "Release Manager" }],
+          "the task under the renamed Manager is sent again, and no other",
+        );
+
+        // A Manager on its owner's own token is seen by its owner alone, so a teammate's row names none of it.
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, manager.id));
+
+        const teammates = yield* liveRowsOf(teammate);
+        const row = teammates.tasks.find(({ id }) => id === managed.id);
+        assert.deepEqual(
+          [row?.managerAgentId, row?.managerName, row?.managerFace],
+          [null, null, null],
+        );
+        assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
       }),
   );
 

@@ -24,7 +24,12 @@
 
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
-import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
+import {
+  modelsInWorkspace,
+  runtimeModelRule,
+  runtimeModels,
+  switchModels,
+} from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
@@ -38,7 +43,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
+import { effortOptions, modelOptions, useGeminiOn, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 import { useFollowedAgent, useHeldTranscript } from "./use-agent.js";
 
@@ -102,7 +107,10 @@ export function useAgentModelPick(agentId: string): AgentModelPick {
   const [note, setNote] = useState<string | undefined>(undefined);
   /** How many changes have been sent, so an answer to an earlier one is told apart from the latest. */
   const writes = useRef(0);
-  const catalog = read?.models ?? NO_MODELS;
+  const geminiOn = useGeminiOn(agent?.workspaceId);
+  const listed = read?.models ?? NO_MODELS;
+  // Note that Gemini's models, its own harness's included, are offered only in a workspace with Gemini on.
+  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
   const runtime = agent?.runtime;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 

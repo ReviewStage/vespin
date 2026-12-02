@@ -63,6 +63,18 @@ export const ACCOUNT_ASK_ACT_KIND = {
   CHATGPT_DEVICE_WAIT: "chatGpt.device.wait",
   CHATGPT_DEVICE_CANCEL: "chatGpt.device.cancel",
   /**
+   * Settings › Agents › Gemini › Connect: a Google AI plan's login through
+   * `agy`'s own login, run by the service in a sandbox of the account's,
+   * begun, waited on while the host asks after it on its interval until it
+   * moves on, handed the code Google showed, and withdrawn. The answers
+   * carry the address to sign in at and, once connected, the keys as the
+   * service then holds them, never a token; the code crosses once, to `agy`.
+   */
+  GEMINI_PLAN_START: "gemini.plan.start",
+  GEMINI_PLAN_WAIT: "gemini.plan.wait",
+  GEMINI_PLAN_CODE: "gemini.plan.code",
+  GEMINI_PLAN_CANCEL: "gemini.plan.cancel",
+  /**
    * Settings › Integrations › GitHub: the member's own classic GitHub
    * personal access token held for the window while it holds the stream
    * open, asked again at once, saved, and removed. The hold's stream carries
@@ -1141,6 +1153,10 @@ export const PORT_ACT_USE = {
   CHATGPT_DEVICE_START: ACT_USE.WRITE,
   CHATGPT_DEVICE_WAIT: ACT_USE.WRITE,
   CHATGPT_DEVICE_CANCEL: ACT_USE.WRITE,
+  GEMINI_PLAN_START: ACT_USE.WRITE,
+  GEMINI_PLAN_WAIT: ACT_USE.WRITE,
+  GEMINI_PLAN_CODE: ACT_USE.WRITE,
+  GEMINI_PLAN_CANCEL: ACT_USE.WRITE,
   GITHUB_TOKEN_FOLLOW: ACT_USE.READ,
   GITHUB_TOKEN_RETRY: ACT_USE.READ,
   GITHUB_TOKEN_SAVE: ACT_USE.WRITE,

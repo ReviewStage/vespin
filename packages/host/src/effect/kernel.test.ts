@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "@effect/vitest";
+import { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, SubscriptionRef } from "effect";
+import { serviceReachLayer } from "../client/network-watch.js";
 import { ACCOUNT_BASE_URL_VARIABLE } from "../host-kernel.js";
 import { runModeFor } from "../run-mode.js";
 import { HostKernelTag, hostKernelLayer } from "./kernel.js";
@@ -9,6 +11,8 @@ import {
   AppIdentity,
   Environment,
   IdSource,
+  type ReportAttributes,
+  Reporter,
   RunMode,
   reporterLayer,
   ServiceOrigin,
@@ -104,6 +108,38 @@ describe("the seam tags", () => {
           assert.equal(kernel.accountBaseUrl, `${origin}/api/auth`);
           assert.equal(kernel.hostedServiceBaseUrl, origin);
         }
+      }),
+  );
+
+  it.effect(
+    "mark each line reported while the service refuses this build, as its reach stands when the line is reported",
+    () =>
+      Effect.gen(function* () {
+        const line = "this Mac's host: could not read the account's hosts, so it is tried again";
+        const heard: { message: string; attributes: ReportAttributes | undefined }[] = [];
+
+        const reporting = Layer.provideMerge(
+          reporterLayer((message, attributes) => heard.push({ message, attributes })),
+          serviceReachLayer,
+        );
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const { report } = yield* Reporter;
+            report(line, { attempt: 4 });
+            yield* SubscriptionRef.update(yield* ServiceReach, (state) => ({
+              ...state,
+              updateNeeded: true as const,
+            }));
+            report(line, { attempt: 5 });
+          }),
+          reporting,
+        );
+
+        assert.deepEqual(heard, [
+          { message: line, attributes: { attempt: 4 } },
+          { message: line, attributes: { attempt: 5, updateNeeded: true } },
+        ]);
       }),
   );
 });

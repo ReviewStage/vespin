@@ -1617,9 +1617,11 @@ function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   return { read, failed, onRetry: retry, installing, refusal, onInstall };
 }
 
-/** Whether a listed workspace's Slack bot is connected, held as Sentry is; not while the read is out or failed. */
-function useWorkspaceSlackBot(workspaceId: string): boolean {
-  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack.team !== undefined;
+/** Whether a listed workspace's Slack bot is connected, held as Sentry is; unknown while the read is out or failed. */
+function useWorkspaceSlackBot(workspaceId: string): boolean | undefined {
+  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+
+  return slack === undefined ? undefined : slack.team !== undefined;
 }
 
 /** The editor over a listed workspace, offered that workspace's Sentry and Slack bot. */
@@ -1628,7 +1630,7 @@ function WorkspaceEditor({
   editor,
 }: {
   workspaceId: string;
-  editor: (sentry: SentryOffer, slackBot: boolean) => React.JSX.Element;
+  editor: (sentry: SentryOffer, slackBot: boolean | undefined) => React.JSX.Element;
 }): React.JSX.Element {
   return editor(useWorkspaceSentry(workspaceId), useWorkspaceSlackBot(workspaceId));
 }
@@ -1733,7 +1735,7 @@ function AutomationsPages({
   if (asked !== newTarget) setNewTarget(asked);
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
 
-  const editor = (sentry: SentryOffer, slackBot: boolean) => (
+  const editor = (sentry: SentryOffer, slackBot: boolean | undefined) => (
     // Keyed by the agent a new page is for, then by what it edits, so a new page opened for another agent starts its own draft.
     <Fragment key={target}>
       <AutomationEditor
@@ -1769,7 +1771,7 @@ function AutomationsPages({
     // Keyed by the workspace, then by what it edits, so another workspace's page or another automation's holds nothing of the last's draft.
     <Fragment key={workspace?.id}>
       {workspace === undefined ? (
-        editor(SENTRY_UNREAD, false)
+        editor(SENTRY_UNREAD, undefined)
       ) : (
         <WorkspaceEditor workspaceId={workspace.id} editor={editor} />
       )}

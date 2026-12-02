@@ -43,6 +43,7 @@ export function CloudEnvironmentPage({
         <ReadFailed
           line="Your workspaces could not be read."
           surface={FAILURE_SURFACE.WORKSPACES_READ}
+          error={undefined}
           onRetry={control.onRetryList}
         />
       </SettingsSection>

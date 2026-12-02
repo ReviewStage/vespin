@@ -258,7 +258,7 @@ import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.j
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
-import { TaskKey } from "../tasks/task-standing.js";
+import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
 import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND } from "../tasks/terminal-session.js";
@@ -307,6 +307,7 @@ import {
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
+import { type StandingDoor, useStandingDoor } from "./task-row-parts.js";
 import { useAutomations } from "./use-automations.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
@@ -1861,6 +1862,58 @@ function taskCommandRows(
   });
 }
 
+/** What a row that takes the task on screen out from under its Manager says. */
+const REMOVE_MANAGER = "Remove Manager";
+
+/**
+ * The task on screen's Manager, as its Manager chip sets it: Set Manager to
+ * each of the workspace's Managers it is not under, by face and title, and
+ * Remove Manager where it is under one. Listed only once something is
+ * typed, since a workspace may share many Managers, so an empty field lists
+ * the task's own commands alone. None while no task is looked at.
+ */
+function taskManagerRows(
+  tasks: TasksControl,
+  rows: TaskListRows,
+  reads: ReadMarks,
+  managers: readonly ListedAgent[] | undefined,
+  searched: boolean,
+  setStanding: StandingDoor["set"],
+  choose: (run: () => void) => void,
+): readonly PaletteRow[] {
+  const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
+
+  if (task === undefined || !searched) return [];
+  const current = task.manager?.agentId;
+
+  const offered = (managers ?? [])
+    .filter((agent) => agent.id !== current)
+    .map((agent): PaletteRow => {
+      const name = agent.title ?? MANAGER_WORD;
+      const label = `Set ${MANAGER_WORD} to ${name}`;
+
+      return {
+        icon: <ManagerMark face={agent.face} />,
+        label,
+        terms: [label, name],
+        replayMasked: true,
+        onChoose: () => choose(() => void setStanding(task, { managerAgentId: agent.id })),
+      };
+    });
+
+  return current === undefined
+    ? offered
+    : [
+        ...offered,
+        {
+          icon: <GLYPH.MANAGER />,
+          label: REMOVE_MANAGER,
+          terms: [REMOVE_MANAGER],
+          onChoose: () => choose(() => void setStanding(task, { managerAgentId: null })),
+        },
+      ];
+}
+
 /**
  * U and P on what is open, while no sidebar row has the keyboard, whose
  * own answer over these (`useFocusedRowKeys`): the plan on screen, marked
@@ -2466,6 +2519,7 @@ export function CommandPalette({
   const relationWrites = useTaskRelationWrites();
   const pins = usePinWrites(tasks.typedNamesNow);
   const standing = useStandingWrites(tasks.typedNamesNow);
+  const standingDoor = useStandingDoor(tasks);
   useOpenThingKeys(tasks, rows, pins, inboxStanding, reads);
   // Note that a phone's page ranks a filter's worth under All too, so a kind cut to its best few knows to offer Show all.
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
@@ -2702,6 +2756,15 @@ export function CommandPalette({
         ...readMarkRows(tasks, reads, choose),
         ...taskPinRows(tasks, rows, pins, reads, choose),
         ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
+        ...taskManagerRows(
+          tasks,
+          rows,
+          reads,
+          managers,
+          tokens.length > 0,
+          standingDoor.set,
+          choose,
+        ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
         ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
         ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),
@@ -2935,6 +2998,7 @@ export function CommandPalette({
         inputRef={keystrokes}
       />
       {standing.dialog}
+      {standingDoor.dialog}
     </>
   );
 }

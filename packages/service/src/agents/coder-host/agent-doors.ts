@@ -66,6 +66,12 @@ import {
   type PullRequestToolResult,
   pullRequestRejected,
 } from "./pull-request.js";
+import {
+  EVIDENCE_WORDS,
+  type EvidenceToolResult,
+  evidenceRejected,
+  postPullRequestEvidence,
+} from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { runShowMedia, type ShowMediaChat } from "./show-media.js";
 
@@ -282,6 +288,26 @@ export function runAgentOpenPullRequest(
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(pullRequestRejected(PULL_REQUEST_UNAVAILABLE))),
+  );
+}
+
+/** Writes the How I checked this section of the agent's pull request (`pull-request-evidence.ts`), with the pictures it showed. */
+export function runAgentPostPullRequestEvidence(
+  admitted: AdmittedConversation,
+  input: UnparsedWireValue,
+): Effect.Effect<EvidenceToolResult, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
+  return Effect.gen(function* () {
+    const found = yield* agentOfConversation(admitted);
+
+    if (Result.isFailure(found)) return evidenceRejected(found.failure);
+
+    // Note that the catalog refuses the call of an agent with no repository at its `REPOSITORY` gate (`../tool-catalog/gates.ts`), so this only narrows the row it read since.
+    if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
+
+    return yield* postPullRequestEvidence(admitted.target, found.success, input);
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE))),
   );
 }
 

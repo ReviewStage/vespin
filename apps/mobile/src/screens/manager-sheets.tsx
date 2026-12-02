@@ -218,7 +218,7 @@ export function NewManagerScreen() {
   const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick();
+  const model = useModelPick(workspace?.id);
   const create = useCreateManager(workspace?.id);
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");

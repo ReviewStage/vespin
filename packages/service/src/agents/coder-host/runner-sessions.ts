@@ -194,10 +194,12 @@ import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-w
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
+  SANDBOX_CALL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
   type SandboxFile,
+  SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
@@ -1017,10 +1019,13 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
  * Whether a turn's hand-over that failed may succeed if the turn is
  * delivered again: the store unreached or refusing a statement, a checkout
  * that could not read the store or GitHub (`CODER_REFUSAL.GITHUB_UNAVAILABLE`),
- * or the sandbox answering that it is busy or at fault (`retryable`). Any other failure
- * (a refusal, a repository no longer reached, a snapshot missing, a sandbox
- * that could not be readied, a row that does not decode) is the turn's, as
- * every launch's failure past a Start's answer is.
+ * the sandbox answering that it is busy or at fault (`retryable`), or its
+ * get-or-create finding what it named gone, which only something vanishing
+ * under the call explains, since the next call makes the sandbox afresh
+ * where none stands. Any other failure (a refusal, a repository no longer
+ * reached, a snapshot missing, a sandbox that could not be readied, a row
+ * that does not decode) is the turn's, as every launch's failure past a
+ * Start's answer is.
  */
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
@@ -1028,6 +1033,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
+
+  if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
@@ -1206,7 +1213,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
                 ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
-                ...(resumed.fromDisk !== true
+                // Note that a harness whose sessions the store never keeps (`sessionsInPlace`) is handed no transcripts route.
+                ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
                 ...(resumed.fork === true ? { fork: true } : undefined),
@@ -1866,7 +1874,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * (`replay`); on a Mac, whose disk keeps it (`diskSessions`) for a
      * harness that keeps it there (`sessionsOnDisk`), it resumes
      * from the disk with the store left out of the launch (`fromDisk`), so
-     * the store never comes to hold a tail it would load alone. A continued or forked agent with
+     * the store never comes to hold a tail it would load alone. A harness
+     * whose sessions the store never holds (`sessionsInPlace`) resumes from
+     * its place's disk wherever the place was not made anew, a sandbox's
+     * included, and one that cannot cut its session (`cutsSession`) opens
+     * afresh, its conversation replayed, while a rewind waits. A continued or forked agent with
      * no session of its own yet forks its source's in a new place, where the
      * Start copied a transcript the store holds from its first entry, cut
      * where the Start cut it. An agent moved to another place since its last
@@ -1886,6 +1898,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         // A move since the last turn opens afresh, its conversation replayed, since the session's instructions name the place it left.
         if (yield* movedSinceSession(agent)) return { replay: true } satisfies ResumedSession;
+
+        // Note that a harness that cannot cut its session before a line opens afresh on a rewind, handed the conversation as the rewind cut it.
+        if (harness.cutsSession === false) {
+          const rewind = yield* readNativeRewind({ userId, conversationId });
+
+          if (Option.isSome(rewind)) return { replay: true } satisfies ResumedSession;
+        }
+
         const routing = yield* readAgentRouting(userId, agent.id);
 
         const own = Option.getOrUndefined(
@@ -1897,7 +1917,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             return { resume: own } satisfies ResumedSession;
           }
 
-          const fromDisk = harness.sessionsOnDisk && layout.diskSessions && !(yield* created);
+          // Note that a harness that keeps its sessions on its place's disk alone resumes from there in a sandbox too, wherever the sandbox was not made anew.
+          const fromDisk =
+            harness.sessionsOnDisk &&
+            (layout.diskSessions || harness.sessionsInPlace === true) &&
+            !(yield* created);
 
           return (fromDisk ? { resume: own, fromDisk } : { replay: true }) satisfies ResumedSession;
         }
@@ -1921,6 +1945,32 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     /** The session a launch resumes in a place known made anew or not (`resumedSessionWhen`). */
     const resumedSessionOf = (agent: Agent, layout: MachineLayout, created: boolean) =>
       resumedSessionWhen(agent, layout, Effect.succeed(created));
+
+    /**
+     * The session a line queued for whichever launch runs next is composed
+     * on, the place read as it stands. A machine whose runner reads its lines
+     * keeps the CLI's transcript, so the session's resume does not turn on
+     * whether the delivery's place is made anew; and a harness whose sessions
+     * stand on its place's drive alone (`sessionsInPlace`) finds them there
+     * wherever a place is found, stopped or running, since a sandbox stopped
+     * is made again on the drive it kept, so its place counts as made anew
+     * only where none is found. Where such a session is not resumed, it is
+     * let go before the line is queued, so the launch that takes the line
+     * opens a fresh one, as the replay the line carries expects, whatever the
+     * delivery then finds of its place.
+     */
+    const queuedSessionOf = (agent: Agent, layout: MachineLayout, place: FoundPlace | undefined) =>
+      Effect.gen(function* () {
+        const inPlace = harness.sessionsInPlace === true;
+
+        const from = yield* resumedSessionOf(agent, layout, inPlace && place === undefined);
+
+        if (inPlace && from.replay === true) {
+          yield* recordAgentNativeSession(userId, agent.id, null);
+        }
+
+        return from;
+      });
 
     /**
      * A new place opened under the session given on the agent's machine, the
@@ -1983,7 +2033,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     layout,
                     first,
                     credential,
-                    resumedSessionOf(agent, layout, true),
+                    // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`)
+                    // resumes its own as `relaunched` does, since a place opened anew mounts the drive its
+                    // session's last one kept, as after a remake Vercel answered as gone in passing, and
+                    // its runner says the session lost where the drive came through without it.
+                    resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
                     queuedFirst,
                     repositoryToken,
                   ),
@@ -2029,7 +2083,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * preparation that failed fails the launch once the place runs, as an
      * open's does. In a place made anew in place of one whose disk was lost
      * (`created`), the member's installed skills went with that disk, so
-     * they are uploaded again, as a new place's are. A launch whose
+     * they are uploaded again, as a new place's are; a harness whose
+     * sessions stand on the place's drive (`sessionsInPlace`) resumes its own
+     * there whatever, and its runner says the session lost where it is gone
+     * (`GEMINI_SESSION_LOST_DETAIL`), which goes on with the turn replayed. A launch whose
      * harness's session was lost (`replayed`) resumes it by no path, the disk's
      * included, and opens a fresh one handed the agent's steps. Answers the place.
      */
@@ -2051,7 +2108,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const [place, made] = yield* Effect.all(
           [
             placed.pipe(
-              Effect.tap((place) => Deferred.succeed(created, place.created)),
+              // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`) resumes
+              // its own wherever the place was found, its runner saying the session lost where the drive
+              // came through without it, as the line the delivery takes was composed on that resume.
+              Effect.tap((place) =>
+                Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
+              ),
               // Note that the agent's own checkout is cloned here where the place holds none, as a launch whose checkout failed leaves it.
               Effect.tap((place) =>
                 Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
@@ -2241,9 +2303,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         // ACCEPTED to keep. Note that the request answers once it is queued, so a resume that waits
         // out a stop's snapshot never holds the send past the store's dispatch deadline.
         const queuedForDelivery = Effect.gen(function* () {
-          // Note that a machine whose runner reads its lines keeps the CLI's transcript, so whether
-          // the session resumes does not turn on whether the delivery's place is made anew.
-          const from = yield* resumedSessionOf(agent, layout, false);
+          const from = yield* queuedSessionOf(agent, layout, standing);
 
           const opened =
             restartLine ??
@@ -2716,7 +2776,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         }
 
         // Note that a session no launch may resume is let go by the next message, whose line carries
-        // the agent's steps replayed, so none is launched warm with no line to hand them.
+        // the agent's steps replayed, so none is launched warm with no line to hand them. A place
+        // found keeps what its drive holds, a harness's sessions there among it (`sessionsInPlace`).
         if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
         yield* launchedWithoutMessage(sessionId, agent);
       });
@@ -2860,7 +2921,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const ahead = yield* harness.ahead(agent);
 
         const from =
-          recorded === undefined ? yield* resumedSessionOf(agent, layout, false) : undefined;
+          recorded === undefined
+            ? yield* queuedSessionOf(agent, layout, Option.getOrUndefined(found))
+            : undefined;
 
         const opened = yield* openedLine(
           agent,

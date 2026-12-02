@@ -136,10 +136,14 @@ env:
 # flow waits for Quick Look's Markup button first, which it draws only once
 # the PDF has loaded, because the close button stands from the moment Quick
 # Look opens, and a press on it while the PDF still loads closes nothing.
+# The wait is two minutes, because Quick Look draws the PDF in a system
+# extension that a fresh simulator starts cold, and a loaded runner took 88
+# seconds from the app's request to that process standing (run 46764107580,
+# iPhone 18 Pro and Duo, light; dark, on the same simulator warmed, passed).
 - extendedWaitUntil:
     visible:
       id: "QLOverlayMarkupButtonAccessibilityIdentifier"
-    timeout: 15000
+    timeout: 120000
 - waitForAnimationToEnd
 - takeScreenshot: inbox-pdf
 - tapOn:
@@ -357,16 +361,15 @@ env:
 # The search, a round glass button in the bar, narrows the list to
 # the threads whose words hold every word typed. It comes last, since its
 # keyboard stands over the rows.
-# A compact window's search is the bar's round button, named as the Search
-# tab is, so the one above the tab bar is pressed; a split view's sidebar
+# A compact window's search is the list's own Search button, told from the
+# Search tab by where it stands (`list-search.yaml`); a split view's sidebar
 # holds the field itself.
 - runFlow:
     when:
       notVisible: "Search activity"
     commands:
-      - tapOn:
-          text: "Search"
-          above: "Tab Bar"
+      - runFlow:
+          file: subflows/list-search.yaml
 - tapOn: "Search activity"
 - inputText: "digest"
 - assertVisible: "Verify the digest's sender domain"

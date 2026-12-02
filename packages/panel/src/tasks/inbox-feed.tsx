@@ -6,8 +6,8 @@
  * it lists, in what order, and what reads unread are the shared model's
  * (`@repo/features/inbox-feed-model`), which the iPhone's feed reads too:
  *
- * - A task agent's Inbox thread: a card holding its first message (six lines
- *   at most, `LineClamp`), "N earlier replies" folding the rest, a New rule
+ * - A task agent's Inbox thread: a card holding its first message, "N
+ *   earlier replies" folding the rest, a New rule
  *   (the chat's amber `NewMessagesRule`) before the newest reply someone else
  *   wrote while it is unread, its latest
  *   three replies, and under them the Inbox's own box (`InboxAnswerBox`) over
@@ -67,7 +67,7 @@
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
@@ -115,10 +115,12 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   type ChatThreadAsk,
   chatAskMessage,
   chatAskOf,
   chatAsksByMessage,
+  chatThreadAsk,
   chatThreadLines,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
@@ -203,6 +205,7 @@ import {
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
+import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import { managerChatQuery } from "../live-reads.js";
@@ -222,6 +225,7 @@ import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { useChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import {
   AskAnswerMessage,
+  AskResolvedMessage,
   ChatThreadMessage,
   FEED_WRITER,
   FeedMessage,
@@ -266,6 +270,7 @@ import {
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import { type InboxReadMarks, useInboxReadMarks, useReadOnOpen } from "./use-inbox-read-marks.js";
+import { useKnownNames } from "./use-known-names.js";
 import {
   type HeldTaskInboxControl,
   type InboxImageReads,
@@ -628,6 +633,27 @@ function useItemPlace(holder: InboxAnyHolder, tasks: TasksControl): string {
   return task?.name ?? holderName(holder);
 }
 
+/**
+ * The mark a card's place leads its chip with, as a mention of the same
+ * place leads with it (`entity-mark.tsx`): a task's status, an agent's
+ * harness, or a Manager's face.
+ */
+function PlaceMark({ entity, name }: { entity: Entity; name: string }): ReactNode {
+  const known = useKnownNames();
+
+  // Note that only a person's mark reads the workspace its link names, and a card's place is never a person.
+  return entityMark(entity, { name, known, workspace: "", tiles: undefined, standing: undefined });
+}
+
+/** The entity a task thread's card stands in: its task, else the agent that posted it, a taskless Manager's say. */
+function holderEntity(holder: InboxAnyHolder, agentId: string): Entity {
+  const task = holderTask(holder);
+
+  return task === undefined
+    ? { kind: ENTITY_KIND.AGENT, agentId }
+    : { kind: ENTITY_KIND.PLAN, taskId: task.id };
+}
+
 /** An agent as the task list lists it, as its name in a card names it (`lineSubject`), the agent itself kept beside, so a Manager hangs its own card (`ManagerCard`). */
 function listedSubject(
   agent: ListedAgent,
@@ -662,7 +688,6 @@ function ItemMessage({
   reader,
   inbox,
   agent,
-  clamp,
   images,
   under,
   onView,
@@ -676,7 +701,6 @@ function ItemMessage({
   /** The item's reply controller, which a reply not delivered is retried, edited, and deleted through. */
   inbox: TaskInboxControl | undefined;
   agent: ItemWriter;
-  clamp: boolean;
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
@@ -692,7 +716,7 @@ function ItemMessage({
         : { sending: false, reply: line.reply };
 
     return inbox === undefined ? null : (
-      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} clamp={clamp} />
+      <HeldReplyMessage held={held} item={item} inbox={inbox} author={reader} />
     );
   }
 
@@ -701,7 +725,6 @@ function ItemMessage({
       item={item}
       message={line.message}
       agent={agent}
-      clamp={clamp}
       images={images}
       under={under}
       onView={onView}
@@ -1105,7 +1128,31 @@ function TaskThreadBody({
   // Note that a find open over the feed draws every reply, so it finds in those the card folds too.
   const finding = useFindOpen();
 
-  const [root, ...replies] = thread;
+  // Note that a member's resolve without an answer stands as its resolver's message, as an answer does, after the last message written by then, so its note is drawn with it rather than as a message of its own.
+  const resolves = useMemo(
+    () => (item === undefined ? [] : chatThreadAsk(item, thread).resolves),
+    [item, thread],
+  );
+
+  const drawnThread = useMemo(() => {
+    const notes = new Set(resolves.flatMap(({ note }) => (note === undefined ? [] : [note.id])));
+
+    return notes.size === 0 ? thread : thread.filter((each) => !notes.has(each.id));
+  }, [thread, resolves]);
+
+  const resolvedAfter = useMemo(() => {
+    const after = new Map<string, ChatAskResolve[]>();
+
+    for (const resolve of resolves) {
+      const stands = drawnThread.findLast((each) => each.createdAt <= resolve.at) ?? drawnThread[0];
+
+      if (stands !== undefined) after.set(stands.id, [...(after.get(stands.id) ?? []), resolve]);
+    }
+
+    return after;
+  }, [resolves, drawnThread]);
+
+  const [root, ...replies] = drawnThread;
   // Note that the card keeps the replies it drew while the feed stays open, so a reply landing adds under them rather than folding the oldest away.
   const latest = useShownReplies(row.id, item !== undefined && boxed, replies, false);
   const earlier = earlierOpen || finding ? [] : replies.slice(0, replies.length - latest.length);
@@ -1113,12 +1160,16 @@ function TaskThreadBody({
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
 
-  // The keys of the messages drawn, first to last, as the thread's log counts those landing below its reader.
+  // The keys of the messages drawn, first to last, each resolve after the message it stands after, as the thread's log counts those landing below its reader.
   const keys = useMemo(() => {
-    const [first, ...rest] = thread;
+    const [first, ...rest] = drawnThread;
+    const drawn = first === undefined ? [] : [first, ...rest.slice(skipped)];
 
-    return first === undefined ? [] : [first.id, ...rest.slice(skipped).map((each) => each.id)];
-  }, [thread, skipped]);
+    return drawn.flatMap((each) => [
+      each.id,
+      ...(resolvedAfter.get(each.id) ?? []).map((resolve) => resolve.id),
+    ]);
+  }, [drawnThread, skipped, resolvedAfter]);
 
   // Note that New stands where it stood as the thread was first drawn for the reader, a card's as it first stood near the screen, so neither viewing it nor a reply landing later moves New or where its log stands.
   const line = useNewLine(
@@ -1179,7 +1230,6 @@ function TaskThreadBody({
         reader={reader}
         inbox={inbox}
         agent={writer}
-        clamp={!allReplies}
         images={images}
         under={line.kind === ITEM_LINE.HELD && line.message.id === askedAt ? askUnder : undefined}
         onView={onView}
@@ -1194,7 +1244,16 @@ function TaskThreadBody({
       />
     );
 
-  const message = (each: InboxMessage) => lineOf(each.id, { kind: ITEM_LINE.HELD, message: each });
+  const message = (each: InboxMessage) => (
+    <>
+      {lineOf(each.id, { kind: ITEM_LINE.HELD, message: each })}
+      {item === undefined
+        ? null
+        : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
+            <AskResolvedMessage key={resolve.id} item={item} resolve={resolve} images={images} />
+          ))}
+    </>
+  );
 
   if (item === undefined) return <>{frame(null, null, keys)}</>;
 
@@ -1292,6 +1351,7 @@ function TaskThreadCard({
     <FeedCard
       current={current}
       place={place}
+      glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
@@ -1505,7 +1565,7 @@ function managerCardLines(
   const threadAsks: ChatThreadAsk<InboxItem>[] = held.flatMap((message) => {
     const item = asks?.byMessage.get(message.id);
 
-    return item === undefined ? [] : [{ item, thread: item.thread ?? NO_MESSAGES }];
+    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? NO_MESSAGES)];
   });
 
   const drawnIds = new Set(drawn.map((message) => message.id));
@@ -1515,6 +1575,18 @@ function managerCardLines(
 
   return chatThreadLines(drawn, threadAsks, held).filter((line) => {
     if (line.kind === CHAT_THREAD_LINE.CHAT) return true;
+
+    // Note that a resolve stands as an answer does, among the folded replies where it came before the first reply drawn, unless its ask stands on a message the card draws.
+    if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
+      const asked = chatAskMessage(line.item);
+
+      return (
+        !folding ||
+        firstShown === undefined ||
+        line.resolve.at >= firstShown ||
+        (asked !== undefined && drawnIds.has(asked))
+      );
+    }
 
     // Note that a plain reply stands as its chat row, whose twin a folded row no longer names, so it is laid in only while written after every message drawn, its row not landed yet, which names it (`inboxMessageId`) and stands in its place.
     if (line.message.answers === undefined) return line.message.createdAt >= newest;
@@ -1770,6 +1842,17 @@ function ManagerThreadCard({
       <AgentPicturesProvider value={pictures}>
         <div ref={scope} className="contents">
           {managerCardLines(thread, asks).map((each) => {
+            if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
+              return asks === undefined ? null : (
+                <AskResolvedMessage
+                  key={each.resolve.id}
+                  item={each.item}
+                  resolve={each.resolve}
+                  images={asks.inbox.images}
+                />
+              );
+            }
+
             if (each.kind === CHAT_THREAD_LINE.INBOX) {
               return asks === undefined ? null : (
                 <AskAnswerMessage
@@ -1777,7 +1860,6 @@ function ManagerThreadCard({
                   item={each.item}
                   message={each.message}
                   images={asks.inbox.images}
-                  clamp
                   onView={viewThread}
                   onRemoveDue={onRemoveDue}
                 />
@@ -1813,12 +1895,16 @@ function ManagerThreadCard({
     </ManagerAsksProvider>
   );
 
+  const place =
+    thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models));
+
   // Note that the words and the box stand where the Manager's own chat stands them (`AgentPlaceMentions`), so a link reads under its workspace and a pull request's chip says where it stands.
   return (
     <FeedCard
       current={current}
-      place={
-        thread.managerTitle ?? (manager === undefined ? "" : agentName(manager, agents.models))
+      place={place}
+      glyph={
+        <PlaceMark entity={{ kind: ENTITY_KIND.AGENT, agentId: thread.agentId }} name={place} />
       }
       onOpenPlace={openManager}
       unread={entry.unread}
@@ -1870,6 +1956,16 @@ function AgentFailedCard({
   return (
     <FeedCard
       place={task?.name ?? label}
+      glyph={
+        <PlaceMark
+          entity={
+            task === undefined
+              ? { kind: ENTITY_KIND.AGENT, agentId: agent.id }
+              : { kind: ENTITY_KIND.PLAN, taskId: task.id }
+          }
+          name={task?.name ?? label}
+        />
+      }
       onOpenPlace={open}
       unread={entry.unread}
       current={current}
@@ -2697,7 +2793,14 @@ function OpenedFeed({
               readFailed ? null : list === FEED_LIST.NEEDS_YOU ? (
                 <CaughtUp unread={unread} onShow={showList} />
               ) : (
-                <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}>
+                <EmptyState
+                  icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                  action={
+                    list === FEED_LIST.UNREAD
+                      ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
+                      : undefined
+                  }
+                >
                   {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
                 </EmptyState>
               )

@@ -49,7 +49,21 @@
  * built: a save of one is refused as an invalid request unless the account
  * has it on, as a provider the service does not offer it; that is the
  * refusal every procedure declares, so no client's contract widens for it.
- * Gemini's keys are refused alike for every account while Gemini is built.
+ * Gemini's keys stand behind `EXPERIMENT.GEMINI` alike: a save of one is
+ * refused unless a workspace the member is in has it on, and asked from a
+ * client from `HOSTED_API_VERSION` 12 on (`gemini-models.ts`); every answer
+ * leaves Gemini's keys out for an older client, which reads no Google.
+ *
+ * A Google AI plan (`gemini_plan`) is connected through `agy`'s own login,
+ * which the service runs in a sandbox of the account's
+ * (`gemini-plan-login.ts`): a start opens it, a poll relays the address
+ * `agy` prints, a code hands `agy` what Google showed, and a cancel drops it
+ * with its sandbox. Each is refused as an invalid request unless a
+ * workspace the account is a member of has `EXPERIMENT.GEMINI` on, and a
+ * start is refused unavailable where the function ships no agents' image
+ * to open the sandbox from. Removing the plan deletes its sealed files, as
+ * any subscription's removal does; we hold nothing of it at Google to
+ * revoke.
  */
 
 import { accountExperimentOn } from "@repo/database/models/account-store";
@@ -68,11 +82,16 @@ import {
   setProviderKeyForAgents,
   setSubscriptionLabel,
 } from "@repo/database/models/provider-key-store";
+import { experimentOnInAnyWorkspaceOf } from "@repo/database/models/workspace-experiment-store";
 import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceLoginOutcome,
   type ChatGptDevicePollAnswer,
+  GEMINI_PLAN_LOGIN,
+  GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
+  type GeminiPlanLoginOutcome,
+  type GeminiPlanLoginPollAnswer,
   type PlanUsage,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
@@ -96,6 +115,7 @@ import {
 } from "../http/http-effect.js";
 import { createRateBrake } from "../http/rate-brake.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { geminiOfferedTo, readsGemini } from "../providers/gemini-models.js";
 import {
   checkFastAccess,
   checkProviderKey,
@@ -112,6 +132,13 @@ import { pollChatGptDeviceLogin, startChatGptDeviceLogin } from "./chatgpt-devic
 import { spentResetCredit } from "./chatgpt-reset-credits.js";
 import { readChatGptUsage, rereadPlanUsage } from "./chatgpt-usage.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
+import {
+  cancelGeminiPlanLogin,
+  geminiPlanLoginsDropped,
+  pollGeminiPlanLogin,
+  sendGeminiPlanLoginCode,
+  startGeminiPlanLogin,
+} from "./gemini-plan-login.js";
 
 const SAVE_BRAKE = {
   windowMs: Duration.toMillis(Duration.hours(1)),
@@ -133,6 +160,8 @@ const DEVICE_POLL_BRAKE = {
 
 export interface ProviderKeysProcedureSeams {
   resolveUserId: UserIdResolver;
+  /** The agents' image a Google AI plan's login opens its sandbox from, where the function ships one; a start is refused unavailable without it. */
+  agentImageReference?: Effect.Effect<string, unknown>;
 }
 
 /** The kinds a subscription credential is, every kind but the API key. */
@@ -205,20 +234,23 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   });
 });
 
-/** Who the keys are answered to: the account, under its deployment's ring. */
+/** Who the keys are answered to: the account, under its deployment's ring, and the request it asked in, whose build says whether it reads Gemini's keys. */
 interface KeysReader {
   readonly userId: string;
   readonly ring: KeyRing;
+  readonly request: Request;
 }
 
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  { userId, ring }: KeysReader,
+  { userId, ring, request }: KeysReader,
   rejected?: ProviderKeyRejection,
   revocationUnconfirmed = false,
 ) {
-  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring)).map(
-    (read) => read.summary,
-  );
+  const geminiRead = readsGemini(request);
+
+  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring))
+    .map((read) => read.summary)
+    .filter((key) => geminiRead || key.provider !== PROVIDER_KEY_PROVIDER.GOOGLE);
 
   const subscriptions: SubscriptionKeySummary[] = [];
 
@@ -264,6 +296,25 @@ function deviceAnswerOf(outcome: ChatGptDeviceLoginOutcome): ChatGptDevicePollAn
   }
 }
 
+/** A Google AI plan login's outcome as the wire answers it, a failure with its fixed sentence. */
+function geminiPlanAnswerOf(outcome: GeminiPlanLoginOutcome): GeminiPlanLoginPollAnswer {
+  switch (outcome) {
+    case GEMINI_PLAN_LOGIN.EXPIRED:
+    case GEMINI_PLAN_LOGIN.REFUSED:
+    case GEMINI_PLAN_LOGIN.CANCELED:
+      return { outcome, message: GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[outcome] };
+    default:
+      return { outcome };
+  }
+}
+
+/** Refuses a Google AI plan's login as a request the service does not offer, unless a workspace the account is a member of has Gemini on. */
+const geminiOffered = (userId: string) =>
+  Effect.flatMap(
+    hostedStoreOrUnavailable(experimentOnInAnyWorkspaceOf(userId, EXPERIMENT.GEMINI)),
+    (on) => (on ? Effect.void : Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)),
+  );
+
 /** Whether a subscription credential is saved for the provider its kind belongs to and spelled as one of its kind; nothing is asked of the provider. */
 function subscriptionRefusalOf(
   provider: ProviderKeyProvider,
@@ -278,7 +329,8 @@ function subscriptionRefusalOf(
         ? undefined
         : PROVIDER_KEY_REJECTION.INVALID;
     case PROVIDER_KEY_KIND.CHATGPT_OAUTH:
-      // A ChatGPT plan is connected through its device-code login, never pasted as a key.
+    case PROVIDER_KEY_KIND.GEMINI_PLAN:
+      // A ChatGPT plan and a Google AI plan are each connected through their own login, never pasted as a key.
       return PROVIDER_KEY_REJECTION.INVALID;
   }
 }
@@ -313,8 +365,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
-      // Note that a Gemini key is kept for no account yet, since Gemini is built behind `EXPERIMENT.GEMINI` and no build reads one.
-      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) {
+      // Note that a Gemini key is kept only for a member of a workspace with Gemini on, and only when asked from a build that reads one.
+      if (
+        provider === PROVIDER_KEY_PROVIDER.GOOGLE &&
+        !(yield* geminiOfferedTo(userId, context.request))
+      ) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       }
 
@@ -403,6 +458,11 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
         );
 
         return yield* keysAnswer(context, undefined, !confirmed);
+      }
+
+      // Note that the logins that would connect this Google AI plan again go first, while one adding a plan or reconnecting another stands.
+      if (kind === PROVIDER_KEY_KIND.GEMINI_PLAN) {
+        yield* hostedStoreOrUnavailable(geminiPlanLoginsDropped(userId, subscriptionId));
       }
 
       yield* hostedStoreOrUnavailable(
@@ -547,6 +607,85 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       yield* hostedStoreOrUnavailable(dropChatGptDeviceLogin({ userId, loginId: input.loginId }));
 
       return deviceAnswerOf(CHATGPT_DEVICE_LOGIN.CANCELED);
+    }),
+
+    /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's, braked with saves: the login to wait on. A start that adds keeps the plan it connects at the bottom of the account's order, one that names a plan connects in its place, and one that names neither replaces the first. */
+    startGeminiPlanLogin: keyed.startGeminiPlanLogin.effect(function* ({ context, input }) {
+      const { userId } = context;
+      yield* geminiOffered(userId);
+
+      if (seams.agentImageReference === undefined) {
+        return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+      }
+
+      if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+
+      const image = yield* Effect.option(seams.agentImageReference);
+
+      if (Option.isNone(image)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+      return yield* hostedStoreOrUnavailable(
+        startGeminiPlanLogin(userId, image.value, input ?? {}),
+      );
+    }),
+
+    /** One check of the account's Google AI plan login, braked: the address to sign in at while it waits for the code, and once connected, the account's keys as they then stand. */
+    pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {
+      const { userId, ring } = context;
+      yield* geminiOffered(userId);
+
+      if (!(yield* pollBrake.check(userId))) {
+        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+      }
+
+      const polled = yield* hostedStoreOrUnavailable(
+        pollGeminiPlanLogin({ userId, loginId: input.loginId }, ring),
+      );
+
+      if (polled.connectedNow) {
+        yield* recordServerEvent(
+          SERVER_EVENT.PROVIDER_KEY_CREATE,
+          { userId },
+          { provider: PROVIDER_KEY_PROVIDER.GOOGLE },
+        );
+      }
+
+      const answered = geminiPlanAnswerOf(polled.outcome);
+
+      if (polled.outcome === GEMINI_PLAN_LOGIN.CONNECTED) {
+        return { ...answered, keys: yield* keysAnswer(context) };
+      }
+
+      return polled.loginUrl === undefined ? answered : { ...answered, loginUrl: polled.loginUrl };
+    }),
+
+    /** The code Google showed handed to the login's `agy`, braked with its polls, answering how the login then stands; the code is never kept or logged. */
+    sendGeminiPlanLoginCode: keyed.sendGeminiPlanLoginCode.effect(function* ({ context, input }) {
+      const { userId } = context;
+      yield* geminiOffered(userId);
+
+      if (!(yield* pollBrake.check(userId))) {
+        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+      }
+
+      const outcome = yield* hostedStoreOrUnavailable(
+        sendGeminiPlanLoginCode({ userId, loginId: input.loginId }, Redacted.make(input.code)),
+      );
+
+      return geminiPlanAnswerOf(outcome);
+    }),
+
+    /** The account's Google AI plan login dropped with its sandbox, braked with its polls; a plan it already connected stands. */
+    cancelGeminiPlanLogin: keyed.cancelGeminiPlanLogin.effect(function* ({ context, input }) {
+      const { userId } = context;
+
+      if (!(yield* pollBrake.check(userId))) {
+        return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
+      }
+
+      yield* hostedStoreOrUnavailable(cancelGeminiPlanLogin({ userId, loginId: input.loginId }));
+
+      return geminiPlanAnswerOf(GEMINI_PLAN_LOGIN.CANCELED);
     }),
   };
 }

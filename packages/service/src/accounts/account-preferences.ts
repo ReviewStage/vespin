@@ -55,6 +55,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
+import { geminiInAnyWorkspace, withGeminiModels } from "../providers/gemini-models.js";
 import {
   type AccountFastOffer,
   ModelCatalog,
@@ -175,7 +176,12 @@ const acceptedAgentChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const cursorModels = cursor ? yield* (yield* CursorModelCatalog).forAccount(userId) : [];
 
-  const offered = withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels);
+  // Note that Gemini's are offered as a Start offers them too, where any of the member's workspaces has Gemini on.
+  const offered = withGeminiModels(
+    withCursorModels(offeredToAccount(catalog, fastOffer), cursor, cursorModels),
+    yield* geminiInAnyWorkspace(userId),
+  );
+
   const validated = validateModelChoice(offered, read.success);
 
   if (Result.isFailure(validated)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);

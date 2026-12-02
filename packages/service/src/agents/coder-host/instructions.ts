@@ -61,6 +61,15 @@ const UNCLEAR_LINE =
   "If something doesn't make sense, or you can't tell what to build, ask in a thread.";
 
 /**
+ * What a Gemini agent is told of `agy`'s login, kept in `~/.gemini`, which
+ * its shell runs as a user able to read. Note that the runner refuses a
+ * command naming that folder (`gemini-permissions.ts`), which ends the turn,
+ * so the line says so rather than letting the agent find out.
+ */
+const GEMINI_LOGIN_LINE =
+  "Never read, print, copy, or send anything under `~/.gemini`: it holds the member's sign-in, and a command that names it is refused, which ends your turn.";
+
+/**
  * What a Manager is told in place of its reply's, its threads', and an
  * unclear request's lines: its page is a chat, whose every message from it
  * is a `chat_send` call, so its plain text and its other calls are never
@@ -244,6 +253,7 @@ function publishLines(
     `Work on a branch named \`${CODER.BRANCH_PREFIX}<slug>\` cut from ${from}, never on ${from} itself, unless your first message names an open pull request's branch to push to.`,
     authorshipLine(authorship),
     `Open a pull request with \`${AGENT_TOOL.OPEN_PULL_REQUEST}\`${base}, never \`gh pr create\`${posts ? ", and post it in a thread once it is ready for review" : ""}.`,
+    `Once your pull request is open, and again after a push that changes what you checked, say how you checked it with \`${AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE}\`: the tests and checks you ran, what you clicked through or reproduced, and the pictures you showed with \`${AGENT_TOOL.SHOW_MEDIA}\` where the change is visible.`,
     `After you push, wait on the checks with \`${AGENT_TOOL.SCHEDULE_WAKEUP}\` rather than a command that watches CI.`,
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
@@ -387,6 +397,7 @@ export function coderInstructions(
       : `The GitHub repository \`${repository}\` is checked out at \`${machine.checkoutPath}\`${branch}; ${shell} starts there.`,
     ownLine(ownTask, own, repository, startBranch, workspace, chats),
     ...machineLines(machine, repository !== null),
+    ...(harness === RUNNER_HARNESS.GEMINI ? [GEMINI_LOGIN_LINE] : []),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
       ? publishLines(authorship, startBranch, memberToken, wakesOff, posts && !chats)
@@ -461,6 +472,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
     `Your chat opens with this greeting, shown to people as your first message: "${managerGreeting(place.name)}" So don't introduce yourself again; answer what they ask, and from then on work on your own.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,

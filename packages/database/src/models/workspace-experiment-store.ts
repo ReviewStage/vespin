@@ -10,6 +10,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { member } from "../schemas/auth.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { InstantColumnSchema } from "./columns.js";
 
@@ -18,7 +19,10 @@ import { InstantColumnSchema } from "./columns.js";
  *
  * A gate asks whether an experiment is on for the workspace the work is in
  * (`workspaceExperimentOn`), never for the member asking, so every member
- * and agent of one workspace reads the same answer. A workspace with no row
+ * and agent of one workspace reads the same answer. The one exception is
+ * what a member owns rather than a workspace, such as a Gemini API key,
+ * offered where any of the member's workspaces has the experiment on
+ * (`experimentOnInAnyWorkspaceOf`). A workspace with no row
  * for an experiment has it off. Who may change a workspace's experiments is
  * the caller's to hold; this module keeps only the choice, who made it last,
  * and when. A row naming an experiment this build no longer lists, one that
@@ -80,6 +84,26 @@ const findOn = SqlSchema.findAll({
           and(
             eq(workspaceExperiment.organizationId, organizationId),
             eq(workspaceExperiment.experiment, experiment),
+          ),
+        )
+        .limit(1),
+    ),
+});
+
+const findOnForMember = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, experiment: WorkspaceExperimentSchema }),
+  Result: Schema.Struct({ on: Schema.Boolean }),
+  execute: ({ userId, experiment }) =>
+    Database.use((db) =>
+      db
+        .select({ on: workspaceExperiment.on })
+        .from(workspaceExperiment)
+        .innerJoin(member, eq(member.organizationId, workspaceExperiment.organizationId))
+        .where(
+          and(
+            eq(member.userId, userId),
+            eq(workspaceExperiment.experiment, experiment),
+            eq(workspaceExperiment.on, true),
           ),
         )
         .limit(1),
@@ -153,6 +177,19 @@ export function workspaceExperimentOn(
   experiment: WorkspaceExperiment,
 ): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
   return Effect.map(findOn({ organizationId, experiment }), (rows) => rows[0]?.on === true);
+}
+
+/**
+ * Whether any workspace the account is a member of has the experiment on.
+ * This gates what the member owns rather than a workspace, such as the API
+ * key an experiment's harness runs on, which is offered wherever any of the
+ * member's workspaces may run that harness.
+ */
+export function experimentOnInAnyWorkspaceOf(
+  userId: string,
+  experiment: WorkspaceExperiment,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.map(findOnForMember({ userId, experiment }), (rows) => rows.length > 0);
 }
 
 /**

@@ -3,7 +3,7 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
-import { askHeadWords, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
+import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { INBOX_PREVIEW_TAIL, type InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
@@ -26,20 +26,24 @@ import {
   holderWorkspaceId,
   INBOX_READ_MARK,
   type InboxAnyHolder,
+  type InboxEventNames,
   type InboxThreadMessage,
   inboxThreadMessages,
   isUnread,
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_STATUS, type InboxAsk, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   CHAT_THREAD_LINE,
+  type ChatAskResolve,
   chatAskMessage,
   chatAskOf,
+  chatResolveShown,
+  chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR, sendingChatAttachments } from "@repo/features/manager-chat-live";
@@ -66,6 +70,7 @@ import {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
   feedCardBody,
   feedFootOf,
   GLYPH,
@@ -105,7 +110,7 @@ import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
-import { useWrite } from "../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   heldChatAsk,
   openAskMedia,
@@ -440,6 +445,33 @@ function itemCardMessages(
 }
 
 /**
+ * `messages` with each member's resolve of an ask without an answer drawn
+ * as the classic thread draws it (`chatResolveShown`): a line after the
+ * message it stands after, the last written by then, its note where the
+ * close carried one; one written before every message drawn folds away
+ * with the messages before them.
+ */
+function withResolveLines<Message extends ThreadMessage>(
+  messages: readonly Message[],
+  resolves: readonly ChatAskResolve[],
+  names: InboxEventNames,
+): readonly Message[] {
+  if (resolves.length === 0) return messages;
+
+  return messages.map((message, index) => {
+    const after = resolves.flatMap((resolve) =>
+      messages.findLastIndex((each) => each.at <= resolve.at) === index
+        ? [chatResolveShown(resolve, names)]
+        : [],
+    );
+
+    return after.length === 0
+      ? message
+      : { ...message, after: [...(message.after ?? []), ...after] };
+  });
+}
+
+/**
  * What a card's words are drawn with: the feed's, beside the repository its
  * links are named against and what GitHub holds of each pull request and
  * issue they link to, read through its thread's own workspace
@@ -540,21 +572,30 @@ function TaskThreadCard({
     [entry.due, doors.remind, item],
   );
 
+  const memberOf = useMemberFaces(holderWorkspaceId(holder));
+
+  // Note that a member's resolve without an answer stands as the classic thread's line after the message it follows (`withResolveLines`).
   const messages = useMemo(
     () =>
-      itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
-        markUnread: () => inboxActs.mark(item, true),
-        reminds: true,
-        dueAt: entry.dueAt,
-        removeDue,
-        links: { repository, openLink: onOpenLink },
-        // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
-        files: {
-          files,
-          openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
-        },
-      }),
+      withResolveLines(
+        itemCardMessages(item, drawnMessages, { name: agentName, harness }, doors, {
+          markUnread: () => inboxActs.mark(item, true),
+          reminds: true,
+          dueAt: entry.dueAt,
+          removeDue,
+          links: { repository, openLink: onOpenLink },
+          // Note that a video the system's player cannot read opens its thread on vespin.dev in Safari, which plays it, as the thread's own does.
+          files: {
+            files,
+            openElsewhere: () => openThreadOnWeb({ taskId: task?.id, itemId: item.id }),
+          },
+        }),
+        chatThreadAsk(item, item.digest.tail).resolves,
+        { agentName, readerId, memberName: (userId) => memberOf(userId)?.name },
+      ),
     [
+      memberOf,
+      readerId,
       item,
       entry.dueAt,
       drawnMessages,
@@ -927,13 +968,18 @@ function ManagerThreadCard({
             ? undefined
             : { unreadFrom: { messageId: from.id, sentAt: from.createdAt } }),
         }),
-      { refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined), retry: true },
+      {
+        refused: (answer) => ("failure" in answer ? MARK_REFUSED : undefined),
+        retry: true,
+        // Note that every mark of the thread, a swipe's too, shares its root as its subject, so a Try again of an older one never undoes a later one.
+        subject: { kind: WRITE_SUBJECT.THREAD_READ, id: rootId },
+      },
     );
 
   // Note that each ask's Inbox replies, its answer among them, are laid among the thread's own messages by when each was written (`chatThreadLines`), read off its row's tail, each drawn as a task card draws its item's, the ask's card at its answer's head with its picks checked.
   const lines = chatThreadLines(
     [thread.root, ...thread.replies],
-    asks.map(({ item }) => ({ item, thread: item.digest.tail })),
+    asks.map(({ item }) => chatThreadAsk(item, item.digest.tail)),
   );
 
   const askLinks = { repository: drawing.repository ?? null, openLink: doors.drawing.onOpenLink };
@@ -999,7 +1045,7 @@ function ManagerThreadCard({
     }),
   );
 
-  const messages = lines.flatMap((line) => {
+  const laidMessages = lines.flatMap((line) => {
     const drawn =
       line.kind === CHAT_THREAD_LINE.CHAT
         ? chatMessage(
@@ -1020,7 +1066,12 @@ function ManagerThreadCard({
               removeDue,
             ),
           )
-        : inboxMessages.get(line.message.id);
+        : line.kind === CHAT_THREAD_LINE.RESOLVED
+          ? // Note that a resolve draws its note where it carried one, its line following it (`withResolveLines`).
+            line.resolve.note === undefined
+            ? undefined
+            : inboxMessages.get(line.resolve.note.id)
+          : inboxMessages.get(line.message.id);
 
     const held =
       line.kind === CHAT_THREAD_LINE.CHAT
@@ -1040,6 +1091,12 @@ function ManagerThreadCard({
       ? []
       : [{ ...drawn, held: held ?? drawn.held, own: ownMessage(drawn, readerId), reminded }];
   });
+
+  const messages = withResolveLines(
+    laidMessages,
+    lines.flatMap((line) => (line.kind === CHAT_THREAD_LINE.RESOLVED ? [line.resolve] : [])),
+    { agentName: name, readerId, memberName: (userId) => memberOf(userId)?.name },
+  );
 
   // Note that the reader's replies on their way stand after the thread's messages until their rows land, as the chat's thread stands them, from the same `sending` its page reads.
   const sending = going.map((sent) => {
@@ -1061,7 +1118,13 @@ function ManagerThreadCard({
   // Note that the root stands first whatever was written before it, so a line laid ahead of it stands after it among the replies.
   const root = messages.find((message) => message.id === thread.root.id);
   const replies = [...messages.filter((message) => message !== root), ...sending];
-  const laidIn = lines.length - 1 - thread.replies.length + sending.length;
+
+  // Note that a resolve is a row of its own only where it carried a note; its line stands under the message it follows (`withResolveLines`).
+  const rows = lines.filter(
+    (line) => line.kind !== CHAT_THREAD_LINE.RESOLVED || line.resolve.note !== undefined,
+  );
+
+  const laidIn = rows.length - 1 - thread.replies.length + sending.length;
 
   const weighed = {
     root,
@@ -1174,6 +1237,126 @@ function AgentFailedCard({
   );
 }
 
+/** The open Inbox items of an entry that Resolve closes (`itemsOf`). */
+function openItemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
+  return itemsOf(entry).filter((item) => item.status === INBOX_STATUS.OPEN);
+}
+
+/** The Inbox items of an entry its read mark reaches: its item, or the asks folded into its thread; none for an agent that failed. */
+function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
+  return feedEntryRead(entry).items;
+}
+
+/**
+ * What a swipe across each card reveals, as the Inbox's rows reveal theirs.
+ * From the leading edge, Mark as read, which reads the card's own items, a
+ * Manager thread's folded asks among them, by their marks, a reminder come
+ * due let go, and a Manager thread or a failed
+ * agent by its own read mark; or Mark as unread, an item by its mark and a
+ * Manager thread from its latest message, as its card's own Mark as unread
+ * marks it from one, an agent's failure keeping no mark unread could set.
+ * From the trailing edge, Resolve, while something of it stands open, which
+ * closes its item, or every open ask folded into its thread, unanswered, as
+ * the panel's E does. A mark that did not go says so with Try again.
+ */
+function useFeedSwipes(): (entry: PhoneFeedEntry) => FeedSwipes {
+  const acts = useInboxActs();
+  const hostActs = useHostActs();
+  const write = useWrite();
+
+  return useCallback(
+    (entry: PhoneFeedEntry) => {
+      // Note that a Manager thread's marks share one subject, its root, so a Try again of an older mark never undoes a later one.
+      const markAgent = (
+        marked: Parameters<(typeof hostActs)[typeof ACT_KIND.AGENTS_MARK_READ]>[0],
+      ) => {
+        const send = () => hostActs[ACT_KIND.AGENTS_MARK_READ](marked);
+
+        const refused = (answer: Awaited<ReturnType<typeof send>>) =>
+          "failure" in answer ? MARK_REFUSED : undefined;
+
+        if (marked.thread === undefined) {
+          void write(send, { refused, retry: true });
+
+          return;
+        }
+
+        void write(send, {
+          refused,
+          retry: true,
+          subject: { kind: WRITE_SUBJECT.THREAD_READ, id: marked.thread },
+        });
+      };
+
+      // Note that the card's own items are read one by one (`readEach`), since Mark all as read's one write reads every item of the account: a read notice whose reminder came due acknowledged too, but a read one never marked read again, which would read past an update landing meanwhile.
+      const read = () => {
+        acts.readEach(itemsOf(entry));
+        clearDue(dueItemIds(entry), acts.remindMany);
+
+        if (entry.kind === FEED_ENTRY.MANAGER_THREAD)
+          markAgent({
+            agentId: entry.thread.agentId,
+            readMark: READ_MARK.READ,
+            thread: entry.thread.rootId,
+          });
+
+        if (entry.kind === FEED_ENTRY.AGENT_FAILED)
+          markAgent({ agentId: entry.agent.id, readMark: READ_MARK.READ });
+      };
+
+      const unread =
+        entry.kind === FEED_ENTRY.TASK_THREAD
+          ? () => acts.mark(entry.item, true)
+          : entry.kind === FEED_ENTRY.MANAGER_THREAD
+            ? () => {
+                const latest = entry.thread.replies.at(-1) ?? entry.thread.root;
+                markAgent({
+                  agentId: entry.thread.agentId,
+                  readMark: READ_MARK.UNREAD,
+                  thread: entry.thread.rootId,
+                  unreadFrom: { messageId: latest.id, sentAt: latest.createdAt },
+                });
+              }
+            : undefined;
+
+      const toggle = entry.unread ? read : unread;
+      const open = openItemsOf(entry);
+
+      return {
+        leading:
+          toggle === undefined
+            ? []
+            : [
+                {
+                  label: entry.unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
+                  symbol: entry.unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
+                  tone: ROW_ACTION_TONE.READ,
+                  onPress: toggle,
+                },
+              ],
+        trailing:
+          open.length === 0
+            ? []
+            : [
+                {
+                  label: RESOLVE,
+                  symbol: GLYPH.RESOLVED,
+                  tone: ROW_ACTION_TONE.DONE,
+                  // Note that one open item resolves as a row's does, its Undo standing as it is pressed, so a later swipe's stands over it; several close as one write with one Undo, which a notice per item would each replace (`resolveMany`).
+                  onPress: () => {
+                    const [only] = open;
+
+                    if (open.length === 1 && only !== undefined) acts.resolve(only);
+                    else acts.resolveMany(open);
+                  },
+                },
+              ],
+      };
+    },
+    [acts, hostActs, write],
+  );
+}
+
 /** One entry's card, by what it is. */
 function FeedEntryCard({
   entry,
@@ -1224,6 +1407,7 @@ export function InboxFeedList({
 }) {
   const pictureOf = useMemberPictures();
   const writerOpen = useWriterOpen();
+  const swipesOf = useFeedSwipes();
   const openLink = useOpenLink(workspaceId);
   const drawing = useMemo(() => ({ onOpenLink: openLink }), [openLink]);
   // Note that a card is read as the reader views it, which settles nothing else, so the feed offers no Mark as read or Remind me at a card's head.
@@ -1288,6 +1472,7 @@ export function InboxFeedList({
       entries={entries}
       keyOf={entryKey}
       card={card}
+      swipesOf={swipesOf}
       onRefresh={onRefresh}
       empty={empty}
       narrowing={narrowing}

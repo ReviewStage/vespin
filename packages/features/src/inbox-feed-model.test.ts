@@ -19,6 +19,7 @@ import {
   feedUnreads,
   inboxFeedEntries,
   itemMessageReminder,
+  managerThreadReason,
   threadAskStanding,
   threadMessageReminder,
 } from "./inbox-feed-model.js";
@@ -329,6 +330,24 @@ describe("feedNeedsYouCount", () => {
     expect(entry?.need).toBeUndefined();
   });
 
+  it("counts no mention the reader put off with a reminder still ahead, though it reads unread", () => {
+    const mention = item("mention", {
+      unread: true,
+      remindAt: NOW + 9_000,
+      digest: inboxDigestOf([memberSaid("mention", `${ADA_LINK} can you look?`)]),
+    });
+
+    const entries = inboxFeedEntries({
+      groups: [{ holder: HOLDER, items: [mention] }],
+      threads: [],
+      agents: [],
+      readerId: READER,
+      now: NOW,
+    });
+
+    expect(feedNeedsYouCount(entries)).toBe(0);
+  });
+
   it("counts no mention a plain reply came after, which the reader may have read", () => {
     const replied = item("replied", {
       unread: true,
@@ -379,6 +398,18 @@ describe("threadAskStanding", () => {
     });
 
     expect(threadAskStanding([answered, agentsTurn], READER, NOW)).toBeUndefined();
+  });
+
+  it("says a thread whose ask a member resolved without an answer is resolved", () => {
+    const resolved = item("resolved", {
+      status: INBOX_STATUS.CLOSED,
+      closedBy: { userId: READER, name: "Ada" },
+    });
+
+    expect(managerThreadReason(undefined, [resolved], READER, NOW)).toEqual({
+      words: "Resolved",
+      needsReader: false,
+    });
   });
 });
 

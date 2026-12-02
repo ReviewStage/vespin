@@ -137,6 +137,7 @@ export {
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
 
 export {
+  type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
   type DocumentFieldOpening,
@@ -170,6 +171,7 @@ export {
   FeedList,
   FeedNotice,
   FeedReplyPress,
+  type FeedSwipes,
 } from "./feed-card.js";
 
 export {
@@ -302,7 +304,12 @@ export {
   Picture,
 } from "./markdown.js";
 
-export { markdownGithubPages, markdownReplyButtons, markdownShows } from "./markdown-model.js";
+export {
+  type MarkedWords,
+  markdownGithubPages,
+  markdownReplyButtons,
+  markdownShows,
+} from "./markdown-model.js";
 
 export { MarkdownPage } from "./markdown-page.js";
 
@@ -523,6 +530,7 @@ export {
   MEMBER_ROW_LOOK,
   MemberRow,
   type MemberRowAct,
+  type MemberRowLook,
   MenuRow,
   type MenuRowAct,
   NoteRow,
@@ -557,9 +565,11 @@ export {
   isBarMenu,
   isMenuEntry,
   ListColumn,
+  ListComposeContext,
   menuOfGroups,
   menuWithout,
   PATH_PART,
+  ShowSidebarContext,
   SidebarColumn,
   SplitView,
   StackBarMenu,

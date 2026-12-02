@@ -14,6 +14,7 @@ import { INTEGRATION_NAME, INTEGRATION_PROVIDER } from "./integration-wire.js";
 /** The integrations whose events may fire an automation: each an `INTEGRATION_PROVIDER` that has a trigger source. */
 export const TRIGGER_PROVIDER = {
   SENTRY: INTEGRATION_PROVIDER.SENTRY,
+  SLACK: INTEGRATION_PROVIDER.SLACK,
 } as const;
 
 export type TriggerProvider = (typeof TRIGGER_PROVIDER)[keyof typeof TRIGGER_PROVIDER];
@@ -28,11 +29,29 @@ export const SENTRY_TRIGGER_EVENT = {
 
 export type SentryTriggerEvent = (typeof SENTRY_TRIGGER_EVENT)[keyof typeof SENTRY_TRIGGER_EVENT];
 
+/** The Slack events an automation listens for, delivered by our Slack bot in the channels it is in. */
+export const SLACK_TRIGGER_EVENT = {
+  /** A person or another app posted a new top-level message in a channel; a thread's reply and our own app's message never are one. */
+  MESSAGE_POSTED: "message-posted",
+} as const;
+
+export type SlackTriggerEvent = (typeof SLACK_TRIGGER_EVENT)[keyof typeof SLACK_TRIGGER_EVENT];
+
+/** Every provider's events, which a run's firing names whichever provider it came from. */
+export type TriggerEvent = SentryTriggerEvent | SlackTriggerEvent;
+
+/** Every event of every provider, as the firing's schema reads them. */
+export const TRIGGER_EVENTS: readonly TriggerEvent[] = [
+  ...Object.values(SENTRY_TRIGGER_EVENT),
+  ...Object.values(SLACK_TRIGGER_EVENT),
+];
+
 /** The fields an integration trigger may filter its provider's events by. */
 export const INTEGRATION_TRIGGER_FILTER = {
   PROJECT: "project",
   ENVIRONMENT: "environment",
   LEVEL: "level",
+  CHANNEL: "channel",
 } as const;
 
 export type IntegrationTriggerFilter =
@@ -79,6 +98,10 @@ const SENTRY_FILTERS: readonly TriggerFilterField[] = [
   },
 ];
 
+const SLACK_FILTERS: readonly TriggerFilterField[] = [
+  { field: INTEGRATION_TRIGGER_FILTER.CHANNEL, words: "Channels" },
+];
+
 /** Every provider an automation may be fired by, with its events and filters. */
 export const TRIGGER_CATALOG = {
   [TRIGGER_PROVIDER.SENTRY]: {
@@ -95,6 +118,28 @@ export const TRIGGER_CATALOG = {
     },
     filters: SENTRY_FILTERS,
   },
+  [TRIGGER_PROVIDER.SLACK]: {
+    name: INTEGRATION_NAME[INTEGRATION_PROVIDER.SLACK],
+    events: {
+      [SLACK_TRIGGER_EVENT.MESSAGE_POSTED]: {
+        words: "a message is posted",
+        sentence: "a new message was posted in a Slack channel",
+      },
+    },
+    filters: SLACK_FILTERS,
+  },
 } as const satisfies {
   readonly [TRIGGER_PROVIDER.SENTRY]: TriggerProviderEntry<SentryTriggerEvent>;
+  readonly [TRIGGER_PROVIDER.SLACK]: TriggerProviderEntry<SlackTriggerEvent>;
 };
+
+/** One provider's event as the catalog words it; nothing for an event the provider does not deliver. */
+export function triggerEventEntry(
+  provider: TriggerProvider,
+  event: TriggerEvent,
+): TriggerEventEntry | undefined {
+  const events: Readonly<Partial<Record<TriggerEvent, TriggerEventEntry>>> =
+    TRIGGER_CATALOG[provider].events;
+
+  return events[event];
+}

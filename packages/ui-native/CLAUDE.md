@@ -249,7 +249,7 @@ builds a control of its own.
   Slack's channel rows stand; its status ring, or a Manager's or an agent's
   tile with its `KindBadge`, MANAGER or AGENT, after its name, but
   without the badge under a heading that already names its kind, such as
-  Managers; its name,
+  Managers, or in an iPad's sidebar, as the desktop's sidebar draws none; its name,
   set in bold while it has news with no unread dot; and at its end the
   stop sign of a blocked task, the count of its threads that need you
   (`NeedsYouDot`'s count, in the attention fill), its sub-tasks as a
@@ -363,7 +363,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. One button leads every tab's root bar, as
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. One button leads every tab's root bar, as
   Notion's does: the workspace switcher (`WorkspaceSwitcher`, the tile alone
   at the photo's size in the bar's round glass, `SWITCHER_LOOK.TILE`, so the
   screen's title keeps its place beside it, as the App Store's photo does), whose menu, the
@@ -480,7 +484,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   short, the system's menu picker naming the scope chosen
   (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
   Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  scrolling sideways and fading out at an edge while more lies past it
+  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
   developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
@@ -594,8 +599,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   split view stands at the app's root (UISplitViewController, expo-router's
   `SplitView`), as Mail's does: its sidebar column the app's sidebar
   (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher with New task's glyph at its end,
-  `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
+  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
   `PlaceRow` for each place and the tasks), then the list of the place
   picked (`ListColumn`, reading what the place holds above the split view,
   as its page does), then the picked

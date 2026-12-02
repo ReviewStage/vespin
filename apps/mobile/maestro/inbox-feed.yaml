@@ -1,4 +1,4 @@
-# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does; its lists under the title, Needs you (which it opens on), Unread, and All; and its ⋯ holding Mark all as read; and an `@` typed in a card's box offering the workspace's people, a pick standing as its pill; and a thread landing above a reader scrolled down, which leaves the card they read where it stood under "↑ N new", whose press goes up to it.
+# inbox-feed.yaml -- the Inbox as one feed, behind its experiment: a card for each thread the account is in, task agents' Inbox threads and the release Manager's chat thread alike, each headed by its place's name with Remind me and Mark as read, its messages, the fold of earlier replies, New over the reply the account has not read, and the thread's own box at its foot, holding the open ask that waits on the account where one does, Resolve and Mark as read behind a swipe from either edge; its lists under the title, Needs you (which it opens on), Unread, and All; and its ⋯ holding Mark all as read; and an `@` typed in a card's box offering the workspace's people, a pick standing as its pill; and a thread landing above a reader scrolled down, which leaves the card they read where it stood under "↑ N new", whose press goes up to it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -31,6 +31,41 @@ env:
     commands:
       - assertVisible: "Unread.*"
 - takeScreenshot: inbox-feed
+# Each card is a row of the feed's list, so a short swipe from its trailing
+# edge reveals Resolve, and one from its leading edge Mark as read or unread,
+# as the Inbox's rows reveal theirs; a swipe back puts each away. Note that
+# the swipes stop short of a full one, which would run the act, and stand on
+# a phone's one column alone, an iPad's list column standing elsewhere. The
+# trailing swipe starts a fifth of the window in from its edge, as the
+# Inbox's does, since the iPhone Duo stands its tabs as a rail along it.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: 80%, 45%
+          end: 44%, 45%
+          duration: 600
+      - assertVisible: "Resolve"
+      - takeScreenshot: inbox-feed-swipe-resolve
+      - swipe:
+          start: 40%, 45%
+          end: 90%, 45%
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - swipe:
+          start: 12%, 45%
+          end: 48%, 45%
+          duration: 600
+      - assertVisible: "Mark as .*"
+      - takeScreenshot: inbox-feed-swipe-read
+      - swipe:
+          start: 60%, 45%
+          end: 10%, 45%
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 5000
 # The ⋯ menu holds Mark all as read.
 - tapOn: "More"
 - assertVisible: "Mark all as read"
@@ -64,8 +99,9 @@ env:
 - takeScreenshot: inbox-feed-ask
 # The release Manager's thread: the message the account answered, their
 # question, New, and the Manager's answer after it, which the account has
-# not read. Note that every card stands its box, so the card is scrolled to
-# the middle of the screen, clear of the tab bar. Note too that the thread
+# not read. Note that every card stands its box, so the answer is scrolled to
+# the middle of the screen, clear of the tab bar, and a phone's list then
+# drawn back until the thread's first message shows above it. Note too that the thread
 # stands pages down the feed, under the task threads active since its asks,
 # so an iPhone's scroll may take a minute and a half; and that an iPad's
 # feed is the narrow column beside the page it opens, where Maestro's scroll,
@@ -80,6 +116,11 @@ env:
           direction: DOWN
           timeout: 90000
           centerElement: true
+      # Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
+      - scrollUntilVisible:
+          element: "On it. The invitations agent has its pull request open.*"
+          direction: UP
+          timeout: 20000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -112,9 +153,23 @@ env:
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
+# Note that the box stands under the account's own reply, which a phone
+# scrolls to the middle of the screen, since the thread's first message
+# above it may stand out of sight by then.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "feed-card-composer-field"
+            below: "Merge it, the dialog looks right."
+          direction: DOWN
+          timeout: 20000
+          centerElement: true
 - tapOn:
     id: "feed-card-composer-field"
-    below: "On it. The invitations agent has its pull request open.*"
+    below: "Merge it, the dialog looks right."
 - inputText: "@gra"
 - extendedWaitUntil:
     visible: "Grace Hopper"

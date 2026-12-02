@@ -140,7 +140,9 @@ const MOTION_PANE = "cubic-bezier(0.2, 0, 0, 1)";
 // action fills with under white words (ACTION_FILL) and the red a swipe that
 // takes something away fills with under them (DANGER_FILL), the inks, the
 // status inks, and a chip's face and strong edge, which a Mermaid diagram's
-// boxes are drawn in as the panel's are (CHIP, CHIP_EDGE_STRONG).
+// boxes are drawn in as the panel's are (CHIP, CHIP_EDGE_STRONG), and the
+// fill an iPad sidebar's selected row stands on under the system's white
+// words (SELECTION_FILL).
 // The rest (a focus ring, a chip's selection) are the desktop's and the
 // site's, which SwiftUI's own control states stand in for on iOS.
 const NATIVE_ROLES = [
@@ -167,6 +169,7 @@ const NATIVE_ROLES = [
   "DANGER_TEXT",
   "ATTENTION",
   "ATTENTION_FILL",
+  "SELECTION_FILL",
   "WORKING",
   "STARTING",
   "COMPLETE",

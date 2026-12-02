@@ -336,6 +336,7 @@ export function ManagerPeopleSection({
         line={MANAGER_PEOPLE_WORDS.UNREAD}
         surface={FAILURE_SURFACE.MANAGER_SETTINGS}
         about={{ agentId }}
+        error={writes.read.error ?? answer}
         onRetry={() => void writes.read.refetch()}
       />
     );

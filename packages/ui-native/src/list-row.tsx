@@ -118,11 +118,13 @@ import {
   RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
+  RowSidebarPickedContext,
   RowSystemLookContext,
 } from "./row-open.js";
 import { previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
+import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
 import { sparedMarksDropped } from "./task-row-fit-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
@@ -210,8 +212,8 @@ export const ROW_TEST_ID = {
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
 
-/** The system's primary hierarchical style, which a row's title in the system's sidebar list stands in. */
-const PRIMARY_STYLE = { type: "hierarchical", style: "primary" } as const;
+/** The system's secondary hierarchical style, which a row's time in the system's sidebar list stands in. */
+const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
 
 /** What parts the pieces of what a row is heard as, as VoiceOver pauses between a label's phrases. */
 const HEARD_PART = ", ";
@@ -389,7 +391,7 @@ type TaskRowLead =
       /** What kind it is, its badge's; a Manager's face, or the provider whose harness an agent runs in, which its tile wears in its place; and whether it works, which a face wears. */
       readonly agent: {
         readonly kind: KindBadgeKind;
-        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. */
+        /** Whether its kind's badge stands after its name: false where the section it stands in already names the kind, as a Managers section does, so no row there repeats it; it is still heard. A row in an iPad's own sidebar wears none whatever this says, as the desktop's sidebar draws none. */
         readonly badged?: boolean | undefined;
         readonly face?: ManagerFaceValue | undefined;
         readonly harness?: ModelProvider | undefined;
@@ -493,13 +495,16 @@ export function choiceContent(
 /** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
 export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
   const colors = useColors();
+  const system = useContext(RowSystemLookContext);
+  const onSelection = useContext(RowOnSelectionContext);
 
+  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's selection in the selection's one ink, as the row's title, since the secondary style stood pale on the copper fill.
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(colors.TEXT_MUTED),
+        foregroundStyle(onSelection ? SELECTION_INK : system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -549,15 +554,17 @@ export function rowPlacement(
     /** The lead column a row with no dot starts at, past the layout margin by its gutter (`LEAD_COLUMN`), as Home's rows start their marks at the margin; a list row's, at `inset.lead`, where none is given. */
     readonly column?: LeadColumn | undefined;
     readonly reach?: number | undefined;
-    /** Whether the row keeps the system sidebar list's own ground and selection highlight, as an iPad's own sidebar's rows do, rather than clearing it for a fill of ours. */
+    /** Whether the row stands as the system sidebar list's own: its ground and selection highlight, its insets and its height, as an iPad's own sidebar's rows do, rather than clearing them for a fill and insets of ours. */
     readonly system?: boolean | undefined;
   } = {},
 ) {
+  // Note that a row of the system's sidebar list keeps its cell's ground, insets and least height, as Mail's mailboxes stand, since a row ground of ours hid the list's own selection highlight, and insets of ours, counted from the window's margin, stood each kind of row's mark at a place of its own, off the section heads' and the workspace's, which the system sets in.
+  if (system) return [];
+
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
   return [
-    // Note that a row of the system's sidebar list keeps its cell's ground, since a row ground of ours hides the list's own selection highlight.
-    ...(system ? [] : [listRowBackground("clear")]),
+    listRowBackground("clear"),
     listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
     padding({
       leading: leading - ROW_INSET.FILL,
@@ -581,6 +588,44 @@ export function rowPlacement(
     listRowSeparatorTint(colors.CHIP_EDGE),
     alignmentGuide("listRowSeparatorLeading", inset.text + indent),
   ];
+}
+
+/** How far a selected fill reaches above and below a row that keeps the list's own insets: the list's own top and bottom inset of a one-line row. */
+const KEPT_INSET_REACH = ROW_INSET.VERTICAL;
+
+/**
+ * The selected look of a row that keeps the list's own insets and its own
+ * press, such as a member's or an automation's among a search's results,
+ * where the list's selection, which reaches only its tagged rows, never
+ * draws it: whether `id` is the row its list stands selected
+ * (`RowList`'s `selected`), and the modifiers that stand its content on the
+ * same rounded `SELECTED` gray a `ListRow`'s selection stands on, set in
+ * from the column's edges by `ROW_INSET.FILL`, its hairlines stepping
+ * aside, and that VoiceOver hears selected. Note that the gray reaches out
+ * past the content by the list's insets and the padding is taken back, so
+ * the row lays out as it does unselected. None for a row given no `id`.
+ */
+export function useKeptInsetSelection(id: string | undefined) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const selected = useContext(RowSelectedContext) === id && id !== undefined;
+  const across = inset.margin - ROW_INSET.FILL;
+
+  return {
+    selected,
+    fill: selected
+      ? [
+          padding({ horizontal: across, vertical: KEPT_INSET_REACH }),
+          background(
+            colors.SELECTED,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+          ),
+          padding({ horizontal: -across, vertical: -KEPT_INSET_REACH }),
+          listRowSeparator("hidden"),
+        ]
+      : [],
+    heard: selected ? [accessibilityAddTraits(["isSelected"])] : [],
+  };
 }
 
 /** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
@@ -699,6 +744,7 @@ export function RowFrame({
   const open = useContext(RowOpenContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
+  const sidebarPicked = useContext(RowSidebarPickedContext);
   const disclosure = useContext(RowDisclosedContext);
   const disclosed = disclosure !== undefined;
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
@@ -776,19 +822,24 @@ export function RowFrame({
   });
 
   const pickedHere = pickedRows?.has(id) === true;
+  // Note that a row the system's sidebar list stands selected tells its words and marks so, so each takes the selection's one ink (`RowOnSelectionContext`), as the system turns the title itself.
+  const onSelection = system && sidebarPicked === id;
 
   // Note that in a pick list every row keeps the check's room at its end, picked or not, so its words never shift as a pick comes and goes.
-  const shown =
-    pickedRows === undefined ? (
-      row
-    ) : (
-      <HStack spacing={SPACE.ROW}>
-        {row}
-        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
-          <PickedCheck />
+  const shown = (
+    <RowOnSelectionContext value={onSelection}>
+      {pickedRows === undefined ? (
+        row
+      ) : (
+        <HStack spacing={SPACE.ROW}>
+          {row}
+          <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+            <PickedCheck />
+          </HStack>
         </HStack>
-      </HStack>
-    );
+      )}
+    </RowOnSelectionContext>
+  );
 
   const frameModifiers = [
     ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
@@ -833,17 +884,52 @@ export function RowFrame({
     return <HStack modifiers={frameModifiers}>{menu}</HStack>;
   }
 
-  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
-  const edges = [trailingActions, leadingActions] as const;
-
-  // Note that the swipes stand innermost of the frame's modifiers, as `@expo/ui`'s own swipe actions stood on the row's content inside its frame; their tree lists the trailing edge first, then the leading, as a press's place counts them.
-  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
-
+  // Note that the swipes stand innermost of the frame's modifiers, as `@expo/ui`'s own swipe actions stood on the row's content inside its frame.
   return (
-    <HStack modifiers={[rowSwipes(swipes, (path) => pressAt(edges, path)?.()), ...frameModifiers]}>
+    <HStack modifiers={[swipesOf(trailingActions, leadingActions, fills, inks), ...frameModifiers]}>
       {menu}
     </HStack>
   );
+}
+
+/** A row's swipes from either edge as the modifier the native module builds them from (`rowSwipes`), each act on its meaning's color (`SWIPE_FILL`); their tree lists the trailing edge first, then the leading, as a press's place counts them. */
+function swipesOf(
+  trailing: readonly RowSwipe[],
+  leading: readonly RowSwipe[],
+  fills: ReturnType<typeof useSystemColors>,
+  inks: MenuInks,
+): ModifierConfig {
+  const fill = (tone: RowActionTone) => fills[SWIPE_FILL[tone]];
+  const edges = [trailing, leading] as const;
+  const swipes = JSON.stringify(edges.map((edge) => swipeTree(edge, fill, inks)));
+
+  return rowSwipes(swipes, (path) => pressAt(edges, path)?.());
+}
+
+/**
+ * The swipes a view standing as a list's row carries from either edge, as
+ * every list's rows carry theirs (`swipesOf`): SwiftUI's own, built by the
+ * native module, colored for what each act means, the first on a full
+ * swipe; none where neither edge holds an act. Note that it goes on the
+ * list's row itself, since a list reads swipes off its row alone.
+ */
+export function useRowSwipes(
+  trailing: readonly RowSwipe[],
+  leading: readonly RowSwipe[],
+): ModifierConfig | undefined {
+  const colors = useColors();
+  const fills = useSystemColors();
+  const dark = useColorScheme() === "dark";
+
+  if (trailing.length + leading.length === 0) return undefined;
+
+  const inks: MenuInks = {
+    act: colors.TEXT_MUTED,
+    tone: (tone) => toneColor(colors, tone),
+    section: (color) => sectionInk(color, dark),
+  };
+
+  return swipesOf(trailing, leading, fills, inks);
 }
 
 /**
@@ -932,7 +1018,8 @@ export function RowHead({
   const system = useContext(RowSystemLookContext);
   const lines = useRowLines();
   const stacked = useAccessibilitySize();
-  const leadWidth = useScaledSize(look.column.width);
+  // Note that every row of the system's sidebar list leads in the sidebar's one column, a place's glyph and a task's ring alike, so their titles start on one line under the heads' and the workspace's.
+  const leadWidth = useScaledSize((system ? LEAD_COLUMN.SIDEBAR : look.column).width);
   const weight = unread ? look.unread : "regular";
 
   const titled = (
@@ -941,7 +1028,7 @@ export function RowHead({
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
         // Note that a title in the system's sidebar list stands in the system's primary style, so the sidebar's own selection turns it as it turns its own rows' words.
-        foregroundStyle(system ? PRIMARY_STYLE : ink),
+        foregroundStyle(system ? SELECTION_INK : ink),
         lineLimit(lines.title),
       ]}
     />
@@ -1520,6 +1607,7 @@ export function RowDisclosure({
   readonly children: ReactNode;
 }) {
   const inset = useRowInset();
+  const system = useContext(RowSystemLookContext);
   const [menu, setMenu] = useState<DisclosedMenu | undefined>(undefined);
 
   const [hold] = useState<RowDisclosureHold>(() => {
@@ -1534,8 +1622,13 @@ export function RowDisclosure({
       isExpanded={open}
       onIsExpandedChange={onOpenChange}
       modifiers={[
-        listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
-        listRowBackground("clear"),
+        // Note that in the system's sidebar list the disclosure keeps the system's own insets and ground, as every row there does (`rowPlacement`), so a parent's ring stands in the sidebar's one column and its selection on the list's own highlight.
+        ...(system
+          ? []
+          : [
+              listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
+              listRowBackground("clear"),
+            ]),
         // Note that the system heads a disclosure's label as a heading, which stood a parent task in VoiceOver's Headings rotor beside the list's sections; a parent is a row like any other, and the rows under it are no headings either, so the trait is taken off the whole disclosure.
         accessibilityRemoveTraits(["isHeader"]),
         // Note that the label's menu stands here, on the list's row, because a long press on a disclosure's label opened no menu while the label stood it (#10090 to Nov 30); the rows nested under it, which a modifier here also falls on, stand their own menus nearer their words, which a long press on one opens instead, as `maestro/parent-row-menu.yaml` checks.
@@ -1639,6 +1732,7 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
+  const onSelection = useContext(RowOnSelectionContext);
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1668,7 +1762,8 @@ export function StatusRing({
       }
       modifiers={[
         menuStyle("button"),
-        buttonStyle("borderless"),
+        // Note that on the sidebar's selection the menu is a plain button, which leaves its label's ink alone, since a borderless one inks its label in the tint, the selection's own fill, which the ring's selection ink resolved against and vanished into.
+        buttonStyle(onSelection ? "plain" : "borderless"),
         menuIndicator("hidden"),
         accessibilityLabel(STATUS_WORD),
         padding({
@@ -1727,9 +1822,10 @@ export function useNestColumn(look: RowHeadLook = ROW_HEAD_LOOK.LIST): number {
  * folds them; the row offers Show and Hide sub-tasks in its long press too
  * (`fold`), and says which. A Manager or an agent the list stands beside its
  * tasks is drawn by the same row, its tile in the ring's place and its
- * kind's badge after its name (`agent`), so its height, insets, words, and
- * end line up with the tasks under it, as the panel's sidebar draws its
- * Managers in a task row's anatomy.
+ * kind's badge after its name (`agent`), but under a heading that names its
+ * kind or in an iPad's own sidebar, which the desktop's sidebar draws with
+ * none, so its height, insets, words, and end line up with the tasks under
+ * it, as the panel's sidebar draws its Managers in a task row's anatomy.
  */
 export function TaskRow(props: TaskRowProps) {
   const { id, name, unread = false, finished = false, taskKey, fold, depth = 0 } = props;
@@ -1748,7 +1844,10 @@ export function TaskRow(props: TaskRowProps) {
 
   const agentsMarked = props.agents !== undefined && props.agents.kind !== TASK_AGENTS_STATUS.NONE;
 
-  const badged = props.agent !== undefined && props.agent.badged !== false;
+  const system = useContext(RowSystemLookContext);
+
+  // Note that a row in the system's sidebar list wears no kind's badge, as the desktop's sidebar draws none, since there it came and went with the sidebar's width, as a long name sent it aside.
+  const badged = props.agent !== undefined && props.agent.badged !== false && !system;
 
   // Note that a narrow column, such as an iPad's 320 pt list, cut a long name to its first word while its marks kept their room, so the agents' mark and then the sub-tasks' progress step aside first.
   const spared = useSparedMarks(id, [

@@ -95,6 +95,22 @@ export const COUNT_INSET = 6;
 /** How far a `KindBadge`'s fill stands past its word, in points, as Slack's APP badge stands. */
 export const BADGE_INSET = { HORIZONTAL: 6, VERTICAL: 2 } as const;
 
+/**
+ * What stands under a message's words in a Manager's chat, measured from
+ * round 4's approved Manager chat (the developer, Nov 27, 2026): its
+ * reactions' capsules, then its thread's replies line, as Slack stands them.
+ */
+export const MESSAGE_FOOT = {
+  /** Between the words and the capsules, and between two capsules, side by side or wrapped. */
+  GAP: 6,
+  /** A reaction capsule's height at the default text size: a subheadline line and its insets. */
+  CHIP_HEIGHT: 28,
+  /** A reaction capsule's emoji and count in from its ends. */
+  CHIP_INSET: 10,
+  /** Between two of a thread's repliers' faces on its replies line. */
+  FACE_GAP: 2,
+} as const;
+
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
 
@@ -193,6 +209,8 @@ export const LEAD_COLUMN = {
   TASK: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
   /** A form's row, such as an automation's: at the layout margin, the row's 17 pt glyph filling its column. */
   FORM: { gutter: 0, width: MARK_SIZE.FORM_GLYPH, mark: MARK_SIZE.FORM_GLYPH },
+  /** Everything an iPad's own sidebar leads with, where the system's insets set the row in: a place's glyph, a task's ring, a Manager's face, a group head's glyph and the workspace's tile, each centered in the one column a task's 24 pt mark fills, as a sidebar's labels stand their icons in one column, so every title starts on one line. */
+  SIDEBAR: { gutter: 0, width: MARK_SIZE.ROW_MARK, mark: MARK_SIZE.ROW_MARK },
 } as const;
 
 export type LeadColumn = (typeof LEAD_COLUMN)[keyof typeof LEAD_COLUMN];

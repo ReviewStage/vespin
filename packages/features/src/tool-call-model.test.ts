@@ -641,6 +641,25 @@ test("an agent's reply on an inbox thread is its own row, naming the item's key 
   });
 });
 
+test("a refused cloud setup save says it saved nothing, and shows why", () => {
+  const refused = toolCallView({
+    tool: "edit_sandbox_setup",
+    input: { target: "setup", script: "pnpm install" },
+    output: { status: "rejected", reason: "Not saved: the member who started you is neither." },
+  });
+
+  assert.equal(refused.refused, true);
+  assert.deepEqual(callLine(refused.kind, refused.subject, refused.description), {
+    verb: "Didn't save the cloud setup script",
+    subject: "",
+    code: false,
+  });
+  assert.deepEqual(refused.output, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "Not saved: the member who started you is neither.",
+  });
+});
+
 test("an inbox call that did nothing shows why, so a refused post never reads as posted", () => {
   const view = toolCallView({
     tool: "post_to_inbox",

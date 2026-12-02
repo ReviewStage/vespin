@@ -3,7 +3,7 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { inboxThreadOfRow } from "@repo/features/inbox-digest";
 import { inboxThreadMessages } from "@repo/features/inbox-list-model";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import { type ChatThreadAsk, chatThreadAsk } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import type { ChatInboxReply, MessageParts } from "@repo/ui-native";
 import { type ReactNode, useCallback, useMemo } from "react";
@@ -24,8 +24,8 @@ import { useManagerAskRows } from "./use-chat-thread-ask.js";
 
 /** What a Manager's page hands its transcript of the asks its messages carry. */
 export interface ChatAskDrawing {
-  /** The Inbox threads of the asks the thread's messages carry, which its items lay among its own (`managerThreadItems`); none in the chat, which draws no answer. */
-  readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[] | undefined;
+  /** The Inbox threads of the asks the thread's messages carry, which its items lay among its own (`managerThreadItems`); in the chat, which draws no answer, every message's ask with its thread, read whole where the phone keeps it, whose answers each thread's summary counts and faces (`managerChatItems`). */
+  readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   /** What a member's message laid in from one of those threads is drawn from, by its item and its id. */
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
   /** The ask a chat message carries while it waits on another member, held under its words, by the message's id. */
@@ -148,12 +148,22 @@ export function useChatAskDrawing({
     [asked, links, rowFiles],
   );
 
+  // Note that the chat's thread summaries count and face the answers its asks were given, each ask's Inbox thread read whole where the phone keeps it, else as much as its row carries, as the thread's page reads them.
+  const chatKept = useThreadsMessages(
+    useMemo(
+      () => (thread === undefined ? [...rows.values()].map(({ id }) => id) : []),
+      [rows, thread],
+    ),
+  );
+
   const asks = useMemo(
     () =>
       thread === undefined
-        ? undefined
-        : asked.laid.map(({ item, messages }) => ({ item, thread: messages })),
-    [asked, thread],
+        ? [...rows.values()].map((item) =>
+            chatThreadAsk(item, inboxThreadOfRow(item.digest, chatKept.get(item.id))),
+          )
+        : asked.laid.map(({ item, messages }) => chatThreadAsk(item, messages)),
+    [asked, thread, rows, chatKept],
   );
 
   const inboxReply = useCallback(

@@ -1889,7 +1889,7 @@ export function sendWords(pane: HTMLElement): string | null {
 
 /** The open ask's marker ending the agent's message, as a reader hears it; none where no ask waits. */
 export function askMarker(pane: HTMLElement): string | null {
-  return pane.querySelector("[data-inbox-marker]")?.textContent ?? null;
+  return wordsOf(pane.querySelector("[data-inbox-marker]"));
 }
 
 /**

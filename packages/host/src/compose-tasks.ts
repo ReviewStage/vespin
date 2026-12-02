@@ -165,7 +165,7 @@ import { droppedRowsCount } from "./dropped-rows.js";
 import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
-import { heldFetch } from "./held-fetch.js";
+import { heldFetch, unfetched } from "./held-fetch.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -939,9 +939,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     focus: dependencies.focus,
     fetch: (workspace) =>
-      Effect.map(
+      Effect.flatMap(
         served(client.repositories(workspace === EVERY_WORKSPACE ? undefined : workspace)),
-        (listed) => (listed.ok ? Option.some(listed.answer) : Option.none()),
+        (listed) =>
+          listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
@@ -1275,13 +1276,24 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   /** Each edit's waits for its transaction, on its task's record and on the list, by the task, a newer edit's replacing an older one's. */
   const editWaits = yield* FiberMap.make<string>();
 
-  /** A task's row or description without the assignee it stood with. */
-  function withoutAssignee<T extends { readonly assignee?: unknown }>(
+  /** A task's row or description without the assignee and the Manager it stood with. */
+  function withoutAssignee<T extends { readonly assignee?: unknown; readonly manager?: unknown }>(
     standing: T,
-  ): Omit<T, "assignee"> {
-    const { assignee: _assignee, ...rest } = standing;
+  ): Omit<T, "assignee" | "manager"> {
+    const { assignee: _assignee, manager: _manager, ...rest } = standing;
 
     return rest;
+  }
+
+  /** The Manager fields of a task's row of the list as `task` names its Manager, each null where it is under none. */
+  function managerFieldsOf(
+    task: Pick<Task, "manager">,
+  ): Pick<PlanRow, "managerAgentId" | "managerName" | "managerFace"> {
+    return {
+      managerAgentId: task.manager?.agentId ?? null,
+      managerName: task.manager?.name ?? null,
+      managerFace: task.manager?.face ?? null,
+    };
   }
 
   /** The one follow of the list, started as the account gate opens and stopped by a sign-out. */
@@ -2069,6 +2081,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ...(task.number === undefined ? undefined : { number: task.number }),
       assigneeId: task.assignee?.userId ?? null,
       assigneeName: task.assignee?.name ?? null,
+      ...managerFieldsOf(task),
       parentTaskId: task.parentTaskId ?? null,
       pinnedAt: task.pinnedAt ?? null,
       pinPosition: task.pinPosition ?? null,
@@ -2100,6 +2113,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ownerName: task.createdBy?.name ?? null,
       assigneeId: task.assignee?.userId ?? null,
       assigneeName: task.assignee?.name ?? null,
+      ...managerFieldsOf(task),
       pinnedAt: task.pinnedAt ?? null,
       pinPosition: task.pinPosition ?? null,
       ...readMarkOf(task),
@@ -2379,7 +2393,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     kind: listKinds.plan,
     keys: ({ taskId }) => [taskId],
     change:
-      ({ assigneeName, ...standing }) =>
+      ({ assigneeName, manager, ...standing }) =>
       (row) => ({
         ...(standing.status === undefined
           ? undefined
@@ -2400,8 +2414,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
               assigneeId: standing.assigneeId,
               assigneeName: standing.assigneeId === null ? null : (assigneeName ?? ""),
             }),
+        // Note that a Manager picked is drawn by the name and face the window knows it by until the list carries it.
+        ...(standing.managerAgentId === undefined
+          ? undefined
+          : {
+              managerAgentId: standing.managerAgentId,
+              managerName: standing.managerAgentId === null ? null : (manager?.name ?? null),
+              managerFace: standing.managerAgentId === null ? null : (manager?.face ?? null),
+            }),
       }),
-    send: ({ taskId, assigneeName: _named, ...standing }, { key }) =>
+    send: ({ taskId, assigneeName: _named, manager: _manager, ...standing }, { key }) =>
       gate()
         ? serial(
             Effect.gen(function* () {

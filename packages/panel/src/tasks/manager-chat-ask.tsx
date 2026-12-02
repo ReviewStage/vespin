@@ -34,9 +34,13 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   type ChatAsk,
+  type ChatThreadReplies,
   chatAskOf,
+  chatThreadAsk,
+  chatThreadReplies,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
+import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
@@ -117,34 +121,29 @@ export function useChatAsks(): ManagerAsks | undefined {
   return useContext(ManagerAsksContext);
 }
 
-/** How many answers the Inbox gave a thread's asks, and when the latest came; none before any. */
-export interface ThreadAnswers {
-  readonly count: number;
-  readonly lastAt: number | undefined;
-}
-
-const NO_ANSWERS: ThreadAnswers = { count: 0, lastAt: undefined };
-
 /**
- * The answers given in the Inbox to the asks the thread's `messages` carry,
- * which the thread lays among its replies as their writers' own
- * (`threadRowsOf`), so its summary counts what its tab draws and says when
- * the latest came; none outside a Manager's page or card.
+ * The replies of the thread on the chat message `root`, its chat `replies`
+ * read, as its summary says them (`chatThreadReplies`): its chat replies and
+ * the answers its asks were given in the Inbox, which its tab lays among
+ * them as their writers' own (`threadRowsOf`), so the summary counts and
+ * faces what the tab draws. Outside a Manager's page or card, its chat
+ * replies alone.
  */
-export function useThreadAnswers(messages: readonly string[]): ThreadAnswers {
+export function useThreadReplies(
+  root: string,
+  replies: readonly ManagerChatLine[],
+): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
+  const messages = replies.map(({ message }) => message);
 
-  if (asks === undefined) return NO_ANSWERS;
+  // The asks the thread's root and replies carry, each with its Inbox thread, whose answers stand among its replies.
+  const threadAsks = [root, ...messages.map(({ id }) => id)].flatMap((id) => {
+    const item = asks?.byMessage.get(id);
 
-  const answers = messages.flatMap((id) =>
-    (asks.byMessage.get(id)?.thread ?? []).filter((message) => message.answers !== undefined),
-  );
+    return item === undefined ? [] : [chatThreadAsk(item, item.thread ?? [])];
+  });
 
-  return {
-    count: answers.length,
-    lastAt:
-      answers.length === 0 ? undefined : Math.max(...answers.map((message) => message.createdAt)),
-  };
+  return chatThreadReplies(messages, threadAsks);
 }
 
 /** The ask waiting on the reader that the latest of `messages` carrying one carries; none where none waits on them. */
@@ -238,7 +237,7 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): React.JSX.
     <InboxPictures itemId={ask.item.id} control={asks.inbox.images}>
       <div className="flex min-w-0 flex-col gap-block-gap pt-tight-gap" data-chat-ask="">
         <HeldControls ask={ask.ask} title={ask.item.title} draft={EMPTY_INBOX_DRAFT} />
-        <WaitingMarker on={ask.waitsOn.name} />
+        <WaitingMarker on={ask.waitsOn} />
       </div>
     </InboxPictures>
   );

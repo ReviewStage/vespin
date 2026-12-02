@@ -3,7 +3,9 @@
  *
  * Any member who may message the agent changes its queue, every message in
  * it whoever queued it, as they may steer it (`controlsAgent`): its starter
- * alone for one on the starter's own GitHub token or Mac. A message keeps
+ * alone for one on the starter's own GitHub token or Mac, or on a plan its
+ * starter alone writes to (`admitsPlanWriter`), since a message steered or
+ * handed on goes as the member who queued it. A message keeps
  * the member who queued it, whose message it goes as, whoever edits it. A change that leaves its first message free to go while the
  * agent stands idle hands it on here, since no turn's end is coming to: the
  * message is claimed before the queue is read back, so the answer never
@@ -35,7 +37,7 @@ import { DateTime, Effect, Option } from "effect";
 import { afterResponse } from "../../http/after-response.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { controlsAgent } from "../agent-reach.js";
+import { admitsPlanWriter, controlsAgent } from "../agent-reach.js";
 import { claimNext, sendClaimed, sendQueued, wireQueue } from "./agent-queue.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { spokenLineMetadata } from "./spoken-line.js";
@@ -180,6 +182,7 @@ export const changeAgentQueue = Effect.fn("web/changeAgentQueue")(function* (
   body: AgentQueueChange,
 ) {
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  yield* admitsPlanWriter(userId, agent);
   yield* applyChange(userId, agent, body);
 
   const claimed = HANDS_ON.has(body.change)

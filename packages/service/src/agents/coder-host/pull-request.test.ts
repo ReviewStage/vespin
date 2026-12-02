@@ -481,6 +481,7 @@ it.layer(getTestDB())("a coding agent's pull request", (it) => {
           url: `https://github.com/${RELAY_FULL_NAME}/pull/12`,
           number: 12,
           openedAs: "developer",
+          next: "Once you have checked it, say how with post_pull_request_evidence.",
         });
         assert.deepEqual(
           openings.map((sent) => sent.headers.get("authorization")),

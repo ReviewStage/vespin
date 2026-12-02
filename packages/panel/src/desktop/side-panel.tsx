@@ -1715,12 +1715,11 @@ function PanelTabs({
         : null}
       <TabStrip
         label="Panel"
-        sheet={holder === SIDE_PANEL_HOLDER.TASK}
-        // Note that only a task's panel beside its conversation shares the agents' row and its hairline, so full
-        // screen, its row its own, it keeps the pill.
-        mark={
-          holder === SIDE_PANEL_HOLDER.TASK && !panel.fullScreen ? TABS_MARK.UNDERLINE : undefined
-        }
+        sheet
+        // Note that beside what it stands by, a task's conversation or the Inbox's feed, the panel's row is that
+        // page's head's, on its hairline, so its tabs are underlined as the head's own are; full screen, its row
+        // its own, it keeps the pill.
+        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -1889,7 +1888,7 @@ export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
 
 /**
  * The box just before the side panel's toggle, which a task's panel draws
- * its full-screen button in (`PanelFrame`'s `besideToggle`); none where no
+ * its full-screen button in (`PanelFrame`'s `holder`); none where no
  * toggle is drawn.
  */
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
@@ -3163,7 +3162,7 @@ export function SidePanel({
       panel={panel}
       edge={edge}
       label="Panel"
-      besideToggle={holder === SIDE_PANEL_HOLDER.TASK}
+      holder={holder}
       banner={banner}
       switched={switched}
       onLeavingHere={carryToAgent}
@@ -3354,7 +3353,13 @@ export function SidePanelSkeleton({
   panel: SidePanelControl;
 }): React.JSX.Element {
   return (
-    <PanelFrame {...drawing} panel={panel} label="Panel" besideToggle tabs={null}>
+    <PanelFrame
+      {...drawing}
+      panel={panel}
+      label="Panel"
+      holder={SIDE_PANEL_HOLDER.TASK}
+      tabs={null}
+    >
       {null}
     </PanelFrame>
   );
@@ -3448,7 +3453,7 @@ function PanelPhoneHead({
  * The frame every side panel stands in, the task's and the Inbox's: the panel's pane at the window's
  * right, its width the window's, over its top row of `tabs`, the chosen
  * tab's `actions`, and its full-screen button, or none there where the button
- * stands beside the panel's toggle instead (`besideToggle`), with what it
+ * stands beside the panel's toggle instead (a task's), with what it
  * shows under the row and its resize edge at its left. Full screen, it covers what it stood
  * beside rather than taking its place, and an empty room holds the panel's
  * own width beside it, so what is beneath keeps its layout and is there to
@@ -3459,7 +3464,7 @@ function PanelFrame({
   panel,
   edge,
   label,
-  besideToggle = false,
+  holder,
   tabs,
   banner,
   switched = false,
@@ -3473,8 +3478,8 @@ function PanelFrame({
   >;
   /** What the pane is called to a reader. */
   label: string;
-  /** Whether the full-screen button stands just before the panel's toggle, where one is drawn, rather than at the row's end: a task's page's, whose agents' tabs' row holds both. */
-  besideToggle?: boolean;
+  /** What the panel stands beside, which the shell lays its row out by: a task's stands its full-screen button just before the panel's toggle, where one is drawn, rather than at the row's end, since its agents' tabs' row holds both. */
+  holder: SidePanelHolder;
   /** The row's tabs, which take what the row leaves beside the full-screen button. */
   tabs: React.ReactNode;
   /** Drawn under the row while the panel fills the window and covers what draws it otherwise. */
@@ -3488,7 +3493,7 @@ function PanelFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   const toggleRoom = useSelector(fullScreenRoomStore);
-  const beside = besideToggle ? toggleRoom : null;
+  const beside = holder === SIDE_PANEL_HOLDER.TASK ? toggleRoom : null;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3518,6 +3523,7 @@ function PanelFrame({
         className="side-panel relative flex min-w-0 max-w-side-panel flex-none flex-col border-l border-border"
         aria-label={label}
         data-full-screen={String(panel.fullScreen)}
+        data-holder={holder}
         data-pane-switch={switched ? "" : undefined}
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}

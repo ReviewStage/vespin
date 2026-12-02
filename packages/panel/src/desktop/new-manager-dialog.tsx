@@ -35,6 +35,7 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT } from "@repo/settings";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -67,6 +68,7 @@ import {
 } from "../tasks/runs-on.js";
 import { useNewTaskShown } from "../tasks/use-new-task.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
@@ -321,7 +323,12 @@ export function useNewManagerDialog({
   // Note that Create waits on the account's last pick too, since it may name a device.
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+
+  const models = useMemo(
+    () => modelsRunOn(newTask.models, device, geminiOn),
+    [newTask.models, device, geminiOn],
+  );
 
   const creating = useMutation({
     mutationKey: [ACT_KIND.AGENTS_CREATE_MANAGER, workspaceId],

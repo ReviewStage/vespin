@@ -197,6 +197,9 @@ function keptPlans(
   ring: Redacted.Redacted | undefined,
   rows: AccountKeyRows,
 ): readonly ProviderKeyRow[] {
+  // Note that Gemini keeps no plan yet, so the ChatGPT sign-ins below, which are OpenAI's, never pay for its agents.
+  if (provider === MODEL_PROVIDER.GOOGLE) return [];
+
   if (provider === MODEL_PROVIDER.ANTHROPIC) {
     return rows.filter(
       (row) =>

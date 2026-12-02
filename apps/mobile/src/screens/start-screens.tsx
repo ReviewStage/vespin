@@ -733,8 +733,10 @@ export function NewAgentScreen({
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
+  const taskWorkspace = useTaskRow(taskId)?.workspaceId;
 
   const pick = useModelPick(
+    taskWorkspace,
     action !== undefined
       ? suggestedChoice(action)
       : source === undefined
@@ -1269,7 +1271,7 @@ export function NewTaskScreen({
   const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
   const relation = useRelationPick(workspaceId, parent);
-  const pick = useModelPick();
+  const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
   const startTask = useStartedIn(useStartTask(workspaceId), workspaceId, section);

@@ -73,6 +73,11 @@ import {
   chatGptDevicePollAnswerSchema,
   chatGptDeviceStartAnswerSchema,
   chatGptDeviceStartRequestSchema,
+  geminiPlanLoginCodeRequestSchema,
+  geminiPlanLoginPollAnswerSchema,
+  geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartAnswerSchema,
+  geminiPlanLoginStartRequestSchema,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -137,6 +142,9 @@ const VIEW_CHOICE_BODY_BYTES = VIEW_CHOICE_BOUNDS.MAX_VALUE_CHARS + 1_024;
 
 /** A device-code login's poll or cancel is one login id of at most 64 characters, so a body past this is not one. */
 const CHATGPT_DEVICE_LOGIN_BODY_BYTES = 512;
+
+/** A Google AI plan login's poll or cancel is one login id, and its code one code of at most 4096 characters beside it, each at JSON's widest escape of six bytes, so a body past this is neither. */
+const GEMINI_PLAN_LOGIN_BODY_BYTES = 4_096 * 6 + 1_024;
 
 export const accountContract = {
   preferences: declaredProcedure
@@ -379,4 +387,46 @@ export const accountContract = {
     )
     .input(exactInput(chatGptDeviceLoginRequestSchema))
     .output(EffectSchema.flip(chatGptDevicePollAnswerSchema)),
+  startGeminiPlanLogin: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED, HOSTED_API_ERROR.UPSTREAM_ERROR))
+    .meta(bodyCap(GEMINI_PLAN_LOGIN_BODY_BYTES))
+    .meta(
+      openapi({ method: HTTP_METHOD.POST, path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN }),
+    )
+    // Note that a start may send no body, as every client before the plans' shared list does.
+    .input(exactInput(EffectSchema.UndefinedOr(geminiPlanLoginStartRequestSchema)))
+    .output(EffectSchema.flip(geminiPlanLoginStartAnswerSchema)),
+  pollGeminiPlanLogin: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED))
+    .meta(bodyCap(GEMINI_PLAN_LOGIN_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN_POLL,
+      }),
+    )
+    .input(exactInput(geminiPlanLoginRequestSchema))
+    .output(EffectSchema.flip(geminiPlanLoginPollAnswerSchema)),
+  sendGeminiPlanLoginCode: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED))
+    .meta(bodyCap(GEMINI_PLAN_LOGIN_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN_CODE,
+      }),
+    )
+    .input(exactInput(geminiPlanLoginCodeRequestSchema))
+    .output(EffectSchema.flip(geminiPlanLoginPollAnswerSchema)),
+  cancelGeminiPlanLogin: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.QUOTA_EXHAUSTED))
+    .meta(bodyCap(GEMINI_PLAN_LOGIN_BODY_BYTES))
+    .meta(
+      openapi({
+        method: HTTP_METHOD.POST,
+        path: HOSTED_SERVICE_PATH.ACCOUNT_GEMINI_PLAN_LOGIN_CANCEL,
+      }),
+    )
+    .input(exactInput(geminiPlanLoginRequestSchema))
+    .output(EffectSchema.flip(geminiPlanLoginPollAnswerSchema)),
 };

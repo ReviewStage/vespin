@@ -133,7 +133,13 @@ import {
 import { type TaskRelationDoor, taskRelationMenuPanel } from "../tasks/task-relation-menu.js";
 import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
-import { NO_ASSIGNEE, PRIORITY_ROWS, useAssigneeRows } from "../tasks/task-standing.js";
+import {
+  NO_ASSIGNEE,
+  NO_MANAGER,
+  PRIORITY_ROWS,
+  useAssigneeRows,
+  useManagerRows,
+} from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import type { NewTask } from "../tasks/use-new-task.js";
 import { type PinWrites, usePinWrites } from "../tasks/use-pin-writes.js";
@@ -540,12 +546,14 @@ export interface StandingChips {
   status: boolean;
   priority: boolean;
   assignee: boolean;
+  /** Whether the row draws the Manager's chip; none where it never does. */
+  manager?: boolean;
 }
 
 /**
- * A row's Status, Priority, and Assignee submenus, each listing what the
+ * A row's Status, Priority, Assignee, and Manager submenus, each listing what the
  * plan's chip lists, the value standing checked: Status set as Mark done
- * sets it, with Undo, and Priority and Assignee as the row's chips set them.
+ * sets it, with Undo, and Priority, Assignee, and Manager as the row's chips set them.
  * None for a task from a service before statuses, which draws no chips.
  * Note that a submenu whose chip the row already draws is left out, because
  * the chip beside the name sets the same value one press away.
@@ -554,6 +562,7 @@ function standingSubmenus(
   standing: Pick<StandingWrites, "onSettleTasks">,
   task: TaskSummary,
   assignees: readonly MenuRow[],
+  managers: readonly MenuRow[],
   setStanding: StandingDoor["set"],
   subject: ShortcutSubject,
   chips: StandingChips | undefined,
@@ -578,6 +587,16 @@ function standingSubmenus(
     pickAssignee,
   );
 
+  const pickManager = (id: string) =>
+    setStanding(task, { managerAgentId: id === NO_MANAGER ? null : id });
+
+  const managed = chipSubmenu(
+    STANDING_WORDS.MANAGER,
+    managers,
+    task.manager?.agentId ?? NO_MANAGER,
+    pickManager,
+  );
+
   return [
     ...(chips?.status === true ? [] : [keyedStatusSubmenu(standing, task.id, status, subject)]),
     ...(chips?.priority === true
@@ -595,6 +614,17 @@ function standingSubmenus(
               assignees[at]?.id === NO_ASSIGNEE
                 ? item
                 : { ...item, replayMasked: true, icon: <ReplayMask>{item.icon}</ReplayMask> },
+            ),
+          },
+        ]),
+    // Note that a Manager is named by the title a member gave it, kept masked in a screen recording.
+    ...(chips?.manager === true
+      ? []
+      : [
+          {
+            ...managed,
+            items: managed.items.map((item, at) =>
+              managers[at]?.id === NO_MANAGER ? item : { ...item, replayMasked: true },
             ),
           },
         ]),
@@ -1051,11 +1081,20 @@ export function useTaskMenuItems(
   const relationId = useId();
   const writes = useTaskRelationWrites();
   const assignees = useAssigneeRows(task?.assignee);
+  const managers = useManagerRows(task?.workspaceId, task?.manager);
   const follow = followAction(task, tasks.me, useFollowerWrites(taskId));
 
   const standing =
     task !== undefined
-      ? standingSubmenus(standingWrites, task, assignees, standingDoor.set, subject, doors.chips)
+      ? standingSubmenus(
+          standingWrites,
+          task,
+          assignees,
+          managers,
+          standingDoor.set,
+          subject,
+          doors.chips,
+        )
       : [];
 
   const groups = (): readonly (readonly MenuEntry[])[] => [
