@@ -374,7 +374,6 @@ export function useAgentComposer(
         refused: (result) => {
           if (!("failure" in result)) return undefined;
 
-          // Note that a suggestion the service refuses as gone is let go, so the member's words, handed back, go as a message on the next Send rather than hearing the refusal again.
           if (suggestionGone(result)) dropSuggestion(suggested.key);
 
           return result.failure.text;
