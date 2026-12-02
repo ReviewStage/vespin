@@ -22,7 +22,21 @@ env:
 # A repository's header ends in its +, New task in it, as the desktop's
 # sidebar header's does, which opens New task with the repository chosen
 # rather than the newest one the account's tasks were about.
+# Note that on a phone the + is scrolled to above New task's own button,
+# which floats over the tab bar's trailing end (#11714), where a + scrolled
+# just into sight stood under it and the press opened New task with no
+# repository chosen; an iPad, with no floating button, draws its list column
+# as `to-row.yaml` does.
 - runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "New task in ledger"
+      ABOVE: new-task-floating
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
