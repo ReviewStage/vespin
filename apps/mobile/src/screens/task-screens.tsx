@@ -220,6 +220,7 @@ import {
   type ReactNode,
   useContext,
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -284,6 +285,7 @@ import { useDescriptionRead } from "../tasks/use-description-read.js";
 import { useFollowWrite } from "../tasks/use-following.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
 import {
+  type DescriptionRoom,
   INLINE_EDIT_MOST_CHARS,
   type InlineChrome,
   useInlineChrome,
@@ -3245,11 +3247,14 @@ function OverviewDescription({
   overview,
   body,
   onPressBlock,
+  room,
 }: {
   readonly overview: TaskOverview;
   readonly body: string;
   /** Edits the words on a deliberate press, never a scroll: in place, the caret where the press on a block landed, by where the block starts in the Markdown, or in the sheet where they are too long to edit in place; none where they can't be edited. */
   readonly onPressBlock?: ((at: number, x: number, y: number) => void) | undefined;
+  /** Told the room the blocks stand in as they are drawn and laid out, which the field editing them in place keeps; none where nothing takes their place. */
+  readonly room?: DescriptionRoom | undefined;
 }) {
   const openCommentThread = useOpenCommentThread();
   const openNewComment = useOpenNewComment();
@@ -3262,6 +3267,11 @@ function OverviewDescription({
   const shown = whole ? body : descriptionHead(body);
 
   const onBlocks = threadsOnBlocks(threads, blocks);
+
+  // Note that the room is told the blocks drawn, or the words whole where they read as no block, each time they change.
+  useEffect(() => {
+    room?.drawn(blocks.length === 0 ? [shown] : blocks.map((block) => block.drawn));
+  }, [room, blocks, shown]);
 
   // Note that each block's marked words are kept while the threads and blocks stand, so its words are read again only as a thread opens or closes on them.
   const marked = useMemo(() => wordsMarkedOnBlocks(threads, blocks), [threads, blocks]);
@@ -3307,6 +3317,7 @@ function OverviewDescription({
           fileAt={fileAt}
           linkStanding={linkStanding}
           onPressAt={onPressBlock === undefined ? undefined : (x, y) => onPressBlock(0, x, y)}
+          onRoom={room === undefined ? undefined : (laid) => room.laid(shown, laid)}
         />
       </ListSection>,
     );
@@ -3335,6 +3346,7 @@ function OverviewDescription({
               onPressAt={
                 onPressBlock === undefined ? undefined : (x, y) => onPressBlock(block.from, x, y)
               }
+              onRoom={room === undefined ? undefined : (laid) => room.laid(block.drawn, laid)}
               menuActions={
                 block.quote === undefined
                   ? undefined
@@ -3633,7 +3645,7 @@ function InlineDescriptionSection({
       >
         <ListSection title={WORDS.DESCRIPTION}>
           {inline.problem === undefined ? null : <ProblemLine text={inline.problem} />}
-          <FieldRow>
+          <FieldRow room={inline.fieldRoom}>
             <DocumentField
               ref={field}
               value={inline.draft}
@@ -3663,6 +3675,7 @@ function InlineDescriptionSection({
       overview={overview}
       body={body}
       onPressBlock={(at, x, y) => inline.start({ at, x, y })}
+      room={inline.room}
     />
   );
 }
