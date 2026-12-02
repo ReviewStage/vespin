@@ -432,8 +432,10 @@
       "paths": [
         "apps/mobile/modules/picture-viewer/",
         "apps/mobile/src/picture-",
+        "apps/mobile/src/use-pictures.tsx",
         "packages/ui-native/src/picture-",
-        "packages/ui-native/src/media-"
+        "packages/ui-native/src/media-",
+        "packages/ui-native/src/video.tsx"
       ],
       "flows": ["picture-scroll", "video", "inbox"]
     },
