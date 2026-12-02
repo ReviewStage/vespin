@@ -28,10 +28,23 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 # Note that the launch waits up to half a minute for its first words, as
-# `agent.yaml`'s does.
+# `agent.yaml`'s does. Note too that the system's "Open in “Vespin”?", which
+# a link an earlier flow opened in Safari left standing, is put away by its
+# Cancel first, since it stood over the page in both of an iPad's
+# appearances (run 46763338728) and no word under it was found.
+- extendedWaitUntil:
+    visible: "I'll split the audit between workers.*|Open in .Vespin.\\?"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Open in .Vespin.\\?"
+    commands:
+      - tapOn:
+          text: "Cancel"
+          below: "Open in .Vespin.\\?"
 - extendedWaitUntil:
     visible: "I'll split the audit between workers.*"
-    timeout: 30000
+    timeout: 10000
 # Each worker stands on one line, heard as its job and the pair it runs on:
 # one still at work, one finished, and one that never started, which says
 # why under its line.
