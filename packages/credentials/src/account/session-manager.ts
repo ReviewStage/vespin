@@ -300,6 +300,12 @@ export class AccountSessionManager {
   /** Moved by every change of the account, so work begun before one stores nothing over it (`#storeCurrent`). */
   #generation = 0;
   /**
+   * The token whose grant a renewal left unanswered and the time its resends
+   * must stop by, kept so a later renewal of the same token resends inside
+   * the first grant's window rather than a fresh one (`#grant`).
+   */
+  #unanswered: { readonly refreshToken: string; readonly deadline: number } | undefined;
+  /**
    * One trip, the sign-out a refused renewal started, or nothing, moved only
    * through `#move`. Note that only that sign-out stands here, the one
    * `refresh` and a sign-in wait on and no renewal does; a sign-out pressed
@@ -644,7 +650,10 @@ export class AccountSessionManager {
    * So the same token goes again, with growing waits, until the service
    * answers it or the window closes, and the caller is left the last failure.
    *
-   * Note that the window is read before each wait, so none is begun that no
+   * Note that a later renewal of a token whose grant is still unanswered
+   * keeps that grant's window (`#unanswered`), since the service's minute
+   * runs from its rotation, not from the later renewal. Note too that the
+   * window is read before each wait, so none is begun that no
    * resend could follow, and again after it, just before the resend, since
    * iOS may suspend the app mid-wait and fire it minutes late. Note too
    * that a resend's `invalid_grant` is no verdict while the window stands:
@@ -654,14 +663,23 @@ export class AccountSessionManager {
    */
   #grant(refreshToken: string): Effect.Effect<AccountTokens, AccountClientFailure> {
     return Effect.gen({ self: this }, function* () {
-      const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
+      const held = this.#unanswered;
+
+      const deadline =
+        held?.refreshToken === refreshToken
+          ? held.deadline
+          : (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
+
       const send = this.#options.client.refresh(refreshToken);
       let sent = yield* Effect.result(send);
       let wait = GRANT_RESEND_FIRST_WAIT;
 
       // The first send's refusal is the service's verdict; only a lost answer is sent again.
-      if (Result.isFailure(sent) && !grantUnanswered(sent.failure))
+      if (Result.isFailure(sent) && !grantUnanswered(sent.failure)) {
+        this.#unanswered = undefined;
+
         return yield* Effect.fromResult(sent);
+      }
 
       while (Result.isFailure(sent)) {
         // A wait no resend could follow inside the window is never begun, so the renewal's callers aren't held through it.
@@ -674,6 +692,12 @@ export class AccountSessionManager {
 
         if (Result.isFailure(sent) && !resendRetried(sent.failure)) break;
       }
+
+      // Note that a grant still unanswered keeps its window for the next renewal of its token.
+      this.#unanswered =
+        Result.isFailure(sent) && grantUnanswered(sent.failure)
+          ? { refreshToken, deadline }
+          : undefined;
 
       return yield* Effect.fromResult(sent);
     });
