@@ -425,7 +425,8 @@ function itemCardMessages(
         },
         menu: messageMenu(
           actions.markUnread,
-          actions.reminds
+          // Note that a resolve that carried no note stands as its item, no message of it, so it offers no reminder to set on it.
+          actions.reminds && message.id !== item.id
             ? remind.messageMenu({
                 item,
                 messageId: message.id,
@@ -582,8 +583,8 @@ function TaskThreadCard({
   const drawnThread = {
     root: whole ? first : undefined,
     replies: whole ? rest : weighed,
-    // Note that the fold counts every reply of the whole thread, those the card draws among them.
-    replyCount: whole ? threadReplies.length : undefined,
+    // Note that the fold counts every reply of the whole thread, those the card draws among them, and each resolve the card lays in among them as a row of its own, as it counts what it draws.
+    replyCount: whole ? threadReplies.length + messages.length - drawnMessages.length : undefined,
     // Note that New reads the item's own unread, never a reminder come due, which makes no reply new.
     unread: isUnread(item),
   };
@@ -1028,7 +1029,7 @@ function ManagerThreadCard({
             ),
           )
         : inboxMessages.get(
-            line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.key : line.message.id,
+            line.kind === CHAT_THREAD_LINE.RESOLVED ? line.resolve.id : line.message.id,
           );
 
     const held =

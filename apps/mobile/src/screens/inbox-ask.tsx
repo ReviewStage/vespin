@@ -580,7 +580,7 @@ export interface RowFiles {
  * tail the row carries; `read` is the messages `thread` was read from, the
  * row's tail, or the whole thread where a page read it. Each member's
  * resolve of an ask without an answer stands as its resolver's own message,
- * as an answer does, keyed by what it resolved (`ChatAskResolve.key`), after
+ * as an answer does, under its own row's id (`ChatAskResolve.id`), after
  * the last message written by then (`resolvedParts`), its note drawn in it
  * rather than as a message of its own.
  */
@@ -637,13 +637,13 @@ export function rowMessageParts(
     drawn: resolvedParts(resolve, tail, drawn, card),
   }));
 
-  // Note that a resolve stands after the last message written by then, or after the first where none was.
+  // Note that a resolve stands after the last message written by then, and one before every message drawn stands among those folded away.
   return kept.flatMap((entry, index) => [
     entry,
     ...laid.flatMap(({ resolve, drawn: resolved }) => {
       const stands = kept.findLastIndex(({ message }) => message.at <= resolve.at);
 
-      return Math.max(stands, 0) === index ? [resolved] : [];
+      return stands === index ? [resolved] : [];
     }),
   ]);
 }
@@ -667,7 +667,7 @@ function resolvedParts(
   const { at } = resolve;
 
   const message: InboxThreadMessage = {
-    id: resolve.key,
+    id: resolve.id,
     writer: {
       name: resolve.closer?.name ?? note?.message.writer.name ?? "",
       agent: false,

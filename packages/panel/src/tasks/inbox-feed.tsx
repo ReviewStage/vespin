@@ -1137,12 +1137,16 @@ function TaskThreadBody({
   const shown = replies.slice(earlier.length);
   const skipped = earlier.length;
 
-  // The keys of the messages drawn, first to last, as the thread's log counts those landing below its reader.
+  // The keys of the messages drawn, first to last, each resolve after the message it stands after, as the thread's log counts those landing below its reader.
   const keys = useMemo(() => {
     const [first, ...rest] = drawnThread;
+    const drawn = first === undefined ? [] : [first, ...rest.slice(skipped)];
 
-    return first === undefined ? [] : [first.id, ...rest.slice(skipped).map((each) => each.id)];
-  }, [drawnThread, skipped]);
+    return drawn.flatMap((each) => [
+      each.id,
+      ...(resolvedAfter.get(each.id) ?? []).map((resolve) => resolve.id),
+    ]);
+  }, [drawnThread, skipped, resolvedAfter]);
 
   // Note that New stands where it stood as the thread was first drawn for the reader, a card's as it first stood near the screen, so neither viewing it nor a reply landing later moves New or where its log stands.
   const line = useNewLine(
@@ -1224,7 +1228,7 @@ function TaskThreadBody({
         ? null
         : (resolvedAfter.get(each.id) ?? []).map((resolve) => (
             <AskResolvedMessage
-              key={resolve.key}
+              key={resolve.id}
               item={item}
               resolve={resolve}
               images={images}
@@ -1823,7 +1827,7 @@ function ManagerThreadCard({
             if (each.kind === CHAT_THREAD_LINE.RESOLVED) {
               return asks === undefined ? null : (
                 <AskResolvedMessage
-                  key={each.resolve.key}
+                  key={each.resolve.id}
                   item={each.item}
                   resolve={each.resolve}
                   images={asks.inbox.images}

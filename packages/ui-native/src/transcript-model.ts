@@ -3175,7 +3175,7 @@ function resolvedReplyItem(
   const name = resolve.closer?.name ?? resolve.note?.member?.name ?? "";
 
   return {
-    place: linePlace(resolve.key, resolve.key),
+    place: linePlace(resolve.id, resolve.id),
     depth: 0,
     kind: TRANSCRIPT_ITEM.SAID,
     words: resolve.note?.text ?? "",
@@ -3192,7 +3192,7 @@ function resolvedReplyItem(
           ? undefined
           : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
     },
-    inbox: { itemId: item.id, messageId: resolve.key },
+    inbox: { itemId: item.id, messageId: resolve.id },
     sender: own ? undefined : name,
     received: !own,
     by: own ? undefined : userId,

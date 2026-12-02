@@ -57,13 +57,17 @@ export const CHAT_ASK_RESOLVED_WORDS = "Resolved without an answer";
 /**
  * A member's resolve of an ask without an answer, as the classic Inbox's
  * thread says it in a line of its own (`inboxThreadEvents`): keyed by the
- * ask's message, or by the item for a close that withdrew no ask; who
+ * ask's message, or by the item for a close that withdrew no ask; the id of
+ * the row it stands as (`id`), which no message drawn beside it shares: the
+ * note the close carried, the message a reminder on it stands on, or, for
+ * a close that carried none, the item itself, which offers no reminder; who
  * resolved it, where known; the note the close carried, where it carried
  * one; and when: where the read does not say, as for a close before its
  * time was kept, when the item was settled, or last changed.
  */
 export interface ChatAskResolve {
   readonly key: string;
+  readonly id: string;
   readonly closer: InboxCloser | undefined;
   readonly note: InboxMessage | undefined;
   readonly at: number;
@@ -92,24 +96,36 @@ export interface ChatThreadAsk<Item> {
   readonly resolves: readonly ChatAskResolve[];
 }
 
-/** An ask of a Manager's chat thread, `item` with as much of its Inbox thread as the read carries, its resolves read off it as the classic Inbox's thread reads them (`inboxThreadEvents`). */
+/**
+ * An ask of a Manager's chat thread, `item` with as much of its Inbox
+ * thread as the read carries, its resolves read off it as the classic
+ * Inbox's thread reads them (`inboxThreadEvents`). Note that resolves that
+ * carried no note all stand as the item (`ChatAskResolve.id`), so only the
+ * latest of them is kept: each earlier one was undone by a later ask that
+ * opened the item again.
+ */
 export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
   item: Item,
   thread: readonly InboxMessage[],
 ): ChatThreadAsk<Item> {
   const lines = [...inboxThreadEvents({ ...item, thread }, thread).values()].flat();
 
-  const resolves = lines.flatMap((line): ChatAskResolve[] =>
+  const read = lines.flatMap((line): ChatAskResolve[] =>
     line.kind === INBOX_THREAD_EVENT.RESOLVED
       ? [
           {
             key: line.key,
+            id: line.note?.id ?? item.id,
             closer: line.closer,
             note: line.note,
             at: line.at ?? item.settledAt ?? item.updatedAt,
           },
         ]
       : [],
+  );
+
+  const resolves = read.filter(
+    (resolve, at) => read.findLastIndex((each) => each.id === resolve.id) === at,
   );
 
   return { item, thread, resolves };
@@ -245,7 +261,7 @@ export function chatThreadLines<
         (resolve): LaidLine<ChatThreadLine<Message, Item>> => ({
           after: afterAt(resolve.at),
           createdAt: resolve.at,
-          id: resolve.key,
+          id: resolve.id,
           line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
         }),
       );

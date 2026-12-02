@@ -790,7 +790,7 @@ function threadRowsOf(
   const laid = threadLines.flatMap((line, at): ChatRow[] => {
     if (line.kind === CHAT_THREAD_LINE.RESOLVED) {
       return [
-        { kind: CHAT_ROW.RESOLVED, key: line.resolve.key, item: line.item, resolve: line.resolve },
+        { kind: CHAT_ROW.RESOLVED, key: line.resolve.id, item: line.item, resolve: line.resolve },
       ];
     }
 

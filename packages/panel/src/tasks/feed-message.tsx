@@ -289,7 +289,7 @@ export function AskResolvedMessage({
 
   // Note that a resolve with no note stands as an empty message of its resolver's, so it carries no words and no files.
   const note: InboxMessage = resolve.note ?? {
-    id: resolve.key,
+    id: resolve.id,
     author: INBOX_MESSAGE_AUTHOR.MEMBER,
     text: "",
     createdAt: at,
