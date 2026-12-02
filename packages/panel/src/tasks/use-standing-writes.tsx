@@ -36,7 +36,6 @@ import {
 import { isManager } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
 import type { ConfirmAct } from "@repo/ui/confirm-state";
-import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { askKept, firstNotKept, KEPT, type Kept, notKept } from "../act.js";
@@ -99,15 +98,12 @@ function archivedManagerWords(name: string | undefined): StopAgentsWords {
   };
 }
 
-/** What a Manager's change refused in its question says there. */
-const MANAGER_UNCHANGED_LINE = "The Manager could not be changed. Try again.";
-
 /**
- * What a change that asked first answers where its question settled it
- * unkept: withdrawn, or refused and said in the question, so its caller puts
- * back what it moved with it and says nothing more (`useStandingDoor`).
+ * What a change that asked first answers where its question was withdrawn:
+ * not kept, and refused by no one, so its caller puts back what it moved
+ * with it and says nothing (`useStandingDoor`).
  */
-export const STANDING_SETTLED_IN_QUESTION = "standing-settled-in-question";
+export const STANDING_WITHDRAWN = "standing-withdrawn";
 
 /** A change held for its question: what it asks, whether its words name someone, what its button says while it goes out, where a refusal is filed, what it sends once confirmed, answering whether the service kept it, and who hears it withdrawn. */
 interface HeldAsk {
@@ -287,27 +283,23 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
 
   // A settle confirmed is sent as one that stops the tasks' agents, and a change off an archived Manager as asked; the question stands while the surface does.
   const [held, setHeld] = useState<HeldAsk>();
-  // Note that the question waits on what it sends, so a refusal is said in it rather than under a check.
+  // Note that the question waits on what it sends, and goes, rather than showing its check, where the service refused it, whose caller then says so.
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<ActionResult | undefined>(undefined);
 
   const act: ConfirmAct = {
     run: () => {
       if (held === undefined) return Promise.resolve();
       setSending(true);
-      setRefused(undefined);
 
       return held.run().then((kept) => {
         setSending(false);
 
-        if (!kept.kept) {
-          setRefused({ status: ACTION_RESULT_STATUS.REJECTED, reason: MANAGER_UNCHANGED_LINE });
-        }
+        if (!kept.kept) setHeld(undefined);
       });
     },
     busy: sending,
-    refused,
-    reset: () => setRefused(undefined),
+    refused: undefined,
+    reset: () => undefined,
   };
 
   const question = useConfirmDialog(
@@ -385,10 +377,8 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
     if (managerAgentId !== undefined && !managerRestorable(taskId)) {
       const was = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.name;
 
-      // Note that the change answers once, as soon as its question settles it: kept once confirmed and kept, else settled in the question, withdrawn or refused there, the refusal said in the question, which stays for Retry.
+      // Note that the change answers once, as its question settles it: as the service answered once confirmed, the question going where it refused, or withdrawn.
       return new Promise<Kept>((answer) => {
-        const unkept = notKept(STANDING_SETTLED_IN_QUESTION);
-
         setHeld({
           words: archivedManagerWords(was),
           bodyMasked: true,
@@ -396,11 +386,11 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
           surface: FAILURE_SURFACE.TASK_STANDING,
           run: () =>
             sendStanding(taskId, standing, names).then((kept) => {
-              answer(kept.kept ? KEPT : unkept);
+              answer(kept);
 
               return kept;
             }),
-          onWithdrawn: () => answer(unkept),
+          onWithdrawn: () => answer(notKept(STANDING_WITHDRAWN)),
         });
         question.ask();
       });
