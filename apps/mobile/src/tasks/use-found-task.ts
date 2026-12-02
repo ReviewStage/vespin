@@ -93,8 +93,8 @@ function retryLost(cause: unknown): void {
  * Where a task the list holds no row of stands, by `own`, its own read's
  * standing (none for a number named with no workspace, which has no read of
  * its own), and `list`, the list's (`taskListStanding`): failed where its
- * own read failed, or the list's did with its own unanswered, each with Try
- * again on what failed; answered once its own read has and the list is the
+ * own read failed, or the list's did with nothing kept, each with Try again
+ * on what failed; answered once its own read has and the list is the
  * service's word this session, since only a live list says a task it does
  * not name is not there; sought until then.
  */
@@ -116,7 +116,8 @@ function unlistedFound(
 
   const answered = own !== HELD_STANDING.NEVER;
 
-  if (list === HELD_STANDING.NEVER_FAILED && !answered) {
+  // Note that a list that failed with nothing kept offers Try again on itself even where the task's own read answered, since only a live list says a task it does not name is not there.
+  if (list === HELD_STANDING.NEVER_FAILED) {
     return {
       taskId,
       standing: HELD_STANDING.NEVER_FAILED,

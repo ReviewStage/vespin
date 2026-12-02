@@ -30,6 +30,7 @@ import { agentStillWriting } from "@repo/features/task-agents-model";
 import { taskRowLook } from "@repo/features/task-tree-model";
 import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import {
+  keptStatusWords,
   MARK_FAILED_NOTES,
   settleFailedNote,
   settleStopWords,
@@ -39,6 +40,7 @@ import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { CONTACT_MAILTO } from "@repo/host/contract";
+import { HELD_STANDING, taskListStanding } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import { BUZZ, ConfirmAsk, useWindowSizeClass, WINDOW_SIZE_CLASS } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -288,6 +290,8 @@ const ASK = {
   NONE: "none",
   SIGN_OUT: "signOut",
   MARK_DONE: "markDone",
+  /** Mark Done over the task list the phone kept, before the service answered it this session (`keptStatusWords`). */
+  MARK_DONE_KEPT: "markDoneKept",
 } as const;
 
 type Ask = (typeof ASK)[keyof typeof ASK];
@@ -346,6 +350,13 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   ];
 
   const [asking, setAsking] = useState<Ask>(ASK.NONE);
+
+  // Note that Mark Done asks first while the task list is the one the phone kept, as every status set does (`useStatusAsk`), since the task may have moved since.
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => taskListStanding(state.tasks) !== HELD_STANDING.LIVE,
+  });
+
   const working = useWorkingAgents(asking === ASK.MARK_DONE ? subject.task?.id : undefined);
   // Note that the menu is told only as what it shows changes, since each telling rebuilds it.
   const told = useRef<string>(undefined);
@@ -459,7 +470,8 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         // Note that the task's own row counts its agents at work as the list holds them, so the press reads no agent.
         if (task !== undefined && (task.agents?.working ?? 0) > 0) {
           setAsking(ASK.MARK_DONE);
-        } else markDone();
+        } else if (kept) setAsking(ASK.MARK_DONE_KEPT);
+        else markDone();
 
         return;
       case MENU_COMMAND.TOGGLE_READ:
@@ -553,6 +565,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   }, []);
 
   const done = settleStopWords(TASK_STATUS.DONE, working);
+  const doneKept = keptStatusWords(TASK_STATUS.DONE);
   const dismiss = () => setAsking(ASK.NONE);
 
   return (
@@ -577,6 +590,17 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         onAct={() => {
           dismiss();
           markDone(true);
+        }}
+        onDismiss={dismiss}
+      />
+      <ConfirmAsk
+        title={doneKept.title}
+        message={doneKept.body}
+        act={doneKept.verb}
+        presented={asking === ASK.MARK_DONE_KEPT}
+        onAct={() => {
+          dismiss();
+          markDone();
         }}
         onDismiss={dismiss}
       />
