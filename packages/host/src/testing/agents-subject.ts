@@ -1624,6 +1624,7 @@ export function subject(
       focus,
       client: service.client,
       pool,
+      held: options.held,
       modelsMoved: composer.modelsMoved,
       ...(options.repositoriesMoved === undefined
         ? undefined

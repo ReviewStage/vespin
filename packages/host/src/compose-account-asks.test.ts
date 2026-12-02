@@ -15,6 +15,7 @@ import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppAccountPreferences, type AppModels, WORKSPACE_OWN_MEMORIES } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 
 import {
   GATE_CLOSED_SIGNED_OUT,
@@ -257,6 +258,60 @@ it.effect(
       assert.deepEqual(yield* Fiber.join(refused), { failure: AGENT_CALL_FAILURE.NOT_PERMITTED });
       yield* settled;
       assert.deepEqual(shown(), [OTHER_MEMORY.id], "put back once the service refused it");
+    }),
+);
+
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
+/** The workspace's own memories as the host last told them, whether kept from an earlier launch and whether failed. */
+function memoriesReadOf(told: WireValue | undefined) {
+  const workspace = isRecord(told) ? told[WORKSPACE_ID] : undefined;
+  const read = isRecord(workspace) ? workspace[WORKSPACE_OWN_MEMORIES] : undefined;
+
+  return isRecord(read) ? { kept: read.kept === true, failed: read.failed === true } : undefined;
+}
+
+it.effect(
+  "a workspace's memories a launch kept are let go, on the page and on the disk, once the service refuses them as a workspace the account left",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const before = yield* subject({ held });
+      before.live.memories.set({ memories: [memoryRow(MEMORY)] });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.MEMORIES_FOLLOW.hold({ workspaceId: WORKSPACE_ID }), settled),
+      );
+      yield* settled;
+
+      // The next launch: the kept memories are laid, then the service refuses them.
+      const after = yield* subject({ held });
+      after.live.memories.refuse({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* after.acts.MEMORIES_FOLLOW.hold({ workspaceId: WORKSPACE_ID });
+      yield* settled;
+
+      const told = after.memories();
+      assert.deepEqual(memoryIdsOf(told[0]), [MEMORY.id], "the kept memories drew first");
+      assert.equal(memoriesReadOf(told[0])?.kept, true);
+      assert.deepEqual(memoriesReadOf(told.at(-1)), { kept: false, failed: true });
+      assert.equal(memoryIdsOf(told.at(-1)), undefined);
+      assert.equal(held.json("memories", WORKSPACE_ID), undefined);
     }),
 );
 
