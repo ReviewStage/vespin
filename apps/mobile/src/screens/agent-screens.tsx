@@ -1286,12 +1286,18 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
+  // Note that the composer, once it has stood for this agent, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it.
+  const [composerFor, setComposerFor] = useState<string | undefined>(undefined);
+  const composerStands = composerFor === id || read || failed;
+
+  if (composerStands && composerFor !== id) setComposerFor(id);
+
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar; while nothing names the agent yet the bar stands no name, as it stood through the push, rather than a stand-in it then drops.
   const barWords =
     shown === undefined ? (transcript?.word?.title ?? brief ?? "") : agentName(shown);
 
   const title =
-    cardTitle(barWords, useTitleLinkNames(barWords)) || (read || failed ? UNLISTED_AGENT : "");
+    cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
 
   // Note that the agent's turns and the lines sent to it stand as flat messages under their writers, the agent named as its bar names it.
   const writers = useTranscriptWriters({
@@ -1554,43 +1560,40 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
-  // Note that no composer stands until the transcript is read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
-  const composerBar =
-    !read && !failed ? (
-      <LatestFoot />
-    ) : archived ? (
-      <ArchivedBar note={note} onUnarchive={actions.unarchive} />
-    ) : (
-      <AgentComposerArea
-        id={id}
-        apps={
-          inUse === undefined
-            ? undefined
-            : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
-        }
-        pullRequest={pullRequests[0]}
-        onOpenPullRequest={openPullRequest}
-        agent={agent}
-        transcript={transcript}
-        status={status}
-        messageSent={approvals.messageSent}
-        suggested={suggested}
-        editMessage={editMessage}
-        undeliveredActs={undeliveredActs}
-        approvals={approvals}
-        onShowWaiting={showWaiting}
-        onOpenInbox={() =>
-          router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
-        }
-        submenus={box.submenus}
-        note={note}
-        call={talk.call}
-        otherCall={otherCall}
-        // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
-        trailing={chat ? undefined : box.trailing}
-        ports={box.ports}
-      />
-    );
+  // Note that no composer stands until the transcript is first read, or its read failed, so nothing typed goes to a conversation the reader can't yet see, and the spinner stands alone centered in the page, as Mail's and Messages' stand while a conversation opens; the foot still tells the dock its room, so the transcript lays out as it would.
+  const composerBar = !composerStands ? (
+    <LatestFoot />
+  ) : archived ? (
+    <ArchivedBar note={note} onUnarchive={actions.unarchive} />
+  ) : (
+    <AgentComposerArea
+      id={id}
+      apps={
+        inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
+      }
+      pullRequest={pullRequests[0]}
+      onOpenPullRequest={openPullRequest}
+      agent={agent}
+      transcript={transcript}
+      status={status}
+      messageSent={approvals.messageSent}
+      suggested={suggested}
+      editMessage={editMessage}
+      undeliveredActs={undeliveredActs}
+      approvals={approvals}
+      onShowWaiting={showWaiting}
+      onOpenInbox={() =>
+        router.push({ pathname: onOwnTab("/tasks/agent/[id]/inbox"), params: { id } })
+      }
+      submenus={box.submenus}
+      note={note}
+      call={talk.call}
+      otherCall={otherCall}
+      // Note that a Manager's chat holds no model chip, as a chat with a person holds none; its model is chosen in its Settings.
+      trailing={chat ? undefined : box.trailing}
+      ports={box.ports}
+    />
+  );
 
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
