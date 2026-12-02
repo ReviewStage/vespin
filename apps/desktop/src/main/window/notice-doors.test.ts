@@ -5,17 +5,8 @@ import { NOTIFICATIONS_STATUS, type NotificationsStatus } from "@repo/settings/s
 import { afterEach, test } from "vitest";
 import { electronNoticeDoors } from "./notice-doors";
 
-/**
- * A command ask's notification as macOS meets it: its answer from macOS says
- * whether notifications are on for the app, and its click brings the app forward.
- *
- * Note that Electron's doors are stood in for, because they are the
- * operating system's and answer nothing outside an Electron process.
- */
-
 const posted: FakeNotification[] = [];
 
-/** A notification as macOS holds it: shown once asked, and answering with Electron's events. */
 class FakeNotification extends EventEmitter {
   static isSupported = () => true;
   shown = false;
@@ -30,7 +21,6 @@ class FakeNotification extends EventEmitter {
 
 const ignore = () => undefined;
 
-/** A command waiting on this Mac, announced as `client-notices.ts` announces it, its click handed in. */
 function askNotice(askId: string, onClick: () => void = ignore): AgentNotice {
   return {
     subject: { kind: NOTICE_KIND.MACHINE_COMMAND_ASK, askId },
@@ -40,7 +30,6 @@ function askNotice(askId: string, onClick: () => void = ignore): AgentNotice {
   };
 }
 
-/** The doors, with every answer from macOS they hand on gathered. */
 function doors() {
   const answers: NotificationsStatus[] = [];
 
