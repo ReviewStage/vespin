@@ -510,7 +510,8 @@ function OwnAgentHead({
       ) : (
         <PhoneHead
           place={PHONE_PLACE}
-          start={<PhoneBack back={away} />}
+          // Note that the reader's own Chief of Staff is a phone's first place, under its places bar (`mobile-bar.tsx`), so it has no way back.
+          start={isOwnChiefOfStaff(agent, tasks.me) ? null : <PhoneBack back={away} />}
           title={editing ? (rename.asked ?? label) : label}
           titleEdit={titleEdit}
           end={more}

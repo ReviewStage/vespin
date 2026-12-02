@@ -136,6 +136,7 @@ import {
 } from "../live-reads.js";
 import { useMemberDirectory, usePerson } from "../member-directory.js";
 import { keepPictureRead } from "../picture-query.js";
+import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
 import { type FindRow, useVirtualFind } from "../virtual-find.js";
@@ -1340,6 +1341,7 @@ export function ManagerChatTab({
   const chief = isOwnChiefOfStaff(agent, control.me);
   const boxRef = useRef<HTMLDivElement>(null);
   useChiefComposerAsks(boxRef, chief && shown);
+  const phone = usePhoneRoom();
 
   const rows = useMemo(
     () =>
@@ -1572,6 +1574,8 @@ export function ManagerChatTab({
                 transcript,
                 queue: { controls: true, working: standing.working, editing: queueEditing },
                 sendable: !chief || agentLeftOf(agent, control.models) === undefined,
+                // Note that on a phone the Chief of Staff's box leaves the caret alone as it mounts, because a field typed in puts its places bar away (`mobile-bar.tsx`).
+                takesFocus: !(chief && phone),
               })}
             </div>
           </AgentTabFoot>
