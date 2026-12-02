@@ -1,0 +1,20 @@
+# ipad-tasks-reland.yaml -- lands an iPad's Tasks anew on its most recent task, the invitations: a switch to Relay, which holds no task, and back to Ada's own workspace, which lets the old pick go (`useSelectedInWorkspace`), waiting for the task's page once back.
+#
+# Note that Relay's Tasks says No tasks in the page column, the one state a
+# workspace with no task stands, which is waited for before the switch back,
+# so the old pick has gone before Ada's tree is read again.
+appId: dev.vespin.ios
+---
+- runFlow:
+    file: switcher.yaml
+- tapOn: "Relay, 6 members"
+- extendedWaitUntil:
+    visible: "No tasks"
+    timeout: 20000
+- runFlow:
+    file: switcher.yaml
+- tapOn: "Ada Lovelace, Personal workspace"
+- extendedWaitUntil:
+    visible: "Created by .*"
+    timeout: 20000
+- waitForAnimationToEnd

@@ -1,0 +1,190 @@
+# ipad-tasks.yaml -- an iPad's Tasks as the desktop's two columns: the sidebar's tree beside the picked task, with no list column between them; Tasks landing on the most recent task without reading it, a pick of another leaving it unread and a tap on its own row reading it; a task's agent pushed in the page column and Back returning to the task; the page's bar led by Show Sidebar and New task with the sidebar folded; My tasks' menu holding View options; and, upright, the page full width with the tree in the sidebar over it. An iPhone, whose Tasks is its list, passes it unchecked.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+#
+# Note that whether a task reads unread is told by its row's menu, which
+# offers Mark as read while it does and Mark as unread once read, since
+# Maestro matches no element's accessibility value, where the row says it.
+# The invitations task, the fixture's most recent, reads read at first, so
+# it is marked unread before Tasks lands on it again; a switch to Relay,
+# which holds no task, and back lets the old pick go and lands anew
+# (`useSelectedInWorkspace`). A menu is put away by a tap on the page beside
+# it (`dismiss.yaml`), which a context menu takes for its own.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+# Note that the window is turned back upright however the flow ends, because
+# a run left in landscape fails every flow after it.
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      # Launched on the host's Inbox fixture, as `tasks.yaml` is, so the tree
+      # holds the fixture's tasks and no server is reached.
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+      - extendedWaitUntil:
+          visible: "Recorded the invite flow"
+          timeout: 30000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd
+      # Tasks lands on the most recent task, the invitations, its page beside
+      # the sidebar's tree, with no list column and no search field of its own.
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Tasks
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - assertVisible: "Agents"
+      - assertVisible: "Pinned"
+      - assertNotVisible: "Search tasks"
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-tasks-landed
+      # Marked unread, and landed on again, it stays unread: a landing reads
+      # nothing.
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - tapOn: "Mark as unread"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/ipad-tasks-reland.yaml
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as read"
+      - assertVisible: "Mark as read"
+      - takeScreenshot: ipad-tasks-landed-unread
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      # A pick of another task leaves the landed one unread; a pick back
+      # reads it.
+      - tapOn:
+          id: "task-row"
+          text: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as read"
+      - assertVisible: "Mark as read"
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      - tapOn:
+          id: "task-row"
+          text: "Teammate invitations"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - assertVisible: "Mark as unread"
+      - takeScreenshot: ipad-tasks-picked-read
+      # A tap on the landed task's own row, which the sidebar already stands
+      # selected, reads it: marked unread again and landed on again, then
+      # tapped.
+      - tapOn: "Mark as unread"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/ipad-tasks-reland.yaml
+      - tapOn:
+          id: "task-row"
+          text: "Teammate invitations"
+      - waitForAnimationToEnd
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Teammate invitations"
+            SIDEBAR: "true"
+            ITEM: "Mark as unread"
+      - assertVisible: "Mark as unread"
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      # The task's agent is pushed in the page column, beside the sidebar,
+      # and Back returns to the task.
+      # Note that the tap is never retried, because a retry on a screen still
+      # pushing lands on the page opened.
+      - tapOn:
+          text: "Build teammate invitations"
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          visible: "Add a way to resend an invite that expired."
+          timeout: 30000
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Pinned"
+      - takeScreenshot: ipad-tasks-agent
+      - tapOn:
+          id: "BackButton"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertVisible: "Agents"
+      - takeScreenshot: ipad-tasks-agent-back
+      # With the sidebar folded, the page's bar leads with Show Sidebar, then
+      # New task, as the first content column's does.
+      - tapOn: "Hide Sidebar"
+      - waitForAnimationToEnd
+      - assertVisible: "Show Sidebar"
+      - assertVisible: "New task"
+      - takeScreenshot: ipad-tasks-sidebar-folded
+      - tapOn: "Show Sidebar"
+      - waitForAnimationToEnd
+      # My tasks' long press holds View options, as the desktop's Tasks head
+      # holds it, the tree's own search gone to Search.
+      - runFlow:
+          file: subflows/view-options.yaml
+      - assertVisible: "Group by"
+      - takeScreenshot: ipad-tasks-view-options
+      - runFlow:
+          file: subflows/dismiss.yaml
+          env:
+            POINT: "75%, 60%"
+      # Upright, the page stands full width, and the tree stands in the
+      # sidebar over it once shown, which a pick puts away.
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 10000
+      - takeScreenshot: ipad-tasks-portrait
+      - runFlow:
+          file: subflows/show-sidebar.yaml
+      - extendedWaitUntil:
+          visible: "Pinned"
+          timeout: 10000
+      - takeScreenshot: ipad-tasks-portrait-sidebar
+      - tapOn:
+          id: "task-row"
+          text: "Weekly digest email"
+      - extendedWaitUntil:
+          visible: "Created by .*"
+          timeout: 20000
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-tasks-portrait-picked
