@@ -102,10 +102,18 @@ function draftView(
   return drafted.data;
 }
 
-/** The skill the host holds of the workspace's, by id, as a `select`; none until read or where it is gone. */
+/**
+ * The skill the host holds of the workspace's, by id, as a `select`; none
+ * until read live or where it is gone. Note that skills the phone kept from
+ * an earlier launch fill no form, since a save sends the skill whole and
+ * would write over a change made meanwhile.
+ */
 function heldSkill(workspaceId: string, skillId: string) {
-  return (state: AppStateSnapshot) =>
-    state[LIVE_READ.INSTALLED_SKILLS][workspaceId]?.rows?.find((each) => each.id === skillId);
+  return (state: AppStateSnapshot) => {
+    const read = state[LIVE_READ.INSTALLED_SKILLS][workspaceId];
+
+    return read?.kept === true ? undefined : read?.rows?.find((each) => each.id === skillId);
+  };
 }
 
 export default function SkillEditScreen() {
