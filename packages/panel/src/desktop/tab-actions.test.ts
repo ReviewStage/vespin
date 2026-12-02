@@ -316,7 +316,7 @@ test("no bar of the task's page draws a ⋯, over an agent's tab or the draft's:
   }
 });
 
-test("the task's name's right-click is the task's own document menu, which pins the task, leaves out Mark done and Cancel task, and keeps Change repository, on the task's details and an agent's tab alike, while an agent's tab's right-click stays the agent's", async () => {
+test("the task's name's right-click is the task's own document menu, which leaves out Mark done and Cancel task, and keeps Change repository, on the task's details and an agent's tab alike, while an agent's tab's right-click stays the agent's", async () => {
   const taskMenu = (container: HTMLElement) => {
     openTaskMenu(container);
 
@@ -332,8 +332,6 @@ test("the task's name's right-click is the task's own document menu, which pins 
     "Version history",
     "Mark as unread",
     "Task relation",
-    "Pin",
-    "Move to",
     "Change repository",
     "Permanently delete",
   ]);

@@ -21,12 +21,14 @@ import {
   onAppear,
   onDisappear,
   onGeometryChange,
+  overlay,
   padding,
   refreshable,
   scrollContentBackground,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import { earlierRepliesWords } from "@repo/features/inbox-feed-model";
+import { CHAT_NEW_WORDS } from "@repo/features/manager-chat-view";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
   type ReactElement,
@@ -64,9 +66,6 @@ import {
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, READING_WIDTH, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
-
-/** The panel's word for the rule over what is new to the reader. */
-const NEW_WORD = "New";
 
 /** What a press on a card's place is heard to do. */
 const PLACE_HINT = "Opens where the thread stands";
@@ -288,7 +287,13 @@ function WordsLine({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** The rule over what is new to the reader, at the words' column: "New" in copper, then a hairline. */
+/**
+ * The rule over what is new to the reader, as the panel's chat draws it
+ * (`NewMessagesRule`): a hairline in copper across the card, from the
+ * writers' faces to its edge, saying New at its end. Note that the line
+ * stands in a stack of its own, because SwiftUI draws a `Divider` in a row
+ * upright, as a tick, and in a column across.
+ */
 function NewRule() {
   const colors = useColors();
 
@@ -296,20 +301,22 @@ function NewRule() {
     <HStack
       spacing={SPACE.ROW}
       modifiers={[
-        padding({ leading: THREAD_WORDS_INSET, trailing: SPACE.EDGE }),
+        padding({ horizontal: SPACE.EDGE }),
         accessibilityElement("ignore"),
-        accessibilityLabel(NEW_WORD),
+        accessibilityLabel(CHAT_NEW_WORDS),
       ]}
     >
+      <VStack>
+        <Divider modifiers={[overlay({ color: colors.ACCENT })]} />
+      </VStack>
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
           foregroundStyle(colors.ACCENT_TEXT),
         ]}
       >
-        {NEW_WORD}
+        {CHAT_NEW_WORDS}
       </Text>
-      <Divider modifiers={[foregroundStyle(colors.ACCENT)]} />
     </HStack>
   );
 }

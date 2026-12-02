@@ -1,19 +1,6 @@
-# feed-list.yaml -- shows the Inbox feed's list `LIST` names (Needs you, Unread, or All): on an iPhone by its segment, the lists standing as the segmented control under the title, or on an iPad by the menu picker its split view's narrow list column stands them in, opened first by its button, which names the list shown.
-#
-# Note that the way is chosen by the device, `FLOATING_TABS` that
-# `scripts/simulator-screenshots.sh` sets for an iPad, as `tab.yaml`
-# chooses it, and that the picker's button is pressed by the list shown,
-# which is Needs you wherever a flow comes here: a launch clears the
-# phone's kept list.
+# feed-list.yaml -- shows the Inbox feed's list `LIST` names (Needs you, Unread, or All) by its segment, the lists standing as the segmented control under the title on an iPhone and on an iPad alike, where the feed stands alone in its page column.
 appId: dev.vespin.ios
-env:
-  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Needs you.*"
 - tapOn: ${LIST}
 - waitForAnimationToEnd:
     timeout: 5000

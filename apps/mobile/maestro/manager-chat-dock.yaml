@@ -43,7 +43,8 @@ env:
 - assertVisible: "space"
 
 # Back with the keyboard up, then the chat opened again from its row.
-- tapOn: "Back"
+- runFlow:
+    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 10000
@@ -70,7 +71,8 @@ env:
 - tapOn:
     id: "thread-composer-field"
 - assertVisible: "space"
-- tapOn: "Back"
+- runFlow:
+    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Chat line 5 keeps.*"
     timeout: 10000
@@ -91,7 +93,8 @@ env:
 # not used, since its Agents row for the Manager stands behind its field
 # floating over the keyboard, under the Manager's Inbox threads, where no tap
 # reaches it.
-- tapOn: "Back"
+- runFlow:
+    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 10000

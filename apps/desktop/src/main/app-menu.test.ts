@@ -51,8 +51,8 @@ describe("the menu bar's gate", () => {
       "Back",
       "Forward",
       "-",
-      "Previous Task",
-      "Next Task",
+      "Previous Agent",
+      "Next Agent",
     ]);
   });
 
@@ -73,8 +73,8 @@ describe("the menu bar's gate", () => {
       "Back",
       "Forward",
       "-",
-      "Previous Task",
-      "Next Task",
+      "Previous Agent",
+      "Next Agent",
     ]);
 
     const withoutPlaces = appMenuTemplate(
@@ -93,8 +93,8 @@ describe("the menu bar's gate", () => {
       "Back",
       "Forward",
       "-",
-      "Previous Task",
-      "Next Task",
+      "Previous Agent",
+      "Next Agent",
     ]);
   });
 });
@@ -176,8 +176,8 @@ describe("the command palette and the task steps", () => {
       items.map((item) => [item.id, item.label, item.accelerator]),
       [
         [APP_COMMAND.COMMAND_PALETTE, "Command Palette", "Command+K"],
-        [APP_COMMAND.PREVIOUS_TASK, "Previous Task", "Alt+Command+Up"],
-        [APP_COMMAND.NEXT_TASK, "Next Task", "Alt+Command+Down"],
+        [APP_COMMAND.PREVIOUS_TASK, "Previous Agent", "Alt+Command+Up"],
+        [APP_COMMAND.NEXT_TASK, "Next Agent", "Alt+Command+Down"],
       ],
     );
   });
