@@ -191,8 +191,9 @@ set_appearance() {
 
 # Sets the app's notification permission on the simulator `$1` to `$2`
 # (`YES`, or `unset` for one never asked). Note that Maestro's
-# `permissions: notifications: allow` sets nothing: Maestro 2.12.1 leaves
-# notifications out of what it hands its pinned applesimutils, so `simctl
+# `permissions: notifications: allow` grants nothing ahead: Maestro 2.12.1
+# leaves notifications out of what it hands its pinned applesimutils, and
+# only has its iOS driver tap the prompt's Allow once it rises, so `simctl
 # push` is refused ("Source is not authorized"), and `simctl privacy` names no
 # notifications service. Its applesimutils, or one on the path, is called
 # here instead.
