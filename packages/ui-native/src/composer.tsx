@@ -1339,10 +1339,14 @@ export function Composer(props: ComposerProps) {
  * The same composer at the foot of a SwiftUI column, such as a split view's
  * detail, where no React Native bar can stand: the same pill, or a box's
  * field over its row, in the system's own glass, rounded as the bar is
- * (`BAR_GLASS`), taking pictures dropped on it as the bar does.
+ * (`BAR_GLASS`), taking pictures dropped on it as the bar does, and Jump to
+ * latest standing over its end while the page it stands under offers it, as
+ * over the docked composer (`useDockAbove`).
  */
 export function ComposerFoot(props: ComposerProps) {
-  return <GlassComposer props={props} margin />;
+  const above = useDockAbove(props.above);
+
+  return <GlassComposer props={props} above={above} margin />;
 }
 
 /**
@@ -1353,15 +1357,17 @@ export function ComposerFoot(props: ComposerProps) {
  * it (`BarHead`'s `inPlace`).
  */
 export function ComposerInCard(props: ComposerProps) {
-  return <GlassComposer props={props} margin={false} />;
+  return <GlassComposer props={props} above={props.above} margin={false} />;
 }
 
-/** The composer in the system's own glass, inside SwiftUI: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
+/** The composer in the system's own glass, inside SwiftUI, under what stands `above` it: `ComposerFoot`'s, `margin` in from a column's edges and over its foot, or `ComposerInCard`'s, flush with what holds it. */
 function GlassComposer({
   props,
+  above,
   margin,
 }: {
   readonly props: ComposerProps;
+  readonly above: ReactNode | undefined;
   readonly margin: boolean;
 }) {
   const { onDropPictures } = props;
@@ -1378,7 +1384,7 @@ function GlassComposer({
   // Note that the composer keeps its place under what stands over it whether or not anything stands there, and its field keeps its column whether or not a head stands over it, so neither the queue nor the `@` offer coming and going draws the field anew and drops its keyboard.
   return (
     <VStack spacing={SPACE.TIGHT * 2}>
-      {props.above ?? null}
+      {above ?? null}
       <VStack alignment="leading" spacing={SPACE.TIGHT * 2} modifiers={glass}>
         {props.head === undefined ? null : <BarHead inPlace={margin}>{props.head}</BarHead>}
         <VStack alignment="leading" spacing={FIELD_ROW_GAP}>
