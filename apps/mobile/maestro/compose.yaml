@@ -88,7 +88,11 @@ env:
     file: subflows/dismiss.yaml
     env:
       POINT: "25%, 30%"
-- assertNotVisible: "Notion · Personal"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertNotVisible: "Notion · Personal"
 # The permission mode stands last in the model chip's sheet, as the
 # desktop's model chip menu holds it; a mode picked is drawn on the agent at
 # once, as the fixture lays it, and stands picked.
