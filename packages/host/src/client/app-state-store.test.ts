@@ -5,13 +5,6 @@ import { sessionReplayBootstrap } from "../app-state.js";
 import { runModeFor } from "../run-mode.js";
 import { AppStateStore, initialAppState } from "./app-state-store.js";
 
-/**
- * The document and the one path out of it. What is proven here is what the
- * rest of the client leans on: a patch that says nothing changes nothing, a
- * slice is replaced whole, the version only ever climbs, and `changes`
- * carries exactly one document per applied patch.
- */
-
 const RUN = {
   launch: {
     captureOutput: undefined,

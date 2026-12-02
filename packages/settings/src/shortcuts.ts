@@ -466,7 +466,7 @@ export interface AppShortcut {
 export const APP_SHORTCUTS = {
   // Note that a browser keeps ⌘N for a window of its own, so a tab takes ⌥⌘N, as VS Code for the Web's New File does.
   [APP_COMMAND.NEW_TASK]: {
-    label: "New task",
+    label: "Message Chief of Staff",
     chord: { key: SHORTCUT_KEY.N, browser: { key: SHORTCUT_KEY.N, option: true } },
   },
   // Note that a link takes ⇧⌘C, as Arc and Dia copy a page's address, and what the focused pane shows takes ⌥⌘C beside it: the description where the description is focused, an agent's concise transcript where its pane or tab is, each menu item saying which (`command-items.tsx` in `@repo/panel`).
@@ -660,7 +660,7 @@ export const APP_SHORTCUTS = {
     label: "Clear selection",
     chord: { key: SHORTCUT_KEY.ESCAPE, bare: true },
   },
-  [APP_COMMAND.HOME]: { label: "Home", chord: { key: SHORTCUT_KEY.H, shift: true } },
+  [APP_COMMAND.HOME]: { label: "Chief of Staff", chord: { key: SHORTCUT_KEY.H, shift: true } },
   [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true }, inbox: true },
   // Note that the Tasks page takes ⇧⌘B, for the Board it once was alone, because ⇧⌘T reopens a closed tab.
   [APP_COMMAND.TASKS]: { label: "Tasks", chord: { key: SHORTCUT_KEY.B, shift: true } },

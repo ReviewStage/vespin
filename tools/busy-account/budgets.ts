@@ -1,24 +1,10 @@
-// budgets.ts -- the iOS rig's nightly budgets table: what each scale's busy-account launch wrote (`apps/mobile/scripts/budget-lane.sh`), read into one row per budget, and each flagged where it moved more than a fifth from the night before.
-//
-// Usage: pnpm --filter @repo/busy-account budgets <lane directory> [<previous budgets.json>]
-//
-// The lane directory holds one directory per scale (`1x`, `3x`), each with
-// the launch's `app-ready.json` and `marks.json` as busy-account.sh copies
-// them, and, where the rig's trace was read, `main-holds.json`
-// (`{ "longest_ms": n }`, the main thread's longest hold after the first
-// frame). It writes `budgets.json` and `budgets.md` into the lane
-// directory and prints the table.
-
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The scales a lane runs, each a directory of the lane's. */
 const SCALES = ["1x", "3x"] as const;
 
-/** How far a budget may move from the night before, as a fraction of it, before it is flagged. */
 const FLAG_CHANGE = 0.2;
 
-/** The budgets, in the order the table reads them, each by its key and the words its row says. */
 const BUDGETS = [
   { key: "kept_rows_s", words: "Kept rows drawn (s)" },
   { key: "screens_s", words: "Screens up (s)" },
@@ -36,13 +22,10 @@ const BUDGETS = [
 
 type BudgetKey = (typeof BUDGETS)[number]["key"];
 
-/** One scale's budgets, each none where its launch wrote nothing to read it from. */
 type ScaleBudgets = { [Key in BudgetKey]: number | null };
 
-/** A whole lane's budgets, by scale. */
 type LaneBudgets = Record<(typeof SCALES)[number], ScaleBudgets>;
 
-/** What a launch's marks file holds (`apps/mobile/src/input-lag.ts`'s `RigMarks`). */
 interface Marks {
   readonly tap_lag?: readonly number[];
   readonly tap_paint?: readonly number[];
@@ -53,20 +36,17 @@ interface Marks {
   readonly js_busy_percent?: readonly number[];
 }
 
-/** What a launch's `app:ready` file holds, in milliseconds since the launch. */
 interface AppReady {
   readonly launch_ms?: number;
   readonly screens_ms?: number;
   readonly kept_rows_ms?: number;
 }
 
-/** The JSON file at `path`, or none where it is missing. */
 function readJson<Written>(path: string): Written | undefined {
   // SAFETY: the files are the app's own, written as these shapes by the build the lane ran (`input-lag.ts`, `app-ready.ts`), or the rig's trace reading; a field missing reads as none below.
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Written) : undefined;
 }
 
-/** The value at `fraction` of `values` by the nearest rank; none where it holds none. */
 function percentile(values: readonly number[] | undefined, fraction: number): number | null {
   if (values === undefined || values.length === 0) return null;
   const sorted = [...values].sort((left, right) => left - right);
@@ -84,7 +64,6 @@ function seconds(ms: number | undefined): number | null {
   return ms === undefined ? null : Math.round(ms / 100) / 10;
 }
 
-/** One scale's budgets, read from what its launch wrote. */
 function scaleBudgets(directory: string): ScaleBudgets {
   const ready = readJson<AppReady>(join(directory, "app-ready.json"));
   const marks = readJson<Marks>(join(directory, "marks.json"));
@@ -107,7 +86,6 @@ function scaleBudgets(directory: string): ScaleBudgets {
   };
 }
 
-/** Whether `now` moved more than the flag's fraction from `before`, in the budget's own units; never where either is missing, and from nothing, any change. */
 function flagged(now: number | null, before: number | null | undefined): boolean {
   if (now === null || before === null || before === undefined) return false;
 
@@ -123,7 +101,6 @@ function cell(now: number | null, before: number | null | undefined): string {
   return flagged(now, before) ? `**${now}**${was} ⚠` : `${now}${was}`;
 }
 
-/** The lane's table in Markdown, a row per budget and a column per scale, each moved past the flag in bold. */
 function table(lane: LaneBudgets, previous: LaneBudgets | undefined): string {
   const head = `| Budget | ${SCALES.join(" | ")} |\n| --- |${SCALES.map(() => " --- |").join("")}`;
 
@@ -163,7 +140,6 @@ function main(): void {
     SCALES.map((scale) => [scale, scaleBudgets(join(laneDirectory, scale))]),
   ) as LaneBudgets;
 
-  // Note that a previous night named but missing is an error, since reading it as no night at all would pass a lane that compared nothing.
   if (previousPath !== undefined && !existsSync(previousPath)) {
     process.stderr.write(`no previous budgets at ${previousPath}\n`);
     process.exit(2);

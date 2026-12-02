@@ -2608,8 +2608,11 @@ export function CommandPalette({
         { kind: DRAFT_PLACE.NEW_TASK, workspaceId: tasks.newTask.workspaceId ?? null },
         (was) => ({ ...was, text: prompt }),
       );
-      // Note that it runs the window's New task, which leaves Settings first where Settings holds the window.
-      runAppCommand(APP_COMMAND.NEW_TASK);
+
+      // Note that the card stands over whatever place stands, so only Settings, which takes the window, is left for it;
+      // ⌘N's own command messages the reader's Chief of Staff instead.
+      if (tab === PANEL_TAB.SETTINGS) onTabChange(PANEL_TAB.TASKS);
+      tasks.newTask.onOpen();
     });
 
   // Note that the repository is read the first time its files are searched

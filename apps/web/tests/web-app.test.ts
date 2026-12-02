@@ -5,7 +5,7 @@ import "@repo/ui/testing/resize-observer";
 import { LINK_PLATFORM } from "@repo/features/link-open";
 import { afterEach, test, vi } from "vitest";
 import { mountWebApp, type WebApp } from "../src/app/web-root";
-import { type FakeService, fakeService, LISTED_TASK } from "./support/fake-service";
+import { type FakeService, fakeService } from "./support/fake-service";
 
 /**
  * The web app's root signed out, on a Mac: the shared host in the tab reads
@@ -28,7 +28,7 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-test("signed out, the panel draws its sign-in; a return after another tab signed in opens the account's tasks", async () => {
+test("signed out, the panel draws its sign-in; a return after another tab signed in opens the account's panel", async () => {
   const service = fakeService({ signedIn: false });
   const root = document.createElement("div");
   document.body.append(root);
@@ -61,6 +61,6 @@ test("signed out, the panel draws its sign-in; a return after another tab signed
   await vi.waitFor(() => {
     window.dispatchEvent(new Event("focus"));
     assert.ok(root.querySelector("section.ui-auth-card") === null, "the sign-in is gone");
-    assert.match(root.textContent ?? "", new RegExp(LISTED_TASK.name, "u"));
+    assert.match(root.textContent ?? "", /Chief of Staff/u);
   }, 5_000);
 });

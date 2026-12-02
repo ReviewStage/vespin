@@ -198,7 +198,7 @@ export const localCopy = Effect.fn("host/localCopy")(function* (backend: LocalSt
 
   const held: HeldKeptStore = {
     loaded: (name) => opened?.held?.loaded(name) ?? Effect.undefined,
-    kept: (name, value, entries) => opened?.held?.kept(name, value, entries) ?? Effect.void,
+    kept: (name, value, bound) => opened?.held?.kept(name, value, bound) ?? Effect.void,
     forgotten: (name) => opened?.held?.forgotten(name) ?? Effect.void,
   };
 

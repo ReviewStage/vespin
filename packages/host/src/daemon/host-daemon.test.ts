@@ -35,7 +35,6 @@ const LINE_ID = "d1c2b3a4-0000-4000-8000-000000000001";
 const DEVICE_SECRET = `lkd_${"a".repeat(43)}`;
 const POLL_SECRET = `lkp_${"c".repeat(43)}`;
 
-/** What a pairing's start answers beside its poll secret: the service's own numbers, ten minutes and five seconds. */
 const PAIRING_CODE: Omit<HostPairingStartAnswer, "pollSecret"> = {
   userCode: "BCDF-GHJK",
   url: `${SERVICE}/connect/BCDF-GHJK`,
@@ -43,16 +42,13 @@ const PAIRING_CODE: Omit<HostPairingStartAnswer, "pollSecret"> = {
   intervalMs: 5_000,
 };
 
-/** Where a pairing stands as a poll answers it. */
 type HostPairingPollStatus =
   (typeof HOST_PAIRING_POLL_STATUS)[keyof typeof HOST_PAIRING_POLL_STATUS];
 
 const RUNNER_TOKEN = "sk-ant-oat01-fixture-not-a-real-token";
 
-/** The Node the daemon runs on, which its runners run on too. */
 const NODE = "/opt/vespin-host/node/bin/node";
 
-/** The runner's bundle every OS runs: the release's own. */
 const RUNNER_BUNDLE = "/opt/vespin-host/lib/agent-runner.mjs";
 
 const HTTP = {
@@ -62,23 +58,18 @@ const HTTP = {
   SERVER_ERROR: 500,
 } as const;
 
-/** What anything else on the service's origin may answer: a 401 that says nothing of the host. */
 const BARE_REFUSAL = { error: "invalid-token" } as const;
 
-/** The box's device, as its record keeps it. */
 const DEVICE = {
   deviceId: DEVICE_ID,
   deviceSecret: DEVICE_SECRET,
   serviceOrigin: SERVICE,
 } as const;
 
-/** Which machine fra-01 is, as its host reports it: a Linux box names no model. */
 const FRA_01_MACHINE = { machineId: "e".repeat(64) } as const;
 
-/** A Linux box named fra-01. */
 const FRA_01: HostOs = { ...LINUX_HOST, deviceName: () => "fra-01", machine: () => FRA_01_MACHINE };
 
-/** A box's platform on the OS given, as its daemon builds it, running as the user given. */
 const platformOn = (os: HostOs, stateRoot: string, uid = 990) =>
   hostPlatform({
     os,
@@ -91,18 +82,15 @@ const platformOn = (os: HostOs, stateRoot: string, uid = 990) =>
     clis: fakeClis(),
   });
 
-/** Every request the fake saw at the path given. */
 const at = (requests: readonly RecordedRequest[], method: string, path: string) =>
   requests.filter((request) => request.method === method && request.pathname === path);
 
-/** Yields until `done` holds, so the daemon's fibers and its file writes, which wait on no clock, run. */
 const settled = (done: () => boolean) =>
   Effect.yieldNow.pipe(
     Effect.repeat({ until: done, times: 20_000 }),
     Effect.andThen(Effect.sync(() => expect(done()).toBe(true))),
   );
 
-/** The clock moved on by `total`, a beat at a time, each step's fibers and file writes let run before the next. */
 const elapsed = (total: Duration.Duration) =>
   Effect.forEach(
     Array.from({ length: Math.ceil(Duration.toMillis(total) / DEVICE_BEAT.EVERY_MS) }),
@@ -114,18 +102,15 @@ const elapsed = (total: Duration.Duration) =>
     { discard: true },
   );
 
-/** A box's state root and its home, under a folder of its own. */
 const box = Effect.gen(function* () {
   const root = yield* temporaryDirectoryScoped("host-daemon-");
 
   return { home: `${root}/home`, stateRoot: `${root}/state` };
 });
 
-/** Whether a spawn is the runner, started straight on the box on the daemon's own Node. */
 const isRunner = (each: { readonly program: string; readonly args: readonly string[] }) =>
   each.program === NODE && each.args.includes(RUNNER_BUNDLE);
 
-/** The daemon's world: its home and shell, a spawner whose login shell answers a PATH and whose runners run, and the reports it makes. */
 const world = (home: string, reports: string[]) => {
   const spawner = scriptedSpawner((program, args) => {
     if (program === "/bin/bash" && args[0] === "-l")
@@ -147,7 +132,6 @@ const world = (home: string, reports: string[]) => {
   return { spawner, layer };
 };
 
-/** A service that hands the box one launch, then answers each call as `refusing` says where it says, and takes it otherwise. */
 const launchingService = (
   home: string,
   refusing: (request: RecordedRequest) => Response | undefined,
@@ -234,7 +218,6 @@ describe("a host's daemon", () => {
 });
 
 describe("a host's connect with a code", () => {
-  /** A service that starts a pairing and answers each poll with the next status given, the device's id and secret with an approve. */
   const pairingService = (statuses: HostPairingPollStatus[]) =>
     recordingHttpClient((request) => {
       if (request.pathname === HOSTED_SERVICE_PATH.HOST_PAIRING_START) {
@@ -250,10 +233,8 @@ describe("a host's connect with a code", () => {
       );
     });
 
-  /** Yields a few hundred times, so a connect the fake answered reads the answer and goes on to its next wait on the clock. */
   const drained = Effect.yieldNow.pipe(Effect.repeat({ times: 300 }));
 
-  /** A Linux box's connect to the service given, each code it shows kept. */
   const connectOn = (stateRoot: string, http: RecordingHttpClient, shown: HostPairingCode[]) =>
     connectHostDevice({
       stateRoot,
@@ -289,7 +270,6 @@ describe("a host's connect with a code", () => {
         yield* TestClock.adjust(Duration.seconds(5));
         yield* settled(() => polls().length === 1);
         yield* drained;
-        // Note that a slow down adds five seconds to the wait before every poll after it.
         yield* TestClock.adjust(Duration.seconds(5));
         yield* drained;
         expect(polls()).toHaveLength(1);

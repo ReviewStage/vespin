@@ -8,19 +8,17 @@
  * where no member asked), who owns it and pays for it, in the cloud, under
  * the call's own key, so a call run again makes one. Its model and effort
  * are the ones named or else that member's own default, as New Manager
- * draws it (`acceptedAgentChoice`), and its repositories the ones named or
- * else the calling Manager's own. A first message, where one is given, is
+ * draws it (`acceptedAgentChoice`); like every Manager, it works in the
+ * workspace's repositories. A first message, where one is given, is
  * handed to it as `message_agent` hands one, from the calling Manager, and
  * opens its first turn. The answer names the new Manager by its id and its
  * mention link.
  */
 
-import { readAgentRepositories } from "@repo/database/models/agent-repositories";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
-import { MANAGER_BOUNDS, managerCreateRequestSchema } from "@repo/features/manager-wire";
+import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
 import type { WireRecord } from "@repo/wire";
@@ -54,7 +52,7 @@ import { acceptedAgentChoice } from "./start.js";
 /** Why `create_manager` made nothing, in words the model can act on. */
 const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
-    "Not made: pass a name, and optionally a face, repositories as owner/name, a model with its " +
+    "Not made: pass a name, and optionally a face, a model with its " +
     "effort, and a message; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
   NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
@@ -69,16 +67,6 @@ const CREATE_MANAGER_INPUT = Schema.Struct({
     describeWire(
       managerFacePickSchema,
       "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked.",
-    ),
-  ),
-  repositories: Schema.optionalKey(
-    describeWire(
-      Schema.Array(githubRepositoryFullNameSchema).check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(MANAGER_BOUNDS.MAX_REPOSITORIES),
-        Schema.isUnique(),
-      ),
-      "The GitHub repositories it works in, as owner/name, the first its checkout; left out, your own.",
     ),
   ),
   model: Schema.optionalKey(
@@ -165,11 +153,6 @@ export function runCreateManager(
       // The Manager is the asking member's, as one they made at New Manager would be.
       const asker = yield* askingMember(call.caller);
 
-      // Note that a Manager left to work in the caller's repositories works in none where the caller works in none.
-      const repositories =
-        made.repositories ??
-        (yield* readAgentRepositories(calling.userId, calling.id)).map((each) => each.repository);
-
       const named =
         made.model === undefined || made.effort === undefined
           ? undefined
@@ -184,7 +167,6 @@ export function runCreateManager(
         idempotencyKey: call.clientKey,
         workspaceId: workspace.value,
         name: made.name,
-        repositories,
         runsOn: { machine: AGENT_MACHINE.VERCEL },
         model: choice.success.model,
         effort: choice.success.effort,

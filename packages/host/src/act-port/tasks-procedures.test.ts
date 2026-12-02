@@ -1,14 +1,3 @@
-/**
- * tasks-procedures.test.ts -- the addresses the Tasks tab opens, through the act port as a window calls them, and every declared task act's refusal.
- *
- * Only a panel of this build's own renderer asks; any other window, and a
- * frame this build does not trust, are refused in each kind's own words
- * before the host is asked; and the browser opens only the addresses each
- * kind may open. Each declared act is refused to any other window in its own
- * words, over the host that answers it. The tab's live follows are held in
- * `live-follows.test.ts`.
- */
-
 import assert from "node:assert/strict";
 import { afterEach, it } from "@effect/vitest";
 import { ORPCError } from "@orpc/client";
@@ -27,7 +16,6 @@ import type { ActSender } from "./base.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 import { type TestActPort, testActPort } from "./testing.js";
 
-// The platform's handle on the window that asked, which no procedure here reads.
 const SENDER = Symbol("window");
 
 const PANEL: ActSender = { sender: SENDER, panel: true };
@@ -35,7 +23,6 @@ const PANEL: ActSender = { sender: SENDER, panel: true };
 const SERVICE = "https://app.test";
 const CONNECT_PAGE = `${SERVICE}/connect-github.html?intent=intent-1`;
 
-/** Each hand-written kind's refusal, as the window drew it before the kinds moved onto the port. */
 const REFUSAL = {
   [TASKS_ACT_KIND.GITHUB_OPEN]: "Could not open GitHub on this system.",
   [TASKS_ACT_KIND.WEB_OPEN]: "Could not open that link on this system.",
@@ -46,10 +33,8 @@ const REFUSAL = {
 
 type TasksKind = keyof typeof REFUSAL;
 
-/** What any port kind takes, the union a test hands one kind or refuses on purpose. */
 type AnyPayload = PortActPayload<PortActKind>;
 
-/** One ask of every hand-written task kind, with a payload its schema admits. */
 const ACTS: readonly { kind: TasksKind; payload: AnyPayload }[] = [
   { kind: TASKS_ACT_KIND.GITHUB_OPEN, payload: { url: "https://github.com/acme/relay" } },
   { kind: TASKS_ACT_KIND.WEB_OPEN, payload: { url: "https://example.com/docs" } },
@@ -66,17 +51,12 @@ afterEach(() => {
 
 type Script = { connectPage: string | undefined };
 
-/**
- * A window's act port serving the task procedures alone, opened as the bridge opens one, over a fake host:
- * the window standing as `actor`, trusted or not.
- */
 function windowPort(
   actor: ActSender,
   options: { trusted?: boolean; serviceBaseUrl?: string } = {},
 ) {
   const asked: string[] = [];
   const browsed: string[] = [];
-  /** The page the host names to connect the account's own GitHub, or none. */
   const script: Script = { connectPage: CONNECT_PAGE };
 
   const ask = <A>(line: string, answer: () => A) =>
@@ -114,10 +94,8 @@ function windowPort(
   return { client, asked, browsed, script };
 }
 
-/** Any port kind's procedure, erased to the union of what every one takes and answers. */
 type PortCall = (payload: PortActPayload<PortActKind>) => Promise<PortActResult<PortActKind>>;
 
-/** One act called on the port, settled to its answer or the sentence of its refusal. */
 async function settled(client: ActPortClient, kind: TasksKind, payload: AnyPayload) {
   // SAFETY: each test pairs a kind with the payload its own procedure takes, or one it refuses on purpose.
   const call = client[kind] as PortCall;

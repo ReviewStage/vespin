@@ -28,14 +28,6 @@ import {
   workspaceProcedures,
 } from "./workspace-procedures.js";
 
-/**
- * index.ts -- the act port's server: every procedure of `@repo/host/contract`, served over a window's `MessagePort`.
- *
- * The bridge upgrades each window's port with the handler built here, in
- * `apps/desktop/src/main/bridge-host.ts` alone, and hands every call the
- * context `ActPortContext` names.
- */
-
 export type { AgentProceduresDependencies } from "./agents-procedures.js";
 
 export {
@@ -76,20 +68,13 @@ export {
   terminalProcedures,
 } from "./terminal-procedures.js";
 
-/** The act port's server, which the bridge upgrades each window's port with. */
 export type ActPortHandler<Sender = unknown> = RPCHandler<ActPortContext<Sender>>;
 
-/**
- * Every platform kind refused in its own sentence, as a platform that can
- * carry none of them answers: a shell spreads these under the few it does
- * answer, so its table stays total and the window draws each refusal.
- */
 export function refusedPlatformProcedures<Sender>(): PlatformActProcedures<Sender> {
   const port = actPortFor<Sender>();
   const procedures: Partial<PlatformActProcedures<Sender>> = {};
 
   for (const kind of Object.values(PLATFORM_PORT_ACT_KIND)) {
-    // Note that every kind is refused alike, whatever it takes and answers, so it is assigned rather than typed by the kind.
     Object.assign(procedures, {
       [kind]: port[kind].handler(({ errors }) => {
         throw errors.REFUSED();
@@ -101,34 +86,16 @@ export function refusedPlatformProcedures<Sender>(): PlatformActProcedures<Sende
   return procedures as PlatformActProcedures<Sender>;
 }
 
-/** What the act port's procedures are handed, by the domain that uses it, in alphabetical order. */
 export interface ActPortDependencies {
   readonly account: AccountProceduresDependencies;
-  /** Every declared act's handler, which the port answers directly (`HostAssembly`'s). */
   readonly acts: HostActTable;
-  /** The agents' notices; the acts they note are answered from `acts`. */
   readonly agents: Omit<AgentProceduresDependencies, "acts">;
-  /** What main pushes each window, which the push stream reads. */
   readonly pushes: WindowPushes;
   readonly settings: SettingsProceduresDependencies;
   readonly tasks: TasksProceduresDependencies;
   readonly workspaces: WorkspaceProceduresDependencies;
 }
 
-/**
- * The act port's handler. Note that nothing a procedure ends in crosses as
- * anything but a refusal: a row's own refusal crosses as it is, and every
- * other failure, a defect, an input its schema refused, an answer its
- * schema could not encode, is answered with the procedure's own sentence, so
- * the window never hears what a failure held and never meets an error it
- * does not draw. That failure is logged here, in main, before it is replaced.
- * The host's procedures sit beside the platform's own, and together they
- * answer every kind of the contract.
- *
- * A call a window sent for a press carries the press's trace as Sentry's
- * own headers, which are set as the call's `SentSendTrace`, so a hosted ask
- * it makes continues that trace (`@repo/features/hosted-link`).
- */
 export function createActPortHandler<Sender>(
   dependencies: ActPortDependencies,
   platformProcedures: PlatformActProcedures<Sender>,
@@ -148,7 +115,6 @@ export function createActPortHandler<Sender>(
   return actPortHandlerOf({ ...router, ...pushProcedures(dependencies.pushes) }, crossing);
 }
 
-/** The act port's handler over the procedures given, every failure but a refusal answered as `createActPortHandler` says, each answer crossing as `crossing` says. */
 export function actPortHandlerOf<Sender>(
   router: Router<ActPortContext<Sender>>,
   crossing: ActPortCrossing = ACT_PORT_CROSSING.TEXT,

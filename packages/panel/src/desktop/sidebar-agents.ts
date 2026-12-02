@@ -9,14 +9,19 @@
  * and regroups only where it moves an agent's standing. An agent the reader
  * pinned stands under Pinned alone, and one they put in a section stands
  * there alone; every other open one stands under its Manager, or Other
- * agents. A task's own pin and section entry are kept, but drawn nowhere.
+ * agents. A task's own pin and section entry are kept, but drawn nowhere,
+ * as are a Chief of Staff's, whose one row is its place at the sidebar's head.
  */
 
 import { type ListedAgent, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { type AgentHolds, sidebarAgentGroups } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
-import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
+import {
+  isChiefOfStaff,
+  isManager,
+  managerChatUnread,
+} from "@repo/features/workspace-managers-model";
 import { agentOfTab } from "@repo/ui/tab-strip-model";
 import { caseWhen, coalesce, eq, gt, useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
@@ -140,8 +145,14 @@ export function useSidebarAgents({
 
   const byId = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
 
+  // Note that a Chief of Staff is drawn only as the place row heading the sidebar, so a pin or section entry it was given before it became one is drawn nowhere.
   const pinned = useMemo(
-    () => pinnedAgentsOf(taskAgentPins, (agentId) => byId.get(agentId)),
+    () =>
+      pinnedAgentsOf(taskAgentPins, (agentId) => {
+        const agent = byId.get(agentId);
+
+        return agent === undefined || isChiefOfStaff(agent) ? undefined : agent;
+      }),
     [taskAgentPins, byId],
   );
 
@@ -153,7 +164,7 @@ export function useSidebarAgents({
       taskSections,
       sectionsShown ? workspaceId : undefined,
       [],
-      agents.filter((agent) => !pinnedIds.has(agent.id)),
+      agents.filter((agent) => !pinnedIds.has(agent.id) && !isChiefOfStaff(agent)),
     );
   }, [taskSections, sectionsShown, workspaceId, agents, pinned]);
 

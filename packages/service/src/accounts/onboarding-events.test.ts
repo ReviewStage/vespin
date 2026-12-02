@@ -12,12 +12,6 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { onboardingEventsFromEnvironment, taskActivityReported } from "./onboarding-events.js";
 import { WELCOME_MAIL_ENVIRONMENT } from "./welcome-mail.js";
 
-/**
- * An account's task activity as Resend's onboarding reads it: the days it
- * started a task on, counted from its own sign-up, and the latest of them,
- * from its own tasks alone. Synthetic accounts throughout.
- */
-
 const SIGNED_UP_AT = Date.parse("2026-11-01T09:00:00.000Z");
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -52,7 +46,6 @@ it.layer(getTestDB())("onboarding task activity", (it) => {
       Effect.gen(function* () {
         const ada = yield* openUser(new Date(SIGNED_UP_AT));
         const grace = yield* openUser(new Date(SIGNED_UP_AT));
-        // Day 0 in its first and last hour, day 2 from its first instant, and day 8; Grace's on day 5 is not Ada's.
         yield* startTaskAt(ada.userId, SIGNED_UP_AT + HOUR_MS);
         yield* startTaskAt(ada.userId, SIGNED_UP_AT + DAY_MS - HOUR_MS);
         yield* startTaskAt(ada.userId, SIGNED_UP_AT + 2 * DAY_MS);

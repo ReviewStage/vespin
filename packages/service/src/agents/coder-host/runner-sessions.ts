@@ -184,6 +184,7 @@ import {
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
 } from "@repo/features/agent-wire";
@@ -276,6 +277,7 @@ import {
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
+  launchFirewallSources,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
@@ -1064,10 +1066,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ? Effect.succeed(false)
         : Effect.map(readAgent(userId, found.agentId), Option.isSome);
 
-    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps; an agent with no repository has none, and nothing is written. */
+    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps, a Manager's with no repository its workspace's (`agentFirewallSources`); a coder with no repository has none, and nothing is written. */
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) return;
+        if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
         const sources = yield* agentFirewallSources(target, agent);
         yield* machine.firewall.write(place, agent.userId, sources);
       });
@@ -1260,9 +1262,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             delivered.swaps.size === 0
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
-                ? agentFirewallSources(target, agent)
-                : Effect.map(repositoryToken, (read) =>
-                    read === undefined ? {} : { github: repositoryCredentialOf(read) },
+                ? launchFirewallSources(target, agent)
+                : Effect.flatMap(repositoryToken, (read) =>
+                    read === undefined
+                      ? launchFirewallSources(target, agent)
+                      : Effect.succeed({ github: repositoryCredentialOf(read) }),
                   ),
             workspaceEnvironmentOf(agent, kind),
             options.integrations(agent),

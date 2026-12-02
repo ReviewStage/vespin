@@ -2,6 +2,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BarAction, BarItem, BarItems, MENU_KEEPS_CLEAR, PlusIcon, SearchIcon } from "@repo/ui";
 import { raiseKeyboard } from "@repo/ui/command";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { InboxIcon, ListTodoIcon } from "lucide-react";
 import { useAdminView } from "../admin/admin-route.js";
@@ -16,16 +17,18 @@ import { ROUTED_PLACE, type RoutedPlace, useWindowPlace } from "../places/routed
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { type AutomationsPlace, automationsTab } from "../tasks/automations-place.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { useInboxViewCount } from "./places-waiting.js";
 
 /**
  * mobile-bar.tsx -- a phone's way between the window's places: a bar
- * floating at the screen's foot with the Inbox, Tasks, Automations, and
- * Search in one pill, as the iOS app's tabs stand, and New task beside it,
- * as a phone's own apps float their tabs beside a compose button.
+ * floating at the screen's foot with the reader's Chief of Staff, the Inbox,
+ * Tasks, Automations, and Search in one pill, as the iOS app's tabs stand,
+ * and New task beside it, as a phone's own apps float their tabs beside a
+ * compose button.
  *
- * The Inbox is a phone's first place, the one it opens on
- * (`places/window-history.ts`). Tasks is the Tasks page, which a phone draws
+ * The Chief of Staff is a phone's first place, the one it opens on, as every
+ * room opens on it (`ChiefOfStaffHome`). Tasks is the Tasks page, which a phone draws
  * as the sidebar's tree of tasks, the pinned and each section, standing in
  * place above the bar (`desktop-shell.tsx`), a list sized for a finger
  * rather than the page's list or board. Automations is the Automations
@@ -36,7 +39,9 @@ import { useInboxViewCount } from "./places-waiting.js";
  * the New task dialog.
  *
  * It stands only in a narrow room and only on a place's list, the Inbox's,
- * the Tasks page, Automations, or Home, so a task, an agent's page, or an
+ * the Tasks page, Automations, or the reader's Chief of Staff's chat, which
+ * the window opens on in the workspace root's place, so a task, another
+ * agent's page, or an
  * item being read keeps the whole screen and is left by Back. Each press
  * lands on its place's list, not on the item last read, since on a phone the
  * list is the place (`use-tasks-tab.ts`'s `onOpen`).
@@ -60,18 +65,27 @@ export interface BarStanding {
   readonly automations: AutomationsPlace | undefined;
   /** Admin's view, the Overview while it does not stand. */
   readonly admin: AdminView;
+  /** The reader's Chief of Staff, by its id, whose chat is a place's page the bar stands under; none while the live list carries none. */
+  readonly chief: string | undefined;
 }
 
+/** What the reader's Chief of Staff's item is called: its fixed name, as its sidebar row's is, which a reader is told, drawn short so it stands on one line as the other places do. */
+const CHIEF_OF_STAFF = { NAME: "Chief of Staff", SHORT: "Chief" } as const;
+
 /** Where the window stands, as the bar reads it, the Inbox's choice as the listed workspace's list holds it. */
-export function useBarStanding(tasks: Pick<TasksControl, "workspace">): BarStanding {
+export function useBarStanding(
+  tasks: Pick<TasksControl, "workspace" | "me" | "signedIn" | "agentsCarried">,
+): BarStanding {
   const { place } = useWindowPlace();
   const automations = useAutomationsPlace();
+  const chief = useChiefOfStaff(tasks.workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
 
   return {
     place,
     inbox: useInboxView(tasks),
     automations: automations.open ? automations.place : undefined,
     admin: useAdminView(),
+    chief: chief.agent?.id,
   };
 }
 
@@ -88,7 +102,10 @@ export function mobileBarShown(
 
   if (inbox.open) return inbox.chosen === undefined;
 
-  if (agentView.agentId !== undefined || place === ROUTED_PLACE.PERSON) return false;
+  // Note that the reader's own Chief of Staff's chat is the page the window opens on, the root's, so the bar stands under it as under a place's list, and the places stay reachable with no step behind it.
+  if (agentView.agentId !== undefined) return agentView.agentId === standing.chief;
+
+  if (place === ROUTED_PLACE.PERSON) return false;
 
   if (place === ROUTED_PLACE.BOARD) return true;
 
@@ -126,6 +143,19 @@ export function MobileBar({
   const inboxCount = useInboxViewCount(tasks);
   const inboxOn = useInboxOn();
 
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  // Note that the Chief of Staff's chat is the agent's page, and until the live list carries it, the workspace's root, which opens on it once it lands.
+  const inChief =
+    among && (chief === undefined ? tasks.atHome : tasks.agentView.agentId === chief.id);
+
+  const openChief = chief === undefined ? tasks.onGoHome : () => tasks.agentView.onOpen(chief.id);
+
   // Note that a press leaves what stands over the places first, so the place it opens is the one on screen.
   const go = (open: () => void) => () => {
     leave?.();
@@ -140,6 +170,14 @@ export function MobileBar({
     >
       <ReplayUnmask>
         <BarItems>
+          <BarItem
+            icon={<GLYPH.MANAGER />}
+            label={CHIEF_OF_STAFF.NAME}
+            current={inChief}
+            onPress={go(openChief)}
+          >
+            {CHIEF_OF_STAFF.SHORT}
+          </BarItem>
           {inboxOn ? (
             <BarItem
               icon={<InboxIcon />}

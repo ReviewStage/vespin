@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cliPullRequestRefOf } from "./cli-pull-request-ref.js";
 
-// Note that the regression these catch is a `vespin pr` argument read as another pull request, or a path riding in a repository's name.
 describe("cliPullRequestRefOf", () => {
   it.each([
     ["owner/name#number", "acme/relay#42", { repository: "acme/relay", number: 42 }],
