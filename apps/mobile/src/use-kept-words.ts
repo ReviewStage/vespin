@@ -3,7 +3,7 @@
  */
 
 import { usePreventRemove } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { dropWaitingPick } from "./split-route.js";
 
 /** What the ask before a draft goes says, in the panel's words. */
@@ -42,18 +42,22 @@ export function useKeptWords(drafted: boolean): KeptWords {
   const [letGo, setLetGo] = useState(false);
   const [leave, setLeave] = useState<(() => void) | undefined>(undefined);
   const disable = usePreventRemove(drafted && !letGo, ({ repeat }) => setLeave(() => repeat));
+  // Note that an ask calls its dismissal after its act too (`ConfirmAsk`), so the dismissal tells a Discard just answered from a Cancel by this.
+  const discarded = useRef(false);
 
   return {
     drafted,
     asking: leave !== undefined,
     discard: () => {
+      discarded.current = true;
       setLetGo(true);
       setLeave(undefined);
       leave?.();
     },
-    // Note that Cancel also lets go of a pick an iPad's list column made under the page, which asked for the pop the draft held.
+    // Note that Cancel also lets go of a pick an iPad's list column made under the page, which asked for the pop the draft held, while a Discard keeps it for the pop it repeats.
     stay: () => {
-      dropWaitingPick();
+      if (!discarded.current) dropWaitingPick();
+      discarded.current = false;
       setLeave(undefined);
     },
     release: () => {
