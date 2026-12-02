@@ -396,8 +396,8 @@ export function useInlineDescription(
     if (editing) return;
     // Note that the field takes the keyboard itself once it stands, where the press landed, so nothing here waits on it.
     setOpening(at ?? OPENS_AT_START);
-    // Note that the field's row keeps the room the read rows stood in, since the field lays out its words only once it stands, and a list that lost their height at once could stand at its top with the field's row below the screen, never built, so never taking the keyboard.
-    setFieldRoom(room.total() || undefined);
+    // Note that the field's row keeps the room the read rows stood in, since the field lays out its words only once it stands, and a list that lost their height at once could stand at its top with the field's row below the screen, never built, so never taking the keyboard. Blank words stand as their prompt, no read rows, so the room kept from words cleared since holds nothing of them.
+    setFieldRoom(body.trim() === "" ? undefined : room.total() || undefined);
     // Note that the field opens on the words as the page last read them, the base its saves are laid against.
     update(editorOpened(body));
     setEditing(true);
