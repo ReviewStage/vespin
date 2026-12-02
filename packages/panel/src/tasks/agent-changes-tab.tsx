@@ -1463,6 +1463,8 @@ type ChangesPullRequest = Extract<
 
 export interface ChangesReads {
   readonly answer: RepositoryChangesAnswerView | undefined;
+  /** Whether the host asks the files again itself as the pull request's head moves, so the tab asks nothing of its own then. */
+  readonly headFollowed: boolean;
   readonly refreshFailed: boolean;
   readonly out: boolean;
   readonly ask: () => void;
@@ -1573,7 +1575,16 @@ export function useChangesReads(source: PullRequestSource, shown: boolean): Chan
     pullRequest === null ? undefined : reads.current.count,
   );
 
-  return { answer, refreshFailed, out, ask, count: reads.current.count, pullRequest, viewedFiles };
+  return {
+    answer,
+    headFollowed: instant,
+    refreshFailed,
+    out,
+    ask,
+    count: reads.current.count,
+    pullRequest,
+    viewedFiles,
+  };
 }
 
 export interface FileReveal {

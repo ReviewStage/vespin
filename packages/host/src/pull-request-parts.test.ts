@@ -321,8 +321,12 @@ function memoryHeldKept(): HeldKeptStore {
   };
 }
 
-/** The pull request's changed files as the service answers them: `count` files, each a patch of `characters` characters. */
-function changedFiles(count: number, characters: number): RepositoryChangesAnswerView {
+/** The pull request's changed files as the service answers them at `headSha`: `count` files, each a patch of `characters` characters. */
+function changedFiles(
+  count: number,
+  characters: number,
+  headSha = "a1b2c3d".padEnd(40, "0"),
+): RepositoryChangesAnswerView {
   const files = Array.from({ length: count }, (_, at) => ({
     path: `src/file-${at}.ts`,
     previousPath: null,
@@ -333,7 +337,7 @@ function changedFiles(count: number, characters: number): RepositoryChangesAnswe
     omitted: null,
   }));
 
-  return { pullRequest: { url: OWN, headSha: "a1b2c3d".padEnd(40, "0"), files, truncated: false } };
+  return { pullRequest: { url: OWN, headSha, files, truncated: false } };
 }
 
 /** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, each part in `failing` failing, kept across a launch in `held` where it is given, every ask left unanswered where `silent`, and every ask refused as no longer the reader's to read where `denied`. */
@@ -398,7 +402,10 @@ function repositorySubject(
           outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
           files: [],
         }),
-        changes: answering(PULL_REQUEST_PART.CHANGES, options.changes ?? changedFiles(1, 10)),
+        changes: answering(
+          PULL_REQUEST_PART.CHANGES,
+          options.changes ?? changedFiles(1, 10, "a1b2c3d"),
+        ),
       },
       moved: {
         seal: (_key, poll, _userId, after) =>
@@ -451,6 +458,29 @@ it.effect(
         asked.toSorted(),
         [...MOVING, PULL_REQUEST_PART.VIEWED, PULL_REQUEST_PART.CHANGES].toSorted(),
       );
+    }),
+);
+
+it.effect(
+  "the changed files are asked once for a push, not again as a window holds them again at the head they were read at, and again on Try again",
+  () =>
+    Effect.gen(function* () {
+      const { parts, asked, live } = yield* repositorySubject();
+      const part = { part: PULL_REQUEST_PART.CHANGES, ...HELD } as const;
+      const changesAsked = () => asked.filter((each) => each === PULL_REQUEST_PART.CHANGES).length;
+
+      yield* Effect.scoped(Effect.andThen(parts.hold(part), nextPoll));
+      yield* Effect.scoped(Effect.andThen(parts.hold(part), nextPoll));
+      assert.equal(changesAsked(), 1);
+
+      yield* parts.hold(part);
+      live.set({ moved: [movedRow(9, "e4f5a6b")] });
+      yield* nextPoll;
+      yield* nextPoll;
+      assert.equal(changesAsked(), 2);
+
+      yield* parts.retry(part);
+      assert.equal(changesAsked(), 3);
     }),
 );
 
