@@ -1,5 +1,6 @@
 import {
   ACCOUNT_PREFERENCES_READ,
+  type AccountPreferencesLive,
   type AccountPreferencesLiveAnswer,
   type AccountPreferencesLiveRow,
   type AccountSoundChoiceLiveRow,
@@ -17,10 +18,16 @@ import type {
   SoundRenameParams,
   SoundStateView,
 } from "@repo/features/agent-view";
-import { CHAPTERS_MODEL, chaptersModelOn } from "@repo/features/chapters-model-choice";
+import { agentRunsOnRequestSchema } from "@repo/features/agent-wire";
+import {
+  CHAPTERS_MODEL,
+  CHAPTERS_PICK_LIST,
+  chaptersModelOn,
+} from "@repo/features/chapters-model-choice";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import type { ModelChoice } from "@repo/features/models-wire";
+import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
+import { SOUND_CLIP_SLOT } from "@repo/features/sound-clip-wire";
 import type {
   TasksWorkspaceSlackBotAnswer,
   TasksWorkspaceSlackBotNotificationsParams,
@@ -32,8 +39,9 @@ import {
   type HeldRows,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { type AppAccountPreferences, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -100,6 +108,8 @@ export interface AccountPreferencesFollowDependencies {
   /** The sync engine's pool, which the account's row stands in while it is followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppAccountPreferences) => void;
+  /** What the device keeps of the account's choices across a launch (`keptAccountPreferences`); none keeps nothing past the session. */
+  readonly kept?: HeldKept<string, AccountPreferencesLive> | undefined;
 }
 
 /** The account's row as the read answered it, or a row of nothing chosen where it answered none. */
@@ -134,6 +144,7 @@ function followPreferences(
   dependencies: AccountPreferencesFollowDependencies,
   userId: string,
   answers: HeldAnswers<AppHostReads[typeof LIVE_READ.ACCOUNT_PREFERENCES]>,
+  confirmed: (preferences: AccountPreferencesLive) => void,
 ): Effect.Effect<void> {
   const seal = (poll: boolean, after?: string) =>
     dependencies.gate()
@@ -189,7 +200,17 @@ function followPreferences(
         ACCOUNT_PREFERENCES_READ.rows,
         (rows) =>
           Effect.andThen(
-            row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
+            Effect.andThen(
+              Effect.sync(() =>
+                confirmed(
+                  accountPreferencesOfLiveRows(
+                    rows.preferences,
+                    accountSoundsOfLiveRows(rows.sounds, rows.soundChoices),
+                  ),
+                ),
+              ),
+              row.answer([poolRowOf(userId, rows.preferences, rows.sounds, rows.soundChoices)]),
+            ),
             Effect.suspend(() => {
               answered = true;
 
@@ -208,21 +229,113 @@ function followPreferences(
   return restarting(attempt);
 }
 
+/** The account's choices as the device keeps them across a launch: each as the row holds it, a sound's choice absent where it plays none. */
+const keptPreferencesSchema = Schema.Struct({
+  agent: Schema.optionalKey(modelChoiceSchema),
+  chaptersModel: Schema.Literals(CHAPTERS_PICK_LIST),
+  slackNotifications: Schema.Boolean,
+  sounds: Schema.Struct({
+    list: Schema.Array(
+      Schema.Struct({ id: Schema.String, name: Schema.String, sha256: Schema.String }),
+    ),
+    finish: Schema.optionalKey(Schema.String),
+    ask: Schema.optionalKey(Schema.String),
+  }),
+  runsOn: Schema.optionalKey(agentRunsOnRequestSchema),
+});
+
+type KeptPreferences = typeof keptPreferencesSchema.Type;
+
+/** The account's choices as the device keeps them. */
+function keptPreferencesOf(held: AccountPreferencesLive): KeptPreferences {
+  const { finish, ask } = held.sounds.choices;
+
+  return {
+    ...(held.agent === undefined ? undefined : { agent: held.agent }),
+    chaptersModel: held.chaptersModel,
+    slackNotifications: held.slackNotifications,
+    sounds: {
+      list: held.sounds.list,
+      ...(finish === undefined ? undefined : { finish }),
+      ...(ask === undefined ? undefined : { ask }),
+    },
+    ...(held.runsOn === undefined ? undefined : { runsOn: held.runsOn }),
+  };
+}
+
+/** The account's choices as a kept copy lays them back. */
+function preferencesOfKept(kept: KeptPreferences): AccountPreferencesLive {
+  return {
+    agent: kept.agent,
+    chaptersModel: kept.chaptersModel,
+    slackNotifications: kept.slackNotifications,
+    sounds: {
+      list: kept.sounds.list,
+      choices: {
+        [SOUND_CLIP_SLOT.FINISH]: kept.sounds.finish,
+        [SOUND_CLIP_SLOT.ASK]: kept.sounds.ask,
+      },
+    },
+    runsOn: kept.runsOn,
+  };
+}
+
+/**
+ * The account's choices kept in `store` across a launch, the account
+ * signed in alone, so a sheet draws the account's own default model, not
+ * the models' fallback, before the service answers.
+ */
+export function keptAccountPreferences(
+  store: HeldKeptStore,
+): HeldKept<string, AccountPreferencesLive> {
+  return keptHeld(store, {
+    read: "accountPreferences",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: keptPreferencesSchema,
+    keptOf: keptPreferencesOf,
+    rowsOf: preferencesOfKept,
+  });
+}
+
 /**
  * The lifetime over the account's row (`heldSlice`), keyed by the account,
  * told whole on its slice: as its follow last told it, kept where a later
- * read does not answer, and failed where it never answered. The host holds
- * it for the signed-in session (`accountReads`), so no window holds it.
+ * read does not answer, and failed where it never answered; and, where the
+ * account keeps it (`kept`), laid from what the device kept before the
+ * follow first answers. The host holds it for the signed-in session
+ * (`accountReads`), so no window holds it.
  */
 export function heldAccountPreferences(
   dependencies: AccountPreferencesFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
+  /** Each account's choices as the service last answered them, without a write still standing drawn over them. */
+  const confirmed = new Map<string, AccountPreferencesLive>();
+  const kept = dependencies.kept;
+
   return heldSlice<typeof LIVE_READ.ACCOUNT_PREFERENCES, string>({
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,
-    follow: (userId, answers) => followPreferences(dependencies, userId, answers),
+    follow: (userId, answers) =>
+      followPreferences(dependencies, userId, answers, (preferences) =>
+        confirmed.set(userId, preferences),
+      ),
     tell: dependencies.tell,
+    // Note that what the device keeps is the service's own answer, never the rows drawn with a write still standing over them, so a write refused, or one a relaunch cut off before its answer, is never laid back as the account's choice.
+    kept:
+      kept === undefined
+        ? undefined
+        : {
+            loaded: kept.loaded,
+            forget: kept.forget,
+            keep: (userId) => {
+              const answered = confirmed.get(userId);
+
+              return answered === undefined ? Effect.void : kept.keep(userId, answered);
+            },
+          },
   });
 }
 

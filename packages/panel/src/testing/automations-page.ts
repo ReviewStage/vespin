@@ -167,6 +167,7 @@ function tasksView(): WrittenTasksView {
     : {
         ...read,
         listStatus: TASKS_READ.READY,
+        listAnswered: true,
         listed: true,
         taskAgents: carriedAgents(),
       };

@@ -5,6 +5,7 @@ import {
 } from "@repo/credentials/snapshot";
 import { supportAccessAnswerSchema } from "@repo/features/account-wire";
 import {
+  pictureHeaderViewSchema,
   pictureSourceParamsSchema,
   pictureSourceViewSchema,
 } from "@repo/features/picture-source-wire";
@@ -83,6 +84,14 @@ export const ACCOUNT_ACTS = declaredActs({
     input: pictureSourceParamsSchema,
     output: EffectSchema.toType(pictureSourceViewSchema),
     refusal: "Could not read where that picture stands on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  // Where the iOS app's image loader reads every picture of the account's, so the phone builds each picture's address itself rather than asking for each before it draws; answered only where `ACCOUNT_PICTURE_SOURCE` is.
+  ACCOUNT_PICTURE_HEADER: hostAct({
+    input: EffectSchema.Undefined,
+    output: EffectSchema.toType(pictureHeaderViewSchema),
+    refusal: "Could not read where pictures stand on this system.",
     panelOnly: true,
     door: ACT.READ,
   }),

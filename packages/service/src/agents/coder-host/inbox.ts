@@ -4,7 +4,7 @@ import { readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import { readPageById } from "@repo/database/models/task-pages";
 import { askAddressee } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import {
   inboxSandboxPicturePaths,
   withoutSandboxPictures,
@@ -319,6 +319,8 @@ interface AgentInboxLine {
 export interface ThreadPoster extends InboxAgent {
   readonly organizationId: string;
   readonly conversationId: string;
+  /** The part a Manager plays for its member (`MANAGER_ROLE`): a Chief of Staff asks its member alone; absent for every other agent. */
+  readonly managerRole?: ManagerRole;
 }
 
 /** One thread as a list names it, one line: what to read it by, where it stands, and what waits on it or came of it. */
@@ -450,6 +452,9 @@ export const INBOX_REFUSAL = {
     `by their mention link, [@Name](link), as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it.`,
   NO_ADDRESSEE: "Not posted: the member you addressed is not in your workspace.",
   ADDRESSEE_CANNOT_SEE: `Not posted: the member you addressed cannot see your task, so they would never see the thread; address someone who can, by a mention ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers.`,
+  NOT_YOUR_MEMBER:
+    "Not posted: you are your member's Chief of Staff, which no one else sees, so you ask only them; " +
+    `leave to out, or name them. Work that needs someone else, hand to a shared Manager with ${AGENT_TOOL.MESSAGE_AGENT}, which asks them.`,
   NO_AGENT: "Not done: this conversation is no agent's.",
   UNAVAILABLE: "Not done: the service could not reach its store.",
 } as const;
@@ -1113,6 +1118,19 @@ function addresseeOf(to: string): string | undefined {
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : undefined;
 }
 
+/** Whom a Chief of Staff's post waits on, or why it is refused: its own member alone, whoever its `to` named, since no one else sees it; any other poster's place as it was read. */
+function servedPlace(
+  agent: ThreadPoster,
+  place: Result.Result<ThreadPlace, string>,
+): Result.Result<ThreadPlace, string> {
+  if (agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF || Result.isFailure(place)) return place;
+  const { addresseeId } = place.success;
+
+  return addresseeId === undefined || addresseeId === agent.userId
+    ? place
+    : Result.fail(INBOX_REFUSAL.NOT_YOUR_MEMBER);
+}
+
 /**
  * Whom a post waits on, or why it is refused: the member its mention link
  * names, refused where it names no person; or, where it names none, the
@@ -1122,11 +1140,21 @@ function addresseeOf(to: string): string | undefined {
  * asked for its turn (`askAddressee`), its owner where no member did or
  * another Manager's line opened it, since a Manager is shared and its ask
  * is theirs; a coder's is refused, since its
- * first post names whom it waits on. Note that whether that person is of
+ * first post names whom it waits on. A Chief of Staff's waits on its own
+ * member alone (`servedPlace`). Note that whether that person is of
  * the workspace and may see the thread is the store's to say, under the
  * lock it writes the post under (`postInboxThread`).
  */
 function placeOf(
+  agent: ThreadPoster,
+  post: UnkeyedPost,
+  key: string | undefined,
+): InboxStoreEffect<Result.Result<ThreadPlace, string>> {
+  return Effect.map(placeNamed(agent, post, key), (place) => servedPlace(agent, place));
+}
+
+/** Whom a post waits on as `placeOf` reads it, before a Chief of Staff is held to its member. */
+function placeNamed(
   agent: ThreadPoster,
   post: UnkeyedPost,
   key: string | undefined,
@@ -1139,6 +1167,11 @@ function placeOf(
         ? Result.fail(INBOX_REFUSAL.NO_MEMBER)
         : Result.succeed({ addresseeId }),
     );
+  }
+
+  // Note that a Chief of Staff's post waits on its member whoever its thread waited on before or opened its turn, since no one else sees it.
+  if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF) {
+    return Effect.succeed(Result.succeed({ addresseeId: agent.userId }));
   }
 
   const standingOf = key === undefined ? Effect.succeedNone : agentInboxItemOfKey(agent, key);
@@ -1158,6 +1191,7 @@ function placeOf(
 
       if (agent.taskId !== null)
         return Effect.succeed(Result.fail(INBOX_REFUSAL.NO_ADDRESSEE_NAMED));
+
       const target = { userId: agent.userId, conversationId: agent.conversationId };
 
       return Effect.map(askAddressee(target), (addresseeId) => Result.succeed({ addresseeId }));

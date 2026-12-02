@@ -9,6 +9,7 @@ import { VERB } from "@repo/features/words";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
 import {
   BUTTON_LOOK,
   EmptyState,
@@ -16,7 +17,7 @@ import {
   glyphSymbol,
   Screen,
   SealedPage,
-  StackBarMenu,
+  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -27,6 +28,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { openInSafari } from "../open-link.js";
 import { usePageShownCount } from "../page-shown.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { threadOpen, useTaskComments } from "../tasks/use-comments.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
@@ -206,6 +208,7 @@ export function PageScreen({
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
   const comments = usePageCommenting({ taskId, pageId, version: drawn, title: named });
+  const rail = useSideRail();
 
   const actions = [
     ...(comments.onCommentPage === undefined
@@ -254,11 +257,7 @@ export function PageScreen({
               )}
             </Stack.Toolbar.Button>
           )}
-          <Stack.Toolbar.View>
-            <StackBarMenu
-              menu={{ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }}
-            />
-          </Stack.Toolbar.View>
+          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }, rail)}
         </Stack.Toolbar>
       )}
       {/* Note that the page stands as the screen's root, outside its SwiftUI host, since the web view sizes itself to the screen. */}
@@ -327,7 +326,7 @@ function TaskPage({
       {...opened}
       workspaceId={workspace?.id ?? chosen?.id}
       taskId={found.taskId}
-      lost={found.taskId === undefined && !found.seeking}
+      lost={found.taskId === undefined && found.standing !== HELD_STANDING.NEVER}
     />
   );
 }

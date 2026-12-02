@@ -21,6 +21,8 @@ export const ACCOUNT_ACT_KIND = {
   ACCOUNT_SUPPORT_ACCESS: "account.supportAccess",
   /** Where the iOS app's image loader reads a picture: the service's address and the account's header, answered only to screens in the host's own process. */
   ACCOUNT_PICTURE_SOURCE: "account.pictureSource",
+  /** Where the iOS app's image loader reads every picture of the account's: the service's origin and the account's header, answered only to screens in the host's own process. */
+  ACCOUNT_PICTURE_HEADER: "account.pictureHeader",
 } as const;
 
 /**
@@ -421,6 +423,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_WORKSPACE_TOOLS_FOLLOW: "agents.workspaceToolsFollow",
   /** One agent's held tools, which the panel reads on app state, asked again at once, as Try again asks. */
   AGENTS_WORKSPACE_TOOLS_RETRY: "agents.workspaceToolsRetry",
+  /**
+   * One agent as its own read answers it, held for the window while it
+   * holds the stream open and a while after among those let go lately,
+   * asked again as a window comes forward: what it holds reaches the window
+   * on app state (`LIVE_READ.SHOWN_AGENTS`), so the stream carries nothing.
+   */
+  AGENTS_SHOWN_FOLLOW: "agents.shownFollow",
+  /** One agent's own held read, asked again at once, as Try again asks. */
+  AGENTS_SHOWN_RETRY: "agents.shownRetry",
   /** One image a picture in an agent's transcript names on GitHub, its bytes read by the service on the App's token. */
   AGENTS_GITHUB_IMAGE: "agents.githubImage",
 } as const;
@@ -1140,6 +1151,7 @@ export const PORT_ACT_USE = {
   ACCOUNT_DELETE: ACT_USE.WRITE,
   ACCOUNT_SUPPORT_ACCESS: ACT_USE.WRITE,
   ACCOUNT_PICTURE_SOURCE: ACT_USE.FETCH,
+  ACCOUNT_PICTURE_HEADER: ACT_USE.FETCH,
 
   PROVIDER_KEYS_FOLLOW: ACT_USE.READ,
   PROVIDER_KEYS_RETRY: ACT_USE.READ,
@@ -1272,6 +1284,8 @@ export const PORT_ACT_USE = {
   AGENTS_TURN_CHANGES: ACT_USE.FETCH,
   AGENTS_WORKSPACE_TOOLS_FOLLOW: ACT_USE.READ,
   AGENTS_WORKSPACE_TOOLS_RETRY: ACT_USE.READ,
+  AGENTS_SHOWN_FOLLOW: ACT_USE.READ,
+  AGENTS_SHOWN_RETRY: ACT_USE.READ,
   AGENTS_GITHUB_IMAGE: ACT_USE.FETCH,
 
   AGENTS_INBOX_FOLLOW: ACT_USE.READ,

@@ -40,10 +40,10 @@ export interface ImageView {
 export const FITTED_VIEW: ImageView = { scale: 1, x: 0, y: 0 };
 
 /** The frame's center, where a key's or a button's zoom is taken about. */
-export const FRAME_CENTER: FramePoint = { x: 0, y: 0 };
+const FRAME_CENTER: FramePoint = { x: 0, y: 0 };
 
 /** How far each way of zooming goes. */
-export const IMAGE_ZOOM = {
+const IMAGE_ZOOM = {
   /** The most a picture is magnified over its fitted size. */
   MOST: 8,
   /** What one press of a zoom key or button multiplies the scale by. */

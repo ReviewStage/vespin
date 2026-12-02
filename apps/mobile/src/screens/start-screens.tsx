@@ -49,6 +49,7 @@ import {
   type ModelChoices,
   type PickOption,
   runsOnGlyph,
+  START_LAYOUT,
   StartPage,
   sectionChoice,
   sectionGlyph,
@@ -75,6 +76,7 @@ import {
   saveNewTaskDraft,
 } from "../new-task-draft.js";
 import { useOnTab } from "../tab-route.js";
+import { useHandedTask } from "../tasks/handed-task.js";
 import { useTaskRow, useTaskWindow } from "../tasks/task-windows.js";
 import {
   CLOUD,
@@ -440,7 +442,10 @@ function RepositoryChip({
     return (
       <MenuChip
         look={MENU_CHIP_LOOK.DOCK}
-        label={labelOf(repository.options, repository.picked) ?? WORDS.REPOSITORY}
+        // Note that the repository a start will name is said even where the list the phone kept doesn't hold it, as one picked or started in since.
+        label={
+          labelOf(repository.options, repository.picked) ?? repository.picked ?? WORDS.REPOSITORY
+        }
         {...repositoryLead(repository.picked)}
         menu={{
           groups: [
@@ -814,7 +819,9 @@ export function NewAgentScreen({
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
-  const taskWorkspace = useTaskRow(taskId)?.workspaceId;
+  // Note that the task the page handed the sheet stands until the sheet's own read holds it (`useHandTask`), so its models and mentions read its workspace on the first frame.
+  const handedTask = useHandedTask(taskId);
+  const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
   const pick = useModelPick(
     taskWorkspace,
@@ -836,7 +843,9 @@ export function NewAgentScreen({
   const suggestedTask = suggester?.taskId;
   const placed = opened === undefined || suggestedTask !== undefined;
   // Note that the task it starts on is read by its id alone, so the page isn't drawn again as any other of the account's tasks moves while words are typed.
-  const startsOn = useTaskRow(suggestedTask ?? taskId);
+  const startsOnId = suggestedTask ?? taskId;
+  const startsOnRow = useTaskRow(startsOnId);
+  const startsOn = startsOnRow ?? (handedTask?.id === startsOnId ? handedTask : undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const pictures = useAttachedPictures(setNote);
   const drafted = hasWordsOrFiles(prompt.trim(), pictures.files);
@@ -1092,11 +1101,13 @@ const NO_PARENT: readonly string[] = [];
  * The relation New task starts its task in: none until one is picked from
  * the +, its kind and its task together, or Sub-task of `parent` where a
  * task's New sub-task opened it; the tasks offered are the workspace's not
- * yet settled, and the parent whatever its status.
+ * yet settled, and the parent whatever its status, standing as `parentRow`
+ * holds it while the window is on its way.
  */
 function useRelationPick(
   workspaceId: string | undefined,
   parent: string | undefined,
+  parentRow: TaskSummary | undefined,
 ): RelationPick {
   const [relation, setRelation] = useState<TaskCreateRelation | undefined>(
     parent === undefined
@@ -1115,9 +1126,14 @@ function useRelationPick(
         },
   );
 
+  // Note that the parent stands as its row was handed while the window is on its way, so the chip names it on the sheet's first frame.
+  const named =
+    tasks.find((task) => task.id === relation?.taskId) ??
+    (relation?.taskId === parent ? parentRow : undefined);
+
   return {
     relation,
-    task: tasks.find((task) => task.id === relation?.taskId),
+    task: named,
     tasks,
     pick: setRelation,
     clear: () => setRelation(undefined),
@@ -1363,8 +1379,10 @@ export function NewTaskScreen({
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
-  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone.
-  const parentIn = useTaskRow(parent)?.workspaceId;
+  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone, and the parent the page handed the sheet stands for it until then (`useHandTask`).
+  const handedParent = useHandedTask(parent);
+  const parentRow = useTaskRow(parent) ?? handedParent;
+  const parentIn = parentRow?.workspaceId;
   const workspaceId = parent === undefined ? own?.id : parentIn;
   const placed = workspaceId !== undefined || parent === undefined;
   // Note that Create with an agent keeps no draft, as the desktop keeps its words apart from New task's, so neither one's words open in the other.
@@ -1377,7 +1395,7 @@ export function NewTaskScreen({
   // Note that the repository a saved draft was picked in comes back with its words, giving way to one the press chose, as a repository header's + does, and to the default where the workspace no longer reaches it.
   const savedRepository = keptIn === undefined ? undefined : savedNewTaskDraft(keptIn)?.repository;
   const repository = useRepositoryPick(workspace, draft?.repository ?? opensIn ?? savedRepository);
-  const relation = useRelationPick(workspaceId, parent);
+  const relation = useRelationPick(workspaceId, parent, parentRow);
   const pick = useModelPick(workspaceId);
   const [runsOn, setRunsOn] = useRunsOnPick(pick.devices);
   const [modelsShown, setModelsShown] = useState(false);
@@ -1433,7 +1451,7 @@ export function NewTaskScreen({
     tree !== undefined
       ? undefined
       : (repository.failed ??
-        (repository.read && repository.options.length === 0 ? WORDS.NO_REPOSITORIES : undefined));
+        (repository.live && repository.options.length === 0 ? WORDS.NO_REPOSITORIES : undefined));
 
   // Note that the relation picked, whose Swap task lists every open task, is drawn again only as the pick or the tasks change, never on a key typed; its acts set the pick, which never changes.
   const head = useMemo(
@@ -1503,6 +1521,10 @@ export function NewTaskScreen({
       ),
   );
 
+  // Note that an iPad's form sheet stands the page fitted at its top, its capsules under the words as Mail's compose stands its fields, rather than the words at the head of a tall sheet and the capsules on the keyboard at its foot. The layout is the window's as the sheet opens and holds for the sheet's life, as its presentation does, because a switch on a resize mounted the field anew, its caret sent to the end and its undo lost.
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const [layout] = useState(() => (regular ? START_LAYOUT.FITTED : START_LAYOUT.DOCKED));
+
   // Note that a picture still being read holds Start, since the start would go without it.
   const ready =
     drafted && placed && !starting && !pictures.reading && dictationIdle(dictated.dictation);
@@ -1521,6 +1543,7 @@ export function NewTaskScreen({
         onDismiss={() => setModelsShown(false)}
       />
       <StartPage
+        layout={layout}
         head={head}
         words={{
           placeholder: forAutomation ? CREATE_WITH_AGENT_WORDS.PLACEHOLDER : WORDS.TASK_PLACEHOLDER,

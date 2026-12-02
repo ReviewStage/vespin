@@ -221,8 +221,8 @@ builds a control of its own.
   stands on the task's own Priority chip, not the row; a parent stands as the
   label of `RowDisclosure`, SwiftUI's own `DisclosureGroup`, whose chevron at
   the line's trailing edge folds its sub-tasks, as Files and Notes fold a
-  folder, and which stands the row's long press menu, the list's row being
-  the disclosure rather than its label), and `AgentRow` an agent
+  folder; the row's long press menu stands on the label, never on the
+  disclosure, whose modifiers fall on the sub-task rows too), and `AgentRow` an agent
   on a task's page; an avatar stands only where the panel's row has one.
 - **Every glyph is the panel's own Lucide glyph for the same place** (the
   developer, Nov 12, 2026), named once in `glyph.ts`'s `GLYPH`, by what it

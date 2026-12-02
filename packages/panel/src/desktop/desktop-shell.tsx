@@ -42,6 +42,7 @@ import {
   useCallback,
   useContext,
   useDeferredValue,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,6 +59,7 @@ import { useCoarsePointer } from "../coarse-pointer.js";
 import { useInboxOn } from "../inbox-on.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
+import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
 import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   useAdminDoor,
@@ -751,6 +753,8 @@ interface ShellPlacesInput {
   readonly phoneAccount: React.JSX.Element | null;
   readonly away: { readonly label: string; readonly onPress: () => void };
   readonly descriptionToggle: boolean;
+  /** Whether the task's page stands, read or drawn from its row in the list, so its panel's toggle may be pressed. */
+  readonly taskDrawn: boolean;
   readonly standingIn: boolean;
   readonly inboxKept: boolean;
   /** What each workspace's Tasks page holds across its visits (`tasks-page-held.ts`). */
@@ -839,6 +843,14 @@ export function DesktopShell({
   const [finishedHere, setFinishedHere] = useState<string>();
   const setup = useSetupGate(tasks, signedInId, finishedHere === signedInId);
 
+  // Note that a window opening on the sign-in, setup, or update screen waits on a person rather than on the launch, so its first usable screen is left untimed.
+  const beforeApp =
+    updateNeeded || gated || (setup === SETUP_GATE.OWED && signedInId !== undefined);
+
+  useEffect(() => {
+    if (beforeApp) leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
+  }, [beforeApp]);
+
   const keptStanding =
     !gated && tasks.signedIn && tab !== PANEL_TAB.SETTINGS && !tasks.history.open;
 
@@ -917,15 +929,20 @@ export function DesktopShell({
 
   const agentShown = tab === PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
 
-  // Note that while the plan's description is read, the window is named by the task as the list holds it.
-  const readingTask = useNamedTask(
-    tab === PANEL_TAB.TASKS && !standingIn && region.kind === TASK_REGION.READING
+  // Note that while the plan's description was never read on this device, its read failed included, the page draws the
+  // task as the list holds it (`desktop-tasks.tsx`), and the window is named by it.
+  const unreadTask = useNamedTask(
+    tab === PANEL_TAB.TASKS &&
+      !standingIn &&
+      (region.kind === TASK_REGION.READING || region.kind === TASK_REGION.FAILED)
       ? tasks.activeTaskId
       : undefined,
     tasks.typedNames,
   );
 
-  const namedTask = shownTask ?? readingTask;
+  const namedTask = shownTask ?? unreadTask;
+  // Whether the task's page stands, read or drawn from its row, so its panel's toggle stands with it.
+  const taskDrawn = region.kind === TASK_REGION.READY || unreadTask !== undefined;
 
   useWindowTitle(titleSubject(tab, tasks, namedTask, place, inAutomations));
 
@@ -1087,6 +1104,7 @@ export function DesktopShell({
     phoneAccount,
     away,
     descriptionToggle,
+    taskDrawn,
     standingIn,
     inboxKept,
     tasksPagesHeld,
@@ -1129,6 +1147,7 @@ export function ShellPlaces(): React.JSX.Element {
     chipCards,
     newTaskDialog,
     descriptionToggle,
+    taskDrawn,
     setToggleRoom,
     focusHolder,
     inboxKept,
@@ -1260,10 +1279,7 @@ export function ShellPlaces(): React.JSX.Element {
         )}
         {/* A phone's page offers the panel from its ⋯, and the panel, open, heads itself with its way out. */}
         {panelToggle && room === SHELL_ROOM.NARROW ? (
-          <SidePanelChord
-            panel={tasks.sidePanel}
-            disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
-          />
+          <SidePanelChord panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
         ) : panelToggle ? (
           <div
             ref={setToggleRoom}
@@ -1271,10 +1287,7 @@ export function ShellPlaces(): React.JSX.Element {
             data-edge="end"
             inert={drawerOver}
           >
-            <SidePanelToggle
-              panel={tasks.sidePanel}
-              disabled={descriptionToggle && tasks.region.kind !== TASK_REGION.READY}
-            />
+            <SidePanelToggle panel={tasks.sidePanel} disabled={descriptionToggle && !taskDrawn} />
           </div>
         ) : null}
         {newTaskDialog}

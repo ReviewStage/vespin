@@ -1,4 +1,4 @@
-import { INPUT_LINE, type InputLine } from "@repo/agent-runner/protocol";
+import { GATEWAY_ENV, INPUT_LINE, type InputLine } from "@repo/agent-runner/protocol";
 import type {
   DeviceAgentBeat,
   DeviceAgentClaimedLine,
@@ -35,6 +35,7 @@ import {
   deviceAgentsFolder,
   deviceAgentTempFolder,
 } from "@repo/features/device-agent-wire";
+import { shellQuoted } from "@repo/features/shell-quote";
 import { cappedExponential } from "@repo/wire/effect";
 import {
   Clock,
@@ -272,6 +273,35 @@ const HANDED_ON = [
   VARIABLE.LANG,
   VARIABLE.TMPDIR,
 ];
+
+/** The gateway variables a runner is handed of its user's shell (`GATEWAY_ENV`). */
+const GATEWAY_NAMES: readonly string[] = Object.values(GATEWAY_ENV);
+
+/** What the gateway read prints ahead of the variables it found, so whatever the user's shell prints as it starts is told apart from them. */
+const GATEWAY_MARK = "--vespin-gateway--";
+
+/** The script the host's own Node runs in its user's shell: the gateway variables it holds there, as JSON after the mark. */
+const GATEWAY_PRINT = [
+  `const names = ${JSON.stringify(GATEWAY_NAMES)};`,
+  "const held = names.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []));",
+  `process.stdout.write(${JSON.stringify(GATEWAY_MARK)} + JSON.stringify(Object.fromEntries(held)));`,
+].join(" ");
+
+const decodeGateway = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
+/** The gateway variables the read printed, after its mark: only those named, and none where it printed no mark or no JSON. */
+function gatewayPrinted(printed: string): Readonly<Record<string, string>> {
+  const at = printed.lastIndexOf(GATEWAY_MARK);
+
+  if (at === -1) return {};
+  const read = Option.getOrElse(decodeGateway(printed.slice(at + GATEWAY_MARK.length)), () => ({}));
+
+  return Object.fromEntries(
+    Object.entries(read).filter(([name, value]) => GATEWAY_NAMES.includes(name) && value !== ""),
+  );
+}
 
 /** Where a device's setup stands as it registers: nothing once it is ready, else preparing, or failed and why. */
 type DeviceSetupRegister = Pick<DeviceAgentDevice, "setup" | "setupFailure">;
@@ -582,6 +612,34 @@ export function composeLocalAgents(
         }) satisfies Readonly<Record<string, string>>,
     );
 
+    /**
+     * The LLM gateway the host user's shell points Claude Code or Codex at
+     * (`GATEWAY_ENV`), read as a terminal they open would read it: an
+     * interactive login shell, whose profile and rc file both run, the
+     * host's own Node printing what it holds. Note that it is handed to
+     * runners alone, never to the repository's scripts, and read once each
+     * time the gate opens, so a change reaches agents from the next; and that
+     * a shell that prints nothing readable in time hands on none.
+     */
+    const gatewayVariables = Effect.scoped(
+      Effect.gen(function* () {
+        const print = `exec ${shellQuoted(platform.tools.node)} -e ${shellQuoted(GATEWAY_PRINT)}`;
+
+        const handle = yield* ChildProcess.make(shell, ["-l", "-i", "-c", print], {
+          stdin: "ignore",
+        });
+
+        const printed = yield* Stream.mkString(Stream.decodeText(handle.stdout));
+        yield* handle.exitCode;
+
+        return gatewayPrinted(printed);
+      }),
+    ).pipe(
+      Effect.timeoutOption(Duration.seconds(10)),
+      Effect.map(Option.getOrElse(() => ({}))),
+      Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
+    );
+
     // -- the follow --------------------------------------------------
 
     /**
@@ -596,7 +654,11 @@ export function composeLocalAgents(
     const claimTokens = new Map<string, string>();
 
     /** Everything one open gate runs, on the device it registered, from its home folder. */
-    const follow = (folder: string, shellVariables: Readonly<Record<string, string>>) =>
+    const follow = (
+      folder: string,
+      shellVariables: Readonly<Record<string, string>>,
+      gateway: Readonly<Record<string, string>>,
+    ) =>
       Effect.gen(function* () {
         const workers = yield* FiberMap.make<string>();
         const mailboxes = new Map<string, Queue.Queue<DeviceAgentClaimedLine>>();
@@ -885,6 +947,7 @@ export function composeLocalAgents(
               env: {
                 ...shellVariables,
                 ...sshAgent,
+                ...gateway,
                 ...platform.runnerEnv,
                 ...secrets.env,
               },
@@ -1520,12 +1583,15 @@ export function composeLocalAgents(
 
         // Note that the device registers as ready only once it has what its agents run on, so Start never takes one that cannot run an agent.
         if (!(yield* readyForOpening(registered))) return true;
-        const shellVariables = yield* shellEnvironment;
+
+        const [shellVariables, gateway] = yield* Effect.all([shellEnvironment, gatewayVariables], {
+          concurrency: "unbounded",
+        });
 
         if (!(yield* asked(registered({})))) return false;
         // Note that the machine says it is ready only once the service took it as ready.
         yield* keptStatus(SETUP_STEP.READY);
-        yield* Effect.scoped(follow(folder, shellVariables));
+        yield* Effect.scoped(follow(folder, shellVariables, gateway));
 
         return true;
       });

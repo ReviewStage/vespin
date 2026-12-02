@@ -1,8 +1,9 @@
-import type {
-  FollowersWritten,
-  HostedTaskClient,
-  TaskCallResult,
-  TaskWritten,
+import {
+  type FollowersWritten,
+  HOSTED_API_ERROR,
+  type HostedTaskClient,
+  type TaskCallResult,
+  type TaskWritten,
 } from "@repo/features";
 import {
   type AgentBrowserTab,
@@ -26,6 +27,10 @@ import {
 } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { sameFailureFacts } from "@repo/features/failure-facts";
+import {
+  type GitHubRepositoriesAnswer,
+  githubRepositoriesAnswerSchema,
+} from "@repo/features/github-repositories-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { issueAddressOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { LINK_PREVIEW_UNANSWERED } from "@repo/features/link-preview-view";
@@ -36,6 +41,7 @@ import {
   type PageLine,
   type PageOwner,
   type PagePlace,
+  pageLineSchema,
 } from "@repo/features/page-wire";
 import { markedAs, readMarkOf } from "@repo/features/read-mark";
 import { SIDEBAR_READ } from "@repo/features/sidebar-live";
@@ -53,7 +59,9 @@ import {
 import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
+  DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
+  descriptionRevisionsAnswerSchema,
   isTaskSettled,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
@@ -166,6 +174,7 @@ import { lateService } from "./effect/kernel.js";
 import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
@@ -181,6 +190,7 @@ import {
   confirmWrite,
   FOLLOW_BACKOFF,
   followTakingRows,
+  LIVE_RESTART,
   restarting,
   type TxWait,
 } from "./live-follow.js";
@@ -457,6 +467,8 @@ export interface TasksDependencies {
   recordProductEvent: RecordProductEvent;
   /** The kinds the task list's plans and agents stand in, as the platform keeps them (`taskListKinds`); in memory where none is named. */
   taskListKinds?: TaskListKinds;
+  /** Where the account keeps the held reads a window opened across a launch, a task's description, comments, pages, and history among them; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
 }
 
 /** The kind each part of the task list's read counts its dropped rows as. */
@@ -657,15 +669,22 @@ function relationDrawn(change: RelationChange): (row: PlanRow) => Partial<PlanRo
  * A task's newest page of history laid over the history held: the page
  * whole, then every older revision held past it, so a version history
  * scrolled back keeps what it read as saves land, and the place the next
- * older page is read from with them.
+ * older page is read from with them. Note that the held revisions are kept
+ * only where the page reaches back to them, because a page whose oldest
+ * revision is newer than every one held, as one over a history kept from an
+ * earlier launch may be, stands past revisions neither holds; the page alone
+ * is drawn then.
  */
 function withNewestPage(
   held: DescriptionRevisionsAnswer | undefined,
   page: DescriptionRevisionsAnswer,
 ): DescriptionRevisionsAnswer {
   const oldest = page.revisions.at(-1)?.seq;
+  const newest = held?.revisions[0]?.seq;
 
   if (held === undefined || oldest === undefined || page.earlier === undefined) return page;
+
+  if (newest === undefined || oldest > newest) return page;
   const older = held.revisions.filter((line) => line.seq < oldest);
 
   if (older.length === 0) return page;
@@ -674,17 +693,65 @@ function withNewestPage(
   return held.earlier === undefined ? { revisions } : { revisions, earlier: held.earlier };
 }
 
+/** A restore that did not go, and one that went with no revision to put back. */
+const NOT_RESTORED = { restored: false } as const;
+const RESTORED = { restored: true } as const;
+
+/** How many tasks keep their history's newest page, and their pages' list, across a launch, the oldest opened let go first. */
+const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
+
+/** What a history keeps across a launch: its newest page alone, and where the next older page is read before it. */
+function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer) {
+  const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE);
+  const oldest = page.at(-1);
+
+  if (page.length < revisions.length && oldest !== undefined) {
+    return { revisions: page, earlier: oldest.seq };
+  }
+
+  return earlier === undefined ? { revisions } : { revisions, earlier };
+}
+
+/** Each task's history a window opened, its newest page kept in `store` across a launch. */
+function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
+  return keptHeld(store, {
+    read: "taskHistory",
+    version: 1,
+    entries: KEPT_TASK_READS.HISTORIES,
+    keyOf: (taskId: string) => taskId,
+    schema: descriptionRevisionsAnswerSchema,
+    keptOf: keptHistoryPage,
+    rowsOf: (page): DescriptionRevisionsAnswer => page,
+  });
+}
+
+/** Each task's pages a window opened, their list kept in `store` across a launch, by the task. */
+function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
+  return keptHeld(store, {
+    read: "taskPages",
+    version: 1,
+    entries: KEPT_TASK_READS.PAGES,
+    keyOf: (owner: PageOwnerKey) => owner.id,
+    schema: Schema.Array(pageLineSchema),
+    keptOf: (pages: readonly PageLine[]) => pages,
+    rowsOf: (pages): readonly PageLine[] => pages,
+  });
+}
+
 /**
  * An older page of a task's history, read before the revision `before`
  * names, laid past the history held: every revision held at or after
  * `before`, then the page, and the place the next older page is read from as
- * the page says.
+ * the page says. None where the history held no longer ends at `before`, as
+ * after a newest page that did not reach it took its place, since the page
+ * would then stand past revisions neither holds.
  */
 function withOlderPage(
   held: DescriptionRevisionsAnswer,
   before: number,
   page: DescriptionRevisionsAnswer,
-): DescriptionRevisionsAnswer {
+): DescriptionRevisionsAnswer | undefined {
+  if (held.earlier !== before) return undefined;
   const revisions = [...held.revisions.filter((line) => line.seq >= before), ...page.revisions];
 
   return page.earlier === undefined ? { revisions } : { revisions, earlier: page.earlier };
@@ -714,6 +781,27 @@ function rowFollowerFields(followers: readonly RowFollower[]): Partial<PlanRow> 
     followerIds: followers.map((each) => each.userId),
     followerMachines: followers.map((each) => each.machines),
   };
+}
+
+/** How many workspaces' repositories the device keeps across a launch, the most recently read first; a member works in a few. */
+const KEPT_REPOSITORY_LISTS = 20;
+
+/**
+ * Each workspace's repositories a sheet read, kept in `store` across a
+ * launch whole, as GitHub answered them, so New task's chip and New
+ * Manager's list draw at once and the ask's answer replaces them; a list
+ * past the kept bound is not kept, and reads as it did before.
+ */
+function keptRepositoryLists(store: HeldKeptStore): HeldKept<string, GitHubRepositoriesAnswer> {
+  return keptHeld(store, {
+    read: "repositoryList",
+    version: 1,
+    entries: KEPT_REPOSITORY_LISTS,
+    keyOf: (workspace: string) => workspace,
+    schema: githubRepositoriesAnswerSchema,
+    keptOf: (answer: GitHubRepositoriesAnswer) => answer,
+    rowsOf: (answer): GitHubRepositoriesAnswer => answer,
+  });
 }
 
 /**
@@ -944,6 +1032,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (listed) =>
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
+    kept: dependencies.held === undefined ? undefined : keptRepositoryLists(dependencies.held),
+    // Note that a workspace the service no longer shows the account, left or deleted, is refused for good, so what the device kept of its repositories goes.
+    refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
 
@@ -1053,6 +1144,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const attempt = Effect.gen(function* () {
       const first = yield* seal(false);
 
+      // Note that a task the account no longer reaches has no versions to draw or restore, so its history lets go of what it held, the device's kept copy among it.
+      if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
+        answers.refused();
+
+        return false;
+      }
+
       if ("failure" in first) {
         answers.unanswered();
 
@@ -1074,7 +1172,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         TASK_HISTORY_READ.rows,
         (rows) =>
           Effect.sync(() =>
-            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows))),
+            // Note that the first page over a history kept from an earlier launch takes its place whole, since only the service's pages say where the next older one stands.
+            answers.answered(
+              withNewestPage(
+                answers.kept() ? undefined : answers.rows(),
+                revisionsOfLiveRows(rows),
+              ),
+            ),
           ),
       ).pipe(Effect.ignore);
 
@@ -1097,6 +1201,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
+    kept: dependencies.held === undefined ? undefined : keptHistories(dependencies.held),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1169,19 +1274,32 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const decodePages = Schema.decodeUnknownOption(TASK_PAGES_READ.rows);
 
-  /** Follows the pages of `owner`'s task live until let go, each change told through `answers`. */
+  /** Follows the pages of `owner`'s task live until let go, each change told through `answers`; a task the account no longer reaches lets go of what the device kept of them. */
   function followPages(owner: PageOwnerKey, answers: HeldAnswers<readonly PageLine[]>) {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
     const userId = dependencies.accountId();
+    /** Whether the service last refused the pages for good, a task the account no longer reaches. */
+    let refused = false;
 
     return pushLive({
       seal: (poll, after) =>
         gate() && userId !== undefined
-          ? sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after)
+          ? Effect.map(
+              sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after),
+              (sealed) => {
+                refused = "failure" in sealed && sealed.failure === TASK_CALL_FAILURE.NOT_FOUND;
+
+                return sealed;
+              },
+            )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
       publish: (pages) =>
-        Effect.sync(() => (pages === undefined ? answers.unanswered() : answers.answered(pages))),
+        Effect.sync(() => {
+          if (pages !== undefined) return answers.answered(pages);
+
+          return refused ? answers.refused() : answers.unanswered();
+        }),
     });
   }
 
@@ -1201,6 +1319,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followPages,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PAGES_FOLLOW),
+    kept: dependencies.held === undefined ? undefined : keptPages(dependencies.held),
   });
 
   /**
@@ -1241,6 +1360,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
+    held: dependencies.held,
   });
 
   /** The windows' writes to a task's comments, each drawn over its thread at once; behind a closed gate each answers unanswered, taken back as it is drawn. */
@@ -1271,6 +1391,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       ),
     listed: asListed,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HELD_FOLLOW),
+    held: dependencies.held,
   });
 
   /** Each edit's waits for its transaction, on its task's record and on the list, by the task, a newer edit's replacing an older one's. */
@@ -1782,9 +1903,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         ),
   );
 
-  const followList = Effect.suspend(() => {
+  const followList: Effect.Effect<void> = Effect.suspend(() => {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out and ends.
     const userId = dependencies.accountId();
+
+    // Note that a session restored before it names its id waits for its refresh to name one, rather than ending as signed out, because the same person gaining an id opens no gate to start the follow again.
+    if (userId === undefined && gate())
+      return Effect.andThen(Effect.sleep(LIVE_RESTART), followList);
 
     return followTaskList({
       from: () => listAt,
@@ -1819,6 +1944,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
+            listAnswered: true,
             live: HOST_LIVE.LIVE,
             ...(taskWorkspaces === undefined ? undefined : { taskWorkspaces }),
           };
@@ -3214,9 +3340,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const page = yield* served(client.readRevisions(taskId, before));
         const held = heldHistories.rowsOf(taskId);
 
-        if (page !== undefined && before !== undefined && held !== undefined) {
-          heldHistories.lay(taskId, withOlderPage(held, before, page));
-        }
+        const laid =
+          page !== undefined && before !== undefined && held !== undefined
+            ? withOlderPage(held, before, page)
+            : undefined;
+
+        if (laid !== undefined) heldHistories.lay(taskId, laid);
 
         return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
       }),
@@ -3265,9 +3394,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     // held description take it in place and nothing is read again. It is confirmed
     // once its transaction reached the history the windows hold, or held
     // lately; at once where none is.
+    // A restore is answered with the revision it took the place of, as the history held reads it once the history carries the restore's transaction: the one just older than the restore's own, at the head; none where it wrote nothing, as a restore of the text already standing writes nothing, or the history held does not show it.
     TASKS_RESTORE: ({ taskId, seq }) =>
       Effect.gen(function* () {
-        if (!gate()) return false;
+        if (!gate()) return NOT_RESTORED;
 
         const restored = yield* serial(
           Effect.gen(function* () {
@@ -3279,7 +3409,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           }),
         );
 
-        if (restored === undefined) return false;
+        if (restored === undefined) return NOT_RESTORED;
         // Note that the waits stand outside the serial reads, so no read waits on them.
         const { held, txid } = restored;
         yield* Effect.all(
@@ -3290,7 +3420,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           { concurrency: "unbounded" },
         );
 
-        return true;
+        if (txid === undefined) return RESTORED;
+        const [head, replaced] = heldHistories.rowsOf(taskId)?.revisions ?? [];
+
+        return head?.restoredFrom?.seq === seq && replaced !== undefined
+          ? { restored: true, replaced: replaced.seq }
+          : RESTORED;
       }),
     // A start draws its task's row the moment it is asked, under the id minted for it where the
     // window named none, and stands until the list carries it (`started`). A quiet start, a

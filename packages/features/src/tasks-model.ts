@@ -1,5 +1,6 @@
 import { encodedPath, GITHUB_ORIGIN } from "./link-grammar.js";
 import { PRODUCT_NAME } from "./product-name.js";
+import { TASK_STATUS_WORDS } from "./task-standing-words.js";
 import { TASK_STATUS, type Task, type TaskStatus, type TaskSummary } from "./task-wire.js";
 import {
   type HeldTask,
@@ -374,6 +375,23 @@ export function settleStopWords(status: SettledStatus, working: number): StopAge
   return {
     title: SETTLE_STOP_TITLES[status],
     ...(working === 1 ? STOP_RUNNING_AGENT : STOP_AGENTS),
+  };
+}
+
+/**
+ * What setting a task's status asks while the task list is the one the
+ * device kept, before the service answered it this session: that the task
+ * may have moved since, so a status pressed over what the reader sees is
+ * one they meant, as an act whose meaning hangs on what stands asks first
+ * over a kept copy.
+ */
+export function keptStatusWords(status: TaskStatus): StopAgentsWords {
+  const named = TASK_STATUS_WORDS[status];
+
+  return {
+    title: `Mark as ${named}?`,
+    body: "Your tasks haven't refreshed yet, so this one may have changed since you last saw it.",
+    verb: `Mark as ${named}`,
   };
 }
 

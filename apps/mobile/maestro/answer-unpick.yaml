@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Launched on the host's Inbox fixture, as `answer.yaml` is, so no server is
 # reached; nothing is sent. Each thread is opened from a fresh launch, so a
@@ -54,10 +56,13 @@ appId: dev.vespin.ios
     env:
       ROW: "How should a finished turn end\\?"
 # Note that the options' tiles load into the box's head and grow it, which
-# moves its rows, so the head is let settle before an option is pressed.
+# moves its rows, so the head is let settle before an option is pressed. The
+# wait is 15 s because on the folded Duo, in dark, the thread and its tiles
+# took past 5 s to stand on a CI runner, though the option stood once read
+# (#11946's run 46856736997).
 - extendedWaitUntil:
     visible: "A done card, Recommended.*"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - tapOn: "A done card, Recommended.*"
 - assertVisible:
@@ -69,7 +74,10 @@ appId: dev.vespin.ios
     selected: false
 # Note that the options run past the box's head, which scrolls in place, so
 # the head is dragged from an option until None of these shows; a swipe at
-# the window's middle would scroll the thread instead.
+# the window's middle would scroll the thread instead. Each option is named
+# whole, since an iPad's list beside the thread holds the same words in the
+# row's line of options ("A done card (recommended) / Two states…"), which a
+# pattern open at its end matched first, scrolling the list.
 - repeat:
     times: 4
     while:
@@ -77,7 +85,7 @@ appId: dev.vespin.ios
     commands:
       - swipe:
           from:
-            text: "A done card.*|Two states of the dock.*|Leave it as it is.*"
+            text: "A done card|Two states of the dock|Leave it as it is"
           direction: UP
 - tapOn: "None of these"
 - assertVisible:
@@ -91,8 +99,12 @@ appId: dev.vespin.ios
     text: "Send"
     enabled: true
 
-# A yes or no, drawn as its two presses: Approve pressed attaches it and
-# lights Send, pressed again takes it off.
+# A yes or no, drawn as its two presses where they fit one line, as on an
+# iPad, and as a decide's rows where they don't, as on an iPhone: Approve
+# pressed attaches it and lights Send, pressed again takes it off. Note that
+# what VoiceOver hears selected is the press itself on the line ("Approve")
+# and the row's end on the rows ("Approve, Recommended", as the decide's
+# above), so its pick is read from either.
 - launchApp:
     clearState: true
     arguments:
@@ -104,9 +116,13 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Run the memberships migration on preview\\?"
+# Note that the thread is let show before Approve is pressed, as answer.yaml
+# lets it, since a tree read while the page still pushes in places a hosted
+# row's words where they never draw, which aimed the press at the note field.
+- assertVisible: "Decline"
 - tapOn: "Approve"
 - assertVisible:
-    text: "Approve"
+    text: "Approve(, Recommended)?"
     selected: true
 - assertVisible:
     text: "Send"
@@ -114,9 +130,9 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: unpick-approval-pressed
 - tapOn: "Approve"
-- assertVisible:
-    text: "Approve"
-    selected: false
+- assertNotVisible:
+    text: "Approve(, Recommended)?"
+    selected: true
 - assertNotVisible:
     text: "Send"
     enabled: true
@@ -134,6 +150,26 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Verify the digest's sender domain"
+# Note that on a phone the box's head is drawn up at its middle until Mark
+# done stands above the composer's field, as answer.yaml draws it, because on
+# the folded Duo the steps fill the head and Mark done stood at its foot under
+# the field, where Maestro counts it as shown and its tap pressed nothing.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Mark done"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 78%"
+                end: "50%, 62%"
+                duration: 1000
 - tapOn: "Mark done"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible:

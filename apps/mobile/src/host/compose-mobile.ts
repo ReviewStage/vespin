@@ -232,6 +232,8 @@ export interface MobileHostOptions {
   readonly fixtureLandRows?: boolean | undefined;
   /** Whether a fixture run's account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, which `-resetCredits true` asks; never in a live run. */
   readonly fixtureResetCredits?: boolean | undefined;
+  /** Whether a fixture run's Teammate invitations description ends with a Mermaid diagram, which `-descriptionDiagram true` asks; never in a live run. */
+  readonly fixtureDescriptionDiagram?: boolean | undefined;
   /** Whether a fixture run's act port refuses the writes a flow presses, which `-refuseWrites true` asks; never in a live run. */
   readonly fixtureRefusesWrites?: boolean | undefined;
   /** Where a fixture run's agent recording is served over HTTP on the rig (`-mediaOrigin`), so its player takes the remote path a device's does; never in a live run. */
@@ -469,6 +471,7 @@ const stagedFixture = (
   dueReminder: boolean,
   longLists: boolean,
   landRows: boolean,
+  descriptionDiagram: boolean,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -484,6 +487,7 @@ const stagedFixture = (
         inboxFeed,
         dueReminder,
         longLists,
+        descriptionDiagram,
       );
       yield* publishAppStateChanges(
         state,
@@ -706,6 +710,7 @@ export function composeMobile(
               options.fixtureDueReminder === true,
               options.fixtureLongLists === true,
               options.fixtureLandRows === true,
+              options.fixtureDescriptionDiagram === true,
             );
 
       // Note that the account's opening begins only once the first bootstrap, and a fixture run's data, are in the document, so the screens' first read finds the account the Keychain holds and no concern's answer lands under the bootstrap.

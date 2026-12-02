@@ -9,6 +9,7 @@ import { PRODUCT_ACCOUNT_ACTION, PRODUCT_EVENT } from "@repo/features/analytics"
 import { layerNamedOnService } from "@repo/features/client-identity";
 import {
   PICTURE_SOURCE_FAILURE,
+  type PictureHeaderView,
   type PictureSourceParams,
   type PictureSourceView,
   picturePathOf,
@@ -393,6 +394,23 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       };
     });
 
+  /**
+   * Where the iOS app's image loader reads every picture of the account's:
+   * the service's origin, under which a picture stands at its path
+   * (`picturePathOf`), and the header its read carries, as `pictureSource`
+   * answers one, so the phone builds each picture's address itself rather
+   * than asking for each before it draws. A read the service refused is
+   * tried again through `pictureSource`'s renewal.
+   */
+  const pictureHeader: Effect.Effect<PictureHeaderView> = Effect.gen(function* () {
+    const current = yield* resolvedCredential(session.credential);
+    const authorization = yield* (current.authorization ?? (() => Effect.succeed(undefined)))();
+
+    if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
+
+    return { origin: serviceOrigin, headers: { authorization, accept: MP4_TYPE } };
+  });
+
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.ACCOUNT_SNAPSHOT]: () =>
       Effect.succeed({ account: carried(session.snapshot()) }),
@@ -485,6 +503,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
       }),
     ACCOUNT_PICTURE_SOURCE: (picture) =>
       screensInProcess ? pictureSource(picture) : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
+    ACCOUNT_PICTURE_HEADER: () =>
+      screensInProcess ? pictureHeader : Effect.succeed(PICTURE_SOURCE_UNOFFERED),
   };
 
   return {
