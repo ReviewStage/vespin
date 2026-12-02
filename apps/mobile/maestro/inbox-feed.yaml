@@ -99,8 +99,9 @@ env:
 - takeScreenshot: inbox-feed-ask
 # The release Manager's thread: the message the account answered, their
 # question, New, and the Manager's answer after it, which the account has
-# not read. Note that every card stands its box, so the card is scrolled to
-# the middle of the screen, clear of the tab bar. Note too that the thread
+# not read. Note that every card stands its box, so the answer is scrolled to
+# the middle of the screen, clear of the tab bar, and a phone's list then
+# drawn back until the thread's first message shows above it. Note too that the thread
 # stands pages down the feed, under the task threads active since its asks,
 # so an iPhone's scroll may take a minute and a half; and that an iPad's
 # feed is the narrow column beside the page it opens, where Maestro's scroll,
@@ -115,6 +116,11 @@ env:
           direction: DOWN
           timeout: 90000
           centerElement: true
+      # Note that the card stands taller than the answer's half of the screen, so the thread's first message is drawn back down into sight.
+      - scrollUntilVisible:
+          element: "On it. The invitations agent has its pull request open.*"
+          direction: UP
+          timeout: 20000
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -147,9 +153,23 @@ env:
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
+# Note that the box stands under the account's own reply, which a phone
+# scrolls to the middle of the screen, since the thread's first message
+# above it may stand out of sight by then.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "feed-card-composer-field"
+            below: "Merge it, the dialog looks right."
+          direction: DOWN
+          timeout: 20000
+          centerElement: true
 - tapOn:
     id: "feed-card-composer-field"
-    below: "On it. The invitations agent has its pull request open.*"
+    below: "Merge it, the dialog looks right."
 - inputText: "@gra"
 - extendedWaitUntil:
     visible: "Grace Hopper"
