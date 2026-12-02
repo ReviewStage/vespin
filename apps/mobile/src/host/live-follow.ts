@@ -49,34 +49,46 @@ export function useLiveFollows(
   open: (key: string) => Promise<OpenedFollow>,
   scope?: string,
 ) {
+  useLiveFollowsOf(keys, Object.is, open, scope);
+}
+
+/**
+ * Holds a follow for each of `keys`, as `useLiveFollows` does, for keys of
+ * more than one part, such as a button by its agent and its id, which `same`
+ * tells apart part by part rather than as one string built of them.
+ */
+export function useLiveFollowsOf<Key>(
+  keys: readonly Key[],
+  same: (one: Key, other: Key) => boolean,
+  open: (key: Key) => Promise<OpenedFollow>,
+  scope?: string,
+) {
   const opening = useEffectEvent(open);
-  const held = useRef(new Map<string, () => void>());
+  const sameAs = useEffectEvent(same);
+  const held = useRef<{ key: Key; release: () => void }[]>([]);
   const heldScope = useRef(scope);
   useEffect(() => {
-    const now = held.current;
     const moved = heldScope.current !== scope;
     heldScope.current = scope;
 
-    for (const [key, release] of now) {
-      if (!moved && keys.includes(key)) continue;
+    held.current = held.current.filter(({ key, release }) => {
+      if (!moved && keys.some((each) => sameAs(each, key))) return true;
       release();
-      now.delete(key);
-    }
+
+      return false;
+    });
 
     for (const key of keys) {
-      if (!now.has(key))
-        now.set(
-          key,
-          holdFollow(() => opening(key)),
-        );
+      if (!held.current.some((each) => sameAs(each.key, key)))
+        held.current.push({ key, release: holdFollow(() => opening(key)) });
     }
   });
   useEffect(() => {
-    const now = held.current;
+    const now = held;
 
     return () => {
-      for (const release of now.values()) release();
-      now.clear();
+      for (const { release } of now.current) release();
+      now.current = [];
     };
   }, []);
 }

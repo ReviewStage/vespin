@@ -32,11 +32,13 @@ import {
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import {
   ACCOUNT_INBOX_ITEMS,
+  type LIVE_READ,
   LIVE_SIGNED_OUT,
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { type CatalogModel, MODEL_PROVIDER, type ModelsAnswer } from "@repo/features/models-wire";
 import { READ_MARK } from "@repo/features/read-mark";
+import { REPLY_BUTTON_ACTION, type ReplyButtonView } from "@repo/features/reply-button-wire";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { GATEWAY_METHOD } from "@repo/gateway";
@@ -63,6 +65,7 @@ import { TestClock } from "effect/testing";
 import {
   type AppAccountPreferences,
   type AppManagerChats,
+  type AppState,
   type AppTranscript,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
@@ -2898,6 +2901,69 @@ it.effect(
       assert.ok(kept?.includes(root.id));
       assert.ok(kept !== undefined && !kept.includes(String(NOW + 60_000)));
       yield* store.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a suggestion's button read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, stands while the service does not answer, and goes once the service refuses it",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+      const BUTTON = { agentId: AGENT_ID, buttonId: "b0770000-0000-4000-8000-000000000001" };
+
+      const view: ReplyButtonView = {
+        id: BUTTON.buttonId,
+        agentId: AGENT_ID,
+        label: "Wire up the invite email",
+        action: { kind: REPLY_BUTTON_ACTION.START, prompt: "Send the invite email." },
+        repository: null,
+        sendTo: null,
+        pressed: null,
+      };
+
+      const drawn = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        // SAFETY: the host tells its own slices whole, as built.
+        (harness.replyButtons().at(-1) as AppState[typeof LIVE_READ.REPLY_BUTTONS] | undefined)?.[
+          AGENT_ID
+        ]?.[BUTTON.buttonId];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.answerButton(view);
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      yield* after.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON);
+      yield* settled;
+      assert.equal(drawn(after)?.rows?.label, "Wire up the invite email");
+      assert.equal(drawn(after)?.kept, true);
+      assert.equal(drawn(after)?.failed, undefined, "a kept button never reads as failed");
+      yield* second.quit;
+
+      // The service refuses the button for good: what the device kept of it goes.
+      const third = yield* localStore(stateRoot);
+      const refused = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", refused.refused);
+      refused.answerButton({ failure: AGENT_CALL_FAILURE.NOT_FOUND });
+      yield* Effect.scoped(
+        Effect.andThen(refused.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON), settled),
+      );
+      assert.equal(drawn(refused)?.rows, undefined);
+      yield* third.quit;
+
+      const fourth = yield* localStore(stateRoot);
+      const later = yield* subject({ held: fourth.local.held });
+      yield* fourth.local.open("user-dana", later.refused);
+      yield* later.acts.AGENTS_REPLY_BUTTON_FOLLOW.hold(BUTTON);
+      yield* settled;
+      assert.equal(drawn(later)?.rows, undefined, "nothing kept is drawn after the refusal");
+      yield* fourth.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
 
