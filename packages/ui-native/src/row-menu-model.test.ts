@@ -212,7 +212,7 @@ describe("menuTree", () => {
     ]);
   });
 
-  it("leads with a group of quick rows wherever it is handed, as the system's small elements, and finds each press there", () => {
+  it("leads with a group of quick rows wherever it is handed, as the system's palette row, and finds each press there", () => {
     const pressed: string[] = [];
 
     // Note that a message's menu is handed its reactions after its own acts, as a chat message's are.

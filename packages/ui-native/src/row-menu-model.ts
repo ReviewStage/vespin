@@ -350,12 +350,11 @@ export function unassignedChoice(label: string, press: ChoicePress): MenuChoice 
 
 /**
  * How a menu within a long press menu stands: a menu of its own its item
- * opens, as a task's Status; or a row of the system's small elements
- * (`UIMenu`'s `.small`, SwiftUI's `ControlGroup`), each its glyph or emoji
- * alone side by side, which leads the menu it stands in, as iOS's apps lead
- * a menu with their quickest acts, such as a message's 👍, 👎 and More
- * emoji…. Note that the system draws at most four in a row and any past them
- * as full rows under it.
+ * opens, as a task's Status; or the system's palette row (SwiftUI's
+ * `ControlGroup` in its palette style, `UIMenu`'s `.displayAsPalette`), each
+ * its glyph or emoji alone side by side, which leads the menu it stands in,
+ * as iOS's apps lead a menu with their quickest acts, such as a message's 👍,
+ * 👎 and More emoji….
  */
 export const SUBMENU_LOOK = {
   MENU: "menu",
@@ -368,7 +367,7 @@ type SubmenuLook = (typeof SUBMENU_LOOK)[keyof typeof SUBMENU_LOOK];
 export type RowSubmenu = {
   readonly label: string;
   readonly symbol: Glyph;
-  /** How it stands: a menu of its own where none is given, or a row of small elements leading its menu (`SUBMENU_LOOK`). Note that a swipe stands every menu as a menu. */
+  /** How it stands: a menu of its own where none is given, or a palette row leading its menu (`SUBMENU_LOOK`). Note that a swipe stands every menu as a menu. */
   readonly look?: SubmenuLook | undefined;
   /** A picture of the asset catalog drawn in its own colors in its glyph's place, such as a Manager's character in Change face; its glyph where none is given. */
   readonly picture?: string | undefined;
@@ -474,7 +473,7 @@ export type MenuNode =
       readonly label: string;
       readonly icon?: MenuIcon | undefined;
       readonly tint?: string | undefined;
-      /** A row of small elements in its menu's place where it is one; a menu of its own otherwise. */
+      /** A palette row in its menu's place where it is one; a menu of its own otherwise. */
       readonly look?: typeof SUBMENU_LOOK.QUICK_ROW | undefined;
       readonly nodes: readonly MenuNode[];
     };
@@ -613,7 +612,7 @@ function choiceNode(choice: MenuChoice, inks: MenuInks, path: readonly string[])
   };
 }
 
-/** A menu as a node, within the menus `path` names: its choices, then its menus within, in `ink`, then its acts in the menu's own ink; a row of small elements where it stands as one and `rowed`, as a long press menu stands it and a swipe never does. */
+/** A menu as a node, within the menus `path` names: its choices, then its menus within, in `ink`, then its acts in the menu's own ink; a palette row where it stands as one and `rowed`, as a long press menu stands it and a swipe never does. */
 function submenuNode(
   submenu: RowSubmenu,
   inks: MenuInks,
@@ -640,7 +639,7 @@ function submenuNode(
   };
 }
 
-/** Whether a menu's piece is a row of small elements (`SUBMENU_LOOK.QUICK_ROW`). */
+/** Whether a menu's piece is a palette row (`SUBMENU_LOOK.QUICK_ROW`). */
 function isQuickRow(piece: RowSwipe): boolean {
   return isSubmenu(piece) && piece.look === SUBMENU_LOOK.QUICK_ROW;
 }
@@ -648,7 +647,7 @@ function isQuickRow(piece: RowSwipe): boolean {
 /**
  * The groups a long press menu draws, those holding something, in its order,
  * but that a group of quick rows alone leads it, as iOS stands a menu's row
- * of small elements over its full rows, such as a message's reactions over
+ * of icons over its full rows, such as a message's reactions over
  * its Copy; a press's place counts among these alone.
  */
 export function filledGroups(groups: readonly LongPressGroup[]): readonly LongPressGroup[] {

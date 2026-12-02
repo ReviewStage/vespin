@@ -465,7 +465,7 @@ function reactedWith(reactions: readonly ManagerChatReactionCount[], kind: strin
 
 /**
  * A chat message's reactions, as its long press menu leads with them: one
- * row of the system's small elements (`SUBMENU_LOOK.QUICK_ROW`), 👍 and 👎 as
+ * row of the system's palette (`SUBMENU_LOOK.QUICK_ROW`), 👍 and 👎 as
  * the panel's actions offer them, each standing chosen where the reader gave
  * it, a press giving it or taking it back, then More emoji…, which opens the
  * picker over every emoji; none where the message takes no reaction, such

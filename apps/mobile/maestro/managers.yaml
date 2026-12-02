@@ -158,7 +158,7 @@ env:
 - assertVisible: "You and Grace Hopper reacted with thumbs up"
 - assertVisible: "Release manager reacted with :tada:"
 - assertVisible: "Grace Hopper reacted with :eyes:"
-# Its long press leads with a row of small elements, 👍 and 👎, then More
+# Its long press leads with a palette row of icons, 👍 and 👎, then More
 # emoji…, which opens the app's one icon picker over every emoji, Quick
 # reactions leading, searched by an emoji's Unicode name or a name Slack
 # gives it. Note that the screenshot keeps its name, so it pairs with main's.
@@ -166,6 +166,22 @@ env:
 - assertVisible: "Thumbs down"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-add-reaction
+# The row's 👍, which the account gave, takes it back on a press and gives it
+# again on the next, its chip saying so each time, and a long press between
+# them shows the row with 👍 no longer chosen.
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "Grace Hopper reacted with thumbs up"
+    timeout: 10000
+- longPressOn: "On it. The invitations agent has its pull request open.*"
+- assertVisible: "Thumbs up"
+- waitForAnimationToEnd
+- takeScreenshot: managers-chat-quick-row-unreacted
+- tapOn: "Thumbs up"
+- extendedWaitUntil:
+    visible: "You and Grace Hopper reacted with thumbs up"
+    timeout: 10000
+- longPressOn: "On it. The invitations agent has its pull request open.*"
 - tapOn: "More emoji…"
 - extendedWaitUntil:
     visible: "Search emoji"
@@ -196,23 +212,6 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-reacted
-# The quick row's 👍, which the account gave, takes it back on a press and
-# gives it again on the next, its chip saying so each time, and a long press
-# between them shows the row with 👍 no longer chosen.
-- longPressOn: "On it. The invitations agent has its pull request open.*"
-- tapOn: "Thumbs up"
-- extendedWaitUntil:
-    visible: "Grace Hopper reacted with thumbs up"
-    timeout: 10000
-- longPressOn: "On it. The invitations agent has its pull request open.*"
-- assertVisible: "Thumbs up"
-- waitForAnimationToEnd
-- takeScreenshot: managers-chat-quick-row-unreacted
-- tapOn: "Thumbs up"
-- extendedWaitUntil:
-    visible: "You and Grace Hopper reacted with thumbs up"
-    timeout: 10000
-- waitForAnimationToEnd
 # Its ⋯ offers Change face… beside Settings…, opening the same picker over
 # the page, with the face picked from the row standing alone under Recent.
 # Note that the lone recent face is tapped by its name with no index, at

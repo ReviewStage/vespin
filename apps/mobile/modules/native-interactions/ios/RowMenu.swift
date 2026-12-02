@@ -49,7 +49,7 @@ private enum MenuNodeKind: String, Decodable {
   case act, choice, menu
 }
 
-/// How a menu node stands: a row of the system's small elements, each its icon alone side by side, rather than a menu of its own (`SUBMENU_LOOK`).
+/// How a menu node stands: the system's palette row, each item its icon alone side by side, rather than a menu of its own (`SUBMENU_LOOK`).
 private enum MenuLook: String, Decodable {
   case quickRow
 }
@@ -265,7 +265,7 @@ private func nodeLabel(_ node: MenuNodeData) -> some View {
   }
 }
 
-/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; a menu of its nodes, in its tint; or a quick row of them, the system's small elements side by side. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
+/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; a menu of its nodes, in its tint; or a quick row of them, the system's palette of icons side by side. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
 private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
   switch node.kind {
   case .act:
@@ -287,7 +287,7 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
       }
     )
   case .menu where node.look == .quickRow:
-    // Note that a control group in a menu stands as the system's row of side-by-side elements, small ones showing each item's icon alone, its words kept for VoiceOver and a held item's name, as `UIMenu`'s `.small` stands them.
+    // Note that the control group stands as a palette, each item's icon alone with its words kept for VoiceOver, because a control group's own style in a menu stood medium, each icon over its words (seen on the iOS 27.2 simulator), and `.controlSize(.small)` did not reach it.
     let nodes = node.nodes ?? []
     return AnyView(
       ControlGroup {
@@ -295,7 +295,7 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
           menuNode(inner, at: place + [index], press: press)
         }
       }
-      .controlSize(.small)
+      .controlGroupStyle(.palette)
     )
   case .menu:
     let nodes = node.nodes ?? []
@@ -353,7 +353,7 @@ private struct RowMenuPreview: View {
 
 // MARK: - UIKit's menu
 
-/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; a menu of its nodes; or a quick row of them, inline at the small size. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
+/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; a menu of its nodes; or a quick row of them, inline as a palette. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
 private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> UIMenuElement {
   let image = iconUIImage(node.icon)
   switch node.kind {
@@ -366,10 +366,8 @@ private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping
   case .menu:
     let nodes = (node.nodes ?? []).enumerated().map { index, inner in menuElement(inner, at: place + [index], press: press) }
     guard node.look == .quickRow else { return UIMenu(title: node.label, image: image, children: nodes) }
-    // Note that a quick row stands inline as the system's small elements, each its icon alone, as `menuNode`'s control group stands it.
-    let row = UIMenu(title: "", options: .displayInline, children: nodes)
-    row.preferredElementSize = .small
-    return row
+    // Note that a quick row stands inline as a palette, each item its icon alone, as `menuNode`'s control group stands it.
+    return UIMenu(title: "", options: [.displayInline, .displayAsPalette], children: nodes)
   }
 }
 
