@@ -48,7 +48,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollowsOf } from "../host/live-follow.js";
@@ -236,7 +236,17 @@ export function useOpenedSuggestion({
     [link],
   );
 
-  const view = heldValue(useHeld(select));
+  const live = heldValue(useHeld(select));
+  const [seen, setSeen] = useState<ReplyButtonView | undefined>(undefined);
+
+  // Note that the button as last read is kept while its read holds none, as once Suggestions is turned off or its read refused, so a draft opened on it stays bound to it and its send hears the service's refusal rather than going as a plain message; it is kept in state set while rendering, React's own way of holding a value from an earlier render.
+  if (live !== undefined && live !== seen) setSeen(live);
+
+  const view =
+    live ??
+    (seen !== undefined && seen.agentId === link.agentId && seen.id === link.buttonId
+      ? seen
+      : undefined);
 
   if (view === undefined || (view.pressed?.agent ?? null) !== null) return undefined;
 
