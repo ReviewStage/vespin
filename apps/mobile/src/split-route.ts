@@ -120,27 +120,33 @@ type UseSplitSelectionResult = {
  * Note that a pick stands selected at once, until the route's own selection
  * moves, because the route answers a few renders later, which iPadOS 26
  * drew as most of a second; but for a pick under a page pushed over the
- * root, which stands selected once the pop has drawn the root again.
+ * root, which stands selected once the pop has drawn the root again. A root
+ * that stands nothing beside it in a regular window too (`pushed`), as an
+ * iPad's Inbox feed, pushes what the route names as a compact window does,
+ * so a thread a notification handed to the split view before the feed was
+ * known to be on still opens.
  */
-export function useSplitSelection(tab: SplitTab): UseSplitSelectionResult {
+export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelectionResult {
   const router = useRouter();
   const { selected } = useLocalSearchParams<{ selected?: string }>();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  // Whether the item stands beside the list, as a regular window's split view stands it, rather than pushed over it, as a compact window, or a root that stands nothing beside it (`pushed`), stands it.
+  const beside = regular && !pushed;
   const navigation = useNavigation<RootNavigation>();
   const [held, hold] = useState<HeldPick | undefined>(undefined);
-  const routed = selected ?? (regular ? picked.get(tab) : undefined);
+  const routed = selected ?? (beside ? picked.get(tab) : undefined);
 
   // Note that a moved route drops the hold outright, so a later return to the selection it was made over can't raise it again.
   useEffect(() => hold(undefined), [routed]);
 
   useEffect(() => {
-    if (regular && selected !== undefined) keepPick(tab, selected);
-  }, [regular, selected, tab]);
+    if (beside && selected !== undefined) keepPick(tab, selected);
+  }, [beside, selected, tab]);
 
   // Note that the root hears its focus through an effect rather than reading it, because a read draws the root and its whole list again on every tab switch and every page pushed over it or popped.
   useFocusEffect(
     useCallback(() => {
-      if (regular) return;
+      if (beside) return;
 
       // Note that the item shown beside the list may be the tab's last pick rather than the param, so a fold pushes that one.
       const shown = selected ?? picked.get(tab);
@@ -151,7 +157,7 @@ export function useSplitSelection(tab: SplitTab): UseSplitSelectionResult {
 
       if (selected !== undefined) router.setParams({ selected: undefined });
       router.push(itemRoute(tab, shown));
-    }, [regular, selected, router, tab]),
+    }, [beside, selected, router, tab]),
   );
 
   const pick = (id: string) => {

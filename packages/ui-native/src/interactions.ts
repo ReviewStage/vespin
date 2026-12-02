@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -15,6 +15,7 @@ const MODIFIER = {
   STACK_SUBTITLE: "vespinStackSubtitle",
   STACK_SCROLL_EDGE: "vespinStackScrollEdge",
   SIDE_MARGINS: "vespinSideMargins",
+  ROW_MIN_HEIGHT: "vespinRowMinHeight",
   HOLDS_PLACE: "vespinHoldsPlace",
   DRAG_LINK: "vespinDragLink",
   DROP_PICTURES: "vespinDropPictures",
@@ -100,6 +101,11 @@ export function stackScrollEdge({
 /** A scroll view's content set in from its sides by `length` points, SwiftUI's `contentMargins` for its scroll content, while the scroll view keeps its whole width, so the ground beside the content still scrolls it. */
 export function sideMargins(length: number): ModifierConfig {
   return createModifier(MODIFIER.SIDE_MARGINS, { length });
+}
+
+/** The least height a list's rows stand at, in points, SwiftUI's `defaultMinListRowHeight`, so a row's own padding sets its height above it; a row whose words grow with Dynamic Type grows past it. */
+export function rowMinHeight(height: number): ModifierConfig {
+  return createModifier(MODIFIER.ROW_MIN_HEIGHT, { height });
 }
 
 /**

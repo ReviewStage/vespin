@@ -162,6 +162,11 @@ export function useListStands(): boolean {
   return useContext(ListStandsContext);
 }
 
+/** Show Sidebar while the root split view stands its list with the sidebar folded, for a bar to lead with where the system's own button can't stand, as `ListColumn`'s does; none while the sidebar stands, while the split view is collapsed, and wherever none stands. */
+export function useShowSidebarAct(): BarAction | undefined {
+  return useContext(ShowSidebarContext);
+}
+
 /** A list that keeps no say over whether it stands, such as one only an iPad draws, which always stands. */
 function keepListShown(): void {}
 

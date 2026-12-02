@@ -299,9 +299,11 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
 private struct RowMenuItems: View {
   let json: String
   let press: PressPlace
+  /// Whether opening these items counts as a row's menu shown (`menu:shown`), which a section header's menu, opened by a tap, never does.
+  var timesMenu = false
 
   var body: some View {
-    let _ = InputWatch.menuBuilt()
+    let _ = timesMenu ? InputWatch.menuBuilt() : ()
     let tree = readTree(json, as: RowMenuData.self)
     if let title = tree?.title {
       Section(title) { groupItems(tree?.groups ?? []) }
@@ -386,13 +388,13 @@ internal struct RowMenuModifier: ViewModifier, Record {
     let press: PressPlace = { place in dispatcher?([Self.name: ["path": place]]) }
     if previewed {
       content.contextMenu {
-        RowMenuItems(json: json, press: press)
+        RowMenuItems(json: json, press: press, timesMenu: true)
       } preview: {
         RowMenuPreview(json: json)
       }
     } else {
       content.contextMenu {
-        RowMenuItems(json: json, press: press)
+        RowMenuItems(json: json, press: press, timesMenu: true)
       }
     }
   }
