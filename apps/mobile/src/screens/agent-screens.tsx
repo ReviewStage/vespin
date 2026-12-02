@@ -282,6 +282,9 @@ const MERGE_WORD = "Merge";
 /** The agent's page's route in each tab's stack, which the stack declares the page's first bar on (`agentRouteBar`). */
 const AGENT_ROUTE = "tasks/agent/[id]/index";
 
+/** The conversation an agent's page has stood its composer for: the agent, and whether the page reads its Manager chat or its transcript. */
+type ComposerConversation = { readonly agentId: string; readonly chat: boolean };
+
 /** What an agent's bar ends with: its ⋯, then the acts standing as glyphs before it, each where it stands, with its press. */
 type AgentBarLook = {
   readonly more: BarMenu | undefined;
@@ -1286,11 +1289,12 @@ const AgentConversation = memo(function AgentConversation({
   // Note that a transcript read whole with nothing to draw says so, rather than standing on Reading forever, as one whose turns hold only what draws no row would.
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  // Note that the composer, once it has stood for this agent, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it.
-  const [composerFor, setComposerFor] = useState<string | undefined>(undefined);
-  const composerStands = composerFor === id || read || failed;
+  // Note that the composer, once it has stood for this conversation, stands for good, so a read retried after it failed, which clears the failure before the next read lands, never takes it away with the pictures held in it. It is held by the agent and whether the page reads its chat, since a Manager opened cold reads its transcript before the list names it a Manager, and its chat's first read is what the composer waits on then.
+  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
+  const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
+  const composerStands = heldHere || read || failed;
 
-  if (composerStands && composerFor !== id) setComposerFor(id);
+  if (composerStands && !heldHere) setComposerFor({ agentId: id, chat });
 
   // Note that a title with no words left once read, such as a brief of code alone, falls back to "Agent" rather than a blank bar; while nothing names the agent yet the bar stands no name, as it stood through the push, rather than a stand-in it then drops.
   const barWords =
