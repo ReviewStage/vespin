@@ -6,6 +6,8 @@ appId: dev.vespin.ios
 # Note that each screen is reached by a launch of its own, as in
 # `accessibility.yaml`, and that each wait for the screen to settle is capped
 # at five seconds, since an agent's page draws its turn still running.
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # The Inbox on the host's Inbox fixture, so no server is reached. Note that
 # the Inbox is known by its first row, the do ask under Pinned, because the
@@ -85,9 +87,12 @@ appId: dev.vespin.ios
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-- scrollUntilVisible:
-    element: "Agents"
-    direction: DOWN
+# Note that on an iPad the page is scrolled well inside its trailing side (`BESIDE`), since at this size the list column widens past the window's middle, where a scroll moved the list instead.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Agents"
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-task-agents

@@ -39,11 +39,15 @@ env:
       ROW: "Recorded the invite flow"
 # Note that the thread is scrolled up to its first message, since at this
 # text size it opens at its newest, the first one's words above the window.
+# Note too that on an iPad the page is scrolled well inside its trailing side
+# (`BESIDE`), since at this size the list column widens past the window's
+# middle, where a scroll moved the list instead.
 - runFlow:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: ".*walked the invite flow.*"
       DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - assertVisible: ".*walked the invite flow.*"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -73,9 +77,11 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task
-- scrollUntilVisible:
-    element: "Agents"
-    direction: DOWN
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Agents"
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-task-agents
@@ -173,13 +179,17 @@ env:
           text: "Two states of the dock.*"
           above:
             id: "composer-field"
+# Note too that an iPad's page is scrolled well inside its trailing side
+# (`BESIDE`), since at this size the list column widens past the window's
+# middle, where a scroll moved the list instead.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "Recommended"
-          direction: UP
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Recommended"
+      DIRECTION: UP
+      BESIDE: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: accessibility-decide
