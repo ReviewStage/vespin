@@ -1,4 +1,7 @@
-import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
+import {
+  type AccountInboxAnswer,
+  accountInboxAnswerSchema,
+} from "@repo/features/account-inbox-wire";
 import {
   ACCOUNT_INBOX_HELD_ON,
   ACCOUNT_INBOX_READ,
@@ -11,6 +14,7 @@ import { liveRowsInSlices } from "@repo/features/live-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { EntityPool, PoolRead } from "@repo/sync";
 import { Clock, Duration, Effect, Queue, RcMap, type Scope, Stream, SubscriptionRef } from "effect";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
   type AccountWideReads,
   changedIds,
@@ -36,6 +40,9 @@ import {
 } from "./live-follow.js";
 
 const IDLE = Duration.seconds(30);
+
+/** How often at most the account's answer is written to disk while it moves, in milliseconds; the latest is written again as its follow is let go. */
+const KEEP_EVERY_MILLIS = 10_000;
 
 type AnsweredPart = Exclude<
   keyof AccountInboxLiveAnswer["queries"],
@@ -73,9 +80,43 @@ export interface AccountInboxDependencies {
   readonly pool: EntityPool;
   readonly inboxKeeping?: InboxKeeping;
   readonly accountWide: AccountWideReads;
+  /** Where the account's last answer is kept on its disk for the next launch (`keptAccountInbox`); none keeps it in memory alone. */
+  readonly kept?: HeldKept<string, AccountInboxAnswer> | undefined;
+  /** Whether the answer is kept on disk now, as Instant surfaces keeps it; always where none is named. */
+  readonly keeps?: () => boolean;
 }
 
-export type AccountInboxes = RcMap.RcMap<string, Standing>;
+/**
+ * The account inbox's follows, one a reader, each let go a while after its
+ * last holder leaves, and the last answer each told, which outlives its
+ * follow: in memory for this process, and on the account's disk for the
+ * next launch, where it is kept.
+ */
+export interface AccountInboxes {
+  readonly standings: RcMap.RcMap<string, Standing>;
+  /** The last answer `userId`'s follow told: this process's, else the one its disk kept; none where neither. */
+  readonly held: (userId: string) => Effect.Effect<AccountInboxAnswer | undefined>;
+  /** Lets go of the answers held in memory, as a sign-out asks; the disk's go with the account's folder. */
+  readonly forget: Effect.Effect<void>;
+}
+
+/**
+ * The account inbox's last answer kept in `store`, one reader's alone,
+ * since each account keeps a store of its own. Note that a build that
+ * changes the answer's shape moves `version`, so a kept answer it cannot
+ * read is none and the follow waits on the service as before.
+ */
+export function keptAccountInbox(store: HeldKeptStore): HeldKept<string, AccountInboxAnswer> {
+  return keptHeld(store, {
+    read: "account-inbox",
+    version: 1,
+    entries: 1,
+    keyOf: (userId) => userId,
+    schema: accountInboxAnswerSchema,
+    keptOf: (answer) => answer,
+    rowsOf: (answer) => answer,
+  });
+}
 
 function answersOf(rows: AccountInboxLiveRows): Stream.Stream<AccountInboxAnswer> {
   return Stream.unwrap(
@@ -168,10 +209,66 @@ function rowsChanged(
 export function accountInboxes(
   dependencies: AccountInboxDependencies,
 ): Effect.Effect<AccountInboxes, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const last = new Map<string, AccountInboxAnswer>();
+    const keptAt = new Map<string, number>();
+    let session = 0;
+
+    // Note that the disk is written at most every few seconds while the answer moves, and the latest as the follow is let go, so a busy inbox asks SQLite little; and that a follow opened before a sign-out keeps nothing after it, so no answer lands in the next account's store.
+    const keeper = (): Keeper => {
+      const opened = session;
+
+      return (userId, answer, now) =>
+        Effect.gen(function* () {
+          if (opened !== session) return;
+          last.set(userId, answer);
+          const at = yield* Clock.currentTimeMillis;
+
+          if (dependencies.kept === undefined || dependencies.keeps?.() === false) return;
+
+          if (!now && at - (keptAt.get(userId) ?? Number.NEGATIVE_INFINITY) < KEEP_EVERY_MILLIS) {
+            return;
+          }
+
+          keptAt.set(userId, at);
+          yield* dependencies.kept.keep(userId, answer);
+        });
+    };
+
+    const standings = yield* standingInboxes(dependencies, keeper, (userId) => last.get(userId));
+
+    return {
+      standings,
+      held: (userId) =>
+        Effect.suspend(() => {
+          const held = last.get(userId);
+
+          if (held !== undefined || dependencies.kept === undefined) return Effect.succeed(held);
+
+          return dependencies.kept.loaded(userId);
+        }),
+      forget: Effect.sync(() => {
+        session += 1;
+        last.clear();
+        keptAt.clear();
+      }),
+    };
+  });
+}
+
+/** Keeps `answer` as `userId`'s last, on disk too where it is `now` or the last write was a while ago. */
+type Keeper = (userId: string, answer: AccountInboxAnswer, now: boolean) => Effect.Effect<void>;
+
+function standingInboxes(
+  dependencies: AccountInboxDependencies,
+  keeper: () => Keeper,
+  lastOf: (userId: string) => AccountInboxAnswer | undefined,
+): Effect.Effect<RcMap.RcMap<string, Standing>, never, Scope.Scope> {
   return RcMap.make({
     idleTimeToLive: IDLE,
     lookup: (userId: string) =>
       Effect.gen(function* () {
+        const kept = keeper();
         const first = yield* dependencies.seal(userId, false, undefined, true);
 
         if ("failure" in first) return { kind: LIVE_STATE.BROKEN } as const;
@@ -261,9 +358,19 @@ export function accountInboxes(
             }),
         );
 
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            const latest = lastOf(userId);
+
+            return latest === undefined ? Effect.void : kept(userId, latest, true);
+          }),
+        );
         yield* Effect.forkScoped(
           Stream.runForEach(Stream.switchMap(Stream.fromQueue(standing), answersOf), (answer) =>
-            SubscriptionRef.set(inbox, { kind: LIVE_STATE.STANDING, answer, carried }),
+            Effect.andThen(
+              SubscriptionRef.set(inbox, { kind: LIVE_STATE.STANDING, answer, carried }),
+              kept(userId, answer, false),
+            ),
           ),
         );
         yield* Effect.forkScoped(
@@ -278,14 +385,29 @@ export function accountInboxes(
   });
 }
 
+/**
+ * Follows `userId`'s account inbox, telling each answer as it stands. Where
+ * `laid` is given, the last answer held for the reader (`held`), this
+ * process's or the one its disk kept, is laid through it first, before the
+ * service is asked, so what waits draws at once and a follow let go for
+ * idling draws again from where it stood.
+ */
 export function followAccountInbox(
   inboxes: AccountInboxes,
   userId: string,
   tell: (answer: AccountInboxAnswer, carried: TaskListLiveRows | undefined) => Effect.Effect<void>,
+  laid?: (answer: AccountInboxAnswer) => Effect.Effect<void>,
 ): Effect.Effect<void> {
+  const layHeld =
+    laid === undefined
+      ? Effect.void
+      : Effect.flatMap(inboxes.held(userId), (held) =>
+          held === undefined ? Effect.void : laid(held),
+        );
+
   const attempt = Effect.scoped(
     Effect.gen(function* () {
-      const standing = yield* RcMap.get(inboxes, userId);
+      const standing = yield* RcMap.get(inboxes.standings, userId);
 
       if (standing.kind === LIVE_STATE.BROKEN) return;
       yield* SubscriptionRef.changes(standing.inbox).pipe(
@@ -296,7 +418,10 @@ export function followAccountInbox(
     }),
   );
 
-  return restarting(
-    attempt.pipe(Effect.andThen(RcMap.invalidate(inboxes, userId)), Effect.as(true)),
+  return Effect.andThen(
+    layHeld,
+    restarting(
+      attempt.pipe(Effect.andThen(RcMap.invalidate(inboxes.standings, userId)), Effect.as(true)),
+    ),
   );
 }

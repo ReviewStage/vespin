@@ -943,7 +943,7 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                 />
-                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER ? (
+                {tasks.signedIn && tasks.listStanding === HELD_STANDING.NEVER && !tasks.listKept ? (
                   <AgentRowsSkeleton widths={LIST_SKELETON} />
                 ) : null}
                 {tasks.signedIn ? null : (

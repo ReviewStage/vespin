@@ -160,6 +160,7 @@ import {
   NO_PAGES,
   TASK_LIST_PARTS,
 } from "./app-state.js";
+import { experimentInAnyWorkspace } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type {
   OpenTaskLeaving,
@@ -429,6 +430,8 @@ export interface TasksComposer extends Composer {
   reset: Effect.Effect<void>;
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
+  /** Whether Instant surfaces is on in any of the account's workspaces, as the view holds them. */
+  instantSurfaces: () => boolean;
   queueable: readonly AnyWrite[];
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
@@ -1144,6 +1147,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listedBefore: TaskListDrawn | undefined;
 
+  /** Whether Instant surfaces is on in any of the account's workspaces, as the view holds them, kept ones at launch among them. */
+  const instantSurfaces = (): boolean =>
+    experimentInAnyWorkspace(view.workspaces, EXPERIMENT.INSTANT_SURFACES);
+
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
 
@@ -1179,6 +1186,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
+        keptTogether: instantSurfaces,
       }),
     );
 
@@ -1525,7 +1533,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
-          const { listFailure: _answered, ...held } = view;
+          const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
@@ -1663,6 +1671,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const standOnLocal = Effect.gen(function* () {
     if (view.listStatus !== TASKS_READ.READY) {
+      const { listKept: _earlier, ...held } = view;
+      view = held;
       yield* Scope.close(taskList.scope, Exit.void);
       taskList = yield* openTaskList;
       const stored = taskList.collections.stored();
@@ -1672,11 +1682,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const { kept } = stored;
         const { collections, scope } = taskList;
 
+        // Note that with Instant surfaces the list says at once that it stands on kept rows, so no surface draws a reading line or a skeleton while they are drawn.
+        if (instantSurfaces()) write({ listKept: true });
+
         yield* Effect.forkIn(
           Effect.andThen(
             collections.keptDrawn,
             Effect.sync(() => {
               if (view.listStatus === TASKS_READ.READY) return;
+              const { listKept: _drawn, ...held } = view;
+              view = held;
               write({
                 listStatus: TASKS_READ.READY,
                 ...(kept?.taskWorkspaces === undefined
@@ -2908,6 +2923,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* followAccount;
     }),
     listed,
+    instantSurfaces,
     queueable: [
       anyWrite(started),
       anyWrite(renamed),

@@ -625,7 +625,7 @@ function SectionFoot({
 }): React.JSX.Element | null {
   const coarse = useCoarsePointer();
 
-  if (drawn.managers.length > 0 || tasks.listFailed) return null;
+  if (drawn.managers.length > 0 || tasks.listFailed || tasks.listKept) return null;
 
   if (tasks.listStanding === HELD_STANDING.NEVER) {
     return <AgentRowsSkeleton widths={SECTION_SKELETON} />;

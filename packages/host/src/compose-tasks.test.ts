@@ -55,6 +55,7 @@ import {
 } from "@repo/features/tasks-view";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
@@ -490,6 +491,69 @@ it.effect(
         "Billing",
         "Renamed on the service",
       ]);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer)),
+    ),
+);
+
+it.effect(
+  "with Instant surfaces a launch says the list is kept until it stands, and stands it with its tasks and their agents together",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-instant-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const instant = { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedAt: 0 };
+      service.memberships = [{ ...PERSONAL, experiments: [{ ...instant, changedBy: null }] }];
+
+      const launched = Effect.gen(function* () {
+        const local = yield* localCopy(yield* sqliteBackend(root));
+
+        const pool = yield* entityPool({
+          mintKey: () => "key",
+          replayRefused: Effect.void,
+          store: local.store,
+        });
+
+        const launch = yield* subject(service, { pool });
+        yield* local.open("user-dana", {
+          kept: () => [],
+          moves: Stream.empty,
+          restored: () => Effect.void,
+        });
+        yield* launch.open;
+
+        return launch;
+      });
+
+      const quit = yield* Scope.make();
+      const first = yield* Scope.provide(quit)(launched);
+
+      // Note that the agents are more than one stretch of the kept draw takes, so drawing them after the tasks would stand the list between two stretches.
+      const agents = Array.from({ length: 101 }, (_, at) => ({
+        ...agentListRow(INVITES, 1_000 + at),
+        id: `00000000-0000-4000-8000-${at.toString(16).padStart(12, "0")}`,
+      }));
+
+      yield* first.listed(agents);
+      yield* Scope.close(quit, Exit.void);
+
+      service.live.list.refuse({ failure: TASK_CALL_FAILURE.UNANSWERED });
+      const { told, settled } = yield* launched;
+      yield* settled;
+
+      const from = told.findIndex((view) => view.listKept === true);
+      const stood = told.findIndex((view) => view.listStatus === TASKS_READ.READY);
+      assert.ok(from !== -1 && stood > from, "the list says it is kept before it stands");
+      assert.deepEqual(
+        told.slice(from, stood).filter((view) => view.listKept !== true),
+        [],
+        "no view between says the list is still being read",
+      );
+      assert.deepEqual(
+        told[stood]?.tasks.map((each) => [each.name, each.agents?.total ?? 0]),
+        [["Teammate invitations", 101]],
+        "the list stands with its task's agents drawn",
+      );
     }).pipe(
       Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, nodeSqliteDriverLayer)),
     ),

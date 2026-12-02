@@ -134,7 +134,12 @@ import {
   gateClosed,
   gateOf,
 } from "./account-gate.js";
-import { type AccountInboxes, accountInboxes, followAccountInbox } from "./account-inbox-follow.js";
+import {
+  type AccountInboxes,
+  accountInboxes,
+  followAccountInbox,
+  keptAccountInbox,
+} from "./account-inbox-follow.js";
 import { type AccountItemsPart, followAccountItems } from "./account-items-follow.js";
 import {
   agentDefaultWritten,
@@ -368,6 +373,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ) => Effect.Effect<void>;
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
+  /** Whether Instant surfaces is on in any of the account's workspaces; off where none is named. */
+  instantSurfaces?: () => boolean;
   recordProductEvent: RecordProductEvent;
 }
 
@@ -588,6 +595,8 @@ export function composeAgents(
         ),
       pool: dependencies.pool,
       accountWide,
+      kept: dependencies.held === undefined ? undefined : keptAccountInbox(dependencies.held),
+      keeps: () => dependencies.instantSurfaces?.() === true,
       ...(dependencies.inboxKeeping === undefined
         ? undefined
         : { inboxKeeping: dependencies.inboxKeeping }),
@@ -1877,11 +1886,19 @@ function composed(
             tell(answer),
           );
 
+        // Note that with Instant surfaces the last answer held is told first, marked kept, so what waits draws before the service answers; the tasks it names are read once the service's answer names them.
+        const laid = (answer: AccountInboxAnswer) => tell({ ...answer, kept: true });
+
         const userId = dependencies.accountId();
 
         const follow =
           gate() && userId !== undefined
-            ? followAccountInbox(accounts, userId, told)
+            ? followAccountInbox(
+                accounts,
+                userId,
+                told,
+                dependencies.instantSurfaces?.() === true ? laid : undefined,
+              )
             : tell(gateKept());
 
         yield* FiberHandle.run(accountFollow, follow);
@@ -1916,7 +1933,12 @@ function composed(
 
     for (const scope of yield* RcMap.keys(inboxes)) yield* RcMap.invalidate(inboxes, scope);
 
-    for (const userId of yield* RcMap.keys(accounts)) yield* RcMap.invalidate(accounts, userId);
+    yield* accounts.forget;
+
+    for (const userId of yield* RcMap.keys(accounts.standings)) {
+      yield* RcMap.invalidate(accounts.standings, userId);
+    }
+
     yield* sessionReads.end;
     yield* searchesEnd;
     older.clear();

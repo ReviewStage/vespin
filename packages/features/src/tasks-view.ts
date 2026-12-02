@@ -212,6 +212,14 @@ export const tasksViewSchema = EffectSchema.Struct({
    */
   listAnswered: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   /**
+   * Whether the device holds a kept list it is still drawing, its tasks and
+   * agents together, so a surface draws neither a reading line nor a
+   * skeleton for the moment it takes: the list stands at once with the rows
+   * the device kept. Only while the list is not yet `READY`, and only where
+   * Instant surfaces is on in one of the account's workspaces.
+   */
+  listKept: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
    * The workspaces in which the account reaches any task, as the list's
    * last answer said, whatever the list holds of them: whether it has ever
    * had a task there. Absent before an answer says, as one drawn from disk
