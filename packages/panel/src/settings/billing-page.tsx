@@ -197,7 +197,8 @@ export function BillingPage({ workspace }: { workspace: Workspace }): React.JSX.
 
   const status = billing.data;
 
-  if (billing.isError) {
+  // Note that a failed refetch (the read on regained focus) keeps the billing already drawn, so the failure stands only where nothing was ever read.
+  if (status === undefined && billing.isError) {
     return (
       <SettingsSection>
         <ReadFailed
