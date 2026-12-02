@@ -280,10 +280,10 @@ export function useAgentRepositories(
 }
 
 /**
- * Reads the agent's own read again once a model choice the service took, so
- * a page that reads an agent the list doesn't hold, which that read follows
- * only while it shows, builds its next pick on what was chosen rather than
- * on what it first read; a read already on its way is followed by this one
+ * Reads the agent's own read again once a model choice the service took,
+ * which the host already laid on that read as it took it, so a page of an
+ * agent the list doesn't hold shows the reader's pick at once and this read
+ * confirms it; a read already on its way is followed by this one
  * (`heldFetch`'s `retry`). An agent the list holds moves with the list,
  * which names it first.
  */

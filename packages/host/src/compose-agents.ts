@@ -1003,6 +1003,32 @@ function isAgentGone(cause: FailureFacts): boolean {
   );
 }
 
+/**
+ * Lays a model choice the service took on the agent's own read where a
+ * window holds it, so a page of an agent the list doesn't hold, which no
+ * pool row draws, shows the reader's pick at once, its context window gone
+ * where the choice names none; its next read confirms it. Nothing where the
+ * read holds no agent.
+ */
+function choiceShown(
+  shownAgents: HeldFetch<string, AgentPage>,
+  agentId: string,
+  { model, effort, contextWindow }: Omit<AgentChooseParams, "agentId">,
+): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const held = shownAgents.rowsOf(agentId);
+
+    if (held === undefined) return Effect.void;
+    const { contextWindow: _, ...rest } = held;
+    const chosen = { ...rest, model, effort };
+
+    return shownAgents.answered(
+      agentId,
+      contextWindow === undefined ? chosen : { ...chosen, contextWindow },
+    );
+  });
+}
+
 /** Each agent's own read kept in `store` across a launch, so its page names it, and says whether it is a Manager, before the service answers. */
 function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
   return keptHeld(store, {
@@ -1383,7 +1409,10 @@ function composed(
       effort: choice.effort,
       contextWindow: choice.contextWindow ?? CONTEXT_WINDOW.LONG,
     }),
-    ({ agentId, ...choice }) => asked(client.choose(agentId, choice)),
+    ({ agentId, ...choice }) =>
+      Effect.tap(asked(client.choose(agentId, choice)), (answer) =>
+        "failure" in answer ? Effect.void : choiceShown(shownAgents, agentId, choice),
+      ),
   );
 
   /** A rename, drawn on the agent's row at once, an empty title clearing it. */

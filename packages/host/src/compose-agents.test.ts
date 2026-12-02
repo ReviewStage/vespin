@@ -2596,6 +2596,27 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
+// Note that the regression this catches is the reader's own model pick on an agent the list doesn't hold standing as the model it replaced until the agent is read again.
+it.effect(
+  "a model choice the service took stands on an agent's own read a window holds at once, before it is read again",
+  () =>
+    Effect.gen(function* () {
+      const { acts, shownAgents } = yield* subject();
+      yield* acts.AGENTS_SHOWN_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+
+      yield* acts.AGENTS_CHOOSE({ agentId: AGENT_ID, model: "openai/gpt-6.1-sol", effort: "low" });
+      const told = shownAgents().at(-1);
+      const read = isRecord(told) ? told[AGENT_ID] : undefined;
+      const rows = isRecord(read) && isRecord(read.rows) ? read.rows : undefined;
+
+      assert.deepEqual(
+        [rows?.model, rows?.effort, rows?.workspaceId],
+        ["openai/gpt-6.1-sol", "low", PAGE.workspaceId],
+      );
+    }).pipe(Effect.scoped),
+);
+
 // Note that the regression this catches is a deleted agent, or one out of the account's reach, kept on the phone and named by its page for good.
 it.effect(
   "an agent's own read the service no longer finds lets go of what the account's local database kept of it, so the next launch draws none",
