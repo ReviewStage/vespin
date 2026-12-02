@@ -143,15 +143,16 @@ const GOAL_SET = {
   },
 };
 
-/** What Claude Code wrote as it compacted the agent's session, as its own transcript keeps it. */
+/** What Claude Code wrote as it compacted the agent's session, as its own transcript keeps it: longer than the room a written summary is held to, which a stored one is never held to. */
 const RECAP = "Recap of the oldest steps.";
+const RECAP_WORDS = `${RECAP} ${"r".repeat(60_000)}`;
 
 /** The summary entry Claude Code appends to a session's main transcript as it compacts it. */
 const COMPACT_SUMMARY = {
   type: "user",
   isCompactSummary: true,
   uuid: "00000000-0000-4000-8000-000000000003",
-  message: { role: "user", content: [{ type: "text", text: RECAP }] },
+  message: { role: "user", content: [{ type: "text", text: RECAP_WORDS }] },
 };
 
 /** An API key of the provider's saved for the account, sealed as Settings saves it. */
@@ -557,7 +558,8 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
     return { userId, agent, api, codex, launches, reach, opened, pickGpt, turnEnds, runtimeNow };
   });
 
-  // The regression: a switch picked mid-turn refused, applied to the old harness's runner, or the words sent meanwhile steered into it.
+  // The regression: a switch picked mid-turn refused, applied to the old harness's runner, the words sent meanwhile
+  // steered into it, or handed the history as it stood at the pick, missing a compaction the turn made after it.
   it.effect(
     "picked while a turn runs, waits for the turn's end, then goes on in Codex with the words sent meanwhile",
     () =>
@@ -576,6 +578,20 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
         } = yield* midTurn;
 
         const picked = yield* pickGpt;
+
+        // Claude Code compacts its long history before the turn ends, after the pick.
+        for (let step = 0; step < LONG_STEPS; step += 1) {
+          yield* transcriptRow(agent, 1_000 + step, MESSAGE_ROLE.ASSISTANT, [
+            { type: "text", text: `Step ${step}. ${"x".repeat(STEP_CHARS)}` },
+          ]);
+        }
+
+        yield* appendSessionEntries(
+          userId,
+          agent.conversationId,
+          { projectKey: "-workspace", sessionId: SESSION },
+          [COMPACT_SUMMARY],
+        );
 
         const meanwhile = yield* steerAgentWritten(
           yield* routedSessions(userId),
@@ -621,6 +637,11 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
           ],
         );
         assert.match(opening, /The developer switched you from Claude Code/u);
+        assert.match(
+          opening,
+          new RegExp(RECAP, "u"),
+          "the compaction during the turn is handed on",
+        );
         assert.match(((yield* launches).at(-1)?.texts ?? []).join("\n"), /Also the emails\./u);
       }),
   );

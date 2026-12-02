@@ -96,7 +96,7 @@ import { type AgentSwitched, handedToFreshSession, TurnHandedSchema } from "./tu
  * so that pick never lands on a harness that no longer runs it.
  * One due while a goal runs waits until the goal ends, the goal untouched.
  *
- * The history is fitted to the new model's window as the switch is picked,
+ * The history is fitted to the new model's window as the switch applies,
  * with no model asked, so the pick is answered at once: whole where it
  * fits; else the newest steps beside the summary the old harness wrote at
  * its latest compaction, where it compacted and that summary reads and
@@ -203,11 +203,39 @@ function targetOf(agent: Agent) {
 }
 
 /**
+ * The history the switch hands on, measured as it applies, while the old
+ * harness's session still stands recorded: fitted to the window the first
+ * launch on the new harness fits its replay to, the same the restart's
+ * replay is (`runner-sessions.ts`), with no model asked. Note that the
+ * oldest steps that do not fit stand as the summary the old harness wrote
+ * at its latest compaction, which the agent itself went on from; Claude
+ * Code's alone reads, since Codex keeps its own encrypted.
+ */
+const historyOf = (agent: Agent, choice: ModelChoice) =>
+  Effect.gen(function* () {
+    const windowTokens = contextWindowOf(
+      [],
+      choice.model,
+      choice.contextWindow ?? agent.contextWindow,
+    );
+
+    const routing = yield* readAgentRouting(agent.userId, agent.id);
+    const session = Option.getOrUndefined(routing)?.nativeSession ?? null;
+
+    const compacted =
+      session === null
+        ? undefined
+        : yield* latestCompactSummary(agent.userId, agent.conversationId, session);
+
+    return yield* switchHistoryOf(agent, windowTokens, compacted);
+  });
+
+/**
  * The switch applied now, as above, where no turn is under way: the old
- * runner halted and the one transaction written, under the conversation's
- * dispatch claim; false, changing nothing, where a turn is under way or a
- * hand-over holds the claim, which the turn it opens applies the switch
- * after. Note that the claim is held throughout, so no message reaches the
+ * runner halted, the history measured, and the one transaction written,
+ * under the conversation's dispatch claim, answering the history it handed
+ * on; none, changing nothing, where a turn is under way or a hand-over
+ * holds the claim, which the turn it opens applies the switch after. Note that the claim is held throughout, so no message reaches the
  * old harness between the read that finds no turn under way and the
  * session let go.
  */
@@ -215,21 +243,23 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
   Effect.gen(function* () {
     const target = targetOf(agent);
 
-    const switched: AgentSwitched = {
-      from,
-      to: pending.to,
-      fromModel: agent.model,
-      olderSteps: pending.olderSteps,
-      ...(pending.summary === undefined ? undefined : { summary: pending.summary }),
-    };
-
     const moved = Effect.gen(function* () {
-      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return false;
+      if (yield* hostedStoreOrUnavailable(turnUnderWay(agent))) return undefined;
       const sessionId = yield* hostedStoreOrUnavailable(recordedRuntimeSession(target));
 
       if (sessionId !== undefined && !(yield* runnerHalted(agent, from, sessionId))) {
         return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
       }
+
+      const history = yield* hostedStoreOrUnavailable(historyOf(agent, pending.choice));
+
+      const switched: AgentSwitched = {
+        from,
+        to: pending.to,
+        fromModel: agent.model,
+        olderSteps: history.olderSteps,
+        ...(history.summary === undefined ? undefined : { summary: history.summary }),
+      };
 
       // Note that the mark goes first, because its write takes the conversation's lock, which every write
       // takes before the agent's row (`writer.ts`'s `chatMessageOfLine`), and a conversation gone changes nothing.
@@ -256,14 +286,14 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }
 
-      return true;
+      return history;
     });
 
     // Note that a hand-over holding the claim past the wait opens a turn, whose end applies the switch.
     return yield* underDispatchClaim(agent.conversationId, moved).pipe(
       Effect.tapError(logStoreFailureAmong),
       Effect.catch((failure) => {
-        if (failure instanceof DispatchClaimHeld) return Effect.succeed(false);
+        if (failure instanceof DispatchClaimHeld) return Effect.succeed(undefined);
 
         return Effect.fail("_tag" in failure ? HOSTED_REFUSAL.UNAVAILABLE : failure);
       }),
@@ -271,7 +301,12 @@ const switchApplied = (agent: Agent, from: Harness, pending: PendingSwitch) =>
   });
 
 /** A switch applied, logged and counted under the account that picked it. */
-const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
+const switchCounted = (
+  agent: Agent,
+  from: Harness,
+  pending: PendingSwitch,
+  history: SwitchHistory,
+) =>
   Effect.gen(function* () {
     yield* Effect.logInfo(`an agent switched from ${from} to ${pending.to}`).pipe(
       Effect.annotateLogs({ agentId: agent.id }),
@@ -285,8 +320,8 @@ const switchCounted = (agent: Agent, from: Harness, pending: PendingSwitch) =>
         to: pending.to,
         agent_kind: agent.kind,
         machine: agent.machine ?? AGENT_MACHINE.VERCEL,
-        history: historyCounted(pending),
-        older_steps: pending.olderSteps,
+        history: historyCounted(history),
+        older_steps: history.olderSteps,
       },
     );
   });
@@ -377,45 +412,11 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return yield* refused(SERVER_SWITCH_REFUSAL.GOAL_RUNNING, HOSTED_REFUSAL.AGENT_NOT_READY);
   }
 
-  // The history is fitted to the window the first launch on the new harness fits its replay to, the same
-  // the restart's replay is (`runner-sessions.ts`), before anything changes, with no model asked.
-  const windowTokens = contextWindowOf(
-    [],
-    choice.model,
-    choice.contextWindow ?? agent.contextWindow,
-  );
+  const pending: PendingSwitch = { to, choice, account };
+  const history = yield* switchApplied(agent, from, pending);
 
-  // Note that the oldest steps that do not fit stand as the summary the old harness wrote at its latest compaction,
-  // which the agent itself went on from; Claude Code's alone reads, since Codex keeps its own encrypted.
-  const session = Option.getOrUndefined(routing)?.nativeSession ?? null;
-
-  const compacted =
-    session === null
-      ? undefined
-      : yield* hostedStoreOrUnavailable(
-          latestCompactSummary(agent.userId, agent.conversationId, session),
-        );
-
-  const history = yield* hostedStoreOrUnavailable(
-    switchHistoryOf(agent, windowTokens, (dropped) =>
-      Effect.succeed(
-        compacted === undefined
-          ? Option.none()
-          : Option.some({ text: compacted, steps: dropped.length }),
-      ),
-    ),
-  );
-
-  const pending: PendingSwitch = {
-    to,
-    choice,
-    account,
-    olderSteps: history.olderSteps,
-    ...(history.summary === undefined ? undefined : { summary: history.summary }),
-  };
-
-  if (yield* switchApplied(agent, from, pending)) {
-    yield* switchCounted(agent, from, pending);
+  if (history !== undefined) {
+    yield* switchCounted(agent, from, pending, history);
     const now = yield* hostedStoreOrUnavailable(readAgent(agent.userId, agent.id));
 
     return Option.getOrElse(now, () => agent);
@@ -475,9 +476,9 @@ const appliedPendingSwitch = /* @__PURE__ */ Effect.fn("web/appliedPendingSwitch
   // Note that a goal still running keeps the switch waiting, the goal untouched, until a turn's end finds it ended.
   if (yield* hostedStoreOrUnavailable(goalRunning(agent, from))) return;
 
-  if (yield* switchApplied(agent, from, pending.value)) {
-    yield* switchCounted(agent, from, pending.value);
-  }
+  const history = yield* switchApplied(agent, from, pending.value);
+
+  if (history !== undefined) yield* switchCounted(agent, from, pending.value, history);
 });
 
 /**
