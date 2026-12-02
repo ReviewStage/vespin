@@ -74,7 +74,7 @@ import { pressWrite, type RowDoors, type UndoWrite } from "../undo-stack.js";
 import { ActionMenu, type MenuAction, type MenuEntry } from "./action-menu.js";
 import { type RowPlace, useRowMoveKeys, withRowMoves } from "./row-moves.js";
 import { SectionIconWell, sectionGlyph } from "./section-icon-picker.js";
-import { AgentRun, SidebarAgentGroupsContext } from "./sidebar-agent-rows.js";
+import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { SIDEBAR_SECTION_SLOT, sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
@@ -791,18 +791,11 @@ function SidebarSection({
   const { tasks } = context;
   const folded = context.folded(section.id);
   const groups = useContext(SidebarAgentGroupsContext);
-  const openAgent = tasks.agentView.agentId;
 
   // The open agent's row stands under the fold, and a Manager's whose agent the window shows.
   const standing = useMemo(
-    () =>
-      drawn.managers.filter(
-        ({ agent }) =>
-          agent.id === openAgent ||
-          agent.id === groups.shown ||
-          (groups.byManager.get(agent.id) ?? []).some((each) => each.id === groups.shown),
-      ),
-    [drawn.managers, openAgent, groups],
+    () => drawn.managers.filter(({ agent }) => standsUnderFold(agent, groups)),
+    [drawn.managers, groups],
   );
 
   const rowCount = drawn.managers.length;

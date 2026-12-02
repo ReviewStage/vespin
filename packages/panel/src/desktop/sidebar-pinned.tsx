@@ -35,7 +35,7 @@ import { useContext } from "react";
 import { usePhoneRoom } from "../stage-room.js";
 import type { Pins } from "../tasks/use-pin-writes.js";
 import type { FoldedGroups } from "./folded-groups.js";
-import { AgentRun, SidebarAgentGroupsContext } from "./sidebar-agent-rows.js";
+import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
@@ -120,17 +120,9 @@ export function PinnedSection({
   const tops = pinned.map(({ agent }) => agent);
   const empty = pinned.length === 0;
   const shown = tasks.shown && inSight;
-  const openId = tasks.agentView.agentId;
 
   // The open agent's row stands under a folded Pinned, and a Manager's whose agent the window shows.
-  const standing = folded
-    ? tops.filter(
-        (agent) =>
-          agent.id === openId ||
-          agent.id === groups.shown ||
-          (groups.byManager.get(agent.id) ?? NONE).some((each) => each.id === groups.shown),
-      )
-    : NONE;
+  const standing = folded ? tops.filter((agent) => standsUnderFold(agent, groups)) : NONE;
 
   const move = (from: number, to: number) =>
     placePins(pinPositionsForMove(pinned, from, to, placeOf), tasks);

@@ -98,7 +98,7 @@ import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
 import { ProductIdentity } from "./product-identity.js";
-import { SidebarAgentGroupsContext, withNested } from "./sidebar-agent-rows.js";
+import { SidebarAgentGroupsContext, standsUnderFold, withNested } from "./sidebar-agent-rows.js";
 import { type SidebarAgentLists, useSidebarAgents } from "./sidebar-agents.js";
 import {
   SIDEBAR_WIDTH,
@@ -119,6 +119,7 @@ import {
   SidebarOpenProvider,
   type SidebarTasksControl,
   useHeldSidebarTasks,
+  useSidebarOpen,
 } from "./sidebar-open.js";
 import { PinnedSection, pinAgentAt } from "./sidebar-pinned.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
@@ -515,10 +516,11 @@ function walkedAgents(
 ): readonly ListedAgent[] {
   const { groups } = lists;
 
+  // Note that a folded group's rows are those its fold leaves standing, as it draws them (`standsUnderFold`).
   const drawn = (tops: readonly ListedAgent[], folded: boolean) =>
-    withNested(tops, groups)
-      .map(({ agent }) => agent)
-      .filter((agent) => !folded || agent.id === groups.shown);
+    withNested(folded ? tops.filter((agent) => standsUnderFold(agent, groups)) : tops, groups).map(
+      ({ agent }) => agent,
+    );
 
   return [
     ...drawn(
@@ -539,7 +541,12 @@ function walkedAgents(
 /**
  * Moving up and down the sidebar's agents as they read (⌥↑ and ⌥↓), each
  * opening as its row's press does: down from where no agent is shown is the
- * first. The ends go no further. A part of its own, so the agent shown
+ * first. The ends go no further. Note that a step is taken from the agent the
+ * last press asked for while the window is still bound for its task
+ * (`boundFor`), not from the one shown, because presses faster than the task
+ * switch's round trip would otherwise each step from the same row; once the
+ * switch lands or is refused, the window is bound elsewhere and the walk
+ * steps from the agent shown again. A part of its own, so the agent shown
  * moving draws it and not the column.
  */
 function SidebarWalk({
@@ -552,12 +559,27 @@ function SidebarWalk({
   shown: string | undefined;
   onOpen: (agent: ListedAgent) => void;
 }): null {
-  const at = walked.findIndex((agent) => agent.id === shown);
+  const boundFor = useSidebarOpen((open) => open.tasks.boundFor);
+  // The agent the last step asked for, which stands as the walk's place while its task switch is under way.
+  const asked = useRef<ListedAgent | undefined>(undefined);
+  const pending = asked.current;
+
+  const from =
+    pending !== undefined &&
+    pending.id !== shown &&
+    pending.taskId !== null &&
+    pending.taskId === boundFor
+      ? pending.id
+      : shown;
+
+  const at = walked.findIndex((agent) => agent.id === from);
 
   const step = (by: number) => {
     const agent = walked[at + by];
 
-    if (agent !== undefined) onOpen(agent);
+    if (agent === undefined) return;
+    asked.current = agent;
+    onOpen(agent);
   };
 
   useAppCommand(APP_COMMAND.PREVIOUS_TASK, at > 0 ? () => step(-1) : undefined);

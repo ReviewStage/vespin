@@ -22,7 +22,8 @@ import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { act } from "react";
+import { agentTab } from "@repo/ui/tab-strip-model";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { runAppCommand } from "../app-commands.js";
@@ -1011,4 +1012,94 @@ test("⌥↓ and ⌥↑ walk the sidebar's agents as they read, a Manager's agen
   });
 
   assert.deepEqual(opened, [nested.id, BILLING.id]);
+});
+
+test("under a folded Pinned, ⌥↑ from a pinned Manager's agent goes to the Manager standing above it", async () => {
+  const nested: ListedAgent = {
+    ...CODER,
+    id: "0a1b2c3d-0000-4000-8000-000000000050",
+    title: "Frontend's run",
+    status: AGENT_STATUS.RUNNING,
+    startedByAgentId: FRONTEND,
+  };
+
+  const opened: string[] = [];
+
+  const sidebar = await mountSidebar(opened, nested.id, [FRONTEND], [], [], [], {
+    agents: [nested],
+    pullRequests: [],
+  });
+
+  const fold = sidebar.querySelector<HTMLElement>(
+    'nav[aria-label="Pinned"] .ui-group-header-head button[aria-expanded]',
+  );
+
+  assert.ok(fold, "Pinned folds");
+  act(() => fold.click());
+  await settleQueries();
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.PREVIOUS_TASK), "⌥↑ is offered");
+  });
+  assert.deepEqual(opened, [FRONTEND]);
+});
+
+/** Three agents at work on tasks of their own, under no Manager, the newest first under Other agents. */
+const ON_TASKS: readonly ListedAgent[] = [30, 20, 10].map((at, index) => ({
+  ...CODER,
+  id: `0a1b2c3d-0000-4000-8000-00000000006${index}`,
+  taskId: `0a1b2c3d-0000-4000-8000-00000000007${index}`,
+  title: `Run ${index + 1}`,
+  status: AGENT_STATUS.RUNNING,
+  runStartedAt: at,
+}));
+
+/** The sidebar over `ON_TASKS`, the first one's tab open on its task, each step bound for its agent's task at once while the tab shown lags behind, as a task switch under way does. */
+function Walking({ asked }: { asked: string[] }): React.JSX.Element {
+  const [first] = ON_TASKS;
+  const [boundFor, setBoundFor] = useState(first?.taskId ?? undefined);
+
+  const base = tasksControl({
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: ON_TASKS,
+  });
+
+  const tasks = tasksControl({
+    workspaces: [WORKSPACE],
+    workspace: WORKSPACE,
+    listedAgents: ON_TASKS,
+    boundFor,
+    mainTabs: { ...base.mainTabs, tab: agentTab(first?.id ?? "") },
+    onShowAgent: (taskId, agentId) => {
+      asked.push(agentId);
+      setBoundFor(taskId);
+    },
+  });
+
+  return drawnSidebar(sidebarProps(tasks));
+}
+
+test("⌥↓ pressed again before a task switch lands steps on from the agent just asked for", async () => {
+  handState({});
+  writeListedTasks({});
+  fakeActPort(fakeActPortCalls());
+  const asked: string[] = [];
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(Walking, { asked }))));
+  await settleQueries();
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered");
+  });
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.NEXT_TASK), "⌥↓ is offered again");
+  });
+
+  assert.deepEqual(
+    asked,
+    ON_TASKS.slice(1).map((agent) => agent.id),
+  );
 });

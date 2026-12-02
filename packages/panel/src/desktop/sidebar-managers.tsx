@@ -59,7 +59,7 @@ import { appStateQuery, selectFixtureStaged } from "../use-app-state.js";
 import { ActionMenu, type MenuSubmenu } from "./action-menu.js";
 import type { FoldedGroups } from "./folded-groups.js";
 import { NEW_MANAGER, useNewManagerDialog } from "./new-manager-dialog.js";
-import { AgentRun, SidebarAgentGroupsContext } from "./sidebar-agent-rows.js";
+import { AgentRun, SidebarAgentGroupsContext, standsUnderFold } from "./sidebar-agent-rows.js";
 import { sidebarHead } from "./sidebar-fold.js";
 import type { SidebarTasksControl } from "./sidebar-open.js";
 import type { SidebarRunsPlace } from "./sidebar-run.js";
@@ -238,14 +238,9 @@ export function SidebarManagers({
 
   const folded = folds.managersFolded;
   const shown = tasks.shown && inSight;
-  const openId = tasks.agentView.agentId;
 
   // The open Manager's row, and the Manager of the agent the window shows, stand under the head while the section is folded, as Pinned's open rows do.
-  const standing = sorted.filter(
-    (agent) =>
-      agent.id === openId ||
-      (groups.byManager.get(agent.id) ?? NO_TOPS).some((each) => each.id === groups.shown),
-  );
+  const standing = sorted.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
     <ReplayMask>
@@ -340,12 +335,12 @@ export function OtherAgents({
   runs: SidebarRunsPlace;
 }): React.JSX.Element | null {
   const phone = usePhoneRoom();
-  const { shown: shownId } = useContext(SidebarAgentGroupsContext);
+  const groups = useContext(SidebarAgentGroupsContext);
 
   if (agents.length === 0) return null;
   const folded = folds.folded(OTHER_AGENTS_FOLD);
   const shown = tasks.shown && inSight;
-  const standing = agents.filter((agent) => agent.id === shownId);
+  const standing = agents.filter((agent) => standsUnderFold(agent, groups));
 
   const rows = (tops: readonly ListedAgent[], drawnFolded: boolean) => (
     <ReplayMask>

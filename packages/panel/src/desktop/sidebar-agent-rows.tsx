@@ -92,6 +92,14 @@ function nestedUnder(manager: ListedAgent, groups: SidebarAgentGroups): readonly
   return groups.folded(manager.id) ? agents.filter((agent) => agent.id === groups.shown) : agents;
 }
 
+/** Whether a top row stands under its group's fold: the agent the window shows, or a Manager with that agent under it. Every folded list, and the walk, read this one rule. */
+export function standsUnderFold(agent: ListedAgent, groups: SidebarAgentGroups): boolean {
+  return (
+    agent.id === groups.shown ||
+    (groups.byManager.get(agent.id) ?? NONE).some((each) => each.id === groups.shown)
+  );
+}
+
 /** The rows a list draws of `tops`, its own agents in its order: each, then the agents nested under it where it is a Manager. */
 export function withNested(
   tops: readonly ListedAgent[],
