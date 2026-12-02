@@ -980,9 +980,6 @@ importers:
       '@electric-sql/pglite':
         specifier: 'catalog:'
         version: 0.5.17
-      '@orpc/contract':
-        specifier: 'catalog:'
-        version: 2.0.0-beta.44
       '@orpc/openapi':
         specifier: 'catalog:'
         version: 2.0.0-beta.44(crossws@0.4.12)

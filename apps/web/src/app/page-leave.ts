@@ -24,7 +24,7 @@ import type { AppPlatform } from "@repo/panel/app-platform";
 type LeaveAsk = Parameters<NonNullable<AppPlatform["unsavedWork"]>>[0];
 
 /** What leaving reaches of the page: its `beforeunload`. */
-export interface LeavingPage {
+interface LeavingPage {
   readonly addEventListener: (type: "beforeunload", listener: (event: Event) => void) => void;
   readonly removeEventListener: (type: "beforeunload", listener: (event: Event) => void) => void;
 }
@@ -38,7 +38,7 @@ export interface PageLeave {
   readonly leave: (go: () => void) => void;
 }
 
-export function pageLeave(page: LeavingPage): PageLeave {
+function pageLeave(page: LeavingPage): PageLeave {
   let standing: LeaveAsk;
   // Whether a description holds words not saved, which the panel asks nothing about before its own doors.
   let descriptionWords = false;
