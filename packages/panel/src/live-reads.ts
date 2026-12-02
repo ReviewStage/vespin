@@ -303,6 +303,9 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: repositoryPullRequestPartFollow(
     PULL_REQUEST_PART.VIEWED,
   ),
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: repositoryPullRequestPartFollow(
+    PULL_REQUEST_PART.CHANGES,
+  ),
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: repositoryPullRequestPartFollow(
     PULL_REQUEST_PART.REVIEW_OPTIONS,
   ),
@@ -396,6 +399,7 @@ const LIVE_KEY_IDS: Readonly<
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: repositoryPullRequestIds,
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: repositoryPullRequestIds,
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: repositoryPullRequestIds,
 };
@@ -438,6 +442,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION,
   LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
   LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+  LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
   LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
   LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS,
   LIVE_READ.TRANSCRIPT,
@@ -853,6 +858,10 @@ export const repositoryPullRequestPublishedQuery = (key: RepositoryPullRequestPa
 /** Which of a pull request's files the member marked viewed, by its repository and number. */
 export const repositoryPullRequestViewedQuery = (key: RepositoryPullRequestParams | undefined) =>
   liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED, repositoryPullRequestKeyIds(key));
+
+/** The changed files of a pull request named by its repository and number, as Files changed reads them under Instant surfaces. */
+export const repositoryPullRequestChangesQuery = (key: RepositoryPullRequestParams | undefined) =>
+  liveReadQuery(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES, repositoryPullRequestKeyIds(key));
 
 /** What the reviewer and label pickers offer of a pull request named by its repository and number. */
 export const repositoryReviewOptionsQuery = (key: RepositoryPullRequestParams | undefined) =>

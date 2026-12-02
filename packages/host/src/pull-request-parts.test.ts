@@ -12,13 +12,18 @@ import {
   AGENT_STATUS,
   type AgentPullRequest,
   type AgentStatus,
+  CHANGED_FILE_STATUS,
+  CHANGES_BOUNDS,
   CHECK_SUMMARY,
   type ListedAgent,
   MERGE_STATE,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import { REPOSITORY_PULL_REQUEST_CALL_FAILURE } from "@repo/features/pull-request-view";
+import {
+  REPOSITORY_PULL_REQUEST_CALL_FAILURE,
+  type RepositoryChangesAnswerView,
+} from "@repo/features/pull-request-view";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { listedAgentOf } from "@repo/features/task-list-live";
 import { Deferred, Duration, Effect, PubSub, Stream } from "effect";
@@ -293,7 +298,7 @@ type ToldPart = AppRepositoryPullRequestParts[keyof AppRepositoryPullRequestPart
 /** The pull request a window holds by its repository, in every part below. */
 const HELD = { workspaceId: WORKSPACE, repository: "acme/relay", number: 42 } as const;
 
-/** The account's disk as the held reads keep their answers on it, in memory, each read's answers by their name. */
+/** The account's disk as the held reads keep their answers on it, in memory, each read's answers by their name, one past its bound let go as the local database lets it go. */
 function memoryHeldKept(): HeldKeptStore {
   const rows = new Map<string, { readonly version: number; readonly json: string }>();
 
@@ -306,10 +311,29 @@ function memoryHeldKept(): HeldKeptStore {
 
         return row?.version === name.version ? row.json : undefined;
       }),
-    kept: (name, json) =>
-      Effect.sync(() => void rows.set(placeOf(name), { version: name.version, json })),
+    kept: (name, json, bound) =>
+      Effect.sync(() =>
+        json.length > bound.characters
+          ? void rows.delete(placeOf(name))
+          : void rows.set(placeOf(name), { version: name.version, json }),
+      ),
     forgotten: (name) => Effect.sync(() => void rows.delete(placeOf(name))),
   };
+}
+
+/** The pull request's changed files as the service answers them: `count` files, each a patch of `characters` characters. */
+function changedFiles(count: number, characters: number): RepositoryChangesAnswerView {
+  const files = Array.from({ length: count }, (_, at) => ({
+    path: `src/file-${at}.ts`,
+    previousPath: null,
+    status: CHANGED_FILE_STATUS.MODIFIED,
+    additions: 1,
+    deletions: 0,
+    patch: "+".repeat(characters),
+    omitted: null,
+  }));
+
+  return { pullRequest: { url: OWN, headSha: "a1b2c3d".padEnd(40, "0"), files, truncated: false } };
 }
 
 /** The parts of a pull request held by its repository over a fake service, each ask written down by its part, each part's telling kept by its read, its moves as `live` answers them, each part in `failing` failing, kept across a launch in `held` where it is given, every ask left unanswered where `silent`, and every ask refused as no longer the reader's to read where `denied`. */
@@ -321,6 +345,7 @@ function repositorySubject(
     readonly denied?: { denied: boolean };
     readonly refusing?: ReadonlySet<PullRequestPart>;
     readonly waiting?: ReadonlyMap<PullRequestPart, Deferred.Deferred<void>>;
+    readonly changes?: RepositoryChangesAnswerView;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -373,6 +398,7 @@ function repositorySubject(
           outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
           files: [],
         }),
+        changes: answering(PULL_REQUEST_PART.CHANGES, options.changes ?? changedFiles(1, 10)),
       },
       moved: {
         seal: (_key, poll, _userId, after) =>
@@ -395,6 +421,9 @@ function repositorySubject(
         [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: telling(
           LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
         ),
+        [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: telling(
+          LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+        ),
       },
     });
 
@@ -403,7 +432,7 @@ function repositorySubject(
 }
 
 it.effect(
-  "a pull request held by its repository is asked again as GitHub says it moved, its viewed marks only as its head moved with it, and nothing at the first answer",
+  "a pull request held by its repository is asked again as GitHub says it moved, its viewed marks and changed files only as its head moved with it, and nothing at the first answer",
   () =>
     Effect.gen(function* () {
       const { parts, asked, live } = yield* repositorySubject();
@@ -418,7 +447,10 @@ it.effect(
       asked.length = 0;
       live.set({ moved: [movedRow(9, "e4f5a6b")] });
       yield* nextPoll;
-      assert.deepEqual(asked.toSorted(), [...MOVING, PULL_REQUEST_PART.VIEWED].toSorted());
+      assert.deepEqual(
+        asked.toSorted(),
+        [...MOVING, PULL_REQUEST_PART.VIEWED, PULL_REQUEST_PART.CHANGES].toSorted(),
+      );
     }),
 );
 
@@ -466,6 +498,43 @@ it.effect(
       });
       assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), undefined);
     }),
+);
+
+/** The changed files read once before a relaunch, as `answer`, and what the window is told of them after it, before the service answers. */
+function changesAfterRelaunch(answer: RepositoryChangesAnswerView) {
+  return Effect.gen(function* () {
+    const held = memoryHeldKept();
+    const part = { part: PULL_REQUEST_PART.CHANGES, ...HELD } as const;
+    const before = yield* repositorySubject(new Set(), { held, changes: answer });
+    yield* Effect.scoped(Effect.andThen(before.parts.hold(part), settled));
+
+    const after = yield* repositorySubject(new Set(), { held, silent: true });
+    yield* after.parts.hold(part);
+    yield* settled;
+
+    return after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES);
+  });
+}
+
+it.effect(
+  "a pull request's changed files read before a relaunch are laid kept as a window holds them after, before the service answers",
+  () =>
+    Effect.gen(function* () {
+      const answer = changedFiles(2, 40);
+
+      assert.deepEqual(yield* changesAfterRelaunch(answer), {
+        [WORKSPACE]: { "acme/relay": { "42": { rows: answer, kept: true } } },
+      });
+    }),
+);
+
+it.effect("changed files past a kept answer's room are not kept, so they are read as before", () =>
+  Effect.gen(function* () {
+    // Note that three patches at the service's own bound each come to more than one kept answer's room.
+    const answer = changedFiles(3, CHANGES_BOUNDS.MAX_PATCH_CHARS);
+
+    assert.equal(yield* changesAfterRelaunch(answer), undefined);
+  }),
 );
 
 it.effect(
