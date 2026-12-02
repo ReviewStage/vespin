@@ -166,3 +166,54 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..a4484c7f2441b583c54ce0f505908f49
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+diff --git a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+index 589b6ccc3c68229cfa0eaf8abeb73724aaa6b66b..9bbc06a0b8d614d940e132c30d720c706c66cb6b 100644
+--- a/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/commonjs/components/helpers/prepareHeaderBarButtonItems.js
+@@ -38,7 +38,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/lib/module/components/helpers/prepareHeaderBarButtonItems.js b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+index 24bf271717a0876fee87c3f01f4a2707b481036a..da0e0145cdfc87816f1627c8e989d35b9beac793 100644
+--- a/lib/module/components/helpers/prepareHeaderBarButtonItems.js
++++ b/lib/module/components/helpers/prepareHeaderBarButtonItems.js
+@@ -33,7 +33,11 @@ const prepareMenu = (menu, index, side, path = '') => {
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`
+       };
+     })
+   };
+diff --git a/src/components/helpers/prepareHeaderBarButtonItems.ts b/src/components/helpers/prepareHeaderBarButtonItems.ts
+index 19ab7bcdcd0f6f23c0d9e1794144adefb459c6c5..d33161bb338d1b0519fb893641b0b5fd09d7d16e 100644
+--- a/src/components/helpers/prepareHeaderBarButtonItems.ts
++++ b/src/components/helpers/prepareHeaderBarButtonItems.ts
+@@ -48,7 +48,11 @@ const prepareMenu = (
+         xcassetName,
+         imageSource,
+         templateSource,
+-        menuId: `${currentPath}-${index}-${side}`,
++        // Vespin: the id carries the action's title as well as its place, because native
++        // hands back only the id, which is looked up in the items as they stand at the tap.
++        // A tap on a menu still open from before an update (Stop, where Run now stands)
++        // otherwise ran the new item at the same place; now it matches nothing.
++        menuId: `${currentPath}-${index}-${side}-${menuItem.title ?? ''}`,
+       };
+     }),
+   };
