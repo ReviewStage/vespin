@@ -256,8 +256,8 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
 /**
  * A card's head: a band across its top, as the panel's card stands its head
  * (#11892), tinted in the attention ink while the card needs the reader
- * (`need` or `reminder`) and in the well's fill otherwise, so the head alone
- * says which; on it the place's mark and name, one press that opens it,
+ * (`need` or `reminder`) and in a card's gray otherwise (`CARD`, the
+ * panel's well standing on its lifted card), so the head alone says which; on it the place's mark and name, one press that opens it,
  * VoiceOver hearing it as a link, the name semibold while something of it is
  * new; then why it needs the reader in copper (`need`), or a reminder come
  * due said with when it was for (`reminder`), and no acts; and a hairline
@@ -291,7 +291,8 @@ function FeedHead({
         modifiers={[
           padding({ horizontal: SPACE.EDGE, vertical: BAND_INSET }),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          background(asks ? colors.ATTENTION_TINT : colors.WELL),
+          // Note that a band that asks nothing stands on a card's fill rather than the panel's well, since the panel's band stands on a lifted card where ours stands on the page's own ground, which the well matches in the dark.
+          background(asks ? colors.ATTENTION_TINT : colors.CARD),
         ]}
       >
         <Button
@@ -389,7 +390,7 @@ export type FeedCardThread = {
 /**
  * One thread of the Inbox feed: its place heading it on a band across its
  * top (`FeedHead`), tinted in the attention ink while it needs the reader
- * and the well's fill otherwise, led by the place's mark (its task's status
+ * and a card's gray otherwise, led by the place's mark (its task's status
  * ring, or the Manager's face), its name semibold while something of it is
  * new, which opens the place (the task, or the Manager's chat), then why it
  * needs the reader in copper ("Asked you", "Mentioned you", "Reminder"), as
