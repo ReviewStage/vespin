@@ -138,9 +138,10 @@ env:
 # Back on Search with nothing typed, Recent lists the task just opened, as
 # Apple's search tabs list their recents. A compact window pushed the task on
 # Search's own stack, whose tab, tapped again, pops back to the field still
-# holding the words, as an iPad's sidebar row goes back from its detail; the
-# Duo's regular one opened it on Tasks and ended the search, so its Search
-# place stands with the field empty. Note that an iPad's
+# holding the words; an iPad's Search keeps the words, and the result open
+# beside them, as Mail keeps its search and message; the Duo's regular one
+# opened it on Tasks and ended the search, so its Search place stands with
+# the field empty. Note that an iPad's
 # Search is its sidebar's row, above Tasks rather than beside it, so it is
 # picked as `tab.yaml` picks a place.
 - runFlow:

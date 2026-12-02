@@ -228,7 +228,7 @@ type SearchPicked = {
 /** Search's root's own navigation on an iPad, whose stack says how many pages stand over it and tells when its transition back in ends. */
 type SearchRootNavigation = NativeStackNavigationProp<Record<string, undefined>>;
 
-/** Search's root's navigation while it stands on an iPad, kept by its page (`SearchPageScreen`), for a pick from the list column, which stands outside every route, to read its stack. */
+/** Search's root's navigation on an iPad, kept by its page (`SearchPageScreen`), for a pick from the list column, which stands outside every route, to read its stack. */
 let searchRoot: SearchRootNavigation | null = null;
 
 /**
@@ -1080,13 +1080,9 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
 
   useFocusEffect(useCallback(() => pick(undefined), [pick]));
 
-  // Note that the root keeps its navigation for the list column's picks while it stands, and lets it go as it leaves, so a pick never reads a root that is gone.
+  // Note that the root keeps its navigation for the list column's picks and never lets it go, because the stack rests a root covered by two pages (`COVERED_SCREENS_REST`), which runs its effects' cleanups while it still stands under them, and a pick from there pushed over the old pages rather than replacing them. A root stands as long as its stack does, and the next one to mount keeps its own.
   useEffect(() => {
     searchRoot = navigation;
-
-    return () => {
-      if (searchRoot === navigation) searchRoot = null;
-    };
   }, [navigation]);
 
   return (
