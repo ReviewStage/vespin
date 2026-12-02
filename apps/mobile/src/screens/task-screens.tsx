@@ -150,12 +150,12 @@ import {
   GLYPH,
   type Glyph,
   glyphSymbol,
+  isMenuEntry,
   KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
-  ListColumn,
   type ListLook,
   ListRow,
   ListSection,
@@ -211,12 +211,13 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
   type ReactElement,
   type ReactNode,
+  useCallback,
   useContext,
   useDeferredValue,
   useEffect,
@@ -248,12 +249,13 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
-import { TabColumns, useListOverEmptyPage } from "../split-columns.js";
+import { TabColumns } from "../split-columns.js";
 import {
+  landOn,
   SPLIT_TAB,
+  useHandings,
   useHandToSplit,
-  usePickInPlace,
-  useSplitPicked,
+  useLanded,
   useSplitSelection,
 } from "../split-route.js";
 import { useSurfaceOpen } from "../surface-open.js";
@@ -608,6 +610,31 @@ function barSubmenu(submenu: RowSubmenu): BarMenu {
       destructive: action.tone === ROW_ACTION_TONE.DESTRUCTIVE,
       onPress: action.onPress,
     })),
+  };
+}
+
+/**
+ * A bar's menu as a long press holds it, such as the list's View options in
+ * My tasks' menu: its choices, its groups' choices after them, and its menus
+ * and its groups' menus within it, each as a menu of its own; none while the
+ * bar's stands dimmed.
+ */
+function rowSubmenuOf(menu: BarMenu): RowSubmenu | undefined {
+  if (menu.disabled === true) return undefined;
+
+  const groups = menu.groups ?? [];
+
+  const within = [
+    ...(menu.submenus ?? []),
+    ...groups.flatMap((group) => group.items.filter(isMenuEntry)),
+  ];
+
+  return {
+    label: menu.label,
+    symbol: menu.symbol,
+    choices: [...menu.choices, ...groups.flatMap((group) => group.choices ?? [])],
+    submenus: within.flatMap((submenu) => present(rowSubmenuOf(submenu))),
+    actions: rowActions(menu.actions),
   };
 }
 
@@ -1408,6 +1435,7 @@ function MyTasksSection({
   hold,
   count,
   foldable,
+  viewOptions,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
@@ -1415,6 +1443,8 @@ function MyTasksSection({
   readonly count: number;
   /** Whether anything stands under it to fold away, an empty section of the member's included, so a fold shut while it counted nothing can still be opened. */
   readonly foldable: boolean;
+  /** The list's View options, where no bar of the list's holds them, as an iPad's sidebar, which holds the tree beside the task (`TasksPage`); none elsewhere. */
+  readonly viewOptions?: RowSubmenu | undefined;
 }) {
   const make = listing.placing.newSection;
 
@@ -1427,10 +1457,16 @@ function MyTasksSection({
           onPress: () => askNewSection({ newSection: make }),
         };
 
+  // Note that View options stands in a group of its own after New section, as the desktop's Tasks head stands its View options button beside its +.
+  const menu = [
+    ...(act === undefined ? [] : [[{ ...act, tone: ROW_ACTION_TONE.NEUTRAL }]]),
+    ...(viewOptions === undefined ? [] : [[viewOptions]]),
+  ];
+
   return (
     <ListSection
       title={listing.tree.tasksHead}
-      menu={act === undefined ? undefined : [[{ ...act, tone: ROW_ACTION_TONE.NEUTRAL }]]}
+      menu={menu.length === 0 ? undefined : menu}
       count={count}
       foldable={foldable}
       folded={foldable && hold.tasksFolded}
@@ -1570,6 +1606,27 @@ function treeEmpty(tree: TaskTree): boolean {
   return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
+/**
+ * What a list drawing the tree holds as tasks land at its top
+ * (`RowList`'s `newAbove`): the tree's tasks in its order and those its
+ * folds show, so a task landing at the top holds a reader scrolled down it
+ * where they read and says how many landed, a change of workspace counting
+ * none; the Tasks list's and an iPad's sidebar's alike.
+ */
+function useTreeNewAbove(listing: TasksListing, hold: TreeHold) {
+  const { tree } = listing;
+  const workspaceId = listing.workspace?.id;
+
+  return useMemo(
+    () => ({
+      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+      shown: shownTaskIds(tree, hold),
+      narrowing: [workspaceId],
+    }),
+    [tree, hold, workspaceId],
+  );
+}
+
 type TasksTreeProps = {
   readonly listing: TasksListing;
   /** The parents opened and groups folded, held by the Tasks tab's root screen. */
@@ -1596,15 +1653,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
   const found = listing.found;
 
-  // Note that a task landing at the top of the list holds a reader scrolled down it where they read and says how many landed, a change of workspace counting none.
-  const newAbove = useMemo(
-    () => ({
-      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
-      shown: shownTaskIds(tree, hold),
-      narrowing: [listing.workspace?.id],
-    }),
-    [tree, hold, listing.workspace?.id],
-  );
+  const newAbove = useTreeNewAbove(listing, hold);
 
   if (search.trim() !== "") {
     if (found.length === 0) {
@@ -1663,9 +1712,12 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 function TreeSections({
   listing,
   hold,
+  viewOptions,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
+  /** The list's View options for My tasks' menu, where no bar of the list's holds them, as an iPad's sidebar (`MyTasksSection`). */
+  readonly viewOptions?: RowSubmenu | undefined;
 }) {
   const { tree } = listing;
 
@@ -1690,6 +1742,7 @@ function TreeSections({
         hold={hold}
         count={underMyTasks}
         foldable={underMyTasksAny}
+        viewOptions={viewOptions}
       />
       {/* Note that the groups under My tasks stand in a run of their own, so the first stands right under its head with no rule between them. */}
       {myTasksFolded ? null : (
@@ -3768,7 +3821,10 @@ function OverviewPage({
   drawn,
   chrome,
   onHeadUnderBar,
+  opened = true,
 }: {
+  /** Whether the reader opened the task, which keeps it among Search's Recent; false for one the page stands on by itself, as Tasks lands on its most recent (`TasksPage`). */
+  readonly opened?: boolean | undefined;
   /** What the page holds of its description edited in place, its section editing it where a tap on its words starts; none edits it in the sheet. */
   readonly chrome?: InlineChrome | undefined;
   /** Told whether the task's head has scrolled under the bar, so a pushed page's bar names the task then; none where the bar keeps its path. */
@@ -3791,7 +3847,11 @@ function OverviewPage({
   const openCommentThread = useOpenCommentThread();
   const { task, document } = overview;
   useScreenActivity((workspaces) => taskActivity(task, workspaces));
-  useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
+  useNoteOpened(
+    opened
+      ? { kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId }
+      : undefined,
+  );
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
   const threads = useTaskComments(task.id);
@@ -4000,12 +4060,14 @@ function timedStatusDoors(
  * sub-task as glyphs and its ⋯; Select a task with none picked, and the
  * reading state or Task not found for one not read. Its status set and its
  * delete ask through `doors`, the list beside it, so it asks once for both;
- * its agents' Archive asks by their rows.
+ * its agents' Archive asks by their rows. It reads the task as it opens
+ * only where the reader `opened` it.
  */
 function useTaskDetail(
   selected: string | undefined,
   doors: TaskDetailDoors,
   chrome: InlineChrome,
+  opened = true,
 ): TaskDetail {
   const newSubTask = useNewSubTask();
   const newAgent = useNewAgent();
@@ -4022,8 +4084,9 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
-  useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
+  // Note that a task the page stands on that the reader never picked, as Tasks opens on its most recent, is neither read nor counted as opened (`TasksPage`).
+  useTaskReadOnOpen(opened ? overview?.task.id : undefined);
+  useSurfaceOpen(selected === undefined || !opened ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
     overview !== undefined ? (
@@ -4035,6 +4098,7 @@ function useTaskDetail(
           asking={asking}
           drawn={drawn}
           chrome={chrome}
+          opened={opened}
         />
       </InlineFoot>
     ) : selected === undefined ? (
@@ -4149,22 +4213,160 @@ function TasksSplitScreen({
 }
 
 /**
- * The task tree in an iPad's middle column, beside the sidebar and the
- * picked task: the list read once above the split view
- * (`SidebarTasksProvider`), the task Tasks' root picked standing selected,
- * and a pick handed to that root.
+ * The task the Tasks place opens on with none picked, as Mail and Notes
+ * open on the most recent item: the one the tree lists that was saved last;
+ * none while it lists none.
  */
-export function TasksListColumn() {
-  const shared = useContext(SharedTasksContext);
-  const selected = useSplitPicked(SPLIT_TAB.TASKS);
-  const pick = usePickInPlace(SPLIT_TAB.TASKS);
+function mostRecentTask(tree: TaskTree): string | undefined {
+  let recent: TaskSummary | undefined;
 
-  if (shared === undefined)
-    throw new Error("An iPad's task list stands under SidebarTasksProvider.");
+  for (const group of treeGroups(tree)) {
+    for (const { task } of group.rows) {
+      if (recent === undefined || task.updatedAt > recent.updatedAt) recent = task;
+    }
+  }
 
-  const list = tasksListColumn(shared.screen, shared.hold, selected, pick);
+  return recent?.id;
+}
 
-  return <ListColumn view={list.view} bar={list.bar} />;
+/**
+ * Picks the most recent task while the Tasks place stands in front with
+ * none picked, so the sidebar stands it selected as it would a press.
+ * Note that it picks only while the root is in front, because a pick from
+ * behind a page pushed over it goes back to the root (`useSplitSelection`).
+ */
+function useOpenOnMostRecent(
+  selected: string | undefined,
+  recent: string | undefined,
+  select: (id: string) => void,
+): void {
+  const latest = useRef(select);
+
+  useEffect(() => {
+    latest.current = select;
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      if (selected === undefined && recent !== undefined) latest.current(recent);
+    }, [selected, recent]),
+  );
+}
+
+/** A task picked beside the sidebar's tree, the workspace it was picked in, and how many links the tab had been handed then (`useHandings`). */
+type PickMadeIn = {
+  readonly id: string | undefined;
+  readonly workspaceId: string | undefined;
+  readonly handings: number;
+};
+
+/** Whether the tree lists a task, in any of its groups. */
+function treeHolds(tree: TaskTree, taskId: string): boolean {
+  return treeGroups(tree).some((group) => group.rows.some(({ task }) => task.id === taskId));
+}
+
+/**
+ * The task picked beside the sidebar's tree, or none while it stands aside:
+ * picked in another workspace than the one standing, which lists it
+ * nowhere, and no link having handed it since, so the page never stands an
+ * old workspace's task beside the new one's tree. Note that the pick itself
+ * is kept, so a switch back, as a refused move puts the workspace back,
+ * stands it again, and a link naming it opens it at once; a pick made before
+ * the workspace is read is taken as made in the first one read.
+ */
+function useSelectedInWorkspace(
+  selected: string | undefined,
+  workspaceId: string | undefined,
+  tree: TaskTree,
+) {
+  const handings = useHandings(SPLIT_TAB.TASKS);
+
+  const [madeIn, setMadeIn] = useState<PickMadeIn>({ id: selected, workspaceId, handings });
+
+  useEffect(() => {
+    const stale =
+      madeIn.id !== selected ||
+      madeIn.handings !== handings ||
+      (madeIn.workspaceId === undefined && workspaceId !== undefined);
+
+    if (stale) setMadeIn({ id: selected, workspaceId, handings });
+  }, [selected, workspaceId, handings, madeIn]);
+
+  const aside =
+    selected !== undefined &&
+    madeIn.id === selected &&
+    madeIn.handings === handings &&
+    madeIn.workspaceId !== undefined &&
+    workspaceId !== undefined &&
+    madeIn.workspaceId !== workspaceId &&
+    !treeHolds(tree, selected);
+
+  return aside ? undefined : selected;
+}
+
+/**
+ * The Tasks place on an iPad, as the desktop stands a task beside its
+ * sidebar (Dean's P1, Dec 1, 2026): the task picked in the sidebar's tree,
+ * alone in the page column of the system's split view, its list column
+ * standing aside at no width while Tasks stands (`useListStandsAside`), so
+ * the tree is drawn, and a task stands selected, in the sidebar alone. With
+ * none picked, it opens on the most recent task, as Mail and Notes open on
+ * the most recent item, standing it selected but neither reading it nor
+ * counting it opened until the reader picks it, so nothing loses its unread
+ * mark by Tasks landing on it. Its bar leads as the first content column's:
+ * Show Sidebar while the sidebar is folded, then New task's compose
+ * (`useDetailColumnBar`), then the task's path, its acts, and its ⋯; a page
+ * it opens, such as an agent's or a pull request's, is pushed on the tab's
+ * stack in the same column, and Back comes back to the task. Its search
+ * goes to Search, as the desktop's sidebar holds none, and its View options
+ * to My tasks' menu in the sidebar, as the desktop's Tasks head holds them.
+ */
+function TasksPage({
+  selected,
+  select,
+  screen,
+}: {
+  readonly selected: string | undefined;
+  readonly select: (id: string) => void;
+  readonly screen: TasksScreenState;
+}) {
+  const chrome = useInlineChrome();
+  const { tree, workspace } = screen.listing;
+  const recent = mostRecentTask(tree);
+  const current = useSelectedInWorkspace(selected, workspace?.id, tree);
+  // The task Tasks opened on by itself, which stands selected but unread until the reader picks it or another.
+  const landed = useLanded(SPLIT_TAB.TASKS);
+  const opened = current !== undefined && current !== landed;
+  const { detail, detailBar } = useTaskDetail(current ?? recent, screen.listing, chrome, opened);
+  const pageBar = useDetailColumnBar(detailBar);
+  const build = useSplitBuild();
+  const status = useTasksReadStatus();
+  // Note that a list its tab has not yet read says it is reading, as the Tasks list said, never that the workspace holds no task.
+  const read = useWholeListRead() ? status : TASKS_READ.READING;
+
+  // Note that Tasks lands only with nothing picked, so a pick standing aside in another workspace is kept for a switch back, the page standing the most recent task unpicked meanwhile.
+  useOpenOnMostRecent(selected, recent, (id) => {
+    select(id);
+    landOn(SPLIT_TAB.TASKS, id);
+  });
+
+  // Note that with no task to stand on, the page says why, as the Tasks list said in its column: reading, a read that failed with Try again, or no tasks.
+  const empty =
+    current === undefined && recent === undefined
+      ? (notRead(read, screen.refreshTasks) ?? (
+          <EmptyState title={WORDS.NO_TASKS} symbol={GLYPH.TASK} />
+        ))
+      : undefined;
+
+  return (
+    <InlineSplitView
+      build={build}
+      sidebar={null}
+      detail={empty ?? detail}
+      detailBar={pageBar}
+      chrome={chrome}
+    />
+  );
 }
 
 /** The Tasks list's state an iPad reads once for every tab, its sidebar's tasks and the Tasks tab alike. */
@@ -4188,8 +4390,18 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
+  const newAbove = useTreeNewAbove(screen.listing, hold);
 
-  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} /> };
+  const tasks = {
+    newAbove,
+    sections: (
+      <TreeSections
+        listing={screen.listing}
+        hold={hold}
+        viewOptions={rowSubmenuOf(screen.viewMenu)}
+      />
+    ),
+  };
 
   return (
     <SharedTasksContext value={shared}>
@@ -4204,7 +4416,9 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
 
 /**
  * The Tasks tab's root screen on an iPad: the list the tabs' layout reads
- * once (`SidebarTasksProvider`), laid out by the window's size class, its
+ * once (`SidebarTasksProvider`), laid out by the window's size class, the
+ * picked task alone beside the sidebar's tree in a regular window
+ * (`TasksPage`), and the tree a compact one stands with no sidebar, its
  * questions asked by the layout.
  */
 function TasksSharedRoot() {
@@ -4212,15 +4426,12 @@ function TasksSharedRoot() {
   const sizeClass = useWindowSizeClass();
   const { selected, select } = useSplitSelection(SPLIT_TAB.TASKS);
 
-  // Note that an upright iPad brings the tree over the page while no task is picked, rather than standing No task selected alone at the window's width.
-  useListOverEmptyPage(selected === undefined);
-
   if (shared === undefined) throw new Error("An iPad's Tasks stands under SidebarTasksProvider.");
 
   const { screen, hold } = shared;
 
   return sizeClass === WINDOW_SIZE_CLASS.REGULAR ? (
-    <TasksSplitScreen selected={selected} select={select} screen={screen} hold={hold} />
+    <TasksPage selected={selected} select={select} screen={screen} />
   ) : (
     <TasksStackList screen={screen} hold={hold} />
   );

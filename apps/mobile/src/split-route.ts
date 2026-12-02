@@ -47,9 +47,60 @@ function told(): void {
   for (const listener of listeners) listener();
 }
 
-/** Keeps a tab's pick, or lets it go, telling whoever hears it. */
+/**
+ * Each tab's item its root stands on by itself, no reader having picked it,
+ * as an iPad's Tasks opens on its most recent task: it stands selected but
+ * reads nothing (`useLanded`) for as long as it is the tab's pick, and goes
+ * once the reader picks it again, a link hands it to the tab, or the tab's
+ * pick moves off it.
+ */
+const landings = new Map<SplitTab, string>();
+
+/** Lets a tab's landing go, telling whoever hears it. */
+function letLandingGo(tab: SplitTab): void {
+  if (landings.delete(tab)) told();
+}
+
+/** Lets a tab's landing go where it is the item the reader just chose, a pick of the very item it lands on or a link handed to it. */
+function chosen(tab: SplitTab, id: string): void {
+  if (landings.get(tab) === id) letLandingGo(tab);
+}
+
+/** How many items links have handed each tab (`useHandToSplit`), so its root can tell a link's open of the item it stands on from that item standing there before. */
+const handings = new Map<SplitTab, number>();
+
+/** How many items links have handed a tab so far, which moves with each link handed it, the same item again included. */
+export function useHandings(tab: SplitTab): number {
+  return useSyncExternalStore(subscribe, () => handings.get(tab) ?? 0);
+}
+
+/** Keeps the item a tab's root just picked by itself as its landing (`landings`). Note that it is kept after the root's own pick, which lets the landing before it go. */
+export function landOn(tab: SplitTab, id: string): void {
+  landings.set(tab, id);
+  told();
+}
+
+/** The item a tab's root stands on by itself (`landOn`); none once the reader chose it or the tab's pick moved off it. */
+export function useLanded(tab: SplitTab): string | undefined {
+  return useSyncExternalStore(subscribe, () => landings.get(tab));
+}
+
+/**
+ * Keeps a tab's pick, or lets it go, telling whoever hears it. Note that a
+ * landing goes as the pick moves off it, only once the new pick lands,
+ * because a landing let go while it still stood selected read it, as a pick
+ * under a page pushed over the root lands only once the pop has ended.
+ */
 function keepPick(tab: SplitTab, id: string | undefined): void {
-  if (picked.get(tab) === id) return;
+  const landing = landings.get(tab);
+
+  if (landing !== undefined && landing !== id) landings.delete(tab);
+
+  if (picked.get(tab) === id) {
+    if (landing !== landings.get(tab)) told();
+
+    return;
+  }
 
   if (id === undefined) picked.delete(tab);
   else picked.set(tab, id);
@@ -78,6 +129,9 @@ export function usePickInPlace(tab: SplitTab): (id: string) => void {
   return useCallback(
     (id) => {
       const pick = rootPicks.get(tab);
+
+      // Note that a reader's pick of the item the root landed on lets the landing go, so a tap on the landed row reads it (`RowFrame`'s own tap on the sidebar's selected row); a pick of another lets it go only once it lands (`keepPick`).
+      chosen(tab, id);
 
       if (pick !== undefined) return pick(id);
 
@@ -152,11 +206,15 @@ export function useSplitSelection(tab: SplitTab, pushed = false): UseSplitSelect
       const shown = selected ?? picked.get(tab);
 
       if (shown === undefined) return;
+
+      // Note that an item the root landed on by itself is never pushed, since no reader opened it, so the window stands its list instead, as it does with nothing picked.
+      const landed = landings.get(tab) === shown;
       // Note that the item now stands pushed over the list, so the tab no longer holds it beside the list.
       keepPick(tab, undefined);
 
       if (selected !== undefined) router.setParams({ selected: undefined });
-      router.push(itemRoute(tab, shown));
+
+      if (!landed) router.push(itemRoute(tab, shown));
     }, [beside, selected, router, tab]),
   );
 
@@ -221,8 +279,13 @@ export function useHandToSplit(tab: SplitTab, id: string | undefined): boolean {
   // Note that the hand-off runs as a focus effect rather than on a read of focus, as the roots hear theirs (#9516), so a screen behind never redraws on a page pushed over it or popped.
   useFocusEffect(
     useCallback(() => {
-      if (handing && id !== undefined)
-        router.dismissTo({ pathname: tab, params: { selected: id } });
+      if (!handing || id === undefined) return;
+
+      // Note that a link handed to the tab is the reader's open, so one naming the item the root landed on lets the landing go, as a pick of it does, and it is counted, so a root standing that item aside sees it opened anew.
+      chosen(tab, id);
+      handings.set(tab, (handings.get(tab) ?? 0) + 1);
+      told();
+      router.dismissTo({ pathname: tab, params: { selected: id } });
     }, [handing, router, tab, id]),
   );
 

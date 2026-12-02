@@ -92,6 +92,7 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 - takeScreenshot: task
 # Search finds the task by its name; `search.yaml` walks it. Note that it

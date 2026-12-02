@@ -60,22 +60,27 @@ onFlowComplete:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
-      # Tasks, picked in the sidebar, uncovers its tree over its page, which
-      # has no task picked (`tab.yaml`).
+      # Tasks, whose tree stands in the sidebar, opens on the most recent
+      # task in the page column; upright, the sidebar stands over it once
+      # shown to see the tree (`tab.yaml`), which keeps the page out of the
+      # tree's reach under it, so its rows are what is waited for.
       - runFlow:
           file: subflows/tab.yaml
           env:
             TAB: Tasks
-      - assertVisible: "Pinned"
-      - assertNotVisible: "No task selected"
+      - extendedWaitUntil:
+          visible: "Pinned"
+          timeout: 20000
       - takeScreenshot: portrait-tasks
-      # A task picked in the tree opens at the page's whole width, the tree
-      # stepping aside. Note that the row stands under Launch, below the
-      # column's foot, so the column is scrolled to it (`open-row.yaml`).
+      # A task picked in the tree opens at the page's whole width, the
+      # sidebar stepping aside. Note that the row stands under Launch, below
+      # the sidebar's foot, so the sidebar is shown and scrolled to it
+      # (`open-row.yaml`'s `SIDEBAR`).
       - runFlow:
           file: subflows/open-row.yaml
           env:
             ROW: "Teammate invitations"
+            SIDEBAR: "true"
       - assertVisible: "Agents"
       - waitForAnimationToEnd:
           timeout: 5000

@@ -17,12 +17,13 @@ import {
   WorkspaceSwitcherItem,
   WorkspaceSwitcherRow,
 } from "@repo/ui-native";
-import { useIsFocused, useRouter, useSegments } from "expo-router";
+import { type Href, useIsFocused, useRouter, useSegments } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useDmsBadge } from "../agents/use-dms.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
 import { useInboxFeedOn, useInboxTabBadge } from "../inbox/use-inbox-feed.js";
+import { listStandsAside } from "../place-standing.js";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
 import { useSidebarTasks } from "../sidebar-tasks.js";
@@ -54,25 +55,30 @@ const SIDEBAR_PLACE = {
 
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
+/** The place each of the sidebar's place rows opens, its tab and its root route, by the row's id; the call, a task, and an agent open none. */
+const PLACE_ROUTES: ReadonlyMap<string, { readonly tab: IosTab; readonly route: Href }> = new Map([
+  [SIDEBAR_PLACE.SEARCH, { tab: IOS_TAB.SEARCH, route: "/search" }],
+  [SIDEBAR_PLACE.INBOX, { tab: IOS_TAB.INBOX, route: "/inbox" }],
+  [SIDEBAR_PLACE.DMS, { tab: IOS_TAB.DMS, route: "/dms" }],
+  [SIDEBAR_PLACE.TASKS, { tab: IOS_TAB.TASKS, route: SPLIT_TAB.TASKS }],
+  [SIDEBAR_PLACE.AUTOMATIONS, { tab: IOS_TAB.AUTOMATIONS, route: "/automations" }],
+]);
+
 /**
- * Where a pick in an iPad's sidebar steps it aside to, by the row picked: a
- * place's list, over its page, as Mail's mailboxes give way to a mailbox's
- * messages; the page, for the call, a task, or an agent; and for the Inbox
- * while its feed stands alone in the page column, its list column aside at
- * no width, the page, beside the sidebar in a wide window.
+ * Where a pick in an iPad's sidebar steps it aside to, by where the row
+ * picked opens: a place's own row, to its list over its page, as Mail's
+ * mailboxes give way to a mailbox's messages; any other row, to the page,
+ * a task opening on Tasks, and the call pushed over the place standing;
+ * and either, where the place stands its list column
+ * aside at no width (`listStandsAside`), Tasks, whose tree the sidebar
+ * holds, and the Inbox while its feed stands alone in the page column, to
+ * the page, beside the sidebar in a wide window, so a pick in Tasks' tree
+ * keeps the tree beside the task.
  */
-function sidebarStep(id: string, feedOn: boolean): SidebarStep {
-  switch (id) {
-    case SIDEBAR_PLACE.SEARCH:
-    case SIDEBAR_PLACE.DMS:
-    case SIDEBAR_PLACE.TASKS:
-    case SIDEBAR_PLACE.AUTOMATIONS:
-      return SIDEBAR_STEP.LIST;
-    case SIDEBAR_PLACE.INBOX:
-      return feedOn ? SIDEBAR_STEP.LIST_ASIDE : SIDEBAR_STEP.LIST;
-    default:
-      return SIDEBAR_STEP.PAGE;
-  }
+function sidebarStep(opensIn: IosTab | undefined, ownRow: boolean, feedOn: boolean): SidebarStep {
+  if (listStandsAside(opensIn, feedOn)) return SIDEBAR_STEP.LIST_ASIDE;
+
+  return ownRow ? SIDEBAR_STEP.LIST : SIDEBAR_STEP.PAGE;
 }
 
 /** Each place's name, as the panel's sidebar names it. */
@@ -141,6 +147,27 @@ function useSidebarHere(): string | undefined {
 }
 
 /**
+ * The row a press opened a page from without picking it, such as the call
+ * standing, or Tasks' row, which stands the task picked selected rather than
+ * itself, handed to the sidebar's list for one render and then let go, so
+ * the list stands what is picked again. Note that the system's list keeps
+ * the row it was pressed on selected and lets it go only when the selection
+ * it is handed changes, as `RowList`'s pick list echoes its picks, so a row
+ * the sidebar never stood selected kept the system's selection and took no
+ * second press once its page was gone back from (manager-chat-dock.yaml,
+ * #11719's run 46764462093).
+ */
+function useOpenedEcho(): readonly [string | undefined, (id: string) => void] {
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (opened !== undefined) setOpened(undefined);
+  }, [opened]);
+
+  return [opened, setOpened];
+}
+
+/**
  * An iPad's sidebar, the first column of the system's split view at the
  * root, as the panel's sidebar stands beside its pages: the workspace
  * switcher heading it, its menu holding the workspaces, Manage, and the
@@ -164,34 +191,48 @@ export function AppSidebarPane() {
   const call = useStandingCallCard();
   const pickTask = usePickInPlace(SPLIT_TAB.TASKS);
   const feedOn = useInboxFeedOn();
+  const standing = iosTabOfGroup(tabGroupOf(useSegments()));
+  // The row a press opened a page from without picking it, the call's or Tasks', handed to the list for one render (`useOpenedEcho`).
+  const [opened, echoOpened] = useOpenedEcho();
 
   const go = (id: string) => {
-    // Note that a pick, a place's or a task's, steps the sidebar aside where it stands over the page or the list, as Mail's mailboxes do; the Inbox feed stands no list (`useFeedStandsAlone`), so a wide window keeps the sidebar beside it.
-    stepSidebarAside(sidebarStep(id, feedOn));
+    const place = PLACE_ROUTES.get(id);
 
-    switch (id) {
-      case SIDEBAR_PLACE.CALL:
-        return call?.open();
-      case SIDEBAR_PLACE.SEARCH:
-        return router.navigate("/search");
-      case SIDEBAR_PLACE.INBOX:
-        return router.navigate("/inbox");
-      case SIDEBAR_PLACE.DMS:
-        return router.navigate("/dms");
-      case SIDEBAR_PLACE.TASKS:
-        return router.navigate(SPLIT_TAB.TASKS);
-      case SIDEBAR_PLACE.AUTOMATIONS:
-        return router.navigate("/automations");
+    // Note that a pick, a place's or a task's, steps the sidebar aside where it stands over the page or the list, as Mail's mailboxes do; Tasks and the Inbox feed stand no list (`useListStandsAside`), so a wide window keeps the sidebar beside them.
+    const stepAside = (opensIn: IosTab | undefined) =>
+      stepSidebarAside(sidebarStep(opensIn, place !== undefined, feedOn));
+
+    if (id === SIDEBAR_PLACE.CALL) {
+      stepAside(standing);
+      echoOpened(id);
+
+      return call?.open();
+    }
+
+    // Note that a press on the place standing takes it back to its root, the pages pushed over it gone, as a press on the tab in front does in iPadOS, since the sidebar is the app's tab bar; a press on another place opens it as it was left.
+    if (place !== undefined) {
+      stepAside(place.tab);
+
+      // Note that Tasks' row stands its picked task selected rather than itself, so its press is handed back as an opened row's is, letting the list stand the task again and take the row's next press.
+      if (id === SIDEBAR_PLACE.TASKS) echoOpened(id);
+
+      return place.tab === standing ? router.dismissTo(place.route) : router.navigate(place.route);
     }
 
     // Note that a task opens beside the sidebar on Tasks, picked through Tasks' root as its list column picks it, or opening Tasks on it from another place.
+    stepAside(IOS_TAB.TASKS);
     pickTask(id);
   };
 
   return (
     <SidebarColumn
       view={
-        <RowList look={LIST_LOOK.SIDEBAR} selected={here} onSelect={go}>
+        <RowList
+          look={LIST_LOOK.SIDEBAR}
+          selected={opened ?? here}
+          onSelect={go}
+          newAbove={tasks?.newAbove}
+        >
           {/* Note that the workspace heads the sidebar, as the panel's does, its menu holding the workspaces, Manage, and the account's Settings; New task's compose leads the list's bar instead (`ListComposeContext`), so it stands in one place whether the sidebar stands or not. */}
           {switcher === undefined ? null : <WorkspaceSwitcherRow {...switcher} />}
           <ListSection>

@@ -66,28 +66,19 @@ env:
 # Opened as a reader opens it, from the agent's row on its task's page, so
 # the time from the tap to the page's first frame can be read from the run's
 # recording: the first frame drawn must be the newest row, as above. Note
-# that the task is done, so it stands in the Tasks list's search rather than
-# its rows, which leave a settled task out; the search is reached as
-# `tasks.yaml` reaches it: a compact window's Search button
-# (`list-search.yaml`), and the field itself in a split view's sidebar.
+# that the task is done, so it stands in a search rather than the tree's
+# rows, which leave a settled task out: the Tasks list's on an iPhone, and
+# Search on an iPad, whose tree stands in its sidebar with no field of its
+# own (`task-open.yaml`).
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
 - runFlow:
-    file: subflows/tab.yaml
+    file: subflows/task-open.yaml
     env:
-      TAB: Tasks
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- tapOn: "Search tasks"
-- inputText: "rounding"
-- assertVisible: "Ledger rounding"
-- tapOn: "Ledger rounding"
+      WORDS: rounding
+      TASK: Ledger rounding
 - extendedWaitUntil:
     visible: "Created by .*"
     timeout: 20000

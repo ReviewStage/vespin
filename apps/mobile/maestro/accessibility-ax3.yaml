@@ -86,6 +86,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 # Note that on an iPad the page is scrolled well inside its trailing side (`BESIDE`), since at this size the list column widens past the window's middle, where a scroll moved the list instead.
 - runFlow:

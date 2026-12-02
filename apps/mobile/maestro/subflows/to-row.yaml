@@ -1,4 +1,4 @@
-# to-row.yaml -- scrolls the list down to the row `ROW` names and lets it settle, clear of the tab bar; a row above is scrolled back to first.
+# to-row.yaml -- scrolls the list down to the row `ROW` names and lets it settle, clear of the tab bar; a row above is scrolled back to first; with `SIDEBAR` true, a row of Tasks' tree, in an iPad's sidebar.
 #
 # Note that an iPad's list is a column beside the page it opens, and
 # Maestro's scroll swipes at the window's middle, on that page, which never
@@ -11,8 +11,10 @@
 # landscape, the column runs from 27% to 54%, so it swipes at 40%, where a
 # swipe at 15% drew the sidebar up instead (vjc5r4). No one fraction holds
 # both, since a hidden sidebar's column ends where a standing one's starts.
-# The way is chosen by the device, `FLOATING_TABS` naming an iPad, as
-# `tab.yaml`'s is. A scroll at the middle waits up to a minute rather than
+# A row of Tasks' tree, which an iPad draws in its sidebar alone, beside
+# the task rather than in a list column (`SIDEBAR`), is reached in the
+# sidebar instead (`tree-row.yaml`). The way is chosen by the device,
+# `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is. A scroll at the middle waits up to a minute rather than
 # Maestro's 20 seconds, because at the largest text size each row is near a
 # window tall, and the Inbox's invite recording row, below the Manager's
 # threads, ran a scroll out of its time before it showed
@@ -20,6 +22,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDEBAR: ${SIDEBAR || 'false'}
 ---
 - runFlow:
     when:
@@ -57,7 +60,13 @@ env:
             - waitForAnimationToEnd
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true'}
+      true: ${FLOATING_TABS == 'true' && SIDEBAR == 'true'}
+    file: tree-row.yaml
+    env:
+      DIRECTION: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true' && SIDEBAR != 'true'}
       visible: "Show Sidebar"
     commands:
       - repeat:
@@ -73,7 +82,7 @@ env:
             - waitForAnimationToEnd
 - runFlow:
     when:
-      true: ${FLOATING_TABS == 'true'}
+      true: ${FLOATING_TABS == 'true' && SIDEBAR != 'true'}
       visible: "Hide Sidebar"
     commands:
       - repeat:

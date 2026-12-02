@@ -29,7 +29,7 @@ import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { MentionSourceProvider } from "../mention-source.js";
-import { useFeedStandsAlone } from "../place-standing.js";
+import { useListStandsAside } from "../place-standing.js";
 import { notePick } from "../row-picks.js";
 import { AppSidebarPane, useComposeAction } from "../screens/app-sidebar.js";
 import { PlaceListColumn, PlacesHeldProvider } from "../screens/place-columns.js";
@@ -126,11 +126,11 @@ function AppFrame() {
  * columns changes.
  */
 function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
-  const feedAlone = useFeedStandsAlone();
-  const sidebar = useSplitSidebar(feedAlone);
+  const listAside = useListStandsAside();
+  const sidebar = useSplitSidebar(listAside);
   const compose = useComposeAction();
   const inspector = useInspectorProps();
-  const widths = useColumnWidths(feedAlone);
+  const widths = useColumnWidths(listAside);
 
   // Note that a sign-out puts away the list or the sidebar an upright window stood over the page, since the page alone is asked for before it and after it alike, so the split view applies nothing new and an empty overlay stood over sign-in.
   useEffect(() => {

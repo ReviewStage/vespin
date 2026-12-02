@@ -25,6 +25,7 @@ appId: dev.vespin.ios
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 # Note that the task's page is swiped at its right side rather than scrolled
 # from the screen's center, since a landscape iPad's center falls in the list

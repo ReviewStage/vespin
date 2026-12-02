@@ -30,6 +30,7 @@ onFlowComplete:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 # Note that the task's agent row stands under its description and comments,
 # so the page is drawn down by counted swipes (`scroll-in.yaml`) rather than
 # `scrollUntilVisible` alone, whose 20 s ran out on a loaded runner with the

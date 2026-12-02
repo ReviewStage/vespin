@@ -31,6 +31,8 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
+      ROW_ID: none
+      SIDEBAR: "true"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -56,6 +58,8 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
+      ROW_ID: none
+      SIDEBAR: "true"
 - longPressOn:
     text: "ledger"
     childOf: "ledger, [0-9]+"
@@ -67,7 +71,8 @@ env:
 # does. Note that the app is launched again rather than the menu tapped
 # away, because a tall menu stands over any point a tap off it could take,
 # from a cleared state, so the list opens at its top whatever it kept, and
-# Experiments is scrolled down to as a row is, in an iPad's list column too.
+# Experiments is scrolled down to as a row is, in an iPad's sidebar too,
+# which holds the tree beside the task (`to-row.yaml`'s `SIDEBAR`).
 - launchApp:
     clearState: true
     arguments:
@@ -80,6 +85,8 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Experiments"
+      ROW_ID: none
+      SIDEBAR: "true"
 - takeScreenshot: tasks-headers-section
 - waitForAnimationToEnd
 - longPressOn: "Experiments"
@@ -130,6 +137,7 @@ env:
     file: subflows/row-menu.yaml
     env:
       ROW: Launch checklist
+      SIDEBAR: "true"
       ITEM: More
 - tapOn: "More"
 - tapOn: "Move to"
@@ -164,11 +172,22 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element:
-      text: "My tasks"
-      childOf: "My tasks, [0-9]+"
-    direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "My tasks"
+            childOf: "My tasks, [0-9]+"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "My tasks"
+      ROW_ID: none
 - assertVisible: "New section"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-headers-my-tasks
@@ -185,11 +204,22 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element:
-      text: "My tasks"
-      childOf: "My tasks, [0-9]+"
-    direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element:
+            text: "My tasks"
+            childOf: "My tasks, [0-9]+"
+          direction: DOWN
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "My tasks"
+      ROW_ID: none
 - tapOn: "New section"
 - assertVisible: "Create section"
 - waitForAnimationToEnd

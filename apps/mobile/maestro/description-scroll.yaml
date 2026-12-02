@@ -27,6 +27,7 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 - assertVisible: "Created by .*"
 # The Context's paragraph is centered, an iPhone's at its middle, an iPad's
 # detail column scrolled beside the list, as `description-edit.yaml` does.

@@ -1,0 +1,33 @@
+# view-options.yaml -- opens the Tasks list's View options: the button in its bar on an iPhone; on an iPad, the item in My tasks' long press menu in the sidebar, as the desktop's Tasks head holds its View options, the sidebar shown and drawn back up to the head first.
+#
+# Note that an iPad's tree stands in its sidebar beside the task, whose bar
+# holds the task's acts, so the list's View options stands in My tasks'
+# menu (`MyTasksSection`); a tap on the head would fold My tasks, so it is
+# long pressed, as a reader opens a head's menu. The way is chosen by the
+# device, `FLOATING_TABS` naming an iPad, as `tab.yaml`'s is.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - tapOn: "View options"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: tree-row.yaml
+          env:
+            ROW: "My tasks"
+            ROW_ID: none
+            DIRECTION: UP
+      - waitForAnimationToEnd
+      - longPressOn: "My tasks"
+      - extendedWaitUntil:
+          visible: "View options"
+          timeout: 10000
+      - tapOn: "View options"
+- waitForAnimationToEnd

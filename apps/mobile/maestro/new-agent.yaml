@@ -22,6 +22,7 @@ appId: dev.vespin.ios
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
+      SIDEBAR: "true"
 # Note that the page is waited for before the scroll, since a scroll that
 # finds nothing yet swipes, and that swipe flung the page past its Agents.
 - assertVisible: "Created by .*"

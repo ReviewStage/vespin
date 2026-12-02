@@ -39,6 +39,7 @@ import {
   menuStyle,
   monospacedDigit,
   onGeometryChange,
+  onTapGesture,
   padding,
   tag,
   tint,
@@ -122,6 +123,7 @@ import {
 import {
   RowChoosingContext,
   RowOpenContext,
+  RowPickContext,
   RowPickedContext,
   RowSearchedContext,
   RowSelectedContext,
@@ -758,6 +760,7 @@ export function RowFrame({
   const inset = useRowInset();
   const fills = useSystemColors();
   const open = useContext(RowOpenContext);
+  const picked = useContext(RowPickContext);
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
@@ -883,6 +886,15 @@ export function RowFrame({
           rowHeard(tree, pressMenu),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
+    // Note that the row the system's sidebar list stands selected opens again on its own tap, as a press on Mail's open mailbox does, because the list reports no change of its selection for it; every other row is opened by the list's selection alone, so a tap opens it once.
+    ...(onSelection && open !== undefined && !choosing
+      ? [
+          onTapGesture(() => {
+            picked?.();
+            open(id);
+          }),
+        ]
+      : []),
     // Note that a row of a list that opens its rows draws no keyboard focus ring around its cell, as iPadOS's own sidebars draw none, since its selection already stands on the `SELECTED` fill; it's set by whether the row opens at all, not by whether it's selected now, so the modifiers don't change as the selection does.
     ...(open === undefined ? [] : [cellFocusRingOff()]),
   ];
@@ -1782,7 +1794,9 @@ export function StatusRing({
         // Note that on the sidebar's selection the menu is a plain button, which leaves its label's ink alone, since a borderless one inks its label in the tint, the selection's own fill, which the ring's selection ink resolved against and vanished into.
         buttonStyle(onSelection ? "plain" : "borderless"),
         menuIndicator("hidden"),
+        // Note that the ring says which status it stands on as its value, "Status, In progress", as the panel's ring says it, its label kept the menu's name, by which its row offers it among its actions.
         accessibilityLabel(STATUS_WORD),
+        accessibilityValue(TASK_STATUS_WORDS[status]),
         padding({
           leading: -reach.leading,
           trailing: -reach.trailing,
