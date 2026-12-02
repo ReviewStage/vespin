@@ -57,34 +57,15 @@ import { appStateQuery, selectCapability } from "../use-app-state.js";
 import { ActionMenu, type MenuEntry } from "./action-menu.js";
 import { OfflineMark } from "./offline-mark.js";
 
-/**
- * sidebar-foot.tsx -- the sidebar's last row: who is signed in and their menu, the Mac offline, a release on its way in, Send feedback, and Settings' gear.
- *
- * The row every desktop devtool keeps at the foot of its sidebar, the way
- * Cursor keeps it: the account's face and name at its start, which opens the
- * account's menu upward over the column, and the gear at its end, which goes
- * to Settings at once. Send feedback stands just before the gear, always in
- * sight, so word back to the people who make the app is one press away
- * rather than a menu deep. The Mac offline, and a newer release, each stand
- * between them as a small pill while they hold, and take no room while they
- * do not. The menu offers what the menu bar's Help menu offers, by the same
- * commands, with Settings at its head, the ways to reach the people who make
- * the app under it, and Sign out last, which acts on the press.
- */
-
-/** Where Contact us > GitHub leads: our own issues, where CONTRIBUTING.md sends bugs and feature requests. */
 const ISSUES_URL = "https://github.com/ReviewStage/vespin/issues";
 
-/** The account's place while no one is signed in: someone's outline. */
 const NOBODY_SIGNED_IN: Actor = { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED };
 
-/** The account's face: the signed-in person's (`actor-ref.tsx`), or someone's outline while no one is signed in. */
 export function AccountAvatar({
   account,
   size = ACTOR_SIZE.ACCOUNT,
 }: {
   account: AccountSnapshot;
-  /** How large it is drawn: the account's own size, or the workspace tile's in the sidebar's foot, which stands on the head's lines. */
   size?: ActorSize | undefined;
 }): React.JSX.Element {
   if (account.status !== ACCOUNT_STATUS.SIGNED_IN) {
@@ -98,12 +79,6 @@ export function AccountAvatar({
   );
 }
 
-/**
- * One of the release's presses: a compact round pill, its glyph then its one word,
- * which a narrow foot folds to the glyph alone, named still. Its hint says
- * what a press does whether its word is drawn or not, since the word alone
- * says less.
- */
 function UpdatePill({
   word,
   hint,
@@ -138,17 +113,6 @@ function UpdatePill({
   );
 }
 
-/**
- * A newer release with something to press, between the account and the
- * gear: Restart, the very act Settings' Restart to update runs, once the
- * release is downloaded and its toast (`update-toast.ts`) no longer stands,
- * on the working blue's wash: news, not urgency; or,
- * once installing it failed, the download from the releases page that
- * Settings offers in its place, on the failure's red, its hint saying what
- * went wrong. One word each, so the account's name keeps its room. It
- * draws nothing in any other state, so the row carries no control with
- * nothing to do.
- */
 function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Element | null {
   const { update } = updates;
 
@@ -162,7 +126,6 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
 
   if (!offered) return null;
 
-  // The service refused this build as older than it serves: the check fetches the release, and the pill then offers its Restart.
   if (updateNeeded && update.status === UPDATE_STATUS.IDLE) {
     return (
       <UpdatePill
@@ -178,7 +141,6 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
   if (!updateInSidebar(update)) return null;
 
   if (update.status === UPDATE_STATUS.READY) {
-    // The toast offers the same Restart while it stands; the pill is the way back once it is dismissed.
     if (toastStanding) return null;
 
     return (
@@ -192,7 +154,6 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
     );
   }
 
-  // The sidebar carries a failure only once a release was named.
   if (update.status !== UPDATE_STATUS.ERROR || update.latestVersion === undefined) return null;
 
   return (
@@ -206,7 +167,6 @@ function SidebarUpdate({ updates }: { updates: UpdateControl }): React.JSX.Eleme
   );
 }
 
-/** Who the menu is about, over its items: the account's name, and its email muted under it. */
 export function AccountHeading({
   account,
 }: {
@@ -236,20 +196,10 @@ export function AccountHeading({
   );
 }
 
-/**
- * The account's menu: the reader's own page where the window offers one; the
- * changelog, the Keyboard shortcuts page, and the ways to write to the people
- * who make the app; then Sign out, while anyone is signed in to leave. Note
- * that Settings and Send feedback are left to the gear and the button beside
- * the account, which already stand one press away, and that Keyboard
- * shortcuts is left out where a finger works the window, which has no keys
- * to press them with.
- */
 function accountMenuGroups(
   signedIn: boolean,
   finger: boolean,
   acts: {
-    /** Opens the reader's own page; none outside the window, or before the account's id is known. */
     onProfile: (() => void) | undefined;
     onOpenChangelog: () => void;
     onOpenIssues: () => void;
@@ -297,12 +247,6 @@ function accountMenuGroups(
   return groups;
 }
 
-/**
- * The account menu's items, each wired to what it does in the window, for
- * the foot's menu and a phone's (`phone-account.tsx`) alike. Sign out acts
- * on the press, as Settings' does, and a refusal is said in a toast
- * (`signOutSayingFailure`).
- */
 export function useAccountMenuGroups(
   account: AccountSnapshot,
   onSignOut: () => Promise<void>,
@@ -323,7 +267,6 @@ export function useAccountMenuGroups(
   });
 }
 
-/** The foot's account button and the menu it raises. */
 function AccountMenu({
   account,
   shown,
@@ -360,13 +303,6 @@ function AccountMenu({
   );
 }
 
-/**
- * The foot of the column: the window's call card while it docks here,
- * over the row; the account, which opens its menu; a release on
- * its way in, and the Mac offline, while they hold; Send feedback, which
- * opens the feedback dialog; and the gear, the one press to
- * Settings.
- */
 export function SidebarFoot({
   account,
   updates,
@@ -378,11 +314,8 @@ export function SidebarFoot({
 }: {
   account: AccountSnapshot;
   updates: UpdateControl;
-  /** Whether the window's call card docks here; folded, the sidebar hands it to the window's corner. */
   callDocked: boolean;
-  /** Whether the sidebar is in sight; folded away, nothing it opened stands over the window. */
   shown: boolean;
-  /** Whether Settings is the page on show, which the gear marks. */
   settingsOpen: boolean;
   onSettings: () => void;
   onSignOut: () => Promise<void>;
@@ -394,7 +327,6 @@ export function SidebarFoot({
         <AccountMenu account={account} shown={shown} onSignOut={onSignOut} />
         <OfflineMark />
         <SidebarUpdate updates={updates} />
-        {/* Edge to edge, as Back meets Forward over them, so each stands under its partner at the column's head. */}
         <span className="sidebar-foot-end flex flex-none">
           <Tooltip label="Send feedback">
             <IconButton
