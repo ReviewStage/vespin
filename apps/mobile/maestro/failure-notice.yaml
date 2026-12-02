@@ -116,6 +116,14 @@ appId: dev.vespin.ios
       ROW: Billing export
 - tapOn:
     id: "following-chip"
+# Note that Add a follower is scrolled to inside the sheet, because the
+# folded Duo opens it at half height, its list two pages long, and the row
+# stood below the window's foot under Unfollow (run 46871980527, light and
+# dark).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Add a follower"
 - tapOn: "Add a follower"
 - tapOn: "Alan Turing.*"
 - assertVisible: "Following could not be changed\\..*"
