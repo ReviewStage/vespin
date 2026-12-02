@@ -47,6 +47,7 @@ import {
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -1333,23 +1334,55 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
+/** The agents whose threads a coding agent's read beyond its own keeps to: the App's, itself, and those reached on its own token, by that token's owner and repository, lowercased. */
+const PostersSchema = Schema.Struct({
+  ownAgentId: Schema.String,
+  token: Schema.optionalKey(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+});
+
+/** The posters a coding agent's read beyond its own threads keeps to (`PostersSchema`). */
+export type InboxPosters = typeof PostersSchema.Type;
+
 const ScopeSchema = Schema.Struct({
   userId: Schema.String,
   scope: Schema.Literals(Object.values(INBOX_SCOPE)),
   id: Schema.String,
   /** The one workspace the read keeps to, where a coding agent reads beyond its own threads; none for a member's read, which `itemVisibleTo` bounds. */
   workspaceId: Schema.optionalKey(Schema.String),
+  /** The agents whose threads it keeps to, where a coding agent reads beyond its own; every poster for a member's read. */
+  posters: Schema.optionalKey(PostersSchema),
 });
 
 type InboxScope = typeof ScopeSchema.Type;
 
-/** The rows a scope names, kept to its workspace where it names one. */
-function inScope(scope: InboxScope) {
-  const named = scopeRows(scope);
+/** The condition that an item was posted by one of the posters named (`PostersSchema`), filtered in the statement so a read's settled bound counts only those. */
+function postedBy({ ownAgentId, token }: InboxPosters): SQL {
+  const poster = or(
+    eq(agentTable.githubAccess, GITHUB_ACCESS.APP),
+    eq(agentTable.id, ownAgentId),
+    token === undefined
+      ? undefined
+      : and(
+          eq(agentTable.userId, token.ownerId),
+          eq(sql`lower(${agentTable.repository})`, token.repository),
+        ),
+  );
 
-  return scope.workspaceId === undefined
-    ? named
-    : and(named, eq(inboxItem.organizationId, scope.workspaceId));
+  return exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, inboxItem.agentId), poster)),
+  );
+}
+
+/** The rows a scope names, kept to its workspace and its posters where it names them. */
+function inScope(scope: InboxScope) {
+  return and(
+    scopeRows(scope),
+    scope.workspaceId === undefined ? undefined : eq(inboxItem.organizationId, scope.workspaceId),
+    scope.posters === undefined ? undefined : postedBy(scope.posters),
+  );
 }
 
 /** The rows a scope names: the task's, the agent's, or the workspace's where the account may read them (`itemVisibleTo`), or the agent's own under the account that started it, which its tools read as it acts as itself. */
@@ -3458,11 +3491,16 @@ export function memberAgentInboxItems(
  * The threads a coding agent reads beyond its own: one other agent's, or
  * one task's, of the agent's own workspace alone, as the member it acts for
  * may read them (`itemVisibleTo`), every open one and then the latest
- * settled as many as its own read is told (`MAX_SETTLED_TOLD`). Note that
- * it is handed no member's key, since the reader is no window that sent one.
+ * settled as many as its own read is told (`MAX_SETTLED_TOLD`), each posted
+ * by one of the posters named. Note that it is handed no member's key, since
+ * the reader is no window that sent one.
  */
 export function agentReachedInboxItems(
-  reader: { readonly userId: string; readonly workspaceId: string },
+  reader: {
+    readonly userId: string;
+    readonly workspaceId: string;
+    readonly posters: InboxPosters;
+  },
   of: { readonly agentId: string } | { readonly taskId: string },
   standing?: InboxStatus,
 ): InboxStoreEffect<readonly InboxItem[]> {
@@ -3472,7 +3510,7 @@ export function agentReachedInboxItems(
       : { scope: INBOX_SCOPE.TASK, id: of.taskId };
 
   return scopeItems(
-    { userId: reader.userId, workspaceId: reader.workspaceId, ...named },
+    { userId: reader.userId, workspaceId: reader.workspaceId, posters: reader.posters, ...named },
     INBOX_BOUNDS.MAX_SETTLED_TOLD,
     undefined,
     standing,

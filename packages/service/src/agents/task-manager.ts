@@ -69,7 +69,7 @@ export const answerableManagers = (
   tasks: readonly Pick<TaskSummary, "manager">[],
 ): Effect.Effect<ReadonlySet<string> | undefined, never, DatabaseServices> =>
   Effect.gen(function* () {
-    const reach = yield* answerReachOf(caller);
+    const reach = answerReachOf(caller);
 
     if (caller === undefined || reach === undefined) return undefined;
 

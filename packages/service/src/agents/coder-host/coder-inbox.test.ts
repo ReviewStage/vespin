@@ -1507,6 +1507,45 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the coding agent's inbox", (it)
   );
 
   it.effect(
+    "an agent lists a task's thread every teammate sees however many newer ones a poster on its developer's own GitHub token settled since",
+    () =>
+      Effect.gen(function* () {
+        const { workspaceId, ...agent } = yield* openAgent;
+
+        const shared = yield* createTask(agent.userId, {
+          name: "Billing",
+          organizationId: workspaceId,
+        });
+
+        const { workspaceId: _app, ...open } = yield* agentOn(agent.userId, shared);
+        const { workspaceId: _token, ...hidden } = yield* agentOn(agent.userId, shared);
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, hidden.agentId));
+        yield* post(open, SETTINGS);
+        yield* withdrawAsk(open, input({ key: SETTINGS.key, reason: "Did it myself." }));
+
+        // Note that it takes about a second, because the hidden poster must settle as many threads as a list's bound.
+        for (let done = 1; done <= INBOX_BOUNDS.MAX_SETTLED_TOLD; done += 1) {
+          yield* TestClock.adjust(Duration.seconds(1));
+          yield* post(hidden, { ...SETTINGS, key: `done-${done}` });
+          yield* withdrawAsk(hidden, input({ key: `done-${done}`, reason: "Did it myself." }));
+        }
+
+        const listed = acceptedList(
+          yield* listThreads(agent, input({ of: { taskId: shared.id } })),
+        );
+
+        assert.deepEqual(
+          listed.map((row) => [row.key, row.agentId]),
+          [[SETTINGS.key, open.agentId]],
+        );
+      }),
+  );
+
+  it.effect(
     "inbox_list_threads with a status lists the latest threads standing there, however many settled otherwise since",
     () =>
       Effect.gen(function* () {

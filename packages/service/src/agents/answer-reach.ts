@@ -1,8 +1,8 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import { readTaskHeader, readTaskHeaders } from "@repo/database/models/task-store";
+import { readTaskHeaders } from "@repo/database/models/task-store";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 /**
  * answer-reach.ts -- what a coding agent's tool answers may name: only the agents and tasks every member who reads its transcript sees.
@@ -14,11 +14,16 @@ import { Effect, Option } from "effect";
  * readers sees it too (`seenThroughGitHub`): one reached through the
  * workspace's App, which every member sees; the caller itself and its own
  * task, which every reader of the agent reaches, even where its starter no
- * longer does; and one reached on a token whose
- * owner and repository are those of a token the caller itself, or its
- * task, was reached on, since a member who sees the caller through that
- * token is its owner or reads its repository, and so sees the row as well.
- * A row past that reads to the agent as one it cannot see.
+ * longer does; and one reached on a token whose owner and repository are
+ * those of the token the caller itself was reached on, since a member who
+ * sees the caller through that token is its owner or reads its repository,
+ * and so sees the row as well. A row past that reads to the agent as one
+ * it cannot see.
+ *
+ * Note that the reach is drawn from the agent's own row alone, whose GitHub
+ * access is written once as it starts, and never from its task's, because a
+ * task's repository may move onto the App later and open the transcript,
+ * with every answer already in it, to the whole workspace.
  *
  * A member's own call through the member MCP is answered to that member
  * alone, so its reach is `undefined`: every row they see.
@@ -30,11 +35,11 @@ interface TokenScope {
   readonly repository: string;
 }
 
-/** What a coding agent's answers may name past the App's rows: itself, its own task, and the rows of each token it or its task was reached on. */
+/** What a coding agent's answers may name past the App's rows: itself, its own task, and the rows of the token it was reached on, where it was. */
 export interface AnswerReach {
   readonly ownAgentId: string;
   readonly ownTaskId: string | null;
-  readonly scopes: readonly TokenScope[];
+  readonly scope: TokenScope | undefined;
 }
 
 /** A row as its reach is read: its id, how it was reached on GitHub, whose it is, and its repository. */
@@ -57,7 +62,7 @@ function tokenScopeOf(row: Omit<GitHubReached, "id">): TokenScope | undefined {
 }
 
 /** An agent row as its reach is read. */
-export function agentReached(agent: Agent): GitHubReached {
+function agentReached(agent: Agent): GitHubReached {
   return {
     id: agent.id,
     githubAccess: agent.githubAccess,
@@ -66,27 +71,19 @@ export function agentReached(agent: Agent): GitHubReached {
   };
 }
 
-/**
- * The reach of a caller's answers: for a coding agent, by its own row and
- * its task's as its starter reads it now; `undefined` for a member's own
- * call, which names no agent.
- */
-export const answerReachOf = (
-  agent: Agent | undefined,
-): Effect.Effect<AnswerReach | undefined, StoreFailure, DatabaseServices> =>
-  Effect.gen(function* () {
-    if (agent === undefined) return undefined;
+/** The reach of a coding agent's answers, by its own row. */
+export function agentAnswerReach(agent: Agent): AnswerReach {
+  return {
+    ownAgentId: agent.id,
+    ownTaskId: agent.taskId,
+    scope: tokenScopeOf(agentReached(agent)),
+  };
+}
 
-    const task =
-      agent.taskId === null ? Option.none() : yield* readTaskHeader(agent.userId, agent.taskId);
-
-    const scopes = [
-      tokenScopeOf(agentReached(agent)),
-      Option.isSome(task) ? tokenScopeOf(task.value) : undefined,
-    ].filter((scope) => scope !== undefined);
-
-    return { ownAgentId: agent.id, ownTaskId: agent.taskId, scopes };
-  });
+/** The reach of a caller's answers: a coding agent's (`agentAnswerReach`); `undefined` for a member's own call, which names no agent. */
+export function answerReachOf(agent: Agent | undefined): AnswerReach | undefined {
+  return agent === undefined ? undefined : agentAnswerReach(agent);
+}
 
 /** Whether an answer under the reach may name the row. */
 export function answers(reach: AnswerReach | undefined, row: GitHubReached): boolean {
@@ -97,9 +94,9 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
 
   return (
     scope !== undefined &&
-    reach.scopes.some(
-      (each) => each.ownerId === scope.ownerId && each.repository === scope.repository,
-    )
+    reach.scope !== undefined &&
+    scope.ownerId === reach.scope.ownerId &&
+    scope.repository === reach.scope.repository
   );
 }
 

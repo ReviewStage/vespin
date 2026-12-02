@@ -1735,7 +1735,7 @@ export const answerableAgentOf = (caller: AgentCaller, agentId: string) =>
     const found = yield* workspaceAgentOf(caller, agentId);
 
     if (Option.isNone(found)) return found;
-    const reach = yield* answerReachOf(callerAgent(caller));
+    const reach = answerReachOf(callerAgent(caller));
 
     const named = yield* answerableAgents(reach, callerUserId(caller), [found.value.agent]);
 
@@ -2013,7 +2013,7 @@ export function runListAgents(
 
       // Note that the page keeps its offsets, so one cut short by an agent left out still names the next.
       const { taskOf, nextOffset } = listed;
-      const reach = yield* answerReachOf(callerAgent(caller));
+      const reach = answerReachOf(callerAgent(caller));
       const agents = yield* answerableAgents(reach, userId, listed.agents);
 
       const standing = yield* standingsOf(agents);
@@ -2972,7 +2972,7 @@ export const taskUpdateAnswer = (
     const userId = callerUserId(caller);
     const { step, name } = yield* workspaceNamingOf(userId, task.workspaceId);
     const managers = yield* answerableManagersOf(caller, [task]);
-    const reach = yield* answerReachOf(callerAgent(caller));
+    const reach = answerReachOf(callerAgent(caller));
     const blocks = blocksNamed ? yield* taskBlockReadingsNow(userId, task.id, reach) : undefined;
 
     const answer: WireRecord = {
@@ -3748,7 +3748,7 @@ export function runListTasks(
       const ownTask = callerTask(caller);
       const userId = callerUserId(caller);
       const listed = yield* listTasks(userId);
-      const reach = yield* answerReachOf(callerAgent(caller));
+      const reach = answerReachOf(callerAgent(caller));
 
       // A task of another workspace, or one the readers of a coding agent's transcript could not all see, is none it lists.
       const answerable = yield* answerableTaskIds(
@@ -3955,7 +3955,7 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
     if (!(yield* taskOfCallerWorkspace(caller, taskId))) return Option.none<PageStanding>();
     const userId = callerUserId(caller);
-    const reach = yield* answerReachOf(callerAgent(caller));
+    const reach = answerReachOf(callerAgent(caller));
 
     if (!(yield* answerableTaskIds(reach, userId, [taskId])).has(taskId)) {
       return Option.none<PageStanding>();

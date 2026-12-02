@@ -6539,6 +6539,19 @@ test("list_agents, read_agent, and read_agent_changes never name an agent its st
     (await inside(AGENT_TOOL.READ_AGENT, { agentId: sibling.agent.id })).status,
     ACTION_RESULT_STATUS.ACCEPTED,
   );
+
+  // A caller reached through the App names none of them even on a task of that token, since the task may move back onto the App and open its transcript.
+  await database.run(
+    Effect.flatMap(Database, (db) =>
+      db
+        .update(task)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .where(eq(task.id, agents.caller.taskId)),
+    ),
+  );
+
+  const listed = listedIds(await call(AGENT_TOOL.LIST_AGENTS, {}), "agents");
+  assert.ok(!listed.includes(hidden.agent.id) && !listed.includes(sibling.agent.id));
 });
 
 test("list_tasks, read_task, read_page, and update_task's blocks never name a task its starter reached on their own GitHub token to an agent whose transcript every teammate reads, while an agent on it reads it and its repository's other tasks", async () => {

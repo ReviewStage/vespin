@@ -65,6 +65,7 @@ import {
   INBOX_POST_REFUSAL,
   type InboxAgent,
   type InboxBodyPicture,
+  type InboxPosters,
   type InboxPostRefusal,
   type InboxStoreEffect,
   type InboxThreadPage,
@@ -77,7 +78,12 @@ import {
 import { pushThreadPost, pushThreadSettled } from "../../push/inbox-pushes.js";
 import { type AttachmentUploads, withAttachmentUploads } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { answerableAgents, answerReachOf } from "../answer-reach.js";
+import {
+  type AnswerReach,
+  agentAnswerReach,
+  answerableAgents,
+  answerableTaskIds,
+} from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
 import {
@@ -1389,35 +1395,27 @@ function orUnavailable<A>(
   );
 }
 
-/**
- * The threads among these the agent's answer may name: its own, and each
- * another agent posted that the readers of its transcript all see
- * (`answer-reach.ts`); none where the agent no longer reads itself.
- */
-const answerableItems = (agent: ThreadPoster, items: readonly InboxItem[]) =>
+/** The reach of the agent's answers (`answer-reach.ts`), as it reads itself; none where it no longer does. */
+const selfReach = (agent: ThreadPoster) =>
+  Effect.map(readAgent(agent.userId, agent.agentId), Option.map(agentAnswerReach));
+
+/** The posters a read of threads beyond the agent's own keeps to, under its reach: the store filters by them before its settled bound. */
+function postersOf(reach: AnswerReach): InboxPosters {
+  return {
+    ownAgentId: reach.ownAgentId,
+    ...(reach.scope === undefined ? undefined : { token: { ...reach.scope } }),
+  };
+}
+
+/** Whether the agent's answer may name the other agent and its task (`answerableAgents`), as the member it acts for reads it. */
+const answersAgent = (agent: ThreadPoster, reach: AnswerReach, agentId: string) =>
   Effect.gen(function* () {
-    const self = yield* readAgent(agent.userId, agent.agentId);
+    if (agentId === agent.agentId) return true;
+    const other = yield* readVisibleAgent(agent.userId, agentId);
 
-    if (Option.isNone(self)) return [];
-    const reach = yield* answerReachOf(self.value);
+    if (Option.isNone(other)) return false;
 
-    const others = new Set(
-      items.flatMap((item) => (item.agentId === agent.agentId ? [] : [item.agentId])),
-    );
-
-    const posters = [];
-
-    for (const id of others) {
-      const poster = yield* readVisibleAgent(agent.userId, id);
-
-      if (Option.isSome(poster)) posters.push(poster.value);
-    }
-
-    const named = new Set(
-      (yield* answerableAgents(reach, agent.userId, posters)).map((poster) => poster.id),
-    );
-
-    return items.filter((item) => item.agentId === agent.agentId || named.has(item.agentId));
+    return (yield* answerableAgents(reach, agent.userId, [other.value])).length > 0;
   });
 
 /** A list's answer: its threads one line each, as the agent reads them. */
@@ -1448,10 +1446,16 @@ export function listThreads(
         return listedOf(yield* agentInboxItems(agent, status), agent);
       }
 
-      if ("agentId" in of) {
-        const items = yield* agentReachedInboxItems(reader, of, status);
+      // A list beyond the agent's own names only threads the readers of its transcript all see.
+      const reach = yield* selfReach(agent);
 
-        return listedOf(yield* answerableItems(agent, items), agent);
+      if (Option.isNone(reach)) return listedOf([], agent);
+      const reached = { ...reader, posters: postersOf(reach.value) };
+
+      if ("agentId" in of) {
+        if (!(yield* answersAgent(agent, reach.value, of.agentId))) return listedOf([], agent);
+
+        return listedOf(yield* agentReachedInboxItems(reached, of, status), agent);
       }
 
       // A task named by its key is read in the agent's workspace alone.
@@ -1463,10 +1467,13 @@ export function listThreads(
       );
 
       if (Result.isFailure(task)) return inboxRejected(task.failure);
+      const taskId = task.success;
 
-      const items = yield* agentReachedInboxItems(reader, { taskId: task.success }, status);
+      if (!(yield* answerableTaskIds(reach.value, agent.userId, [taskId])).has(taskId)) {
+        return listedOf([], agent);
+      }
 
-      return listedOf(yield* answerableItems(agent, items), agent);
+      return listedOf(yield* agentReachedInboxItems(reached, { taskId }, status), agent);
     }),
   );
 }
@@ -1503,7 +1510,12 @@ export function readThread(
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
 
       // A thread the readers of the agent's transcript could not all see reads as none.
-      if ((yield* answerableItems(agent, [stored.value.item])).length === 0) {
+      const reach = yield* selfReach(agent);
+
+      if (
+        Option.isNone(reach) ||
+        !(yield* answersAgent(agent, reach.value, stored.value.item.agentId))
+      ) {
         return inboxRejected(INBOX_REFUSAL.NO_THREAD);
       }
 

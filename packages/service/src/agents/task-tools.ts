@@ -187,7 +187,7 @@ export function runReadTask(
       }
 
       const { task, ownerId, githubAccess, text, saved, brief } = stored.value;
-      const reach = yield* answerReachOf(callerAgent(call.caller));
+      const reach = answerReachOf(callerAgent(call.caller));
 
       // A task the readers of a coding agent's transcript could not all see reads as none, and so does a block on one.
       if (!answers(reach, { id: task.id, githubAccess, ownerId, repository: task.repository })) {
