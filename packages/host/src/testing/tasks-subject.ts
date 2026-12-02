@@ -121,6 +121,7 @@ import {
   type TASKS_FOLLOWS,
   WORKSPACE_ACTS,
 } from "../contract/index.js";
+import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import { windowFocus } from "../window-focus.js";
@@ -211,7 +212,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   /** Each task's Browser tabs' live read; none answers unanswered. */
   browserTabLives: Record<string, PolledLive<"tabs", typeof NOT_FOUND_LIVE>>;
   /** Each task's newest page of history's live read; none answers unanswered. */
-  historyLives: Record<string, PolledLive<"revisions">>;
+  historyLives: Record<string, PolledLive<"revisions", typeof NOT_FOUND_LIVE>>;
   /** What the service answers for each file's window, by path; a path with none answers nothing, as a service that did not answer. */
   files: Record<string, TaskFileAnswer>;
   /** What the service answers for each folder's listing, by path; a path with none answers nothing, as a service that did not answer. */
@@ -1713,6 +1714,8 @@ export function subject(
     pool?: EntityPool;
     /** The account's models asked again, as the agents' composer asks them; nothing where none is named. */
     modelsMoved?: Effect.Effect<void>;
+    /** Where the account keeps its held reads across a launch; nothing kept where none is named. */
+    held?: HeldKeptStore;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1779,6 +1782,7 @@ export function subject(
       focus,
       pool,
       offlineRefused: { clear: () => undefined },
+      held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
     // Note that the workspaces are composed beside the tasks as the host composes them (`compose-host.ts`).
