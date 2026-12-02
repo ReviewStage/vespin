@@ -314,60 +314,106 @@ function useOpenedAutomation(
 /** The Automations root's own navigation, whose stack tells when its transition in ends. */
 type RootNavigation = NativeStackNavigationProp<Record<string, undefined>>;
 
-/** The pick of an iPad's Automations root while it stands (`useRootPick`), which its list column hands a picked automation to. */
-let rootPick: ((id: string) => void) | null = null;
+/** An iPad's Automations root while its effects run (`useRootPick`): its navigation and how to stand it on another automation. */
+type AutomationsRoot = {
+  readonly navigation: RootNavigation;
+  readonly open: (id: string) => void;
+};
+
+/**
+ * The Automations root while its effects run; none while it stands nowhere,
+ * or rests under two pages pushed over it, since React's Activity then holds
+ * its effects (`TabStack`'s `activityEnabled`).
+ */
+let automationsRoot: AutomationsRoot | null = null;
+
+/** The automation last picked in the list while the root comes back in front, which it opens once its transition in ends; none while no pick waits. */
+let waitingPick: string | null = null;
+
+/** The root's navigation a waiting pick waits on, and how to stop waiting; none while none waits. */
+let waiting: { readonly navigation: RootNavigation; readonly stop: () => void } | null = null;
+
+/**
+ * Opens the waiting pick (`waitingPick`) once the root's transition back
+ * in has ended, waiting once however many picks land while it runs, so the
+ * last one picked is the one that opens. Note that a wait on a root that is
+ * gone, as when the stack stands anew, is let go first, since its listener
+ * went with it and would never open the pick.
+ */
+function openOnceIn(navigation: RootNavigation): void {
+  if (waiting !== null && waiting.navigation === navigation) return;
+
+  waiting?.stop();
+
+  const stop = navigation.addListener("transitionEnd", (event) => {
+    if (event.data.closing) return;
+
+    stop();
+    waiting = null;
+    const id = waitingPick;
+    waitingPick = null;
+
+    if (id !== null) automationsRoot?.open(id);
+  });
+
+  waiting = { navigation, stop };
+}
 
 /**
  * Hands an automation picked in an iPad's list column to the Automations
  * root, which stands it as its page, as Mail's message list replaces the
- * message, so it stands with no Back to the one before; false where no root
- * stands to take it.
+ * message, so it stands with no Back to the one before: at once where the
+ * root stands in front and no pop runs; or, where a page stands pushed over
+ * it, such as a run's agent, once the root's transition back in has ended,
+ * as a split view's pick under a page is (`useSplitSelection`), because a
+ * page swapped while the pop still covered it crashed inside SwiftUI's own
+ * List as the pop drew it again. Note that a pick made while that pop runs
+ * takes the waiting one's place, since the root stands focused before the
+ * pop has drawn; and that a root resting under two pages, its effects held,
+ * takes the waiting pick as they run again (`useRootPick`). The page is
+ * brought forward where an upright window stands the list over it.
  */
-function pickOnRoot(id: string): boolean {
-  if (rootPick === null) return false;
+function pickOnRoot(router: ReturnType<typeof useRouter>, id: string): void {
+  const root = automationsRoot;
 
-  rootPick(id);
+  // Note that a wait on a root that is gone, as when the stack stood anew after a turn, is let go, so a root standing idle in front opens the pick at once.
+  if (root !== null && waiting !== null && waiting.navigation !== root.navigation) {
+    waiting.stop();
+    waiting = null;
+  }
 
-  return true;
+  waitingPick = id;
+
+  if (root !== null && waiting === null && root.navigation.isFocused()) {
+    waitingPick = null;
+    root.open(id);
+  } else {
+    if (root !== null) openOnceIn(root.navigation);
+
+    if (root === null || !root.navigation.isFocused()) router.dismissTo(AUTOMATIONS_ROUTE);
+  }
+
+  showPickedPage();
 }
 
 /**
- * The Automations root's pick, kept for its list column while the root
- * stands: the automation picked becomes the one it stands on, the root first
- * gone back to where a page stands pushed over it, such as a run's agent,
- * and the page brought forward where an upright window stands the list over
- * it. Note that the automation is opened only once the root's transition in
- * has ended, as a split view's pick under a pushed page is
- * (`useSplitSelection`), because a page swapped while the pop still covered
- * it crashed inside SwiftUI's own List as the pop drew it again.
+ * Keeps the Automations root for its list column's picks while its effects
+ * run (`pickOnRoot`), its latest kept after each draw and let go as they
+ * stop, and takes up a pick that waited while the root rested, which it
+ * opens once its transition back in has ended.
  */
 function useRootPick(open: (id: string) => void): void {
-  const router = useRouter();
   const navigation = useNavigation<RootNavigation>();
 
-  const pick = (id: string) => {
-    if (navigation.isFocused()) {
-      open(id);
-    } else {
-      const stop = navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing) return;
-
-        stop();
-        open(id);
-      });
-
-      router.dismissTo(AUTOMATIONS_ROUTE);
-    }
-
-    showPickedPage();
-  };
-
-  // Note that the pick is kept as the root draws, its latest kept after each draw, and let go as it leaves, so a pick never reaches a root that is gone.
   useEffect(() => {
-    rootPick = pick;
+    const root = { navigation, open };
+
+    automationsRoot = root;
+
+    if (waitingPick !== null) openOnceIn(navigation);
 
     return () => {
-      if (rootPick === pick) rootPick = null;
+      if (automationsRoot === root) automationsRoot = null;
     };
   });
 }
@@ -613,9 +659,8 @@ function AutomationsList({
       : undefined;
 
   const open = (automation: AutomationSummary) => {
-    if (beside && pickOnRoot(automation.id)) return;
-
-    router.push(onOwnTab(automationRoute(automation.id)));
+    if (beside) pickOnRoot(router, automation.id);
+    else router.push(onOwnTab(automationRoute(automation.id)));
   };
 
   const row = (automation: AutomationSummary) => (
