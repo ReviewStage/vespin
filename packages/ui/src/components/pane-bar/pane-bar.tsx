@@ -53,10 +53,11 @@ const BAR =
   "ui-pane-bar box-border flex min-h-pane-bar min-w-0 flex-none items-center gap-control-gap border-b border-border px-list-inset py-tight-gap font-sans text-caption text-muted-foreground";
 
 /**
- * How tall the bar stands and how its title reads: a tab's or a dock's bar, a
- * control high with its title in the caption's type; or a pane's head, as a
- * thread's beside a conversation, as tall as a page's top row with its title
- * in a toolbar's, so it reads as that pane's heading.
+ * How its title reads: a tab's or a dock's bar, its title in the caption's
+ * type; or a pane's head, as a thread's beside a conversation, its title in a
+ * toolbar's, so it reads as that pane's heading. Both stand on the one bar
+ * height (`--ui-pane-bar-height`), so a pane's head and the tab bars beside it
+ * in a split view stand one row, their hairlines one line across the columns.
  */
 export const PANE_BAR_SIZE = {
   REGULAR: "regular",
@@ -64,12 +65,6 @@ export const PANE_BAR_SIZE = {
 } as const;
 
 export type PaneBarSize = (typeof PANE_BAR_SIZE)[keyof typeof PANE_BAR_SIZE];
-
-/** Each size's height, over the bar's own. */
-const BAR_SIZE = {
-  [PANE_BAR_SIZE.REGULAR]: "",
-  [PANE_BAR_SIZE.HEAD]: "min-h-ui-48",
-} as const satisfies Record<PaneBarSize, string>;
 
 /** Each size's title type. */
 const TITLE_SIZE = {
@@ -144,7 +139,7 @@ export function PaneBar({
   menu,
   end,
 }: {
-  /** How tall it stands and how its title reads; a tab's bar where none is said. */
+  /** How its title reads; a tab's bar where none is said. */
   size?: PaneBarSize | undefined;
   /** The toggle of the pane on the view's left, at the bar's very start. */
   start?: ReactNode;
@@ -184,7 +179,7 @@ export function PaneBar({
   return (
     <header
       ref={frame}
-      className={cn(BAR, BAR_SIZE[size], wrapped && WRAPPED)}
+      className={cn(BAR, wrapped && WRAPPED)}
       data-wrapped={wrapped ? "true" : undefined}
     >
       {said(start) ? <div className={START}>{start}</div> : null}

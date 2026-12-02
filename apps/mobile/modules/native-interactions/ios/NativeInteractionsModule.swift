@@ -1,4 +1,4 @@
-// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls, a list's rows set in from its sides while it keeps its width, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
+// NativeInteractionsModule.swift -- the SwiftUI modifiers @expo/ui lacks, registered with its modifier registry so `@repo/ui-native` can hand them to any view: the keyboard focus's ring left off a list's row, a bar's subtitle under its title, some of its words in colors of their own, and a picture before it, a column's or a stack screen's, the latter's title standing at the bar's leading edge where asked, a list handed to the stack's bar so its large title collapses as it scrolls and its standing search field stands over the scroll edge, a list's rows set in from its sides while it keeps its width, a list's least row height, a list's rows held still on the screen as rows land above them, a list's rows scrolled clear of a search field floating on the keyboard, a row dragged out as its link, pictures dropped from Photos or Files, a link dropped on a place, and a row's long press menu, preview, swipes, and VoiceOver Actions and a section header's menu built from data (`RowMenu.swift`); when touches land and lift and how long a row's menu took to be built, for JavaScript to time its lag behind the finger (`InputWatch.swift`); a view of React Native views a long press opens UIKit's own menu on, such as a mention's chip (`ContextMenuView.swift`); a zero-size view among React Native views hosted in SwiftUI through which a scroll around them cancels their presses (`ScrollCancelsPressesView`); and lowering the keyboard whatever field holds it.
 //
 // Each modifier is a `Record` built from the parameters JavaScript gives
 // (`packages/ui-native/src/interactions.ts`), as @expo/ui's own are, and one
@@ -20,6 +20,7 @@ private enum ModifierName {
   static let stackSubtitle = "vespinStackSubtitle"
   static let stackScrollEdge = "vespinStackScrollEdge"
   static let sideMargins = "vespinSideMargins"
+  static let rowMinHeight = "vespinRowMinHeight"
   static let holdsPlace = "vespinHoldsPlace"
   static let floatingFieldRoom = "vespinFloatingFieldRoom"
   static let dragLink = "vespinDragLink"
@@ -30,7 +31,7 @@ private enum ModifierName {
   static let rowHeard = RowHeardModifier.name
   static let headerMenu = HeaderMenuModifier.name
   static let all = [
-    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, holdsPlace,
+    cellFocusRingOff, columnSubtitle, stackSubtitle, stackScrollEdge, sideMargins, rowMinHeight, holdsPlace,
     floatingFieldRoom, dragLink, dropPictures, dropLink, rowMenu, rowSwipes, rowHeard, headerMenu,
   ]
 }
@@ -65,6 +66,9 @@ public final class NativeInteractionsModule: Module {
       }
       ViewModifierRegistry.register(ModifierName.sideMargins) { params, appContext, _ in
         return try SideMarginsModifier(from: params, appContext: appContext)
+      }
+      ViewModifierRegistry.register(ModifierName.rowMinHeight) { params, appContext, _ in
+        return try RowMinHeightModifier(from: params, appContext: appContext)
       }
       ViewModifierRegistry.register(ModifierName.holdsPlace) { params, appContext, _ in
         return try HoldsPlaceModifier(from: params, appContext: appContext)
@@ -221,6 +225,11 @@ internal struct ColumnSubtitleModifier: ViewModifier, Record {
 /// a `titleEmoji`, such as a Manager's emoji face, that emoji on its disc
 /// stands in the picture's place, drawn into the attachment's image as a
 /// row's face draws it.
+///
+/// Where it is handed `runs` with an ink of their own, such as a pull
+/// request's lines added in green, it writes them as the item's attributed
+/// subtitle (iOS 26), each run in its color and the rest left to the bar's
+/// own gray, and clears that as it clears the plain one.
 internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var subtitle: String = ""
   @Field var leading: Bool = false
@@ -231,11 +240,13 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
   @Field var titleEmojiFill: String = ""
   @Field var titleEmojiFillDark: String = ""
   @Field var titleEmojiEdge: String = ""
+  @Field var runs: [SubtitleRun] = []
 
   func body(content: Content) -> some View {
     content.background(
       StackSubtitleProbe(
         subtitle: subtitle,
+        inked: inkedSubtitle(),
         leading: leading,
         title: title,
         titleMark: titleMark,
@@ -246,6 +257,24 @@ internal struct StackSubtitleModifier: ViewModifier, Record {
       )
     )
   }
+
+  /// The runs as one attributed string, each in its own color where it names one; none where no run names a color, so the plain subtitle stands.
+  private func inkedSubtitle() -> AttributedString? {
+    guard runs.contains(where: { $0.color != nil }) else { return nil }
+    var built = AttributedString()
+    for run in runs {
+      var piece = AttributedString(run.text)
+      if let color = run.color { piece.uiKit.foregroundColor = color }
+      built.append(piece)
+    }
+    return built
+  }
+}
+
+/// A run of a stack bar's subtitle: its words, and the color they take, where they take one of their own.
+internal struct SubtitleRun: Record {
+  @Field var text: String = ""
+  @Field var color: UIColor? = nil
 }
 
 /// A Manager's emoji face as a bar's title leads with it: its emoji, its disc's fill in the light and the dark, and the hairline it stands inside in the light, as hex; an empty edge draws none.
@@ -286,6 +315,7 @@ private func emojiFaceImage(_ face: EmojiTitleFace, side: CGFloat, traits: UITra
 /// The probe a screen carries: an empty view that writes its subtitle to the stack's item each time it's placed or redrawn.
 private struct StackSubtitleProbe: UIViewRepresentable {
   let subtitle: String
+  let inked: AttributedString?
   let leading: Bool
   let title: String
   let titleMark: String
@@ -300,6 +330,7 @@ private struct StackSubtitleProbe: UIViewRepresentable {
     view.leading = leading
     view.emojiFace = emojiFace
     view.marked = titleMark.isEmpty || title.isEmpty ? nil : (title: title, mark: titleMark, gap: titleGap)
+    view.inked = inked
     view.subtitle = subtitle
   }
 
@@ -315,9 +346,18 @@ private final class StackSubtitleView: UIView {
   private var styleFound: UINavigationItem.ItemStyle?
   /// The attributed title this probe wrote, so it clears only its own.
   private var writtenTitle: AttributedString?
+  /// The attributed subtitle this probe wrote, so it clears only its own.
+  private var writtenInked: AttributedString?
 
   var subtitle = "" {
     didSet { write() }
+  }
+
+  /// The subtitle with some runs in their own colors; none for a plain one.
+  var inked: AttributedString? {
+    didSet {
+      if inked != oldValue { write() }
+    }
   }
 
   var leading = false {
@@ -366,6 +406,10 @@ private final class StackSubtitleView: UIView {
       item.attributedTitle = nil
     }
     writtenTitle = nil
+    if let item, let writtenInked, item.attributedSubtitle == writtenInked {
+      item.attributedSubtitle = nil
+    }
+    writtenInked = nil
     if let item, let styleFound, item.style == .editor {
       item.style = styleFound
     }
@@ -388,6 +432,18 @@ private final class StackSubtitleView: UIView {
     held.navigationItem.subtitle = shown
     item = held.navigationItem
     written = shown
+    ink(held.navigationItem, shown: shown)
+  }
+
+  /// Writes the subtitle's inked runs as the item's attributed subtitle while there are words to show, or takes away the one it wrote once there are none.
+  private func ink(_ held: UINavigationItem, shown: String?) {
+    guard shown != nil, let inked else {
+      if let writtenInked, held.attributedSubtitle == writtenInked { held.attributedSubtitle = nil }
+      writtenInked = nil
+      return
+    }
+    held.attributedSubtitle = inked
+    writtenInked = inked
   }
 
   /// Leads the item's title with the picture `marked` names, as one attributed title, or takes away the one it wrote once it names none.
@@ -444,7 +500,7 @@ private final class StackSubtitleView: UIView {
 
 // MARK: - Scroll edge
 
-/// A list handed to the native stack's bar as the scroll view at its top edge, so a large title collapses into the bar as the list scrolls, as Mail's does.
+/// A list handed to the native stack's bar as the scroll view at its top edge, so a large title collapses into the bar as the list scrolls, as Mail's does, and a search field in the bar stands over the list's scroll edge, as Settings' does.
 ///
 /// Note that UIKit finds the scroll view a bar follows only as its screen's
 /// view's first descendant, or by the screen's `contentScrollView(for:)`,
@@ -455,9 +511,18 @@ private final class StackSubtitleView: UIView {
 /// (`setContentScrollView(_:for:)`). It acts only for a react-native-screens
 /// screen, so a SwiftUI split view's own columns, which SwiftUI follows
 /// itself, are left as they were: a list's only where the screen stands a
-/// large title, and a page's own scroll (`inline`) on an inline bar too, so
-/// the bar draws the system's scroll edge over what scrolls under it rather
-/// than a thread's words running clear under its buttons' glass.
+/// large title or a search field that stands in its bar, and a page's own
+/// scroll (`inline`) on an inline bar too, so the bar draws the system's
+/// scroll edge over what scrolls under it rather than a thread's words
+/// running clear under its buttons' glass.
+///
+/// Note that a search field standing under a pushed page's inline title
+/// (`hidesSearchBarWhenScrolling` off), such as a pull request's Find a
+/// file, stands over the list's top edge effect only for the scroll view
+/// UIKit follows: unfollowed, the rows ran under it, a row's words drawn
+/// clear through the field. A field the bar tucks away as the list scrolls
+/// is left unfollowed, because following the list collapsed it as the page
+/// opened.
 internal struct StackScrollEdgeModifier: ViewModifier, Record {
   @Field var inline: Bool = false
 
@@ -513,13 +578,17 @@ private final class StackScrollEdgeView: UIView {
     screen.setContentScrollView(scrollView, for: .top)
   }
 
-  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar stands a large title, or any bar for a page's own scroll.
+  /// The react-native-screens screen above the probe, past the hosting controller standing inside it, where its bar follows a scroll: it stands a large title or a standing search field, or any bar for a page's own scroll.
   private func followingScreen() -> UIViewController? {
     var responder: UIResponder? = next
     while let current = responder {
       if let controller = current as? UIViewController, let stack = controller.parent as? UINavigationController {
         let native = NSStringFromClass(type(of: stack)).hasPrefix("RNS")
-        return native && (inline || controller.navigationItem.largeTitleDisplayMode == .always) ? controller : nil
+        let item = controller.navigationItem
+        // Note that a search field the bar tucks away is left as it was, because following the list collapsed it as the page opened.
+        let standingSearch = item.searchController != nil && !item.hidesSearchBarWhenScrolling
+        let follows = inline || item.largeTitleDisplayMode == .always || standingSearch
+        return native && follows ? controller : nil
       }
       responder = current.next
     }
@@ -832,6 +901,22 @@ enum SettledKeyboard {
     center.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main, using: settled)
     center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main, using: settled)
     center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { _ in frame = nil }
+  }
+}
+
+// MARK: - Row height
+
+/// The least height a list's rows stand at, SwiftUI's `defaultMinListRowHeight`, so a row's own padding sets its height above it.
+///
+/// Note that iOS 26 raised a list's own least row height to about 52 pt,
+/// so a row of one line, whose padding stands it 44 pt tall, stood 52 pt
+/// whatever its padding said. It is only a floor: a row whose words grow
+/// with Dynamic Type grows past it.
+internal struct RowMinHeightModifier: ViewModifier, Record {
+  @Field var height: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content.environment(\.defaultMinListRowHeight, height)
   }
 }
 

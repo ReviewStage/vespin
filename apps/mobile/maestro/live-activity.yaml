@@ -9,10 +9,13 @@
 # activity's words; on an iPhone each presentation's words are required, each
 # where that presentation draws them: the rows on the Lock Screen, the Inbox
 # glyph and a timer on the compact island, and "3 working" with the rows
-# once expanded. An iPhone with a notch rather than a Dynamic Island
-# (`DYNAMIC_ISLAND` false, from `scripts/simulator-screenshots.sh`) has no
-# island to expand, so only its Lock Screen's words are required; where the
-# variable is unset, as in a run by hand, the island is taken to be there.
+# once expanded. A device with no Dynamic Island, an iPad, an iPhone with a
+# notch, or the folded iPhone Duo (`DYNAMIC_ISLAND` false, from
+# `scripts/simulator-screenshots.sh`), has no island to shoot or press, so
+# it shoots and requires only the Lock Screen: a long press where the island
+# would stand opened the Duo's wallpaper Customize instead, which the island
+# shot then kept (run 46763338728). Where the variable is unset, as in a run
+# by hand, the island is taken to be there.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -54,22 +57,22 @@ appId: dev.vespin.ios
 # The island draws the app's activity once the app is in the background,
 # after its own animation in. Note that the compact island says no words
 # to wait on, only a glyph and a timer, so it waits for the island to settle.
-- waitForAnimationToEnd
-- takeScreenshot: live-activity-compact
 # A long press on the island expands it.
-- longPressOn:
-    point: "50%,4%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true' && DYNAMIC_ISLAND != 'false'}
     commands:
+      - waitForAnimationToEnd
+      - takeScreenshot: live-activity-compact
+      - longPressOn:
+          point: "50%,4%"
       - extendedWaitUntil:
           visible: "Fix the token refresh"
           timeout: 5000
       - assertVisible: "3 working"
       - assertVisible: "1 needs you"
-- takeScreenshot: live-activity-expanded
-- pressKey: Home
+      - takeScreenshot: live-activity-expanded
+      - pressKey: Home
 # Launched again without the argument, the fixture run ends its activity, so
 # no other flow draws it.
 - launchApp:

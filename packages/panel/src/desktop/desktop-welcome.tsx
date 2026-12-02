@@ -61,7 +61,7 @@ export function useListsTask(workspaceId: string | undefined): boolean {
  * the service's word where it has said (`TasksControl.taskWorkspaces`),
  * since the list may hold none of a workspace's old and finished tasks.
  */
-export function hadTasks(
+function hadTasks(
   tasks: Pick<TasksControl, "taskWorkspaces">,
   workspaceId: string | undefined,
   listed: boolean,

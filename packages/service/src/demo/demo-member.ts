@@ -13,7 +13,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
-import { createTaskOnce, type TaskAssigneeNotMember } from "@repo/database/models/task-store";
+import {
+  createTaskOnce,
+  type TaskAssigneeNotMember,
+  type TaskManagerRefused,
+} from "@repo/database/models/task-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
@@ -66,7 +70,7 @@ export function seedDemoMember(
   ask: DemoMemberAsk,
 ): Effect.Effect<
   DemoMemberSeeded,
-  DemoSeedRefused | Cause.UnknownError | StoreFailure | TaskAssigneeNotMember,
+  DemoSeedRefused | Cause.UnknownError | StoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
   DatabaseServices
 > {
   return Effect.gen(function* () {

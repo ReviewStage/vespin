@@ -1,5 +1,5 @@
 /**
- * nested-rows.ts -- a sidebar list's rows with child tasks nested under their parents, held steady while they stand as they did, and the fold a parent's row draws over them.
+ * nested-rows.ts -- how a list's rows nest under their parents: each row's place among its siblings, and where a move among them lands.
  *
  * Every list of the sidebar's tasks, Tasks' groups and the account's
  * sections alike, draws its rows through `drawnTaskRows`, each child task
@@ -20,30 +20,9 @@
  * flat in one list.
  */
 
-import { type DrawnTaskRow, drawnTaskRows, type TasksById } from "@repo/features/task-list-model";
+import type { DrawnTaskRow } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
-import type { ListRowFold, ListRowNest } from "@repo/ui";
-import { useRef } from "react";
-
-/** The words a parent's fold is named by, before its name. */
-const CHILD_TASKS_OF = "Sub-tasks of";
-
-/** Whether two drawings stand every row alike: the same task, at the same depth, folded the same way. */
-function sameDrawn(was: readonly DrawnTaskRow[], now: readonly DrawnTaskRow[]): boolean {
-  return (
-    was.length === now.length &&
-    was.every((held, at) => {
-      const next = now[at];
-
-      return (
-        next !== undefined &&
-        next.task === held.task &&
-        next.depth === held.depth &&
-        next.open === held.open
-      );
-    })
-  );
-}
+import type { ListRowNest } from "@repo/ui";
 
 /** A drawn row as a move reads it: how deep it stands. */
 type Depth = Pick<DrawnTaskRow, "depth">;
@@ -122,38 +101,4 @@ export function storedSlot(
   const next = nested.slice(at).find(({ depth }) => depth === 0);
 
   return next === undefined ? tasks.length : tasks.indexOf(next.task);
-}
-
-/** The fold a task's row draws over the child tasks nested under it, asking `onFold` to turn it; none where the list nests none under it. */
-export function childTasksFold(
-  drawn: DrawnTaskRow,
-  onFold: (taskId: string) => void,
-): ListRowFold | undefined {
-  const { task, open } = drawn;
-
-  if (open === undefined) return undefined;
-
-  return {
-    open,
-    onOpenChange: (asked) => {
-      if (asked !== open) onFold(task.id);
-    },
-    label: `${CHILD_TASKS_OF} ${task.name}`,
-  };
-}
-
-/** The rows a list draws (`drawnTaskRows`), the same list across renders while every row stands as it did. */
-export function useNestedRows(
-  tasks: readonly TaskSummary[],
-  opened: (taskId: string) => boolean,
-  standing: (task: TaskSummary) => boolean,
-  every: TasksById,
-): readonly DrawnTaskRow[] {
-  const drawn = drawnTaskRows(tasks, opened, standing, every);
-  const held = useRef(drawn);
-
-  // Note that the ref follows the drawing as it renders, so a list that changed is handed on the same frame.
-  if (!sameDrawn(held.current, drawn)) held.current = drawn;
-
-  return held.current;
 }

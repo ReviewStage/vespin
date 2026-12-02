@@ -24,11 +24,14 @@ Every command here runs from `apps/mobile`.
 | `xcrun simctl launch booted dev.vespin.ios -authServer stub` | Launch it signed out against the stubbed account service, as `maestro/sign-in.yaml` does |
 | `xcrun simctl launch booted dev.vespin.ios -fixture inbox -agent 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5` | Launch it on the Inbox fixture, opened on its invitations agent's page, as `maestro/agent.yaml` does |
 | `xcrun simctl launch booted dev.vespin.ios -fixture inbox -refuseWrites true` | Launch it on the Inbox fixture with a task's status and pin refused, as `maestro/failure-notice.yaml` does, to see the failure notice |
+| `xcrun simctl launch booted dev.vespin.ios -fixture inbox -holdNotices true` | Launch it on the Inbox fixture with each notice standing until it is pressed or swiped away, never going on its own, as `maestro/undo.yaml` does to press Undo; read only on a fixture run |
 | `xcrun simctl launch booted dev.vespin.ios -sentryTest js` | Send Sentry a test report from a live launch (`native` crashes the app instead, sent on the next launch), to check a build's reports arrive symbolicated (`src/crash-reports.ts`); `xcrun devicectl device process launch --device <iPhone> dev.vespin.ios -sentryTest js` does it on a connected iPhone |
 | `scripts/simulator-build.sh` | Generate `ios/` and build a Release app for the simulator, its bundle embedded, naming the `.app` on its last line |
 | `scripts/simulator-bundle.sh <base .app> <output .app>` | Copy a simulator app built before with this checkout's JavaScript as its bundle, and the images it requires, signed ad hoc with the base's entitlements, naming the copy on its last line: a JavaScript change seen in a minute rather than a native build, over a base built from the same native sources, which `pnpm exec fingerprint fingerprint:generate --platform ios` hashes |
 | `scripts/simulator-screenshots.sh [--flows inbox,tasks] <app> <output> <simulator>...` | Install that app on each named simulator, pinned to an iOS version by an `@` where named so (`"iPad Pro 11-inch (M5)@26.5"`), run every flow under `maestro/` on it, or only those `--flows` names (`notification` for the notification flow), in the light appearance and the dark, with the screenshots under `<output>/<simulator slug>/<appearance>/`, and shut the simulator down |
 | `git diff --name-only origin/main... \| scripts/affected-flows.sh` | Name the flows a change runs, as the pull request's device check chooses them, comma-separated, saying why on standard error |
+| `git diff --name-only origin/main... \| scripts/affected-flows.sh --simulators` | Name the simulators those flows run on, as the device check chooses them, saying why on standard error |
+| `scripts/ios26-audit.sh <app>` | Fail where a binary of that app imports a SwiftUI, SwiftUICore or UIKit symbol strongly that iOS 26.5 does not export, as the device check's native build does |
 | `xcrun simctl io booted screenshot shot.png` | One screenshot of the booted simulator by hand |
 | `pnpm export:ios` | Bundle the app with Metro, as CI's Linux job does; it catches a module Hermes cannot resolve |
 | `pnpm typecheck`, `pnpm test:vitest` | The TypeScript and the logic tests |
@@ -74,17 +77,30 @@ Revyl or any other cloud device service, and never dispatch
   vitest tests, and `export:ios` on every pull request, through the same turbo
   tasks as every workspace. It is the pull request's only gate.
 - **macOS** (`.github/workflows/ios-simulators.yml`, on GitHub's `xcode-27`
-  image) runs on every pull request that touches `apps/mobile`,
+  image) runs on every pull request into `main` that touches `apps/mobile`,
   `packages/ui-native`, `packages/brand` (the icon and marks
   `app.config.ts` builds from), `patches` (pnpm's patches to the native
   libraries among others), or the workflow, and by hand, never from an
-  agent. On
+  agent. A pull request stacked on another's branch runs none until it
+  targets `main`, as it does once the one beneath it merges, and is checked
+  then. A draft runs none until it is marked ready for review, unless it
+  carries the `simulators` label (a mockup not to merge, which is only ever
+  looked at), which runs it on the label and each push after. A pull request
+  that closes, merges, or goes back to draft cancels its run, even one in
+  conflict with `main` (from the base's side, `pull_request_target`, which
+  runs no code of the pull request), and a push by
+  a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
+  coding agents' work) starts none. A push to `main` runs no flow: it builds
+  and keeps the app for pull requests (below), and every flow runs on all
+  three simulators each night at 10:00 UTC on `main` (`schedule`), the one
+  approved run of every flow, so a flow `main` broke shows there. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
   runs itself, a changed subflow every flow that runs it, and any other path
   the flows `maestro/affected-flows.json` gives it, or the map's few smoke
-  flows where the map leaves it out; past the map's limit, the smoke flows
-  and the changed flows alone. A path the map gives no flows, such as a
+  flows where the map leaves it out; past the map's limit, the smoke flows,
+  the changed flows, and an even sample of the rest by name up to the
+  limit, so a shared subflow still runs flows from across the app. A path the map gives no flows, such as a
   test or this file, runs none. By hand it runs every flow, or those its `flows` input
   names. It generates the native project and builds the Release simulator
   app once, or, where the app's native inputs hash as its base branch's do
@@ -92,12 +108,28 @@ Revyl or any other cloud device service, and never dispatch
   puts the checkout's JavaScript into it (`scripts/simulator-bundle.sh`), a
   few minutes in place of some thirty; a push to `main` that touches those
   inputs builds and keeps that app for a 90-day artifact where none of that
-  hash is kept yet. It then runs the flows on the iPhone 18 Pro, the iPhone Duo as it
-  boots, and the iPad Pro 11-inch (M5), each on iOS 27.2, each simulator
-  pinned to its runtime by an `@` after its name (`iPhone 18 Pro@27.2`),
-  which `scripts/simulator-screenshots.sh` takes. No iOS 26 lane runs
+  hash is kept yet. A native build is held, before it is kept, against
+  what iOS 26.5's SwiftUI, SwiftUICore and UIKit export
+  (`scripts/ios26-audit.sh`, from the lists under `scripts/ios26-exports/`),
+  and fails, skipping the flows and keeping nothing, where a binary imports
+  one of their symbols strongly that iOS 26.5 lacks, since the app would
+  stop at launch there. It then runs the flows on the
+  simulators the map's `simulators` names, each on iOS 27.2 and pinned to
+  its runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
+  `scripts/simulator-screenshots.sh` takes: on a pull request, the iPhone 18
+  Pro always, the iPad Pro 11-inch (M5) only where a changed path or a flow
+  the change runs is the iPad's (split views, the sidebar, the size class
+  and layout code, `ipad-` flows), the iPhone Duo as it boots only where one
+  is the Duo's (the fold and the tab rail, `duo-` flows), and all three
+  where a native input changed (`patches/`, Swift or Objective-C, a
+  podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
+  an extension's folder, the native assets: what `fingerprint.config.js`
+  hashes), as
+  `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
+  or those its `simulators` input names. A change only the iPad or the Duo
+  draws adds its paths to that simulator's in the map. No iOS 26 lane runs
   there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
-  failed its first boot, so iOS 26 is checked on the Mac mini. Each simulator's flows are split
+  failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
   into shards of at most 20, each shard a job of its own on its own runner,
   in parallel, and each shard's screenshots are uploaded as an artifact of
   its own, `mobile-screenshots-<simulator slug>-<shard>`, the slug ending in
@@ -123,7 +155,10 @@ tree at that step under `debug/<flow>/screen-hierarchy/` and Maestro's log
 under `debug/<flow>/logs/`, beside the simulator's own logs for a flow that
 failed; a passed flow's are deleted, since they made the artifact too large
 to upload in time. A failed flow is not run again, so a pass is a
-pass. The notification flow, whose push Maestro cannot
+pass, but for one whose failed step read SpringBoard's app switcher
+(`SBSwitcherWindow`) as the screen rather than the app: the script
+reboots the simulator and runs those once more, under
+`<light|dark>/rerun/`, since such a flow never reached the app. The notification flow, whose push Maestro cannot
 send, runs apart: the script installs the app afresh, lets it notify through
 the applesimutils Maestro installs (Maestro's own `permissions` cannot grant
 notifications), runs `maestro/notification/background.yaml`, pushes
@@ -197,12 +232,14 @@ The member's running agents stand in one Live Activity, which the service
 starts, updates, and ends by push (`@repo/features/live-activity-wire`).
 `app.config.ts` adds the widget extension that draws it as a native target,
 as it adds the Notification Service Extension: its Swift is under
-`live-activity/`, the presentations with a preview each and the Stop
-button's `LiveActivityIntent`, which iOS runs in the app's process, so the
-app builds it too. The app's own native module, autolinked from
-`modules/live-activity/`, holds the activity's attributes, which the widget
-builds as well, since ActivityKit matches the two by the type's name, and
-hands the app's JavaScript the tokens, an activity's end, and each Stop
+`live-activity/`, the presentations with a preview each. The agents'
+activity holds no control: its rows are the title and the turn's time, and
+a tap opens the app, as iOS opens it on any activity. A voice call's
+activity has buttons, whose `LiveActivityIntent` iOS runs in the app's
+process, so the app builds it too. The app's own native module, autolinked
+from `modules/live-activity/`, holds the activity's attributes, which the
+widget builds as well, since ActivityKit matches the two by the type's
+name, and hands the app's JavaScript the tokens and an activity's end
 (`src/live-activity/`). Xcode's canvas draws the previews; on a simulator,
 `-liveActivity true` beside `-fixture inbox` starts an activity of the
 fixture's own, which `maestro/live-activity.yaml` shoots.
@@ -254,7 +291,8 @@ group's header in the Tasks list, or onto Pinned or a section in the iPad's side
 an agent's composer or a sheet that starts work are kept as JPEGs and
 attached. A list hands its scroll view to the native stack's bar
 (`stackScrollEdge`), which UIKit never finds inside a `Host`'s hosting
-controller, so a tab root's large title collapses as the list scrolls; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
+controller, so a tab root's large title collapses as the list scrolls and a
+search field standing in a page's bar stands over its scroll edge; every other vertical scroll of SwiftUI's draws through `@repo/ui-native`'s `Scroll`, whose `bar` says whether the bar follows it (`SCROLL_BAR.FOLLOWS` for a page's own, `APART` in a sheet or inside another), which `vespin/scroll-names-bar` holds, and `maestro/large-titles.yaml` scrolls each tab root that lists enough to collapse its title (STAG-6580). A row's long press menu, its preview, and its swipes are SwiftUI's own,
 built from the JSON tree the row hands over (`RowMenu.swift`), its menu
 and preview read only as a long press opens them, so a list's rows hold
 none of their views. A view handed a modifier the build does not register draws as it
@@ -405,8 +443,11 @@ A flow is written one way throughout:
   it is an iPad's, the unfolded iPhone Duo's, or a Split View pane, stands
   list and detail side by side in `NavigationSplitView`, and New task is
   the compose button leading the detail's bar, as Mail stands compose over
-  the message; a compact window ends each tab root's own bar with it, and
-  the tab bar holds no round + (the developer, Nov 24, 2026).
+  the message. On an iPad, which stands no tab bar, it leads the first
+  content column's bar instead, the list's (or Activity's feed's), whether
+  the sidebar stands or not (STAG-1359), and the page's only while no list
+  stands beside it. A compact window ends each tab root's own bar with it,
+  and the tab bar holds no round + (the developer, Nov 24, 2026).
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the

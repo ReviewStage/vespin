@@ -1032,7 +1032,9 @@ export function actorCard(actor: Actor): ReactNode {
  * stands alone, where the actor's face already stands beside the line;
  * `size` draws the mark larger than a line's, such as a channel row's face;
  * `byName` names the reader by their own name rather than "You", as a
- * channel heads every sender's run.
+ * channel heads every sender's run; `chip` draws it as a mention of them
+ * draws in words, on the pill's fill, where words name them rather than a
+ * byline.
  */
 export function ActorRef({
   actor,
@@ -1044,6 +1046,7 @@ export function ActorRef({
   nameOnly = false,
   size = ACTOR_SIZE.INLINE,
   byName = false,
+  chip = false,
 }: {
   actor: Actor;
   card?: ReactNode;
@@ -1060,6 +1063,8 @@ export function ActorRef({
   size?: ActorSize;
   /** Whether the reader is named by their own name rather than "You". */
   byName?: boolean;
+  /** Whether it draws as a mention's chip, on the pill's fill, rather than a byline's wash. */
+  chip?: boolean;
 }): React.JSX.Element {
   // A person's own door, their page or GitHub's, where the place hands none.
   const door = useActorDoor(actor);
@@ -1067,7 +1072,7 @@ export function ActorRef({
 
   return (
     <InlineRef
-      look={INLINE_REF_LOOK.WASH}
+      look={chip ? INLINE_REF_LOOK.PILL : INLINE_REF_LOOK.WASH}
       glyph={nameOnly ? undefined : <ActorMark actor={actor} size={size} />}
       // Note that a mark larger than a line's keeps one row, so it stands at its own height rather than the line's.
       fit={size === ACTOR_SIZE.INLINE ? undefined : INLINE_REF_FIT.LINE}

@@ -232,8 +232,8 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.112",
-    "@ai-sdk/openai": "4.0.126",
+    "@ai-sdk/anthropic": "4.0.113",
+    "@ai-sdk/openai": "4.0.127",
     "@better-auth/cimd": "1.7.7",
     "@better-auth/drizzle-adapter": "1.7.7",
     "@better-auth/electron": "1.7.7",
@@ -254,7 +254,7 @@
     "@repo/sandbox": "workspace:*",
     "@repo/settings": "workspace:*",
     "@repo/wire": "workspace:*",
-    "@sentry/effect": "11.7.0",
+    "@sentry/effect": "11.9.0",
     "@sentry/profiling-node": "catalog:",
     "@vercel/blob": "2.9.0",
     "@vercel/connect": "2.9.5",

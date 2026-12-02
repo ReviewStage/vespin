@@ -14,8 +14,16 @@
  * name says only that a statement failed. A tag is kept only when it is shaped
  * like an identifier, so a name that was given a sentence is not written
  * either.
+ *
+ * A `SchemaError` also says where it failed: the path to its first failing
+ * leaf and that leaf's kind (`SchemaError: Composite at [1].usageWindows[0].resetsAt (InvalidType)`),
+ * so a row that would not decode is named by its field. A key of the path
+ * is written only where it is an array's index, or a field the failing
+ * schema declares, shaped like an identifier; any other, a record's key
+ * among them, since the input chose it and it may be a person's name, is
+ * written `[*]`, and no value ever is.
  */
-import { Cause, Option, Schema } from "effect";
+import { Cause, Match, Option, Schema, SchemaAST, type SchemaIssue } from "effect";
 
 /** A tag as a line may carry it: one identifier, nothing shaped like a sentence or a value. */
 const KIND_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -32,12 +40,20 @@ const FAILURE_KIND = {
   UNNAMED: "unnamed",
 } as const;
 
+/** The most keys a SchemaError's path names, past which it is cut, so a deep or cyclic tree still writes a short line. */
+const MAX_PATH_KEYS = 16;
+
+/** What a key reads where it is neither an identifier nor an array's index. */
+const UNNAMED_KEY = "[*]";
+
 const Kind = Schema.String.check(Schema.isPattern(KIND_PATTERN));
 const Tagged = Schema.Struct({ _tag: Kind });
 const readKind = Schema.decodeUnknownOption(Kind);
 const readTagged = Schema.decodeUnknownOption(Tagged);
 const readReason = Schema.decodeUnknownOption(Schema.Struct({ reason: Tagged }));
 const readIssue = Schema.decodeUnknownOption(Schema.Struct({ issue: Tagged }));
+
+const readIndex = Schema.decodeUnknownOption(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
 
 const readCode = Schema.decodeUnknownOption(
   Schema.Struct({ code: Schema.String.check(Schema.isPattern(CODE_PATTERN)) }),
@@ -85,9 +101,77 @@ function driverErrorOf(cause: unknown): Option.Option<unknown> {
   return Option.map(readSqlCause(cause), (sql) => sql.reason.cause);
 }
 
+/** The fields the schema that failed declares, which alone of its keys a path may name; none for any other schema, as a record's keys are its input's. */
+function declaredFieldsOf(ast: SchemaAST.AST): ReadonlySet<PropertyKey> {
+  return SchemaAST.isObjects(ast)
+    ? new Set(ast.propertySignatures.map((field) => field.name))
+    : new Set();
+}
+
+/**
+ * One key of a SchemaError's path as a line may carry it: `[3]` for an
+ * index, `.name` for a field its schema declares and shaped like an
+ * identifier, and `[*]` for any other, a record's key among them, since the
+ * input chose it.
+ */
+function pathKeyOf(key: PropertyKey, fields: ReadonlySet<PropertyKey>): string {
+  const index = readIndex(key);
+
+  if (Option.isSome(index)) return `[${index.value}]`;
+  const name = fields.has(key) ? readKind(key) : Option.none<string>();
+
+  return Option.match(name, { onNone: () => UNNAMED_KEY, onSome: (field) => `.${field}` });
+}
+
+/** Where a SchemaError's issue first failed: the keys of the path to its first failing leaf as a line writes them, and that leaf's own tag. */
+interface FailedLeaf {
+  readonly keys: readonly string[];
+  readonly leaf: string;
+}
+
+/**
+ * The issue's first failing leaf, through each pointer's keys, each
+ * filter's and encoding's issue, and the first of each group's issues,
+ * whose schema declares the fields its pointers may name; cut at
+ * `MAX_PATH_KEYS` keys.
+ */
+function firstLeafOf(
+  issue: SchemaIssue.Issue,
+  keys: readonly string[] = [],
+  fields: ReadonlySet<PropertyKey> = new Set(),
+): FailedLeaf {
+  if (keys.length >= MAX_PATH_KEYS) return { keys, leaf: issue._tag };
+
+  return Match.value(issue).pipe(
+    Match.tag("Pointer", (pointer) =>
+      firstLeafOf(pointer.issue, [...keys, ...pointer.path.map((key) => pathKeyOf(key, fields))]),
+    ),
+    Match.tag("Filter", "Encoding", (wrapper) => firstLeafOf(wrapper.issue, keys, fields)),
+    Match.tag("Composite", "AnyOf", (group): FailedLeaf => {
+      const [first] = group.issues;
+
+      return first === undefined
+        ? { keys, leaf: group._tag }
+        : firstLeafOf(first, keys, declaredFieldsOf(group.ast));
+    }),
+    Match.orElse((leaf): FailedLeaf => ({ keys, leaf: leaf._tag })),
+  );
+}
+
+/** Where a SchemaError failed, as `failureKind` writes it after its kind; nothing for any other failure, or one whose issue is its own leaf. */
+function schemaPlaceOf(cause: unknown): string {
+  if (!Schema.isSchemaError(cause)) return "";
+  const { keys, leaf } = firstLeafOf(cause.issue);
+  const path = keys.slice(0, MAX_PATH_KEYS).join("").replace(/^\./, "");
+  const at = path === "" ? "" : ` at ${path}`;
+
+  return at === "" && leaf === cause.issue._tag ? "" : `${at} (${leaf})`;
+}
+
 /**
  * The failure as a few fixed words: `SqlError: ConnectionError`,
- * `TypeError`, or `unnamed` for a thrown value with no name of its own.
+ * `TypeError`, or `unnamed` for a thrown value with no name of its own;
+ * a `SchemaError` with where it failed (`schemaPlaceOf`).
  */
 export function failureKind(cause: unknown): string {
   const wrapped = wrappedOf(cause);
@@ -98,7 +182,9 @@ export function failureKind(cause: unknown): string {
   if (Option.isNone(kind)) return FAILURE_KIND.UNNAMED;
   const beneath = beneathOf(cause);
 
-  return Option.isNone(beneath) ? kind.value : `${kind.value}: ${beneath.value}`;
+  return Option.isNone(beneath)
+    ? kind.value
+    : `${kind.value}: ${beneath.value}${schemaPlaceOf(cause)}`;
 }
 
 /**

@@ -246,7 +246,7 @@ export function useUnreadTasks({ staged }: { staged: boolean }): (task: TaskSumm
  * commit lands, and a list reading that write would be drawn again, whole,
  * in the commit after.
  */
-export function useUnreadWatching({
+function useUnreadWatching({
   staged,
   watched,
 }: {
@@ -258,11 +258,7 @@ export function useUnreadWatching({
 }
 
 /** Whether a plan is unread, as `useUnreadWatching` answers, against the plan `watched` at the call. */
-export function unreadWatching(
-  task: TaskSummary,
-  staged: boolean,
-  watched: string | undefined,
-): boolean {
+function unreadWatching(task: TaskSummary, staged: boolean, watched: string | undefined): boolean {
   if (staged) return false;
 
   if (task.markedUnread === true) return true;

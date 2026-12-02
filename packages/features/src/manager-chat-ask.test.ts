@@ -1,10 +1,24 @@
 /**
- * manager-chat-ask.test.ts -- a Manager chat thread's log: its asks' answers and Inbox replies laid among its chat messages by when each was written, a reply a chat row mirrors standing as that row alone.
+ * manager-chat-ask.test.ts -- a Manager chat thread's log: its asks' answers and Inbox replies laid among its chat messages by when each was written, a reply a chat row mirrors standing as that row alone, and a resolve without an answer standing as an answer would.
  */
 
 import { describe, expect, it } from "vitest";
-import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
-import { type ChatThreadLine, chatThreadLines } from "./manager-chat-ask.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+  type InboxMessage,
+} from "./inbox-wire.js";
+import {
+  type ChatThreadLine,
+  chatThreadAsk,
+  chatThreadLines,
+  chatThreadReplies,
+} from "./manager-chat-ask.js";
+import { MANAGER_CHAT_AUTHOR } from "./manager-chat-live.js";
 
 const ROOT = "0a1b2c3d";
 const LATER = "1b2c3d4e";
@@ -23,7 +37,7 @@ function inbox(id: string, author: InboxMessage["author"], createdAt: number): I
 
 /** Each line by its kind and the id of its message, so a log reads as one list. */
 function lineIds(lines: readonly ChatThreadLine<Chat, { key: string }>[]): readonly string[] {
-  return lines.map((line) => `${line.kind}:${line.message.id}`);
+  return lines.map((line) => `${line.kind}:${"message" in line ? line.message.id : ""}`);
 }
 
 // The root asks; the reader replies on the Inbox thread at the instant the chat's later message lands, then answers before the last.
@@ -35,6 +49,7 @@ const MESSAGES: readonly Chat[] = [FIRST, SECOND, THIRD];
 const ASKS = [
   {
     item: { key: ROOT },
+    resolves: [],
     thread: [
       inbox("ask-copy", INBOX_MESSAGE_AUTHOR.AGENT, 1_000),
       inbox("answer", INBOX_MESSAGE_AUTHOR.MEMBER, 3_000),
@@ -68,5 +83,51 @@ describe("chatThreadLines", () => {
     },
   ])("$case", ({ messages, held, lines }) => {
     expect(lineIds(chatThreadLines(messages, ASKS, held))).toEqual(lines);
+  });
+});
+
+describe("chatThreadReplies", () => {
+  it("counts a member's resolve of the thread's ask without an answer as a reply, under their face, when they resolved it", () => {
+    const DEAN = { userId: "user-dean", name: "Dean" };
+
+    // The root asks; Dean resolves it from its ×, writing nothing, so the item closes under his name and the ask stands withdrawn by him.
+    const item: InboxItem = {
+      id: "item-1",
+      agentId: "agent-manager",
+      key: ROOT,
+      revision: 2,
+      version: INBOX_WIRE_VERSION,
+      title: "Ship it?",
+      needsReply: true,
+      status: INBOX_STATUS.CLOSED,
+      closedBy: DEAN,
+      postedAt: 1_000,
+      settledAt: 3_000,
+      updatedAt: 3_000,
+    };
+
+    const thread: readonly InboxMessage[] = [
+      {
+        id: "ask-copy",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Ship it?",
+        createdAt: 1_000,
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Yes" }, { label: "No" }],
+          status: INBOX_ASK_STATUS.WITHDRAWN,
+          withdrawnAt: 3_000,
+          withdrawnBy: DEAN.userId,
+        },
+      },
+    ];
+
+    const replies = chatThreadReplies([], [chatThreadAsk(item, thread)]);
+
+    expect(replies).toEqual({
+      count: 1,
+      lastAt: 3_000,
+      repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: DEAN.userId, name: DEAN.name }],
+    });
   });
 });

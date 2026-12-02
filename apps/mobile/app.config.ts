@@ -311,12 +311,11 @@ const NOTIFICATION_CONTENT: AppExtension = {
   },
 };
 
-// The Live Activities' button intents, Stop on an agent's row and a voice
-// call's presses, which iOS runs in the app's process, so the app builds
-// them too, beside the widget that draws them.
-const STOP_AGENT_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "StopAgentIntent.swift" };
+// The Live Activities' button intent, a voice call's presses, which iOS
+// runs in the app's process, so the app builds it too, beside the widget
+// that draws it.
 const CALL_PRESS_INTENT: ExtensionFile = { FROM: "live-activity", NAME: "CallPressIntent.swift" };
-const LIVE_ACTIVITY_INTENTS = [STOP_AGENT_INTENT, CALL_PRESS_INTENT] as const;
+const LIVE_ACTIVITY_INTENTS = [CALL_PRESS_INTENT] as const;
 
 // The intents the app alone runs: Start a task and Dictate a task, and the
 // App Shortcuts that offer them to Siri, Spotlight, and Shortcuts, which iOS
@@ -1189,7 +1188,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
 // catalog over the rest, and the Notification Service and Content
 // Extensions, the Live Activity's widget extension, and the share extension
 // beside the app, with
-// the Stop intent the widget draws built into the app as well.
+// the call's intent the widget draws built into the app as well.
 const config = (context?: ConfigContext): ExpoConfig =>
   [NOTIFICATION_SERVICE, NOTIFICATION_CONTENT, LIVE_ACTIVITY, SHARE_EXTENSION].reduce(
     withAppExtension,

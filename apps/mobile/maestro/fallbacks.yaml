@@ -93,10 +93,13 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Which currencies round first\\?"
+# Note that the card is waited for 15 seconds, because a loaded runner drew
+# it just after a 5-second wait ran out (run 46763338728, iPhone 18 Pro,
+# light; the tree held it as the step failed).
 - extendedWaitUntil:
     visible:
       id: "newer-ask"
-    timeout: 5000
+    timeout: 15000
 - assertVisible: "Answer this in a newer Vespin\\."
 - waitForAnimationToEnd:
     timeout: 5000

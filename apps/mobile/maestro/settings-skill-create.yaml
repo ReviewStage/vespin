@@ -1,9 +1,12 @@
-# settings-skill-create.yaml -- Settings › Skills' New skill on the Inbox fixture: a GitHub source typed in the box at the form's head and filled, its skills listed to pick one, the one picked filling the form and saying its scripts are left out, and Create going back to Skills; then a SKILL.md pasted into Instructions, filling every field.
+# settings-skill-create.yaml -- Settings › Skills' New skill on the Inbox fixture: a GitHub source typed in the box at the form's head and filled, its skills listed to pick one, the one picked filling the form and saying its scripts are left out, and Create going back to Skills.
 #
 # Launched on the host's Inbox fixture, which drafts a paste and takes a
 # create as the service would, though no repository is reached
-# (`@repo/host/fixture-inbox`). The SKILL.md goes through the clipboard, so
-# Instructions hears it as one change, as a person's paste is.
+# (`@repo/host/fixture-inbox`). Note that a SKILL.md pasted into
+# Instructions, which fills every field, is held by `skill-form-model`'s
+# tests rather than here, because Maestro's pasteText types its text a key at
+# a time, which the form rightly takes as typing, so the fill stood only
+# where the keys happened to land as one change (run 46763338728).
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -44,16 +47,3 @@ appId: dev.vespin.ios
 - tapOn: "Create"
 - waitForAnimationToEnd
 - assertVisible: "release-notes"
-# A SKILL.md pasted fills its name and description from its frontmatter.
-- tapOn: "New skill"
-- waitForAnimationToEnd
-- setClipboard: "---\nname: commit-style\ndescription: Write commit messages the team's way.\n---\nUse the imperative."
-- tapOn:
-    id: "skill-instructions"
-- pasteText
-- extendedWaitUntil:
-    visible: "commit-style"
-    timeout: 5000
-- assertVisible: "Write commit messages the team's way."
-- assertVisible: "Use the imperative."
-- takeScreenshot: settings-skill-create-text

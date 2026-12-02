@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers: their section leading the Tasks list above Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers: their section under Pinned, the pinned ones under Pinned among its tasks by their pins and a kept one in its section, the Managers head wearing the Manager's glyph, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the section's +, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -67,9 +67,17 @@ env:
           direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-pin
-      - tapOn: "Pin"
+      # Note that the swipe's Pin is found under the Managers head, since
+      # Pinned's own head, standing above it, wears a pin named Pin too.
+      - tapOn:
+          text: "Pin"
+          below: "Managers.*"
       - waitForAnimationToEnd
       - assertVisible: "No Managers yet."
+      # Note that Pinned stands above Managers, so its rows are scrolled back to.
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: UP
       - assertVisible:
           text: "Release manager"
           below:
@@ -87,14 +95,14 @@ env:
       - takeScreenshot: managers-swipe-unpin
       - tapOn: "Unpin"
       - waitForAnimationToEnd
-      - assertVisible:
-          text: "Pinned"
-          below:
-            text: "Release manager"
       - scrollUntilVisible:
           element: "Release manager"
           direction: UP
       - waitForAnimationToEnd
+      - assertNotVisible: "No Managers yet."
+      - assertVisible:
+          text: "Release manager"
+          below: "Managers.*"
 # Its row's long press lifts the panel's Manager card as its preview (its
 # face, name, where it stands with its model, who started it, and its
 # counts), and offers Change face… beside Rename, as the panel's Manager
@@ -157,11 +165,12 @@ env:
 - assertNotVisible: "Reading the invitations task before I answer."
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
-# Under its first answer stand the reactions it was given, a chip to each:
-# the account's 👍 among two lit, Grace's 🎉 and the Manager's 👀.
-- assertVisible: "You and 1 other reacted with thumbs up"
-- assertVisible: "1 reacted with :tada:"
-- assertVisible: "1 reacted with :eyes:"
+# Under its first answer stand the reactions it was given, a chip to each,
+# heard by who gave it: the account's 👍 beside Grace's, lit, then the
+# Manager's 🎉 and Grace's 👀.
+- assertVisible: "You and Grace Hopper reacted with thumbs up"
+- assertVisible: "Release manager reacted with :tada:"
+- assertVisible: "Grace Hopper reacted with :eyes:"
 # Its long press offers Add reaction, 👍 and 👎 first, then More emoji…,
 # which opens the app's one icon picker over every emoji, Quick reactions
 # leading, searched by an emoji's Unicode name or a name Slack gives it.
