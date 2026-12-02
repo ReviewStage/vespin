@@ -1,0 +1,35 @@
+[
+ {
+  "path": "inbox-row",
+  "open": 1,
+  "kind": "first",
+  "stamp_ms": 1796212633599,
+  "basis": "from Maestro's post-tap stamp (lower bound on touch to frame)",
+  "stamp_to_first_change_ms": 1176,
+  "stamp_to_first_new_page_frame_ms": 1776,
+  "stamp_to_settled_ms": 2242,
+  "first_change_to_first_new_page_frame_ms": 600
+ },
+ {
+  "path": "dock-inbox",
+  "open": 1,
+  "kind": "first",
+  "stamp_ms": 1796212681898,
+  "basis": "from Maestro's post-tap stamp (lower bound on touch to frame)",
+  "stamp_to_first_change_ms": -257,
+  "stamp_to_first_new_page_frame_ms": -257,
+  "stamp_to_settled_ms": -123,
+  "first_change_to_first_new_page_frame_ms": 0
+ },
+ {
+  "path": "dock-pr",
+  "open": 1,
+  "kind": "first",
+  "stamp_ms": 1796212716532,
+  "basis": "from Maestro's post-tap stamp (lower bound on touch to frame)",
+  "stamp_to_first_change_ms": -307,
+  "stamp_to_first_new_page_frame_ms": 2259,
+  "stamp_to_settled_ms": 2576,
+  "first_change_to_first_new_page_frame_ms": 2566
+ }
+]

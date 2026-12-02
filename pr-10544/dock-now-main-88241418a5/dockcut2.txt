@@ -1,0 +1,13 @@
+All times are from Maestro's post-tap stamp: each is a lower bound on touch to frame.
+inbox-row first #1: stamp_to_first_change_ms 1176, stamp_to_first_new_page_frame_ms 1776, stamp_to_settled_ms 2242, first_change_to_first_new_page_frame_ms 600
+dock-inbox first #1: stamp_to_first_change_ms -257, stamp_to_first_new_page_frame_ms -257, stamp_to_settled_ms -123, first_change_to_first_new_page_frame_ms 0
+dock-pr first #1: stamp_to_first_change_ms -307, stamp_to_first_new_page_frame_ms 2259, stamp_to_settled_ms 2576, first_change_to_first_new_page_frame_ms 2566
+SUMMARY inbox-row first stamp_to_first_new_page_frame_ms: median 1776, min 1776, max 1776 (n=1)
+SUMMARY inbox-row first stamp_to_settled_ms: median 2242, min 2242, max 2242 (n=1)
+SUMMARY inbox-row first stamp_to_first_change_ms: median 1176, min 1176, max 1176 (n=1)
+SUMMARY dock-inbox first stamp_to_first_new_page_frame_ms: median -257, min -257, max -257 (n=1)
+SUMMARY dock-inbox first stamp_to_settled_ms: median -123, min -123, max -123 (n=1)
+SUMMARY dock-inbox first stamp_to_first_change_ms: median -257, min -257, max -257 (n=1)
+SUMMARY dock-pr first stamp_to_first_new_page_frame_ms: median 2259, min 2259, max 2259 (n=1)
+SUMMARY dock-pr first stamp_to_settled_ms: median 2576, min 2576, max 2576 (n=1)
+SUMMARY dock-pr first stamp_to_first_change_ms: median -307, min -307, max -307 (n=1)
