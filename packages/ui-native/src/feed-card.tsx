@@ -56,6 +56,7 @@ import { useRowSwipes } from "./list-row.js";
 import { AgentTile, FailedMark, TaskStatusMark } from "./marks.js";
 import { MetaReasonText } from "./meta-reason.js";
 import { NewAbovePill, useListNewAbove } from "./new-above.js";
+import { RecycledRow } from "./recycled-row.js";
 import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./reminder-mark.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
@@ -141,8 +142,9 @@ function FeedRow({
  * mounted, React's tree included, each slot reused for another entry as the
  * list scrolls (`List.ForEach`'s recycling), as `RowForEach` mounts a list's
  * rows, because a feed of six hundred threads mounting every card at once
- * blocks the main thread for seconds; `card` keys what it draws by its
- * entry, so nothing one card held carries over to the next. Where it holds
+ * blocks the main thread for seconds; a slot keeps its views for the next
+ * entry, and what a card's pieces held of the last is let go
+ * (`RecycledRow`), so nothing one card held carries over to the next. Where it holds
  * no entry it stands `empty` in their place, so a pull still reads it
  * again. A card landing above a reader scrolled down leaves the card they
  * read where it stood, and "↑ N new" stands over the list's top until they
@@ -169,7 +171,7 @@ export function FeedList<Entry>({
   readonly scopes?: ListScopes | undefined;
   /** Each entry's key, unique in the feed. */
   readonly keyOf: (entry: Entry) => string;
-  /** Draws one entry's card, keyed by the entry; the same function until what it draws from changes, since a new one draws every card again. */
+  /** Draws one entry's card, its pieces that hold something of their entry letting it go as the slot is handed another (`RecycledRow`); the same function until what it draws from changes, since a new one draws every card again. */
   readonly card: (entry: Entry) => ReactElement;
   /** What a swipe across an entry's card reveals; none where the feed's cards offer no swipe. */
   readonly swipesOf?: ((entry: Entry) => FeedSwipes) | undefined;
@@ -182,11 +184,14 @@ export function FeedList<Entry>({
   const narrowed = useMemo(() => [narrowing === true], [narrowing]);
   const landed = useListNewAbove(keys, narrowed, undefined);
 
+  // Note that a slot handed another entry as the feed scrolls keeps its views, SwiftUI's among them, as Slack's and UIKit's lists reuse a cell, and only what a card's pieces held of the entry they drew is let go (`RecycledRow`).
   const draw = useCallback(
     ({ item }: { readonly item: Entry }) => (
-      <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>
+      <RecycledRow value={keyOf(item)}>
+        <FeedRow swipes={swipesOf?.(item) ?? NO_SWIPES}>{card(item)}</FeedRow>
+      </RecycledRow>
     ),
-    [card, swipesOf],
+    [card, swipesOf, keyOf],
   );
 
   return (

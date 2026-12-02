@@ -675,7 +675,10 @@ function TaskThreadCard({
             onScreen={onScreen}
             ask={rowAsk(item, readerId)}
             onOpenThread={open}
-            box={(press) => <TaskCardBox itemId={item.id} agentName={agentName} press={press} />}
+            // Note that a card's box is its thread's, its field's words and focus among them, so it is drawn anew for each thread its slot is handed.
+            box={(press) => (
+              <TaskCardBox key={item.id} itemId={item.id} agentName={agentName} press={press} />
+            )}
           />
         )}
         drawing={drawing}
@@ -1180,9 +1183,10 @@ function ManagerThreadCard({
             onOpenThread={open}
             box={(press) =>
               asking === undefined ? (
-                <ChatThreadBox agentId={agentId} root={rootId} />
+                <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
               ) : (
                 <ManagerAskCardBox
+                  key={asking.id}
                   askItemId={asking.id}
                   agentId={agentId}
                   root={rootId}
@@ -1439,7 +1443,6 @@ export function InboxFeedList({
   const card = useCallback(
     (entry: PhoneFeedEntry) => (
       <FeedEntryCard
-        key={entry.key}
         entry={entry}
         doors={{
           readerId,
