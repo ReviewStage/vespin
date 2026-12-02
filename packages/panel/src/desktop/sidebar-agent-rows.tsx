@@ -134,10 +134,13 @@ function SidebarManagerRow({
   shown,
   place,
   nest,
+  groupFolded,
   onOpen,
 }: {
   agent: ListedAgent;
   tasks: SidebarTasksControl;
+  /** Whether it stands under its group's fold, where its own fold is offered no press, since the group's holds its agents. */
+  groupFolded: boolean;
   /** Whether the row is in sight, which its menu asks on. */
   shown: boolean;
   /** Where it stands in its list's run, where the list draws only the rows near the view (`SidebarRun`). */
@@ -154,7 +157,7 @@ function SidebarManagerRow({
   const open = useSteadyDoor(onOpen);
   const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
   const folded = groups.folded(agent.id);
-  const holds = (groups.byManager.get(agent.id)?.length ?? 0) > 0;
+  const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
 
   const fold = useMemo(
     (): ListRowFold | undefined =>
@@ -278,6 +281,7 @@ function SidebarAgentEntryRow({
   shown,
   place,
   nest,
+  groupFolded,
 }: {
   entry: SidebarAgentEntry;
   tasks: SidebarTasksControl;
@@ -285,6 +289,8 @@ function SidebarAgentEntryRow({
   shown: boolean;
   place: VirtualRowPlace | undefined;
   nest: ListRowNest | undefined;
+  /** Whether its list is a folded group's standing rows. */
+  groupFolded: boolean;
 }): React.JSX.Element {
   const groups = useContext(SidebarAgentGroupsContext);
   const { agent, depth } = entry;
@@ -297,6 +303,7 @@ function SidebarAgentEntryRow({
       shown={shown}
       place={place}
       nest={nest}
+      groupFolded={groupFolded}
       onOpen={() => groups.onOpen(agent)}
     />
   ) : (
@@ -432,6 +439,7 @@ export function AgentRun({
               shown={shown}
               place={place}
               nest={nests[index]}
+              groupFolded={folded}
             />
           </RowPlaced>
         );
