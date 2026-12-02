@@ -688,3 +688,9 @@ env:
     visible: "Return to Vespin"
     timeout: 30000
 - takeScreenshot: pull-request-github
+# Safari is put away once its page is shot, so the next flow's launch starts
+# from the app's own window: launched from Safari in front, with its
+# "Return to Safari" in the status bar, pull-request-files took 26 s to
+# launch and drew its page after its first wait had run out (#11997's run
+# 46841104586, iPhone, light).
+- stopApp: com.apple.mobilesafari
