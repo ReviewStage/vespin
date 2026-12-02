@@ -552,10 +552,6 @@
       "flows": ["navigation", "portrait-detail", "related", "sidebar"]
     },
     {
-      "paths": ["patches/@expo__ui@"],
-      "flows": ["skeleton", "navigation", "transcript-open", "share-page", "select", "sidebar"]
-    },
-    {
       "paths": [
         "packages/ui-native/src/list-row.tsx",
         "packages/ui-native/src/marks.tsx",
@@ -570,12 +566,12 @@
       "flows": [
         "lists-new-above",
         "inbox-feed-landing-focus",
-        "inbox",
-        "inbox-feed",
-        "tasks",
-        "large-titles",
+        "share-page",
+        "select",
+        "sidebar",
         "skeleton",
-        "navigation"
+        "navigation",
+        "transcript-open"
       ]
     },
     {
