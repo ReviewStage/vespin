@@ -375,6 +375,14 @@ export interface AppTranscript {
   readonly sending?: readonly SendingMessage[];
   /** How the host read the page it laid last, which the window's spans say beside their own times; none where what it laid last was no page read, as the live read's rows are. */
   readonly read?: AppTranscriptRead;
+  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid after them (`transcript-follow.ts`); none while the messages held run unbroken. */
+  readonly gaps?: readonly AppTranscriptGap[];
+}
+
+/** A run of a transcript's messages not read: newer than the message `below` names, the newest held under it, and older than those held over it, whose next page is read below `before`. */
+export interface AppTranscriptGap {
+  readonly before: string;
+  readonly below: string;
 }
 
 /**
@@ -782,6 +790,14 @@ export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
 export interface AppManagerChat extends ManagerChatPageView {
   /** The signed-in account's messages on their way to the chat, oldest sent first, from the moment each was sent until its row stands in `messages`, those the service refused among them, marked; none while none is. */
   readonly sending?: readonly ManagerChatSending[];
+  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid over them (`manager-chat-follow.ts`); none while the messages held run unbroken. */
+  readonly gaps?: readonly ManagerChatGap[];
+}
+
+/** A run of a chat's messages not read: newer than `below`, the newest held under it, and older than `above`, the oldest held over it, which the gap's next page is read before. */
+export interface ManagerChatGap {
+  readonly above: number;
+  readonly below: number;
 }
 
 /** Each Manager's chat the host holds for the windows: those a window shows, and the few let go lately, by the agent's id, each as its own read stands. */

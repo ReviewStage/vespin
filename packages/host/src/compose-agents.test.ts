@@ -1789,7 +1789,7 @@ it.effect(
 );
 
 it.effect(
-  "a held cursor the service refuses is let go for the newest page, as a follow holding nothing opens, and the refusal is never laid",
+  "a held cursor the service refuses is let go for the newest page, as a follow holding nothing opens, laid after the messages held with those between as a gap, and the refusal is never laid",
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
@@ -1810,10 +1810,10 @@ it.effect(
       );
       assert.deepEqual(
         ids(laid.at(-1)),
-        ["m-5:0"],
-        "the newest page takes the place of what was held",
+        ["m-1:0", "m-2:0", "m-5:0"],
+        "the messages held stay where they stood, the newest page after them",
       );
-      assert.equal(laid.at(-1)?.before, "41");
+      assert.deepEqual(laid.at(-1)?.gaps, [{ before: "41", below: "m-2:0" }]);
       assert.deepEqual(asked.slice(askedBefore), [
         `messages-now:${AGENT_ID}:2:0`,
         `messages-newest:${AGENT_ID}:cut`,
@@ -2307,12 +2307,35 @@ function seqs(newest: number, oldest: number): readonly number[] {
 }
 
 /** The rows a page of a chat's statement delivers: from `newest` down to `oldest`, newest first. */
+/**
+ * Asserts that the messages a window drew, by `seq`, newest first, stand in
+ * `after` as they stood: every one, in order, with only newer messages laid
+ * before them and none laid past them, so no row the window drew moves.
+ */
+function assertHeldStill(
+  drawn: readonly number[] | undefined,
+  after: readonly number[] | undefined,
+) {
+  assert.ok(drawn !== undefined && after !== undefined, "both were drawn");
+  const newer = after.slice(0, after.length - drawn.length);
+
+  assert.deepEqual(
+    after.slice(after.length - drawn.length),
+    drawn,
+    "the drawn messages stand as they stood",
+  );
+  assert.ok(
+    newer.every((seq) => seq > (drawn[0] ?? Number.NEGATIVE_INFINITY)),
+    "only newer messages are laid before them",
+  );
+}
+
 function chatRows(newest: number, oldest: number) {
   return seqs(newest, oldest).map(chatRow);
 }
 
 it.effect(
-  "a Manager's chat lays an older page past its newest and keeps it as a message lands, lays none asked before a place it no longer ends at, and draws a newest page alone once it stands past every message held",
+  "a Manager's chat lays an older page past its newest and keeps it as a message lands, lays none asked before a place it no longer ends at, and lays a newest page standing past every message held over them with the messages between as a gap, filled a page at a time as it is read",
   () =>
     Effect.gen(function* () {
       const { acts, asked, live, managerChats } = yield* subject();
@@ -2323,7 +2346,11 @@ it.effect(
 
         return chat === undefined
           ? undefined
-          : { seqs: chat.messages.map((message) => message.seq), before: chat.before };
+          : {
+              seqs: chat.messages.map((message) => message.seq),
+              before: chat.before,
+              ...(chat.gaps === undefined ? undefined : { gaps: chat.gaps }),
+            };
       };
 
       // Note that the statement reads one row past a page of 50, which says an older page stands.
@@ -2349,16 +2376,46 @@ it.effect(
       });
       assert.deepEqual(held(), { seqs: seqs(201, 121), before: undefined });
 
-      // A page standing past every message held may stand past messages neither holds, so it is drawn alone.
+      // A page standing past every message held is laid over them, every message held staying where it stood, and those between are a gap.
       live.managerChat.set({ messages: chatRows(400, 350) });
       yield* nextPoll;
-      assert.deepEqual(held(), { seqs: seqs(400, 351), before: 351 });
+      assert.deepEqual(held(), {
+        seqs: [...seqs(400, 351), ...seqs(201, 121)],
+        before: undefined,
+        gaps: [{ above: 351, below: 201 }],
+      });
+
+      // The gap is read a page at a time below its top, each laid inside it, until a page reaches the messages under it.
+      live.managerChatOlder.set({ messages: chatRows(350, 300) });
+      assert.deepEqual(yield* acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 351 }), {
+        landed: true,
+      });
+      assert.deepEqual(held(), {
+        seqs: [...seqs(400, 301), ...seqs(201, 121)],
+        before: undefined,
+        gaps: [{ above: 301, below: 201 }],
+      });
+
+      live.managerChatOlder.set({ messages: chatRows(300, 250) });
+      assert.deepEqual(yield* acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 301 }), {
+        landed: true,
+      });
+      assert.deepEqual(held()?.gaps, [{ above: 251, below: 201 }]);
+
+      live.managerChatOlder.set({ messages: chatRows(250, 200) });
+      assert.deepEqual(yield* acts.AGENTS_MANAGER_CHAT_OLDER({ agentId: AGENT_ID, before: 251 }), {
+        landed: true,
+      });
+      assert.deepEqual(held(), { seqs: seqs(400, 121), before: undefined });
       assert.deepEqual(
         asked.filter((ask) => ask.startsWith("manager-chat")),
         [
           `manager-chat-live:${AGENT_ID}`,
           `manager-chat-older:${AGENT_ID}:151`,
           `manager-chat-older:${AGENT_ID}:151`,
+          `manager-chat-older:${AGENT_ID}:351`,
+          `manager-chat-older:${AGENT_ID}:301`,
+          `manager-chat-older:${AGENT_ID}:251`,
         ],
       );
     }),
@@ -2514,7 +2571,7 @@ it.effect(
 );
 
 it.effect(
-  "a Manager's chat read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, its first page taking its place whole, and a refusal for good lets go of it on screen and on disk",
+  "a Manager's chat read before a relaunch is drawn from the account's local database as a window holds it after, marked kept, its first page laid over it with every kept message standing where it stood, and a refusal for good lets go of it on screen and on disk",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -2546,12 +2603,14 @@ it.effect(
       yield* settled;
       assert.deepEqual(seqsOf(after)?.slice(0, 2), [50, 49]);
       assert.equal(opened(after)?.kept, true);
+      const drawn = seqsOf(after);
 
-      // Note that the statement reads one row past a page of 50, which says an older page stands below `seq` 3, so none of the kept copies of 2 and 1 stands under it.
+      // Note that the statement reads one row past a page of 50, which says an older page stands below `seq` 3; the kept 2 and 1 stay under it, as the window drew them.
       after.live.managerChat.set({ messages: chatRows(52, 2) });
       yield* nextPoll;
-      assert.deepEqual(seqsOf(after)?.at(-1), 3);
-      assert.equal(opened(after)?.rows?.before, 3);
+      assertHeldStill(drawn, seqsOf(after));
+      assert.deepEqual(seqsOf(after), seqs(52, 1));
+      assert.equal(opened(after)?.rows?.before, undefined);
       assert.equal(opened(after)?.kept, undefined);
 
       // Note that a refusal during a poll is read on the next sealing, after the follow's rest.
@@ -2579,6 +2638,63 @@ it.effect(
       yield* later.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
       yield* settled;
       assert.equal(opened(later)?.rows, undefined);
+      yield* third.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a Manager's chat kept before a relaunch stays drawn as it stood under a newest page that no longer reaches it, the messages between a gap",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.managerChats().at(-1)?.[AGENT_ID];
+
+      const seqsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => message.seq);
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.live.managerChat.set({ messages: chatRows(50, 1) });
+      yield* Effect.scoped(
+        Effect.andThen(before.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }), settled),
+      );
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      // The Manager wrote 150 messages since, more than a page past the kept ones.
+      after.live.managerChat.set({ messages: chatRows(200, 150) });
+      const window = yield* Scope.make();
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }).pipe(
+        Scope.provide(window),
+      );
+      const drawn = seqs(50, 1);
+      yield* settled;
+      assertHeldStill(drawn, seqsOf(after));
+      assert.deepEqual(seqsOf(after), [...seqs(200, 151), ...seqs(50, 1)]);
+      assert.deepEqual(opened(after)?.rows?.gaps, [{ above: 151, below: 50 }]);
+      assert.equal(opened(after)?.kept, undefined);
+      // Note that the window lets the chat go before the quit, as leaving it does, so its let-go keep runs on the open database.
+      yield* Scope.close(window, Exit.void);
+      yield* settled;
+      yield* second.quit;
+
+      // A chat with a gap keeps its newest unbroken run, read below at the gap's top, so a launch never draws a gap it cannot place.
+      const third = yield* localStore(stateRoot);
+      const later = yield* subject({ held: third.local.held });
+      yield* third.local.open("user-dana", later.refused);
+      later.live.managerChat.refuse({
+        failure: AGENT_CALL_FAILURE.UNANSWERED,
+        cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
+      });
+      yield* later.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      yield* settled;
+      assert.deepEqual(seqsOf(later), seqs(200, 151));
+      assert.equal(opened(later)?.rows?.before, 151);
       yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
@@ -2902,7 +3018,7 @@ it.effect(
 );
 
 it.effect(
-  "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept through a read that fails, its first newest page replaces it whole, and deleting the agent lets go of it on disk",
+  "an agent's transcript read before a relaunch is drawn from the account's local database as a window holds it after, marked kept through a read that fails, its first newest page joined on, and deleting the agent lets go of it on disk",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
@@ -3015,6 +3131,77 @@ it.effect(
       yield* settled;
       assert.equal(opened(after)?.rows?.messages.length ?? 0, 0);
       assert.equal(opened(after)?.kept, undefined);
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+/** A transcript's newest page of the messages `newest` back to `oldest`, oldest first, each a line of the agent's, read below `before` where older ones stand. */
+function stepsPage(newest: number, oldest: number, before?: string) {
+  return {
+    ...newestPage(`${newest}:0`, "", before),
+    messages: seqs(newest, oldest)
+      .toReversed()
+      .map((n) => ({
+        id: `m-${n}:0`,
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, text: `Step ${n}.` }],
+      })),
+  };
+}
+
+it.effect.each([
+  {
+    name: "meets the kept window, two messages on",
+    page: stepsPage(52, 3, "2"),
+    after: seqs(52, 1).toReversed(),
+    gaps: undefined,
+  },
+  {
+    name: "stands past it, more than a page on",
+    page: stepsPage(169, 120, "119"),
+    after: [...seqs(50, 1).toReversed(), ...seqs(169, 120).toReversed()],
+    gaps: [{ before: "119", below: "m-50:0" }],
+  },
+])(
+  "an agent's transcript kept before a relaunch stays drawn as it stood under a newest page that $name, every kept message where it stood",
+  ({ page, after: expected, gaps }) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const stepsOf = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ held: first.local.held });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(stepsPage(50, 1));
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ held: second.local.held });
+      yield* second.local.open("user-dana", after.refused);
+      after.sealTranscript(LIVE_ANSWERED);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.kept, true);
+      const drawn = stepsOf(after);
+      assert.deepEqual(drawn, seqs(50, 1).toReversed());
+
+      after.pageNewest(page);
+      after.pageNow(pageNow(page.cursor, { holds: false }));
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      // Note that the transcript runs oldest first, so the rows a window drew stand first, as they stood, and only newer ones after them.
+      assertHeldStill(drawn?.toReversed(), stepsOf(after)?.toReversed());
+      assert.deepEqual(stepsOf(after), expected);
+      assert.deepEqual(opened(after)?.rows?.gaps, gaps);
       yield* second.quit;
     }).pipe(Effect.provide(localPlatform)),
 );

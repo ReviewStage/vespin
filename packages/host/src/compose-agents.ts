@@ -243,6 +243,7 @@ import {
   transcriptDenied,
   transcriptFollows,
   windowsPage,
+  withGapPage,
   withOlderPage,
 } from "./transcript-follow.js";
 import { sentUntilAnswered } from "./unanswered-resend.js";
@@ -1958,7 +1959,13 @@ function composed(
         if ("failure" in answer) return answer;
         const key = new TranscriptKey({ agentId, callId });
         // Note that the page is laid only while the messages held still begin where it was asked, so one answering after a newer page took their place leaves no gap.
-        const laid = withOlderPage(transcriptSlice.rowsOf(key), before, answer);
+        const held = transcriptSlice.rowsOf(key);
+        const gap = held?.gaps?.find((each) => each.before === before);
+
+        const laid =
+          held !== undefined && gap !== undefined
+            ? withGapPage(held, gap, answer)
+            : withOlderPage(held, before, answer);
 
         if (laid !== undefined) transcriptSlice.lay(key, laid);
 

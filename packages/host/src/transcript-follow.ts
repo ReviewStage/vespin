@@ -38,7 +38,12 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
+import type {
+  AppTranscript,
+  AppTranscriptGap,
+  AppTranscriptNewestRead,
+  AppTranscriptRead,
+} from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { HeldAnswers } from "./live-collection.js";
@@ -514,24 +519,66 @@ function toldTranscript(
   const { messages, cursor, before, newest, ...said } = page;
   const held = was?.messages ?? [];
 
-  // Note that a newest page that does not meet what is held replaces it, older pages and all, rather
-  // than leave a gap, and so does one read at another rewind, since the rewind dropped messages a join would keep,
-  // and one over a window kept from an earlier launch, which no page told this session (`keptTranscripts`) and which names no page below it.
-  const replaces =
-    newest === true &&
-    (held.length === 0 || pages === 0 || !meets(held, page) || said.rewound !== was?.word?.rewound);
+  // Note that a newest page replaces what is held only where nothing is held or it was read at another
+  // rewind, since the rewind dropped messages a join would keep. Otherwise no message held is let go and
+  // none is laid before one held, whether this session read it or a launch before kept it, so no row a
+  // window drew moves: a page meeting what is held is joined on (`joinedNewest`), and one that does not is
+  // laid after it, the messages between a gap (`gaps`), read as a reader reaches it (`withGapPage`).
+  const replaces = newest === true && (held.length === 0 || said.rewound !== was?.word?.rewound);
+  const apart = newest === true && !replaces && !meets(held, page);
 
-  // Note that a newest page naming no older page holds the whole transcript, so nothing stands below it.
-  const below = replaces || (newest === true && before === undefined) ? before : was?.before;
+  const joined = replaces
+    ? messages
+    : newest === true
+      ? joinedNewest(held, messages)
+      : applyMessagesPage(held, messages);
+
+  const newestHeld = held.at(-1);
+
+  const gaps =
+    replaces || was?.gaps === undefined
+      ? []
+      : was.gaps.filter((gap) => !messages.some((message) => message.id === gap.below));
+
+  const told =
+    apart && before !== undefined && newestHeld !== undefined
+      ? [{ before, below: newestHeld.id }, ...gaps]
+      : gaps;
+
+  // Note that a newest page naming no older page holds the whole transcript, so nothing stands below it, and one over a window a launch before kept, which names no page below it, is read below where the page says.
+  const below =
+    !apart && (replaces || (newest === true && (before === undefined || pages === 0)))
+      ? before
+      : was?.before;
 
   return {
-    messages: replaces ? messages : applyMessagesPage(held, messages),
+    messages: joined,
     ...(below === undefined ? undefined : { before: below }),
     cursor,
     word: queueRevision === undefined ? said : { ...said, queueRevision },
     pages: pages + 1,
     ...(read === undefined ? undefined : { read }),
+    ...(told.length === 0 ? undefined : { gaps: told }),
   };
+}
+
+/**
+ * A newest page joined onto the messages held, oldest first: those held that
+ * the page does not carry, which stand older than it, then the page's, each
+ * standing as the message held under its id where nothing in it changed
+ * (`applyMessagesPage`), so a message held keeps its place and its identity.
+ */
+function joinedNewest(
+  held: readonly AgentTranscriptMessage[],
+  page: readonly AgentTranscriptMessage[],
+): readonly AgentTranscriptMessage[] {
+  const ids = new Set(page.map((message) => message.id));
+  const applied = new Map(applyMessagesPage(held, page).map((message) => [message.id, message]));
+
+  return [
+    ...held.filter((message) => !ids.has(message.id)),
+    ...page.map((message) => applied.get(message.id) ?? message),
+  ];
 }
 
 /**
@@ -582,8 +629,13 @@ const KEPT_TRANSCRIPT_CHARACTERS = 512 * 1024;
  * (`KEPT_TRANSCRIPT_CHARACTERS`), so a launch then draws the page whole as it
  * lands rather than part of it first.
  */
-function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
-  return { messages: messages.slice(-AGENT_BOUNDS.NEWEST_PAGE) };
+function keptMessages({ messages, gaps }: AppTranscript): AgentOlderAnswer {
+  const under =
+    gaps?.[0] === undefined ? -1 : messages.findIndex((message) => message.id === gaps[0]?.below);
+
+  const run = under < 0 ? messages : messages.slice(under + 1);
+
+  return { messages: run.slice(-AGENT_BOUNDS.NEWEST_PAGE) };
 }
 
 /**
@@ -616,6 +668,41 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
 /** Whether a transcript's read says the account no longer reaches it, which lets go of what the device kept of it at once (`heldSlice`'s `denied`). */
 export function transcriptDenied(rows: AppTranscript): boolean {
   return rows.failure?.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+}
+
+/**
+ * `held` with a page read into one of its gaps, below the gap's `before`,
+ * laid inside it: after the messages under the gap, up to the one it names
+ * as `below`, those the page carries that are not held, then the rest; the
+ * gap closed where the page reached the messages under it or the
+ * transcript's start, else read below where the page says. Note that no
+ * message held moves, and the window's own older cursor stands, so a page
+ * read below the window never lands inside a gap.
+ */
+export function withGapPage(
+  held: AppTranscript,
+  gap: AppTranscriptGap,
+  page: AgentOlderAnswer,
+): AppTranscript {
+  const ids = new Set(held.messages.map((message) => message.id));
+  const under = held.messages.findIndex((message) => message.id === gap.below);
+  const fill = page.messages.filter((message) => !ids.has(message.id));
+  const closes = page.before === undefined || page.messages.length > fill.length;
+
+  const messages =
+    under < 0
+      ? [...fill, ...held.messages]
+      : [...held.messages.slice(0, under + 1), ...fill, ...held.messages.slice(under + 1)];
+
+  const gaps = (held.gaps ?? []).flatMap((each): readonly AppTranscriptGap[] => {
+    if (each !== gap) return [each];
+
+    return closes || page.before === undefined ? [] : [{ before: page.before, below: gap.below }];
+  });
+
+  const { gaps: _gaps, ...rest } = held;
+
+  return { ...rest, messages, ...(gaps.length === 0 ? undefined : { gaps }) };
 }
 
 /**

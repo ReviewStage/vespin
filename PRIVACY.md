@@ -572,7 +572,7 @@ with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
 comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
 versions of its description and when, up to 20, and the comment threads of the pages
-you opened most recently, up to 20; and (on the iPhone) the newest page of the
+you opened most recently, up to 20; and the newest page of the
 Manager chat threads you are in, each thread's Manager, its first message and
 latest replies, and your read marks and reminders on it; all as they last showed
 them, so one opens at once while the app asks for what changed, and the view choices
