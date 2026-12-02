@@ -37,7 +37,7 @@ const FLIP_WORDS = {
   },
   [EXPERIMENT.HARNESS_SWITCH]: {
     on: (workspace: string) =>
-      `Lets members in ${workspace} move an agent to another provider's model mid-chat, where it goes on in a fresh session with the chat so far as history.`,
+      `Lets members in ${workspace} move an agent to another provider's model mid-chat; it continues in a new session that carries the chat so far.`,
     off: (workspace: string) =>
       `Stops agents in ${workspace} from moving to another provider's model; an agent already moved stays on the one it moved to.`,
   },

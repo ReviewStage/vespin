@@ -486,7 +486,7 @@ test("a view the search leaves empty, while another view holds its match, says w
   await settle();
 
   assert.deepEqual(words(page), []);
-  assert.match(page.textContent ?? "", /No memories kept in the last 7 days\./u);
+  assert.match(page.textContent ?? "", /No memories saved in the last 7 days\./u);
   assert.doesNotMatch(page.textContent ?? "", /No memories match/u);
 });
 
