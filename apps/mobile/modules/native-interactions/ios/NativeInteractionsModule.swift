@@ -1397,11 +1397,16 @@ private final class KeepsFieldInViewView: UIView {
   /// so a field standing clear below one is in view and kept where it stands.
   private func visibleBottom(of list: UICollectionView, around field: CGRect) -> CGFloat {
     let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
-    guard let keyboard, let screen = list.window?.screen else { return bottom }
-    let covering = list.convert(keyboard, from: screen.coordinateSpace)
+    guard let covering = keyboardFrame(in: list) else { return bottom }
     let docked = covering.maxY >= list.bounds.maxY - 1 && covering.intersects(list.bounds)
     guard docked || covering.intersects(field) else { return bottom }
     return min(bottom, covering.minY)
+  }
+
+  /// The keyboard's frame in the list's content's points, as the list stands scrolled now; none while it is down.
+  private func keyboardFrame(in list: UICollectionView) -> CGRect? {
+    guard let keyboard, let screen = list.window?.screen else { return nil }
+    return list.convert(keyboard, from: screen.coordinateSpace)
   }
 
   /// Where the field stands in the list's content, the height of the row it stands in, and where the visible bottom around it stands; none where it stands in no row the list has laid out, or above the visible top.
@@ -1477,7 +1482,11 @@ private final class KeepsFieldInViewView: UIView {
     if !grew || under || settled { fieldRow = stands.row }
     guard grew, held, under else { return }
     let target = stands.bottom - list.contentOffset.y - fieldMargin
-    let moved = stands.rect.maxY - list.contentOffset.y - target
+    var moved = stands.rect.maxY - list.contentOffset.y - target
+    // Note that a floating keyboard the field was pushed past may stand over where the lift would land it, so the field is lifted over the keyboard there, which scrolls with the offset.
+    if let covering = keyboardFrame(in: list), stands.rect.intersects(covering.offsetBy(dx: 0, dy: moved)) {
+      moved = max(moved, stands.rect.maxY + fieldMargin - covering.minY)
+    }
     let top = -list.adjustedContentInset.top
     let bottom = max(top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
     moving = true
