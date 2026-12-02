@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a Manager the list holds draws from its row before the list says it is drawn, never read by its id; its Settings draws People on the workspace its row names while its own read fails, and its followers stand through a refused refresh unless the Manager is gone; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
- */
-
 import assert from "node:assert/strict";
 import { AGENT_FOLLOWER_FAILURE, MANAGER_PEOPLE_WORDS } from "@repo/features/agent-followers-view";
 import {
@@ -99,7 +95,6 @@ const MANAGER: ListedAgent = {
   turnId: null,
 };
 
-/** An open decide from the Manager, posted at `at`. */
 function ask(id: string, title: string, at: number): InboxItem {
   return {
     id,
@@ -133,13 +128,6 @@ const NEWER = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d02", "Ship the notes?", 20)
 
 const roots: Root[] = [];
 
-/**
- * A router holding the agent's own address, the Inbox's item, and a task's
- * page beneath the window's pathless places, as the panel's names them, over
- * `history`, the agent's page drawn where its address stands under `tasks`
- * as `Page` draws it. Note that the
- * panel's own routes draw the whole window, which this page needs none of.
- */
 function agentRouter(
   history: ReturnType<typeof createMemoryHistory>,
   tasks: ReturnType<typeof tasksControl>,
@@ -166,7 +154,6 @@ function agentRouter(
   });
 }
 
-/** The agent's page drawn where `history` stands, under `tasks`, once its reads settle: the element it is drawn in. */
 async function mountAgentPage(
   history: ReturnType<typeof createMemoryHistory>,
   tasks: ReturnType<typeof tasksControl>,
@@ -352,7 +339,6 @@ test("a Manager's page stands Settings as a button beside its ⋯, which opens i
   assert.ok(document.querySelector('[role="dialog"]'), "Settings opens the Manager's card");
 });
 
-/** Answers the Manager's own read and its followers' through `page` and `followers`, every other act as the test answered it before. */
 function answerManagerReads(
   page: () => Promise<FakeActAnswer>,
   followers: () => Promise<FakeActAnswer>,
@@ -368,7 +354,6 @@ function answerManagerReads(
   });
 }
 
-/** The Manager's page standing over its row the list holds, its Settings opened on People: the element the page is drawn in. */
 async function managerPeople(): Promise<HTMLElement> {
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
   pushedTranscripts(() => [
@@ -391,7 +376,6 @@ async function managerPeople(): Promise<HTMLElement> {
   return container;
 }
 
-/** Chooses the section of the open Settings card named `title`. */
 function chooseSettingsSection(title: string): void {
   const dialog = document.querySelector('[role="dialog"]') ?? assert.fail("Settings stands open");
 
@@ -403,12 +387,10 @@ function chooseSettingsSection(title: string): void {
   act(() => item.click());
 }
 
-/** What the open Settings card says. */
 function settingsWords(): string {
   return document.querySelector('[role="dialog"]')?.textContent ?? "";
 }
 
-/** The Manager's followers as the service answers them: the reader alone, its owner. */
 const FOLLOWERS: FakeActAnswer = {
   status: FAKE_ANSWER.DONE,
   value: {
@@ -579,7 +561,6 @@ test("a page a Manager's words link opens in the panel beside its chat, read on 
       title: null,
     },
   ]);
-  // The page's task holds it, as the host lays a task's pages once the panel holds them.
   holdPages(handHostReads({}).deliverPages, (place) => ({
     rows:
       place.taskId === taskId ? [{ id: pageId, title: "Invite funnel", version: 1, at: 1 }] : [],
@@ -589,7 +570,6 @@ test("a page a Manager's words link opens in the panel beside its chat, read on 
   const listed = tasksControl({ shown: true, workspace: ACME, listedAgents: [MANAGER] });
   const held = new ManagerPagesHeld();
 
-  // The window's own panel, held at the Manager's stop and standing for no task, as the window holds it on its page (`use-tasks-tab.ts`).
   function Paneled() {
     const sidePanel = useSidePanel(undefined, {
       id: undefined,
@@ -694,7 +674,6 @@ test("with the Inbox feed on, a Manager's Inbox tab counts the cards it lists th
   assert.equal(cards.length, 1, "the tab lists the one card it counts");
 });
 
-/** A Manager's chat message, said by the Manager, in the thread of `threadRoot` where one is named. */
 function said(
   id: string,
   seq: number,
@@ -719,7 +698,6 @@ function said(
   };
 }
 
-/** A Manager whose chat holds one message with one reply in its thread, newest first, as the service pages it. */
 function managerWithThread(): ListedAgent {
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
   pushedTranscripts(() => [
@@ -810,7 +788,6 @@ test("a Manager's chat says Asked you after the summary of a thread whose ask wa
 
   const container = await mountAgentPage(history, tasks);
 
-  // Each thread's summary, and the mark inside its bar where one stands.
   const summaries = [...container.querySelectorAll(".ui-thread-replies")].map((summary) => [
     summary.querySelector(".ui-thread-replies-count")?.textContent ?? null,
     summary.querySelector(".ui-meta-reason")?.textContent ?? null,
@@ -827,7 +804,6 @@ test("a Manager's chat sums an answer given in the Inbox among its thread's repl
   const opened = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d06", "Ship it?", 1_500);
   const [asked] = opened.thread ?? [];
 
-  // The Manager asked on the thread's root, and the reader answered in the Inbox.
   const answered: InboxItem = {
     ...opened,
     key: "a1b2c3d4",
@@ -892,7 +868,6 @@ test("a Manager's chat sums an answer given in the Inbox among its thread's repl
     [...container.querySelectorAll(".ui-thread-replies-count")].map((count) => count.textContent),
     ["2 replies"],
   );
-  // The answer came after the chat's reply, so the bar's last reply is the answer's.
   assert.equal(
     container.querySelector(".ui-thread-replies-last time")?.getAttribute("dateTime"),
     new Date(2_500).toISOString(),
@@ -905,7 +880,6 @@ test("a reader's reply on its way, under an answer given in the Inbox that their
   const opened = ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d07", "Ship it?", 1_500);
   const [asked] = opened.thread ?? [];
 
-  // The Manager asked on the thread's root; the reader replied, then a teammate answered in the Inbox.
   const answered: InboxItem = {
     ...opened,
     key: "a1b2c3d4",
@@ -995,7 +969,6 @@ test("a reader's reply on its way, under an answer given in the Inbox that their
   assert.equal(going.hasAttribute("data-continues"), false, "it opens a run of its own");
 });
 
-/** Opens the thread of the message under `container` that sums it, from that summary. */
 async function openThread(container: HTMLElement): Promise<void> {
   const summary =
     [...container.querySelectorAll<HTMLElement>("button")].find((button) =>
@@ -1006,7 +979,6 @@ async function openThread(container: HTMLElement): Promise<void> {
   await settleQueries();
 }
 
-/** The thread standing in the page under `container`; none while it is shut. */
 function threadShown(container: HTMLElement): Element | null {
   return container.querySelector(".agent-page section[aria-label='Thread']");
 }
@@ -1059,7 +1031,6 @@ test("with a thread open beside a Manager's chat, ⌘F finds in whichever of the
     container.querySelector(".agent-page .desktop-task-column") ??
     assert.fail("the chat stands beside it");
 
-  /** The reader pressing in `where`, then ⌘F. */
   const findFrom = (where: Element) => {
     act(() => {
       where.dispatchEvent(new Event("pointerdown", { bubbles: true }));
@@ -1069,7 +1040,6 @@ test("with a thread open beside a Manager's chat, ⌘F finds in whichever of the
     });
   };
 
-  /** Whether the find bar stands over the scope holding `inside`. */
   const barOver = (inside: Element) =>
     inside.closest(".find-scope")?.querySelector(":scope > .find-bar") != null;
 
@@ -1088,7 +1058,6 @@ test("while a Manager's thread stands alone over its chat, ⌘F finds in the thr
   let ask: (reveal: MessageReveal) => void = () => undefined;
   const held = new ManagerPagesHeld();
 
-  /** The page under a link's standing ask, which `ask` raises. */
   function Asked(): React.ReactNode {
     const [reveal, setReveal] = useState<MessageReveal | undefined>(undefined);
     ask = setReveal;
@@ -1103,7 +1072,6 @@ test("while a Manager's thread stands alone over its chat, ⌘F finds in the thr
   const container = await mountAgentPage(history, tasks, Asked);
   await openThread(container);
 
-  // The reader was in the chat last, before Messages narrowed.
   const chat =
     container.querySelector(".agent-page .desktop-task-column") ??
     assert.fail("the chat stands beside the thread");
@@ -1112,7 +1080,6 @@ test("while a Manager's thread stands alone over its chat, ⌘F finds in the thr
     chat.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   });
 
-  // Messages stands narrower than the chat's least and the thread's together, so the thread stands alone.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -1154,7 +1121,6 @@ test("a Manager's Inbox tab lists its threads as the window's Inbox's view choos
     status: INBOX_STATUS.ANSWERED,
   };
 
-  // The window's Inbox shows Open, addressed to anyone.
   window.localStorage.setItem(SHOW_KEY, JSON.stringify(INBOX_SHOW.OPEN));
   window.localStorage.setItem(WHOSE_KEY, JSON.stringify(EVERYONES));
   handInboxItems({
@@ -1192,18 +1158,11 @@ test("a Manager's Inbox tab lists its threads as the window's Inbox's view choos
   );
 });
 
-/** The item a Manager's reply in its chat asks in, keyed by the reply's id. */
 const CHAT_ASKING = {
   ...ask("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d04", "Cut the release?", 10),
   key: "b2c3d4e5",
 };
 
-/**
- * A Manager whose chat's reply carries `CHAT_ASKING`, its thread opened,
- * each message to the Inbox answered by `messageInbox` and each to the chat
- * by `chatAnswer`, else left on its way: the thread, its Inbox box, and what
- * was sent to the Inbox.
- */
 async function openChatAsk(
   messageInbox: () => Promise<AgentInboxMessagedView> = () => new Promise(() => undefined),
   chatAnswer: Promise<FakeActAnswer> = Promise.withResolvers<FakeActAnswer>().promise,
@@ -1264,11 +1223,6 @@ async function openChatAsk(
   return { thread, box, messaged };
 }
 
-/**
- * `openChatAsk`'s thread, the reader having picked Yes, or typed `words`
- * without picking, and pressed Send in the thread's box: the thread and what
- * was sent to the Inbox.
- */
 async function answerChatAsk(
   messageInbox: () => Promise<AgentInboxMessagedView>,
   words?: string,
@@ -1378,7 +1332,6 @@ test("a Manager's open ask in its chat's thread is resolved without an answer as
   assert.deepEqual(closed, [{ itemId: CHAT_ASKING.id, revision: CHAT_ASKING.revision }]);
 });
 
-/** Leaves the agent's page standing in `history` for the Inbox and comes back to it by Back, as the window's own Back does. */
 async function leaveAndComeBack(history: ReturnType<typeof createMemoryHistory>): Promise<void> {
   act(() => history.push(`/acme/inbox/${OLDER.id}`));
   await settleQueries();
@@ -1433,7 +1386,6 @@ test("a Manager's page come back to after the thread left open beside its chat w
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
   const tasks = tasksControl({ shown: true, workspace: ACME, listedAgents: [manager] });
   const held = new ManagerPagesHeld();
-  // The page was left on a thread whose root a rewind has since dropped from the chat.
   held.of(MANAGER.id).besideThread.setState(() => "dropped");
 
   const container = await mountAgentPage(history, tasks, () =>
@@ -1455,7 +1407,6 @@ test("a link to a reply that brings the reader back to a Manager whose kept thre
   const held = new ManagerPagesHeld();
   held.of(MANAGER.id).besideThread.setState(() => "dropped");
 
-  // The page under the link's standing ask for the reply.
   function Asked(): React.ReactNode {
     const reveal: MessageReveal = { agentId: manager.id, messageId: "reply", ask: 1 };
 
@@ -1475,7 +1426,6 @@ test("a link to a reply that brings the reader back to a Manager whose kept thre
   );
 });
 
-/** Lays out every chat log drawn from now on as 2000px of messages in a 600px box, as jsdom lays out nothing, its scroll kept per box. */
 function chatsLaidOut(): void {
   const tops = new WeakMap<Element, number>();
   const isLog = (element: Element) => element.getAttribute("role") === "log";
@@ -1498,7 +1448,6 @@ function chatsLaidOut(): void {
   ) {
     tops.set(this, Math.max(0, Math.min(to, isLog(this) ? 1400 : 0)));
   });
-  // jsdom has no `scrollTo` on an element, which the virtualizer writes through.
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,
     value(this: HTMLElement, options?: ScrollToOptions) {
@@ -1515,7 +1464,6 @@ test("a Manager's chat left scrolled up and come back to stands where the reader
   ]);
   const manager: ListedAgent = { ...MANAGER, kind: AGENT_KIND.MANAGER };
 
-  // Twenty messages, newest first, as the service pages them.
   const messages = Array.from({ length: 20 }, (_, at) =>
     said(`m${String(20 - at)}`, 20 - at, `Message ${String(20 - at)}.`, null),
   );
@@ -1539,7 +1487,6 @@ test("a Manager's chat left scrolled up and come back to stands where the reader
     container.querySelector<HTMLElement>(".agent-page [role='log']") ??
     assert.fail("the chat's log stands");
 
-  // The reader turns the wheel up and scrolls the chat to 300px.
   const log = chatLog();
   act(() => {
     log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
@@ -1572,7 +1519,6 @@ test("a Manager's page opened with the thread it was left on beside its chat put
   assert.ok(chat.contains(document.activeElement), "the chat's box holds the caret");
   assert.ok(!thread.contains(document.activeElement), "the thread's box does not");
 
-  // A thread the reader opens takes the caret into its own box, as it did.
   const close =
     container.querySelector<HTMLElement>("button[aria-label='Close thread']") ??
     assert.fail("the thread offers its close");
@@ -1587,7 +1533,6 @@ test("a Manager's page opened with the thread it was left on beside its chat put
 });
 
 test("a Manager's page opened in a narrow Messages with the thread it was left on standing alone over its chat puts the caret in the thread's box", async () => {
-  // Messages stands narrower than the chat's least and the thread's together, so the thread stands alone.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -1626,7 +1571,6 @@ test("a Manager's lone thread waiting on its box to show leaves the caret in Fin
 
   holdFrames();
 
-  // The thread's box stands hidden, as a surface still arriving does, until it is let show.
   let arriving = true;
   const computed = globalThis.getComputedStyle.bind(globalThis);
 
@@ -1683,7 +1627,6 @@ test("an agent's page whose read the network cut off, as a page torn down mid-re
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind !== ACT_KIND.AGENTS_PAGE) return previous(request);
 
-      // What the read answers when every fetch of the page fails with no status: `account-call.ts`'s network fault, as `hosted-link.ts` carries it.
       return Promise.resolve({
         status: FAKE_ANSWER.DONE,
         value: {
