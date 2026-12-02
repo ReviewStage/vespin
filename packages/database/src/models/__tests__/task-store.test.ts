@@ -944,6 +944,24 @@ it.layer(getTestDB())("a task's Manager", (it) => {
       }),
   );
 
+  it.effect("is named to no member who does not see the Manager, on its owner's own token", () =>
+    Effect.gen(function* () {
+      const { dean, charles, taskId, workspace } = yield* openSharedTask;
+      const manager = yield* openManagerAgent(dean, workspace);
+      yield* updateTask(dean, taskId, { managerAgentId: manager.id });
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, manager.id)),
+      );
+
+      assert.equal(yield* managerReadBy(dean, taskId), manager.id);
+      assert.equal(yield* managerReadBy(charles, taskId), undefined);
+    }),
+  );
+
   it.effect("goes when the task moves to another workspace, unless the move names one there", () =>
     Effect.gen(function* () {
       const { dean, taskId, workspace } = yield* openSharedTask;

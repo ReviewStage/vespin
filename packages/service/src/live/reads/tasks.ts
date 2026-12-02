@@ -6,6 +6,7 @@ import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
+  agentReachableBy,
   agentVisibleTo,
   taskReachableBy,
   workspacesWithTasks,
@@ -222,7 +223,7 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
-        managerAgentId: task.managerAgentId,
+        managerAgentId: outerJoined(manager.id),
         managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
         managerFace: outerJoined(manager.face),
         pinPosition: taskPin.position,
@@ -259,7 +260,11 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
-        .leftJoin(manager, eq(manager.id, task.managerAgentId))
+        // Note that a Manager the reader does not see, one on a teammate's own GitHub token among them, joins nothing, so the row tells them nothing of it.
+        .leftJoin(
+          manager,
+          and(eq(manager.id, task.managerAgentId), agentReachableBy(userId, manager)),
+        )
         .where(and(taskReachableBy(userId), narrowed)),
   );
 }

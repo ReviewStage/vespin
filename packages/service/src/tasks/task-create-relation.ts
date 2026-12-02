@@ -406,14 +406,20 @@ export const createTaskAsked = /* @__PURE__ */ Effect.fnUntraced(function* (
         }));
 
   const assigneeId = assigneeAsked === undefined ? parent?.assigneeId : assigneeAsked;
-  const managed = managerAsked === undefined ? parent?.managerAgentId : managerAsked;
+  // Note that the parent's Manager is handed on as inherited, so the write drops it where it was archived meanwhile rather than refusing the child.
+  const inherited = managerAsked === undefined ? parent?.managerAgentId : undefined;
 
   const started = {
     ...fields,
     organizationId,
     ...reached,
     ...(assigneeId === null || assigneeId === undefined ? undefined : { assigneeId }),
-    ...(managed === null || managed === undefined ? undefined : { managerAgentId: managed }),
+    ...(managerAsked === null || managerAsked === undefined
+      ? undefined
+      : { managerAgentId: managerAsked }),
+    ...(inherited === null || inherited === undefined
+      ? undefined
+      : { inheritedManagerAgentId: inherited }),
     ...(parent === undefined ? undefined : { parentTaskId: parent.id }),
   };
 

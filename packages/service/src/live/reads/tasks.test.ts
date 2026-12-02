@@ -1539,11 +1539,13 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
   );
 
   it.effect(
-    "name a task's Manager as the held list does, and send its tasks again past a sync id once the Manager is renamed",
+    "name a task's Manager as the held list does, to no teammate who does not see it, and send its tasks again past a sync id once the Manager is renamed",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
+        const teammate = yield* openUser;
         const managed = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(managed.workspaceId, teammate);
         yield* startTask(owner, { name: "Billing export" });
         const manager = yield* openManagerAgent(owner, managed.workspaceId);
         yield* updateTask(owner, managed.id, { managerAgentId: manager.id });
@@ -1585,6 +1587,21 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           [{ id: managed.id, managerName: "Release Manager" }],
           "the task under the renamed Manager is sent again, and no other",
         );
+
+        // A Manager on its owner's own token is seen by its owner alone, so a teammate's row names none of it.
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, manager.id));
+
+        const teammates = yield* liveRowsOf(teammate);
+        const row = teammates.tasks.find(({ id }) => id === managed.id);
+        assert.deepEqual(
+          [row?.managerAgentId, row?.managerName, row?.managerFace],
+          [null, null, null],
+        );
+        assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
       }),
   );
 

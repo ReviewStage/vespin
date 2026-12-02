@@ -23,6 +23,7 @@ import {
   TASK_PRIORITY,
   TASK_STATUS,
   type Task,
+  type TaskManagerRef,
   type TaskMode,
   type TaskOrigin,
   type TaskPriority,
@@ -72,6 +73,7 @@ import {
 import { followReassignedTask, followStartedTask } from "./task-follower-store.js";
 import { forwardTaskNumber } from "./task-number-store.js";
 import {
+  agentReachableBy,
   isWorkspaceMember,
   reachableTask,
   readAccountNames,
@@ -235,6 +237,12 @@ export interface NewTask {
   readonly assigneeId?: string;
   /** The Manager the task is under as it starts, an unarchived one of its workspace (`managerAdmitted`); none where none is named. */
   readonly managerAgentId?: string;
+  /**
+   * The Manager the task takes where it names none, its parent's, which it
+   * goes without, rather than being refused, where the store admits it no
+   * more, archived since; ignored beside `managerAgentId`.
+   */
+  readonly inheritedManagerAgentId?: string;
   /** Who made the task for its member, where they did not make it by hand: the brain on their call, or a coding agent by its id. */
   readonly origin?: TaskOrigin;
   /** The task it is a child of, which the caller confirmed it reaches in the same workspace, and whose repository it took; none for a task at the top. */
@@ -293,28 +301,6 @@ function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTa
   return sql<T | null>`(${newest})`;
 }
 
-/**
- * The Manager the task is under, as a list line names it: its name, its
- * title or else its model's id, and its face; null for a task under none,
- * and once the Manager's row is gone.
- */
-function managerColumn() {
-  const manager = queryBuilder
-    .select({
-      value: sql`jsonb_build_object('name', coalesce(${agentTable.title}, ${agentTable.model}), 'face', ${agentTable.face})`,
-    })
-    .from(agentTable)
-    .where(eq(agentTable.id, task.managerAgentId));
-
-  return sql<unknown>`(${manager})`;
-}
-
-/** The Manager a task is under as `managerColumn` reads it. */
-const TaskManagerColumnSchema = Schema.Struct({
-  name: Schema.String,
-  face: Schema.NullOr(managerFaceSchema),
-});
-
 /** Who made a task, as its row holds it. */
 const TaskCreatorActorSchema = Schema.Literals([
   DESCRIPTION_ACTOR.DEVELOPER,
@@ -338,7 +324,6 @@ const TASK_SUMMARY_COLUMNS = {
   priority: task.priority,
   assigneeId: task.assigneeId,
   managerAgentId: task.managerAgentId,
-  manager: managerColumn(),
   creatorActor: task.creatorActor,
   creatorAgentId: task.creatorAgentId,
   repository: task.repository,
@@ -370,7 +355,6 @@ const TaskSummaryRowSchema = Schema.Struct({
   priority: taskPrioritySchema,
   assigneeId: Schema.NullOr(Schema.String),
   managerAgentId: Schema.NullOr(Schema.String),
-  manager: Schema.NullOr(TaskManagerColumnSchema),
   creatorActor: TaskCreatorActorSchema,
   creatorAgentId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
@@ -691,6 +675,7 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
         pin: findPin({ userId, taskId: row.id }),
         mark: findMark({ userId, taskId: row.id }),
         names: readAccountNames(namedAccountsOf([row], devices)),
+        managers: readSeenManagers(userId, [row]),
         written: Effect.flatMap(readSectionWriters(row.id), (sectionWriters) =>
           Effect.map(agentLabelsOf(row, sectionWriters), (labels) => ({ sectionWriters, labels })),
         ),
@@ -708,7 +693,14 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
       markedUnread: false,
     }));
 
-    const summary = summaryOf(row, Option.getOrNull(read.pin), mark, read.names, devices);
+    const summary = summaryOf(
+      row,
+      Option.getOrNull(read.pin),
+      mark,
+      read.names,
+      devices,
+      read.managers,
+    );
 
     const agentEdits = row.agentEdits.map((edit) => ({
       ...edit,
@@ -757,6 +749,64 @@ function namedAccountsOf(
       (account): account is string => account !== null && account !== undefined,
     );
   });
+}
+
+/** The Managers the rows are under that their reader sees, by id, each as a task names it. */
+type SeenManagers = ReadonlyMap<string, TaskManagerRef>;
+
+const findSeenManagers = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, agentIds: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    id: Schema.String,
+    title: Schema.NullOr(Schema.String),
+    model: Schema.String,
+    face: Schema.NullOr(managerFaceSchema),
+  }),
+  execute: ({ userId, agentIds }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: agentTable.id,
+          title: agentTable.title,
+          model: agentTable.model,
+          face: agentTable.face,
+        })
+        .from(agentTable)
+        .where(
+          and(
+            inArray(agentTable.id, [...agentIds]),
+            eq(agentTable.kind, AGENT_KIND.MANAGER),
+            agentReachableBy(userId),
+          ),
+        ),
+    ),
+});
+
+/**
+ * The Managers the rows are under, as `userId` sees each (`agentReachableBy`):
+ * named by its title, or else its model's id, and drawn in its face. A
+ * Manager the reader does not see, one on a teammate's own GitHub token
+ * among them, is none to them, so no task tells them of it.
+ */
+function readSeenManagers(
+  userId: string,
+  rows: readonly TaskSummaryRow[],
+): TaskStoreEffect<SeenManagers> {
+  const agentIds = [
+    ...new Set(rows.flatMap((row) => (row.managerAgentId === null ? [] : [row.managerAgentId]))),
+  ];
+
+  if (agentIds.length === 0) return Effect.succeed(new Map());
+
+  return Effect.map(
+    findSeenManagers({ userId, agentIds }),
+    (found) =>
+      new Map(
+        found.flatMap(({ id, title, model, face }): [string, TaskManagerRef][] =>
+          face === null ? [] : [[id, { agentId: id, name: title ?? model, face }]],
+        ),
+      ),
+  );
 }
 
 /** The devices the rows run on, by id; a row in a sandbox names none. */
@@ -819,6 +869,7 @@ function summaryOf(
   mark: ReaderMark,
   names: ReadonlyMap<string, string>,
   devices: ReadonlyMap<string, Device>,
+  managers: SeenManagers,
 ): TaskSummary {
   const createdAt = row.createdAt.getTime();
   const owner = row.userId === null ? undefined : names.get(row.userId);
@@ -847,7 +898,7 @@ function summaryOf(
     ...(row.assigneeId === null || assignee === undefined
       ? undefined
       : { assignee: { userId: row.assigneeId, name: assignee } }),
-    ...managerOf(row),
+    ...managerOf(row, managers),
     ...runsOnOf(row, names, devices),
     ...(row.parentTaskId === null ? undefined : { parentTaskId: row.parentTaskId }),
     mode: row.mode,
@@ -856,12 +907,11 @@ function summaryOf(
 
 type Managed = Pick<TaskSummary, "manager">;
 
-/** The Manager the task is under, as the wire names it: nothing for a task under none, and once its row is gone. */
-function managerOf(row: TaskSummaryRow): Managed {
-  if (row.managerAgentId === null || row.manager === null || row.manager.face === null) return {};
-  const { name, face } = row.manager;
+/** The Manager the task is under, as the wire names it to its reader: nothing for a task under none, once its row is gone, and where the reader does not see it (`readSeenManagers`). */
+function managerOf(row: TaskSummaryRow, managers: SeenManagers): Managed {
+  const seen = row.managerAgentId === null ? undefined : managers.get(row.managerAgentId);
 
-  return { manager: { agentId: row.managerAgentId, name, face } };
+  return seen === undefined ? {} : { manager: seen };
 }
 
 type Origin = { readonly origin?: TaskOrigin };
@@ -1360,6 +1410,37 @@ export function managerAdmitted(
   );
 }
 
+/**
+ * The start as its row is written: its assignee and its Manager admitted,
+ * or refused as `assigneeAdmitted` and `managerAdmitted` refuse them, and
+ * the Manager it inherits taken where it names none and the store still
+ * admits it, else left out.
+ */
+function startAdmitted<T extends NewTask>(
+  started: T,
+): Effect.Effect<
+  T,
+  TaskStoreFailure | TaskAssigneeNotMember | TaskManagerRefused,
+  DatabaseServices
+> {
+  return Effect.gen(function* () {
+    const { organizationId, managerAgentId, inheritedManagerAgentId } = started;
+    yield* assigneeAdmitted(started.assigneeId, organizationId);
+    yield* managerAdmitted(managerAgentId, organizationId);
+
+    if (managerAgentId !== undefined || inheritedManagerAgentId === undefined) return started;
+
+    const inherited = yield* findAdmittedManager({
+      agentId: inheritedManagerAgentId,
+      organizationId,
+    });
+
+    return Option.isSome(inherited)
+      ? { ...started, managerAgentId: inheritedManagerAgentId }
+      : started;
+  });
+}
+
 /** A task as a write left it, and the transaction it committed in; none where it changed no row. */
 export interface TaskCommitted<A> {
   readonly task: A;
@@ -1395,7 +1476,7 @@ export function createTask(
 
 /**
  * The row a start writes, as `insertOf` makes it, once its assignee and
- * its Manager are admitted and the other tasks `holding` names are held for update in id
+ * its Manager are admitted (`startAdmitted`) and the other tasks `holding` names are held for update in id
  * order. Note that they are held once the task's number is taken and before
  * its row is written, because every start takes the workspace's number
  * before its row's reference to a parent locks that parent, and a relation
@@ -1408,9 +1489,7 @@ function startedValues(
   holding: readonly string[],
 ) {
   return Effect.gen(function* () {
-    yield* assigneeAdmitted(started.assigneeId, started.organizationId);
-    yield* managerAdmitted(started.managerAgentId, started.organizationId);
-    const values = yield* insertOf(userId, started);
+    const values = yield* insertOf(userId, yield* startAdmitted(started));
 
     if (holding.length > 0) yield* lockTasksForBlocks(userId, holding);
 
@@ -1526,9 +1605,7 @@ export function createTaskOnce(
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
       Effect.gen(function* () {
-        yield* assigneeAdmitted(started.assigneeId, started.organizationId);
-        yield* managerAdmitted(started.managerAgentId, started.organizationId);
-        const values = yield* insertOf(userId, started);
+        const values = yield* insertOf(userId, yield* startAdmitted(started));
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
@@ -1557,6 +1634,7 @@ export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[
     const rows = yield* findTasks({ userId });
     const devices = yield* devicesOf(rows);
     const names = yield* readAccountNames(namedAccountsOf(rows, devices));
+    const managers = yield* readSeenManagers(userId, rows);
 
     return rows.map((row) => ({
       ...summaryOf(
@@ -1565,6 +1643,7 @@ export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[
         row,
         names,
         devices,
+        managers,
       ),
       ...(row.blocked ? { blocked: true } : undefined),
       blockedBy: row.blockedBy,

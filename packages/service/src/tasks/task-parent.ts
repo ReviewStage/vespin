@@ -12,13 +12,13 @@
  * its maker did not ask; the refusals are the store's own, which a parent
  * set after creation (`setTaskParent`) answers too. It also hands back the parent's assignee, which a
  * create that names none gives its child, or none where that member has left
- * the workspace, and the parent's Manager on the same terms, or none where
- * the store would no longer admit it, archived since. Nesting has no bound.
+ * the workspace, and the parent's Manager, which the store gives the child
+ * where it still admits it as the child's row is written, and drops where it
+ * was archived since (`inheritedManagerAgentId`). Nesting has no bound.
  */
 
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
-  managerAdmitted,
   readTaskHeader,
   TaskParentRepositoryDiffers,
   TaskParentUnreached,
@@ -34,7 +34,7 @@ export interface TaskParent {
   readonly repository: string | null;
   /** The parent's assignee while still a member of the workspace; null for none. */
   readonly assigneeId: string | null;
-  /** The parent's Manager while the store still admits it (`managerAdmitted`); null for none. */
+  /** The parent's Manager, which the store gives the child only where it still admits it; null for none. */
   readonly managerAgentId: string | null;
 }
 
@@ -71,16 +71,10 @@ export const taskParentOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const assignable =
     assigneeId !== null && (yield* isWorkspaceMember(assigneeId, workspaceId)) ? assigneeId : null;
 
-  // Note that a Manager archived since is dropped too, since the store would refuse the child under it.
-  const { managerAgentId } = header.value;
-
-  const admitted =
-    managerAgentId === null
-      ? null
-      : yield* managerAdmitted(managerAgentId, workspaceId).pipe(
-          Effect.as(managerAgentId),
-          Effect.catchTag("TaskManagerRefused", () => Effect.succeed(null)),
-        );
-
-  return { id: parentTaskId, repository, assigneeId: assignable, managerAgentId: admitted };
+  return {
+    id: parentTaskId,
+    repository,
+    assigneeId: assignable,
+    managerAgentId: header.value.managerAgentId,
+  };
 });
