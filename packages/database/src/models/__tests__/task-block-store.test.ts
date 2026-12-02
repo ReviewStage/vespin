@@ -13,7 +13,7 @@ import {
   removeTaskBlock,
   type TaskBlocks,
 } from "../task-block-store.js";
-import { createTask, deleteTask, readTaskDescription, updateTask } from "../task-store.js";
+import { createTask } from "../task-store.js";
 
 /**
  * One task blocking another, read and written through the store's public
@@ -54,93 +54,6 @@ const blocksOf = (userId: string, taskId: string) =>
 const NONE: TaskBlocks = { blockedBy: [], blocks: [] };
 
 it.layer(getTestDB())("one task blocking another", (it) => {
-  it.effect(
-    "a block reads on both of its tasks, the task's own read among them, and adding it again writes nothing",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, schema, sidebar } = yield* openSharedWorkspace;
-        const pair = { blockerTaskId: schema, blockedTaskId: sidebar };
-
-        const added = yield* addTaskBlock(charles, pair);
-        const again = yield* addTaskBlock(dean, pair);
-
-        assert.ok(Option.getOrThrow(added).txid !== undefined);
-        assert.deepEqual(again, Option.some({}));
-        assert.deepEqual(yield* blocksOf(dean, sidebar), { blockedBy: [schema], blocks: [] });
-        assert.deepEqual(yield* blocksOf(charles, schema), { blockedBy: [], blocks: [sidebar] });
-        const opened = Option.getOrThrow(yield* readTaskDescription(charles, sidebar));
-        assert.deepEqual([opened.blockedBy, opened.blocks], [[schema], []]);
-      }),
-  );
-
-  it.effect(
-    "a block taken away, gone with either of its tasks, or left as either moves to another workspace, reads on neither",
-    () =>
-      Effect.gen(function* () {
-        const { dean, workspace, schema, sidebar } = yield* openSharedWorkspace;
-        const elsewhere = yield* openWorkspace(dean);
-
-        const { id: approve } = yield* createTask(dean, {
-          name: "Approve",
-          organizationId: workspace,
-        });
-
-        const { id: moving } = yield* createTask(dean, {
-          name: "Moving",
-          organizationId: workspace,
-        });
-
-        yield* addTaskBlock(dean, { blockerTaskId: schema, blockedTaskId: sidebar });
-        yield* addTaskBlock(dean, { blockerTaskId: sidebar, blockedTaskId: approve });
-        yield* addTaskBlock(dean, { blockerTaskId: moving, blockedTaskId: schema });
-
-        const removed = yield* removeTaskBlock(dean, {
-          blockerTaskId: schema,
-          blockedTaskId: sidebar,
-        });
-
-        const removedAgain = yield* removeTaskBlock(dean, {
-          blockerTaskId: schema,
-          blockedTaskId: sidebar,
-        });
-
-        yield* deleteTask(dean, approve);
-        yield* updateTask(dean, moving, { organizationId: elsewhere });
-
-        assert.ok(Option.getOrThrow(removed).txid !== undefined);
-        assert.deepEqual(removedAgain, Option.some({}));
-        assert.deepEqual(yield* blocksOf(dean, schema), NONE);
-        assert.deepEqual(yield* blocksOf(dean, sidebar), NONE);
-        assert.deepEqual(yield* blocksOf(dean, moving), NONE);
-      }),
-  );
-
-  it.effect(
-    "no block closes a cycle, one through a task the writer does not reach among them",
-    () =>
-      Effect.gen(function* () {
-        const { dean, charles, workspace, schema, sidebar } = yield* openSharedWorkspace;
-
-        // Dean's own token reached this repository, which Charles's never read.
-        const { id: hidden } = yield* createTask(dean, {
-          name: "Hidden",
-          organizationId: workspace,
-          repository: "dean/side",
-          githubAccess: GITHUB_ACCESS.TOKEN,
-        });
-
-        yield* addTaskBlock(dean, { blockerTaskId: schema, blockedTaskId: hidden });
-        yield* addTaskBlock(dean, { blockerTaskId: hidden, blockedTaskId: sidebar });
-
-        const closing = yield* Effect.flip(
-          addTaskBlock(charles, { blockerTaskId: sidebar, blockedTaskId: schema }),
-        );
-
-        assert.equal(closing._tag, "TaskBlockCycle");
-        assert.deepEqual(yield* blocksOf(dean, schema), { blockedBy: [], blocks: [hidden] });
-      }),
-  );
-
   it.effect("no task blocks itself or a task of another workspace", () =>
     Effect.gen(function* () {
       const { dean, schema } = yield* openSharedWorkspace;

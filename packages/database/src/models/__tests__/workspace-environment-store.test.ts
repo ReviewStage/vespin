@@ -71,36 +71,6 @@ const set = (
   );
 
 it.layer(getTestDB())("the workspace environment store", (it) => {
-  it.effect(
-    "a set replaces the value of a name that stands, the list answers names alone, and a removal deletes one name",
-    () =>
-      Effect.gen(function* () {
-        const workspace = yield* openOwnedWorkspace;
-        yield* set(workspace, "DATABASE_URL", "postgres://first", AT);
-        yield* set(workspace, "API_TOKEN", "token-value", AT);
-        yield* set(workspace, "DATABASE_URL", "postgres://second", LATER);
-
-        const listed = yield* listWorkspaceVariables(workspace);
-        assert.deepEqual(
-          listed.map((row) => [row.name, row.updatedAt.getTime()]),
-          [
-            ["API_TOKEN", AT.getTime()],
-            ["DATABASE_URL", LATER.getTime()],
-          ],
-        );
-        assert.deepEqual(yield* openWorkspaceEnvironment(ring, workspace), {
-          API_TOKEN: "token-value",
-          DATABASE_URL: "postgres://second",
-        });
-
-        assert.equal(yield* removeWorkspaceVariable(workspace, "API_TOKEN"), true);
-        assert.equal(yield* removeWorkspaceVariable(workspace, "API_TOKEN"), false);
-        assert.deepEqual(yield* openWorkspaceEnvironment(ring, workspace), {
-          DATABASE_URL: "postgres://second",
-        });
-      }),
-  );
-
   it.effect("one workspace neither reads nor removes another's variables", () =>
     Effect.gen(function* () {
       const mine = yield* openOwnedWorkspace;

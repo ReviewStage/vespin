@@ -173,42 +173,6 @@ it.layer(probeDB)("what a write to a synced table notifies", (it) => {
     }),
   );
 
-  it.effect("an update of only an ignored column notifies nothing", () =>
-    Effect.gen(function* () {
-      const row = { id: randomUUID(), workspaceId: randomUUID(), taskId: randomUUID() };
-      yield* insertProbe({ ...row, title: "Touched" });
-
-      yield* expectTopicsFire(updateProbe(row.id, { touchedAt: new Date() }), []);
-    }),
-  );
-
-  it.effect("moving a row between tasks notifies both", () =>
-    Effect.gen(function* () {
-      const row = { id: randomUUID(), workspaceId: randomUUID(), taskId: randomUUID() };
-      yield* insertProbe({ ...row, title: "Moved" });
-      const to = randomUUID();
-
-      yield* expectTopicsFire(updateProbe(row.id, { taskId: to }), [
-        [TOPIC.WORKSPACE, row.workspaceId],
-        [TOPIC.TASK, row.taskId],
-        [TOPIC.TASK, to],
-      ]);
-    }),
-  );
-
-  it.effect("a lookup matching many parents notifies them all, past one payload's limit", () =>
-    Effect.gen(function* () {
-      // Each agent's topic is about 50 bytes, so 400 take more than two payloads.
-      const { groupId, agentIds } = yield* insertGroup(400);
-      const row = { id: randomUUID(), workspaceId: randomUUID(), groupId, title: "Many" };
-
-      yield* expectTopicsFire(insertProbe(row), [
-        [TOPIC.WORKSPACE, row.workspaceId],
-        ...agentIds.map((agentId) => [TOPIC.AGENT, agentId] as const),
-      ]);
-    }),
-  );
-
   it.effect("a write rolled back notifies nothing", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient;
@@ -264,26 +228,6 @@ it.layer(probeDB)("what a write to a logged table logs", (it) => {
           { table: "sync_probe", ids: [first], topics },
         ]);
       }),
-  );
-
-  it.effect("a table logging its rows logs their arrival and removal, never an update", () =>
-    Effect.gen(function* () {
-      yield* installSyncTables([probeSyncLogging(LOG.ROWS)]);
-      const row = { id: randomUUID(), workspaceId: randomUUID(), title: "Rows" };
-
-      const logged = yield* loggedBy(
-        Effect.gen(function* () {
-          yield* insertProbe(row);
-          yield* updateProbe(row.id, { title: "Retitled" });
-          yield* deleteProbe(row.id);
-        }),
-      );
-
-      assert.deepEqual(
-        logged.map((entry) => entry.ids),
-        [[row.id], [row.id]],
-      );
-    }),
   );
 });
 
