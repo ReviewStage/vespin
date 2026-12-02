@@ -57,7 +57,7 @@ const SEPARATOR: MenuItemConstructorOptions = { type: "separator" };
 const DEVELOPER_TOOLS_CHORD: ShortcutChord = { key: SHORTCUT_KEY.J, option: true };
 
 /** The update item's one act in each state, as the Updates row words it. */
-export const UPDATE_MENU_ACT = {
+const UPDATE_MENU_ACT = {
   /** Ask for the latest build, with Settings brought forward, where the answer is drawn. */
   CHECK: "check",
   /** Nothing to choose: a check is already out. */
@@ -87,7 +87,7 @@ const UPDATE_MENU_LABELS = {
 } as const satisfies Record<UpdateMenuAct, string>;
 
 /** What the app menu's update item does, and the presses it hands on. */
-export interface UpdateMenu {
+interface UpdateMenu {
   act: UpdateMenuAct;
   onCheck: () => void;
   onInstall: () => void;
@@ -100,13 +100,13 @@ export interface UpdateMenu {
  * command chosen where there is one, for a press while it stands closed or
  * behind another of the app's windows.
  */
-export interface PanelMenu {
+interface PanelMenu {
   isPanel: (window: BaseWindow) => boolean;
   onReopen: (command?: AppCommand) => void;
 }
 
 /** What the menu's Reload hands main: the window chosen over, to reload once nothing its page holds would be lost. */
-export interface ReloadMenu {
+interface ReloadMenu {
   onReload: (window: BaseWindow) => void;
 }
 
@@ -399,7 +399,7 @@ function developerItem(buildLabel: BuildLabelMenu | undefined): MenuItemConstruc
  * the app that does, only where `panel` is given, and Reload asks before it
  * loses unsaved edits only where `reload` is.
  */
-export function appMenuTemplate(
+function appMenuTemplate(
   appName: string,
   update?: UpdateMenu,
   shown: (command: KeyedCommand) => boolean = () => true,

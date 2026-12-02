@@ -17,12 +17,7 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
-import {
-  type ApplySessionReplay,
-  sessionReplay,
-  withoutOwnAddress,
-} from "@repo/panel/session-replay";
-import type { UnparsedWireValue } from "@repo/wire";
+import { type ApplySessionReplay, sessionReplay } from "@repo/panel/session-replay";
 
 /**
  * What this window says its address is, in place of the one it has.
@@ -85,11 +80,6 @@ function namesThisMachine(value: string): boolean {
 
 /** The address scrub this window records under, by itself, for what reads it without a recording. */
 const ADDRESS = { address: RENDERER_ADDRESS, namesOwnAddress: namesThisMachine } as const;
-
-/** Takes this machine's path out of anything on its way to the processor, wherever it sits. */
-export function withoutLocalAddress(value: UnparsedWireValue): UnparsedWireValue {
-  return withoutOwnAddress(value, ADDRESS);
-}
 
 /**
  * The project the recording is filed under, fixed at build time, and baked

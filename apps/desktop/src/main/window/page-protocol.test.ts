@@ -60,7 +60,6 @@ it.effect(
       assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
       assert.equal(response.headers.get("cache-control"), "no-store");
       assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-      // The find served after the page is `page-find.test.ts`'s.
       assert.ok(
         (yield* Effect.promise(() => response.text())).endsWith(
           CHART.html.slice("<!doctype html>".length),

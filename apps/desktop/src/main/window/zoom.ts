@@ -66,17 +66,17 @@ export function trafficLightsAt(factor: number): Point {
  * window opened afterwards is created at the same size (`panel-manager.ts`),
  * so its first frame is already drawn at it.
  */
-export const applyZoomPreference = /* @__PURE__ */ Effect.fn("desktop/applyZoomPreference")(
-  function* (preference: ZoomPercent | undefined) {
-    const panels = yield* PanelWindows;
-    const factor = zoomFactorOf(preference);
+const applyZoomPreference = /* @__PURE__ */ Effect.fn("desktop/applyZoomPreference")(function* (
+  preference: ZoomPercent | undefined,
+) {
+  const panels = yield* PanelWindows;
+  const factor = zoomFactorOf(preference);
 
-    for (const window of panels.standing()) {
-      window.webContents.setZoomFactor(factor);
-      window.setWindowButtonPosition?.(trafficLightsAt(factor));
-    }
-  },
-);
+  for (const window of panels.standing()) {
+    window.webContents.setZoomFactor(factor);
+    window.setWindowButtonPosition?.(trafficLightsAt(factor));
+  }
+});
 
 /**
  * A steer for the stored zoom that zooms the panels only when the size moved

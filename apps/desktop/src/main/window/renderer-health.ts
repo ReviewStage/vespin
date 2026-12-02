@@ -104,7 +104,7 @@ interface AppProcessesService {
 }
 
 /** The app's processes and windows: Electron's, unless a test stands its own in. */
-export const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
+const AppProcesses = Context.Reference<AppProcessesService>("@repo/desktop/AppProcesses", {
   defaultValue: () => ({
     metrics: () => app.getAppMetrics(),
     windows: () => BrowserWindow.getAllWindows(),
