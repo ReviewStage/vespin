@@ -40,8 +40,8 @@ export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 /** The act that ends the account, its row's words and the question's alike. */
 const DELETE_ACCOUNT = "Delete account";
 
-/** What the Privacy group says under it when nothing else stands there, in `PRIVACY.md`'s words for the iOS app, which records nothing; the privacy policy is linked after it. */
-const PRIVACY_NOTE = `${PRODUCT_NAME} collects counts of the features you use, and error and crash reports. This app's counts and crash reports are anonymous: they never name your account.`;
+/** What the Privacy group says under it when nothing else stands there, leaving what is collected and how it is filed to the privacy policy linked after it. */
+const PRIVACY_NOTE = `What ${PRODUCT_NAME} collects, and why, is in its`;
 
 type Said = { words?: string };
 
