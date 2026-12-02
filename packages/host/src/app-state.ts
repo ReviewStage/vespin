@@ -363,8 +363,11 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
+/** A pending invitation as the windows draw it, `sending` while an invite drawn at once waits on the service to make it. */
+export type AppWorkspaceInvitation = WorkspaceInvitation & { readonly sending?: true };
+
 export type AppWorkspaceInvitations = Readonly<
-  Record<string, AppHostRead<readonly WorkspaceInvitation[]>>
+  Record<string, AppHostRead<readonly AppWorkspaceInvitation[]>>
 >;
 
 export interface AppThisMacHost {
@@ -562,7 +565,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINES]: readonly MachineLine[];
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
-  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly WorkspaceInvitation[];
+  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;

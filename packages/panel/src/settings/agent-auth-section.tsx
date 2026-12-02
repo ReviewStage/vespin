@@ -124,6 +124,7 @@ import {
 } from "../use-app-state.js";
 import { ChatGptDeviceLogin } from "./chatgpt-device-login.js";
 import { GeminiPlanLogin } from "./gemini-plan-login.js";
+import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 
 /**
@@ -470,6 +471,8 @@ function usePastedSecret({
 
   const [pasted, setPasted] = useState("");
   const saving = useAsyncAction(() => failed);
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
 
   const save = (value = pasted) => {
     const key = value.trim();
@@ -478,6 +481,22 @@ function usePastedSecret({
 
     if (!pastedKeyFits(key)) {
       saving.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
+
+      return;
+    }
+
+    // Note that the host draws the key by its hint as it is asked, so the paste leaves the field at once and a refusal, the row taken back, says why in a toast in our own words, never the key's.
+    if (instant) {
+      setPasted("");
+      onKept();
+      void sendProviderKeysSave(payload(key)).then(
+        (answer) => {
+          if ("failure" in answer) refusalToast(rejectedWith(failed));
+          else if (answer.rejected !== undefined)
+            refusalToast(rejectedWith(refused(answer.rejected)));
+        },
+        () => refusalToast(rejectedWith(failed)),
+      );
 
       return;
     }
@@ -649,19 +668,39 @@ function usePlanRemoval(
   );
 
   const refused = PLAN_DISCONNECT_REFUSED[provider];
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
+  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
-  const disconnect = useCallback(
-    (): Promise<ActionResult> =>
-      sendProviderKeysRemove({ provider, kind: plan.kind, subscriptionId: plan.id })
-        .catch(() => undefined)
-        .then((removed): ActionResult => {
-          if (removed === undefined || "failure" in removed) return refused;
-          onUnconfirmed(removed.revocationUnconfirmed === true);
+  const disconnect = useCallback((): Promise<ActionResult> => {
+    const removal = { provider, kind: plan.kind, subscriptionId: plan.id };
 
-          return ACCEPTED_KEY;
-        }),
-    [sendProviderKeysRemove, onUnconfirmed, provider, plan.kind, plan.id, refused],
-  );
+    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
+    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+      .catch(() => undefined)
+      .then((answer): ActionResult => {
+        if (answer === undefined || "failure" in answer) return refused;
+        onUnconfirmed(answer.revocationUnconfirmed === true);
+
+        return ACCEPTED_KEY;
+      });
+
+    // Note that the host takes the plan's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
+    if (!instant) return removed;
+    void removed.then(refusalToast);
+
+    return Promise.resolve(ACCEPTED_KEY);
+  }, [
+    sendProviderKeysRemove,
+    onUnconfirmed,
+    provider,
+    plan.kind,
+    plan.id,
+    refused,
+    instant,
+    refusalToast,
+    removeAtOnce,
+  ]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: disconnect,
@@ -683,21 +722,31 @@ function useKeyRemoval(provider: SettingsProvider, key: ProviderKeySummary): Dia
   );
 
   const keyId = key.id;
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_REMOVE);
+  const { mutateAsync: removeAtOnce } = useMutation(actMutation(ACT_KIND.PROVIDER_KEYS_REMOVE));
 
-  const remove = useCallback(
-    (): Promise<ActionResult> =>
-      sendProviderKeysRemove({
-        provider,
-        ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
-      })
-        .catch(() => undefined)
-        .then((answer): ActionResult => {
-          if (answer === undefined || "failure" in answer) return KEY_REMOVE_REFUSED;
+  const remove = useCallback((): Promise<ActionResult> => {
+    const removal = {
+      provider,
+      ...(keyId === undefined ? undefined : { subscriptionId: keyId }),
+    };
 
-          return ACCEPTED_KEY;
-        }),
-    [sendProviderKeysRemove, provider, keyId],
-  );
+    // Note that a removal drawn at once is sent apart from the question's mutation, so the question never stands busy on it.
+    const removed = (instant ? removeAtOnce(removal) : sendProviderKeysRemove(removal))
+      .catch(() => undefined)
+      .then((answer): ActionResult => {
+        if (answer === undefined || "failure" in answer) return KEY_REMOVE_REFUSED;
+
+        return ACCEPTED_KEY;
+      });
+
+    // Note that the host takes the key's row away as it is asked, so the question goes at once and a refusal, the row back, is said in a toast.
+    if (!instant) return removed;
+    void removed.then(refusalToast);
+
+    return Promise.resolve(ACCEPTED_KEY);
+  }, [sendProviderKeysRemove, provider, keyId, instant, refusalToast, removeAtOnce]);
 
   const removalAct = useConfirmAct(keyRemoving, {
     send: remove,

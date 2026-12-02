@@ -24,6 +24,7 @@ import { NO_KEYS_HELD } from "./app-state.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type INTEGRATION_ACTS, INTEGRATION_FOLLOWS } from "./contract/index.js";
+import { besidePool } from "./fetch-beside.js";
 import {
   type AccountHeld,
   accountHeld,
@@ -41,6 +42,7 @@ import {
   integrationRename,
 } from "./integrations-follow.js";
 import type { RunMode } from "./run-mode.js";
+import { MCP_CLIENTS_KIND, mcpClientRevoked } from "./settings-writes.js";
 import type { WindowFocus } from "./window-focus.js";
 
 export type IntegrationsClient = Pick<
@@ -60,6 +62,8 @@ export interface IntegrationsDependencies {
   focus: WindowFocus;
   pool: EntityPool;
   held?: HeldKeptStore | undefined;
+  /** Whether a revoke is drawn at once, as Instant surfaces asks in any of the account's workspaces; it waits on the service where not. */
+  instant: () => boolean;
 }
 
 export interface IntegrationsComposer extends Composer {
@@ -168,7 +172,11 @@ export function composeIntegrations(
                 ? unfetched("cause" in answer ? answer.cause : undefined)
                 : Effect.succeed(Option.some(answer)),
             ),
-      tell: liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
+      tell: yield* besidePool(
+        dependencies.pool,
+        MCP_CLIENTS_KIND,
+        liveTold(kernel.emit, INTEGRATION_FOLLOWS.MCP_CLIENTS_FOLLOW),
+      ),
       kept: dependencies.held === undefined ? undefined : keptMcpClients(dependencies.held),
     });
 
@@ -248,6 +256,8 @@ function composed(
       return answer;
     });
 
+  const revoked = mcpClientRevoked(revoke);
+
   const retried = (read: { readonly retry: (userId: string) => Effect.Effect<void> }) =>
     Effect.suspend(() => {
       const userId = accountId();
@@ -292,7 +302,10 @@ function composed(
           return { ...asked, id: held?.id };
         }),
     }),
-    MCP_CLIENTS_REVOKE: ({ clientId }) => revoke(clientId),
+    MCP_CLIENTS_REVOKE: ({ clientId }) =>
+      Effect.suspend(() =>
+        dependencies.instant() ? pool.write(revoked, clientId) : revoke(clientId),
+      ),
     INTEGRATIONS_FOLLOW: {
       hold: () => integrationsHold.hold,
       retry: () => retried(integrations),

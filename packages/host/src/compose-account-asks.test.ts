@@ -10,10 +10,15 @@ import {
   type CatalogModel,
   MODEL_PROVIDER,
 } from "@repo/features/models-wire";
-import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import {
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_REJECTION,
+  PROVIDER_KEY_STATUS,
+} from "@repo/features/provider-key-wire";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 import { type AppAccountPreferences, type AppModels, WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 import type { HeldKeptStore } from "./held-kept.js";
 
@@ -23,6 +28,7 @@ import {
   holding,
   KEPT,
   MEMORY,
+  NOW,
   nextPoll,
   PROVIDER_KEY,
   SAVED_TOKEN,
@@ -60,6 +66,62 @@ it.effect(
         `save:${PROVIDER_KEY_PROVIDER.ANTHROPIC}:the key`,
         `remove:${PROVIDER_KEY_PROVIDER.ANTHROPIC}`,
       ]);
+    }),
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it.effect(
+  "under Instant surfaces a key saved is drawn at once by its hint alone, and one the provider refused is taken back, the key in nothing told or answered",
+  () =>
+    Effect.gen(function* () {
+      const { acts, client, providerKeys } = yield* subject({ instant: true });
+      const refused = { keys: [KEPT], rejected: PROVIDER_KEY_REJECTION.INVALID };
+      const answered = yield* Deferred.make<void>();
+
+      vi.spyOn(client, "saveProviderKey").mockReturnValue(
+        Effect.as(Deferred.await(answered), refused),
+      );
+
+      yield* acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+      yield* settled;
+
+      const saving = yield* Effect.forkChild(
+        acts.PROVIDER_KEYS_SAVE({ provider: PROVIDER_KEY_PROVIDER.ANTHROPIC, key: PROVIDER_KEY }),
+      );
+
+      yield* settled;
+      const drawn = providerKeys().at(-1);
+      yield* Deferred.succeed(answered, undefined);
+      const heard = yield* Fiber.join(saving);
+      yield* settled;
+
+      assert.deepEqual(
+        drawn,
+        {
+          "user-dana": {
+            rows: {
+              keys: [
+                {
+                  provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+                  hint: "sk-ant-…wxyz",
+                  addedAt: NOW,
+                  status: PROVIDER_KEY_STATUS.UNVERIFIED,
+                  statusAt: NOW,
+                  id: "made-1",
+                  position: 0,
+                },
+              ],
+            },
+          },
+        },
+        "the key replaced is drawn unchecked by its hint before the service answers",
+      );
+      assert.deepEqual(heard, refused);
+      assert.deepEqual(providerKeys().at(-1), { "user-dana": { rows: { keys: [KEPT] } } });
+      assert.ok(!JSON.stringify([providerKeys(), heard]).includes(PROVIDER_KEY));
     }),
 );
 

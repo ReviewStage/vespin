@@ -255,6 +255,9 @@ export function inviteesOf(text: string): readonly TypedInvitee[] {
  * when, and the accept link to copy, which only the invited address's
  * account accepts.
  */
+/** How long an invitation is accepted for, from when it was made. */
+export const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
+
 export const workspaceInvitationSchema = EffectSchema.Struct({
   id: EffectSchema.String.check(EffectSchema.isNonEmpty()),
   email: EffectSchema.String,
