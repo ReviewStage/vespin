@@ -16,7 +16,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
-import { type InboxView, useInboxView } from "../inbox-route.js";
+import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
 import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
 import { usePlaceLeave } from "../places/place-leave.js";
@@ -207,7 +207,7 @@ const ACME = {
   github: null,
 };
 
-/** The task list as it stands: one task of Acme's, none of them the task a kept Inbox row names. */
+/** The task list as it stands: one task of Acme's, and not the task a kept Inbox row names, which aged out of it. */
 const LISTED = {
   ...IDLE_TASKS_VIEW,
   listStatus: TASKS_READ.READY,
@@ -215,10 +215,10 @@ const LISTED = {
   tasks: [{ ...ROW, id: "alerts", workspaceId: ACME.id, name: "Alerts" }],
 };
 
-/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as it stands. */
+/** The tab's own hook mounted alone, as the window's root holds it, handing on its control and the Inbox as the router stands it. */
 function mountTab() {
   let control: TasksControl | undefined;
-  let inbox: InboxView | undefined;
+  let inbox: InboxRoute | undefined;
 
   function Probe() {
     const placeLeave = usePlaceLeave();
@@ -248,7 +248,7 @@ function mountTab() {
       startStands: () => undefined,
       leaveStart: () => false,
     }).control;
-    inbox = useInboxView(control);
+    inbox = useInboxRoute();
 
     return null;
   }
@@ -264,7 +264,7 @@ function mountTab() {
   };
 }
 
-test("a link to a kept Inbox item whose task the list no longer carries opens where the service says, in its workspace, since the row names none", async () => {
+test("a link to a kept Inbox item whose task the list no longer carries opens in the workspace the service names, since the row names none", async () => {
   const itemId = "5d1e2f3a-4b5c-4d6e-8f70-819203a4b5c6";
 
   const kept = {
@@ -292,7 +292,7 @@ test("a link to a kept Inbox item whose task the list no longer carries opens wh
     ...fakeActPortCalls(),
     [ACT_KIND.TASKS_SELECT]: () => Promise.resolve(true),
     [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: () =>
-      Promise.resolve({ agentId: AGENT.id, taskId: "alerts", workspaceId: ACME.id }),
+      Promise.resolve({ agentId: AGENT.id, taskId: "aged-out", workspaceId: ACME.id }),
   });
 
   const tab = mountTab();
@@ -305,8 +305,9 @@ test("a link to a kept Inbox item whose task the list no longer carries opens wh
   );
   await settle();
 
+  // Note that the list carries no row of the task, so only the service's answer names Acme.
   assert.deepEqual(tab.inbox().chosen, {
-    taskId: "alerts",
+    taskId: "aged-out",
     itemAgentId: AGENT.id,
     itemId,
     opened: true,
