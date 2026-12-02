@@ -37,6 +37,7 @@
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
@@ -47,6 +48,7 @@
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/thread-page.tsx",
+          "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
         ]
@@ -58,6 +60,7 @@
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
+          "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
@@ -230,7 +233,7 @@
         "apps/mobile/src/screens/inbox-feed.tsx",
         "packages/ui-native/src/feed-card"
       ],
-      "flows": ["inbox-feed", "inbox-feed-large"]
+      "flows": ["inbox-feed", "inbox-feed-large", "inbox-feed-landing-focus"]
     },
     {
       "paths": [
@@ -371,10 +374,11 @@
         "apps/mobile/src/screens/worker-screens.tsx",
         "packages/ui-native/src/transcript",
         "packages/ui-native/src/conversation-rows.tsx",
+        "patches/@shopify__flash-list",
         "packages/ui-native/src/message-row.tsx",
         "packages/ui-native/src/turn-end-line.tsx"
       ],
-      "flows": ["agent", "transcript-open", "transcript-switch"]
+      "flows": ["agent", "agent-description", "transcript-open", "transcript-switch"]
     },
     {
       "paths": [
@@ -565,10 +569,6 @@
       "flows": ["navigation", "portrait-detail", "related", "sidebar", "inbox-off"]
     },
     {
-      "paths": ["patches/@expo__ui@"],
-      "flows": ["skeleton", "navigation", "transcript-open", "share-page", "select", "sidebar"]
-    },
-    {
       "paths": [
         "packages/ui-native/src/list-row.tsx",
         "packages/ui-native/src/marks.tsx",
@@ -577,6 +577,19 @@
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
       "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
+    },
+    {
+      "paths": ["patches/@expo__ui@"],
+      "flows": [
+        "lists-new-above",
+        "inbox-feed-landing-focus",
+        "share-page",
+        "select",
+        "sidebar",
+        "skeleton",
+        "navigation",
+        "transcript-open"
+      ]
     },
     {
       "paths": [

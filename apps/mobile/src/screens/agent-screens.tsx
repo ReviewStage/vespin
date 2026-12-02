@@ -1409,8 +1409,13 @@ const AgentConversation = memo(function AgentConversation({
 
   const openSettings = () => router.push({ pathname: "/manager-settings", params: { agent: id } });
 
+  // Note that the overview is handed the Manager's workspace, so it places what it keeps by the Manager's own even while its read of the Manager fails.
   const openOverview = overviewShown
-    ? () => router.push({ pathname: onOwnTab("/tasks/agent/[id]/overview"), params: { id } })
+    ? () =>
+        router.push({
+          pathname: onOwnTab("/tasks/agent/[id]/overview"),
+          params: { id, workspace: shown.workspaceId },
+        })
     : undefined;
 
   // Note that ⋯ stands only once it holds something to do, so a page still reading its agent never offers a copy of nothing.

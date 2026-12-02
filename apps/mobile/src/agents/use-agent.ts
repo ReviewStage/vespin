@@ -40,7 +40,11 @@ import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
-import { type ShownAgentStanding, shownAgentRead } from "@repo/features/shown-agent-read";
+import {
+  SHOWN_AGENT,
+  type ShownAgentStanding,
+  shownAgentRead,
+} from "@repo/features/shown-agent-read";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
@@ -98,7 +102,9 @@ export interface ShownAgentRead {
   readonly agent: FollowedAgent | undefined;
   readonly standing: ShownAgentStanding;
   readonly settled: boolean;
-  /** Reads the agent by its own id again, for a page standing UNREAD. */
+  /** Whether it stands UNREAD: every read that could name it ended without it, and nothing reads it again until `retry`. */
+  readonly failed: boolean;
+  /** Reads the agent by its own id again, as a Try again asks. */
   readonly retry: () => void;
 }
 
@@ -224,7 +230,7 @@ export function useShownAgentRead(agentId: string): ShownAgentRead {
   // Note that a press while a retry runs joins it rather than canceling it, so a second press never throws away a read that named the agent.
   const retry = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
 
-  return { agent, standing, settled, retry };
+  return { agent, standing, settled, failed: standing === SHOWN_AGENT.UNREAD, retry };
 }
 
 /** The key the repositories an agent's own read names are held under, by its id, apart from the read's other uses, since this one retries. */
