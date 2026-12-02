@@ -49,6 +49,7 @@
           "apps/mobile/maestro/manager-thread.yaml",
           "apps/mobile/maestro/markdown.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/search.yaml",
           "apps/mobile/maestro/select.yaml",
@@ -88,6 +89,7 @@
           "apps/mobile/maestro/manager-chat-dock.yaml",
           "apps/mobile/maestro/managers.yaml",
           "apps/mobile/maestro/page-comment.yaml",
+          "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
           "apps/mobile/maestro/select.yaml",
@@ -146,7 +148,7 @@
       "flows": []
     },
     {
-      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
       "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
     },
     {
@@ -588,6 +590,10 @@
       "flows": ["setup"]
     },
     {
+      "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
+      "flows": ["link-same-route", "inbox-off", "navigation"]
+    },
+    {
       "paths": [
         "apps/mobile/src/host/auth-session.ts",
         "apps/mobile/src/host/stub-auth-server.ts",
@@ -626,7 +632,14 @@
         "packages/ui-native/src/selection-ink.ts",
         "packages/ui-native/src/workspace-switcher.tsx"
       ],
-      "flows": ["sidebar", "skeleton", "navigation", "transcript-open", "share-page"]
+      "flows": [
+        "sidebar",
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "share-page",
+        "parent-row-menu"
+      ]
     },
     {
       "paths": ["patches/@expo__ui@"],

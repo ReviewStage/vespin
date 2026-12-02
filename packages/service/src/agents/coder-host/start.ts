@@ -171,7 +171,7 @@ import {
  * agent on a task, the task moves into progress from the backlog or to do
  * and never back (`beginTaskWork`), a move that fails logged rather than
  * the Start's failure; a Start by hand on a task no one is assigned to assigns it to
- * its starter (`assignUnassignedTask`), as that fails logged too. A tool's
+ * its starter (`assignUnassignedTaskCommitted`), as that fails logged too. A tool's
  * Start (`start_agent`) does neither, since its words say it leaves the task
  * alone.
  * A Start from another agent, to continue it or to fork it at one of its messages,

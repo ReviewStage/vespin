@@ -11,14 +11,6 @@ import {
   AUTOMATION_TRIGGER,
 } from "./automation-wire.js";
 
-/**
- * The window's automation calls against a scripted service: each travels
- * under the account's bearer to its own path, a write's answer is read for
- * its summary alone so a secret the service answered never reaches the
- * window, and a write the service would refuse by shape never travels; how
- * a refusal is read is `hosted-call.test.ts`'s. Synthetic ids and words.
- */
-
 const AUTOMATION_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
 const WORKSPACE_ID = "workspace-1";
 
@@ -87,7 +79,6 @@ it.effect(
 
 it.effect("each call goes to its own path, and the list names its workspace in the query", () =>
   Effect.gen(function* () {
-    // Note that it was made from a preset this release does not know, as a newer service may answer.
     const retired = { ...SUMMARY, preset: "retired-preset" };
 
     const run = {

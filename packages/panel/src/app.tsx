@@ -830,7 +830,12 @@ function AppWindow(): React.JSX.Element {
   // above a phone's keyboard.
   useVisualViewport();
 
-  /** The report that the window has painted, made once, on its first frame drawn. */
+  /**
+   * The report that the window has painted and hears the links it is handed,
+   * made once, on its first frame drawn, which main shows the window on. Note
+   * that it is the app's to make, not the root's, because a window whose first
+   * read failed draws its Reload in the app's place and hears no link.
+   */
   const drawn = run !== undefined;
   const opened = useRef(false);
   useEffect(() => {

@@ -69,8 +69,10 @@ export interface BarCount {
 export interface BarItemProps {
   /** The glyph over its name, decoration a reader is not told. */
   icon: ReactNode;
-  /** Its name. */
+  /** Its name, as drawn. */
   children: ReactNode;
+  /** The name a reader is told, where the words drawn are a short form of it, as "Chief" for "Chief of Staff"; the words drawn where absent. */
+  label?: string | undefined;
   /** Whether it is the place shown. */
   current?: boolean | undefined;
   /** Whether what it opens stands open; absent where it opens nothing. */
@@ -83,10 +85,16 @@ export interface BarItemProps {
   onPress: () => void;
 }
 
+/** What a count adds to its item's name, as a reader hears it: its figure, then its noun where it has one. */
+function countWords(count: BarCount): string {
+  return count.noun === undefined ? `, ${count.value}` : `, ${count.value} ${count.noun}`;
+}
+
 /** A place in a phone's bar; see the module's head. */
 export function BarItem({
   icon,
   children,
+  label,
   current = false,
   expanded,
   count,
@@ -95,11 +103,13 @@ export function BarItem({
   onPress,
 }: BarItemProps): React.JSX.Element {
   const counted = count !== undefined && count.value > 0;
+  const said = counted ? countWords(count) : "";
 
   return (
     <button
       type="button"
       className={BAR_ITEM}
+      aria-label={label === undefined ? undefined : `${label}${said}`}
       aria-current={current ? "page" : undefined}
       aria-expanded={expanded}
       inert={inert}
@@ -116,11 +126,7 @@ export function BarItem({
       </span>
       <span>
         {children}
-        {counted ? (
-          <span className="ui-visually-hidden">
-            {count.noun === undefined ? `, ${count.value}` : `, ${count.value} ${count.noun}`}
-          </span>
-        ) : null}
+        {counted ? <span className="ui-visually-hidden">{said}</span> : null}
       </span>
     </button>
   );

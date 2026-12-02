@@ -102,7 +102,6 @@ test("a Unicode pattern emits its source, and one whose source would show anothe
     { type: "string", maxLength: 80, pattern: "^[a-z]+$" },
   );
 
-  // Note that without `u` the source `^..$` admits one emoji and with it two, and `i` widens the match.
   for (const pattern of [/^..$/, /^[a-z]+$/iu]) {
     assert.throws(
       () => emitJsonSchema(Schema.String.check(Schema.isPattern(pattern))),

@@ -11,19 +11,8 @@ import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { agentSandboxDoors, SANDBOX_DOOR_MAX_BYTES } from "./sandbox-door.js";
 
-/**
- * The door to a native agent's sandbox, through `Sandbox` kept in memory:
- * the sandbox tagged with the agent's session is found, the file is read
- * from its run by a command, a path that is no file is no file, a file past
- * every tool's bound is read only one byte past it, a file is written under
- * its attachments folder, and a conversation that
- * records no session opens no door. The read's command runs in a real bash
- * over a temporary directory standing in for the sandbox's disk.
- */
-
 const SESSION = "claude-code-fixture";
 
-/** A temporary directory standing in for the sandbox's disk, holding the files given by their path under it. */
 function disk(files: Readonly<Record<string, Uint8Array>>): string {
   const root = mkdtempSync(join(tmpdir(), "sandbox-door-"));
 
@@ -35,7 +24,6 @@ function disk(files: Readonly<Record<string, Uint8Array>>): string {
   return root;
 }
 
-/** The sandboxes tagged with the session, one stopped and one up, each command run in the stand-in disk given. */
 function standing(root: string) {
   const sandbox = memorySandbox({
     run: (command) => {
@@ -67,7 +55,6 @@ const ADMITTED: AdmittedConversation = {
   timeZone: undefined,
 };
 
-/** The doors over the layer given, their effects run on this test's own context. */
 const doorsOver = (admitted: AdmittedConversation) =>
   Effect.map(Effect.context<Sandbox>(), (context) => {
     const run = <A, E>(effect: Effect.Effect<A, E, Sandbox>) =>
@@ -76,11 +63,9 @@ const doorsOver = (admitted: AdmittedConversation) =>
     return agentSandboxDoors(run, sandboxMachineLayer({ run }))(admitted);
   });
 
-/** The file door over the layer given. */
 const doorOver = (admitted: AdmittedConversation) =>
   Effect.map(doorsOver(admitted), (doors) => doors.files);
 
-/** A stream read whole. */
 async function bytesOf(stream: ReadableStream<Uint8Array> | null): Promise<number[] | null> {
   if (stream === null) return null;
 
@@ -142,7 +127,6 @@ it.effect(
         sandbox.writeFile?.({ name: "description/spec.pdf", contents }),
       );
 
-      // Note that the folder is the machine's own (`MachineLayout`'s `attachments`), so only where under it the file stands is asserted.
       assert.ok(path?.endsWith("/description/spec.pdf"));
       assert.deepEqual(memory.state.files, [
         { name: up.name, running: up.running, file: { path, contents, mode: 0o644 } },
