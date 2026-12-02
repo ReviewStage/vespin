@@ -1088,9 +1088,10 @@ private final class HoldsPlaceView: UIView {
   /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
-  /// Where that row stood among the list's rows, how many rows its section held, and where each other row of that section on the screen stood, by its cell, when it was kept.
+  /// Where that row stood among the list's rows, how many rows its section held, how many sections the list held, and where each other row of that section on the screen stood, by its cell, when it was kept.
   private var anchorPath: IndexPath?
   private var anchorCount = 0
+  private var anchorSections = 0
   private var others: [(cell: HeldCell, path: IndexPath)] = []
   /// The list's rows as its caller keys them, and the kept row as they name it; none where the list hands no keys.
   var rows: KeyedRows?
@@ -1159,6 +1160,7 @@ private final class HoldsPlaceView: UIView {
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
     anchorPath = top.flatMap { list.indexPath(for: $0) }
     anchorCount = anchorPath.map { list.numberOfItems(inSection: $0.section) } ?? 0
+    anchorSections = list.numberOfSections
     kept = anchorPath.flatMap { keptRow(at: $0, in: list) }
     // Note that only the kept row's own section is read, since a row landing in it moves its later rows and none of the sections after it.
     others = list.visibleCells.compactMap { cell in
@@ -1217,13 +1219,15 @@ private final class HoldsPlaceView: UIView {
   /// carry the cells after it in its section to new places together, while
   /// a cell handed to another row moves alone. So where most of the other
   /// cells of its section kept their places, the row is found where it
-  /// stood; where they moved, or with none to tell by and its section's
-  /// count of rows changed, it is followed by its cell, which moves with it.
+  /// stood; where they moved, with none to tell by and its section's count
+  /// of rows changed, or where a section landed or left, it is followed by
+  /// its cell, which moves with it.
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
     // Note that a list whose caller keys its rows finds the kept row by its key, whatever its cell or its place among the rows did.
     if rows != nil, let kept, keyedRows(of: list) != nil { return place(of: kept, in: list) }
     let followed = anchor.flatMap { list.indexPath(for: $0) }
-    guard followed != anchorPath else { return followed }
+    // Note that a section landing or leaving moves every row after it, the kept one's section's own included, so the row is followed by its cell.
+    guard followed != anchorPath, list.numberOfSections == anchorSections else { return followed }
     let now = others.compactMap { other in other.cell.value.flatMap { list.indexPath(for: $0) }.map { ($0, other.path) } }
     let stayed = now.filter { $0.0 == $0.1 }.count
     let handed = now.isEmpty ? sectionCount(of: anchorPath, in: list) == anchorCount : stayed * 2 > now.count
