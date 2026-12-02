@@ -129,7 +129,10 @@ export const workspaceDelete = Effect.fn("web/workspaceDelete")(function* (
 
   yield* everyTurnStoppedByStarter(STOPPER, agents);
   const pending = yield* hostedStoreOrUnavailable(beforeWorkspaceDeletion(workspace.id));
-  yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id));
+  // Note that a memory kept for its Chief of Staff since the check above is read again under the lock its keep takes.
+  const deleted = yield* hostedStoreOrUnavailable(deleteWorkspaceRows(workspace.id, ifAlone));
+
+  if (!deleted) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
   yield* afterWorkspaceDeletion(pending).pipe(
     Effect.catchCause((cause) =>
       Effect.logError("A deletion's settling failed after its row was deleted", cause),
