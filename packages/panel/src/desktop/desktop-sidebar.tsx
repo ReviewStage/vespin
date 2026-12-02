@@ -629,22 +629,22 @@ interface SidebarColumnProps {
  * task list drawn, kept or the service's, saying how many tasks it held,
  * every workspace's, since the workspace chosen may not stand yet. A window
  * whose first read fails is left untimed rather than timed through the
- * developer's Retry, and so is one opening signed out, whose list waits on
- * a sign-in rather than on the launch.
+ * developer's Retry, as one opening on the sign-in screen is by the shell
+ * that draws it (`desktop-shell.tsx`).
  */
 function useFirstUsableSpan(tasks: SidebarTasksControl): void {
-  const { listStanding, signedIn } = tasks;
+  const { listStanding } = tasks;
   const collections = useTaskListCollections();
   // Note that the count is read as the span ends, since the collections hold the list the moment it stands.
   useEffect(() => {
-    if (!signedIn || listStanding === HELD_STANDING.NEVER_FAILED) {
+    if (listStanding === HELD_STANDING.NEVER_FAILED) {
       leaveWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE);
     } else if (listStanding !== HELD_STANDING.NEVER) {
       endWindowSpan(PANEL_SPAN.WINDOW_FIRST_USABLE, () => ({
         [PANEL_SPAN_ATTRIBUTE.TASK_COUNT]: collections.tasks.size,
       }));
     }
-  }, [listStanding, signedIn, collections]);
+  }, [listStanding, collections]);
 }
 
 /**

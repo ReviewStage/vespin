@@ -184,16 +184,13 @@ test("the window's first usable screen is timed from its start to the sidebar's 
   ]);
 });
 
-test.each([
-  { case: "whose first task list read fails, through its Retry", signedIn: true, failed: true },
-  { case: "opening signed out, through its sign-in", signedIn: false, failed: false },
-])("a window $case is not timed", async ({ signedIn, failed }) => {
+test("a window whose first task list read fails is not timed through its Retry", async () => {
   markWindowStart();
-  const opened = tasksControl({ signedIn, listRead: false, listFailed: failed });
-  const draw = await sidebarOver(opened);
+  const failed = tasksControl({ listRead: false, listFailed: true });
+  const draw = await sidebarOver(failed);
 
   vi.setSystemTime(5_030_000);
-  await draw({ ...opened, signedIn: true, listStanding: HELD_STANDING.LIVE });
+  await draw({ ...failed, listStanding: HELD_STANDING.LIVE });
 
   assert.deepEqual(recorded(), []);
 });
