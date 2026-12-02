@@ -299,10 +299,16 @@ export function useKeepAgentChoice(agentId: string): (choice: ModelChoice) => vo
   return useCallback(
     (choice: ModelChoice) => {
       if (accountId === undefined) return;
-      queryClient.setQueryData<AgentPageAnswerView>(
-        [AGENT_PAGE_QUERY, accountId, agentId],
-        (answer) => withChoice(answer, choice),
-      );
+      const queryKey = [AGENT_PAGE_QUERY, accountId, agentId];
+
+      // Note that a read still on its way is canceled first, and the choice laid once it has gone, since it began before the choice and would land the model it replaced.
+      void queryClient
+        .cancelQueries({ queryKey })
+        .then(() =>
+          queryClient.setQueryData<AgentPageAnswerView>(queryKey, (answer) =>
+            withChoice(answer, choice),
+          ),
+        );
     },
     [accountId, agentId, queryClient],
   );
