@@ -274,10 +274,13 @@ export function showPlaceList(): void {
  * person opened from Search's results or a conversation from DMs, brings the
  * list back as the page's own transition back in ends, since the push had
  * put the list away to stand the page (`TabStack`), and the reader goes back
- * to the list it came from, as Mail's Back returns to its messages; and that
- * coming back in front alone, as a sheet over it such as Settings closes,
- * asks nothing, since the reader had put the list away and a sheet ends no
- * transition of the page's own.
+ * to the list it came from, as Mail's Back returns to its messages, read
+ * once that transition's other listeners have drawn, so a pick from the list
+ * that waited on the same end, as `useSplitSelection`'s does, stands the
+ * picked item rather than the list over it; and that coming back in front
+ * alone, as a sheet over it such as Settings closes, asks nothing, since the
+ * reader had put the list away and a sheet ends no transition of the page's
+ * own.
  */
 export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
@@ -286,16 +289,25 @@ export function useListOverEmptyPage(empty: boolean): void {
   const expanded = useContext(SplitExpandedContext);
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
   const asked = useRef(false);
+  const [returns, setReturns] = useState(0);
+  const answeredReturns = useRef(0);
 
   useEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
-        if (event.data.closing || !(empty && upright && expanded)) return;
-
-        showPlaceList();
+        if (!event.data.closing) setReturns((count) => count + 1);
       }),
-    [navigation, empty, upright, expanded],
+    [navigation],
   );
+
+  // Note that a return is read in the draw after it, where a pick that waited on the same transition's end already stands, so the page it picked is never covered by the list.
+  useEffect(() => {
+    if (returns === answeredReturns.current) return;
+
+    answeredReturns.current = returns;
+
+    if (empty && upright && expanded) showPlaceList();
+  }, [returns, empty, upright, expanded]);
 
   // Note that the split view expanding from one column, as a narrow window widens, asks as a turn upright does, since a list asked while it was collapsed was never shown.
   useEffect(() => {
