@@ -2512,7 +2512,10 @@ it.effect(
       const second = yield* localStore(stateRoot);
       const after = yield* subject({ held: second.local.held });
       yield* second.local.open("user-dana", after.refused);
-      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID });
+      const window = yield* Scope.make();
+      yield* after.acts.AGENTS_MANAGER_CHAT_FOLLOW.hold({ agentId: AGENT_ID }).pipe(
+        Scope.provide(window),
+      );
       yield* settled;
       assert.deepEqual(seqsOf(after)?.slice(0, 2), [50, 49]);
       assert.equal(opened(after)?.kept, true);
@@ -2534,6 +2537,9 @@ it.effect(
       yield* settled;
       assert.equal(opened(after)?.rows, undefined);
       yield* TestClock.adjust("10 seconds");
+      // Note that the window lets the chat go before the quit, as leaving it does, so its let-go keep runs on the open database.
+      yield* Scope.close(window, Exit.void);
+      yield* settled;
       yield* second.quit;
 
       const third = yield* localStore(stateRoot);

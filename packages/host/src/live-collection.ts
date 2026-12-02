@@ -736,7 +736,9 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         }
       },
       redrawn: (rows) => lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows }),
+      // Note that a refusal lets go of the service's last answer too, so no keep after it, the window's let-go among them, writes back what was deleted.
       refused: (cause) => {
+        MutableHashMap.remove(served, key);
         lay(key, cause === undefined ? { failed: true } : { failed: true, cause });
 
         if (keptAnswers !== undefined) Queue.offerUnsafe(keeping, { key, forget: true });
