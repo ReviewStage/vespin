@@ -102,6 +102,27 @@ const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
 const TASK_FILES: keyof HostedContract = "taskFiles";
 const PAGE_FRAME: keyof HostedContract["taskFiles"] = "pageFrame";
 
+/**
+ * The procedures desktop v0.45.0 calls naming no client, by resource: it
+ * sends the floor's API version but predates the build naming every call
+ * (#11624), so its account access, preferences, and usage counts go out
+ * unnamed. They go when the floor passes 11.
+ */
+const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
+  keyof HostedContract,
+  ReadonlySet<string>
+>([
+  [
+    "account",
+    new Set([
+      "access",
+      "preferences",
+      "writePreferences",
+    ] satisfies readonly (keyof HostedContract["account"])[]),
+  ],
+  ["events", new Set(["record"] satisfies readonly (keyof HostedContract["events"])[])],
+]);
+
 /** oRPC's own code for a body past its cap, which the encoder answers as the hosted vocabulary's `request-too-large` (`errors.ts`). */
 const ORPC_PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE";
 
@@ -186,16 +207,20 @@ const bodyCapInterceptor: StandardHandlerInterceptor<HostedContext> = ({
  * Whether a procedure, by its path, serves a request that names no client
  * (`presentedClient`): a host daemon's call to the device agents, which
  * names the daemon by its own version header, whose floor `base.ts` holds,
- * and a page's frame, which a browser loads as an `<iframe>`'s address and
- * so carries no header of ours, and which the session holds. Every other
- * procedure refuses one as a build from before the headers.
+ * a page's frame, which a browser loads as an `<iframe>`'s address and so
+ * carries no header of ours, and which the session holds, and the calls a
+ * released build at the floor still makes unnamed (`RELEASED_UNNAMED`).
+ * Every other procedure refuses one as a build from before the headers.
  */
 function servedUnnamed(path: readonly string[], request: Request): boolean {
-  const [resource, procedure] = path;
+  const [resource = "", procedure = ""] = path;
 
   if (resource === DEVICE_AGENTS) return request.headers.has(HOST_WIRE.VERSION_HEADER);
 
-  return resource === TASK_FILES && procedure === PAGE_FRAME;
+  return (
+    (resource === TASK_FILES && procedure === PAGE_FRAME) ||
+    RELEASED_UNNAMED.get(resource)?.has(procedure) === true
+  );
 }
 
 /** The methods a procedure may be declared under, which an unmatched request is checked against for a 405. */
