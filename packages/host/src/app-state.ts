@@ -382,7 +382,7 @@ export interface AppTranscript {
 }
 
 /** Where a transcript's newest page told begins: its oldest message, and where older than it is read below; none where nothing older stands. */
-export interface AppTranscriptNewest {
+interface AppTranscriptNewest {
   readonly from: string;
   readonly before?: string;
 }

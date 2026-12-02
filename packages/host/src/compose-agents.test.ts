@@ -2312,24 +2312,39 @@ function seqs(newest: number, oldest: number): readonly number[] {
 /**
  * Asserts that the messages a window drew, by `seq`, newest first, stand in
  * `after` as they stood: every one, in order, with only newer messages laid
- * before them and none laid past them, so no row the window drew moves.
+ * before them and none laid past them, so no row the window drew moves. A
+ * message the service itself moved, as a lost line handed again is moved to
+ * the end (`moved`, read from the service's move, never from what the host
+ * laid), may stand anywhere, but stands once.
  */
 function assertHeldStill(
   drawn: readonly number[] | undefined,
   after: readonly number[] | undefined,
+  moved: readonly number[] = [],
 ) {
   assert.ok(drawn !== undefined && after !== undefined, "both were drawn");
-  const newer = after.slice(0, after.length - drawn.length);
+  const still = (seqs: readonly number[]) => seqs.filter((seq) => !moved.includes(seq));
+  const stood = still(drawn);
+  const stands = still(after);
+  const newer = stands.slice(0, stands.length - stood.length);
 
   assert.deepEqual(
-    after.slice(after.length - drawn.length),
-    drawn,
+    stands.slice(stands.length - stood.length),
+    stood,
     "the drawn messages stand as they stood",
   );
   assert.ok(
-    newer.every((seq) => seq > (drawn[0] ?? Number.NEGATIVE_INFINITY)),
+    newer.every((seq) => seq > (stood[0] ?? Number.NEGATIVE_INFINITY)),
     "only newer messages are laid before them",
   );
+
+  for (const seq of moved) {
+    assert.equal(
+      after.filter((each) => each === seq).length,
+      1,
+      "a message the service moved stands once",
+    );
+  }
 }
 
 function chatRows(newest: number, oldest: number) {
@@ -5489,6 +5504,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+
       const stepsOf = () =>
         held()
           .at(-1)
@@ -5511,5 +5527,102 @@ it.effect(
       transcriptRows(live, 61, 2);
       yield* nextPoll;
       assertHeldStill(drawn?.toReversed(), stepsOf()?.toReversed());
+    }),
+);
+
+it.effect(
+  "a lost line handed again while an agent's transcript is open, which the service moves to the end under its own id, moves there and back as the service moves it, every other drawn message standing where it stood",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+
+      const stepsOf = () =>
+        held()
+          .at(-1)
+          ?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(stepsPage(60, 1));
+      script(pageNow("60:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 60);
+      yield* settled;
+      const drawn = stepsOf();
+      assert.deepEqual(drawn, seqs(60, 1).toReversed());
+
+      // `claimResend` moves line 30 to the end of the conversation under its own id, and `markLineWithdrawn` counts the rewind up.
+      const inPlace = stepsPage(60, 11, "10");
+      const line = inPlace.messages.find((message) => message.id === "m-30:0");
+      assert.ok(line !== undefined);
+      const moved = [Number(line.id.slice(2, -2))];
+
+      pageNewest({
+        ...inPlace,
+        cursor: "61:1",
+        messages: [...inPlace.messages.filter((message) => message !== line), line],
+        rewound: 1,
+      });
+      script({ ...pageNow("61:1", { holds: true }), rewound: 1 });
+      transcriptRows(live, 61, 2);
+      yield* nextPoll;
+      const resent = stepsOf();
+      assertHeldStill(drawn?.toReversed(), resent?.toReversed(), moved);
+      assert.equal(resent?.at(-1), 30, "the line stands where the service moved it");
+
+      // A failed hand-over puts it back where it stood (`recordedLine`), and the rewind counts up again.
+      pageNewest({ ...inPlace, cursor: "61:2", rewound: 2 });
+      script({ ...pageNow("61:2", { holds: true }), rewound: 2 });
+      transcriptRows(live, 62, 3);
+      yield* nextPoll;
+      assertHeldStill(resent?.toReversed(), stepsOf()?.toReversed(), moved);
+      assert.deepEqual(stepsOf(), drawn, "the line stands back where it was drawn");
+    }),
+);
+
+it.effect(
+  "a page of the rows moved past the cursor that carries the message under a gap, amended, leaves the gap open, since it reads nothing between",
+  () =>
+    Effect.gen(function* () {
+      const { acts, held, sealTranscript, pageNow: script, pageNewest, live } = yield* subject();
+
+      const stepsOf = () =>
+        held()
+          .at(-1)
+          ?.messages.map((message) => Number(message.id.slice(2, -2)));
+
+      sealTranscript(LIVE_ANSWERED);
+      pageNewest(stepsPage(60, 11, "10"));
+      script(pageNow("60:0", { holds: true }));
+      yield* acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      transcriptRows(live, 60);
+      yield* settled;
+
+      // A rewind reads the newest page again, which stands past every message held, so those between are a gap.
+      pageNewest({ ...stepsPage(200, 151, "150"), rewound: 1 });
+      script({ ...pageNow("200:0", { holds: true }), rewound: 1 });
+      transcriptRows(live, 200, 2);
+      yield* nextPoll;
+      assert.deepEqual(held().at(-1)?.gaps, [{ before: "150", below: "m-60:0" }]);
+
+      // The message under the gap is amended, and the rows moved past the cursor carry it alone.
+      const amended = {
+        id: "m-60:0",
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, text: "Step 60, amended." }],
+      };
+
+      script({ ...pageNow("200:1", { holds: true }), messages: [amended], rewound: 1 });
+      transcriptRows(live, 201, 3);
+      yield* nextPoll;
+      assert.deepEqual(
+        held()
+          .at(-1)
+          ?.messages.find((message) => message.id === amended.id),
+        amended,
+      );
+      assert.deepEqual(held().at(-1)?.gaps, [{ before: "150", below: "m-60:0" }]);
+      assert.deepEqual(stepsOf(), [...seqs(60, 11).toReversed(), ...seqs(200, 151).toReversed()]);
     }),
 );
