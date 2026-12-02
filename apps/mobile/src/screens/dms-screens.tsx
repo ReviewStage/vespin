@@ -1,7 +1,7 @@
 // dms-screens.tsx -- the DMs tab: the reader's Managers and agents in the chosen workspace, one conversation each, unread first, each opening its page; its ⋯ holding New Manager and Sort by.
 
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
-import { IOS_TAB, iosAgentRoute } from "@repo/features/ios-app-links";
+import { IOS_TAB, iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { MANAGER_SORT, MANAGER_SORT_WORDS } from "@repo/features/workspace-managers-model";
 import {
   type BarMenu,
@@ -16,7 +16,7 @@ import {
   Screen,
   StackBarMenu,
 } from "@repo/ui-native";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import { FaceAsking } from "../agents/face-ask.js";
 import { type DmsShown, useDms } from "../agents/use-dms.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
@@ -89,7 +89,14 @@ function useDmsMenu(dms: DmsShown): BarMenu {
  * page on the stack it stands on, its swipes, long press and pin an agent
  * row's own. An empty workspace says so in the list's place.
  */
-function DmsRows({ dms }: { readonly dms: DmsShown }) {
+function DmsRows({
+  dms,
+  open,
+}: {
+  readonly dms: DmsShown;
+  /** The agent whose page stands open beside the list, which its row stands selected for; none where the list stands alone. */
+  readonly open?: string | undefined;
+}) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const asking = useAgentRowAsk();
@@ -100,6 +107,7 @@ function DmsRows({ dms }: { readonly dms: DmsShown }) {
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      selected={open}
       onSelect={(id) => router.push(onOwnTab(iosAgentRoute(id)))}
       onRefresh={refreshTasks}
       empty={
@@ -182,12 +190,14 @@ function DmsPageScreen() {
 export function DmsListColumn() {
   const dms = useDms();
   const menu = useDmsMenu(dms);
+  // Note that the row of the agent whose page stands beside the list stands selected, and none once it is gone back from, because the native list keeps its own selection and lets it go only as the selection it is handed changes, so a second tap on the same row after Back opened nothing.
+  const open = iosRouteAgent(usePathname());
 
   return (
     <ListColumn
       view={
         <OwnTabContext value={IOS_TAB.DMS}>
-          <DmsRows dms={dms} />
+          <DmsRows dms={dms} open={open} />
         </OwnTabContext>
       }
       bar={{ title: DMS_WORDS.TITLE, menu }}

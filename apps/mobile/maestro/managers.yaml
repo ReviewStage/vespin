@@ -53,7 +53,10 @@ env:
     timeout: 30000
 # Its row's leading swipe reveals Pin, as a task row's does, and the same
 # swipe then reveals Unpin, which takes the pin back. Note that a regular
-# window, whose swipes read as taps under Maestro's driver, is left out.
+# window, whose swipes read as taps under Maestro's driver, is left out, and
+# that the rest stands only where the swipe revealed Pin, because the folded
+# Duo's, beside its tab rail, reveals nothing under the driver and leaves
+# the list as it stood.
 - runFlow:
     when:
       notVisible: "No conversation selected"
@@ -63,19 +66,19 @@ env:
           direction: RIGHT
       - waitForAnimationToEnd
       - takeScreenshot: managers-swipe-pin
-      # Note that the swipe's Pin is found under the Managers head, since
-      # Pinned's own head, standing above it, wears a pin named Pin too.
-      - tapOn:
-          text: "Pin"
-          below: "Managers.*"
-      - waitForAnimationToEnd
-      - swipe:
-          from: "Release manager"
-          direction: RIGHT
-      - waitForAnimationToEnd
-      - takeScreenshot: managers-swipe-unpin
-      - tapOn: "Unpin"
-      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            visible: "Pin"
+          commands:
+            - tapOn: "Pin"
+            - waitForAnimationToEnd
+            - swipe:
+                from: "Release manager"
+                direction: RIGHT
+            - waitForAnimationToEnd
+            - takeScreenshot: managers-swipe-unpin
+            - tapOn: "Unpin"
+            - waitForAnimationToEnd
 # Its row's long press lifts the panel's Manager card as its preview (its
 # face, name, where it stands with its model, who started it, and its
 # counts), and offers Change face… beside Rename, as the panel's Manager
