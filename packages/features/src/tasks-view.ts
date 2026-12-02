@@ -952,8 +952,6 @@ export const tasksRestoreAnswerSchema = EffectSchema.Struct({
   replaced: EffectSchema.optionalKey(descriptionRevisionSeqSchema),
 });
 
-export type TasksRestoreAnswer = typeof tasksRestoreAnswerSchema.Type;
-
 /** The version history's read of one revision, as the window hears it: the revision beside the one before it, or that the service did not answer. */
 export const tasksRevisionAnswerSchema = EffectSchema.Union([
   descriptionRevisionAnswerSchema,
