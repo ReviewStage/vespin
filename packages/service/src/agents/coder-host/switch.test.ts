@@ -506,6 +506,63 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       }),
   );
 
+  // The regression: a recap the first launch has no room for dropped, and the steps it stood for with it, so the new
+  // harness was handed no history inline though its newest step fit.
+  it.effect("hands the newest steps inline where the first launch has no room for the recap", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+
+      const { userId, agent } = yield* accountWith({
+        keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC, PROVIDER_KEY_PROVIDER.OPENAI],
+        model: CLAUDE,
+        switchOn: true,
+      });
+
+      const { api, sequence, claude, codex, reached, launches } = yield* harnessesOf(userId);
+      const post = yield* eventsRoute(reached);
+      const sent = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* claude.open(sent);
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(opened));
+      yield* claude.deliverTurn(opened.sessionId, agent.conversationId);
+      const [first] = yield* launches;
+      assert.ok(first !== undefined);
+      const finished = numbered(first.firstSequence, FINISHED.claude_code(sent.lineId));
+      sequence.next = first.firstSequence + finished.length;
+      assert.equal(yield* post(first, finished), 200);
+
+      for (let step = 0; step < LONG_STEPS; step += 1) {
+        yield* transcriptRow(agent, 1_000 + step, MESSAGE_ROLE.ASSISTANT, [
+          { type: "text", text: `Step ${step}. ${"x".repeat(STEP_CHARS)}` },
+        ]);
+      }
+
+      // A recap longer than any step, which the switch keeps in place of them all.
+      yield* appendSessionEntries(
+        userId,
+        agent.conversationId,
+        { projectKey: "-workspace", sessionId: SESSION },
+        [
+          {
+            ...COMPACT_SUMMARY,
+            message: { role: "user", content: `${RECAP} ${"r".repeat(170_000)}` },
+          },
+        ],
+      );
+
+      yield* switchedAgent(userId, yield* agentNow(agent), { model: GPT, effort: "high" }).pipe(
+        Effect.provide(reached),
+      );
+
+      // Words long enough that the recap no longer fits beside them, though the newest step does.
+      const line = yield* writtenLine(agent, `Go on. ${"w".repeat(140_000)}`);
+      const handed = yield* codex.send(opened.sessionId, line);
+      assert.equal(handed.outcome, SESSION_SEND_OUTCOME.ACCEPTED, JSON.stringify(handed));
+      yield* codex.deliverTurn(opened.sessionId, agent.conversationId);
+
+      assert.match(yield* openingOf(userId, api.commands.at(-1)), /Step 3\./u);
+    }),
+  );
+
   /** An agent on Claude Code whose turn is under way, its workspace's switch on, with what ends that turn and runs the queue's step at its end, as the settled-turn listener does. */
   const midTurn = Effect.gen(function* () {
     vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());

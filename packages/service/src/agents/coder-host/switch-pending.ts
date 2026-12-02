@@ -25,13 +25,15 @@ const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
  * A switch waiting on the turn under way: the harness it goes to, the
  * model, effort, and window picked there, and the account that picked it,
  * which it is counted under. Note that its history is measured as it
- * applies (`switch.ts`), so a compaction during that turn is handed on, and
- * that keys a row from before that kept a history read as nothing more.
+ * applies (`switch.ts`), so a compaction during that turn is handed on;
+ * `olderSteps` is written as 0 and read by nothing here, kept only so a
+ * service rolled back to a build that requires it still reads the pick.
  */
 export const PendingSwitchSchema = Schema.Struct({
   to: HarnessSchema,
   choice: modelChoiceSchema,
   account: Schema.String,
+  olderSteps: Schema.Number,
 });
 
 export type PendingSwitch = typeof PendingSwitchSchema.Type;

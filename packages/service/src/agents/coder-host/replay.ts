@@ -1493,12 +1493,14 @@ export const switchReplayOf = (
     const { steps, totalSteps } = own;
     const { windowTokens, instructionsTokens, besideBytes } = fit;
     const cut = Math.min(measured.olderSteps, steps.length);
+    const budget = replayBudgetBytes(windowTokens, instructionsTokens, besideBytes);
+    const none = () => Effect.succeed(Option.none<ReplaySummary>());
 
     const fitted = yield* fitReplay(
       steps.slice(cut),
       cut === 0 ? own.carried : measured.summary,
-      replayBudgetBytes(windowTokens, instructionsTokens, besideBytes),
-      () => Effect.succeed(Option.none()),
+      budget,
+      none,
     );
 
     const textOf = (held: FittedSteps, olderSteps: number | undefined) =>
@@ -1511,13 +1513,24 @@ export const switchReplayOf = (
       });
 
     // Note that the window is told with the longest note, which names a file of every step.
-    const held = withinWindow(
-      fitted,
-      (each) =>
-        instructionsTokens +
-        replayTokens(new TextEncoder().encode(textOf(each, steps.length)).byteLength + besideBytes),
-      windowTokens,
-    );
+    const heldOf = (each: FittedSteps) =>
+      withinWindow(
+        each,
+        (told) =>
+          instructionsTokens +
+          replayTokens(
+            new TextEncoder().encode(textOf(told, steps.length)).byteLength + besideBytes,
+          ),
+        windowTokens,
+      );
+
+    const recapped = heldOf(fitted);
+
+    // Note that a recap this launch has no room for leaves the steps it stood for free to come back, so they are fitted again from the newest.
+    const held =
+      cut > 0 && recapped.summary === undefined
+        ? heldOf(yield* fitReplay(steps, undefined, budget, none))
+        : recapped;
 
     const left = steps.slice(0, steps.length - held.kept.length);
 
