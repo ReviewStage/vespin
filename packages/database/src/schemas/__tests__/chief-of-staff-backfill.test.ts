@@ -8,6 +8,7 @@ import {
   AGENT_FALLBACK_CHOICE,
   MODEL_PROVIDER,
 } from "@repo/features/models-wire";
+import { PROVIDER_KEY_STATUS, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -21,6 +22,7 @@ import {
   openChiefOfStaff,
   openWorkspace,
 } from "../../testing/index.js";
+import { accountProviderKey } from "../account-provider-key.js";
 import { agentTable } from "../agent.js";
 import { user } from "../auth.js";
 import { accountPreference } from "../preferences.js";
@@ -30,8 +32,9 @@ import { conversations, turns } from "../storage.js";
  * chief-of-staff-backfill.test.ts -- the migration that makes every member
  * who has no Chief of Staff one, as `ensureChiefOfStaff` makes one: run
  * twice over a workspace whose owner has one and a Manager beside it, and
- * a member who joined and has none, on Ask for approval and a model of
- * OpenAI's by default. Synthetic accounts and rows throughout.
+ * members who joined and have none: one on Ask for approval and a model
+ * of OpenAI's by default, which a key of theirs pays for, and one whose
+ * OpenAI default nothing pays for any more. Synthetic accounts and rows throughout.
  */
 
 const MIGRATION = "20261202040817_chief_of_staff_backfill";
@@ -46,6 +49,22 @@ const openAccount = Effect.gen(function* () {
 
   return id;
 });
+
+/** A credential of the provider's kept for the account, as a connected key's row stands; its sealed words are no key. */
+const connectProvider = (userId: string, provider: ProviderKeyProvider) =>
+  Effect.flatMap(Database, (db) =>
+    db.insert(accountProviderKey).values({
+      userId,
+      provider,
+      keyVersion: 1,
+      sealedDataKey: "sealed-data-key",
+      sealedKey: "sealed-key",
+      hint: "…ture",
+      status: PROVIDER_KEY_STATUS.VERIFIED,
+      statusAt: new Date(0),
+      createdAt: new Date(0),
+    }),
+  );
 
 /** The migration's statements run in one transaction, as the migrator runs them. */
 const migrate = Effect.gen(function* () {
@@ -97,6 +116,16 @@ it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
           agentModel: OPENAI_CHOICE.model,
           agentEffort: OPENAI_CHOICE.effort,
         });
+        yield* connectProvider(dean, MODEL_PROVIDER.OPENAI);
+        // One whose saved OpenAI default no credential pays for any more, their Anthropic key alone left, is made Claude's.
+        const kim = yield* openAccount;
+        yield* joinWorkspace(workspaceId, kim);
+        yield* db.insert(accountPreference).values({
+          userId: kim,
+          agentModel: OPENAI_CHOICE.model,
+          agentEffort: OPENAI_CHOICE.effort,
+        });
+        yield* connectProvider(kim, MODEL_PROVIDER.ANTHROPIC);
         const standing = yield* openChiefOfStaff(ada, workspaceId);
 
         yield* createAgent(ada, {
@@ -117,6 +146,13 @@ it.layer(getTestDB())("the Chief of Staff backfill", (it) => {
 
         const chiefs = yield* chiefsOf(workspaceId);
         const kept = chiefs.filter((chief) => chief.servesUserId === ada);
+
+        assert.deepEqual(
+          chiefs
+            .filter((chief) => chief.servesUserId === kim)
+            .map((chief) => ({ model: chief.model, effort: chief.effort })),
+          [{ model: AGENT_DEFAULT_CHOICE.model, effort: AGENT_DEFAULT_CHOICE.effort }],
+        );
         const [made, ...others] = chiefs.filter((chief) => chief.servesUserId === dean);
 
         assert.deepEqual(

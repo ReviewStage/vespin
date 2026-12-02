@@ -1,6 +1,6 @@
 -- Every member of every workspace who has no Chief of Staff there is made one, as `ensureChiefOfStaff` makes one: a blank
 -- Manager on no task, owned by and serving that member, named Chief of Staff, on the member's default model where it is
--- Anthropic's or OpenAI's and the app's (`AGENT_DEFAULT_CHOICE`) otherwise, on that model's harness and the member's
+-- Anthropic's or OpenAI's and still paid for, and on a connected provider's otherwise, on that model's harness and the member's
 -- Default permissions, its conversation opened empty, and its face picked by the walk a new Manager's takes
 -- (`manager-faces.ts`), in the order the members joined. It runs after the conversion (`chief_of_staff_conversion`), so a
 -- member whose Manager was converted keeps it. Note that it only inserts, one member's two rows at a time, and takes no
@@ -24,6 +24,8 @@ DECLARE
 	made_model text;
 	made_effort text;
 	made_runtime text;
+	has_anthropic boolean;
+	has_openai boolean;
 BEGIN
 	FOR missing IN
 		SELECT "member"."user_id", "member"."organization_id" FROM "member"
@@ -57,13 +59,18 @@ BEGIN
 		-- Note that a member whose account or workspace a delete took since the loop read them fails a foreign key, and their
 		-- rows alone are taken back, so the backfill goes on for the rest rather than failing the whole deploy's migration.
 		BEGIN
-			-- The member's own default where it is a model of Anthropic's or OpenAI's, on that provider's harness, as `madeOn` picks,
-		-- and the app's default (`AGENT_DEFAULT_CHOICE`) on Claude Code otherwise, so no member is left on a harness they cannot run.
+			-- The member's own default where it is a model of Anthropic's or OpenAI's and a credential of theirs still pays for its
+		-- provider, on that provider's harness; else OpenAI's own on Codex where only OpenAI is connected; else the app's default
+		-- (`AGENT_DEFAULT_CHOICE`) on Claude Code, as `madeOn` picks, so no member is left on a harness they cannot run.
 		SELECT "agent_model", "agent_effort" INTO chosen FROM "account_preference" WHERE "user_id" = missing."user_id";
-		IF chosen."agent_model" LIKE 'anthropic/%' AND chosen."agent_effort" IS NOT NULL THEN
+		has_anthropic := EXISTS (SELECT 1 FROM "account_provider_key" WHERE "user_id" = missing."user_id" AND "provider" = 'anthropic');
+		has_openai := EXISTS (SELECT 1 FROM "account_provider_key" WHERE "user_id" = missing."user_id" AND "provider" = 'openai');
+		IF chosen."agent_model" LIKE 'anthropic/%' AND chosen."agent_effort" IS NOT NULL AND has_anthropic THEN
 			made_model := chosen."agent_model"; made_effort := chosen."agent_effort"; made_runtime := 'claude_code';
-		ELSIF chosen."agent_model" LIKE 'openai/%' AND chosen."agent_effort" IS NOT NULL THEN
+		ELSIF chosen."agent_model" LIKE 'openai/%' AND chosen."agent_effort" IS NOT NULL AND has_openai THEN
 			made_model := chosen."agent_model"; made_effort := chosen."agent_effort"; made_runtime := 'codex';
+		ELSIF has_openai AND NOT has_anthropic THEN
+			made_model := 'openai/gpt-6.1-sol'; made_effort := 'high'; made_runtime := 'codex';
 		ELSE
 			made_model := 'anthropic/claude-opus-5.5'; made_effort := 'high'; made_runtime := 'claude_code';
 		END IF;

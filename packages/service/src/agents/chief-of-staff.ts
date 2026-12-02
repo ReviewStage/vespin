@@ -23,9 +23,15 @@ import {
   ensureChiefOfStaff,
   type WorkspaceMembership,
 } from "@repo/database/models/chief-of-staff";
+import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { harnessOfProvider } from "@repo/features/harness-spec";
-import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
+import {
+  AGENT_DEFAULT_CHOICE,
+  AGENT_FALLBACK_CHOICE,
+  MODEL_PROVIDER,
+  type ModelChoice,
+} from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
 import { Duration, Effect, Schedule } from "effect";
 import { providerModelOf } from "../providers/model-catalog.js";
@@ -43,17 +49,30 @@ const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
   MODEL_PROVIDER.OPENAI,
 ]);
 
-/** The choice a member's Chief of Staff is made on: their stored default where every workspace runs its provider, else the app's default; with its runtime, and their Default permissions as that runtime takes them, as any Start of theirs starts on (`startingPermissionMode`). */
+/**
+ * The choice a member's Chief of Staff is made on: their stored default
+ * where every workspace runs its provider and a credential of theirs still
+ * pays for it; else OpenAI's own where only OpenAI is connected; else the
+ * app's default, as a new account's agent falls back (`agentFallbackChoice`).
+ * With its runtime, and their Default permissions as that runtime takes
+ * them, as any Start of theirs starts on (`startingPermissionMode`).
+ */
 function madeOn(
   stored: ModelChoice | undefined,
+  connected: ReadonlySet<string>,
   mode: AgentPermissionMode | undefined,
 ): ChiefOfStaffChoice {
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =
-    stored !== undefined && provider !== undefined && MADE_ON_PROVIDERS.has(provider)
+    stored !== undefined &&
+    provider !== undefined &&
+    MADE_ON_PROVIDERS.has(provider) &&
+    connected.has(provider)
       ? stored
-      : AGENT_DEFAULT_CHOICE;
+      : connected.has(MODEL_PROVIDER.OPENAI) && !connected.has(MODEL_PROVIDER.ANTHROPIC)
+        ? AGENT_FALLBACK_CHOICE[MODEL_PROVIDER.OPENAI]
+        : AGENT_DEFAULT_CHOICE;
 
   const runtimeProvider = providerModelOf(choice.model)?.provider ?? MODEL_PROVIDER.ANTHROPIC;
 
@@ -77,10 +96,12 @@ function madeOn(
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
     const preferences = yield* readAccountPreferences(membership.userId);
+    const keys = yield* listAccountProviderKeyRows(membership.userId);
+    const connected = new Set<string>(keys.map((key) => key.provider));
 
     return yield* ensureChiefOfStaff(
       membership,
-      madeOn(preferences?.agent, preferences?.preferences.agentPermissionMode),
+      madeOn(preferences?.agent, connected, preferences?.preferences.agentPermissionMode),
     );
   }).pipe(
     Effect.retry({
