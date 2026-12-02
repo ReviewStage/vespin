@@ -45,6 +45,20 @@ env:
           duration: 1200
       - waitForAnimationToEnd:
           timeout: 5000
+# Note that an iPad's list is drawn up too, by a tenth of its taller window,
+# from inside the list's column at its leading side, since the tall list
+# shows Launch checklist with no scroll at all there, and the reader never
+# left the top (#12056's run on 7585083970).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "20%, 55%"
+          end: "20%, 45%"
+          duration: 1200
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 20000

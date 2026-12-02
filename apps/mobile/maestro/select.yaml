@@ -33,7 +33,14 @@ env:
           text: "More"
           index: -1
 # Note that the menu settles before Select is tapped, because a tap while it
-# still springs open lands on nothing, as it did on the iPhone Duo.
+# still springs open lands on nothing, as it did on the iPhone Duo; the item
+# itself is waited for too, since the animation's end came before the menu's
+# spring on the Duo in dark, and the tap landed in it (#12056's run on
+# 7585083970).
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Select"
+    timeout: 5000
 - waitForAnimationToEnd
 - tapOn: "Select"
 - waitForAnimationToEnd
