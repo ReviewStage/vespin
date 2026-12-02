@@ -37,8 +37,9 @@
  * so the page come back to by any door, Back among them, stands as it was
  * left, a thread since gone shut quietly. While Messages shows, the page marks itself a chat (`data-chat`), so
  * both sides' bubbles stand at one width, and take the column in a phone's
- * room, as desktop.css says. The agent is read from the task list where
- * it carries it, and else once by its id.
+ * room, as desktop.css says. The agent is drawn from the task list's row
+ * where it holds one, kept or live, and else read once by its id, once the
+ * list is drawn without it.
  * Until then the page stands in a Manager's own shape saying Reading, its
  * head, its views' row, and its chat's last messages over its box, since a
  * Manager is the agent on no task the window opens; an
@@ -258,12 +259,19 @@ function placeFound(agent: ListedAgent): AgentFound {
   return agent.taskId === null ? { agent } : { taskId: agent.taskId };
 }
 
-/** The agent of `agentId` as the task list carries it, else as its one read by its id answered. */
+/**
+ * The agent of `agentId` as the task list holds it, kept from a launch
+ * before or followed live, else as its one read by its id answered. Note
+ * that the row draws the page whatever the list says of itself, so a
+ * Manager the device kept draws in the page's first frame; and that the
+ * agent's own read is asked only once the list is drawn without it, or its
+ * read failed, so it never races the list's own rows landing.
+ */
 function useAgentFound(tasks: TasksControl, agentId: string): AgentFound {
   // Note that the agent is read by its id alone, so a step of any other agent's turn draws the page nothing.
-  const row = useTaskListRow(useTaskListCollections().agents, agentId);
-  const listed = tasks.agentsCarried ? row : undefined;
-  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: listed === undefined });
+  const listed = useTaskListRow(useTaskListCollections().agents, agentId);
+  const unlisted = listed === undefined && (tasks.agentsCarried || tasks.listFailed);
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: unlisted });
 
   if (listed !== undefined) return placeFound(listed);
 

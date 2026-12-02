@@ -55,7 +55,8 @@ import { selectAccount, useAppStateSlice } from "../use-app-state.js";
  * which turns on a follow where they do not follow yet, and stands locked
  * on for the owner. The followers are read as the section shows (held
  * nowhere in the host), each write's answer laid over that read at once, and
- * a refusal said in a toast, as the popover's are.
+ * a refusal said in a toast, as the popover's are; a read refused once the
+ * followers were read leaves them standing.
  */
 
 /**
@@ -85,6 +86,24 @@ type FollowerAnswer =
 /** What the window draws for a follower write that never answered. */
 const followerUnreached = unreachedAs(AGENT_FOLLOWER_FAILURE.UNANSWERED);
 
+/** A read of the followers the host answered refused, as its query's error, carrying what failed beneath it where the host said, so a refused refresh leaves the followers last read standing. */
+class FollowersUnread extends Error {
+  constructor(answer: Extract<AgentFollowersAnswerView, { readonly failure: unknown }>) {
+    super("The Manager's followers could not be read.", { cause: answer.cause });
+  }
+}
+
+/** The followers a read answered; a refusal thrown as `FollowersUnread`. */
+function readFollowers(
+  agentId: string,
+): Promise<Exclude<AgentFollowersAnswerView, { readonly failure: unknown }>> {
+  return askAct(ACT_KIND.AGENTS_FOLLOWERS, { agentId }).then((answer) => {
+    if ("failure" in answer) throw new FollowersUnread(answer);
+
+    return answer;
+  });
+}
+
 /** A Manager's followers as the section reads and writes them: the read, and each write, whose answer is laid over the read or said in a toast. */
 function useManagerFollowers(agentId: string) {
   const queries = useQueryClient();
@@ -93,7 +112,7 @@ function useManagerFollowers(agentId: string) {
 
   const read = useQuery({
     queryKey: key,
-    queryFn: () => askAct(ACT_KIND.AGENTS_FOLLOWERS, { agentId }),
+    queryFn: () => readFollowers(agentId),
     retry: false,
   });
 
@@ -312,8 +331,8 @@ export function ManagerPeopleSection({
     workspaceId === undefined ? undefined : { id: workspaceId },
   );
 
-  const answer = writes.read.data;
-  const followers = answer === undefined || "failure" in answer ? undefined : answer.followers;
+  // Note that the followers last read stand whatever a later read answered, so only a read that never answered says it failed.
+  const followers = writes.read.data?.followers;
 
   const list =
     followers !== undefined ? (
@@ -326,7 +345,7 @@ export function ManagerPeopleSection({
           writes={writes}
         />
       ))
-    ) : answer === undefined && !writes.read.isError ? (
+    ) : !writes.read.isError ? (
       <SettingsRowsSkeleton
         label={MANAGER_PEOPLE_WORDS.READING}
         rows={Array.from({ length: FOLLOWERS_SKELETON_ROWS }, followerRowSkeleton)}
@@ -336,7 +355,7 @@ export function ManagerPeopleSection({
         line={MANAGER_PEOPLE_WORDS.UNREAD}
         surface={FAILURE_SURFACE.MANAGER_SETTINGS}
         about={{ agentId }}
-        error={writes.read.error ?? answer}
+        error={writes.read.error}
         onRetry={() => void writes.read.refetch()}
       />
     );
