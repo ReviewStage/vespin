@@ -366,8 +366,8 @@ function useHomeStands(): boolean {
   return compact && !APP_SIDEBAR;
 }
 
-/** The Tasks tab's name where the calling screen stands. */
-function useTasksTitle(): string {
+/** The Tasks tab's name where the calling screen stands, which its stack declares for its root from the first frame too (`TabStack`). */
+export function useTasksTitle(): string {
   return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
 }
 
@@ -1777,7 +1777,8 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const managers = useWorkspaceManagers(listing.workspace?.id);
+  // Note that only Home reads the workspace's Managers, for its Unread, so the desktop's tree in a regular window keeps no live read of them, as before Home.
+  const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
 
   // Note that a Manager's row, standing in Unread alone, opens its page over the list in either window, as an agent's row on a task's page does, since the split view's detail stands a task alone.
