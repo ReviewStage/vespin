@@ -18,11 +18,12 @@
  * A `SchemaError` also says where it failed: the path to its first failing
  * leaf and that leaf's kind (`SchemaError: Composite at [1].usageWindows[0].resetsAt (InvalidType)`),
  * so a row that would not decode is named by its field. A key of the path
- * is written only where it is shaped like an identifier, as a schema's
- * field names are, or is an array's index; any other, as a record's key may
- * be a person's words, is written `[*]`, and no value ever is.
+ * is written only where it is an array's index, or a field the failing
+ * schema declares, shaped like an identifier; any other, a record's key
+ * among them, since the input chose it and it may be a person's name, is
+ * written `[*]`, and no value ever is.
  */
-import { Cause, Match, Option, Schema, type SchemaIssue } from "effect";
+import { Cause, Match, Option, Schema, SchemaAST, type SchemaIssue } from "effect";
 
 /** A tag as a line may carry it: one identifier, nothing shaped like a sentence or a value. */
 const KIND_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -100,36 +101,58 @@ function driverErrorOf(cause: unknown): Option.Option<unknown> {
   return Option.map(readSqlCause(cause), (sql) => sql.reason.cause);
 }
 
-/** One key of a SchemaError's path as a line may carry it: `[3]` for an index, `.name` for an identifier, `[*]` for any other. */
-function pathKeyOf(key: PropertyKey): string {
+/** The fields the schema that failed declares, which alone of its keys a path may name; none for any other schema, as a record's keys are its input's. */
+function declaredFieldsOf(ast: SchemaAST.AST): ReadonlySet<PropertyKey> {
+  return SchemaAST.isObjects(ast)
+    ? new Set(ast.propertySignatures.map((field) => field.name))
+    : new Set();
+}
+
+/**
+ * One key of a SchemaError's path as a line may carry it: `[3]` for an
+ * index, `.name` for a field its schema declares and shaped like an
+ * identifier, and `[*]` for any other, a record's key among them, since the
+ * input chose it.
+ */
+function pathKeyOf(key: PropertyKey, fields: ReadonlySet<PropertyKey>): string {
   const index = readIndex(key);
 
   if (Option.isSome(index)) return `[${index.value}]`;
+  const name = fields.has(key) ? readKind(key) : Option.none<string>();
 
-  return Option.match(readKind(key), { onNone: () => UNNAMED_KEY, onSome: (name) => `.${name}` });
+  return Option.match(name, { onNone: () => UNNAMED_KEY, onSome: (field) => `.${field}` });
 }
 
-/** Where a SchemaError's issue first failed: the keys of the path to its first failing leaf, and that leaf's own tag. */
+/** Where a SchemaError's issue first failed: the keys of the path to its first failing leaf as a line writes them, and that leaf's own tag. */
 interface FailedLeaf {
-  readonly keys: readonly PropertyKey[];
+  readonly keys: readonly string[];
   readonly leaf: string;
 }
 
 /**
  * The issue's first failing leaf, through each pointer's keys, each
- * filter's and encoding's issue, and the first of each group's issues; cut
- * at `MAX_PATH_KEYS` keys.
+ * filter's and encoding's issue, and the first of each group's issues,
+ * whose schema declares the fields its pointers may name; cut at
+ * `MAX_PATH_KEYS` keys.
  */
-function firstLeafOf(issue: SchemaIssue.Issue, keys: readonly PropertyKey[] = []): FailedLeaf {
+function firstLeafOf(
+  issue: SchemaIssue.Issue,
+  keys: readonly string[] = [],
+  fields: ReadonlySet<PropertyKey> = new Set(),
+): FailedLeaf {
   if (keys.length >= MAX_PATH_KEYS) return { keys, leaf: issue._tag };
 
   return Match.value(issue).pipe(
-    Match.tag("Pointer", (pointer) => firstLeafOf(pointer.issue, [...keys, ...pointer.path])),
-    Match.tag("Filter", "Encoding", (wrapper) => firstLeafOf(wrapper.issue, keys)),
+    Match.tag("Pointer", (pointer) =>
+      firstLeafOf(pointer.issue, [...keys, ...pointer.path.map((key) => pathKeyOf(key, fields))]),
+    ),
+    Match.tag("Filter", "Encoding", (wrapper) => firstLeafOf(wrapper.issue, keys, fields)),
     Match.tag("Composite", "AnyOf", (group): FailedLeaf => {
       const [first] = group.issues;
 
-      return first === undefined ? { keys, leaf: group._tag } : firstLeafOf(first, keys);
+      return first === undefined
+        ? { keys, leaf: group._tag }
+        : firstLeafOf(first, keys, declaredFieldsOf(group.ast));
     }),
     Match.orElse((leaf): FailedLeaf => ({ keys, leaf: leaf._tag })),
   );
@@ -139,7 +162,7 @@ function firstLeafOf(issue: SchemaIssue.Issue, keys: readonly PropertyKey[] = []
 function schemaPlaceOf(cause: unknown): string {
   if (!Schema.isSchemaError(cause)) return "";
   const { keys, leaf } = firstLeafOf(cause.issue);
-  const path = keys.slice(0, MAX_PATH_KEYS).map(pathKeyOf).join("").replace(/^\./, "");
+  const path = keys.slice(0, MAX_PATH_KEYS).join("").replace(/^\./, "");
   const at = path === "" ? "" : ` at ${path}`;
 
   return at === "" && leaf === cause.issue._tag ? "" : `${at} (${leaf})`;

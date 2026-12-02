@@ -28,14 +28,14 @@ describe("failureDetail", () => {
 });
 
 describe("failureKind", () => {
-  it("names where a SchemaError failed by its keys and indexes, and nothing of a value or a key shaped like one", () => {
+  it("names where a SchemaError failed by its keys and indexes, and nothing of a value or a record's key", () => {
     const Rows = Schema.Array(
       Schema.Struct({ byName: Schema.Record(Schema.String, Schema.Struct({ at: Schema.Number })) }),
     );
 
     const read = Schema.decodeUnknownResult(Rows)([
       { byName: {} },
-      { byName: { "Jane Doe's plan": { at: "secret-row" } } },
+      { byName: { ExampleMember: { at: "secret-row" } } },
     ]);
 
     assert.ok(Result.isFailure(read));
