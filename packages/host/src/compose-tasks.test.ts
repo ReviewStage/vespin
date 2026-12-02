@@ -272,6 +272,33 @@ it.effect("the window's refresh lists the plans and opening one draws its saved 
 );
 
 it.effect(
+  "a session restored before it names its id follows the list once its refresh names one",
+  () =>
+    Effect.gen(function* () {
+      let id: string | undefined;
+
+      const invites = task(INVITES, "Teammate invitations", "# Teammate invitations", 10);
+
+      const { open, last, listed } = yield* subject(fakeService([invites]), {
+        accountId: () => id,
+      });
+
+      yield* open;
+      yield* TestClock.adjust(Duration.seconds(10));
+      assert.equal(last()?.listStatus, TASKS_READ.READING, "the list waits on the id");
+
+      id = "user-dana";
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* listed();
+      assert.equal(last()?.listStatus, TASKS_READ.READY);
+      assert.deepEqual(
+        last()?.tasks.map((each) => each.name),
+        [invites.name],
+      );
+    }),
+);
+
+it.effect(
   "a launch draws the task list the local database kept before the service answers, and reads the list past the sync id it was kept at",
   () =>
     Effect.gen(function* () {
