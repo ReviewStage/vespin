@@ -1380,8 +1380,8 @@ private final class KeepsFieldInViewView: UIView {
 
   /// Keeps the field in view as the content's size changes, and again once this pass settles, since the field inside a row may be placed after the list hands its new size.
   private func keepNowAndSettled() {
-    keep()
-    DispatchQueue.main.async { [weak self] in self?.keep() }
+    keep(settled: false)
+    DispatchQueue.main.async { [weak self] in self?.keep(settled: true) }
   }
 
   /// The field holding the keyboard inside the list; none where the keyboard is held elsewhere or not at all.
@@ -1465,13 +1465,20 @@ private final class KeepsFieldInViewView: UIView {
   /// since that bottom moves from the list's foot to a floating keyboard's
   /// top as the field grows into the keyboard, and a distance kept from the
   /// one would be read against the other.
-  private func keep() {
+  ///
+  /// Note that a row read as grown with its field still in view keeps the
+  /// height it had before, unless this is the read after the pass settled,
+  /// since the list may size the row before it moves the field inside it,
+  /// and a height taken then would leave the settled read no growth to lift
+  /// the field by.
+  private func keep(settled: Bool) {
     guard !moving, let list, !list.isTracking, !list.isDragging, !list.isDecelerating else { return }
     take(focusedField(in: list), in: list)
     guard let field, let stands = standing(of: field, in: list) else { return }
     let grew = fieldRow.map { stands.row > $0 + 0.5 } ?? false
-    fieldRow = stands.row
-    guard grew, let kept = fieldAt, stands.rect.maxY > stands.bottom else { return }
+    let under = stands.rect.maxY > stands.bottom
+    if !grew || under || settled { fieldRow = stands.row }
+    guard grew, let kept = fieldAt, under else { return }
     let target = min(kept, stands.bottom - list.contentOffset.y - fieldMargin)
     let moved = stands.rect.maxY - list.contentOffset.y - target
     let top = -list.adjustedContentInset.top
