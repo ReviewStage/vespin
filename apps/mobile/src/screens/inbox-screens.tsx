@@ -212,7 +212,7 @@ import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
 import {
   SPLIT_TAB,
   STAYS_PAGE,
@@ -2125,6 +2125,9 @@ function InboxSplitScreen({
     ) : (
       <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
     );
+
+  // Note that an upright iPad brings the list over the page while no thread is picked, rather than standing No item selected alone at the window's width.
+  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
 
   // Note that with no thread picked the detail's bar keeps the thread's acts, dimmed, as Mail's bar stands over No Message Selected; a picked thread's page stands its own.
   const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;

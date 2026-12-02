@@ -19,7 +19,9 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Dimensions, useWindowDimensions } from "react-native";
 import type {
@@ -116,6 +118,27 @@ export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
 }
 
+/** How many times a place's list was asked over an upright page (`askForList`), each shown by the root split view once the place stands its own column widths (`useSplitSidebar`). */
+let listAsks = 0;
+
+/** Who hears a place's list asked for. */
+const listAskListeners = new Set<() => void>();
+
+function hearListAsks(listener: () => void): () => void {
+  listAskListeners.add(listener);
+
+  return () => {
+    listAskListeners.delete(listener);
+  };
+}
+
+/** Asks for the place's list over the page, telling the root split view, which shows it once the place's column widths stand. */
+function askForList(): void {
+  listAsks += 1;
+
+  for (const listener of listAskListeners) listener();
+}
+
 /** Whether the window stands upright, taller than wide, where the system's split view stands the page alone and the sidebar and the list over it. */
 function isUpright(): boolean {
   const { width, height } = Dimensions.get("window");
@@ -167,7 +190,8 @@ export function stepSidebarAside(step: SidebarStep): void {
     return;
   }
 
-  splitHost?.show(step === SIDEBAR_STEP.LIST ? SPLIT_COLUMN.LIST : SPLIT_COLUMN.PAGE);
+  if (step === SIDEBAR_STEP.LIST) askForList();
+  else splitHost?.show(SPLIT_COLUMN.PAGE);
 }
 
 /**
@@ -178,6 +202,20 @@ export function stepSidebarAside(step: SidebarStep): void {
  */
 export function showPlaceList(): void {
   stepSidebarAside(SIDEBAR_STEP.LIST);
+}
+
+/**
+ * Brings the place's list over an upright iPad's page while the page has
+ * nothing to show, such as the Inbox with no thread picked, or Search with
+ * nothing found opened, as Mail opens a mailbox on its messages rather than
+ * on an empty message: as the page first stands empty, as when the app
+ * opens on it, and as it comes back to empty, but never again while the
+ * reader keeps the page alone after putting the list away.
+ */
+export function useListOverEmptyPage(empty: boolean): void {
+  useEffect(() => {
+    if (empty) showPlaceList();
+  }, [empty]);
 }
 
 /** The system split view's display modes that stand its list with the sidebar folded, beside the page or over it, where the system would stand its own sidebar button in the list's bar. */
@@ -381,6 +419,18 @@ export function useSplitSidebar(listAside: boolean) {
       preferMode = null;
     };
   }, []);
+
+  const asks = useSyncExternalStore(hearListAsks, () => listAsks);
+  const answered = useRef(0);
+
+  // Note that a list asked for is shown only once the place it belongs to stands its own column widths, since one asked from a place whose list stands aside at no width, as Tasks' does, came over the page at no width and the split view stood the page alone (vjnat11855, run 46781997565).
+  useEffect(() => {
+    if (asks === answered.current || listAside) return;
+
+    answered.current = asks;
+
+    if (isUpright()) splitHost?.show(SPLIT_COLUMN.LIST);
+  }, [asks, listAside]);
 
   return {
     /** Show Sidebar while the list stands with the sidebar folded, for its bar to lead with; none otherwise. */
