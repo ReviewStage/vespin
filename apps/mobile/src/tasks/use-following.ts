@@ -13,6 +13,7 @@ import {
   followerRefusedNote,
   followersView,
 } from "@repo/features/task-followers-model";
+import type { TaskSummary } from "@repo/features/task-wire";
 import { FOLLOWER_CALL_FAILURE, type TasksFollowersAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectInboxReader } from "@repo/host/app-state-reads";
@@ -37,6 +38,10 @@ export interface FollowerFace extends TaskFollowerWire {
 
 /** Who follows a task, and the reader's own acts on it. */
 export interface TaskFollowing {
+  /** The task as the list holds it, or as the page that opened the sheet handed it while the list's read is on its way. */
+  readonly task: TaskSummary;
+  /** Whether the list's own read holds the task, so Follow, Unfollow, and the machines switch act; they stand dimmed while only the handed row does. */
+  readonly settled: boolean;
   /** The followers, the reader first, then the earliest to follow first. */
   readonly followers: readonly FollowerFace[];
   /** The reader's own follow; none where they don't follow it. */
@@ -91,12 +96,21 @@ export function useFollowWrite(): (taskId: string, on: boolean) => void {
 /**
  * Who follows the listed task `taskId`, and the reader's Follow, Unfollow,
  * and machines switch on it; none where the list holds no followers for it.
+ * Note that `handed`, the row the page that opened a sheet handed it
+ * (`useHandTask`), stands until the list's own read holds the task, which
+ * always wins once it does.
  */
-export function useTaskFollowing(taskId: string): TaskFollowing | undefined {
+export function useTaskFollowing(
+  taskId: string,
+  handed?: TaskSummary | undefined,
+): TaskFollowing | undefined {
   const acts = useHostActs();
   const write = useWrite();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const task = useTaskRow(taskId);
+  const row = useTaskRow(taskId);
+  const task = row ?? handed;
+  // Note that a follow, an unfollow, and the switch each turn on who follows as drawn, so they wait while only the handed row stands, until the list's own read holds the task.
+  const settled = row !== undefined;
   const listed = task?.followers;
   const assignee = task?.assignee;
 
@@ -108,7 +122,7 @@ export function useTaskFollowing(taskId: string): TaskFollowing | undefined {
   const facesOf = useMemberFaces(task?.workspaceId);
 
   return useMemo(() => {
-    if (listed === undefined) return undefined;
+    if (task === undefined || listed === undefined) return undefined;
     const drawn = followersView(listed, readerId);
 
     const followers = drawn.followers.map((follower): FollowerFace => {
@@ -131,13 +145,25 @@ export function useTaskFollowing(taskId: string): TaskFollowing | undefined {
     } as const;
 
     return {
+      task,
+      settled,
       followers,
       reader: drawn.reader,
       chipWords: drawn.chipWords,
-      follow: () => void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), saying),
-      unfollow: () => void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), saying),
-      setMachines: (machines) =>
-        void write(() => acts[ACT_KIND.TASKS_SET_FOLLOWER_MACHINES]({ taskId, machines }), saying),
+      follow: () => {
+        if (settled) void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), saying);
+      },
+      unfollow: () => {
+        if (settled) void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), saying);
+      },
+      setMachines: (machines) => {
+        if (settled) {
+          void write(
+            () => acts[ACT_KIND.TASKS_SET_FOLLOWER_MACHINES]({ taskId, machines }),
+            saying,
+          );
+        }
+      },
     };
-  }, [listed, assignee, readerId, facesOf, acts, write, taskId]);
+  }, [task, settled, listed, assignee, readerId, facesOf, acts, write, taskId]);
 }

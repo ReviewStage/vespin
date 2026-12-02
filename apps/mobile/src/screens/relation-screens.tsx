@@ -37,8 +37,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskRelationWrites } from "../tasks/use-relations.js";
-import { useTaskOverview, useWorkspaceTasks } from "../tasks/use-tasks.js";
+import { useTaskOverview, useWorkspaceTasksRead } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
 
 /** The sheet's own words. */
@@ -55,15 +56,18 @@ export const RELATION_KIND_SYMBOL = {
   [TASK_RELATION_KIND.BLOCKS]: GLYPH.BLOCKS,
 } as const satisfies Record<TaskRelationKind, Glyph>;
 
-/** Opens the Task relation sheet over a task, on the kind of relation it makes. */
-export type OpenRelation = (taskId: string, kind: TaskRelationKind) => void;
+/** Opens the Task relation sheet over a task, as the page draws it, on the kind of relation it makes. */
+export type OpenRelation = (task: TaskSummary, kind: TaskRelationKind) => void;
 
-/** The door to the Task relation sheet, as a task's menus and page open it. */
+/** The door to the Task relation sheet, as a task's menus and page open it, handing the sheet the task as the page draws it (`useHandTask`). */
 export function useOpenRelation(): OpenRelation {
   const router = useRouter();
+  const handTask = useHandTask();
 
-  return (taskId, kind) =>
-    router.push({ pathname: "/task-relation", params: { task: taskId, kind } });
+  return (task, kind) => {
+    handTask(task);
+    router.push({ pathname: "/task-relation", params: { task: task.id, kind } });
+  };
 }
 
 /** What the sheet says while the task's document, which holds its blocks where its row names none, is first read. */
@@ -141,10 +145,14 @@ export function TaskRelationScreen({
   readonly kind: TaskRelationKind;
 }) {
   const router = useRouter();
+  const handTask = useHandTask();
   const colors = useColors();
   const overview = useTaskOverview(taskId);
+  // Note that the sheet draws the task its page handed it until its own read holds the task, so it never says Task not found of one the page under it draws.
+  const handed = useHandedTask(taskId);
+  const task = overview?.task ?? handed;
   // Note that the sheet offers every task of the task's workspace the list holds, which the page under it, reading only the tasks it draws, does not.
-  const drawn = useWorkspaceTasks(overview?.task.workspaceId);
+  const drawn = useWorkspaceTasksRead(task?.workspaceId);
   const writes = useTaskRelationWrites();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const [search, setSearch] = useState("");
@@ -178,7 +186,7 @@ export function TaskRelationScreen({
   );
 
   // Note that a task not yet read is on its way, so the sheet reads rather than say it is gone (`TaskMissing`).
-  if (overview === undefined) {
+  if (task === undefined) {
     return (
       <>
         {bar}
@@ -190,10 +198,10 @@ export function TaskRelationScreen({
   }
 
   // Note that a block is judged by the row's blocks, and waits on the task's document only where a service before rows carried them names none.
-  const subject = relationSubject(overview.task, overview.document, kind);
+  const subject = relationSubject(task, overview?.document, kind);
 
   if (subject === undefined) {
-    const retry = overview.documentRetry;
+    const retry = overview?.documentRetry;
 
     // Note that a read that failed says so with Try again, rather than a spinner that would wait on nothing.
     return (
@@ -216,13 +224,18 @@ export function TaskRelationScreen({
   }
 
   const workspaceName = workspaces.find((each) => each.id === subject.workspaceId)?.name;
-  const candidates = candidatesFor(subject, drawn, kind, workspaceName, search);
+
+  // Note that no task is offered while only the handed row stands, since a pick turns on the task's own relations as its read holds them, and a row drawn but refused would hold the list's native selection past the read's landing.
+  const candidates =
+    overview === undefined ? [] : candidatesFor(subject, drawn.tasks, kind, workspaceName, search);
+
   const byId = new Map(candidates.map((each) => [each.task.id, each]));
 
+  // Note that a relation turns on the task's own relations as drawn, so a pick waits for the sheet's own read of the task, which offers no task until then.
   const pick = (id: string) => {
     const picked = byId.get(id);
 
-    if (picked === undefined || picked.why !== undefined) return;
+    if (overview === undefined || picked === undefined || picked.why !== undefined) return;
     writes.relate(subject.id, kind, id);
     closeSheet();
   };
@@ -232,7 +245,10 @@ export function TaskRelationScreen({
       <LinkRow
         symbol={GLYPH.ADD}
         label={TASK_RELATION_SEARCH[kind].create}
-        onPress={() => router.replace({ pathname: "/start-task", params: { parent: subject.id } })}
+        onPress={() => {
+          handTask(task);
+          router.replace({ pathname: "/start-task", params: { parent: subject.id } });
+        }}
       />
     ) : null;
 
@@ -240,7 +256,8 @@ export function TaskRelationScreen({
     <>
       {bar}
       <Screen>
-        {candidates.length === 0 && newSubTask === null ? (
+        {/* Note that No tasks match is said only once the workspace's tasks are read, never of a list still on its way from the phone's kept rows. */}
+        {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
           <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
         ) : (
           <RowList look={LIST_LOOK.PLAIN} onSelect={pick}>
