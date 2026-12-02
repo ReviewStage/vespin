@@ -1352,12 +1352,17 @@ private final class KeepsFieldInViewView: UIView {
     return field
   }
 
-  /// The bottom of what the reader sees of the list, in its content's points: over its bar's and the keyboard's insets, and over the keyboard where it covers the list.
-  private func visibleBottom(of list: UICollectionView) -> CGFloat {
+  /// The bottom of what the reader sees of the list around `field`, in its content's points: over its bar's and the keyboard's insets, and over the keyboard where it covers the field.
+  ///
+  /// Note that a keyboard docked at the list's foot hides all under its
+  /// top, but an iPad's floating keyboard hides only what stands under it,
+  /// so a field standing clear below one is in view and kept where it stands.
+  private func visibleBottom(of list: UICollectionView, around field: CGRect) -> CGFloat {
     let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
     guard let keyboard, let screen = list.window?.screen else { return bottom }
     let covering = list.convert(keyboard, from: screen.coordinateSpace)
-    guard covering.intersects(list.bounds) else { return bottom }
+    let docked = covering.maxY >= list.bounds.maxY - 1 && covering.intersects(list.bounds)
+    guard docked || covering.intersects(field) else { return bottom }
     return min(bottom, covering.minY)
   }
 
@@ -1365,7 +1370,7 @@ private final class KeepsFieldInViewView: UIView {
   private func gap(of field: UIView, in list: UICollectionView) -> (rect: CGRect, gap: CGFloat)? {
     let rect = field.convert(field.bounds, to: list)
     guard rect.minY >= list.contentOffset.y + list.adjustedContentInset.top else { return nil }
-    return (rect, visibleBottom(of: list) - rect.maxY)
+    return (rect, visibleBottom(of: list, around: rect) - rect.maxY)
   }
 
   /// Takes up the field holding the keyboard as it changes: kept where it stands while in view, else just over the visible bottom, since a field that takes the keyboard is meant to be seen.
