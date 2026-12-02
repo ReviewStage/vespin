@@ -14,11 +14,13 @@ import {
   AGENT_STATUS,
   type AgentSummary,
   type AgentTranscriptMessage,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { CHAT_REACTION_REFUSED_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import type { NewLineMark } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
@@ -225,6 +227,8 @@ async function drawChat(
     readonly openedMark?: NewLineMark;
     /** The workspace the page writes its links under, by slug; none where it hands down none. */
     readonly linkedUnder?: string;
+    /** The catalog as last read, which says whether anything of the reader's runs the Manager's model; unread where none is named. */
+    readonly models?: readonly CatalogModel[];
   } = {},
 ) {
   const manager = held.manager ?? MANAGER;
@@ -311,6 +315,7 @@ async function drawChat(
   const control = agentsControl({
     agents: [manager],
     me: DEAN.userId,
+    models: held.models,
     onAnswerApproval: (_agentId, approvalId, request) => {
       answered.push(request);
 
@@ -438,6 +443,51 @@ test("each message is a row under its sender's name where their run opens, a tea
 
   assert.deepEqual(sent, ["And the nightly?"]);
   assert.deepEqual(threads, ["first"]);
+});
+
+test("the reader's own Chief of Staff's chat opens on a card asking for an agent where nothing of theirs runs its model, holding Send, and a shared Manager's on neither", async () => {
+  const unpaid: readonly CatalogModel[] = [
+    {
+      id: MANAGER.model,
+      name: "Claude Opus 5.5",
+      provider: MODEL_PROVIDER.ANTHROPIC,
+      efforts: ["high"],
+      credentialMissing: true,
+    },
+  ];
+
+  const chief = {
+    ...MANAGER,
+    id: "5d2b7c1e-8a4f-4e3b-9c6d-2f1a0b9e8d7c",
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  };
+
+  const own = await drawChat([], { manager: chief, models: unpaid });
+  typeInComposer(own.container, "Read the repo");
+  pressInComposer(own.container, "Enter");
+  await settleQueries();
+
+  const ownSaid = {
+    card: own.container.textContent?.includes("Connect an agent so your Chief of Staff can work"),
+    sent: own.sent,
+  };
+
+  act(() => own.root.unmount());
+  own.container.remove();
+
+  const shared = await drawChat([], { models: unpaid });
+  typeInComposer(shared.container, "Read the repo");
+  pressInComposer(shared.container, "Enter");
+  await settleQueries();
+
+  assert.deepEqual(ownSaid, { card: true, sent: [] });
+  assert.deepEqual(
+    {
+      card: shared.container.textContent?.includes("Chief of Staff"),
+      sent: shared.sent,
+    },
+    { card: false, sent: ["Read the repo"] },
+  );
 });
 
 test("a message's menu, a right-click or a long press, leads with its reactions, then Reply in thread, which opens its thread beside the chat", async () => {

@@ -1,6 +1,5 @@
 import type { TaskStanding } from "@repo/features/task-wire";
 import { TASKS_GROUP, type TasksGroupHead } from "@repo/features/tasks-page-model";
-import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { BUTTON_SIZE, ComposeIcon, IconButton, PlusIcon, Tooltip } from "@repo/ui";
 import { memo } from "react";
 import { useSteadyDoor } from "../steady-door.js";
@@ -37,28 +36,25 @@ export function groupStanding(head: TasksGroupHead): TaskStanding | undefined {
 /**
  * New task's glyph: at the end of the sidebar's workspace row, and beside
  * the toggle while the sidebar is folded. A press asks for the New task
- * dialog over whatever stands, or Home's own composer on Home, the way a
- * chat app keeps its compose button in reach; `onNewTask` asks for it where
- * a press must first leave a place, else the tasks' own door is pressed.
- * It is the place shown while New task's words are in sight: its card open,
- * or, where told, Home's composer. Pressed by nothing while no one is
- * signed in. Note that it reads whether the card stands itself
+ * dialog over whatever stands, the way a chat app keeps its compose button
+ * in reach; `onNewTask` asks for it where a press must first leave a place,
+ * else the tasks' own door is pressed. It is the place shown while the card
+ * stands open. Pressed by nothing while no one is signed in. Its hint names
+ * no chord, since ⌘N messages the reader's Chief of Staff
+ * (`desktop-shell.tsx`). Note that it reads whether the card stands itself
  * (`useNewTaskShown`), so the card opening draws it alone.
  */
 export function NewTaskButton({
   tasks,
-  home = false,
   onNewTask = tasks.newTask.onOpen,
 }: {
   tasks: SidebarTasksControl;
-  /** Whether Home's composer is in sight, New task's words standing there. */
-  home?: boolean;
   onNewTask?: () => void;
 }): React.JSX.Element {
-  const current = useNewTaskShown().open || home;
+  const current = useNewTaskShown().open;
 
   return (
-    <Tooltip label="New task" command={APP_COMMAND.NEW_TASK}>
+    <Tooltip label="New task">
       <IconButton
         icon={<ComposeIcon />}
         label="New task"

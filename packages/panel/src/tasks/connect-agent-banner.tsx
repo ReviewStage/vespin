@@ -24,10 +24,11 @@ import { useRepositoryRemedy } from "./repository-remedy.js";
  * holds Start (`unrunnableChoice`), and this line says so above it, before
  * anything is typed, rather than a line under the box once Start is
  * pressed, in the banner's inset look and its neutral tone, so it reads as
- * the composer's own words rather than a card beside it. On Home, where the
- * card stands open on the page and is the first thing a new account meets,
- * it is a card of its own over the composer instead, in the attention tone,
- * its title a section's, so it is not missed (`NOTICE_LOOK`). Where nothing is
+ * the composer's own words rather than a card beside it. In the reader's
+ * Chief of Staff's chat, the first thing a new account meets, it is a card
+ * of its own heading the chat instead, in the attention tone, its title a
+ * section's and its words the Chief of Staff's, so it is not missed
+ * (`NOTICE_LOOK.CHAT`, `chief-setup.tsx`). Where nothing is
  * connected at all it offers both harnesses, the chosen model's last, the
  * two drawn alike, neither a primary press over the other; where another
  * harness is connected it offers the chosen model's alone and says another
@@ -35,10 +36,10 @@ import { useRepositoryRemedy } from "./repository-remedy.js";
  * Settings › Agents, as the model menu's Connect does.
  */
 
-/** How a composer's notices are drawn: as lines inside its card, or as cards of their own over it, as Home draws them. */
+/** How the line is drawn: inside a composer's card, or as a card of its own heading the reader's Chief of Staff's chat. */
 export const NOTICE_LOOK = {
   INSET: "inset",
-  CARD: "card",
+  CHAT: "chat",
 } as const;
 
 export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
@@ -48,14 +49,25 @@ const PROVIDERS: readonly ModelProvider[] = [MODEL_PROVIDER.ANTHROPIC, MODEL_PRO
 
 /** What the line says, worded once. */
 const CONNECT_AGENT_COPY = {
-  NONE_TITLE: "Connect an agent to start",
-  NONE_DETAIL: "Agents run on your Claude or Codex plan, or an API key.",
-  OTHER_DETAIL: "Connect it, or choose another model below.",
-} as const;
+  [NOTICE_LOOK.INSET]: {
+    NONE_TITLE: "Connect an agent to start",
+    NONE_DETAIL: "Agents run on your Claude or Codex plan, or an API key.",
+    OTHER_DETAIL: "Connect it, or choose another model below.",
+  },
+  [NOTICE_LOOK.CHAT]: {
+    NONE_TITLE: "Connect an agent so your Chief of Staff can work",
+    NONE_DETAIL: "It runs on your Claude or Codex plan, or an API key.",
+    OTHER_DETAIL: "Connect it, or choose another model in its settings.",
+  },
+} as const satisfies Record<NoticeLook, Record<string, string>>;
 
-/** What the line says where `provider` is unpaid but another harness is connected. */
-function unpaidTitle(provider: ModelProvider): string {
-  return `Connect ${harnessNameOf(provider)} to run this model`;
+/** What the line says where `provider` is unpaid but another harness is connected, as `look` words it. */
+function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
+  const harness = harnessNameOf(provider);
+
+  return look === NOTICE_LOOK.CHAT
+    ? `Connect ${harness} so your Chief of Staff can work`
+    : `Connect ${harness} to run this model`;
 }
 
 export function ConnectAgentBanner({
@@ -67,10 +79,11 @@ export function ConnectAgentBanner({
   models: readonly CatalogModel[];
   /** Why the chosen model cannot run: the harness its provider runs in. */
   unpaid: ConnectFailure;
-  /** Whether it is the composer's own line or a card over it; the line where none is named. */
+  /** Whether it is the composer's own line or a card heading the Chief of Staff's chat; the line where none is named. */
   look?: NoticeLook | undefined;
 }): React.JSX.Element {
-  const card = look === NOTICE_LOOK.CARD;
+  const card = look === NOTICE_LOOK.CHAT;
+  const copy = CONNECT_AGENT_COPY[look];
   const remedy = useRepositoryRemedy();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
 
@@ -99,11 +112,9 @@ export function ConnectAgentBanner({
       ))}
     >
       <Text variant={card ? TEXT_VARIANT.SECTION : TEXT_VARIANT.BODY}>
-        {anyPaid ? unpaidTitle(unpaid.provider) : CONNECT_AGENT_COPY.NONE_TITLE}
+        {anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE}
       </Text>
-      <Text tone={TEXT_TONE.MUTED}>
-        {anyPaid ? CONNECT_AGENT_COPY.OTHER_DETAIL : CONNECT_AGENT_COPY.NONE_DETAIL}
-      </Text>
+      <Text tone={TEXT_TONE.MUTED}>{anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL}</Text>
     </Banner>
   );
 }

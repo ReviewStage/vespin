@@ -218,7 +218,7 @@ function typeInto(input: HTMLInputElement | null, words: string): void {
 }
 
 it.effect(
-  "on the tasks profile, Home pressed in the sidebar leaves the task the fixture binds for good where it stands",
+  "on the tasks profile, the Chief of Staff's row pressed while none is listed leaves the task the fixture binds for good where it stands",
   () =>
     Effect.gen(function* () {
       handFixtureRun(RUN_PROFILE.TASKS);
@@ -231,15 +231,42 @@ it.effect(
       const standing = [router.history.location.pathname, router.addresses().length];
 
       const home = [...document.querySelectorAll("aside.desktop-sidebar button")].find(
-        (button) => button.textContent?.startsWith("Home") === true,
+        (button) => button.textContent?.startsWith("Chief of Staff") === true,
       );
 
-      assert.ok(home instanceof HTMLElement, "the sidebar's Home stands");
+      assert.ok(home instanceof HTMLElement, "the sidebar's Chief of Staff row stands");
 
       act(() => home.click());
       yield* Effect.promise(settle);
 
       assert.deepEqual([router.history.location.pathname, router.addresses().length], standing);
+    }),
+);
+
+/** The inbox profile's Chief of Staff, the account's own Manager (`fixture-inbox.ts`). */
+const CHIEF_OF_STAFF_PAGE = "/personal/agent/d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192";
+
+it.effect(
+  "the window opens on the account's Chief of Staff in the root's place, so Back never lands on the root, and the Inbox's ⇧⌘H comes back to it",
+  () =>
+    Effect.gen(function* () {
+      const router = yield* drawWindow(RUN_PROFILE.INBOX);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => assert.equal(router.history.location.pathname, CHIEF_OF_STAFF_PAGE)),
+      );
+
+      assert.deepEqual(router.addresses(), [CHIEF_OF_STAFF_PAGE], "the root leaves no step");
+
+      act(() => void runAppCommand(APP_COMMAND.INBOX));
+      yield* Effect.promise(settle);
+      act(() => void runAppCommand(APP_COMMAND.HOME));
+      yield* Effect.promise(settle);
+
+      assert.deepEqual(router.addresses().slice(0, router.at() + 1), [
+        CHIEF_OF_STAFF_PAGE,
+        "/personal/inbox",
+        CHIEF_OF_STAFF_PAGE,
+      ]);
     }),
 );
 
@@ -281,7 +308,7 @@ function leaveAsked(): Effect.Effect<void> {
 }
 
 it.effect(
-  "Home pressed in the sidebar over an edited automation goes Home in one step once Leave is pressed",
+  "the Chief of Staff's row pressed over an edited automation goes to the workspace's root in one step once Leave is pressed",
   () =>
     Effect.gen(function* () {
       const router = yield* editedAutomation();
@@ -289,8 +316,8 @@ it.effect(
 
       const home =
         [...document.querySelectorAll<HTMLElement>("aside.desktop-sidebar button")].find((row) =>
-          row.textContent?.startsWith("Home"),
-        ) ?? assert.fail("the sidebar's Home row stands");
+          row.textContent?.startsWith("Chief of Staff"),
+        ) ?? assert.fail("the sidebar's Chief of Staff row stands");
 
       act(() => home.click());
       yield* leaveAsked();
@@ -388,7 +415,11 @@ it.effect.each<[string, Effect.Effect<void>, string, RegExp?]>([
     handLink({ workspace: "personal", place: { kind: LINK_DESTINATION.ADMIN, section: "cost" } }),
     "/personal/admin/cost",
   ],
-  ["⌘⇧H (Home)", Effect.sync(() => act(() => void runAppCommand(APP_COMMAND.HOME))), "/personal"],
+  [
+    "⌘⇧H (the Chief of Staff)",
+    Effect.sync(() => act(() => void runAppCommand(APP_COMMAND.HOME))),
+    "/personal",
+  ],
   [
     "⌘⇧I (the Inbox)",
     Effect.sync(() => act(() => void runAppCommand(APP_COMMAND.INBOX))),

@@ -67,14 +67,13 @@ import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { Clock, Context, Duration, Effect, Option, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { act, createElement, Fragment, useRef, useState } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { useAdminView } from "../admin/admin-route.js";
 import { ADMIN_PAGE, ADMIN_TAB, type AdminView } from "../admin/routing.js";
 import { useAgentRoute } from "../agent-route.js";
 import { type AutomationsRoute, useAutomationsRoute } from "../automations-route.js";
-import { useHomeNewTask } from "../desktop/desktop-welcome.js";
 import { type InboxRoute, type InboxView, useInboxRoute, useInboxView } from "../inbox-route.js";
 import { useCopyLink } from "../links-at-hand.js";
 import { heldTaskQuery } from "../live-reads.js";
@@ -274,22 +273,8 @@ interface Standing {
   admin?: boolean;
   /** The address the window's page was loaded at, holding no step; `/app` where none is named. */
   loadedAt?: string;
-  /** Whether Home's own composer is drawn while Home stands, its words heeding New task as Home's do (`useHomeNewTask`). */
-  homeComposer?: boolean;
   /** Whether the window's task list has yet to answer as the tab mounts, as at launch, until the test stands it. */
   listUnanswered?: boolean;
-}
-
-/** Home's own composer as New task reaches it: words that take the caret at each press while it stands. */
-function HomeComposerWords({ asks }: { asks: number }): React.JSX.Element {
-  const box = useRef<HTMLDivElement>(null);
-  useHomeNewTask(box, asks);
-
-  return createElement(
-    "div",
-    { ref: box },
-    createElement("div", { className: "ProseMirror home-words", tabIndex: -1 }),
-  );
 }
 
 /**
@@ -596,9 +581,6 @@ function mount(
             versionHistory: versionHistoryView,
             inbox: inboxView,
           })
-        : null,
-      held.homeComposer === true && control.atHome
-        ? createElement(HomeComposerWords, { asks: newTaskShown.homeAsks })
         : null,
     );
   }
@@ -920,105 +902,6 @@ test("a task started from a section's New task is filed on top of that section",
       launch,
     ),
     [OTHER_TASK_ID, TASK.id],
-  );
-});
-
-test("New task on Home opens no dialog over Home's own composer, asking it for the caret instead, and opens the dialog over a page standing in Home's place", () => {
-  // Note that the Inbox stands under a workspace's address, so the window lists one.
-  const home = mount({
-    shown: true,
-    tasks: { ...listRead([]), workspaces: TWO_WORKSPACES.workspaces },
-  });
-
-  act(() => home.control().newTask.onOpen());
-  assert.equal(home.newTaskShown().open, false, "no dialog over Home");
-  assert.equal(home.newTaskShown().homeAsks, 1, "Home's composer is asked for the caret");
-
-  act(() => inboxDoorNow().open());
-  act(() => home.control().newTask.onOpen());
-  assert.equal(home.newTaskShown().open, true, "the Inbox gets the dialog");
-  assert.equal(home.newTaskShown().homeAsks, 1);
-});
-
-test("New task pressed on Settings, which it leaves for Home, asks Home's own composer for the caret rather than opening the dialog over it", () => {
-  const settings = mount({
-    shown: false,
-    loadedAt: "/app/settings",
-    tasks: { ...listRead([]), workspaces: TWO_WORKSPACES.workspaces },
-    homeComposer: true,
-  });
-
-  // Note that the chord brings the Tasks tab forward, which lands on Home, and then presses New task as Settings drew it.
-  const { onOpen } = settings.control().newTask;
-  act(() => {
-    settings.arrive("/app");
-    settings.stand({ shown: true });
-    onOpen();
-  });
-  assert.equal(settings.newTaskShown().open, false, "no dialog over Home");
-  // Note that Home's composer is first drawn by the press itself, and its first draw takes no caret on a phone.
-  assert.equal(
-    document.activeElement,
-    document.querySelector(".home-words"),
-    "Home's composer takes the caret",
-  );
-});
-
-test("an agent's start pressed on Home's own composer and refused opens no dialog over Home, handing the composer the card it pressed with and why, which a page opened since lets go", async () => {
-  const tab = mount(
-    { shown: true, tasks: { ...listRead([]), workspaces: TWO_WORKSPACES.workspaces } },
-    {
-      [ACT_KIND.TASKS_START]: () =>
-        Promise.resolve({ failure: TASK_CALL_FAILURE.REPOSITORY_NOT_REACHABLE }),
-    },
-  );
-
-  const { idempotencyKey: key, ...agent } = handedStart();
-  const ask = { repository: "acme/api", workspaceId: undefined, relations: [], agent };
-  const card = { relations: [], repository: "acme/api", choice: undefined, words: agent.prompt };
-  await act(async () => {
-    await tab.control().newTask.start("", "acme/api", undefined, {
-      handed: { idempotencyKey: key, ...agent },
-      card: { ...card, press: { key, ask } },
-    });
-  });
-  const refused = tab.newTaskShown().homeRefused?.refused;
-
-  const refusedOnHome = {
-    dialog: tab.newTaskShown().open,
-    words: refused?.card.words,
-    repository: refused?.card.repository,
-    says: refused?.note.text.length !== 0,
-  };
-
-  // A start from the dialog over Home, refused in turn, lets its page go to the refusal it stood over.
-  act(() => tab.control().newTask.onOpenIn("acme/web"));
-  const second = handedStart();
-  await act(async () => {
-    await tab.control().newTask.start("", "acme/web", undefined, {
-      handed: second,
-      card: {
-        ...card,
-        repository: "acme/web",
-        press: { key: second.idempotencyKey, ask: { ...ask, repository: "acme/web" } },
-      },
-    });
-  });
-  const keptUnder = tab.newTaskShown().homeRefused?.refused.card.repository;
-  act(() => inboxDoorNow().open());
-  act(() => tab.control().onGoHome());
-
-  assert.deepEqual(refusedOnHome, {
-    dialog: false,
-    words: "Sweep the tests.",
-    repository: "acme/api",
-    says: true,
-  });
-  assert.equal(keptUnder, "acme/api", "a dialog's refused start leaves Home's refusal standing");
-  assert.equal(
-    tab.newTaskShown().homeRefused,
-    undefined,
-    "Home opened again after the Inbox opens on its draft alone",
   );
 });
 

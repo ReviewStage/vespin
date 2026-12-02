@@ -77,6 +77,7 @@ import {
   ChoiceBar,
   type ChoiceItem,
   type CountPart,
+  EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
   FILL_ELEMENT,
@@ -110,7 +111,7 @@ import {
   threadTab,
 } from "@repo/ui/tab-strip-model";
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
@@ -145,6 +146,7 @@ import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
+import { useChiefOfStaff } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectExperiment } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
@@ -1140,6 +1142,73 @@ function ManagerPageSkeleton({ back }: { back: React.ReactNode | undefined }): R
         </Fill>
       </Fill>
     </>
+  );
+}
+
+/** What the workspace's root says where the live list carries no Chief of Staff of the reader's. */
+const CHIEF_OF_STAFF_MISSING = {
+  TITLE: "Your Chief of Staff isn't here yet",
+  DETAIL: "It's set up as you join a workspace. Check back in a moment.",
+} as const;
+
+/**
+ * What the workspace's root draws, the address a window opens on, a
+ * workspace is switched to on, and an old Home link names: the reader's
+ * Chief of Staff's page, which it opens in the root's own place, so Back
+ * goes where the window stood before and never to the root again. Until the
+ * live list carries the Chief of Staff it stands as a Manager's page being
+ * read (`ManagerPageSkeleton`), and where the read carries none, as before
+ * the member's was made, it says so in that page's place.
+ */
+export function ChiefOfStaffHome({
+  tasks,
+  away,
+}: {
+  tasks: TasksControl;
+  /** A phone's way back out of the page, the window's Back; none elsewhere. */
+  away?: TaskHeadBack | undefined;
+}): React.JSX.Element {
+  const { workspace } = tasks;
+  const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried);
+  const navigate = useNavigate();
+  const step = workspace?.slug ?? workspace?.id;
+  const chiefId = chief.agent?.id;
+
+  useEffect(() => {
+    if (chiefId === undefined || step === undefined) return;
+    void navigate({
+      to: "/$workspace/agent/$agentId",
+      params: { workspace: step, agentId: chiefId },
+      replace: true,
+    });
+  }, [navigate, chiefId, step]);
+
+  const back = away === undefined ? undefined : <PhoneBack back={away} />;
+  const missing = chief.read && chief.agent === undefined;
+
+  return (
+    <div className="desktop-task relative flex min-h-0 flex-1" data-panel-open="false">
+      <Fill as={FILL_ELEMENT.SECTION} className="agent-page" aria-label="Agent" data-chat="">
+        {missing ? (
+          <>
+            {back === undefined ? (
+              <Toolbar />
+            ) : (
+              <PhoneHead place={PHONE_PLACE} start={back} title={null} end={null} />
+            )}
+            <EmptyState
+              icon={<GLYPH.MANAGER />}
+              title={CHIEF_OF_STAFF_MISSING.TITLE}
+              replayUnmasked
+            >
+              {CHIEF_OF_STAFF_MISSING.DETAIL}
+            </EmptyState>
+          </>
+        ) : (
+          <ManagerPageSkeleton back={back} />
+        )}
+      </Fill>
+    </div>
   );
 }
 

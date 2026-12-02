@@ -499,7 +499,7 @@ test("while the folded sidebar floats over the work, New task stands once, in it
   assert.equal(page.querySelectorAll('button[aria-label="New task"]').length, 1);
 });
 
-test("the title bar's buttons, each wrapped in its hint, tell a reader the chord that reaches them on the button itself", () => {
+test("the title bar's buttons, each wrapped in its hint, tell a reader the chord that reaches them on the button itself, and New task, which ⌘N no longer opens, none", () => {
   const controls = mount(false).querySelector(".title-bar-controls:not([data-edge])");
   assert.ok(controls, "the title bar's buttons stand");
 
@@ -510,7 +510,7 @@ test("the title bar's buttons, each wrapped in its hint, tell a reader the chord
 
   assert.deepEqual(chords, [
     ["Show sidebar", "Meta+B"],
-    ["New task", "Meta+N"],
+    ["New task", null],
   ]);
 });
 
@@ -550,25 +550,25 @@ function placeRow(page: HTMLElement, name: string): HTMLButtonElement | undefine
   return rowNamed(page.querySelector("aside.desktop-sidebar") ?? page, name);
 }
 
-/** The sidebar's Home row. */
+/** The sidebar's Chief of Staff row, named so while the live list carries none. */
 function homeRow(page: HTMLElement): HTMLButtonElement {
-  return placeRow(page, "Home") ?? assert.fail("the Home row stands");
+  return placeRow(page, "Chief of Staff") ?? assert.fail("the Chief of Staff row stands");
 }
 
-test("the sidebar's Home row is the place shown on Home, and not over the Inbox", () => {
+test("the sidebar's Chief of Staff row is the place shown on the workspace's root, and not over the Inbox", () => {
   assert.equal(homeRow(mount(false)).getAttribute("aria-current"), "page");
   act(() => root?.unmount());
   assert.equal(homeRow(mount(true)).getAttribute("aria-current"), null);
 });
 
-test("a person's page stands over Home with no row of the place under it current", async () => {
+test("a person's page stands over the workspace's root with no row of the place under it current", async () => {
   const page = mount(false, { at: personAt("user-charles") });
   await settle();
 
   assert.equal(homeRow(page).getAttribute("aria-current"), null);
 });
 
-test("Home, pressed or by its chord from Settings, brings the Tasks tab forward on Home", () => {
+test("the Chief of Staff, pressed or by its chord from Settings while none is listed, brings the Tasks tab forward on the workspace's root", () => {
   let home = 0;
   const tabs: PanelTab[] = [];
   mount(false, { onGoHome: () => (home += 1) }, PANEL_TAB.SETTINGS, (tab) => tabs.push(tab));
@@ -1170,7 +1170,7 @@ test("the Automations page stands in the plan's place, titled for the listed wor
 
 /** Every place in the window the developer can stand, as the shell is handed it. */
 const PLACE = {
-  HOME: "Home",
+  HOME: "the workspace's root",
   OTHER_TASK: "another plan",
   INBOX: "the Inbox",
   AGENT_PAGE: "an agent's page",
@@ -1468,7 +1468,8 @@ test("⌘F opens a find over every page that stands in the window, and Settings 
   }
 
   assert.deepEqual(found, {
-    [PLACE.HOME]: true,
+    // Note that the root opens on the Chief of Staff's page, whose chat finds in itself once it lands.
+    [PLACE.HOME]: false,
     [PLACE.OTHER_TASK]: true,
     [PLACE.INBOX]: true,
     // Note that an agent's page only opens its agent on its task, so it holds nothing to find.
@@ -1699,7 +1700,11 @@ test("on a phone an open task leads its own row with its way back, the window's 
 
   const fromNowhere = render(undefined, SHELL_ROOM.NARROW);
   await settle();
-  assert.equal(back(fromNowhere).textContent, "Home", "with no page behind, Home");
+  assert.equal(
+    back(fromNowhere).textContent,
+    "Chief of Staff",
+    "with no page behind, the Chief of Staff",
+  );
   act(() => root?.unmount());
   document.body.innerHTML = "";
 
