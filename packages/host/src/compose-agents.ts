@@ -199,6 +199,7 @@ import { type HeldManagerThreads, heldManagerThreads } from "./manager-threads-f
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
+  keptPullRequests,
   type PullRequestListing,
   type PullRequestParts,
   type RepositoryPullRequestKey,
@@ -699,6 +700,12 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_INBOX_FOLLOWS.AGENTS_INBOX_FOLLOW),
     });
 
+    // Note that the parts and the chapters keep through one store, so a refusal either hears lets go of both.
+    const pullRequestsKept =
+      dependencies.keptPullRequests === undefined
+        ? undefined
+        : keptPullRequests(dependencies.keptPullRequests);
+
     const repositoryChapters = yield* heldRepositoryChapters({
       seal: (key, poll, userId, after) =>
         asked(
@@ -716,7 +723,7 @@ export function composeAgents(
       accountId: dependencies.accountId,
       gate,
       tell: liveTold(dependencies.kernel.emit, CHAPTERS_FOLLOWS.CHAPTERS_REPOSITORY_FOLLOW),
-      held: dependencies.keptPullRequests,
+      kept: pullRequestsKept,
     });
 
     const origins = yield* heldAgentOrigins({
@@ -855,7 +862,7 @@ export function composeAgents(
           ),
         accountId: dependencies.accountId,
       },
-      held: dependencies.keptPullRequests,
+      kept: pullRequestsKept,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 

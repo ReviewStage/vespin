@@ -28,6 +28,7 @@ import type { HeldKeptStore } from "./held-kept.js";
 import type { ListMove } from "./list-moves.js";
 import {
   agentPullRequests,
+  keptPullRequests,
   type ListDrawing,
   type PullRequestListing,
   type RepositoryPullRequestKey,
@@ -378,7 +379,7 @@ function repositorySubject(
           poll ? live.poll(after) : Effect.succeed(live.first()),
         accountId: () => "user-reader",
       },
-      held: options.held,
+      kept: options.held === undefined ? undefined : keptPullRequests(options.held),
       tell: {
         [LIVE_READ.REPOSITORY_PULL_REQUEST]: telling(LIVE_READ.REPOSITORY_PULL_REQUEST),
         [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: telling(
@@ -569,34 +570,48 @@ it.effect(
 );
 
 it.effect(
-  "a refusal asked before a Try again lands after it without refusing the pull request again, so access given back reads",
+  "a Try again on a pull request refused this session reads it anew, so access given back draws its answer",
   () =>
     Effect.gen(function* () {
-      const answering = yield* Deferred.make<void>();
-
-      const refusing = new Set<PullRequestPart>([
-        PULL_REQUEST_PART.CONVERSATION,
-        PULL_REQUEST_PART.CHECKS,
-      ]);
-
-      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const refusing = new Set<PullRequestPart>([PULL_REQUEST_PART.CHECKS]);
       const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+      const open = yield* repositorySubject(new Set(), { held: memoryHeldKept(), refusing });
 
-      const open = yield* repositorySubject(new Set(), {
-        refusing,
-        waiting: new Map([[PULL_REQUEST_PART.CONVERSATION, answering]]),
-      });
-
-      yield* open.parts.hold(conversation);
       yield* open.parts.hold(checks);
       yield* settled;
       refusing.clear();
       yield* open.parts.retry(checks);
-      yield* Deferred.succeed(answering, undefined);
       yield* settled;
 
       assert.deepEqual(open.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS), {
         [WORKSPACE]: { "acme/relay": { "42": { rows: { pullRequest: { checks: [] } } } } },
       });
+    }),
+);
+
+it.effect(
+  "an answer read just before its pull request was refused, still waiting to be kept, is never kept after the refusal",
+  () =>
+    Effect.gen(function* () {
+      const held = memoryHeldKept();
+      const conversation = { part: PULL_REQUEST_PART.CONVERSATION, ...HELD } as const;
+      const checks = { part: PULL_REQUEST_PART.CHECKS, ...HELD } as const;
+
+      const open = yield* repositorySubject(new Set(), {
+        held,
+        refusing: new Set([PULL_REQUEST_PART.CHECKS]),
+      });
+
+      yield* open.parts.hold(conversation);
+      yield* settled;
+      yield* open.parts.hold(checks);
+      yield* settled;
+      yield* TestClock.adjust(Duration.seconds(30));
+      yield* settled;
+
+      const after = yield* repositorySubject(new Set(), { held, silent: true });
+      yield* after.parts.hold(conversation);
+      yield* settled;
+      assert.equal(after.told.get(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION), undefined);
     }),
 );
