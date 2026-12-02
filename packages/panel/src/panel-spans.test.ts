@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { ListRow } from "@repo/ui";
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -162,17 +163,16 @@ test("a window whose first surface fails, its fallback drawn and the failure rep
   assert.deepEqual(recorded(), []);
 });
 
-test("the window's first usable screen is timed from its start to the sidebar's first task list read, saying how many tasks the read answered, once", async () => {
+test("the window's first usable screen is timed from its start to the sidebar's first task list drawn, saying how many tasks it held, once", async () => {
   markWindowStart();
   const reading = tasksControl({ listRead: false, tasks: [INVITES] });
   const draw = await sidebarOver(reading);
   assert.deepEqual(recorded(), [], "the list is still being read");
 
   vi.setSystemTime(5_001_300);
-  await draw({ ...reading, listRead: true });
+  await draw({ ...reading, listStanding: HELD_STANDING.KEPT });
   vi.setSystemTime(5_009_000);
-  await draw({ ...reading, listRead: false });
-  await draw({ ...reading, listRead: true });
+  await draw({ ...reading, listStanding: HELD_STANDING.LIVE });
 
   assert.deepEqual(recorded(), [
     {
@@ -190,7 +190,7 @@ test("a window whose first task list read fails is not timed through its Retry",
   const draw = await sidebarOver(failed);
 
   vi.setSystemTime(5_030_000);
-  await draw({ ...failed, listFailed: false, listRead: true });
+  await draw({ ...failed, listStanding: HELD_STANDING.LIVE });
 
   assert.deepEqual(recorded(), []);
 });

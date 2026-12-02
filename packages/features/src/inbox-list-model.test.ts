@@ -1,3 +1,4 @@
+import type { WireRecord } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import { inboxAttachmentAddress } from "./inbox-attachment-link.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
@@ -5,7 +6,10 @@ import {
   agentHolder,
   agentInboxGroups,
   agentThreadsLine,
+  INBOX_DID,
+  INBOX_LINE,
   INBOX_MEDIA,
+  inboxActivity,
   inboxKeptSearchWordsOf,
   inboxThreadEventsShown,
   inboxThreadMessages,
@@ -13,20 +17,16 @@ import {
   inboxWaitingKept,
 } from "./inbox-list-model.js";
 import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
+  type InboxReadAsk,
 } from "./inbox-wire.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
-
-/**
- * inbox-list-model.test.ts -- a thread as a client draws it: what a
- * message's words name in place is drawn there as what it is, a recording as
- * a video, and only what they do not name stands after them, a PDF among it;
- * and the lines of what happened to it, who closed it and where.
- */
 
 const ITEM = "0b6e2f1a-3c4d-4e5f-8a9b-1c2d3e4f5a60";
 const PLAN = "1c7f3a2b-4d5e-4f60-9b0c-2d3e4f5a6b71";
@@ -38,7 +38,6 @@ const PLAN_PDF = "61c48f70-92a3-44b5-8a51-7c8d9eafb0c6";
 const CHIME = "72d590a1-a3b4-45c6-9b62-8d9eafb0c1d7";
 const ALARM = "83e6a1b2-b4c5-46d7-8c73-9eafb0c1d2e8";
 
-/** One of the item's files' addresses, as an agent's post names it in its words. */
 function address(attachmentId: string): string {
   return inboxAttachmentAddress(
     { kind: LINK_DESTINATION.INBOX_ITEM, taskId: PLAN, itemId: ITEM },
@@ -317,7 +316,6 @@ describe("inboxThreadEventsShown", () => {
   });
 });
 
-/** A thread an agent posted, open on the reader or settled, posted and last changed at the given minutes. */
 function posted(
   id: string,
   agentId: string,
@@ -453,12 +451,10 @@ describe("inboxWaitingAt", () => {
     });
     expect(waiting.get(undefined)?.total).toBe(2);
 
-    // Counted again with nothing moved, each workspace's counts are the very object held, so their readers draw nothing again.
     const kept = inboxWaitingKept(waiting, inboxWaitingAt(groups, undefined, 100).waiting);
 
     expect(kept.get("acme")).toBe(waiting.get("acme"));
 
-    // A thread put away until a reminder comes due is counted again then, not at the next write.
     const reminded = [
       {
         holder: { task },
@@ -505,11 +501,146 @@ describe("inboxKeptSearchWordsOf", () => {
       id === found.id ? found : undefined,
     );
 
-    // A search only the found thread's message answers still finds it, though the phone keeps none of its messages.
     expect(wordsOf(inboxRowOf(found))).toEqual(["Quarter close", "The ledger rounds to even."]);
     expect(wordsOf(posted("kept", "agent-1", INBOX_STATUS.CLOSED, 1, 1))).toEqual([
       "kept",
       "the invoice rounds up",
     ]);
+  });
+});
+
+const READER = { userId: "reader-1", name: "Ada Lovelace" };
+const TEAMMATE = { userId: "teammate-1", name: "Grace Hopper" };
+
+function activityRow(
+  status: InboxItem["status"],
+  thread: NonNullable<InboxItem["thread"]>,
+  fields: Pick<InboxItem, "waitsOn"> | Pick<InboxItem, "closedBy"> = {},
+): InboxRow {
+  return inboxRowOf({
+    id: ITEM,
+    agentId: "agent-1",
+    key: "invites",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Who can withdraw an invite?",
+    needsReply: true,
+    status,
+    waitsOn: READER,
+    thread,
+    postedAt: 1_000,
+    updatedAt: 2_000,
+    ...fields,
+  });
+}
+
+function askingMessage(ask: WireRecord): NonNullable<InboxItem["thread"]>[number] {
+  return {
+    id: "message-1",
+    author: INBOX_MESSAGE_AUTHOR.AGENT,
+    text: "Who should?",
+    // SAFETY: each case's ask carries the fields of an open ask its kind declares.
+    ask: { ...ask, status: INBOX_ASK_STATUS.OPEN } as InboxReadAsk,
+    createdAt: 1_000,
+  };
+}
+
+const THREE_WAYS = {
+  type: INBOX_ASK.DECIDE,
+  options: [{ label: "Sender" }, { label: "Admin" }, { label: "Both" }],
+};
+
+describe("inboxActivity", () => {
+  it("says the reader's open decide as its agent asking, its options answered in place", () => {
+    const row = activityRow(INBOX_STATUS.OPEN, [askingMessage(THREE_WAYS)]);
+
+    expect(inboxActivity(row, READER.userId)).toEqual({
+      kind: INBOX_LINE.DECIDE,
+      by: { agent: true },
+      did: INBOX_DID.ASKED,
+      needsYou: true,
+      aside: undefined,
+      decide: { ...THREE_WAYS, status: INBOX_ASK_STATUS.OPEN },
+    });
+  });
+
+  it("answers in place no decide of several picks, of more options than a row stands, of options too long for its line, or of an option with a detail", () => {
+    const several = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({ ...THREE_WAYS, multiple: true }),
+    ]);
+
+    const many = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [...THREE_WAYS.options, { label: "Owner" }, { label: "Nobody" }],
+      }),
+    ]);
+
+    const long = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [{ label: "The member who sent it" }, { label: "Any admin" }],
+      }),
+    ]);
+
+    const detailed = activityRow(INBOX_STATUS.OPEN, [
+      askingMessage({
+        ...THREE_WAYS,
+        options: [{ label: "Ship it", detail: "Today, behind the flag." }, { label: "Wait" }],
+      }),
+    ]);
+
+    expect(inboxActivity(several, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(many, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(long, READER.userId).decide).toBeUndefined();
+    expect(inboxActivity(detailed, READER.userId).decide).toBeUndefined();
+  });
+
+  it("says a do that waits on a teammate as asked, not needing the reader, its steps left beside the title", () => {
+    const row = activityRow(
+      INBOX_STATUS.OPEN,
+      [askingMessage({ type: INBOX_ASK.DO, steps: ["Add the secret", "Rerun the job"] })],
+      { waitsOn: TEAMMATE },
+    );
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      kind: INBOX_LINE.DO,
+      did: INBOX_DID.ASKED,
+      needsYou: false,
+      aside: "2 steps left",
+    });
+  });
+
+  it("says a member's answer as theirs", () => {
+    const row = activityRow(INBOX_STATUS.ANSWERED, [
+      { id: "message-1", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Who?", createdAt: 1_000 },
+      {
+        id: "message-2",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: TEAMMATE,
+        text: "Admins only, please.",
+        answers: { ask: "message-1", reply: INBOX_REPLY.CHOSE, choices: ["Admin"] },
+        createdAt: 2_000,
+      },
+    ]);
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      by: { agent: false, member: TEAMMATE },
+      did: INBOX_DID.ANSWERED,
+      needsYou: false,
+    });
+  });
+
+  it("names the member who resolved a thread without an answer", () => {
+    const row = activityRow(
+      INBOX_STATUS.CLOSED,
+      [{ id: "message-1", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "Done.", createdAt: 1_000 }],
+      { closedBy: TEAMMATE },
+    );
+
+    expect(inboxActivity(row, READER.userId)).toMatchObject({
+      by: { agent: false, member: TEAMMATE },
+      did: INBOX_DID.RESOLVED,
+    });
   });
 });

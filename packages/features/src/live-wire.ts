@@ -173,11 +173,19 @@ const liveCursorAnswerSchema = EffectSchema.Struct({
  * carried. Every page names the same `next`, which the reader holds every
  * row at only once that last page is joined on, so it keeps it, and
  * confirms a write by it, only then.
+ *
+ * `heldBack` says a running transaction held the settled id back as the
+ * answer was read (the snapshot's `xmin` stood below its `xmax`). An id
+ * that stands still with nothing held back is a cluster nothing wrote to,
+ * which a reader holds every row of already, so only an id held back that
+ * stands still is a stall worth reading whole around. Absent from a service
+ * before it.
  */
 const liveSyncAnswerSchema = EffectSchema.Struct({
   past: EffectSchema.optionalKey(EffectSchema.String),
   next: EffectSchema.String,
   page: EffectSchema.optionalKey(EffectSchema.String),
+  heldBack: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** One sealed statement as the service answers it, which Realtime's client subscribes to and renews with. */
@@ -358,6 +366,8 @@ export const LIVE_READ = {
   WORKSPACE_PHOTOS: "workspacePhotos",
   /** Our own tools one agent is offered, and whether its `run_on_mac` is on, by the agent: fetched by the host while a window holds it. */
   WORKSPACE_TOOLS: "workspaceTools",
+  /** One agent as its own read answers it, for an agent the task list doesn't hold, such as an archived agent or a teammate's a link names, by the agent: the service's agent read, fetched by the host while a window draws the agent, and kept across a launch where the platform keeps held reads. */
+  SHOWN_AGENTS: "shownAgents",
   /** The outside MCP clients the account allowed, with the server's address, by the account: fetched by the host while Settings › MCP holds it. */
   MCP_CLIENTS: "mcpClients",
   /** One workspace's automations, by the workspace: the service's `automations` query, held for the windows that draw them and a few they drew lately. */

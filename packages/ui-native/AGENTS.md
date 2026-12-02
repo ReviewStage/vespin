@@ -37,13 +37,15 @@ builds a control of its own.
   such as an invitation's address), `AuthPage` and `ProviderButton`, `SettingsForm` and its
   rows, with `WordsField` (its `SECRET` look the system's secure field, for a key or
   a token pasted), `AttachRow`, and `MenuPickRow` for a form's words,
-  pictures and choices, `StartPage` for a page that starts work, as a new
-  conversation starts in Messages, ChatGPT and Claude (an empty page over
-  the agent page's own `Composer`, docked on the keyboard, with the + and
-  the `MenuChip` capsule menus in a row under its field inside the same
-  glass, so the keyboard never covers them, each capsule led by the
-  panel's glyph, but the model's, which is its words alone, as the desktop's
-  model chip stands),
+  pictures and choices, `StartPage` for a page that starts work, as Mail starts a message
+  (round 4's New task, Nov 30, 2026: the sheet's bar holding Cancel and a
+  filled Start, which sends the field's words as Send does, `startAsk`;
+  the words on the page itself in the body's type with no glass,
+  `COMPOSER_LOOK.PAGE`'s `ComposerPageField`; and docked on the keyboard,
+  so it never covers them, the + and the `MenuChip` capsule menus in their
+  `DOCK` look, the system's glass capsule, each led by the panel's glyph
+  but the model's, which is its words alone, then Dictate and Talk,
+  `DockedTools`),
   `ToggleRow` for a setting or an agent's option, `askForName` (the system's alert a name is
   typed in, its act preferred, for a task and an agent alike), `ScriptRow` (a script read whole in the monospaced
   face),
@@ -84,7 +86,7 @@ builds a control of its own.
   Transcribing), and a call's presses in the chip's and Dictate's place
   while a call stands. Its + is one act or a native menu (`ComposerMenu`: an
   agent's Photos, Machine › and MCP servers, as the desktop's + and Machine
-  chip hold them). A page that composes a new item, New task and the share
+  chip hold them). A page that composes a new item, the share
   page, stands as the desktop's box (`COMPOSER_LOOK.BOX`), its field on top,
   one line until its words wrap, and under it one row of the + and the
   capsules saying where the work runs, then the model chip, Dictate, and
@@ -219,8 +221,8 @@ builds a control of its own.
   stands on the task's own Priority chip, not the row; a parent stands as the
   label of `RowDisclosure`, SwiftUI's own `DisclosureGroup`, whose chevron at
   the line's trailing edge folds its sub-tasks, as Files and Notes fold a
-  folder, and which stands the row's long press menu, the list's row being
-  the disclosure rather than its label), and `AgentRow` an agent
+  folder; the row's long press menu stands on the label, never on the
+  disclosure, whose modifiers fall on the sub-task rows too), and `AgentRow` an agent
   on a task's page; an avatar stands only where the panel's row has one.
 - **Every glyph is the panel's own Lucide glyph for the same place** (the
   developer, Nov 12, 2026), named once in `glyph.ts`'s `GLYPH`, by what it
@@ -282,7 +284,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   is the system's field in its own column, never a lone button over the
   detail, whose bar stays the page's alone. A pushed page shows its path (task › agent, repository › key) small
   and muted in the bar, `PATH_PART` joining it, with the page's own heading
-  under it; a split view's detail column draws the same path in its bar, but
+  under it; on an iPad every pushed page's bar words stand at its leading
+  edge, UIKit's `.editor` style (`TabStack`'s layout), a page with no heading
+  of its own naming itself there, so no page names itself twice; a split view's detail column draws the same path in its bar, but
   for a thread's, which heads the page over its title (`pathInHead`), so the
   column's narrow bar holds the thread's acts and the path's words stand uncut.
   A thread's path opens its task and its agent, as the panel's crumbs do: in a
@@ -309,7 +313,11 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   bar items (`Stack.Toolbar`, `Stack.SearchBar` with `integratedButton`, a
   split view's `ToolbarItem`s), which iOS 26 draws as round glass; the back
   button is the chevron alone, and a column's ⋯ is its glyph alone
-  (`BarMenuItem`), never a menu's own button inside the bar's glass. In a
+  (`BarMenuItem`), never a menu's own button inside the bar's glass. An iPad's
+  columns stand one bar each, on one row: the sidebar's holds the system's
+  own sidebar button, and the list's, its SwiftUI bar alone (the UIKit bar
+  around the column is hidden), leads with Show Sidebar in that button's place while the
+  sidebar is folded (`ShowSidebarContext`), in the system's words and symbol. In a
   compact window's stack, a bar's menu, such as View options or a page's ⋯,
   is the same SwiftUI menu hosted as the bar's item (`StackBarMenu`), as the
   switcher stands, so its choices lead with their own marks (a status's ring
@@ -414,7 +422,8 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   short, the system's menu picker naming the scope chosen
   (`SCOPE_LOOK.MENU`); and where they outrun a segmented control, as
   Search's five do on an iPhone, a row of the system's glass buttons
-  scrolling sideways, the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
+  scrolling sideways and fading out at an edge while more lies past it
+  (`FadingScroll`), the chosen one in copper (`SCOPE_LOOK.CHIPS`, the
   developer's pick, Nov 30, 2026). A list with rows stands them as its first row
   (`RowList`'s `scopes`), so they scroll away with the rows as Mail's
   categories do; one listing nothing stands them over its empty state
@@ -498,8 +507,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   split view stands at the app's root (UISplitViewController, expo-router's
   `SplitView`), as Mail's does: its sidebar column the app's sidebar
   (`SidebarColumn`, the system's sidebar list, `LIST_LOOK.SIDEBAR`, headed
-  by the workspace switcher with New task's glyph at its end,
-  `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
+  by the workspace switcher, `WorkspaceSwitcherRow`, whose menu holds the account and Settings, then a
   `PlaceRow` for each place and the tasks), then the list of the place
   picked (`ListColumn`, reading what the place holds above the split view,
   as its page does), then the picked

@@ -8,6 +8,7 @@ import {
   AGENT_MACHINE,
   type AgentBrief,
   type AgentRunsOnRequest,
+  type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
@@ -440,12 +441,27 @@ export function coderInstructions(
   return lines.join("\n");
 }
 
-/** What a Manager is told of itself: its name, and the repositories its tasks work in. */
+/** What a Manager is told of itself: its name, the repositories its tasks work in, and the part it plays for its member. */
 export interface ManagerPlace {
   /** The Manager's name as its tab shows it; none before it is named. */
   readonly name: string | null;
-  /** The repositories it was made with, its checkout's first, which the tasks it makes work in. */
+  /** The repositories it works in, its workspace's own as its launch read them, which the tasks it makes work in. */
   readonly repositories: readonly string[];
+  /** The part it plays for the member who owns it (`MANAGER_ROLE`), a Chief of Staff; none for a shared Manager. */
+  readonly role?: ManagerRole | null | undefined;
+  /** The same repositories where they were read, which alone a Chief of Staff offers to survey; none where they were not. */
+  readonly workspaceRepositories?: readonly string[] | undefined;
+  /** Its instructions, as its team wrote them, which close its lines; none where it has none. */
+  readonly instructions?: string | null | undefined;
+}
+
+/** A Manager's instructions as its every turn carries them, as its team wrote them; none where they are empty. */
+function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
+  const written = instructions?.trim() ?? "";
+
+  if (written === "") return [];
+
+  return [`<instructions>\n${written}\n</instructions>`];
 }
 
 /** Where a Manager's tasks work: one of its repositories, or, where it has none, whichever repository the work is in. */
@@ -459,7 +475,9 @@ function managerRepositoryOf(repositories: readonly string[]): string {
  * What a Manager is told beyond the coder's lines: its role, the greeting its
  * conversation opens on,
  * how it starts and briefs work, and when it reaches a person, its asks
- * named only where they reach an Inbox (`chat_send`'s `ask`). Note that
+ * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
+ * instructions as its team wrote them, which a turn reads as it starts, so a
+ * change reaches the next one. Note that
  * this is short on purpose, as its starter asked: each tool's description
  * carries how to call it, so these lines say only what a Manager does that a
  * coder does not. The agents it starts get no prompt of their own; the
@@ -470,8 +488,9 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
 
   return [
     `You are a Manager in this workspace. You manage its work as a real manager would, by delegating, triaging, and organizing; you do work yourself only when it is too small to be worth starting an agent for.`,
-    `Your chat opens with this greeting, shown to people as your first message: "${managerGreeting(place.name)}" So don't introduce yourself again; answer what they ask, and from then on work on your own.`,
+    `Your chat opens with this greeting, shown to people as your first message: "${managerGreeting(place.name, place.role)}" So don't introduce yourself again; answer what they ask, and from then on work on your own.`,
     `To start work, first make a task with \`${AGENT_TOOL.CREATE_TASK}\`: named, assigned to whoever asked, ${managerRepositoryOf(place.repositories)}. Then start an agent on it with \`${AGENT_TOOL.START_AGENT}\`, choosing its model and effort for the work (\`${AGENT_TOOL.LIST_MODELS}\`); it runs where you run unless you name \`runsOn\`.`,
+    `A task you make is yours: it stands under you as its Manager, apart from its assignee, and its sub-tasks take you too. To hand a task to another Manager, name that Manager's agent mention link as \`manager\` on \`${AGENT_TOOL.CREATE_TASK}\` or \`${AGENT_TOOL.UPDATE_TASK}\`.`,
     `Lay work out as a good engineering manager would, with Linear's hygiene: split it into tasks, group related ones under a parent task (\`parentTaskId\`, \`subTaskIds\`), and name what must land first with \`blockedBy\`. Split work that can run in parallel across several agents rather than leaving it to one big agent doing everything. One task is one logical change, ideally one pull request; two changes never share a task, even related ones. Give each task a clear name, the right assignee, and a description of what is decided and what is not.`,
     `Open each brief with "You're an agent started by ${manager}, for <the person who asked>.", then a line of project context, what is known and what to read first, what is decided and what is not, and the agent's job and what to hand back to you with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
     `Relay what people tell you, in your chat${asks ? " or in answer to an ask" : ""}, to your agents with \`${AGENT_TOOL.MESSAGE_AGENT}\`.`,
@@ -484,6 +503,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`) only when a member asks you for one.`,
     `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
+    ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
 
@@ -521,7 +541,7 @@ export interface AgentInstructionsContext {
   /** The kinds of GitHub activity its starter turned off as wakes, which it is told it reads itself; none where none is off. */
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
-  /** The repositories the agent works in, its own first (`readAgentRepositories`), which a Manager is told; its row's alone, where unread. */
+  /** A Manager's workspace's own repositories, its installations' and those its members added on their tokens, which it works in and is told; none where they were not read, and its row's alone is told, and for a coder. */
   readonly repositories?: readonly string[] | undefined;
   /** Where the agent's machine keeps its checkout and the files the service reads back; where every sandbox keeps them, where unsaid. */
   readonly place?:
@@ -585,5 +605,14 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  return `${coder}\n${managerInstructions({ name: agent.title, repositories }, asksInChat(context.standing))}`;
+  return `${coder}\n${managerInstructions(
+    {
+      name: agent.title,
+      repositories,
+      role: agent.managerRole,
+      workspaceRepositories: context.repositories,
+      instructions: agent.instructions,
+    },
+    asksInChat(context.standing),
+  )}`;
 }

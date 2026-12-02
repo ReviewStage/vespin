@@ -5,14 +5,16 @@
  * task list carries beside the tasks' agents (`TASK_LIST_READ`), so the
  * list is the listed agents narrowed to the workspace's unarchived Managers.
  * The desktop's sidebar (`@repo/panel`'s `workspace-managers.ts`) and the
- * iOS app's Tasks tab and Search list them alike from here. A reader may
+ * iOS app's DMs tab and Search list them alike from here. A reader may
  * sort them otherwise (`MANAGER_SORT`, `sortedManagers`): by when each last
  * moved, by name, or by when each was started, the default. The ones the
  * reader pinned stand under Pinned instead (`pinnedManagersOf`), each where
- * its pin stands.
+ * its pin stands. A member's Chief of Staff is their own Manager, never
+ * one the workspace shares, so it is left out of the list and found apart
+ * (`chiefOfStaffOf`).
  */
 
-import { AGENT_KIND, type AgentSummary, type ListedAgent } from "./agent-wire.js";
+import { AGENT_KIND, type AgentSummary, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { readsUnread } from "./read-mark.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -21,7 +23,7 @@ import type { TaskAgentPin } from "./task-wire.js";
 /** An agent as a list of Managers reads it: who it is, where, whether archived, and when it started. */
 type ListedManager = Pick<
   ListedAgent,
-  "id" | "kind" | "taskId" | "workspaceId" | "archivedAt" | "createdAt"
+  "id" | "kind" | "managerRole" | "taskId" | "workspaceId" | "archivedAt" | "createdAt"
 >;
 
 /** Newest started first, and by id among those started at one instant. */
@@ -88,7 +90,7 @@ export function isManager(agent: Pick<AgentSummary, "kind" | "taskId">): boolean
   return agent.kind === AGENT_KIND.MANAGER && agent.taskId === null;
 }
 
-/** The unarchived Managers of `workspaceId` among `listed`, newest started first. */
+/** The unarchived Managers `workspaceId` shares among `listed`, newest started first: every one but a member's Chief of Staff. */
 export function workspaceManagersOf<Agent extends ListedManager>(
   listed: readonly Agent[],
   workspaceId: string,
@@ -96,9 +98,46 @@ export function workspaceManagersOf<Agent extends ListedManager>(
   return listed
     .filter(
       (agent) =>
-        isManager(agent) && agent.workspaceId === workspaceId && agent.archivedAt === undefined,
+        isManager(agent) &&
+        agent.managerRole !== MANAGER_ROLE.CHIEF_OF_STAFF &&
+        agent.workspaceId === workspaceId &&
+        agent.archivedAt === undefined,
     )
     .toSorted(newestFirst);
+}
+
+/** Whether the agent is a member's Chief of Staff (`MANAGER_ROLE`), whose name is fixed and which is never archived or deleted but with its member's account. */
+export function isChiefOfStaff(agent: {
+  readonly managerRole?: AgentSummary["managerRole"] | null;
+}): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
+}
+
+/** An agent as a member's Chief of Staff is found among: what it is, where, and whose. */
+type ServingManager = Pick<
+  ListedAgent,
+  "kind" | "managerRole" | "taskId" | "workspaceId" | "startedBy"
+>;
+
+/**
+ * The Chief of Staff of `workspaceId` among `listed` that serves `userId`,
+ * archived or not, or none. Note that the wire never says whom a Chief of
+ * Staff serves (`serves_user_id` stays in the service), so it is found by
+ * who owns it, since a Chief of Staff is made under the account of the
+ * member it serves; a workspace holds one per member (`agent_chief_of_staff`).
+ */
+export function chiefOfStaffOf<Agent extends ServingManager>(
+  listed: readonly Agent[],
+  workspaceId: string,
+  userId: string,
+): Agent | undefined {
+  return listed.find(
+    (agent) =>
+      isManager(agent) &&
+      agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+      agent.workspaceId === workspaceId &&
+      agent.startedBy?.userId === userId,
+  );
 }
 
 /** Whether a Manager's chat reads unread for the reader (`read-mark.ts`): marked so by hand (Mark as unread), or said something after their mark of it; never a coder's, whose row carries no mark. */
@@ -168,85 +207,4 @@ export function agentPinsWith(
   );
 
   return [...left, ...kept];
-}
-
-/** What a run of a group's rows is: task rows, or one Manager. */
-export const PLACED_RUN = {
-  ROWS: "rows",
-  MANAGER: "manager",
-} as const;
-
-/** A run of a group's rows: consecutive task rows, each top row with the rows under it, or one Manager. */
-export type PlacedRun<Row, Agent> =
-  | { readonly kind: typeof PLACED_RUN.ROWS; readonly rows: readonly Row[] }
-  | { readonly kind: typeof PLACED_RUN.MANAGER; readonly agent: Agent };
-
-/** A Manager a group holds, and where it stands among the group's tasks. */
-export interface PlacedManager<Agent> {
-  readonly agent: Agent;
-  readonly place: PinPlace;
-}
-
-/**
- * A group's rows with its Managers standing among its tasks in the one order
- * of their places, as the desktop's Pinned mixes pinned Managers among its
- * pins and a section mixes the Managers it keeps among its tasks
- * (`sidebar-entries.tsx`): each top task row, with the rows under it, at
- * `placeOf` its task, each Manager at its own place. A top row `placeOf`
- * places nowhere keeps its place after the ones placed, in the group's order.
- */
-export function managersAmongRows<
-  Row extends { readonly depth: number; readonly task: { readonly id: string } },
-  Agent,
->(
-  rows: readonly Row[],
-  managers: readonly PlacedManager<Agent>[],
-  placeOf: (taskId: string) => PinPlace | undefined,
-): PlacedRun<Row, Agent>[] {
-  type Item =
-    | { readonly rows: readonly Row[]; readonly place: PinPlace | undefined }
-    | { readonly agent: Agent; readonly place: PinPlace };
-
-  const tops: Row[][] = [];
-
-  for (const row of rows) {
-    const last = tops.at(-1);
-
-    if (row.depth === 0 || last === undefined) tops.push([row]);
-    else last.push(row);
-  }
-
-  const taskItems: Item[] = tops.map((top) => ({
-    rows: top,
-    place: top[0] === undefined ? undefined : placeOf(top[0].task.id),
-  }));
-
-  const placed = (item: Item): item is Item & { readonly place: PinPlace } =>
-    item.place !== undefined;
-
-  const ordered: Item[] = [
-    ...inPinOrder(
-      [...taskItems.filter(placed), ...managers.map((each) => ({ ...each }))],
-      (item) => item.place,
-    ),
-    ...taskItems.filter((item) => !placed(item)),
-  ];
-
-  const runs: PlacedRun<Row, Agent>[] = [];
-  // Note that a run of task rows is gathered into one array it owns, appended to in place, since copying it for every top row would be quadratic in a long group.
-  let gathering: Row[] | undefined;
-
-  for (const item of ordered) {
-    if ("agent" in item) {
-      gathering = undefined;
-      runs.push({ kind: PLACED_RUN.MANAGER, agent: item.agent });
-    } else if (gathering === undefined) {
-      gathering = [...item.rows];
-      runs.push({ kind: PLACED_RUN.ROWS, rows: gathering });
-    } else {
-      gathering.push(...item.rows);
-    }
-  }
-
-  return runs;
 }

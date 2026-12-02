@@ -11,7 +11,6 @@
   "packages/panel/src/desktop/person-page.tsx": 1,
   "packages/panel/src/desktop/sidebar-foot.tsx": 1,
   "packages/panel/src/desktop/sidebar-sections.test.ts": 1,
-  "packages/panel/src/desktop/sidebar-task-view.tsx": 1,
   "packages/panel/src/desktop/tab-switcher.tsx": 1,
   "packages/panel/src/desktop/tasks-board.tsx": 1,
   "packages/panel/src/desktop/tasks-page.tsx": 1,
@@ -50,6 +49,5 @@
   "packages/panel/src/tasks/reply-to-selection.tsx": 1,
   "packages/panel/src/tasks/use-side-panel.ts": 1,
   "packages/panel/src/tasks/view-settings.tsx": 1,
-  "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1,
-  "packages/ui/src/components/manager-face/manager-face-picker.test.ts": 1
+  "packages/ui/src/components/icon-picker/icon-picker-glyphs.tsx": 1
 }

@@ -1,9 +1,25 @@
-// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
+// tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground, the tab bar stepping aside for a conversation pushed in a compact window, and on an iPad its safe area measured in the page column it stands in.
 
-import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
+import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
+import {
+  BAR_TITLE,
+  type BarAction,
+  glyphSymbol,
+  StackSubtitle,
+  useBarScheme,
+  useColors,
+  useSideRail,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
+} from "@repo/ui-native";
 import { Stack } from "expo-router";
+import type { ReactElement } from "react";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
+import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
+import { APP_SIDEBAR } from "./sidebar-shown.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -33,6 +49,63 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+/** A route's own `index`, which its name in the stack holds and its address leaves off. */
+const INDEX_SEGMENT = /(^|\/)index$/u;
+
+/**
+ * Whether a screen of the stack, by its route in it, sets the tab bar aside:
+ * a conversation (`iosRouteHidesTabs`), read as its address,
+ * `tasks/agent/[id]/index` as `/tasks/agent/[id]`, and the Activity list
+ * while it stands in Select mode.
+ */
+function hidesTabs(routeName: string, choosing: boolean): boolean {
+  if (routeName === SPLIT_ROOT.INBOX) return choosing;
+
+  return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
+}
+
+/** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
+function leadingItem(act: BarAction, tint: string) {
+  const item = {
+    type: "button" as const,
+    label: act.label,
+    accessibilityLabel: act.label,
+    tintColor: tint,
+    onPress: act.onPress,
+  };
+
+  if (act.symbol === undefined) return item;
+
+  return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
+}
+
+/**
+ * A page of an iPad's tab stack, whatever words its bar stands (its own
+ * `Stack.Screen` title, `StackColumnBar`'s path or title) standing at the
+ * bar's leading edge, UIKit's own `.editor` style, as an agent's page
+ * already stands its name, so every bar's words start at one edge (the iOS
+ * engineer, Dec 1, 2026). Note that a page standing a large title stands no
+ * probe, since the large title stands at the leading edge already; the page
+ * itself keeps one place in the tree either way, because a tab root's options
+ * turn its large title off a commit after it mounts on an iPad
+ * (`TabColumns`), and a page moved in the tree mounted again, its own bar's
+ * options cleared with it.
+ */
+function leadingTitleLayout({
+  options,
+  children,
+}: {
+  readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
+  readonly children: ReactElement;
+}): ReactElement {
+  return (
+    <>
+      {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
+      {children}
+    </>
+  );
+}
+
 /**
  * Every tab's stack: the system's own headers with no ground of their own
  * and no rule under them, and the back button the system's round glass
@@ -51,6 +124,23 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
  * react-native-screens' `freezeOnBlur`): it stays drawn, so a back swipe
  * shows it as it was, but it renders after the screen in front, and its
  * effects stand down until it is in front again (`COVERED_SCREENS_REST`).
+ *
+ * In a compact window a conversation stands with no tab bar under it, as
+ * Messages stands a chat, so its reply field holds the foot alone. Note
+ * that the screen says so itself (`hidesBottomBarWhenPushed`, a prop our
+ * react-native-screens patch adds), and the native stack moves its tab's
+ * bar as it shows the screen, along the push or the pop, a back swipe
+ * included and undone where the swipe is let go, rather than the tabs hiding
+ * their bar by the route, because a route read in JavaScript changes only
+ * once the pop has committed, and the bar came back half a second after
+ * Back. The bar stands as the screen in front asks, so a page pushed over a
+ * conversation that is no conversation itself, such as a task, stands it
+ * again. Note that the Activity list asks too while it stands in Select mode,
+ * whose bar at the foot takes the tab bar's place, because a conversation a
+ * notification pushed over the list in Select mode pops back to it, and the
+ * pop reads the list's own ask, where the tabs' `hidden` for Select mode
+ * follows the route only once the pop has committed, and the bar stood over
+ * the selection's bar for the length of the pop.
  *
  * The Inbox's and Tasks' roots stand no header of the stack's from their
  * first frame. Note that this is said here rather than only by the root's
@@ -73,10 +163,15 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
+  const rail = useSideRail();
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  const choosing = useInboxChoosingOn();
+  const feedLead = useFeedPagesLead();
 
-  return (
+  const stack = (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
+      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
       screenOptions={({ route }) => ({
         headerUserInterfaceStyle: scheme,
         headerTintColor: colors.TEXT,
@@ -90,10 +185,23 @@ export function TabStack() {
           headerLargeTitleShadowVisible: false,
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        ...(compact &&
+          hidesTabs(route.name, choosing) && {
+            unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+          }),
+        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
+        ...(feedLead !== undefined &&
+          !TAB_ROOTS.has(route.name) && {
+            headerBackVisible: true,
+            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
+          }),
       })}
     >
       {agentRouteBar(agentBarReads)}
-      {threadRouteBar()}
+      {threadRouteBar(rail)}
     </Stack>
   );
+
+  // Note that on an iPad the stack measures its safe area in the page column it stands in, as expo-router measures the split view's other columns' and the thread panel the inspector's, rather than reading the window's, because the system stands the inspector over the page column's trailing side and tells the column so only through its safe area: read from the window, a Manager's chat kept its whole width under an open thread, its lines cut at the thread's edge.
+  return APP_SIDEBAR ? <SafeAreaProvider>{stack}</SafeAreaProvider> : stack;
 }

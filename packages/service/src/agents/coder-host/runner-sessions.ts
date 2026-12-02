@@ -184,6 +184,7 @@ import {
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
 } from "@repo/features/agent-wire";
@@ -194,10 +195,12 @@ import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-w
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
+  SANDBOX_CALL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
   type SandboxFile,
+  SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { TURN_STATUS, type WireValue } from "@repo/wire";
@@ -275,6 +278,7 @@ import {
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
+  launchFirewallSources,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
@@ -675,9 +679,10 @@ function stopLine(launch: number): InputLine {
 /**
  * What a runner was launched with that it cannot take up while it runs: its
  * credential, the harness's sign-in it was written as files, the
- * integrations it was handed, its permission mode where it asks, and its
+ * integrations it was handed, its permission mode where it asks, its
  * workspace's variables as their names and when each was last set
- * (`workspaceVariableStampsOf`), never their values, as a digest. A warm
+ * (`workspaceVariableStampsOf`), never their values, and a Manager's
+ * instructions, which its prompt carries, as a digest. A warm
  * runner whose fingerprint no longer matches is relaunched rather than
  * handed the next message (`sendHolding`). The digest is one-way and
  * truncated, so the record carries nothing of the credential. Note that a
@@ -690,7 +695,8 @@ function stopLine(launch: number): InputLine {
  * sign-in written as files (`homeFiles`) is read by its words as the store
  * holds them, not as the harness may since have renewed them; and that a launch
  * whose workspace holds no variable digests what it did before they were
- * read, so its runner stays warm across the change.
+ * read, and one with no instructions what it did before they were kept, so
+ * its runner stays warm across the change.
  */
 function launchFingerprint(
   credential: HarnessLaunch,
@@ -698,6 +704,7 @@ function launchFingerprint(
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
+  instructions: string | null | undefined,
 ): string {
   const declared = credential.credentials ?? [];
   const isHeld = (each: RunnerCredential) => delivered.swaps.has(each.slot);
@@ -730,6 +737,7 @@ function launchFingerprint(
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
   const stamps = variables.length === 0 ? undefined : variables;
+  const told = instructions === null || instructions === "" ? undefined : instructions;
 
   // Note that a launch writing no sign-in digests what it did before sign-ins were written, so its runner stays warm across the change.
   const homeFiles = credential.homeFiles ?? [];
@@ -743,7 +751,9 @@ function launchFingerprint(
         ]);
 
   return createHash("sha256")
-    .update(JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, signIn }))
+    .update(
+      JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told, signIn }),
+    )
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -1040,10 +1050,13 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
  * Whether a turn's hand-over that failed may succeed if the turn is
  * delivered again: the store unreached or refusing a statement, a checkout
  * that could not read the store or GitHub (`CODER_REFUSAL.GITHUB_UNAVAILABLE`),
- * or the sandbox answering that it is busy or at fault (`retryable`). Any other failure
- * (a refusal, a repository no longer reached, a snapshot missing, a sandbox
- * that could not be readied, a row that does not decode) is the turn's, as
- * every launch's failure past a Start's answer is.
+ * the sandbox answering that it is busy or at fault (`retryable`), or its
+ * get-or-create finding what it named gone, which only something vanishing
+ * under the call explains, since the next call makes the sandbox afresh
+ * where none stands. Any other failure (a refusal, a repository no longer
+ * reached, a snapshot missing, a sandbox that could not be readied, a row
+ * that does not decode) is the turn's, as every launch's failure past a
+ * Start's answer is.
  */
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
@@ -1051,6 +1064,8 @@ function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   }
 
   if (failure instanceof SandboxUnavailable) return failure.retryable === true;
+
+  if (failure instanceof SandboxGone) return failure.call === SANDBOX_CALL.GET_OR_CREATE;
 
   return failure instanceof SqlError || failure instanceof EffectDrizzleQueryError;
 }
@@ -1080,10 +1095,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ? Effect.succeed(false)
         : Effect.map(readAgent(userId, found.agentId), Option.isSome);
 
-    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps; an agent with no repository has none, and nothing is written. */
+    /** The repository's credential set at the running place's firewall again, minted afresh, beside the launch's swaps, a Manager's with no repository its workspace's (`agentFirewallSources`); a coder with no repository has none, and nothing is written. */
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
-        if (!hasRepository(agent)) return;
+        if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
         const sources = yield* agentFirewallSources(target, agent);
         yield* machine.firewall.write(place, agent.userId, sources);
       });
@@ -1276,9 +1291,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             delivered.swaps.size === 0
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
-                ? agentFirewallSources(target, agent)
-                : Effect.map(repositoryToken, (read) =>
-                    read === undefined ? {} : { github: repositoryCredentialOf(read) },
+                ? launchFirewallSources(target, agent)
+                : Effect.flatMap(repositoryToken, (read) =>
+                    read === undefined
+                      ? launchFirewallSources(target, agent)
+                      : Effect.succeed({ github: repositoryCredentialOf(read) }),
                   ),
             workspaceEnvironmentOf(agent, kind),
             options.integrations(agent),
@@ -1299,6 +1316,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             integrations,
             permissionModeOf(agent),
             variables,
+            agent.instructions,
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -2055,7 +2073,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     layout,
                     first,
                     credential,
-                    resumedSessionOf(agent, layout, true),
+                    // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`)
+                    // resumes its own as `relaunched` does, since a place opened anew mounts the drive its
+                    // session's last one kept, as after a remake Vercel answered as gone in passing, and
+                    // its runner says the session lost where the drive came through without it.
+                    resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
                     queuedFirst,
                     repositoryToken,
                   ),
@@ -2184,8 +2206,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
     /**
      * Whether the runner is warm, no turn of the agent's under way, and was
-     * launched with a credential, integrations, a permission mode, or
-     * workspace variables that have changed since,
+     * launched with a credential, integrations, a permission mode,
+     * workspace variables, or a Manager's instructions that have changed since,
      * which it cannot take up while it runs. A runner at work keeps going on
      * what it has, and one from before fingerprints were tagged is never
      * read as stale.
@@ -2208,6 +2230,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
+          agent.instructions,
         );
 
         return now !== runner.fingerprint;

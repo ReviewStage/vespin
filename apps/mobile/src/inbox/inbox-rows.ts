@@ -35,6 +35,27 @@ const NOTHING_TO_HEAR = () => undefined;
 /** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, PlacedInboxRow> = new Map();
 
+/** The number each collection the kind's rows stood in was given as first read, kept without holding the collection. */
+const PLACES = new WeakMap<Collection<PlacedInboxRow, string>, number>();
+
+/** No collection standing yet. */
+const NO_PLACE = 0;
+
+/** The last number a collection was given. */
+let lastPlace = NO_PLACE;
+
+/** The number `collection` was given as first read, or the next one where it has none yet. */
+function placeOf(collection: Collection<PlacedInboxRow, string> | undefined): number {
+  if (collection === undefined) return NO_PLACE;
+  const given = PLACES.get(collection);
+
+  if (given !== undefined) return given;
+  lastPlace += 1;
+  PLACES.set(collection, lastPlace);
+
+  return lastPlace;
+}
+
 /** The query a screen reads `source`'s rows by, as far as `reach` reads. */
 function rowsQuery(
   q: InitialQueryBuilder,
@@ -65,9 +86,22 @@ function useStanding(source: InboxRowsSource) {
 }
 
 /**
+ * Which collection the kind's rows stand in now, as a number that moves each
+ * time the pool makes it again, as a sign-in opens the account's database;
+ * none while none stands. A reader that outlives the account's database is
+ * keyed by it, because TanStack DB refuses a mounted live query that reads a
+ * second collection under an id it read before
+ * (`SourceCollectionIdReuseError`), and every account's database names the
+ * kind's collection the same.
+ */
+export function useInboxRowsPlace(): number {
+  return placeOf(useStanding(useInboxRowsSource())?.collection);
+}
+
+/**
  * The Inbox's items as far as `reach` reads, each a write stands over as it
- * draws it; none while nothing reads (`reach` none) or the query has not
- * loaded yet.
+ * draws it, a list's last rows held while a rebuilt read loads; none while
+ * nothing reads (`reach` none) or the query has not loaded yet.
  */
 export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInboxRow[] | undefined {
   const standing = useStanding(useInboxRowsSource());
@@ -87,8 +121,11 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
     ),
   );
 
-  // Note that only a settled read's rows stand here for now, never the last read's held over, since the thread's screen reads them as answered (`@repo/host/inbox-thread-standing`); the Inbox's screens take the window itself next.
-  const keptRows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+  // Note that a list holds its last rows while a rebuilt read loads, as a scope switched or a thread picked on the iPad rebuilds it, so it never draws a frame of nothing (`useWindow`); a thread's own read takes only a settled read's, since its screen reads them as answered (`@repo/host/inbox-thread-standing`).
+  const holdsLast = reach?.kind !== INBOX_REACH.THREAD;
+
+  const keptRows =
+    kept.status === WINDOW_READ.ROWS && (kept.settled || holdsLast) ? kept.rows : undefined;
 
   return useMemo(
     () => (keptRows === undefined ? undefined : inboxRowsMerged(keptRows, drawnRows, pending)),

@@ -56,14 +56,7 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard, sinceText } from "@repo/features/time-format";
 import { VERB } from "@repo/features/words";
 import { Predicate } from "effect";
-import {
-  createContext,
-  type ReactElement,
-  type ReactNode,
-  useContext,
-  useLayoutEffect,
-  useState,
-} from "react";
+import { createContext, type ReactElement, type ReactNode, useContext, useState } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { RowAsking, type RowQuestion } from "./asks.js";
@@ -71,7 +64,14 @@ import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
-import { cellFocusRingOff, dragLink, rowHeard, rowMenu, rowSwipes } from "./interactions.js";
+import {
+  cellFocusRingOff,
+  dragLink,
+  prominentInk,
+  rowHeard,
+  rowMenu,
+  rowSwipes,
+} from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
 import {
@@ -224,7 +224,7 @@ const HEARD_PART = ", ";
  * the words on screen), and its value, where it stands in words: unread,
  * what waits on you, its status, its time, each mark said rather than drawn.
  */
-type RowHeard = {
+export type RowHeard = {
   readonly label: string;
   readonly value: readonly (string | undefined | false)[];
 };
@@ -268,7 +268,7 @@ function menuGroupFilled(group: RowMenuGroup): boolean {
 const EMPTY_TREE = JSON.stringify({ groups: [] });
 
 /** The acts a row carries: a swipe from either edge, the same acts in its long press menu, what that menu holds alone, and the preview it lifts. */
-type RowActs = {
+export type RowActs = {
   /** What VoiceOver hears of the row as one element; its pieces apart where none is given, as a row holding a button of its own stands. */
   readonly heard?: RowHeard | undefined;
   /** What a swipe from the trailing edge reveals, the first of it on a full swipe, as the system's own rows take one. */
@@ -498,13 +498,15 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
   const system = useContext(RowSystemLookContext);
   const onSelection = useContext(RowOnSelectionContext);
 
-  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's selection in the selection's one ink, as the row's title, since the secondary style stood pale on the copper fill.
+  // Note that a time in the system's sidebar list stands in the system's secondary style, as its rows' quieter words do, and on the sidebar's focused selection in the selection's ink, as the row's title, since the secondary style stood pale on the copper fill (`prominentInk`).
   return (
     <Text
       modifiers={[
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        foregroundStyle(onSelection ? SELECTION_INK : system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+        onSelection
+          ? prominentInk(system ? { secondary: true } : { color: colors.TEXT_MUTED })
+          : foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -545,6 +547,7 @@ export function rowPlacement(
     column,
     reach = 0,
     system = false,
+    rule = true,
   }: {
     readonly selected?: boolean | undefined;
     readonly vertical?: number | undefined;
@@ -556,6 +559,8 @@ export function rowPlacement(
     readonly reach?: number | undefined;
     /** Whether the row stands as the system sidebar list's own: its ground and selection highlight, its insets and its height, as an iPad's own sidebar's rows do, rather than clearing them for a fill and insets of ours. */
     readonly system?: boolean | undefined;
+    /** Whether the row draws its hairline under its words; an Activity row draws none, parted from the next by air alone. */
+    readonly rule?: boolean | undefined;
   } = {},
 ) {
   // Note that a row of the system's sidebar list keeps its cell's ground, insets and least height, as Mail's mailboxes stand, since a row ground of ours hid the list's own selection highlight, and insets of ours, counted from the window's margin, stood each kind of row's mark at a place of its own, off the section heads' and the workspace's, which the system sets in.
@@ -585,9 +590,48 @@ export function rowPlacement(
         ]
       : []),
     padding({ horizontal: ROW_INSET.FILL }),
+    ...(rule ? [] : [listRowSeparator("hidden")]),
     listRowSeparatorTint(colors.CHIP_EDGE),
     alignmentGuide("listRowSeparatorLeading", inset.text + indent),
   ];
+}
+
+/** How far a selected fill reaches above and below a row that keeps the list's own insets: the list's own top and bottom inset of a one-line row. */
+const KEPT_INSET_REACH = ROW_INSET.VERTICAL;
+
+/**
+ * The selected look of a row that keeps the list's own insets and its own
+ * press, such as a member's or an automation's among a search's results,
+ * where the list's selection, which reaches only its tagged rows, never
+ * draws it: whether `id` is the row its list stands selected
+ * (`RowList`'s `selected`), and the modifiers that stand its content on the
+ * same rounded `SELECTED` gray a `ListRow`'s selection stands on, set in
+ * from the column's edges by `ROW_INSET.FILL`, its hairlines stepping
+ * aside, and that VoiceOver hears selected. Note that the gray reaches out
+ * past the content by the list's insets and the padding is taken back, so
+ * the row lays out as it does unselected. None for a row given no `id`.
+ */
+export function useKeptInsetSelection(id: string | undefined) {
+  const colors = useColors();
+  const inset = useRowInset();
+  const selected = useContext(RowSelectedContext) === id && id !== undefined;
+  const across = inset.margin - ROW_INSET.FILL;
+
+  return {
+    selected,
+    fill: selected
+      ? [
+          padding({ horizontal: across, vertical: KEPT_INSET_REACH }),
+          background(
+            colors.SELECTED,
+            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.SIDEBAR_ROW }),
+          ),
+          padding({ horizontal: -across, vertical: -KEPT_INSET_REACH }),
+          listRowSeparator("hidden"),
+        ]
+      : [],
+    heard: selected ? [accessibilityAddTraits(["isSelected"])] : [],
+  };
 }
 
 /** A long press menu's tree as the native module reads it, SwiftUI's menu (`rowMenu`) and UIKit's (`ContextMenu`) alike: its groups (`menuTree`) in the menu's muted ink, a section's glyph in its own color, headed by `title` where it has one. */
@@ -682,6 +726,7 @@ export function RowFrame({
   indent,
   dot,
   column,
+  rule,
   now,
   testId,
 }: RowActs & {
@@ -697,6 +742,8 @@ export function RowFrame({
   readonly dot?: boolean | undefined;
   /** Where a row with no dot starts its lead (`rowPlacement`'s `column`). */
   readonly column?: LeadColumn | undefined;
+  /** Whether it draws its hairline (`rowPlacement`'s `rule`), as every row does where none is said; an Activity row draws none. */
+  readonly rule?: boolean | undefined;
   /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
   readonly now?: number | undefined;
 }) {
@@ -707,8 +754,7 @@ export function RowFrame({
   const selected = useContext(RowSelectedContext) === id;
   const system = useContext(RowSystemLookContext);
   const sidebarPicked = useContext(RowSidebarPickedContext);
-  const disclosure = useContext(RowDisclosedContext);
-  const disclosed = disclosure !== undefined;
+  const disclosed = useContext(RowDisclosedContext);
   const chevronRoom = useScaledSize(DISCLOSURE_CHEVRON_ROOM);
   const choosing = useContext(RowChoosingContext);
   const pickedRows = useContext(RowPickedContext);
@@ -774,15 +820,6 @@ export function RowFrame({
 
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
-  // Note that a disclosure's label hands its menu to the disclosure rather than standing it itself, because the disclosure is the list's row and SwiftUI never opened a context menu on its label (`RowDisclosure`).
-  const previewed = preview !== undefined;
-  useLayoutEffect(() => {
-    disclosure?.hold(plain ? undefined : { menu: tree, previewed });
-  }, [disclosure, plain, tree, previewed]);
-  useLayoutEffect(() => {
-    if (disclosure !== undefined) disclosure.handed.press = pressMenu;
-  });
-
   const pickedHere = pickedRows?.has(id) === true;
   // Note that a row the system's sidebar list stands selected tells its words and marks so, so each takes the selection's one ink (`RowOnSelectionContext`), as the system turns the title itself.
   const onSelection = system && sidebarPicked === id;
@@ -813,6 +850,7 @@ export function RowFrame({
       indent,
       dot,
       column,
+      rule,
       reach: disclosed ? inset.margin + chevronRoom : 0,
       system,
     }),
@@ -837,7 +875,7 @@ export function RowFrame({
   }
 
   const menu = asking(
-    disclosed ? shown : <HStack modifiers={[rowMenu(tree, previewed, pressMenu)]}>{shown}</HStack>,
+    <HStack modifiers={[rowMenu(tree, preview !== undefined, pressMenu)]}>{shown}</HStack>,
     question,
   );
 
@@ -1529,18 +1567,8 @@ function TaskAgentsMark({ agents }: Pick<TaskRowProps, "agents">) {
   }
 }
 
-/** A disclosure's label row's long press menu as the native module reads it (`rowMenu`). */
-type DisclosedMenu = { readonly menu: string; readonly previewed: boolean };
-
-/** What a disclosure's label row hands its disclosure: its menu, or none where it offers none, and its menu's press, which the disclosure's menu runs (`pressAt`). */
-type RowDisclosureHold = {
-  readonly hold: (menu: DisclosedMenu | undefined) => void;
-  readonly handed: { press: (path: readonly number[]) => void };
-  readonly pressAt: (path: readonly number[]) => void;
-};
-
-/** The disclosure a row stands as the label of, after which the system stands the disclosure's chevron; none for a row that stands as no label. */
-const RowDisclosedContext = createContext<RowDisclosureHold | undefined>(undefined);
+/** Whether a row stands as a disclosure's label, after which the system stands the disclosure's chevron. */
+const RowDisclosedContext = createContext(false);
 
 /** The room the system's disclosure chevron takes after its label, in points at the default text size, the gap before it included, measured on the iPad (j10090r2), which a selected label's fill reaches under. */
 const DISCLOSURE_CHEVRON_ROOM = 7;
@@ -1553,9 +1581,9 @@ const DISCLOSURE_CHEVRON_ROOM = 7;
  * expanded or collapsed. Its holder keeps whether it stands open, since a
  * recycled row holds no state (`RowForEach`). Note that the label is the
  * row's own press, which opens what the row is, so only the chevron folds.
- * Its long press menu is the label row's, which the row hands up, standing
- * on the disclosure, since SwiftUI never opened a context menu on a
- * disclosure's label in a list.
+ * Its long press menu is the label row's own, standing on the label as every
+ * row's stands on its words, never on the disclosure, whose modifiers fall
+ * on every row nested under it too.
  */
 export function RowDisclosure({
   open,
@@ -1570,13 +1598,6 @@ export function RowDisclosure({
 }) {
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
-  const [menu, setMenu] = useState<DisclosedMenu | undefined>(undefined);
-
-  const [hold] = useState<RowDisclosureHold>(() => {
-    const handed: RowDisclosureHold["handed"] = { press: () => undefined };
-
-    return { hold: setMenu, handed, pressAt: (path) => handed.press(path) };
-  });
 
   // Note that the disclosure, not its label, is the list's row, so it takes the row's ground and its insets here: the label's own (`RowFrame`) stood ignored, setting the parent's ring in from every other row's and drawing the list's selection in the screen's ink behind it; its trailing inset keeps the chevron off the column's edge, and the system sets its rows in under the parent's name. A selected label's fill reaches on under the chevron (`RowDisclosedContext`), since a view modifier here would fall on every row nested under it too.
   return (
@@ -1593,12 +1614,10 @@ export function RowDisclosure({
             ]),
         // Note that the system heads a disclosure's label as a heading, which stood a parent task in VoiceOver's Headings rotor beside the list's sections; a parent is a row like any other, and the rows under it are no headings either, so the trait is taken off the whole disclosure.
         accessibilityRemoveTraits(["isHeader"]),
-        // Note that the label's menu stands here, on the list's row, because a long press on a disclosure's label opened no menu while the label stood it (#10090 to Nov 30); the rows nested under it, which a modifier here also falls on, stand their own menus nearer their words, which a long press on one opens instead, as `maestro/parent-row-menu.yaml` checks.
-        ...(menu === undefined ? [] : [rowMenu(menu.menu, menu.previewed, hold.pressAt)]),
       ]}
     >
       <DisclosureGroup.Label>
-        <RowDisclosedContext value={hold}>{label}</RowDisclosedContext>
+        <RowDisclosedContext value={true}>{label}</RowDisclosedContext>
       </DisclosureGroup.Label>
       {children}
     </DisclosureGroup>
@@ -1694,6 +1713,7 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
+  const onSelection = useContext(RowOnSelectionContext);
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1723,7 +1743,8 @@ export function StatusRing({
       }
       modifiers={[
         menuStyle("button"),
-        buttonStyle("borderless"),
+        // Note that on the sidebar's selection the menu is a plain button, which leaves its label's ink alone, since a borderless one inks its label in the tint, the selection's own fill, which the ring's selection ink resolved against and vanished into.
+        buttonStyle(onSelection ? "plain" : "borderless"),
         menuIndicator("hidden"),
         accessibilityLabel(STATUS_WORD),
         padding({
@@ -1797,6 +1818,8 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
+  // Note that the fold leads a whole menu in a group of its own, right after Open, because a row handed its menu whole (`menu`, as every list of tasks hands it) leaves `menuActions` out, which dropped Show sub-tasks from a parent's long press from #10090 on.
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
   // Note that the hairline starts under the name, as Reminders' does under a subtask's, so it stands in by the row's depth, each a column of the lead's scaled width, and by how far its name stands from a list row's words (`inset.text`): its column's gutter and scaled width past a list row's.
   const indent =
@@ -1918,7 +1941,8 @@ export function TaskRow(props: TaskRowProps) {
       indent={indent}
       dot={false}
       column={look.column}
-      menuActions={[...foldActions(fold, SUB_TASK_FOLD), ...(props.menuActions ?? [])]}
+      menuActions={[...folds, ...(props.menuActions ?? [])]}
+      menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}
       now={minute}
     />

@@ -32,6 +32,9 @@ env:
       - tapOn:
           text: "More"
           index: -1
+# Note that the menu settles before Select is tapped, because a tap while it
+# still springs open lands on nothing, as it did on the iPhone Duo.
+- waitForAnimationToEnd
 - tapOn: "Select"
 - waitForAnimationToEnd
 - assertVisible: "Done"

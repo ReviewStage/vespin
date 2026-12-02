@@ -33,8 +33,7 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * find bar stands open, so a page listing hundreds of items costs a pointer
  * moving over it what a page listing a few does: the browser tests every
  * row drawn after the one under the pointer on each move, however far
- * from the view it stands. A walk the rows join reaches the rows left
- * undrawn where it reads the run (`reachAcrossRuns`).
+ * from the view it stands.
  */
 
 /** The room between two rows, in pixels: a list's (`--ui-list-gap`), which the run places its rows by, since it stands them out of the list's flow. */

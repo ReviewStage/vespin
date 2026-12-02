@@ -4,14 +4,22 @@ import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { ModelProvider } from "@repo/features/models-wire";
-import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
+import type { TaskSectionIcon, TaskSectionIconColor } from "@repo/features/task-section-wire";
 import {
   TASK_PRIORITY_WORDS,
   TASK_STATUS_TONE,
   TASK_STATUS_WORDS,
 } from "@repo/features/task-standing-words";
 import { TASK_STATUS, type TaskPriority, type TaskStatus } from "@repo/features/task-wire";
-import { GLYPH, type Glyph, glyphImage, type MarkLayer, UNASSIGNED_UNDER } from "./glyph.js";
+import {
+  GLYPH,
+  type Glyph,
+  glyphImage,
+  type MarkLayer,
+  sectionEmoji,
+  sectionGlyph,
+  UNASSIGNED_UNDER,
+} from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
 import {
   managerFaceAsset,
@@ -20,6 +28,7 @@ import {
   managerFaceGlyph,
 } from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, REPOSITORY_CORNER } from "./mark-look.js";
+import { sectionGlyphColor } from "./section-ink.js";
 import {
   PRIORITY_MARK_SYMBOL,
   PRIORITY_MARK_TONE,
@@ -343,15 +352,52 @@ export function repositoryChoice(
   };
 }
 
+/** A section's choice, as the panel's section menus lead each with its icon: its glyph in the color its member chose, as its header inks it, or its emoji as the item's image, so every section's name lines up. */
+export function sectionChoice(
+  title: string,
+  icon: TaskSectionIcon | undefined,
+  press: ChoicePress,
+): MenuChoice {
+  const emoji = sectionEmoji(icon);
+
+  const mark: ChoiceMark =
+    emoji === undefined
+      ? {
+          kind: CHOICE_MARK.SECTION_GLYPH,
+          glyph: sectionGlyph(icon),
+          color: sectionGlyphColor(icon),
+        }
+      : { kind: CHOICE_MARK.EMOJI, emoji };
+
+  return { label: title, mark, ...press };
+}
+
 /** No one's choice, as the panel's Assignee menu offers it first: its words beside no one's dashed ring. */
 export function unassignedChoice(label: string, press: ChoicePress): MenuChoice {
   return { label, mark: { kind: CHOICE_MARK.UNASSIGNED }, ...press };
 }
 
+/**
+ * How a menu within a long press menu stands: a menu of its own its item
+ * opens, as a task's Status; or the system's palette row (SwiftUI's
+ * `ControlGroup` in its palette style, `UIMenu`'s `.displayAsPalette`), each
+ * its glyph or emoji alone side by side, which leads the menu it stands in,
+ * as iOS's apps lead a menu with their quickest acts, such as a message's 👍,
+ * 👎 and More emoji….
+ */
+export const SUBMENU_LOOK = {
+  MENU: "menu",
+  QUICK_ROW: "quickRow",
+} as const;
+
+type SubmenuLook = (typeof SUBMENU_LOOK)[keyof typeof SUBMENU_LOOK];
+
 /** A menu within a row's long press menu, such as a task's Status: its choices, each checked where it stands, as the system checks them, and the acts under them, such as a task's Remove from section. */
 export type RowSubmenu = {
   readonly label: string;
   readonly symbol: Glyph;
+  /** How it stands: a menu of its own where none is given, or a palette row leading its menu (`SUBMENU_LOOK`). Note that a swipe stands every menu as a menu. */
+  readonly look?: SubmenuLook | undefined;
   /** A picture of the asset catalog drawn in its own colors in its glyph's place, such as a Manager's character in Change face; its glyph where none is given. */
   readonly picture?: string | undefined;
   readonly choices: readonly MenuChoice[];
@@ -456,6 +502,8 @@ export type MenuNode =
       readonly label: string;
       readonly icon?: MenuIcon | undefined;
       readonly tint?: string | undefined;
+      /** A palette row in its menu's place where it is one; a menu of its own otherwise. */
+      readonly look?: typeof SUBMENU_LOOK.QUICK_ROW | undefined;
       readonly nodes: readonly MenuNode[];
     };
 
@@ -593,18 +641,20 @@ function choiceNode(choice: MenuChoice, inks: MenuInks, path: readonly string[])
   };
 }
 
-/** A menu as a node, within the menus `path` names: its choices, then its menus within, in `ink`, then its acts in the menu's own ink. */
+/** A menu as a node, within the menus `path` names: its choices, then its menus within, in `ink`, then its acts in the menu's own ink; a palette row where it stands as one and `rowed`, as a long press menu stands it and a swipe never does. */
 function submenuNode(
   submenu: RowSubmenu,
   inks: MenuInks,
   ink: string,
   path: readonly string[] = [],
+  rowed = false,
 ): MenuNode {
   const within = [...path, submenu.label];
 
   return {
     kind: MENU_NODE.MENU,
     label: submenu.label,
+    look: rowed && isQuickRow(submenu) ? SUBMENU_LOOK.QUICK_ROW : undefined,
     icon:
       submenu.picture === undefined
         ? glyphIcon(submenu.symbol)
@@ -618,16 +668,30 @@ function submenuNode(
   };
 }
 
-/** The groups a long press menu draws, those holding something, in its order; a press's place counts among these alone. */
+/** Whether a menu's piece is a palette row (`SUBMENU_LOOK.QUICK_ROW`). */
+function isQuickRow(piece: RowSwipe): boolean {
+  return isSubmenu(piece) && piece.look === SUBMENU_LOOK.QUICK_ROW;
+}
+
+/**
+ * The groups a long press menu draws, those holding something, in its order,
+ * but that a group of quick rows alone leads it, as iOS stands a menu's row
+ * of icons over its full rows, such as a message's reactions over
+ * its Copy; a press's place counts among these alone.
+ */
 export function filledGroups(groups: readonly LongPressGroup[]): readonly LongPressGroup[] {
-  return groups.filter((group) => group.length > 0);
+  const filled = groups.filter((group) => group.length > 0);
+  const leads = (group: LongPressGroup) => group.every(isQuickRow);
+
+  return [...filled.filter(leads), ...filled.filter((group) => !leads(group))];
 }
 
 /**
  * A long press menu as the native module builds it: each group that holds
  * something, set apart from the next by a divider, its acts in the menu's
  * muted ink and red where they take something away, its menus in the same
- * ink, as `LongPressMenu` draws one.
+ * ink, a group of quick rows alone leading it as their row of small
+ * elements (`filledGroups`), as `LongPressMenu` draws one.
  */
 export function menuTree(
   groups: readonly LongPressGroup[],
@@ -635,7 +699,7 @@ export function menuTree(
 ): readonly (readonly MenuNode[])[] {
   return filledGroups(groups).map((group) =>
     group.map((item) =>
-      isSubmenu(item) ? submenuNode(item, inks, inks.act) : actNode(item, inks.act, true),
+      isSubmenu(item) ? submenuNode(item, inks, inks.act, [], true) : actNode(item, inks.act, true),
     ),
   );
 }

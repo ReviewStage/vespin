@@ -26,22 +26,12 @@ import {
 const SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 const README = "/vercel/sandbox/repository/README.md";
 
-/** One `session/update` as the runner posts it, as `agy acp` wrote it. */
 const update = (value: WireValue): WireValue => ({
   jsonrpc: "2.0",
   method: GEMINI_SESSION_UPDATE,
   params: { sessionId: SESSION, update: value },
 });
 
-/**
- * One turn as `agy` 1.5.21 streams it, in the shapes STAG-7965 recorded,
- * shortened and written by hand: the session opened, a thought in two
- * chunks, a shell command run and answered, an edit carrying its diff, a
- * call to our own tool with the summary `agy` adds to its arguments, the
- * plan, a command whose permission was refused and so never answers, the
- * words in two chunks, each model call's context, the prompt's answer with
- * its usage, and the launch's end.
- */
 const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
@@ -128,7 +118,6 @@ const RECORDED: readonly WireValue[] = [
   { type: RUNNER_EVENT.END, reason: RUNNER_END.TURN_ENDED },
 ];
 
-/** The recording read and folded event by event, as the events route folds a batch, and every event told the writer. */
 function folded(messages: readonly WireValue[], ownKey = true) {
   let state: NativeProjection = heldProjection(null);
   const told: RunEvent[] = [];
@@ -198,7 +187,6 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     ),
   );
 
-  // Each call as the transcript draws it, in the order started: the tool of ours that draws its kind, and its input in that tool's shape.
   const drawn = started.map(({ callId, name, input }) => {
     const settlement = settled.get(callId);
     const output = settlement?.state === "output-available" ? settlement.output : undefined;
@@ -228,7 +216,6 @@ test("a Gemini turn reads as one turn: its chunks joined into whole reasoning an
     output: { status: "posted" },
     status: "posted",
   });
-  // A command's exit code reaches the drawn terminal, so a failing run never reads as a passing one.
   const test = settled.get("call-test");
   const tested = test?.state === "output-available" ? test.output : undefined;
   assert.deepEqual(drawnCall({ tool: "geminiCommand", input: {}, output: tested }).output, {
@@ -268,7 +255,6 @@ test("a launch that took its message and ended as agy's session lost keeps its t
   assert.deepEqual(retries, [true]);
 });
 
-/** A turn opened, the session said, and a model call that ran before the end given. */
 const turnEndingWith = (end: readonly WireValue[]): readonly WireValue[] => [
   { type: RUNNER_EVENT.ACCEPTED, uuid: "10000000-0000-4000-8000-000000000001" },
   { type: GEMINI_EVENT.SESSION, sessionId: SESSION, made: true, modelId: "gemini-4-neon-high" },
@@ -276,7 +262,6 @@ const turnEndingWith = (end: readonly WireValue[]): readonly WireValue[] => [
   ...end,
 ];
 
-/** The launch's end on a prompt `agy` failed with Google's words, as the runner posts it. */
 const failedOn = (said: string): WireValue => ({
   type: RUNNER_EVENT.END,
   reason: RUNNER_END.FAILED,

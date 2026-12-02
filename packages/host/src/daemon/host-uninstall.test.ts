@@ -19,11 +19,9 @@ const DEVICE = {
   serviceOrigin: SERVICE,
 } as const;
 
-/** An agent whose folder the host made, and one whose folder another install made beside it. */
 const OWNED_AGENT = "0b6f9a4e-1c1d-4d2e-9f3a-5b7c8d9e0f12";
 const OTHER_AGENT = "7a1e2d3c-4b5a-4c6d-8e7f-901a2b3c4d5e";
 
-/** A Mac the bundled host ran on: its record, one agent's folder it made, another install's agent's folder, and the account's shared clones. */
 const mac = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const root = yield* temporaryDirectoryScoped("host-uninstall-");
@@ -107,7 +105,6 @@ describe("the bundled host's uninstall", () => {
       const { home, stateRoot, folders } = yield* mac;
       const http = recordingHttpClient(() => jsonResponse({ done: true }));
 
-      // Note that the owned agent's folder refuses its removal, as one the member's own permissions lock does.
       const locked = Layer.effect(
         FileSystem.FileSystem,
         Effect.map(FileSystem.FileSystem, (fileSystem) => ({
@@ -145,7 +142,6 @@ describe("the bundled host's uninstall", () => {
       const http = recordingHttpClient(() => jsonResponse({ done: true }));
       let landed = false;
 
-      // Note that the first removal of the state has the app's keep-awake choice land in it, which fails it as not empty, as Node's `rm` fails with ENOTEMPTY.
       const raced = Layer.effect(
         FileSystem.FileSystem,
         Effect.map(FileSystem.FileSystem, (fileSystem) => ({

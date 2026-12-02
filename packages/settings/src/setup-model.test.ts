@@ -50,6 +50,11 @@ test.each([
     account: { ...NEW, invited: undefined },
     gate: SETUP_GATE.WAIT,
   },
+  {
+    case: "a new account whose task list is still read, which may say it has worked",
+    account: { ...NEW, fresh: undefined },
+    gate: SETUP_GATE.WAIT,
+  },
   { case: "an account with tasks", account: { ...NEW, fresh: false }, gate: SETUP_GATE.NONE },
   {
     case: "an account that finished, on any machine",

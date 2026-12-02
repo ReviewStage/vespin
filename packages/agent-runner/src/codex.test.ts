@@ -1,7 +1,3 @@
-/**
- * codex.test.ts -- one Codex launch of the runner against a scripted app-server playing P16's recorded notifications and a fake service: the config line in, app-server started with the plan's provider, messages as turns and steers, Stop as an interrupt, a refreshed token as a restart between turns or, on a host's plan, the runner's token command run again mid-turn, and in a sandbox app-server signed in on host-supplied tokens and refreshed on asking, every notification out in order, and the launch's end at the turn's.
- */
-
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +28,7 @@ import {
   CONNECTION_LOST_DETAIL,
   type CodexConfig,
   connectionLostFailure,
+  GATEWAY_ENV,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   INSTALLED_SKILLS,
@@ -73,11 +70,9 @@ it.effect(
   "on an OpenAI API key, app-server reads it through the provider's env_key, no command inherits it, no event carries it, and a model line moving to an Ultrafast version runs the next turn on the ultrafast tier its own catalog lists",
   () =>
     Effect.gen(function* () {
-      // Note that in a sandbox this is the launch's placeholder, the key itself set at its firewall, which the runner reads alike.
       const apiKey = "openai-api-key-for-tests";
       const service = fakeService("sleep 600");
 
-      // On its API key it asks no token.
       const { spawned, write, run } = yield* launch([STOPPED], service, {
         ...SANDBOX_ENV,
         [RUNNER_ENV.OPENAI_API_KEY]: apiKey,
@@ -87,7 +82,6 @@ it.effect(
       yield* write({ type: INPUT_LINE.MODEL, fast: true, ultrafast: true });
       yield* write(message("Run sleep 600.", LINE.FIRST));
       yield* service.seen;
-      // The catalog app-server reads in place of its bundled one, while it runs: every bundled model, each listing Ultrafast.
       const catalogPath = JSON.parse(override(spawned[0], "model_catalog_json") ?? '""');
       const catalog = JSON.parse(readFileSync(catalogPath, "utf8"));
       const bundled = JSON.parse(CODEX_BUNDLED_MODELS_JSON);
@@ -120,7 +114,6 @@ it.effect(
           'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "OPENAI_API_KEY"]',
         ),
       );
-      // An Ultrafast version runs on Codex's ultrafast tier, turned on beside the fast one.
       assert.ok(overrides.includes("features.fast_mode=true"));
       assert.ok(overrides.includes("features.ultrafast_mode=true"));
       assert.equal(received(process, "turn/start")[0]?.serviceTier, "ultrafast");
@@ -132,7 +125,6 @@ it.effect(
 
 const TOKEN_URL = "https://app.test/api/agents/runner-token";
 
-/** A launch on a host, which runs Codex on the machine's own login. */
 const ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
@@ -140,7 +132,6 @@ const ENV = {
   PATH: "/usr/bin",
 };
 
-/** A launch in the cloud's sandbox, whose bearer is the launch's placeholder and whose plan is signed in on host-supplied tokens. */
 const SANDBOX_ENV = {
   [RUNNER_ENV.BEARER]: BEARER,
   CODEX_HOME: "/home/agent/.codex",
@@ -162,17 +153,14 @@ const CONFIG: CodexConfig = {
   tokenUrl: TOKEN_URL,
 };
 
-/** A message line of text alone, under the service's id for the line where one is given. */
 function message(text: string, uuid?: string): InputLine {
   const line = { type: INPUT_LINE.MESSAGE, content: [{ type: "text" as const, text }] };
 
   return uuid === undefined ? line : { ...line, uuid };
 }
 
-/** P16's first phase: initialize, initialized, thread/start, turn/start, turn/steer, turn/start, turn/interrupt. */
 const FIRST = recordedExchanges("first");
 
-/** P16's resumed phase, after a restart: initialize, initialized, thread/resume, turn/start. */
 const RESUMED = recordedExchanges("resumed");
 
 function exchange(exchanges: readonly Exchange[], index: number): Exchange {
@@ -183,10 +171,8 @@ function exchange(exchanges: readonly Exchange[], index: number): Exchange {
   return found;
 }
 
-/** The objective the goal scenarios set. */
 const OBJECTIVE = "every billing test passes";
 
-/** The thread's goal as app-server says it: its status, its spend, and the moment it changed. */
 function threadGoal(
   status: string,
   tokensUsed: number,
@@ -204,7 +190,6 @@ function threadGoal(
   };
 }
 
-/** App-server's word that the thread's goal changed. */
 function goalUpdated(goal: ReturnType<typeof threadGoal>) {
   return { method: "thread/goal/updated", params: { threadId: THREAD, turnId: null, goal } };
 }
@@ -212,42 +197,34 @@ function goalUpdated(goal: ReturnType<typeof threadGoal>) {
 const OPEN = [exchange(FIRST, 0), exchange(FIRST, 1), exchange(FIRST, 2)];
 const RESUME = [exchange(RESUMED, 0), exchange(RESUMED, 1), exchange(RESUMED, 2)];
 
-/** The probe's first turn: an edit, a scan, an MCP call, then the CI watch a steer lands in, then completed. */
 const WORKFLOW: Script = { exchanges: [...OPEN, exchange(FIRST, 3), exchange(FIRST, 4)] };
 
-/** The probe's `sleep 600` turn, interrupted. */
 const STOPPED: Script = { exchanges: [...OPEN, exchange(FIRST, 5), exchange(FIRST, 6)] };
 
-/** The resumed turn, cut where its last two notifications (idle, turn/completed) begin. */
 const RESUMED_TURN = exchange(RESUMED, 3);
 const RESUMED_TURN_END = RESUMED_TURN.reply.slice(-2);
 
-/** The method of each notification a script's replies hold, in order. */
 function notified(exchanges: readonly Exchange[]): string[] {
   return exchanges.flatMap(({ reply }) =>
     reply.flatMap((line) => (line.method === undefined ? [] : [line.method])),
   );
 }
 
-/** The service's ids for the lines a test writes, as it sends them. */
 const LINE = {
   FIRST: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e01",
   STEERED: "6b1f5d0c-3a51-4c56-9d0e-2f1c4b7a8e02",
 } as const;
 
-/** The lines a launch said app-server took, in order. */
 function acceptedLines(events: readonly RunnerEvent[]): string[] {
   return events.flatMap(({ message: posted }) =>
     "type" in posted && posted.type === RUNNER_EVENT.ACCEPTED ? [posted.uuid] : [],
   );
 }
 
-/** What each applied event was: a notification's method, or one of the runner's own. */
 function kinds(events: readonly RunnerEvent[]): string[] {
   return events.map(({ message: posted }) => ("method" in posted ? posted.method : posted.type));
 }
 
-/** One Codex launch over stdin lines the test writes, against scripted app-servers and a fake service. */
 function launch(
   scripts: readonly Script[],
   service: ReturnType<typeof makeFakeService>,
@@ -255,7 +232,6 @@ function launch(
   extra: {
     readonly http?: Layer.Layer<HttpClient.HttpClient>;
     readonly probe?: ReturnType<typeof fakeProbe>;
-    /** Whether each turn changed files (`fakeFilesOf`). */
     readonly changed?: boolean;
   } = {},
 ) {
@@ -347,7 +323,6 @@ it.effect(
 
       assert.deepEqual(withSkills?.unexpected, []);
       assert.deepEqual(received(withSkills, "skills/extraRoots/set"), [{ extraRoots: [skills] }]);
-      // Set before the thread is opened, so the thread's first turn lists them.
       assert.deepEqual(withSkills?.received.map((each) => each.method).slice(0, 4), [
         "initialize",
         "initialized",
@@ -357,7 +332,6 @@ it.effect(
       assert.deepEqual(withNone?.unexpected, []);
       assert.deepEqual(received(withNone, "skills/extraRoots/set"), []);
 
-      // The roots are app-server's process-wide, so a relaunch's new app-server is set them again before its thread resumes.
       const relaunched = yield* launch(
         [
           {
@@ -405,7 +379,6 @@ it.effect(
         ],
       });
       yield* service.seen;
-      // The catalog app-server reads on the plan, while it runs: every bundled model, none offering Codex's subagents, whose messages OpenAI refuses on a plan.
       const catalogOverride = override(spawned[0], "model_catalog_json");
       const catalog = JSON.parse(readFileSync(JSON.parse(catalogOverride ?? '""'), "utf8"));
       assert.deepEqual(
@@ -422,8 +395,6 @@ it.effect(
         kinds(service.applied).filter((kind) => kind !== RUNNER_EVENT.ACCEPTED),
         [...notified(WORKFLOW.exchanges), RUNNER_EVENT.END],
       );
-      // Each line is said taken once, under the service's own id, which Codex is handed to echo; the
-      // first opened the turn, so its ACCEPTED carries the checkout as it stood before it, and the steer's none.
       assert.deepEqual(
         service.applied.flatMap(({ message: posted }) =>
           "type" in posted && posted.type === RUNNER_EVENT.ACCEPTED ? [posted] : [],
@@ -475,7 +446,6 @@ it.effect(
         "shell_environment_policy.ignore_default_excludes=true",
         'shell_environment_policy.exclude=["APP_RUNNER_TOKEN"]',
       ]);
-      // The bearer reaches app-server in its environment alone, never argv.
       assert.equal(process?.env[RUNNER_ENV.BEARER], BEARER);
       assert.equal(process?.env.CODEX_HOME, ENV.CODEX_HOME);
       assert.ok(!process?.args.some((arg) => arg.includes(BEARER)));
@@ -498,7 +468,6 @@ it.effect(
       assert.equal(start?.model, CONFIG.model);
       assert.equal(start?.effort, CODEX_EFFORT.HIGH);
       assert.equal(start?.serviceTier, "fast");
-      // Every turn names its sandbox, none of Codex's own, so a thread started under another runs under this one.
       assert.equal(start?.approvalPolicy, "never");
       assert.deepEqual(start?.sandboxPolicy, { type: "dangerFullAccess" });
       assert.deepEqual(start?.input, [
@@ -545,7 +514,6 @@ it.effect(
         RUNNER_EVENT.IDLE,
         RUNNER_EVENT.END,
       ]);
-      // The turn's files ride its IDLE, read from the snapshot its first line opened on; the idled END ended no turn, so carries none.
       assert.deepEqual(service.applied.at(-2)?.message, {
         type: RUNNER_EVENT.IDLE,
         files: fakeFilesOf(fakeSnapshotOf(CONFIG.cwd, LINE.FIRST).commit),
@@ -587,7 +555,6 @@ it.effect("interrupts the running turn on a stop and ends the launch as stopped"
 it.effect("runs a message sent while a stop's interrupt is in flight as the next turn", () =>
   Effect.gen(function* () {
     const service = fakeService("sleep 600");
-    // The interrupt is answered before its turn completes, as P16 recorded it; the message then starts the next turn.
     const script: Script = { exchanges: [...STOPPED.exchanges, RESUMED_TURN] };
     const { spawned, write, run } = yield* launch([script], service);
     yield* write(CONFIG);
@@ -613,7 +580,6 @@ it.effect(
       const home = mkdtempSync(join(tmpdir(), "codex-home-"));
       const subpath = `sessions/2026/11/06/rollout-2026-11-06T18-00-00-${THREAD}.jsonl`;
       const segment = subpath.replace(".jsonl", "_01a1c22e-c54f-77b3-8748-7037accf178c.jsonl");
-      // A subpath another agent's runner appended, carried with its copy, names a place outside the home.
       const escaping = "../escaped.jsonl";
 
       const kept = [
@@ -628,7 +594,6 @@ it.effect(
         },
       ];
 
-      // The store answers the thread's file a line a page, so the restore joins both pages in order.
       vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
         const call = JSON.parse(String(init?.body));
 
@@ -730,7 +695,6 @@ it.effect(
         kinds(service.applied).filter((kind) => kind === "turn/completed").length,
         2,
       );
-      // The refused steer's line is said taken when the next turn takes it, not before.
       assert.deepEqual(acceptedLines(service.applied), [LINE.FIRST, LINE.STEERED]);
 
       const steeredAt = service.applied.findIndex(
@@ -786,7 +750,6 @@ it.effect("forks a thread app-server will not resume on this launch's model prov
   }),
 );
 
-/** The resumed launch, its second message's steer refused as said, then, where it waits, run as the next turn. */
 function refusedSteer(error: NonNullable<RecordedMessage["error"]>, waits: boolean): Script {
   const refusal: RecordedMessage = { id: 4, error };
 
@@ -829,8 +792,6 @@ it.effect("sends a steer refused by a turn that cannot be steered as the next tu
     assert.deepEqual(received(process, "turn/start")[1]?.input, [
       { type: "text", text: "And the second line?", text_elements: [] },
     ]);
-    // The next turn goes on with the agent's turn the service holds, so only the line that opened it
-    // carries the checkout: a record under the steer's would write over the turn's own.
     assert.deepEqual(
       service.applied.flatMap(({ message: posted }) =>
         "type" in posted && posted.type === RUNNER_EVENT.ACCEPTED ? [posted] : [],
@@ -986,7 +947,6 @@ it.effect(
           ...RESUME,
           {
             method: "thread/goal/set",
-            // App-server runs a turn toward the goal, then goes on with another of its own, in which the goal is met.
             reply: [
               { id: 3, result: { goal: goal("active", 0).params.goal } },
               goal("active", 0),
@@ -1017,7 +977,6 @@ it.effect(
         { threadId: THREAD, origin: "user", objective: OBJECTIVE, status: "active" },
       ]);
       assert.deepEqual(received(process, "turn/start"), []);
-      // The goal line opened the agent's turn, so its ACCEPTED carries the checkout as it stood before the turn app-server started.
       assert.deepEqual(
         service.applied.flatMap(({ message: posted }) =>
           "type" in posted && posted.type === RUNNER_EVENT.ACCEPTED ? [posted] : [],
@@ -1030,7 +989,6 @@ it.effect(
           },
         ],
       );
-      // Only the goal's moves are posted as its events, not each change of its token count.
       assert.deepEqual(
         service.applied.flatMap(({ message: posted }) =>
           "type" in posted && posted.type === RUNNER_EVENT.GOAL
@@ -1069,7 +1027,6 @@ it.effect(
           },
           {
             method: "thread/goal/set",
-            // App-server answers first, then sends what its thread's listener holds in order: the turn's own count of the goal, active, then the pause.
             reply: [
               { id: 4, result: { goal: goal("paused", 40_000, 5) } },
               updated(goal("active", 40_000, 5)),
@@ -1114,7 +1071,6 @@ it.effect(
       const service = fakeService("turn/completed");
       const paused = threadGoal("paused", 40_000);
 
-      // App-server says the goal a resumed thread holds again as it resumes it.
       const resumed = exchange(RESUMED, 2);
 
       const script: Script = {
@@ -1203,7 +1159,6 @@ it.effect("starts the next turn for a message Vespin sent just before the turn c
       exchanges: [
         ...RESUME,
         { method: "turn/start", reply: RESUMED_TURN.reply.slice(0, -2) },
-        // The steer is taken and the turn completes before app-server answers it.
         {
           method: "turn/steer",
           reply: [
@@ -1222,7 +1177,6 @@ it.effect("starts the next turn for a message Vespin sent just before the turn c
     yield* write(message("What exact line did you first write to PROBE.md?"));
     yield* write(message("And the second line?"));
     yield* service.seen;
-    // The follow-up is queued behind the completion before the steer is answered.
     yield* write(message("Also check the tests."));
     yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
     yield* Deferred.succeed(release, undefined);
@@ -1238,18 +1192,12 @@ it.effect("starts the next turn for a message Vespin sent just before the turn c
   }),
 );
 
-/** The value of the `-c` override `key` a process was started with, where it has one. */
 function override(process: Spawned | undefined, key: string): string | undefined {
   const prefix = `${key}=`;
 
   return process?.args.find((arg) => arg.startsWith(prefix))?.slice(prefix.length);
 }
 
-/**
- * The service's token route as the runner reaches it: each ask under the
- * runner's bearer answers the next fresh token, `plan-token-1`, `-2`, …, and
- * the workspace given, where one is.
- */
 function fakeTokenRoute(chatgptAccountId?: string) {
   const bearers: (string | null)[] = [];
   let issued = 0;
@@ -1264,10 +1212,8 @@ function fakeTokenRoute(chatgptAccountId?: string) {
   return { bearers, respond };
 }
 
-/** The workspace the fake token route says the plan pays from. */
 const WORKSPACE = "chatgpt-workspace-fixture";
 
-/** App-server's ask for fresh tokens after a 401, as its own request of the runner. */
 const REFRESH_REQUEST: RecordedMessage = {
   id: "refresh-1",
   method: "account/chatgptAuthTokens/refresh",
@@ -1290,7 +1236,6 @@ it.effect(
         reply: [{ id: 0, result: { type: "chatgptAuthTokens" } }],
       };
 
-      // App-server asks for fresh tokens as the thread resumes, and the turn goes out once the runner answered.
       const resumed: Exchange = {
         ...exchange(RESUMED, 2),
         reply: [REFRESH_REQUEST, ...exchange(RESUMED, 2).reply],
@@ -1339,7 +1284,6 @@ it.effect(
         },
       ]);
       assert.deepEqual(route.bearers, [`Bearer ${BEARER}`, `Bearer ${BEARER}`]);
-      // Codex's own OpenAI provider carries the sign-in: the runner names none of its own.
       assert.equal(override(process, "model_provider"), undefined);
 
       const posted = service.bodies.join("\n");
@@ -1353,7 +1297,6 @@ it.effect(
     }),
 );
 
-/** A page of the thread's turns, newest first, each naming the client id of the line it took. */
 function turnsPage(turns: readonly { readonly id: string; readonly line: string }[]): Exchange {
   return {
     method: "thread/turns/list",
@@ -1402,7 +1345,6 @@ it.effect("reverts a rewound thread to before the turn that took the line the re
   }),
 );
 
-/** The lines of a thread's file app-server just wrote, which the store holds none of yet: a fork's whole file, or a revert's segment. */
 const FRESH_LINES = [
   { type: "session_meta", payload: { id: THREAD } },
   { type: "response_item", payload: { type: "message", role: "user" } },
@@ -1411,12 +1353,10 @@ const FRESH_LINES = [
 const FORKED_FILE = `sessions/2026/11/09/rollout-2026-11-09T21-52-40-${THREAD}.jsonl`;
 const SEGMENT_FILE = FORKED_FILE.replace(".jsonl", "_01a1c24c-01e2-79a2-bc69-837e26c4ac0e.jsonl");
 
-/** The thread forked into the file at the path given, under the same id the recorded turn names. */
 function forked(path: string): Exchange {
   return { method: "thread/fork", reply: [{ id: 2, result: { thread: { id: THREAD, path } } }] };
 }
 
-/** The thread reverted to before the steered line's turn, Codex naming the segment it began at the path given. */
 function revertedInto(path: string): Exchange[] {
   return [
     turnsPage([{ id: "turn-2", line: LINE.STEERED }]),
@@ -1496,7 +1436,6 @@ it.effect.each([
     const home = mkdtempSync(join(tmpdir(), "codex-home-"));
     const paths = files.map((file) => join(home, file));
 
-    // Codex writes each file as it answers, so it stands with lines the store has none of.
     for (const path of paths) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, FRESH_LINES.map((line) => `${JSON.stringify(line)}\n`).join(""));
@@ -1554,14 +1493,8 @@ it.effect("resumes a thread whole where no turn took the line the rewind dropped
   }),
 );
 
-/** The carry-on line the service sends once the provider's host answers. */
 const CARRY_ON = "Your previous turn was interrupted; carry on.";
 
-/**
- * The resumed turn, failed as app-server reports a stream it lost to the
- * network: Codex's own kind for it, with no HTTP status since nothing
- * answered; or refused with a status, which no probe mends.
- */
 function lostTurn(httpStatusCode: number | null): Exchange {
   const completed = RESUMED_TURN.reply.at(-1);
   assert.ok(completed?.method === "turn/completed");
@@ -1593,7 +1526,6 @@ function lostTurn(httpStatusCode: number | null): Exchange {
   };
 }
 
-/** Waits, without moving the clock, until the service has taken an event of the type given. */
 function untilPosted(service: ReturnType<typeof fakeService>, type: string) {
   return Effect.gen(function* () {
     const posted = () =>
@@ -1620,7 +1552,6 @@ it.effect(
       yield* untilPosted(service, RUNNER_EVENT.CONNECTION_LOST);
       assert.equal(run.pollUnsafe(), undefined, "the launch stays up");
 
-      // Refused at once, answered after the first wait.
       yield* TestClock.adjust(RUNNER_RECONNECT.FIRST_WAIT_MS);
       yield* untilPosted(service, RUNNER_EVENT.CONNECTION_RESTORED);
       assert.equal(probed.targets.length, 2);
@@ -1645,6 +1576,29 @@ it.effect(
         { type: "text", text: CARRY_ON, text_elements: [] },
       ]);
       assert.deepEqual(acceptedLines(service.applied), [LINE.FIRST, LINE.STEERED]);
+    }),
+);
+
+it.effect(
+  "on a host, sets the gateway its user's shell names as the OpenAI provider's base URL, which app-server reads from its config alone",
+  () =>
+    Effect.gen(function* () {
+      const gateway = "http://127.0.0.1:8317/v1";
+
+      const service = fakeService("sleep 600");
+
+      const { spawned, write, run } = yield* launch([STOPPED], service, {
+        ...ENV,
+        [GATEWAY_ENV.OPENAI_BASE_URL]: gateway,
+      });
+
+      yield* write(CONFIG);
+      yield* write(message("Run `sleep 600` and wait for it to finish."));
+      yield* service.seen;
+      yield* write({ type: INPUT_LINE.STOP });
+      assert.equal(yield* Fiber.join(run), RUNNER_END.STOPPED);
+      assert.equal(override(spawned[0], "openai_base_url"), JSON.stringify(gateway));
+      assert.equal(override(spawned[0], "model_provider"), undefined);
     }),
 );
 
@@ -1699,7 +1653,6 @@ it.effect(
     }),
 );
 
-/** The sleep turn's command, as app-server asks to run it outside the sandbox. */
 const COMMAND_ASK: RecordedMessage = {
   id: 41,
   method: "item/commandExecution/requestApproval",
@@ -1716,7 +1669,6 @@ const COMMAND_ASK: RecordedMessage = {
   },
 };
 
-/** An MCP server's form, which app-server hands the client under approval `on-request`. */
 const ELICITATION: RecordedMessage = {
   id: 42,
   method: "mcpServer/elicitation/request",
@@ -1729,7 +1681,6 @@ const ELICITATION: RecordedMessage = {
   },
 };
 
-/** The sleep turn with what app-server asks the client after the command starts. */
 function sleepTurnAsking(...asked: readonly RecordedMessage[]): Script {
   const turn = exchange(FIRST, 5);
 
@@ -1738,7 +1689,6 @@ function sleepTurnAsking(...asked: readonly RecordedMessage[]): Script {
   };
 }
 
-/** The runner's events of one type, as posted. */
 function posted(service: ReturnType<typeof fakeService>, type: string) {
   return service.applied.flatMap(({ message: each }) =>
     "type" in each && each.type === type ? [each] : [],
@@ -1761,7 +1711,6 @@ it.effect(
       yield* service.seen;
       const [process] = spawned;
       assert.ok(process !== undefined);
-      // The form is declined at once; the command waits on the member.
       assert.deepEqual(yield* Queue.take(process.answers), {
         id: 42,
         result: { action: "decline", content: null, _meta: null },
@@ -1798,7 +1747,6 @@ it.effect(
       assert.equal(override(process, "approval_policy"), '"on-request"');
       assert.equal(override(process, "approvals_reviewer"), '"user"');
       assert.equal(override(process, "sandbox_mode"), '"workspace-write"');
-      // Codex's own workspace defaults: nothing writable beside the checkout, and the network off.
       assert.equal(override(process, "sandbox_workspace_write.writable_roots"), undefined);
       assert.equal(override(process, "sandbox_workspace_write.network_access"), undefined);
       const [thread] = received(process, "thread/start");
@@ -1815,7 +1763,6 @@ it.effect(
     }),
 );
 
-/** A command Codex's automatic review denied, its completion, and an ask the review handed to the member. */
 const REVIEWED: readonly RecordedMessage[] = [
   {
     method: "item/autoApprovalReview/completed",

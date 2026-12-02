@@ -33,33 +33,17 @@ import {
   VoiceCallLeases,
 } from "./voice-call-lease.js";
 
-/**
- * A voice call held lease by lease over a fake GPT-Live session, on a real
- * dialect: a lease hands the call to the next with every event heard by a
- * holder, the two overlapping rather than leaving a gap; a holder whose
- * epoch was taken says nothing more and lets go; a lease that cannot hand
- * over closes the session; a crashed holder's lease, delivered again, takes
- * the call back; and the call's close deletes its row and keeps its seconds
- * once, however many holders heard it.
- *
- * Synthetic accounts and sessions throughout.
- */
-
 const ANALYTICS = recordingProductAnalytics();
 
-/** Transcript fragments, the most common event a call says. */
 const SPOKEN = "session.input_transcript.delta";
 
-/** A context append, the act a holder says to the session. */
 const THINKING = "session.thinking.append";
 
-/** One event as a holder heard it: which, and under which epoch. */
 interface Heard {
   readonly eventId: string;
   readonly epoch: number;
 }
 
-/** A queue that records what it is handed, or refuses every lease. */
 const recordingLeases = (takes: boolean) =>
   Effect.map(Queue.unbounded<VoiceCallLeaseMessage>(), (published) => {
     const layer = Layer.succeed(VoiceCallLeases, {
@@ -72,7 +56,6 @@ const recordingLeases = (takes: boolean) =>
     return { published, layer };
   });
 
-/** An observer that hands every event it hears to the test, with the epoch it heard it under. */
 const hearing = Effect.map(Queue.unbounded<Heard>(), (heard) => {
   const observe: VoiceCallObserver<never> = (holder) =>
     Effect.succeed({
@@ -86,11 +69,9 @@ const hearing = Effect.map(Queue.unbounded<Heard>(), (heard) => {
   return { heard, observe };
 });
 
-/** The next `count` events holders heard, in any order. */
 const nextHeard = (heard: Queue.Queue<Heard>, count: number) =>
   Effect.forEach(Array.from({ length: count }), () => Queue.take(heard));
 
-/** The seconds on the caller's days. */
 const metered = (callerId: string) =>
   Effect.flatMap(Database, (db) =>
     db
@@ -104,7 +85,6 @@ const countedCalls = (callerId: string) =>
     .filter((event) => event.userId === callerId && event.name === SERVER_EVENT.VOICE_CALL)
     .map((event) => ({ workspaceId: event.workspaceId, ...event.properties }));
 
-/** A test's world: the caller's key opened, the fake session attached, the queue recording, analytics counted. */
 const world = (
   session: ReturnType<typeof fakeLiveSession>,
   leases: { readonly layer: Layer.Layer<never> },
@@ -116,7 +96,6 @@ const world = (
     ANALYTICS.layer,
   );
 
-/** The store, and what a holder's sends to the agent reach, which no case here makes. */
 const SUITE = Layer.mergeAll(getTestDB(), githubReaching([]).layer, memorySandbox().layer);
 
 it.layer(SUITE)("a voice call held lease by lease", (it) => {
@@ -139,12 +118,10 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           said.push(yield* session.say(SPOKEN));
           yield* nextHeard(heard, 1);
 
-          // At the hand-over the next lease is published, naming the epoch this one holds.
           yield* TestClock.adjust(VOICE_CALL_LEASE.HAND_OVER_AFTER);
           const next = yield* Queue.take(leases.published);
           assert.deepEqual(next, { callId: call.id, callerId, epoch: 2 });
 
-          // The next lease attaches while the first still listens, and hears the session's replay.
           const second = yield* Effect.forkChild(holdVoiceCall({ ...next, delivery: 1 }, observe));
 
           const replayed = yield* nextHeard(heard, LIVE_REPLAYED);
@@ -153,7 +130,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             { eventId: said[1], epoch: 3 },
           ]);
 
-          // Both hear what is said while they overlap.
           said.push(yield* session.say(SPOKEN));
           const overlapped = yield* nextHeard(heard, 2);
           assert.deepEqual(overlapped.map((one) => one.epoch).sort(), [2, 3]);
@@ -162,7 +138,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             [said[2], said[2]],
           );
 
-          // Then the caller ends the call, which both hear.
           yield* session.say(LIVE_SIDEBAND_EVENT.CLOSED, { usage: { seconds: 754.5 } });
           assert.equal(yield* Fiber.join(first), VOICE_CALL_HELD.ENDED);
           assert.equal(yield* Fiber.join(second), VOICE_CALL_HELD.ENDED);
@@ -205,7 +180,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
         yield* session.say(SPOKEN);
         assert.equal(yield* Queue.take(told), true);
 
-        // Another lease takes the call from the epoch this one holds.
         const taken = yield* claimVoiceCallLease(call.id, 2, new Date(0));
         assert.equal(Option.isSome(taken), true);
 
@@ -268,7 +242,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           yield* TestClock.adjust(VOICE_CALL_LEASE.HAND_OVER_AFTER);
           yield* Deferred.await(session.askedToClose);
 
-          // Another lease takes the call while this one waits on a close the session never confirms.
           const taken = yield* claimVoiceCallLease(call.id, 2, new Date(0));
           assert.equal(Option.isSome(taken), true);
           yield* TestClock.adjust(VOICE_CALL_LEASE.CLOSE_WAIT);
@@ -303,7 +276,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
           );
           yield* Fiber.interrupt(crashed);
 
-          // The same message, come again, claims from the epoch its dead delivery took.
           const again = yield* Effect.forkChild(holdVoiceCall({ ...lease, delivery: 2 }, observe));
 
           assert.deepEqual(
@@ -311,11 +283,9 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
             [3],
           );
 
-          // A first delivery of a message whose epoch is long gone holds nothing.
           const stale = yield* holdVoiceCall({ ...lease, delivery: 1 }, observe);
           assert.equal(stale, VOICE_CALL_HELD.STALE);
 
-          // Its holder dies too, and the message comes a third time: the call is still taken back.
           yield* Fiber.interrupt(again);
 
           const third = yield* Effect.forkChild(holdVoiceCall({ ...lease, delivery: 2 }, observe));
@@ -341,8 +311,6 @@ it.layer(SUITE)("a voice call held lease by lease", (it) => {
         const { observe } = yield* hearing;
         const lease = { callId: call.id, callerId, epoch: 1 };
 
-        // A session that closed while no lease listened, which answers every attach 503 rather than 404 (live test, Nov 16).
-        // Note that the lease bears about a minute of deliveries first, so an outage that short never orphans a live call.
         const closedUnheard = Layer.mergeAll(
           Layer.succeed(HostedEnvironment, VOICE_CALLER_ENVIRONMENT),
           Layer.succeed(LiveSidebands, {

@@ -110,9 +110,13 @@ export const GLYPH = {
   /** The Activity tab and place, which the Inbox's threads stand in, under a bell as Slack's Activity stands. */
   ACTIVITY: lucide(LUCIDE_SYMBOL.BELL),
   INBOX: lucide(LUCIDE_SYMBOL.INBOX),
+  /** The DMs tab and place, the reader's Managers and agents, under two speech bubbles as Slack's DMs stand. */
+  DMS: lucide(LUCIDE_SYMBOL.MESSAGES_SQUARE),
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),
   NEW_TASK: system("square.and.pencil"),
+  /** Show Sidebar, by the symbol the system's own split view button draws, where a list's bar stands it in that button's place (`ShowSidebarContext`). */
+  SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
@@ -344,8 +348,6 @@ export const GLYPH = {
   // Select text is the system's act on a held message, as Messages and ChatGPT draw it.
   SELECT_TEXT: system("selection.pin.in.out"),
   CLOSE: system("xmark"),
-  // The inspector's toggle, the system's own trailing sidebar, as iPadOS's apps stand it in the content's toolbar.
-  INSPECTOR: system("sidebar.trailing"),
   // A split view's expand, which stands the page alone across the window and back, is the system's own, as Mail draws it.
   EXPAND: system("arrow.up.left.and.arrow.down.right"),
   COLLAPSE: system("arrow.down.right.and.arrow.up.left"),

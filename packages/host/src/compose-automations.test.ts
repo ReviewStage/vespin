@@ -24,36 +24,29 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  type AutomationWorkspaceRun,
+  automationWorkspaceRunSchema,
 } from "@repo/features/automation-wire";
 import { LIVE_POLL_URL, LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
 import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
+import type { HeldKeptStore } from "./held-kept.js";
+import { keptHeld } from "./held-kept.js";
 import { type PolledLive, polledLive } from "./testing/polled-live.js";
 import { tellingsOf } from "./testing/told-live.js";
-
-/**
- * The automations concern: behind a closed gate nothing is asked of the
- * service, a write's params reach the service as the window named them,
- * the window hears the service's answer whole, and params of the wrong
- * shape are refused before anything travels. What a window holds is laid
- * on its app-state slice as it stands and each time it moves, for the
- * account signed in as it started, until let go for good or signed out.
- * Synthetic ids and words.
- */
 
 const AUTOMATION_ID = "3f0e6f5c-7d1a-4f6e-9a55-1b2c3d4e5f60";
 const WORKSPACE_ID = "workspace-1";
 
 const ACCOUNT_ID = "account-1";
 
-/** An automation with no runs yet, its live read answered polled. */
 const POLLED_RUNS: AutomationRunsLiveAnswer = {
   url: LIVE_POLL_URL,
   queries: {
@@ -69,7 +62,6 @@ const POLLED_RUNS: AutomationRunsLiveAnswer = {
 
 const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
-/** `settled`, then the host's next poll asked, which waits half a second after the last answered (`live-follow.ts`), then `settled` again. */
 const nextPoll = Effect.andThen(
   settled,
   Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
@@ -97,7 +89,6 @@ const SUMMARY = {
   createdAt: 1,
 } as const;
 
-/** `SUMMARY` as the list's statement answers its row, with no run yet. */
 const ROW: AutomationsLiveRows["automations"][number] = {
   id: AUTOMATION_ID,
   userId: ACCOUNT_ID,
@@ -140,7 +131,6 @@ const ROW: AutomationsLiveRows["automations"][number] = {
   failureWord: null,
 };
 
-/** A run whose agent started at the clock's first instant and has taken no turn yet, as the runs' statement answers it. */
 const STARTING_RUN: AutomationRunsLiveRows["runs"][number] = {
   id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8e",
   firing: { kind: AUTOMATION_FIRING.MANUAL, userId: ACCOUNT_ID },
@@ -162,7 +152,6 @@ const STARTING_RUN: AutomationRunsLiveRows["runs"][number] = {
   failureWord: null,
 };
 
-/** A run "Run now" made, as the service answers it. */
 const RUN = {
   id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
   firing: { kind: AUTOMATION_FIRING.MANUAL },
@@ -191,26 +180,22 @@ type Replies = {
 type Live = {
   readonly list: PolledLive<"automations", typeof LIVE_SIGNED_OUT>;
   readonly workspaceRuns: PolledLive<"runs">;
-  /** What the runs' live read answers first, and what a poll past it answers; not found, and held, where unsaid. */
   runs?: AutomationRunsLiveAnswer;
   runsPolled?: { readonly failure: typeof AUTOMATION_CALL_FAILURE.NOT_FOUND };
+  workspaceRunsUnanswered?: boolean;
 };
 
-/** The service as a script that writes down every ask it hears, as the ask runs. */
 function fakeService(options: { replaceRefused?: boolean } = {}) {
   const asked: unknown[] = [];
 
-  /** The live reads as the service answers them polled (`testing/polled-live.ts`): a workspace's list, every run of it, and one automation's runs. */
   const live: Live = {
     list: polledLive<"automations", typeof LIVE_SIGNED_OUT>(["automations"]),
     workspaceRuns: polledLive<"runs">(["runs"]),
   };
 
-  // A workspace with no automations, and none of their runs, until a test says otherwise.
   live.list.set({ automations: [] });
   live.workspaceRuns.set({ runs: [] });
 
-  /** What a change, a create, and a Run now answer, and what a create waits on before it answers, which a test may replace. */
   const replies: Replies = {
     change: { automation: SUMMARY },
     create: { automation: SUMMARY },
@@ -261,14 +246,15 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
             return poll !== undefined
               ? live.runsPolled === undefined
                 ? Effect.never
-                : // A poll is held a while before it answers, as the service holds one.
-                  Effect.as(Effect.repeat(Effect.yieldNow, { times: 20 }), live.runsPolled)
+                : Effect.as(Effect.repeat(Effect.yieldNow, { times: 20 }), live.runsPolled)
               : Effect.sync(() => {
                   asked.push(["runs-live", params.id, params.userId]);
 
                   return live.runs ?? { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND };
                 });
           case AUTOMATION_WORKSPACE_RUNS_READ.name:
+            if (live.workspaceRunsUnanswered === true) return Effect.never;
+
             return poll !== undefined
               ? live.workspaceRuns.poll(poll.after)
               : Effect.sync(() => live.workspaceRuns.first());
@@ -281,8 +267,31 @@ function fakeService(options: { replaceRefused?: boolean } = {}) {
   return { client, asked, live, replies };
 }
 
+function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
 function subject(
-  options: { signedIn?: boolean; sendsNetwork?: boolean; replaceRefused?: boolean } = {},
+  options: {
+    signedIn?: boolean;
+    sendsNetwork?: boolean;
+    replaceRefused?: boolean;
+    held?: HeldKeptStore;
+  } = {},
 ) {
   return Effect.gen(function* () {
     const service = fakeService(options);
@@ -292,7 +301,6 @@ function subject(
       kernel: {
         runMode: { sendsNetwork: options.sendsNetwork ?? true },
         now: () => 0,
-        // Note that the id the host mints for a new automation is the one the service answers it under.
         createId: () => AUTOMATION_ID,
         hostedServiceBaseUrl: "https://service.example",
         emit: (kind, payload) => emitted.push({ kind, payload }),
@@ -301,23 +309,20 @@ function subject(
       accountId: () => (options.signedIn === false ? undefined : ACCOUNT_ID),
       client: service.client,
       pool: yield* entityPool(),
+      held: options.held,
     }).pipe(Effect.provide(noNetwork));
 
-    /** One window's hold on what `key` names, for the caller's scope. */
     const hold = (key: AutomationFollow) => composer.acts.AUTOMATIONS_FOLLOW.hold(key);
 
-    /** Each time `read`'s slice was told, in order. */
     const toldOf = <Read extends keyof AppAutomationReads>(read: Read) =>
       // SAFETY: the host tells each automations slice whole, as built.
       tellingsOf(emitted, read) as AppAutomationReads[Read][];
 
-    /** What the held reads told the windows' app state, in order. */
     const told = () =>
       emitted.flatMap((each) =>
         each.kind === GATEWAY_EVENT.LIVE_READ_CHANGED ? [each.payload] : [],
       );
 
-    /** The workspace's list as each tell laid it, by its automations' ids and whether each is on, where it held rows. */
     const listed = () =>
       toldOf(LIVE_READ.AUTOMATIONS).flatMap((held) => {
         const automations = held[WORKSPACE_ID]?.rows;
@@ -329,7 +334,6 @@ function subject(
 
     return {
       hold,
-      /** The composer's declared acts, each handed its input as the port reads it. */
       acts: composer.acts,
       asked: service.asked,
       live: service.live,
@@ -523,7 +527,7 @@ it.effect("two holds of a list and a remount read it once", () =>
 );
 
 it.effect(
-  "an automation deleted while its runs are held keeps them laid as they stood, and the follow ends without asking again",
+  "an automation deleted while its runs are held lets them go, laid failed, and the follow ends without asking again",
   () =>
     Effect.gen(function* () {
       const { hold, asked, toldOf, live } = yield* subject();
@@ -533,8 +537,105 @@ it.effect(
       yield* hold(RUNS);
       yield* settled;
 
-      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [{ [AUTOMATION_ID]: { rows: [] } }]);
+      assert.deepEqual(toldOf(LIVE_READ.AUTOMATION_RUNS), [
+        { [AUTOMATION_ID]: { rows: [] } },
+        { [AUTOMATION_ID]: { failed: true } },
+      ]);
       assert.deepEqual(asked, [["runs-live", AUTOMATION_ID, ACCOUNT_ID]], "nothing asks again");
+    }),
+);
+
+it.effect(
+  "runs a launch kept of an automation the account no longer reaches are let go, on the page and on the disk, as the service refuses them",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const before = yield* subject({ held });
+      before.live.runs = POLLED_RUNS;
+      const read = yield* Scope.make();
+      yield* before.hold(RUNS).pipe(Scope.provide(read));
+      yield* settled;
+      yield* Scope.close(read, Exit.void);
+      yield* settled;
+
+      const after = yield* subject({ held });
+      yield* after.hold(RUNS);
+      yield* settled;
+
+      const tellings = after.toldOf(LIVE_READ.AUTOMATION_RUNS);
+      assert.equal(tellings[0]?.[AUTOMATION_ID]?.kept, true, "the kept runs drew first");
+      assert.deepEqual(tellings.at(-1), { [AUTOMATION_ID]: { failed: true } });
+      assert.equal(held.json("automationRuns", AUTOMATION_ID), undefined);
+    }),
+);
+
+const KEPT_WORKSPACE_RUNS: readonly AutomationWorkspaceRun[] = [
+  { ...RUN, automation: { id: AUTOMATION_ID, name: "Refused" } },
+  {
+    ...RUN,
+    id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    automation: { id: "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e", name: "Other" },
+  },
+];
+
+const WORKSPACE_RUNS = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+
+it.effect.each([
+  { order: "held before", first: WORKSPACE_RUNS, second: RUNS },
+  { order: "laid after", first: RUNS, second: WORKSPACE_RUNS },
+])(
+  "a workspace's kept runs $order the refusal of one of its automations' runs are let go, on the page and on the disk",
+  ({ first, second }) =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      yield* keptHeld(held, {
+        read: "automationWorkspaceRuns",
+        version: 1,
+        entries: 1,
+        keyOf: (workspaceId: string) => workspaceId,
+        schema: Schema.Array(automationWorkspaceRunSchema),
+        keptOf: (runs: readonly AutomationWorkspaceRun[]) => runs,
+        rowsOf: (runs): readonly AutomationWorkspaceRun[] => runs,
+      }).keep(WORKSPACE_ID, KEPT_WORKSPACE_RUNS);
+
+      const { hold, toldOf, live } = yield* subject({ held });
+      live.workspaceRunsUnanswered = true;
+      yield* hold(first);
+      yield* settled;
+      yield* hold(second);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.equal(drawn?.rows, undefined, "no run of the workspace stands");
+      assert.equal(held.json("automationWorkspaceRuns", WORKSPACE_ID), undefined);
+    }),
+);
+
+it.effect(
+  "an automation refused for one account lets go of no workspace's runs for the next one signed in",
+  () =>
+    Effect.gen(function* () {
+      const { hold, toldOf, live, reset, open } = yield* subject();
+      const refused = yield* Scope.make();
+      yield* hold(RUNS).pipe(Scope.provide(refused));
+      yield* settled;
+      yield* Scope.close(refused, Exit.void);
+      yield* reset;
+      yield* open;
+
+      live.workspaceRuns.set({
+        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Theirs" }],
+      });
+
+      yield* hold(WORKSPACE_RUNS);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.deepEqual(
+        drawn?.rows?.map((run) => run.automation.id),
+        [AUTOMATION_ID],
+      );
     }),
 );
 
@@ -568,7 +669,6 @@ it.effect(
       live.list.set({ automations: [ROW] });
       yield* hold(WORKSPACE);
       yield* settled;
-      // An answer Sync woke hands the follow its wait for a write's transaction.
       live.list.set({ automations: [ROW] }, ["1"]);
       yield* nextPoll;
 
@@ -583,7 +683,6 @@ it.effect(
       );
 
       yield* settled;
-      // Another window's rename from before the switch landed is answered without it.
       live.list.set({ automations: [{ ...ROW, name: "Triage" }] }, ["3"]);
       yield* nextPoll;
       live.list.set({ automations: [{ ...ROW, name: "Triage", enabled: false }] }, ["2"]);
@@ -644,7 +743,6 @@ it.effect("a Run now answers once its workspace's held runs carry it, as its lis
       id: WORKSPACE_ID,
     });
     yield* settled;
-    // Answers Sync woke hand both follows their waits for a write's transaction.
     live.list.set({ automations: [ROW] }, ["1"]);
     live.workspaceRuns.set({ runs: [] }, ["1"]);
     yield* nextPoll;

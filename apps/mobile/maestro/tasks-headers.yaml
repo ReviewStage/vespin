@@ -22,10 +22,24 @@ env:
 # A repository's header ends in its +, New task in it, as the desktop's
 # sidebar header's does, which opens New task with the repository chosen
 # rather than the newest one the account's tasks were about.
+# Note that on a compact window the list is lifted a quarter of the window
+# first, as `open-foot-row.yaml` lifts a row at the list's foot, because
+# ledger is the list's last group and its + stands at the trailing end,
+# where New task's floating round stands over it: the tap opened New task
+# through the round instead, on ada/relay (run 46764176803).
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: "New task in ledger"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
+- waitForAnimationToEnd
 - takeScreenshot: tasks-headers-repository-add
 - tapOn: "New task in ledger"
 - assertVisible: "Describe the task"
@@ -66,6 +80,7 @@ env:
     file: subflows/to-row.yaml
     env:
       ROW: "Experiments"
+- takeScreenshot: tasks-headers-section
 - waitForAnimationToEnd
 - longPressOn: "Experiments"
 - assertVisible: "Rename"
@@ -170,11 +185,16 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+# Note that My tasks is scrolled to the window's middle before its + is
+# pressed, because on the folded Duo the header stood at the window's foot,
+# its + under the floating New task round, which took the press and opened
+# New task (run 46859525145, light and dark).
 - scrollUntilVisible:
     element:
       text: "My tasks"
       childOf: "My tasks, [0-9]+"
     direction: DOWN
+    centerElement: true
 - tapOn: "New section"
 - assertVisible: "Create section"
 - waitForAnimationToEnd

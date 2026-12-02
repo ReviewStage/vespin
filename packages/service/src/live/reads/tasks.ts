@@ -1,4 +1,4 @@
-import { liveKeysIn } from "@repo/database/core/live-statement";
+import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
 import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
 import { PULL_REQUEST_OF_AGENT_BRANCH } from "@repo/database/models/agent-store";
@@ -6,7 +6,9 @@ import { HANDED_SWITCH_KEY } from "@repo/database/models/handed-switch";
 import { taskMadeByRun } from "@repo/database/models/run-tasks";
 import { taskBlockedFor, taskBlockIdsFor } from "@repo/database/models/task-block-store";
 import {
+  agentReachableBy,
   agentVisibleTo,
+  chiefOfStaffOfAnother,
   taskReachableBy,
   workspacesWithTasks,
 } from "@repo/database/models/workspace-store";
@@ -134,6 +136,7 @@ type AgentRow = (typeof TASK_LIST_READ.parts.agents.row)["Encoded"];
 const starter = alias(user, "starter");
 const archiver = alias(user, "archiver");
 const assignee = alias(user, "assignee");
+const manager = alias(agentTable, "manager");
 const subTask = alias(task, "sub_task");
 
 /**
@@ -221,6 +224,9 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         ownerName: outerJoined(user.name),
         assigneeId: task.assigneeId,
         assigneeName: outerJoined(assignee.name),
+        managerAgentId: outerJoined(manager.id),
+        managerName: sql<string | null>`coalesce(${manager.title}, ${manager.model})`,
+        managerFace: outerJoined(manager.face),
         pinPosition: taskPin.position,
         status: task.status,
         priority: task.priority,
@@ -255,6 +261,11 @@ function tasksStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(taskRead, and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId)))
         .leftJoin(user, eq(user.id, task.userId))
         .leftJoin(assignee, eq(assignee.id, task.assigneeId))
+        // Note that a Manager the reader does not see, one on a teammate's own GitHub token among them, joins nothing, so the row tells them nothing of it.
+        .leftJoin(
+          manager,
+          and(eq(manager.id, task.managerAgentId), agentReachableBy(userId, manager)),
+        )
         .where(and(taskReachableBy(userId), narrowed)),
   );
 }
@@ -360,8 +371,9 @@ const PENDING_CHOICE = sql`(${conversations.nativeHanded} -> ${HANDED_SWITCH_KEY
  * from its row in `agent_sandbox`, on its agent's topic. Note that its read mark is the reader's look at a
  * Manager's chat (`agent_read`), else its start, beside the instant it last
  * said something there (`said_at`), and never marked unread by hand;
- * that a Manager carries the face it wears (`face`), which a coder's row
- * holds none of;
+ * that a Manager carries the face it wears (`face`) and the part it plays
+ * for one member (`managerRole`), which a coder's row holds none of, while
+ * the member a Chief of Staff serves stays off the wire;
  * and that the Mac's last beat is not read,
  * because a beat wakes nothing (`deviceSync`) and a window judges a Mac by
  * its own presence read.
@@ -387,6 +399,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         title: agentTable.title,
         kind: agentTable.kind,
         face: agentTable.face,
+        managerRole: agentTable.managerRole,
         brief: sql<
           AgentRow["brief"]
         >`case when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT} when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION} else ${AGENT_BRIEF.BLANK} end`,
@@ -576,8 +589,9 @@ const PENDING_APPROVALS_OF_AGENT = sql<
  * The tasks what moved could move: their own rows, the reader's pins and
  * read marks, a block either way, a follower, a plan a moved plan blocks,
  * a plan whose agent's pin moved, a plan a moved plan is or was the child
- * of, whose sub-task count it moves (`TOPIC.TASK_PARENT`), and a plan
- * naming a moved member.
+ * of, whose sub-task count it moves (`TOPIC.TASK_PARENT`), a plan
+ * naming a moved member, and a plan under a moved Manager, whose name or
+ * face it draws.
  */
 function movedPlans(moved: SyncMoved): SQL {
   const tasks = moved.keys(taskSync, task.id);
@@ -609,6 +623,7 @@ function movedPlans(moved: SyncMoved): SQL {
       sql`${task.id} in ${ofPinnedAgent}`,
       liveKeysIn(task.userId, members),
       liveKeysIn(task.assigneeId, members),
+      liveKeysIn(task.managerAgentId, moved.keys(agentSync, agentTable.id)),
     ) ?? sql`false`
   );
 }
@@ -698,6 +713,25 @@ export const TASK_LIST_TABLES = [
 ];
 
 /**
+ * The agents what moved names, by their own rows or the reader's pins, that
+ * are another member's Chief of Staff: rows the reader never held, so none
+ * is answered gone to it (`withheld`).
+ */
+function withheldAgents(userId: string, moved: SyncMoved) {
+  const named = [
+    ...moved.keys(agentSync, agentTable.id),
+    ...moved.keys(agentPinSync, agentPin.agentId),
+  ];
+
+  return liveStatementOf(
+    queryBuilder
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(and(liveKeysIn(agentTable.id, named), chiefOfStaffOfAnother(userId))),
+  );
+}
+
+/**
  * The account's task list (`tasks`): the tasks it reaches and every agent
  * of them, each with the account's pin, the names it
  * shows, and what its status is read from, woken on the account's topic
@@ -716,6 +750,8 @@ export const TASK_LIST_TABLES = [
  * they name, and narrow the agents to the one of that conversation the
  * reader reaches. Its tasks and its agents are each part's own rows, and a
  * write to its account's membership or GitHub access answers it whole.
+ * Another member's Chief of Staff is never answered gone, since the reader
+ * never held it (`withheldAgents`).
  *
  * It holds the live tasks alone (`liveTaskOf`) and their agents
  * (`liveAgentOf`), as of `liveSince`, which it binds from the clock at
@@ -757,6 +793,7 @@ export const tasksRead = bindLiveRead(TASK_LIST_READ, {
       tasks: [taskSync, { table: taskPinSync, column: taskPin.taskId }],
       agents: [agentSync, { table: agentPinSync, column: agentPin.agentId }],
     },
+    withheld: ({ userId }, moved) => ({ agents: withheldAgents(userId, moved) }),
     statements: ({ userId, liveSince }, moved) => {
       const since = instantParam(liveSince);
 

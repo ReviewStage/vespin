@@ -88,6 +88,7 @@ import {
   AGENT_BOUNDS,
   AGENT_CHAT,
   AGENT_FAILURE,
+  AGENT_KIND,
   AGENT_MACHINE,
   AGENT_PAYER,
   type AgentChat,
@@ -159,6 +160,7 @@ import {
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   githubReaching,
   type InstallationFixture,
+  listingTokenOf,
   NO_GITHUB,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
@@ -201,10 +203,11 @@ import {
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
 import { WORKSPACE_DRIVE, WorkspaceDriveFills, workspaceDriveName } from "../workspace-drive.js";
-import { consumeWorkspaceDriveBuild } from "../workspace-drive-builds.js";
+import { consumeWorkspaceDriveBuild, WorkspaceDriveBuilds } from "../workspace-drive-builds.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { turnPayerOf } from "./agent-runtime-choice.js";
+import { managerFirstBootHeld } from "./boot.js";
 import { CODER } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { reconcileAgent } from "./reconcile.js";
@@ -689,9 +692,14 @@ afterEach(() => {
 
 /** What a repository agent's sessions are composed with beside the fake Vercel: what a test does as each request reaches GitHub. */
 interface RepositoryAgentSeams {
-  readonly onGitHub?: (sent: SentToGitHub) => void | Promise<void>;
+  /** What a test does as each request reaches GitHub, and the answer it gives in the fake's place, where it gives one. */
+  readonly onGitHub?: (
+    sent: SentToGitHub,
+  ) => Response | undefined | void | Promise<Response | undefined | void>;
   /** The edge runner the machine's checkout runs on, where not this test's own. */
   readonly run?: SandboxRunner;
+  /** Whether the agent is a Manager on no task and in no repository, in the same workspace, in place of the task's coder. */
+  readonly manager?: boolean;
 }
 
 /** An account on its Claude plan with one agent on a task of the Relay repository, and its sessions over the fake Vercel given. */
@@ -709,16 +717,32 @@ const repositoryAgent = (
     const task = yield* startTask(userId, { name: "Relay", repository: RELAY_FULL_NAME });
     yield* connectWorkspaceGitHub(task.workspaceId, installation);
 
-    const started = yield* createAgent(userId, {
-      taskId: task.id,
-      idempotencyKey: "start-1",
-      model: "anthropic/claude-opus-5.5",
-      effort: "high",
-      descriptionSnapshot: "# Relay\n",
-      prompt: null,
-      repository: RELAY_FULL_NAME,
-      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-    });
+    const started = yield* createAgent(
+      userId,
+      seams.manager === true
+        ? {
+            taskId: null,
+            workspaceId: task.workspaceId,
+            idempotencyKey: "start-1",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: null,
+            prompt: null,
+            repository: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+            kind: AGENT_KIND.MANAGER,
+          }
+        : {
+            taskId: task.id,
+            idempotencyKey: "start-1",
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            descriptionSnapshot: "# Relay\n",
+            prompt: null,
+            repository: RELAY_FULL_NAME,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          },
+    );
 
     const agent = Option.getOrThrow(started).agent;
 
@@ -732,9 +756,7 @@ const repositoryAgent = (
         });
       }
 
-      await seams.onGitHub?.(sent);
-
-      return undefined;
+      return (await seams.onGitHub?.(sent)) ?? undefined;
     });
 
     // The SDK's calls of Vercel reach the same fake as the client's, through its own `fetch`.
@@ -2603,6 +2625,57 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a turn's delivery whose sandbox's get-or-create Vercel answers as gone in passing leaves its turn queued, and the delivery after it launches",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const target = { userId, conversationId: agent.conversationId };
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* runnerTook(agent.id);
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* runnerIdled({ target, sessionId: opened.sessionId, sequence: 41 }).pipe(
+          Effect.provide(api.layer),
+        );
+        // The stopped sandbox is made again on its own drive, and Vercel answers that create as not found once.
+        api.failCreate.remaining = 1;
+        // Note that the clock moves on, so the message's turn is the agent's newest.
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        const first = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(Result.isFailure(first), "the delivery is failed for the queue to deliver again");
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.QUEUED);
+
+        const again = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(again, TURN_HANDOVER.HANDED);
+        assert.equal(sandboxOfAgent(api, agent)?.status, "running");
+        assert.equal(api.commands.length, 2);
+      }),
+  );
+
+  it.effect(
     "a message sent while a turn's-end stop is under way is never taken by the runner the stop ends, and its turn's delivery resumes the sandbox and launches a runner on it",
     () =>
       Effect.gen(function* () {
@@ -4396,6 +4469,47 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a warm runner whose Manager's instructions changed since its launch is ended and relaunched for the next message, which its new launch is handed",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        sequence.next = 2;
+        // A member writes the instructions while the runner stands warm.
+        const instructions = "Triage billing bugs first.";
+
+        yield* (yield* Database)
+          .update(agentTable)
+          .set({ instructions })
+          .where(eq(agentTable.id, agent.id));
+
+        const sent = yield* sentAndDelivered(
+          sessions,
+          opened.sessionId,
+          { ...agent, instructions },
+          "Start on billing.",
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        const [first, second] = api.commands;
+        assert.ok(first !== undefined && second !== undefined);
+        assert.notEqual(first.exitCode, null);
+        assert.ok(JSON.stringify(yield* handedLines(userId, second)).includes("Start on billing."));
+      }),
+  );
+
+  it.effect(
     "a message sent while another call holds the lease waits on it where the warm runner was launched in another mode, and goes to a launch in the agent's mode",
     () =>
       Effect.gen(function* () {
@@ -5103,6 +5217,79 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a Manager in no repository opens on its own fork of its workspace's drive, claims and clones nothing, and launches with the workspace's write token standing",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const installation = ownInstallation();
+        const mints: { repositories?: unknown; permissions?: { contents?: string } }[] = [];
+
+        const { agent, sessions } = yield* repositoryAgent(api, installation, {
+          manager: true,
+          onGitHub: (sent) => {
+            if (new URL(sent.url).pathname.endsWith("/access_tokens"))
+              mints.push(JSON.parse(sent.body));
+          },
+        });
+
+        const drive = filledWorkspaceDrive(api, agent);
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const own = sandboxOfAgent(api, agent);
+        assert.equal(mountedDrive(api, own)?.forkedFrom, drive.name);
+        const ownRuns = api.runs.filter((run) => run.session === own?.currentSessionId);
+        assert.deepEqual([ownRuns.filter(isClone).length, ownRuns.filter(isClaim).length], [0, 0]);
+        // The fake mints a token for a whole installation as it does a listing's.
+        const writeHeader = `Basic ${Buffer.from(`x-access-token:${listingTokenOf(installation.id)}`).toString("base64")}`;
+        const ownPolicies = api.policies.filter((each) => each.session === own?.currentSessionId);
+
+        // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
+        const launched = ownPolicies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
+
+        assert.ok(
+          JSON.stringify(launched?.allow?.["api.github.com"] ?? null).includes(writeHeader),
+        );
+        // That token was minted for the whole installation with the write a repository's carries.
+        assert.ok(
+          mints.some(
+            (each) => each.repositories === undefined && each.permissions?.contents === "write",
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager in no repository launches where GitHub refuses its workspace's token, and a renewal GitHub refuses writes nothing over what stands",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+
+        const { agent, sessions } = yield* repositoryAgent(api, ownInstallation(), {
+          manager: true,
+          onGitHub: (sent) =>
+            new URL(sent.url).pathname.endsWith("/access_tokens") &&
+            JSON.parse(sent.body).repositories === undefined
+              ? new Response(null, { status: 503 })
+              : undefined,
+        });
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(api.commands.length, 1, "its runner started");
+        const policiesBefore = api.policies.length;
+
+        const sent = yield* sessions.send(opened.sessionId, message(agent, "And now?"));
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(api.policies.length, policiesBefore, "the refused renewal set nothing");
+      }),
+  );
+
+  it.effect(
     "a Start whose workspace's drive holds no checkout of its repository clones it whole on the fork and links it at its folder",
     () =>
       Effect.gen(function* () {
@@ -5153,6 +5340,66 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           workspaceDriveName(agent.organizationId),
         );
         assert.notEqual(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+      }),
+  );
+
+  it.effect(
+    "a Manager in no repository whose workspace's drive misses the workspace's repositories is held as its first words open it, and its build fills them and boots it on a fork of the drive",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+
+        const { agent, sessions, http } = yield* repositoryAgent(api, ownInstallation(), {
+          manager: true,
+        });
+
+        const published: string[] = [];
+
+        const fills = Layer.succeed(WorkspaceDriveFills, {
+          run: rootRunner,
+          image: Effect.succeed(IMAGE),
+        });
+
+        const first = {
+          userId: agent.userId,
+          id: randomUUID(),
+          sendKey: randomUUID(),
+          text: "What's open?",
+          line: { sender: { kind: MESSAGE_SENDER.APP } },
+        };
+
+        const held = yield* managerFirstBootHeld(sessions, agent, first).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              http,
+              fills,
+              Layer.succeed(WorkspaceDriveBuilds, {
+                publish: (built) => Effect.sync(() => void published.push(built.workspaceId)),
+              }),
+            ),
+          ),
+        );
+
+        assert.equal(held, true);
+        assert.deepEqual(published, [agent.organizationId]);
+        assert.equal(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+        // The build lands later than the hold, so the session its boot claims is newer than the hold's.
+        yield* TestClock.adjust(Duration.seconds(30));
+
+        const answer = yield* consumeWorkspaceDriveBuild(agent.organizationId, () =>
+          Effect.succeed(sessions),
+        ).pipe(Effect.provide(Layer.mergeAll(http, fills)));
+
+        assert.deepEqual(answer, { acknowledged: true });
+        assert.deepEqual(yield* workspaceDriveRepositories(agent.organizationId), [RELAY_FOLDER]);
+        assert.equal(
+          mountedDrive(api, sandboxOfAgent(api, agent))?.forkedFrom,
+          workspaceDriveName(agent.organizationId),
+        );
+        assert.notEqual(Option.getOrThrow(yield* agentBootOf(agent.id)).phase, BOOT_PHASE.BUILDING);
+        // The words the hold queued with its boot went to the runner the build booted.
+        assert.ok(JSON.stringify(yield* launchLines(api.commands[0])).includes("What's open?"));
       }),
   );
 

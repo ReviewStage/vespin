@@ -15,14 +15,14 @@ import {
 } from "./task-wire.js";
 
 /**
- * manager-overview-model.ts -- what a Manager's page lists beside its chat: the agents it started and their pull requests, the tasks it made, and how many of each stand where.
+ * manager-overview-model.ts -- what a Manager's page lists beside its chat: the agents it started and their pull requests, the tasks it is over, and how many of each stand where.
  *
  * Everything is read from what the window already follows live: the
  * workspace's tasks, the agents the list carries, and the pull request each
  * of those agents' rows names. An agent is the Manager's by its
  * `startedByAgentId`, an archived one left out, as a task leaves it out of
- * its agents; a task is the Manager's where the Manager made it (its
- * `origin`) or one of its agents works on it. Its open tasks are those not
+ * its agents; a task is the Manager's where it is under the Manager (its
+ * `manager`), the Manager made it (its `origin`), or one of its agents works on it. Its open tasks are those not
  * finished, and its done ones those finished in the last week, a canceled
  * one in neither. Each list is the newest first, its agents at work and its
  * open pull requests ahead of the rest, so what moves now leads.
@@ -72,6 +72,17 @@ export interface ManagerOverview {
   /** How many of its pull requests are open, a draft among them. */
   readonly openPullRequests: number;
 }
+
+/** Where a Manager's overview stands: its rows drawn, nothing started under a Manager named, still reading what names it, or every read that could name it failed with nothing kept to draw. */
+export const MANAGER_OVERVIEW_STANDING = {
+  ROWS: "rows",
+  NOTHING_YET: "nothing-yet",
+  READING: "reading",
+  FAILED: "failed",
+} as const;
+
+export type ManagerOverviewStanding =
+  (typeof MANAGER_OVERVIEW_STANDING)[keyof typeof MANAGER_OVERVIEW_STANDING];
 
 /** What a Manager's card says, on the panel's hover card and the iPhone's long press preview alike: the word before how long ago it last moved, where its turn ended as a turn should, and its counts' labels. */
 export const MANAGER_CARD_WORDS = {
@@ -166,7 +177,12 @@ export function managerOverview({
   const workedOn = new Set(started.map(({ task }) => task.id));
 
   const theirs = tasks
-    .filter((task) => task.origin?.agentId === managerId || workedOn.has(task.id))
+    .filter(
+      (task) =>
+        task.manager?.agentId === managerId ||
+        task.origin?.agentId === managerId ||
+        workedOn.has(task.id),
+    )
     .toSorted((a, b) => taskTime(b, TASK_ORDER.UPDATED) - taskTime(a, TASK_ORDER.UPDATED));
 
   return {
@@ -182,6 +198,32 @@ export function managerOverview({
     working: atWork.length,
     openPullRequests: open.length,
   };
+}
+
+/**
+ * Where a Manager's overview stands. Note that the rows it keeps draw
+ * whether or not the Manager itself is named, since they are read from the
+ * task list's kept windows rather than from the Manager's row, so a read of
+ * the Manager that failed never hides them; only with nothing kept does it
+ * say why, as reading while that read stands and as failed once it failed,
+ * never a spinner with no end.
+ */
+export function managerOverviewStanding({
+  overview,
+  named,
+  failed,
+}: {
+  overview: ManagerOverview;
+  named: boolean;
+  failed: boolean;
+}): ManagerOverviewStanding {
+  if (overview.agents.length > 0 || overview.pullRequests.length > 0) {
+    return MANAGER_OVERVIEW_STANDING.ROWS;
+  }
+
+  if (named) return MANAGER_OVERVIEW_STANDING.NOTHING_YET;
+
+  return failed ? MANAGER_OVERVIEW_STANDING.FAILED : MANAGER_OVERVIEW_STANDING.READING;
 }
 
 /**

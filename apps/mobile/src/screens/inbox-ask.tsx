@@ -1,5 +1,3 @@
-// inbox-ask.tsx -- the box under a thread, its open ask's controls standing inside it over the field, an answered ask's controls as the answer left them and a withdrawn or replaced ask's stepped back in the thread, and the thread's ⋯ menu: a decide's options, a do's steps with Mark done and Couldn't do it, an answer's fields, the composer that sends them with a note, replies, or starts a new thread with the agent, its empty Send a notice's Got it, and its ⋯ menu as the panel's row menu: Copy link, Mark as read or unread, Remind me, and Resolve.
-
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import {
   ASK_PRESS,
@@ -69,6 +67,7 @@ import {
   type AnswerFieldKind,
   AnswerFields,
   ArchivedNote,
+  ASK_GLYPH,
   AskActs,
   AskNote,
   type AskStep,
@@ -86,12 +85,14 @@ import {
   HeldAsk,
   MentionSuggestions,
   type MessageParts,
+  OpenAskCard,
   type PictureRef,
   ResolvableAsk,
   SkillSuggestions,
   StepList,
   SteppedBack,
   type ThreadMessage,
+  UndeliveredReply as UndeliveredAnswer,
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -99,8 +100,13 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import { messageFiles } from "../inbox/message-files.js";
-import type { ThreadFiles } from "../inbox/use-inbox.js";
-import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
+import {
+  type ThreadAnswer,
+  useThreadAnswer,
+  useThreadDraft,
+  useUndeliveredShown,
+} from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
   attachedFiles,
@@ -116,13 +122,10 @@ import { usePillField } from "../use-pill-field.js";
 import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
 
-/** The ⋯ menu a thread's bar holds. */
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
 
-/** The box's + item that attaches pictures, as an agent's composer names it. */
 const ATTACH_PHOTOS = { label: "Photos", symbol: GLYPH.ATTACH } as const;
 
-/** Each field type an answer ask names, as the card draws it. */
 const FIELD_KIND = {
   [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
   [INBOX_FIELD.NUMBER]: ANSWER_FIELD.NUMBER,
@@ -130,14 +133,6 @@ const FIELD_KIND = {
   [INBOX_FIELD.BOOLEAN]: ANSWER_FIELD.BOOLEAN,
 } as const satisfies Record<(typeof INBOX_FIELD)[keyof typeof INBOX_FIELD], AnswerFieldKind>;
 
-/**
- * What a field typed as `kind` holds once its words are `typed`: words, a
- * number where they read as one, or nothing where they are empty. Note that
- * a number's comma is read as its decimal point, since the decimal pad types
- * one in many regions, and words that read as no number are kept as typed,
- * so the box holds the answer back (`use-thread-answer.ts`) rather than send
- * it without them.
- */
 function typedValue(
   kind: AnswerFieldKind,
   typed: string | boolean,
@@ -152,25 +147,19 @@ function typedValue(
   return Number.isFinite(number) ? number : typed;
 }
 
-/** What an open ask's option media is opened and drawn by: each file's bytes as read, a page in the app or Safari, an address in Safari, and a recording the player cannot read on the web. */
 export interface OptionMediaDoors {
-  /** What a file is drawn from: a picture or a recording kept by its id, or a clip's file once read; none while on its way, and `null` where it could not be read. */
   readonly source: (attachmentId: string) => PictureRef | null | undefined;
-  /** Reads a file whose bytes could not be read again. */
   readonly retry: (attachmentId: string) => void;
   readonly openPage: (page: InboxOptionPage) => void;
   readonly openLink: (address: string) => void;
   readonly openVideoElsewhere: () => void;
-  /** The repository of what holds the thread, `owner/name`, whose GitHub pages a step's words draw as its files' chips. */
   readonly repository: string | null | undefined;
 }
 
-/** What a picture's, a recording's, and a sound clip's tile is called where its agent gave it no caption, as the CLI names each. */
 const PICTURE_WORD = "Picture";
 const RECORDING_WORD = "Recording";
 const SOUND_CLIP_WORD = "Sound clip";
 
-/** One piece of an option's media as the card draws it: a file from its bytes as read, under its caption, and a page or an address opened through `doors`. */
 function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedia {
   switch (piece.type) {
     case INBOX_OPTION_MEDIA.FILE: {
@@ -211,21 +200,18 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
   }
 }
 
-/** An option as the card draws it: its label, its detail, and its media. */
 function cardChoice(option: InboxOption, doors: OptionMediaDoors): Choice {
   const media = knownOptionMedia(option).map((piece) => cardMedia(piece, doors));
 
   return { label: option.label, detail: option.detail, media };
 }
 
-/** A do ask's step as the list draws it: its words, named by its place where it is a fence alone, and its fences' code under it, as the panel's box splits it (`stepParts`). */
 function stepOf(step: string, at: number): AskStep {
   const { say, fences } = stepParts(step);
 
   return { words: say === "" ? unnamedStep(at) : say, code: fences.map((fence) => fence.code) };
 }
 
-/** An answer ask's fields as the card draws them, each holding what `draft` gives it. */
 function cardFields(fields: readonly InboxField[], draft: InboxDraft): readonly AnswerField[] {
   return fields.map((field) => {
     const value = fieldValueOf(draft, field.label);
@@ -242,7 +228,6 @@ function cardFields(fields: readonly InboxField[], draft: InboxDraft): readonly 
   });
 }
 
-/** The files an open ask's options carry, by attachment and kind, which the thread reads beside its messages' own. */
 export function openAskFiles(item: InboxItem) {
   const ask = openAsk(item);
 
@@ -255,14 +240,12 @@ export function openAskFiles(item: InboxItem) {
   );
 }
 
-/** How an open ask's option file is read beside the thread's own: a recording, a sound clip, or a picture. */
 function askFileKind(mediaType: string) {
   if (isVideoType(mediaType)) return INBOX_MEDIA.VIDEO;
 
   return isAudioType(mediaType) ? INBOX_MEDIA.AUDIO : INBOX_MEDIA.PICTURE;
 }
 
-/** The files an open ask's options carry as the thread's files are read (`useThreadMedia`), each by its kind. */
 export function openAskMedia(item: InboxItem) {
   return openAskFiles(item).map((file) => ({
     kind: askFileKind(file.mediaType),
@@ -272,7 +255,6 @@ export function openAskMedia(item: InboxItem) {
   }));
 }
 
-/** The thread's open ask, where it stands open and this build knows it; none otherwise. */
 function openAsk(item: InboxItem) {
   if (item.status !== INBOX_STATUS.OPEN) return undefined;
   const asking = openAskOf(item.thread ?? []);
@@ -280,22 +262,12 @@ function openAsk(item: InboxItem) {
   return asking === undefined || !knownAsk(asking.ask) ? undefined : asking.ask;
 }
 
-/** Whether the open ask's controls stand over the box, which are its answer, the box's words going beside them as a note: any ask but one of words alone. */
 function controlsStand(item: InboxItem): boolean {
   const ask = openAsk(item);
 
   return ask !== undefined && (ask.type !== INBOX_ASK.ANSWER || ask.fields !== undefined);
 }
 
-/**
- * The open ask's controls, standing inside the box over its field, as the
- * panel's box holds them as its body (`inbox-answer-box.tsx`), with the ×
- * at their top end that resolves the thread without answering, as the
- * panel's question's × does, at once with Undo (`answer.resolve`). A notice
- * asking nothing has none: its Got it is the box's empty Send, as the
- * panel's is. None where nothing is asked, and an ask of words alone, whose
- * box is its answer, draws none and so no ×, as the panel's draws none.
- */
 function OpenAskControls({
   item,
   answer,
@@ -304,7 +276,6 @@ function OpenAskControls({
 }: {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer;
-  /** The draft on the box, which its picks and fields stand from. */
   readonly draft: InboxDraft;
   readonly doors: OptionMediaDoors;
 }): ReactNode {
@@ -314,48 +285,61 @@ function OpenAskControls({
 
   return (
     <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
-      <AskControls item={item} ask={ask} draft={draft} onDraft={answer.onDraft} doors={doors} />
+      <AskControls
+        item={item}
+        ask={ask}
+        draft={draft}
+        answer={answer}
+        doors={doors}
+        inPlace={false}
+      />
     </ResolvableAsk>
   );
 }
 
-/**
- * The open ask's controls as `OpenAskControls` stands them, as the panel's
- * box draws them (`inbox-ask-controls.tsx`), each attaching its answer to
- * the reply rather than sending it, and each press or pick taking it off
- * again pressed again, the box's Send sending it with the note: a decide's
- * options to pick, the recommended tagged, or its two presses where it is a
- * yes or no in other words (`decideButtons`) and they fit on one line, the
- * first going ahead and the second holding back; a do's steps to tick, each with its code under it,
- * then Mark done, which ticks every one, and Couldn't do it; or an answer's
- * fields to fill, a text field stopping at the panel's most.
- */
+function answersOnPress(ask: InboxKnownAsk): boolean {
+  if (ask.type === INBOX_ASK.DO) return true;
+
+  return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true && !optionsCarryMedia(ask);
+}
+
 function AskControls({
   item,
   ask,
   draft,
-  onDraft,
+  answer,
   doors,
+  inPlace,
 }: {
   readonly item: InboxItem;
   readonly ask: NonNullable<ReturnType<typeof openAsk>>;
   readonly draft: InboxDraft;
-  readonly onDraft: ThreadAnswer["onDraft"];
+  readonly answer: ThreadAnswer;
   readonly doors: OptionMediaDoors;
+  readonly inPlace: boolean;
 }): ReactNode {
+  const { onDraft } = answer;
+  const sends = inPlace && answersOnPress(ask);
+
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
     const recommended = recommendedLabels(ask);
+
+    const pick = (choices: readonly string[]) =>
+      sends
+        ? answer.sendAnswer(withPicks(EMPTY_INBOX_DRAFT, choices))
+        : onDraft(withPicks(draft, choices));
+
+    const picks = sends ? [] : draft.choices;
 
     const rows = (
       <ChoiceList
         choices={ask.options.map((option) => cardChoice(option, doors))}
         recommended={recommended}
-        picked={draft.choices}
+        picked={picks}
         multiple={ask.multiple === true}
-        // Note that a pick of several says so over its options, in the panel's words, since its round marks read as a pick of one until something is picked.
         title={ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
-        onChange={(choices) => onDraft(withPicks(draft, choices))}
+        onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}
         none={
@@ -372,19 +356,18 @@ function AskControls({
 
     if (!decideButtons(ask)) return rows;
 
-    // Note that a yes or no stands as its two presses only where they fit on one line, and as the same rows as any decide where they don't (`AskActs`).
     return (
       <AskActs
         rows={rows}
         acts={ask.options.map((option, at) => {
-          const picked = draft.choices.includes(option.label);
+          const picked = picks.includes(option.label);
 
           return {
             label: option.label,
             symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
             pressed: picked,
             recommended: recommended.includes(option.label),
-            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
+            onPress: () => pick(picked ? [] : [option.label]),
           };
         })}
       />
@@ -392,9 +375,8 @@ function AskControls({
   }
 
   if (ask.type === INBOX_ASK.DO) {
-    // Note that a press attaches its decision to the reply and takes it off pressed again, the box's Send sending it with the note, as the panel's presses do.
     const press = (reply: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE) =>
-      onDraft(withDoPress(ask, draft, reply));
+      sends ? answer.send({ ...draft, press: reply }) : onDraft(withDoPress(ask, draft, reply));
 
     const decision = doDecision(ask, draft);
 
@@ -439,17 +421,6 @@ function AskControls({
   );
 }
 
-/**
- * An ask that no longer waits, as the panel's settled thread stands it,
- * taking nothing, so what was asked still reads once the thread is settled:
- * an answered ask at the head of the reply that answered it, with `draft`
- * the answer it left (a decide's picks checked, a do's steps ticked, its
- * press said by the reply's stamp over it, an answer's fields as filled),
- * or a withdrawn or replaced ask on its own message, stepped back with
- * nothing picked (`HeldAskCard`). Note that an option's media stands with
- * the agent's message rather than here, since the thread draws a settled
- * ask's files there.
- */
 function SettledAskCard({
   ask,
   draft,
@@ -459,11 +430,8 @@ function SettledAskCard({
 }: {
   readonly ask: InboxKnownAsk;
   readonly draft: InboxDraft;
-  /** The thread's title, which stands as the one step of a do that names none. */
   readonly title: string;
-  /** What a link or a chip in an option's or a step's words opens with, as the open card's. */
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
-  /** What its options' media is drawn from and opened by, where the card stands for an ask still open whose message draws its media no other way, as one held for another member; none where the message draws its media itself. */
   readonly doors?: OptionMediaDoors | undefined;
 }): ReactNode {
   const linked = { repository: links.repository, onOpenLink: links.openLink };
@@ -479,7 +447,6 @@ function SettledAskCard({
         recommended={recommendedLabels(ask)}
         picked={draft.choices}
         multiple={ask.multiple === true}
-        // Note that a pick of None of these stands checked on its own row, as the open card offered it, since no option is checked.
         none={
           optionsCarryMedia(ask) ? { label: NONE_OF_THESE, picked: picksNone(draft) } : undefined
         }
@@ -503,21 +470,12 @@ function SettledAskCard({
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
 }
 
-/** What a reply draws of the answer it carries (`answeredParts`), each named, so it stands over what the reply carried before. */
 interface AnsweredParts {
   readonly answered: ThreadMessage["answered"];
   readonly stamp: ThreadMessage["stamp"];
   readonly values: ThreadMessage["values"];
 }
 
-/**
- * What a reply that answered an ask draws of its answer, as the classic
- * thread draws it wherever the reply stands, its page or a feed card: the
- * ask's card at its head, its picks checked (`SettledAskCard`), saying all
- * its stamp and values would but for a do's press, which its stamp still
- * says; and its stamp and values alone where it answered no ask with
- * controls (`answered` none).
- */
 export function answeredParts(
   message: Pick<InboxThreadMessage, "stamp" | "values">,
   answered: InboxAnsweredAsk | undefined,
@@ -546,28 +504,14 @@ export function answeredParts(
   };
 }
 
-/** What a link or a chip in an Inbox message's words, or its ask's options, opens with. */
 export type RowMessageLinks = Pick<OptionMediaDoors, "repository" | "openLink">;
 
-/** An item's files as a surface away from its thread reads them, where a video the system's player cannot read opens, and what they are read under where the surface's pictures are another owner's (`pictureScope`). */
 export interface RowFiles {
   readonly files: ThreadFiles;
   readonly openElsewhere: () => void;
   readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
 }
 
-/**
- * An Inbox item's messages, `thread` read off its row's tail
- * (`inboxThreadMessages`), each as the classic thread draws it wherever it
- * stands away from its own page, a feed's card or a Manager's thread: its
- * files over its words and the pictures its words name as their chips, read
- * through `files` (`messageFiles`), and the answer a reply carries, the
- * ask's card at its head with its picks checked (`answeredParts`). Note that
- * the latest answer is stamped, and its card read, by the ask its whole
- * thread holds (`digest.answeredAsk`), since its ask may stand before the
- * tail the row carries; `read` is the messages `thread` was read from, the
- * row's tail, or the whole thread where a page read it.
- */
 export function rowMessageParts(
   item: InboxRow,
   thread: readonly InboxThreadMessage[],
@@ -610,13 +554,6 @@ export function rowMessageParts(
   });
 }
 
-/**
- * The ask a Manager's chat message carries while it waits on another member
- * than the reader, as the panel's chat stands it under the message
- * (`ChatMessageAsk`): its controls held still, nothing picked, and whom it
- * waits on (`HeldAsk`); none where it waits on the reader, whose thread's
- * box holds it, was answered, or asks nothing this build knows.
- */
 export function heldChatAsk(
   row: InboxRow | undefined,
   readerId: string | undefined,
@@ -629,7 +566,6 @@ export function heldChatAsk(
   if (ask?.kind !== CHAT_ASK.OTHER) return undefined;
   const held = media?.(row.id);
 
-  // Note that the options' media stands on the held card, read under the ask's own item, since the chat's message draws none of it.
   const doors: OptionMediaDoors | undefined =
     held === undefined
       ? undefined
@@ -654,18 +590,87 @@ export function heldChatAsk(
   );
 }
 
-/** What a held ask's options' media is read from: its item's files, and what opens a page an option names. */
+function undeliveredWords(
+  line: UndeliveredReply,
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+): string {
+  const answers = line.answers;
+
+  const answered =
+    answers === undefined
+      ? undefined
+      : sentStamp(answers, answers.ask === asking.id ? asking.ask : undefined).words;
+
+  return [answered, line.text.trim()]
+    .filter((words) => words !== undefined && words !== "")
+    .join(" · ");
+}
+
+export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+
+export function InPlaceAsk({
+  listed,
+  readerId,
+  doors,
+  onOpenThread,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly doors: OptionMediaDoors;
+  readonly onOpenThread: () => void;
+}): ReactNode {
+  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
+  const { draft } = useThreadDraft(answer);
+  const undelivered = useUndeliveredShown(listed.item);
+  const { item } = listed;
+  const ask = openAsk(item);
+
+  if (ask === undefined || chatAskOf(item, readerId)?.kind !== CHAT_ASK.READER) return null;
+  const controls = controlsStand(item);
+
+  const acts = answersOnPress(ask)
+    ? []
+    : controls
+      ? [{ label: INBOX_BOX_WORDS.SEND, symbol: GLYPH.SEND, onPress: () => void answer.send() }]
+      : [{ label: REPLY_WORDS, symbol: GLYPH.REPLY, onPress: onOpenThread }];
+
+  return (
+    <OpenAskCard
+      glyph={ASK_GLYPH[ask.type]}
+      title={cardTitle(item.title)}
+      onOpen={onOpenThread}
+      note={answer.note}
+      replies={undelivered.lines.map((line) => (
+        <UndeliveredAnswer
+          key={line.key}
+          words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
+          line={{
+            ...undeliveredLineOf(line, answer),
+            onEdit: () => {
+              answer.editUndelivered(line.key);
+              onOpenThread();
+            },
+          }}
+        />
+      ))}
+    >
+      {controls ? (
+        <AskControls item={item} ask={ask} draft={draft} answer={answer} doors={doors} inPlace />
+      ) : null}
+      {acts.length === 0 ? null : <AskActs acts={acts} />}
+    </OpenAskCard>
+  );
+}
+
 export interface HeldAskMedia {
   readonly files: RowFiles;
   readonly openPage: OptionMediaDoors["openPage"];
 }
 
-/** A row's item, its thread as much as its digest carries, as a read of its ask takes it. */
 export function rowItem(row: InboxRow): InboxItem {
   return { ...row, thread: inboxThreadOfRow(row.digest, undefined) };
 }
 
-/** A withdrawn or replaced ask on its own message, stepped back with nothing picked, as the panel's `HeldAsk`. */
 export function HeldAskCard({
   ask,
   title,
@@ -675,7 +680,6 @@ export function HeldAskCard({
   readonly ask: InboxKnownAsk;
   readonly title: string;
   readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
-  /** What its options' media is drawn from, as `SettledAskCard` takes it. */
   readonly doors?: OptionMediaDoors | undefined;
 }) {
   return (
@@ -691,48 +695,13 @@ export function HeldAskCard({
   );
 }
 
-/** How a flow finds a feed card's box, apart from the thread page's own. */
 const CARD_TEST_IDS = {
   field: "feed-card-composer-field",
   add: "feed-card-composer-attach",
 } as const;
 
-/** A notice's empty Send, as the panel's reads Got it. */
 const GOT_IT_SEND = { label: INBOX_BOX_WORDS.GOT_IT, symbol: GLYPH.CHECK } as const;
 
-/**
- * The box under a thread: the agent's own composer, as the panel's thread
- * box is its agent box (`inbox-answer-box.tsx`), writing to the thread's
- * agent and reading off it what the agent's page reads (`useAgentBox`): the
- * + menu's Machine › and MCP servers, and Dictate before Send. Left out:
- * Stop, since an empty Send here settles a notice, as the panel leaves it out
- * of its thread box; the agent's dock and queue, since a thread is no
- * transcript; and the model chip, which stands on the agent's own page
- * alone, so a reply's pill holds the +, the field, and Dictate or Send. Its
- * line asks for a note while an ask's controls stand over it and a reply
- * otherwise, Send lit once an answer is picked; docked in a compact window,
- * or at a split view column's foot.
- * A notice waiting on the reader's nod, where opening did not settle it,
- * reads Got it on the empty box's Send, as the panel's Send does, which
- * settles it without messaging its agent, with Undo; a word or a picture
- * makes it Send again.
- * Its + attaches pictures from Photos, as the panel's box attaches files,
- * held on the thread's draft until a send carries them, each standing as
- * its marker's pill in the words, as an agent's composer stands it, and an
- * `@` offers what the thread's task can mention, a pick standing as its
- * pill (`usePillField`), a `/` its task's skills, pictures dropped on it and
- * a long paste kept on the draft as an agent's composer keeps them, a
- * Manager's thread leaving out Machine › and the servers, and holds the panel's "Send as a new thread to" the
- * thread's agent, which turns the next send into a new thread's first
- * message, its line asking to start one. Its head, inside the same glass
- * over the field, holds the open ask's controls (`OpenAskControls`), as the
- * panel's box holds them as its body, stepping aside while an `@` offers its
- * list so the list stands alone over the field, and under them what the
- * last send, the picker, or a bound said, right over the words it is about.
- * The head scrolls in place past a share of the window (`BarHead`), so a
- * long ask leaves the thread over it in reach. On an Inbox feed card it
- * stands at the card's foot (`ComposerInCard`), the same box.
- */
 export function ThreadComposer({
   item,
   answer,
@@ -744,37 +713,25 @@ export function ThreadComposer({
   replies,
 }: {
   readonly item: InboxItem;
-  /** What the open ask's option media is opened and drawn by. */
   readonly doors: OptionMediaDoors;
-  /** The workspace and task the thread stands in, whose agents, tasks, people and pages an `@` offers. */
   readonly place: {
     readonly workspaceId: string;
     readonly taskId: string | undefined;
-    /** The repository the thread's holder works on, whose files a thread on no task offers, as a Manager's own page does. */
     readonly repository: string | null;
   };
   readonly answer: ThreadAnswer;
-  /** The thread's agent's name, which the new thread's switch names. */
   readonly agentName: string;
-  /** Whether it stands at a SwiftUI column's foot, a split view's detail, rather than docked over the screen. */
   readonly inColumn?: boolean | undefined;
-  /** Whether it stands at an Inbox feed card's foot, inside the feed's SwiftUI list, rather than docked over the screen. */
   readonly inCard?: boolean | undefined;
-  /** The reader's replies that did not go, standing in its head over the ask, where the page over it draws none of them, as a Manager's chat thread draws no Inbox reply. */
   readonly replies?: ReactNode | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
-  // Note that the box reads its draft itself, so a key typed in it draws the box again and never the page around it.
   const { draft, answerReady, nods } = useThreadDraft(answer);
   const [pictureNote, setPictureNote] = useState<string | undefined>(undefined);
-  // How many picks and drops are still being read, while a send would go without their pictures.
   const [reads, setReads] = useState(0);
-  // What the composer reads off the thread's agent, read as the agent's page reads it, so the two stand alike.
   const box = useAgentBox(item.agentId, useFollowedAgent(item.agentId));
-  // Note that a thread whose agent is archived keeps its field, Unarchive standing in its head over it, as the panel's thread box says it.
   const onUnarchive = useUnarchive(item.agentId, useShownAgent(item.agentId));
 
-  // Note that the pictures picked are named and bounded against the draft as it stands when the picker answers, since a refused send may have put words and pictures back while it stood open.
   const take = (picked: Awaited<ReturnType<typeof pickPictures>>) => {
     if (picked.length === 0) return;
     let note: string | undefined;
@@ -787,7 +744,6 @@ export function ThreadComposer({
     setPictureNote(note);
   };
 
-  // Note that the pictures being read hold Send until they land on the draft, as a comment's box holds it, so a send never goes without them and leaves them on the next draft.
   const reading = <T,>(read: Promise<T>): Promise<T> => {
     setReads((count) => count + 1);
 
@@ -797,21 +753,18 @@ export function ThreadComposer({
   const attach = () => {
     reading(pickPictures(draft.attachments.length))
       .then(take)
-      // Note that a picker that did not open says so in the box's head, as a refusal does, rather than leaving the press unanswered.
       .catch((cause: unknown) => {
         console.error("The photo picker did not open.", cause);
         setPictureNote(PICKER_FAILED);
       });
   };
 
-  // Note that pictures dropped on the box, on an iPad, are taken as the picker's are, as an agent's composer takes them.
   const drop = (uris: readonly string[], unreadable: number) => {
     reading(dropPictures(uris, unreadable))
       .then(take)
       .catch((cause: unknown) => console.error("The dropped pictures were not read.", cause));
   };
 
-  // Note that a long paste is held as a text file on the thread's draft, as an agent's composer holds one, so the field takes it out of its words.
   const pasteText = (words: string): boolean => {
     const file = takePastedText(draft.attachments, words);
 
@@ -830,30 +783,23 @@ export function ThreadComposer({
     }));
   };
 
-  // The files the draft holds, by the names their markers name, each a pill in the words.
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
   const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
   const pillField = usePillField(draft.note, onNote, { attached: pictures, detach });
   const dictated = useDictation(draft.note, onNote);
-  // Note that one pick holds the newest refusal, the picker's, a send's, a dictation's, or a chip's, so an older one never hides why the last act did not go, as on the agent's page.
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
-  // Note that a `/` offers the skills of the thread's task's repository, as an agent's composer offers them, and a thread on no task, a Manager's, offers none, as the Manager's own box offers none.
   const skills = useSkillOffer(
     draft.note,
     onNote,
     place.taskId === undefined ? undefined : { taskId: place.taskId },
   );
 
-  // Note that the thread's own agent, whom the reply goes to, is left out of what an `@` offers, as on its own page, and the list steps aside while a `/` offers its skills.
   const offered = useMentionOffer({ ...place, agentId: item.agentId }, pillField.mentions);
   const mentions = skills === undefined ? offered : undefined;
 
-  // Note that the ask's controls step aside while an `@` offers its list, so the list stands alone over the field, as the agent page's capsules do, and come back as they were once a pick closes it.
-  // Note that they step aside too while the box starts a new thread, since nothing picked there goes with it, and come back as they were.
   const asks = mentions === undefined && skills === undefined && controlsStand(item) && !asNew;
 
-  // Note that the box's head holds the open ask's controls or what an `@` offers, then the newest refusal, right over the field.
   const head =
     !asks &&
     onUnarchive === undefined &&
@@ -891,18 +837,15 @@ export function ThreadComposer({
     words: draft.note,
     onWords: onNote,
     pills: pillField.pills,
-    // Note that a new thread starts from words alone, so no picked answer lights Send for one.
     sendable: !asNew && (answerReady || nods) && reads === 0,
     onSend: (typed: string) => reads === 0 && sendTyped(typed),
     sendAs: nods ? GOT_IT_SEND : undefined,
-    // Note that what a send that did not go said stands in the box's head with the pictures, beside the words it put back, as a comment's reply says it.
     head,
     dictation: dictated.dictation,
     onDropPictures: drop,
     onLongPaste: pasteText,
     addMenu: {
       actions: [{ ...ATTACH_PHOTOS, onPress: attach }],
-      // Note that a Manager's thread, on no task, offers no Machine › or servers, as the Manager's own thread box leaves out what acts on the Manager rather than on a reply.
       submenus: place.taskId === undefined ? [] : box.submenus,
       switches: [
         {
@@ -914,7 +857,6 @@ export function ThreadComposer({
     },
   };
 
-  // Note that a card's box goes by names of its own, since many cards stand beside a thread's page on an iPad.
   if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
 
   if (inColumn) return <ComposerFoot {...props} />;
@@ -922,21 +864,12 @@ export function ThreadComposer({
   return <Composer {...props} />;
 }
 
-/** What the thread's ⋯ menu acts through: its read mark, Remind me's times, and its link copied. */
 export interface ThreadMenuDoors {
   readonly onMark: (unread: boolean) => void;
   readonly remind: BarMenu;
   readonly onCopyLink: () => void;
 }
 
-/**
- * The thread's ⋯ menu, as the panel's row menu offers an item's acts
- * (`inbox-item-actions.tsx`): Copy link; Mark as read or unread, whichever
- * its mark is not; Resolve while it stands open; and Remind me's times, on
- * any thread, open or settled, as a submenu last, since a bar's menu holds
- * its submenus after its acts. A new thread with the agent stays the box's
- * own, under its +.
- */
 export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadMenuDoors): BarMenu {
   const unread = isUnread(item);
 
@@ -965,13 +898,6 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
   };
 }
 
-/**
- * A thread's main acts as a wide window's detail bar stands them, in the
- * place of Mail's Reply and Trash: its read mark, whichever the thread's is
- * not, Remind me's times as a menu, and Resolve, dimmed once the thread is settled so the bar
- * keeps its shape. The rest stay in ⋯ (`menuWithout`); a compact window's
- * stack keeps every act in ⋯.
- */
 export function threadActs(
   item: InboxItem,
   answer: ThreadAnswer,
@@ -995,7 +921,6 @@ export function threadActs(
   ];
 }
 
-/** A thread's acts while none is picked, dimmed rather than gone, as Mail's bar stands over No Message Selected. */
 export const NO_THREAD_ACTS: readonly BarAction[] = [
   {
     label: INBOX_READ_MARK.UNREAD,
@@ -1007,7 +932,6 @@ export const NO_THREAD_ACTS: readonly BarAction[] = [
   { label: RESOLVE, symbol: GLYPH.RESOLVED, disabled: true, onPress: () => undefined },
 ];
 
-/** What a reply that did not go says under its words and offers, Retry where it can go as it stands. */
 export function undeliveredLineOf(
   line: UndeliveredReply,
   answer: Pick<ThreadAnswer, "retryUndelivered" | "editUndelivered" | "deleteUndelivered">,
@@ -1024,7 +948,6 @@ export function undeliveredLineOf(
   };
 }
 
-/** What a message's reply that did not go says and offers (`undeliveredLineOf`); none for a message that went. */
 export function undeliveredOf(
   line: UndeliveredReply | undefined,
   answer: Pick<ThreadAnswer, "retryUndelivered" | "editUndelivered" | "deleteUndelivered">,

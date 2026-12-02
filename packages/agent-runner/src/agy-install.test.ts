@@ -1,7 +1,3 @@
-/**
- * agy-install.test.ts -- the install script run by `sh` against a tarball on the test's own disk: a build that matches its pin kept once and linked, and one that does not refused with nothing kept.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,18 +16,12 @@ import { type AgyInstall, agyInstallScript, agyPath } from "./agy-install.js";
 
 const folders: string[] = [];
 
-/**
- * The script runs where the agents' image does, on Linux: off it, `uname -m`
- * names no pinned build (Apple silicon's `arm64`), and BSD's `stat` takes no
- * `-c`, so a Mac runs neither case.
- */
 const LINUX = process.platform === "linux";
 
 afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-/** A tarball holding a stand-in `antigravity` in a folder of the test's own, and a pin of it that `tamper` may change. */
 function pinnedTarball(
   tamper: (build: AgyInstall["BUILDS"]["x64"]) => AgyInstall["BUILDS"]["x64"],
 ) {
@@ -70,7 +60,6 @@ it.runIf(LINUX)(
     assert.equal(first.trim(), agyPath(pin));
     assert.equal(readlinkSync(pin.LINK), agyPath(pin));
     assert.equal(execFileSync(pin.LINK, { encoding: "utf8" }), "agy 9.9.9\n");
-    // With the tarball gone, a second run still answers the kept binary.
     rmSync(join(root, "cli.tar.gz"));
     const again = execFileSync("sh", ["-c", agyInstallScript(pin)], { encoding: "utf8" });
     assert.equal(again.trim(), agyPath(pin));

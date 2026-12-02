@@ -30,15 +30,6 @@ import { ModelCatalog } from "../../providers/model-catalog.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { pressReplyButton, readReplyButtonView } from "./press.js";
 
-/**
- * A button in an agent's reply as a member reads and presses it, over a real
- * dialect: not found while its workspace has Reply buttons off, and once
- * pressed, answered to every later press, another member's included, as its
- * first press landed, without running again. Nothing here starts an agent
- * or reaches a session, so the services a press could reach are mocks that
- * answer nothing. Synthetic accounts and briefs throughout.
- */
-
 const NOW = new Date("2026-11-10T12:00:00Z");
 
 const SUITE = Layer.mergeAll(
@@ -162,7 +153,6 @@ it.layer(SUITE)("a button in an agent's reply", (it) => {
         );
 
         yield* experimentInTestWorkspace(owner, EXPERIMENT.REPLY_BUTTONS);
-        // The owner's press claimed and started its agent under the button's key, then was cut off before it settled.
         assert.ok((yield* claimReplyButtonPress(buttonId, owner, new Date(0))) !== undefined);
         const started = yield* openTaskAgent(owner, task.workspaceId, task.id);
         yield* (yield* Database)

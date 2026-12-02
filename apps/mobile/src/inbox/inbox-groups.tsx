@@ -55,9 +55,10 @@ import {
   type InboxReach,
   inboxHoldingsAt,
   inboxHoldingsOfRows,
+  openedBy,
   type PlacedInboxRow,
 } from "@repo/host/inbox-rows";
-import { heldValue, useHeldValue } from "@repo/ui-native";
+import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -74,7 +75,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
 import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
-import { useInboxRow, useInboxRows } from "./inbox-rows.js";
+import { useInboxRow, useInboxRows, useInboxRowsPlace } from "./inbox-rows.js";
 import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 /** No holder grouped: what a read before the document lands answers. */
@@ -142,7 +143,7 @@ function beyondFeedAt(
   if (reach?.kind === INBOX_REACH.WHOLE && place !== undefined)
     return selectInboxBeyondFeed(state, { older: true, place }) ?? older;
 
-  if (reach?.kind === INBOX_REACH.ATTENTION && reach.thread !== undefined)
+  if (reach !== undefined && openedBy(reach) !== undefined)
     return selectInboxHeldBeyondFeed(state) ?? older;
 
   return older;
@@ -306,6 +307,19 @@ function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): In
  */
 export function InboxAttentionProvider({ children }: { readonly children: ReactNode }) {
   const [store] = useState(() => heldValue(ATTENTION_UNREAD));
+  // Note that the read stands again on each collection the kind's rows are made in, since it outlives a sign-out, and TanStack DB refuses a live query reading the next account's collection under the name the last one's had (`useInboxRowsPlace`).
+  const place = useInboxRowsPlace();
+
+  return (
+    <InboxAttention.Provider value={store}>
+      <InboxAttentionRead key={place} store={store} />
+      {children}
+    </InboxAttention.Provider>
+  );
+}
+
+/** The read `InboxAttentionProvider` holds, written to `store` as it moves; it draws nothing. */
+function InboxAttentionRead({ store }: { readonly store: HeldValue<AttentionHeld> }) {
   const all = useGroupsOf(undefined, INBOX_ATTENTION);
   // Note that what waits is counted over the reader's sends standing too, so a reply out takes its thread off the counts at once, as the Inbox's own rows draw it.
   const drawn = useSendsDrawnOnRows(all.groups);
@@ -330,7 +344,7 @@ export function InboxAttentionProvider({ children }: { readonly children: ReactN
     return () => clearTimeout(timer);
   }, [store, all, drawn, readerId, dueTurns]);
 
-  return <InboxAttention.Provider value={store}>{children}</InboxAttention.Provider>;
+  return null;
 }
 
 /**
@@ -364,13 +378,24 @@ export function useInboxGroupsRead(
 ): InboxGroupsRead {
   const store = useContext(InboxAttention);
   const shared = reach === INBOX_ATTENTION && store !== UNSHARED;
+  // Note that what asks for attention with one thread picked beside it, as an iPad's pick reads it, holds every row the app's one read holds, so its own read stands on that one until it answers rather than drawing a list of none (`own.read`).
+  const covered = shared || (reach.kind === INBOX_REACH.ATTENTION && store !== UNSHARED);
   const own = useGroupsOf(workspaceId, shared ? undefined : reach, place);
 
   const held = useHeldValue(store, (attention) =>
-    shared ? inWorkspaceOf(attention, workspaceId) : undefined,
+    covered ? inWorkspaceOf(attention, workspaceId) : undefined,
   );
 
-  return held ?? own;
+  if (shared || !own.read) return held ?? own;
+
+  return own;
+}
+
+/** Whether `holder` is what `row` stands under: its task, or its agent where it stands on no task. */
+function holdsRow(holder: InboxAnyHolder, row: PlacedInboxRow): boolean {
+  return "task" in holder
+    ? holder.task.id === row.taskId
+    : row.taskId === null && holder.agent.id === row.agentId;
 }
 
 /**
@@ -380,14 +405,31 @@ export function useInboxGroupsRead(
  * drawn in its screen's first frame rather than once that screen's own read
  * of `reach` answers; nothing read where the phone keeps no Inbox on disk or
  * the collection holds no such row, as for a thread a link or a
- * notification opens that no list loaded.
+ * notification opens that no list loaded. Note that until the task list's
+ * rows of its holder are read for the screen, which a query of the kept
+ * list answers a moment after its first frame, the row stands under the
+ * holder the app's one read of what asks for attention already groups it
+ * under (`InboxAttentionProvider`), as the list the reader tapped drew it.
  */
 export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach): InboxGroupsRead {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const row = useInboxRow(told?.stored === true ? id : undefined);
   const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
+  const own = useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
 
-  return useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
+  const drawn = useHeldValue(useContext(InboxAttention), (attention) =>
+    row === undefined
+      ? undefined
+      : attention.all.groups.find((group) => holdsRow(group.holder, row))?.holder,
+  );
+
+  return useMemo(() => {
+    if (row === undefined || drawn === undefined || own.listed.length > 0) return own;
+    // Note that the group is made apart from the list model's kept groups (`inboxGroup`), so the attention read's own group of the holder keeps its identity.
+    const groups: readonly InboxGroup<InboxAnyHolder>[] = [{ holder: drawn, items: [row] }];
+
+    return { groups, listed: groups, read: true };
+  }, [own, row, drawn]);
 }
 
 /**

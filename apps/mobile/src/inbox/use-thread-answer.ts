@@ -275,6 +275,16 @@ function heldOf(itemId: string): HeldValue<ThreadHeld> {
   return made;
 }
 
+/** Whether an answer to the ask the message `askId` carries is still on its way on the thread: a reply carrying one, neither taken nor let go. */
+function answerOut(held: ThreadHeld, askId: string): boolean {
+  return [...held.sending].some(
+    ([key, sending]) =>
+      sending.kind === INBOX_SENDING.REPLY &&
+      sending.answers?.ask === askId &&
+      held.taken?.has(key) !== true,
+  );
+}
+
 /** What the app holds of the thread now. */
 function heldNow(itemId: string): ThreadHeld {
   return threads.get(itemId)?.read() ?? NOTHING_HELD;
@@ -619,6 +629,8 @@ export interface ThreadAnswer {
   readonly note: string | undefined;
   /** Sends what the draft holds, or the draft given, such as one Mark done was just pressed on; or says what it lacks. Answers whether it sent. */
   readonly send: (pressed?: InboxDraft) => boolean;
+  /** Sends `answer` alone as the reply, such as a decide's option pressed in place, leaving the box's draft as it stands; or says what it lacks. Answers whether it sent. */
+  readonly sendAnswer: (answer: InboxDraft) => boolean;
   /** Resolves the thread without an answer, with Undo once it went. */
   readonly resolve: () => void;
   /** Settles the notice with Got it, messaging nobody, with Undo once it went; the empty box's Send. */
@@ -661,6 +673,7 @@ export function useThreadAnswer(
   listed: {
     readonly holder: InboxAnyHolder;
     readonly item: InboxItem;
+    /** Whether the thread's kept messages are still being read, so it stands with the messages its row's digest carries. */
     readonly reading?: true;
     /** Whether the box stands where the thread was not opened, such as a feed card's. */
     readonly glance?: true;
@@ -679,8 +692,8 @@ export function useThreadAnswer(
   const asNew = useHeldValue(holding, (held) => held.asNew === true);
   const nodding = useHeldValue(holding, (held) => held.nodding);
   const notified = useHeldValue(holding, (held) => held.pressed);
+  // Note that a thread whose kept messages are still being read stands with the messages its row's digest carries (`inboxThreadOfRow`), every open ask among them, so a send, an answer, and a Got it go at once from what it holds.
   const thread = item.thread ?? [];
-  // Note that a thread whose kept messages are still being read stands with only the messages its row carries, so nothing that answers among them goes until they load.
   const reading = listed.reading === true;
   const glance = listed.glance === true;
 
@@ -784,10 +797,8 @@ export function useThreadAnswer(
     );
   };
 
-  const send = (pressed?: InboxDraft) => {
-    // Note that a send pressed before the thread's messages load holds the box as it stands, since its ask, and what an answer to it must fill, stand among them.
-    if (reading) return false;
-    const sending = pressed ?? heldNow(itemId).draft;
+  // A reply of `sending`, the box's own draft emptied as it goes where `fromBox`, or an answer pressed in place, which leaves the box as it stands.
+  const sendDraft = (sending: InboxDraft, fromBox: boolean) => {
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {
@@ -810,16 +821,26 @@ export function useThreadAnswer(
       return false;
     }
 
+    // Note that an answer pressed in place while another to the same ask is on its way is let go, so a double press sends one answer, while an ask posted since stays answerable.
+    const asked = message.answers?.ask;
+
+    if (!fromBox && asked !== undefined && answerOut(heldNow(itemId), asked)) return false;
+
     const sent = { ...message, revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined };
     // Note that the reply Edit took back, sent again as it was, goes under the key it went under, so one that landed unheard is taken once.
-    const edited = heldNow(itemId).edited;
+    const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
+
     // Note that the box lets go of what it sent at once and never takes it back.
-    hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+    if (fromBox)
+      hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
     sendReply(sent, key, Date.now());
 
     return true;
   };
+
+  const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldNow(itemId).draft, true);
+  const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
 
   const resolve = () => {
     const key = randomUUID();
@@ -905,8 +926,8 @@ export function useThreadAnswer(
   );
 
   useEffect(() => {
-    // Note that nothing is settled until the reader is known and the thread's messages are read, so neither a teammate's notice nor one whose open ask has not loaded is acknowledged.
-    if (readerId === undefined || reading || glance) return;
+    // Note that nothing is settled until the reader is known, so a teammate's notice is never acknowledged.
+    if (readerId === undefined || glance) return;
     const was = noddedOn.current;
 
     if (was !== undefined && was.id === itemId && was.revision === item.revision) return;
@@ -914,7 +935,7 @@ export function useThreadAnswer(
 
     // Note that a notice opened while its box holds a draft is left waiting until it is opened again, so a box emptied of its draft never settles it under the reader's hands.
     if (settlesOnOpen && emptyDraft(heldNow(itemId).draft)) nod(true);
-  }, [itemId, item.revision, readerId, reading, glance, settlesOnOpen]);
+  }, [itemId, item.revision, readerId, glance, settlesOnOpen]);
 
   const setAsNew = useCallback(
     (on: boolean) => hold(itemId, (was) => ({ ...was, asNew: on, note: undefined })),
@@ -1070,14 +1091,16 @@ export function useThreadAnswer(
     }));
   };
 
-  // A notification's action held for this thread, taken once and sent as though pressed here, once its messages are read, since the ask it answers stands among them.
+  // A notification's action held for this thread, taken once and sent as though pressed here, on the ask its row's digest carries until its messages load. Note that a press the digest's open ask does not answer waits for the messages rather than being dropped, since the host writes a new ask's message before its row, so the digest may still carry the ask it replaced.
   useEffect(() => {
-    if (notified === undefined || reading || glance) return;
-    hold(itemId, ({ pressed: _taken, ...was }) => was);
+    if (notified === undefined || glance) return;
     const sending = pressedDraft(thread, notified);
 
+    if (sending === undefined && reading) return;
+    hold(itemId, ({ pressed: _taken, ...was }) => was);
+
     if (sending !== undefined) send(sending);
-  }, [notified, reading, glance]);
+  }, [notified, glance, reading, item.thread]);
 
   return {
     itemId,
@@ -1090,6 +1113,7 @@ export function useThreadAnswer(
     onDraft,
     note,
     send,
+    sendAnswer,
     resolve,
     acknowledge,
     asNew,

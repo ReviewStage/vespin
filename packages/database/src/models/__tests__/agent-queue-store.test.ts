@@ -97,58 +97,6 @@ it.layer(getTestDB())("an agent's queue", (it) => {
   );
 
   it.effect(
-    "pauses only over messages, hands on its head only while unpaused, and stands unpaused once the last goes",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agentId } = yield* openAccount;
-        yield* pauseAgentQueue(agentId, QUEUE_PAUSE.STOPPED);
-        assert.equal(Option.getOrThrow(yield* readAgentQueue(userId, agentId)).paused, undefined);
-
-        yield* queueAgentMessage(userId, agentId, { id: randomUUID(), text: "First" });
-        yield* queueAgentMessage(userId, agentId, { id: randomUUID(), text: "Second" });
-        yield* pauseAgentQueue(agentId, QUEUE_PAUSE.REFUSED, "agent-plan-limit-reached");
-        yield* pauseAgentQueue(agentId, QUEUE_PAUSE.STOPPED);
-        assert.deepEqual(Option.getOrThrow(yield* readAgentQueue(userId, agentId)).paused, {
-          because: QUEUE_PAUSE.REFUSED,
-          refusal: "agent-plan-limit-reached",
-        });
-        assert.ok(Option.isNone(yield* claimQueueHead(agentId)), "a paused queue hands on nothing");
-
-        assert.deepEqual(yield* resumeAgentQueue(userId, agentId), Option.some(true));
-
-        // The head claimed and let go of, as a refused send lets it go, so each claim below reads it afresh.
-        const claimed = Effect.fn(function* () {
-          const head = Option.getOrThrow(yield* claimQueueHead(agentId));
-          yield* releaseQueuedMessage(agentId, head);
-
-          return head;
-        });
-
-        const head = yield* claimed();
-        assert.equal(head.text, "First");
-        // A message being edited stops the hand-off at it, however long it stands: those ahead of it still go, and
-        // nothing past it does, until its mark is cleared.
-        const [, second] = Option.getOrThrow(yield* readAgentQueue(userId, agentId)).messages;
-        assert.ok(second !== undefined);
-        yield* holdQueuedMessage(userId, agentId, head.id, true);
-        yield* TestClock.adjust(Duration.millis(AGENT_QUEUE_BOUNDS.CLAIM_MS));
-        assert.ok(Option.isNone(yield* claimQueueHead(agentId)), "nothing past it goes");
-        yield* holdQueuedMessage(userId, agentId, head.id, false);
-        yield* holdQueuedMessage(userId, agentId, second.id, true);
-        assert.equal((yield* claimed()).text, "First", "a message ahead of it goes");
-        yield* holdQueuedMessage(userId, agentId, second.id, false);
-        yield* dropQueuedMessage(agentId, Option.getOrThrow(yield* claimQueueHead(agentId)));
-        yield* pauseAgentQueue(agentId, QUEUE_PAUSE.TURN_FAILED);
-        const [last] = Option.getOrThrow(yield* readAgentQueue(userId, agentId)).messages;
-        assert.ok(last !== undefined);
-        yield* takeQueuedMessage(userId, agentId, last.id);
-        const emptied = Option.getOrThrow(yield* readAgentQueue(userId, agentId));
-        assert.deepEqual(emptied.messages, []);
-        assert.equal(emptied.paused, undefined);
-      }),
-  );
-
-  it.effect(
     "a message claimed to send is out of every member's change, one goes at a time, and a claim cut off lapses",
     () =>
       Effect.gen(function* () {

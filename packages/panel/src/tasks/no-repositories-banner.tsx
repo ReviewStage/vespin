@@ -31,15 +31,16 @@ import {
 } from "./repository-chip.js";
 
 /**
- * no-repositories-banner.tsx -- the card over Home's composer while the workspace reaches no repository: that it has none yet, and the press that adds one.
+ * no-repositories-banner.tsx -- the card heading the reader's Chief of Staff's chat while the workspace reaches no repository: that it has none yet, and the press that adds one.
  *
  * A teammate who accepts an invitation before the workspace's GitHub is
  * connected lands in a workspace with nothing to pick, and the repository
  * chip alone says so only once its menu is opened. So while the listing the
- * chip holds (`LIVE_READ.REPOSITORY_LISTS`) answers with no repository, Home
- * says so on a card of its own, under the card that asks for an agent where
- * one stands, since an agent holds Start and a repository does not: a task
- * may start with none. An owner or an admin is offered the press that mends
+ * chip holds (`LIVE_READ.REPOSITORY_LISTS`) answers with no repository, the
+ * Chief of Staff's chat says so on a card of its own, under the card that
+ * asks for an agent where one stands, since an agent holds Send and a
+ * repository does not: the Chief of Staff answers with none
+ * (`chief-setup.tsx`). An owner or an admin is offered the press that mends
  * it as the chip's menu offers it, Connect GitHub, Reconnect GitHub where
  * GitHub removed or suspended the App, or Choose repositories where the App
  * reaches none; a member is told whom to ask to do the same, each owner and
@@ -55,7 +56,7 @@ import {
 
 /** What the card says, worded once. */
 const NO_REPOSITORIES_COPY = {
-  TITLE: "This workspace has no repositories yet",
+  TITLE: "Add a repository so your Chief of Staff can work in your code",
   ADD_WITH_TOKEN: "Add with your token",
 } as const;
 

@@ -16,7 +16,8 @@ import {
   type LockedKind,
   writtenDocument,
 } from "@repo/features/document-blocks";
-import { markdownTreeKept } from "@repo/features/markdown-tree";
+import { drawnPictureAddresses } from "@repo/features/drawn-pictures";
+import { markdownTree, markdownTreeKept } from "@repo/features/markdown-tree";
 import { PILL_RUN, type Pill, pillRuns } from "@repo/features/pill-words";
 import {
   WRITING_BLOCK,
@@ -24,7 +25,17 @@ import {
   WRITING_SHORTCUTS,
   type WritingAction,
 } from "@repo/settings/shortcuts";
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Predicate } from "effect";
+import { Image } from "expo-image";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type NativeSyntheticEvent,
   ScrollView,
@@ -42,10 +53,12 @@ import {
 } from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { ChipMarkOf } from "./chip-mark-model.js";
+import { type DiagramDrawing, DiagramRenderer, useDiagramPictures } from "./diagram.js";
 import { editedBlocks, editedLines, type FieldLine, fieldLines } from "./document-field-model.js";
 import {
   FORMAT_ACT,
   type FormatAct,
+  MEDIA_KIND,
   type NativeCard,
   type NativeCommentAct,
   type NativeCommented,
@@ -55,13 +68,26 @@ import {
   type NativeDocumentRun,
   type NativeFormatAct,
   type NativeFormats,
+  type NativeMedia,
   type NativeOpening,
+  type NativeTable,
   type NativeToldLine,
   type NativeToldRun,
 } from "./document-field-native.js";
+import { fieldTable } from "./document-field-table.js";
 import { GLYPH, WRITING_GLYPH } from "./glyph.js";
-import { Markdown } from "./markdown.js";
+import { Markdown, type MarkdownFile, type MarkdownVideo } from "./markdown.js";
 import type { MarkdownReading } from "./markdown-model.js";
+import {
+  PICTURE_CACHE,
+  type PictureById,
+  type PictureEvents,
+  type PictureRef,
+  type PictureSource,
+  type RemotePicture,
+  usePictureEvents,
+  usePictureRef,
+} from "./picture-source.js";
 import { pillLook } from "./pill-look.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { useColors } from "./tokens/colors.js";
@@ -135,6 +161,38 @@ const FORMATS: NativeFormats = {
 /** What a picture or a line break kept as its source draws as in the words. */
 const RAW_WORDS = { PICTURE: "Picture", BREAK: "Line break" } as const;
 
+/** What a file a picture's address names is called where its words name it nothing, as the read rows' chip calls it. */
+const UNNAMED_FILE = "Attachment";
+
+/** What a Mermaid fence's diagram is called at its head, as the read rows' card heads it. */
+const DIAGRAM_HEAD = "Diagram";
+
+/** The locked blocks a field that draws media draws as they read, by their source: each Mermaid fence's code, and each table's rows. */
+interface DrawnBlocks {
+  readonly diagrams: ReadonlyMap<string, string>;
+  readonly tables: ReadonlyMap<string, NativeTable>;
+}
+
+/** No diagram asked for. */
+const NO_CODES: readonly string[] = [];
+
+/** The scheme a file the loader keeps is addressed by. */
+const FILE_SCHEME = "file://";
+
+/** No picture's or recording's source landed yet. */
+const NOTHING_LANDED: Landed = new Map();
+
+/** A picture's words in its Markdown, `![words](address)`, its escapes read. */
+const PICTURE_WORDS = /^!\[((?:\\.|[^\\\]])*)\]/u;
+
+/** How a document's pictures are drawn, as its read rows draw them (`Markdown`'s `pictureSource`, `videoAt` and `fileAt`): each address's picture, video or sound clip, or file, read apart from the words. */
+export interface DocumentMedia {
+  /** What a picture is drawn from, as the read rows' picture reads it; none while it is on its way, and `null` where it could not be read. */
+  readonly pictureSource: (written: string) => PictureRef | null | undefined;
+  readonly videoAt: (written: string) => MarkdownVideo | undefined;
+  readonly fileAt: (written: string) => MarkdownFile | undefined;
+}
+
 /** The looks the field tells back that a block's runs keep. */
 const MARKS: ReadonlySet<string> = new Set(Object.values(INLINE_MARK));
 
@@ -176,6 +234,8 @@ interface DocumentFieldProps {
   readonly keepClear?: number | undefined;
   /** Where the field takes the keyboard with its caret once it stands, read as it mounts; none leaves the keyboard alone. */
   readonly opensAt?: DocumentFieldOpening | undefined;
+  /** How the document's pictures are drawn, each as the media it names in its own line, as the read rows draw it; none draws each as a pill of its words. */
+  readonly media?: DocumentMedia | undefined;
   /** Told as the field gives up the keyboard, such as the keyboard put away or a scroll that dismissed it; never while its own link prompt holds the keyboard, after which the field takes it back. */
   readonly onBlur?: (() => void) | undefined;
   /** Comment in the edit menu on the words selected, handed their span of the Markdown the field would save now, the words they quote, and that Markdown; none where the document takes no comments. */
@@ -254,22 +314,353 @@ function cardOf(locked: LockedKind, source: string): NativeCard {
   return { source, title: CARD_TITLE[locked], detail };
 }
 
-/** A run as the native field takes it: words, a pill drawn as the panel's chip, a picture or break kept as its source as a pill of its own, or a locked block's card. */
+/** A picture's words, as its Markdown writes them. */
+function pictureWords(source: string): string {
+  return (PICTURE_WORDS.exec(source)?.[1] ?? "").replaceAll(/\\(.)/gu, "$1");
+}
+
+/** A picture's or a recording's source as the view takes it: its file or address, with the header a read of it carries; `null` where it could not be read. */
+type LandedSource = {
+  readonly uri: string;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+} | null;
+
+/** The sources the field reads itself, by address, each with how many times its source has landed anew, so a failure told of a source since replaced, as one a renewed header replaced, is known for its own. */
+type Landed = ReadonlyMap<string, { readonly source: LandedSource; readonly generation: number }>;
+
+/** A source the field reads where it stands rather than as the page hands it: one kept by its id, or a picture read under a header, which the view draws from its file. */
+interface SourceRead {
+  readonly address: string;
+  readonly source: PictureById | RemotePicture;
+  readonly picture: boolean;
+}
+
+/** What the field hands the view of its media, and the sources it reads itself, each address once. */
+interface MediaShelf {
+  readonly held: readonly NativeMedia[];
+  readonly reads: readonly SourceRead[];
+}
+
+/** Whether two landed sources are one: the same address, read under the same header. */
+function sameSource(before: LandedSource | undefined, after: LandedSource): boolean {
+  if (before === undefined || before === null || after === null) return before === after;
+  const was = before.headers ?? {};
+  const is = after.headers ?? {};
+
+  return (
+    before.uri === after.uri &&
+    Object.keys(was).length === Object.keys(is).length &&
+    Object.entries(was).every(([name, value]) => is[name] === value)
+  );
+}
+
+/** The source a picture's address names as the page hands it, a video's or a picture's. */
+function namedSource(
+  address: string,
+  media: DocumentMedia,
+): { readonly ref: PictureRef | null | undefined; readonly picture: boolean } {
+  const video = media.videoAt(address);
+
+  return video === undefined
+    ? { ref: media.pictureSource(address), picture: true }
+    : { ref: video.source, picture: false };
+}
+
+/** The source the field reads itself for an address: one kept by its id, or a picture read under a header; none where the page hands it whole, or where the address names a file. */
+function sourceRead(address: string, media: DocumentMedia): SourceRead | undefined {
+  if (media.fileAt(address) !== undefined) return undefined;
+  const { ref, picture } = namedSource(address, media);
+
+  if (ref === null || ref === undefined || Predicate.isString(ref)) return undefined;
+
+  if ("pictureId" in ref || (picture && ref.headers !== undefined)) {
+    return { address, source: ref, picture };
+  }
+
+  return undefined;
+}
+
+/** What an address is drawn from now: a file or address as the page hands it, or one the field reads itself as it landed; none while on its way, and `null` where it could not be read. */
+function drawnSource(
+  address: string,
+  media: DocumentMedia,
+  landed: Landed,
+): LandedSource | undefined {
+  const { ref } = namedSource(address, media);
+
+  if (ref === null || ref === undefined) return ref;
+
+  if (Predicate.isString(ref)) return { uri: ref };
+
+  if ("pictureId" in ref || sourceRead(address, media) !== undefined) {
+    return landed.get(address)?.source;
+  }
+
+  return ref;
+}
+
+/** What a picture's address holds as the field draws it, as the read rows' picture block reads it: a file, a video or a sound clip, then a picture, on its way, or unread. */
+function heldMedia(
+  address: string,
+  alt: string,
+  media: DocumentMedia,
+  landed: Landed,
+): NativeMedia {
+  const file = media.fileAt(address);
+
+  if (file !== undefined) {
+    const label = alt.trim() === "" ? UNNAMED_FILE : alt.trim();
+
+    return { address, kind: MEDIA_KIND.FILE, file: file.source, label, detail: file.size };
+  }
+
+  const video = media.videoAt(address);
+  const source = drawnSource(address, media, landed);
+
+  if (video !== undefined) {
+    const kind = video.audio === true ? MEDIA_KIND.AUDIO : MEDIA_KIND.VIDEO;
+    // Note that a recording its words name is called by them, as the read rows' player calls it.
+    const label = alt.trim() === "" ? video.label : alt.trim();
+
+    // Note that a recording whose file is not there yet stands on its way, and one that could not be read stands unread, as the read rows' player says.
+    if (source === undefined) return { address, kind: MEDIA_KIND.READING, label };
+
+    if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label };
+
+    // Note that one the system's player cannot play, such as a WebM, opens where it plays, as the read rows' Open in Safari does.
+    return {
+      address,
+      kind,
+      file: source.uri,
+      headers: source.headers,
+      generation: landed.get(address)?.generation,
+      label,
+      elsewhere: video.onOpenElsewhere !== undefined,
+    };
+  }
+
+  if (source === undefined) return { address, kind: MEDIA_KIND.READING, label: "" };
+
+  if (source === null) return { address, kind: MEDIA_KIND.UNREAD, label: "" };
+
+  return { address, kind: MEDIA_KIND.PICTURE, file: source.uri, label: "" };
+}
+
+/** The file the loader keeps a picture read under a header in, downloaded first where it keeps none; none where it could not be downloaded. */
+async function loaderFile(
+  source: RemotePicture,
+): Promise<{ file: string; kept: boolean } | undefined> {
+  const kept = await Image.getCachePathAsync(source.uri);
+
+  if (kept !== null) return { file: `${FILE_SCHEME}${kept}`, kept: true };
+
+  const downloaded = await Image.prefetch([source.uri], {
+    cachePolicy: "disk",
+    ...(source.headers === undefined ? undefined : { headers: { ...source.headers } }),
+  });
+
+  const file = downloaded ? await Image.getCachePathAsync(source.uri) : null;
+
+  return file === null ? undefined : { file: `${FILE_SCHEME}${file}`, kept: false };
+}
+
+/** Lands a picture read under a header as the file the loader keeps it in, telling the page's ears it drew or failed, as the loader's draw would, so it is counted and tried once more under a renewed header. */
+async function landedFile(
+  source: RemotePicture,
+  events: PictureEvents | undefined,
+): Promise<LandedSource> {
+  const landed = await loaderFile(source).catch(() => undefined);
+
+  if (landed === undefined) {
+    events?.failed(source.uri);
+
+    return null;
+  }
+
+  events?.shown(source.uri, landed.kept ? PICTURE_CACHE.DISK : PICTURE_CACHE.NONE);
+
+  return { uri: landed.file };
+}
+
+/** A source as it lands where the page hands it whole: an address as it is, and one read under a header with that header. */
+function landedAs(source: PictureSource | null): LandedSource {
+  if (source === null) return null;
+
+  return Predicate.isString(source) ? { uri: source } : source;
+}
+
+/**
+ * Reads one picture's or recording's source where the field stands, so its
+ * landing hands the field that source alone: one kept by its id is read as
+ * the page reads it where it is drawn (`usePictureRef`), and a picture read
+ * under a header is downloaded into the loader's cache and handed as its
+ * file, whose header the view reads its size from, as SwiftUI's pictures are
+ * drawn from theirs; a recording keeps its header, which the system's
+ * player sends.
+ */
+function SourceReader({
+  read,
+  onLanded,
+}: {
+  readonly read: SourceRead;
+  readonly onLanded: (address: string, source: LandedSource) => void;
+}) {
+  const events = usePictureEvents();
+  const drawn = usePictureRef(read.source);
+  const { address, picture } = read;
+
+  useEffect(() => {
+    if (drawn === undefined) return;
+
+    if (drawn === null || Predicate.isString(drawn) || !picture || drawn.headers === undefined) {
+      onLanded(address, landedAs(drawn));
+
+      return;
+    }
+
+    let live = true;
+    void landedFile(drawn, events).then((landed) => {
+      if (live) onLanded(address, landed);
+    });
+
+    return () => {
+      live = false;
+    };
+  }, [address, drawn, events, onLanded, picture]);
+
+  return null;
+}
+
+/** What a Mermaid fence's diagram stands as, by its code: its picture at its own size, its code where Mermaid could not draw it, or its well while it is drawn. */
+function heldDiagram(code: string, drawing: DiagramDrawing): NativeMedia {
+  const label = DIAGRAM_HEAD;
+
+  if (drawing === undefined)
+    return { address: code, kind: MEDIA_KIND.READING, label, detail: code };
+
+  if (drawing === null) return { address: code, kind: MEDIA_KIND.DIAGRAM, label, detail: code };
+  const { width, height } = drawing.size;
+
+  return {
+    address: code,
+    kind: MEDIA_KIND.DIAGRAM,
+    file: drawing.source,
+    label,
+    detail: code,
+    width,
+    height,
+  };
+}
+
+/**
+ * What each picture and diagram the document's blocks draw as media holds,
+ * each address once, in the order first drawn. Note that it is read from
+ * the blocks the field's lines stand on, which change only with the
+ * Markdown they were read from, never on a key, so typing hands the view
+ * none of it; a picture a key took out stands on, unread by any line.
+ */
+function blocksMedia(
+  blocks: readonly DocumentBlock[],
+  media: DocumentMedia,
+  drawn: DrawnBlocks,
+  diagramOf: (code: string) => DiagramDrawing,
+  landed: Landed,
+): MediaShelf {
+  const held = new Map<string, NativeMedia>();
+  const reads: SourceRead[] = [];
+
+  for (const block of blocks) {
+    for (const line of block.lines) {
+      for (const run of line.runs) {
+        if (run.kind !== INLINE_RUN.RAW) continue;
+        const code = drawn.diagrams.get(run.source);
+
+        if (code !== undefined) {
+          if (!held.has(code)) held.set(code, heldDiagram(code, diagramOf(code)));
+          continue;
+        }
+
+        const address = run.source.startsWith("![")
+          ? drawnPictureAddresses(run.source)[0]
+          : undefined;
+
+        if (address === undefined || held.has(address)) continue;
+        held.set(address, heldMedia(address, pictureWords(run.source), media, landed));
+        const read = sourceRead(address, media);
+
+        if (read !== undefined) reads.push(read);
+      }
+    }
+  }
+
+  return { held: [...held.values()], reads };
+}
+
+/** The fence's code a Mermaid block's source writes; none where it writes no fence. */
+function fenceCode(source: string): string | undefined {
+  const fence = markdownTree(source).children.find((node) => node.type === "code");
+
+  return fence?.type === "code" ? fence.value : undefined;
+}
+
+/** The locked blocks of `blocks` drawn as they read: each diagram's code and each table's rows, by the source the field's run keeps. */
+function drawnBlocks(blocks: readonly DocumentBlock[], reading: MarkdownReading): DrawnBlocks {
+  const diagrams = new Map<string, string>();
+  const tables = new Map<string, NativeTable>();
+
+  for (const block of blocks) {
+    if (block.kind !== BLOCK_KIND.LOCKED) continue;
+    const run = block.lines[0]?.runs[0];
+
+    if (run?.kind !== INLINE_RUN.RAW) continue;
+
+    if (block.locked === LOCKED_KIND.DIAGRAM) {
+      const code = fenceCode(run.source);
+
+      if (code !== undefined) diagrams.set(run.source, code);
+    }
+
+    if (block.locked === LOCKED_KIND.TABLE) {
+      const table = fieldTable(run.source, reading);
+
+      if (table !== undefined) tables.set(run.source, table);
+    }
+  }
+
+  return { diagrams, tables };
+}
+
+/** A run as the native field takes it: words, a pill drawn as the panel's chip, a picture, a diagram or a table drawn as it reads where the field draws media (`drawn`), a picture or break kept as its source as a pill of its own, or a locked block's card. */
 function nativeRun(
   run: InlineRun,
   line: FieldLine,
   reading: MarkdownReading,
   markOf: ChipMarkOf,
+  drawn: DrawnBlocks | undefined,
 ): NativeDocumentRun {
   if (run.kind === INLINE_RUN.WORDS) return { text: run.text, marks: run.marks, link: run.link };
 
   if (run.kind === INLINE_RUN.PILL)
     return { pill: { markdown: run.pill.markdown, ...pillLook(run.pill, reading, markOf) } };
 
-  if (line.kind === BLOCK_KIND.LOCKED)
+  if (line.kind === BLOCK_KIND.LOCKED) {
+    const code = drawn?.diagrams.get(run.source);
+
+    if (code !== undefined)
+      return { media: { source: run.source, address: code, alt: DIAGRAM_HEAD } };
+    const table = drawn?.tables.get(run.source);
+
+    if (table !== undefined) return { table };
+
     return { card: cardOf(line.locked ?? LOCKED_KIND.OTHER, run.source) };
+  }
 
   const picture = run.source.startsWith("![");
+  const address = picture && drawn !== undefined ? drawnPictureAddresses(run.source)[0] : undefined;
+
+  if (address !== undefined)
+    return { media: { source: run.source, address, alt: pictureWords(run.source) } };
+
   const words = picture ? RAW_WORDS.PICTURE : RAW_WORDS.BREAK;
 
   return {
@@ -288,6 +679,10 @@ function toldRun(run: NativeToldRun, files: ReadonlySet<string>): InlineRun {
   }
 
   if ("card" in run) return { kind: INLINE_RUN.RAW, source: run.card.source };
+
+  if ("media" in run) return { kind: INLINE_RUN.RAW, source: run.media.source };
+
+  if ("table" in run) return { kind: INLINE_RUN.RAW, source: run.table.source };
   const [only, ...rest] = pillRuns(run.pill.markdown, files);
 
   if (only?.kind === PILL_RUN.PILL && rest.length === 0)
@@ -320,17 +715,8 @@ function toldLine(line: NativeToldLine, files: ReadonlySet<string>): FieldLine {
   };
 }
 
-/**
- * A document edited as rich text, as Notion edits a page: the app's native
- * document field (`document-field-native.ts`) draws each block of the
- * Markdown with no syntax (`@repo/features/document-blocks`), a block the
- * phone cannot edit (a table, a diagram, HTML) as a card, and tells its
- * lines back after each change; the document is written from them
- * (`writtenDocument`), each untouched block as its exact source, so an
- * agent's tables and diagrams survive a phone's edit. The field fills the
- * room it is given and scrolls, its words clear of the keyboard.
- */
-export function DocumentField({
+/** The field itself, inside the renderer its diagrams are drawn through. */
+function FieldWords({
   ref,
   value,
   onChange,
@@ -344,6 +730,7 @@ export function DocumentField({
   fitsWords = false,
   keepClear,
   opensAt,
+  media,
   onBlur,
   onComment,
 }: DocumentFieldProps) {
@@ -382,6 +769,22 @@ export function DocumentField({
   // Note that a pill leads with a Manager's face where the app holds one, so the words are handed again as the marks move, as they are on each key.
   const markOf = useChipMarkOf();
 
+  // The diagrams and tables the field draws as they read, read once for each Markdown the lines stand on rather than on each key, and the diagrams' pictures, asked of the renderer around the field.
+  const drawn = useMemo(
+    () =>
+      media === undefined
+        ? undefined
+        : drawnBlocks(read, { repository, now: Date.now(), zone: readerZone() }),
+    [media, read, repository],
+  );
+
+  const codes = useMemo(
+    () => (drawn === undefined ? NO_CODES : [...drawn.diagrams.values()]),
+    [drawn],
+  );
+
+  const diagramOf = useDiagramPictures(codes);
+
   const handed = useMemo(() => {
     const reading = { repository, now: Date.now(), zone: readerZone() };
     const laid = own ? told.lines : fieldLines(read);
@@ -389,12 +792,56 @@ export function DocumentField({
     const lines = laid.map(
       (line): NativeDocumentLine => ({
         ...line,
-        runs: line.runs.map((run) => nativeRun(run, line, reading, markOf)),
+        runs: line.runs.map((run) => nativeRun(run, line, reading, markOf, drawn)),
       }),
     );
 
     return { markdown: base, value: { lines, seen } };
-  }, [own, told, read, base, repository, seen, markOf]);
+  }, [own, told, read, base, repository, seen, markOf, drawn]);
+
+  // The sources the field reads itself, by address, each landing as it is read, so one landing hands the view only what changed.
+  const [landed, setLanded] = useState(NOTHING_LANDED);
+
+  const onLanded = useCallback((address: string, source: LandedSource) => {
+    setLanded((before) => {
+      const held = before.get(address);
+
+      return held !== undefined && sameSource(held.source, source)
+        ? before
+        : new Map(before).set(address, { source, generation: (held?.generation ?? 0) + 1 });
+    });
+  }, []);
+
+  // What each picture and diagram the document draws holds, handed apart from the words, so one landing draws only it again.
+  const shelf = useMemo(
+    () =>
+      media === undefined || drawn === undefined
+        ? undefined
+        : blocksMedia(read, media, drawn, diagramOf, landed),
+    [media, drawn, read, diagramOf, landed],
+  );
+
+  const onMediaElsewhere = ({ nativeEvent }: NativeSyntheticEvent<{ readonly address: string }>) =>
+    media?.videoAt(nativeEvent.address)?.onOpenElsewhere?.();
+
+  // Note that a recording the system's player could not read under its header is told to the page as the read rows' player tells it, which reads it once more under a renewed header and stands it unread after that.
+  const pictureEvents = usePictureEvents();
+
+  // Note that a failure is told once for each source, and only for the source the field holds now, so one told of a header since renewed never stands the renewed one unread.
+  const failedOnce = useRef(new Map<string, number>());
+
+  const onMediaFailed = ({
+    nativeEvent,
+  }: NativeSyntheticEvent<{ readonly address: string; readonly generation: number }>) => {
+    const { address, generation } = nativeEvent;
+    const current = landed.get(address)?.generation ?? 0;
+    const file = shelf?.held.find((each) => each.address === address)?.file;
+
+    if (generation !== current || failedOnce.current.get(address) === generation) return;
+    failedOnce.current.set(address, generation);
+
+    if (file !== undefined) pictureEvents?.failed(file);
+  };
 
   const look = {
     text: colors.TEXT,
@@ -403,6 +850,8 @@ export function DocumentField({
     pillFill: colors.FILL_STRONG,
     pillWords: colors.TEXT,
     pillGlyph: colors.TEXT_MUTED,
+    well: colors.WELL,
+    edge: colors.CHIP_EDGE,
   };
 
   const onCaret = ({ nativeEvent }: NativeSyntheticEvent<CaretLine>) => {
@@ -566,25 +1015,54 @@ export function DocumentField({
     );
 
   return (
-    <NativeDocumentField
-      ref={native}
-      style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
-      fitsWords={fitsWords}
-      keepClear={keepClear}
-      opening={opening}
-      onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
-      value={handed.value}
-      look={look}
-      placeholder={placeholder}
-      editable={editable}
-      formats={FORMATS}
-      comment={onComment === undefined ? undefined : COMMENT_ACT}
-      onComment={onComment === undefined ? undefined : commented}
-      testID={testID}
-      onLinkAsk={onLinkAsk}
-      onCaret={onCaret}
-      onLines={onLines}
-      onFocusChange={onFocusChange}
-    />
+    <>
+      <NativeDocumentField
+        ref={native}
+        style={fitsWords ? [style, { height: height ?? FIT_LEAST }] : style}
+        fitsWords={fitsWords}
+        keepClear={keepClear}
+        opening={opening}
+        onHeight={fitsWords ? ({ nativeEvent }) => setHeight(nativeEvent.height) : undefined}
+        value={handed.value}
+        media={shelf?.held}
+        look={look}
+        placeholder={placeholder}
+        editable={editable}
+        formats={FORMATS}
+        comment={onComment === undefined ? undefined : COMMENT_ACT}
+        onComment={onComment === undefined ? undefined : commented}
+        testID={testID}
+        onLinkAsk={onLinkAsk}
+        onCaret={onCaret}
+        onLines={onLines}
+        onFocusChange={onFocusChange}
+        onMediaElsewhere={onMediaElsewhere}
+        onMediaFailed={onMediaFailed}
+      />
+      {shelf?.reads.map((each) => (
+        <SourceReader key={each.address} read={each} onLanded={onLanded} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * A document edited as rich text, as Notion edits a page: the app's native
+ * document field (`document-field-native.ts`) draws each block of the
+ * Markdown with no syntax (`@repo/features/document-blocks`), its pictures,
+ * diagrams and tables as the read rows draw them where it is handed
+ * `media`, any other block the phone cannot edit (HTML, a footnote) as a
+ * card, and tells its lines back after each change; the document is written
+ * from them (`writtenDocument`), each untouched block as its exact source,
+ * so an agent's tables and diagrams survive a phone's edit. The field fills
+ * the room it is given and scrolls, its words clear of the keyboard. Note
+ * that its diagrams are drawn through one renderer around it, which holds
+ * no web view until a diagram not drawn before asks for one.
+ */
+export function DocumentField(props: DocumentFieldProps) {
+  return (
+    <DiagramRenderer>
+      <FieldWords {...props} />
+    </DiagramRenderer>
   );
 }

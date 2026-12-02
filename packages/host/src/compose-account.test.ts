@@ -1,4 +1,4 @@
-// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source.
+// compose-account.test.ts -- session replay's answer across an account deletion and a later sign-in, and the account's access across a read and a sign-out, over the desktop's account source; and a browser tab's account steps refused rather than dying, a change during the launch's read heard, and a sign-in's count sent before the tab leaves, over the cookie source. And a picture's source asked renewed, answered by whether the header moved past the one the picture was refused under.
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
@@ -15,6 +15,7 @@ import { isRecord, type WireValue } from "@repo/wire";
 import { jsonResponse } from "@repo/wire/testing";
 import { ConfigProvider, Effect, Fiber, Layer, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { ACCOUNT_DELETE_SESSION_EXPIRED_REFUSAL } from "./acts.js";
 import { composeAccount } from "./compose-account.js";
@@ -231,7 +232,7 @@ it.effect(
 );
 
 it.effect(
-  "a picture's source carries the account's header only to screens in the host's own process, and is answered nothing elsewhere",
+  "a picture's source, and where every picture stands, carry the account's header only to screens in the host's own process, and are answered nothing elsewhere",
   () =>
     Effect.gen(function* () {
       const kernelIn = (stateRoot: string) =>
@@ -271,7 +272,105 @@ it.effect(
       assert.deepEqual(yield* window.acts.ACCOUNT_PICTURE_SOURCE(picture), {
         failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
       });
+      // Where every picture stands is answered on the same terms: the service's origin and the header to the phone alone.
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), {
+        origin: SERVICE_BASE_URL,
+        headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+      });
+      assert.deepEqual(yield* window.acts.ACCOUNT_PICTURE_HEADER(undefined), {
+        failure: PICTURE_SOURCE_FAILURE.UNOFFERED,
+      });
     }).pipe(Effect.provide([NodeFileSystem.layer, NodePath.layer])),
+);
+
+it.effect(
+  "a picture's source asked renewed always renews, answering no source where the header it was refused under still stands, as after a renewal that timed out, and whichever header has moved past it otherwise",
+  () => {
+    /** Whether the token endpoint answers; until it does, each grant runs out its deadline and its resends their window. */
+    let answering = false;
+    /** How many grants the endpoint answered, each with a pair of its own. */
+    let granted = 1;
+
+    const service: typeof globalThis.fetch = (input, init) => {
+      const request = new Request(input, init);
+
+      if (request.url !== `${ACCOUNT_BASE_URL}/oauth2/token`) return accountService(input, init);
+
+      if (answering) {
+        granted += 1;
+
+        return Promise.resolve(
+          jsonResponse({ access_token: `access-${granted}`, refresh_token: `refresh-${granted}` }),
+        );
+      }
+
+      return new Promise((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(request.signal.reason));
+      });
+    };
+
+    return Effect.gen(function* () {
+      // Note that the renewal runs on a flight of its own, outside this test's services, so it reaches the platform's fetch.
+      vi.spyOn(globalThis, "fetch").mockImplementation(service);
+
+      const phone = yield* signedInAccount({
+        kernel: hostKernelOver({
+          stateRoot: yield* temporaryDirectoryScoped("account-picture-unrenewed-"),
+          runMode: runModeFor({ capture: false, fixture: false }),
+          accountBaseUrl: ACCOUNT_BASE_URL,
+          now: () => 0,
+          createId: () => "id",
+          report: () => undefined,
+          emit: () => undefined,
+        }),
+        machine: Layer.succeed(AppIdentity, {
+          appVersion: "0.0.0-test",
+          packaged: false,
+          platform: PRODUCT_PLATFORM.IOS,
+        }),
+        screensInProcess: true,
+      });
+
+      const picture = { owner: PICTURE_OWNER.AGENT, agentId: "agent-1", pictureId: "picture-1" };
+      const uri = `${SERVICE_BASE_URL}/api/agents/agent-1/pictures/picture-1`;
+
+      const under = (token: string) => ({
+        uri,
+        headers: { authorization: `Bearer ${token}`, accept: "video/mp4" },
+      });
+
+      // A renewed ask, with a minute and more passing, past every send's deadline and the resends' window.
+      const renewed = Effect.gen(function* () {
+        const asked = yield* Effect.forkChild(
+          phone.acts.ACCOUNT_PICTURE_SOURCE({ ...picture, renew: true }),
+        );
+
+        for (let second = 0; second < 120 && asked.pollUnsafe() === undefined; second += 1) {
+          yield* Effect.promise(() => nextTurn());
+          yield* TestClock.adjust("1 second");
+        }
+
+        return yield* Fiber.join(asked);
+      });
+
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_SOURCE(picture), under("access-1"));
+      assert.deepEqual(yield* renewed, { failure: PICTURE_SOURCE_FAILURE.UNRENEWED });
+
+      // Another call renews the account, and the picture still renews, since that header may have lapsed since.
+      answering = true;
+      yield* phone.session.token.refreshAccount();
+      assert.deepEqual(yield* renewed, under("access-3"));
+
+      // Another call renews it again, and the picture's own renewal times out: it is answered that header.
+      yield* phone.session.token.refreshAccount();
+      answering = false;
+      assert.deepEqual(yield* renewed, under("access-4"));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
+      Effect.provideService(FetchHttpClient.Fetch, service),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    );
+  },
 );
 
 it.effect("a sign-in after a deletion in the same run lets session replay record again", () =>

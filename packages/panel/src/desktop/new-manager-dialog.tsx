@@ -3,16 +3,16 @@
  *
  * A Manager is an agent of kind `manager` on no task that its workspace
  * shares (`manager-wire.ts`). The card asks its name, kept as typed, since
- * no generated title ever replaces a Manager's; the repositories it works
- * in, none or more, picked from New task's own list (`RepositoriesChip`),
- * the first its checkout, which stands on New task's own default until a
- * pick (`repository-default.ts`), or No repository, as a task may start in none; its Face, a well hanging the app's icon
+ * no generated title ever replaces a Manager's; its Face, a well hanging the app's icon
  * picker over every face (`ManagerFaceWell`), none picked until a press, so
  * the service picks one no other Manager of the workspace wears unless the
  * member picks one, which then stands whoever else wears it; its Machine, where it runs, New task's
  * Runs on chip on the member's last pick (`runs-on.tsx`); and its model and effort, the
- * agent box's model chip on the account's default until one is picked. It
- * asks no charter: the Manager introduces itself on its first turn. Create
+ * agent box's model chip on the account's default until one is picked; and
+ * its Instructions, folded away until opened, which its every turn carries,
+ * none where they are left empty. The Manager introduces itself on its
+ * first turn, and asks no repositories, since every Manager works in its
+ * workspace's. Create
  * makes it in the sidebar's workspace (`AGENTS_CREATE_MANAGER`), which the
  * live task list then carries to the Managers list, and opens the new Manager's page; a refusal stands
  * in the card saying why, with what was picked kept for another try, under
@@ -40,15 +40,21 @@ import {
   CHIP_LOOK,
   CHIP_WIDTH,
   DIALOG_TONE,
+  DISCLOSURE_BODY,
   Dialog,
   DialogActions,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   ErrorState,
   FormField,
   Spinner,
   Stack,
+  TextArea,
   TextField,
   useConfirmDialog,
 } from "@repo/ui";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -58,8 +64,6 @@ import { refusedWith, useConfirmAct } from "../confirm-act.js";
 import { confirmFailure, unreadShown } from "../failure-report.js";
 import { modelsRunOn } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
-import { CHIP_PLACE, RepositoriesChip, type RepositoryChooser } from "../tasks/repository-chip.js";
-import { useRepositoryDefault } from "../tasks/repository-default.js";
 import {
   NewTaskRunsOnChip,
   newTaskRunsOn,
@@ -78,9 +82,8 @@ export const NEW_MANAGER = "New Manager";
 /** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
-/** What the card says where Create is pressed with no name, or with no repository picked and none to default to. */
+/** What the card says where Create is pressed with no name. */
 const NAME_ASKED = "Name the Manager.";
-const REPOSITORY_ASKED = "Choose a repository for the Manager, or No repository.";
 
 /** What a refused Create says, by why: a Start's words, but for the refusals a Manager's Create means otherwise. */
 function createFailureWords(failure: AgentCallFailure): string {
@@ -111,6 +114,13 @@ const CARD_WORDS = {
 const FACE_PICKED_FOR_YOU =
   "One no other Manager here wears is picked for you, unless you choose one.";
 
+/** What the folded Instructions field says: its fold's line, its name, and what it holds while empty. */
+const INSTRUCTIONS_WORDS = {
+  SUMMARY: "Instructions (optional)",
+  LABEL: "Instructions",
+  PLACEHOLDER: "What it owns, how it works, who to ask…",
+} as const;
+
 /** What a Manager's card draws its Model row from: the choice standing, how it changes, and the catalog it is picked from. */
 export interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
@@ -127,7 +137,7 @@ export interface ManagerCardModel {
 }
 
 /**
- * New Manager's card: its Name, its Face, its Repositories, its Machine,
+ * New Manager's card: its Name, its Face, its Machine,
  * and its Model, in that order, the order a Manager's Settings lists them
  * in too, so a field added to a Manager slots in at the same place in both.
  */
@@ -136,9 +146,9 @@ function ManagerCard({
   field,
   name,
   face,
-  repositories,
   machine,
   model,
+  instructions,
 }: {
   form: FormDialog;
   field: React.RefObject<HTMLInputElement | null>;
@@ -148,20 +158,14 @@ function ManagerCard({
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
   };
-  repositories: {
-    readonly values: readonly string[];
-    readonly chooser: RepositoryChooser;
-    readonly onToggle: (repository: string) => void;
-    readonly onListed?: ((repositories: readonly string[]) => void) | undefined;
-    readonly onClear: () => void;
-    readonly owed: boolean;
-  };
   machine: {
     readonly devices: readonly MacOffer[];
     readonly device: MacOffer | undefined;
     readonly onChoose: (deviceId: string | undefined) => void;
   };
   model: ManagerCardModel;
+  /** The instructions typed, empty for none, and how typing changes them. */
+  instructions: { readonly value: string; readonly onChange: (next: string) => void };
 }): React.JSX.Element {
   const words = CARD_WORDS;
   const [facePicking, setFacePicking] = useState(false);
@@ -218,21 +222,6 @@ function ManagerCard({
             />
           )}
         </FormField>
-        <FormField label="Repositories">
-          {(control) => (
-            <RepositoriesChip
-              place={CHIP_PLACE.FIELD}
-              width={CHIP_WIDTH.FIELD}
-              describedBy={control["aria-describedby"]}
-              values={repositories.values}
-              chooser={repositories.chooser}
-              onToggle={repositories.onToggle}
-              onListed={repositories.onListed}
-              onClear={repositories.onClear}
-              owed={repositories.owed}
-            />
-          )}
-        </FormField>
         <FormField label="Machine">
           {() => (
             <NewTaskRunsOnChip
@@ -271,6 +260,23 @@ function ManagerCard({
             )
           }
         </FormField>
+        <Disclosure>
+          <DisclosureSummary>{INSTRUCTIONS_WORDS.SUMMARY}</DisclosureSummary>
+          <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+            <ReplayMask>
+              <TextArea
+                label={INSTRUCTIONS_WORDS.LABEL}
+                placeholder={INSTRUCTIONS_WORDS.PLACEHOLDER}
+                maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+                disabled={form.settling}
+                value={instructions.value}
+                onChange={instructions.onChange}
+                rows={4}
+                grow
+              />
+            </ReplayMask>
+          </DisclosureBody>
+        </Disclosure>
       </Stack>
     </Dialog>
   );
@@ -294,16 +300,9 @@ export function useNewManagerDialog({
   const { newTask } = tasks;
   const workspaceId = tasks.workspace?.id;
   const [name, setName] = useState("");
-  const chooser = newTask.repositoriesIn(workspaceId);
-  const workspace = newTask.workspaces.find((each) => each.id === workspaceId);
-  // Note that the first repository stands on New task's own default until a pick, and the rest are picked.
-  const repositoryDefault = useRepositoryDefault(chooser, workspace, undefined);
-  const [picks, setPicks] = useState<readonly string[] | undefined>(undefined);
   const [picked, setPicked] = useState<ModelChoice | undefined>(undefined);
   const [face, setFace] = useState<ManagerFace | undefined>(undefined);
-
-  const repositories =
-    picks ?? (repositoryDefault.repository === null ? [] : [repositoryDefault.repository]);
+  const [instructions, setInstructions] = useState("");
 
   const field = useRef<HTMLInputElement | null>(null);
   // Note that one key stands for each request, so a Create sent again unchanged after no answer makes one Manager.
@@ -337,9 +336,6 @@ export function useNewManagerDialog({
 
       if (trimmed === "") return refused(NAME_ASKED);
 
-      // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, since a list still read or refreshed may name one yet.
-      if (picks === undefined && repositories.length === 0) return refused(REPOSITORY_ASKED);
-
       if (workspaceId === undefined || choice === undefined) {
         return refused(createFailureWords(AGENT_CALL_FAILURE.UNANSWERED));
       }
@@ -356,12 +352,13 @@ export function useNewManagerDialog({
         idempotencyKey: key.current,
         workspaceId,
         name: trimmed,
-        repositories,
         runsOn,
         model: choice.model,
         effort: choice.effort,
         // Note that a face is sent only once picked, so one left alone is the service's pick.
         ...(face === undefined ? undefined : { face }),
+        // Note that instructions are sent only once typed, so a Manager made without them keeps none.
+        ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       });
 
       if (!("agent" in answer)) return refused(createFailureWords(answer.failure));
@@ -398,17 +395,6 @@ export function useNewManagerDialog({
     if (confirm.rejection !== undefined) confirm.ask();
   };
 
-  const toggle = (repository: string) => {
-    const wanted = repository.toLowerCase();
-
-    setPicks(
-      repositories.some((each) => each.toLowerCase() === wanted)
-        ? repositories.filter((each) => each.toLowerCase() !== wanted)
-        : [...repositories, repository],
-    );
-    changed();
-  };
-
   const dialog = (
     <ManagerCard
       form={form}
@@ -426,18 +412,6 @@ export function useNewManagerDialog({
           setFace(next);
           changed();
         },
-      }}
-      repositories={{
-        values: repositories,
-        chooser,
-        onToggle: toggle,
-        onListed: repositoryDefault.onListed,
-        onClear: () => {
-          setPicks([]);
-          changed();
-        },
-        // Note that no pick over a default of none owes one, so the chip asks for it rather than reading No repository.
-        owed: picks === undefined && repositoryDefault.repository === null,
       }}
       machine={{
         devices,
@@ -459,6 +433,13 @@ export function useNewManagerDialog({
         readModels: newTask.readModels,
         defaultRead: drawnDefault,
       }}
+      instructions={{
+        value: instructions,
+        onChange: (next) => {
+          setInstructions(next);
+          changed();
+        },
+      }}
     />
   );
 
@@ -468,9 +449,9 @@ export function useNewManagerDialog({
       sentOn.current = undefined;
       setOpenedOn(modelsRead.generation);
       setName("");
-      setPicks(undefined);
       setPicked(undefined);
       setFace(undefined);
+      setInstructions("");
       // Note that the devices and the catalog are read as the card opens, so Machine and Model list them as they stand.
       newTask.readModels();
       confirm.ask();

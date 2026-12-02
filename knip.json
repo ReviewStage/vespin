@@ -7,7 +7,8 @@
       "entry": [
         "scripts/vercel-deployed-paths.mjs",
         "scripts/test-durations.mjs",
-        "scripts/tsconfig-references.mjs"
+        "scripts/tsconfig-references.mjs",
+        "scripts/maestro-launch-waits.mjs"
       ],
       "project": ["scripts/**"]
     },
@@ -121,6 +122,10 @@
     "tools/oxlint/vespin": {
       "entry": ["index.ts", "repository-guard.ts"],
       "project": ["**/*.ts"]
+    },
+    "tools/strip-comments": {
+      "entry": ["src/cli.ts", "src/rules.ts", "src/tree-sitter-read.ts"],
+      "project": ["src/**", "tests/**"]
     },
     "tools/polish": {
       "entry": ["polish-shots.ts"],

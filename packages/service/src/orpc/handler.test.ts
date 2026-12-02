@@ -1,16 +1,3 @@
-/**
- * handler.test.ts -- an oRPC procedure answers the bytes an old route group answered.
- *
- * The handler's proof that an oRPC procedure answers the bytes an old route
- * group answered: the same request is put to a test-only router behind
- * `hostedFetch` and to an `HttpRouter` group answering the same value the
- * way the old groups did, and the two answers are compared whole: status,
- * the two headers a caller reads, and the body's bytes. The cases are the
- * ones a later resource copies: an answer whose wire schema transforms (a
- * date the wire carries as text, an id folded to lower case), a refusal
- * carrying more than its slug, an input its schema refuses, and a defect.
- */
-
 import assert from "node:assert/strict";
 import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { HOST_WIRE } from "@repo/features/host-wire";
@@ -49,10 +36,8 @@ const LIMITED_PATH = "/api/test/limited";
 const DECLARED_PATH = "/api/test/declared";
 const UNDECLARED_PATH = "/api/test/undeclared";
 
-/** A small cap of the capped procedure's own, in bytes, well under the handler's ceiling. */
 const CAP = 64;
 
-/** A wire answer whose `Type` is not its `Encoded`: a date carried as ISO text, and an id read folded to lower case. */
 const whenSchema = Schema.Struct({
   id: Schema.String.pipe(Schema.decodeTo(Schema.String, SchemaTransformation.toLowerCase())),
   at: Schema.DateFromString,
@@ -115,8 +100,9 @@ const test = implement(testContract).$context<HostedContext>();
 const ITEM_PATH = "/api/test/item";
 const BEAT_PATH = "/api/test/beat";
 const FRAME_PATH = "/api/test/frame";
+const ACCESS_PATH = "/api/test/access";
+const SUPPORT_ACCESS_PATH = "/api/test/support-access";
 
-/** Procedures under the names the handler serves a request naming no client by, and one beside them it refuses one. */
 const unnamedContract = {
   item: oc
     .meta(openapi({ method: HTTP_METHOD.GET, path: ITEM_PATH }))
@@ -131,6 +117,16 @@ const unnamedContract = {
       .meta(openapi({ method: HTTP_METHOD.GET, path: FRAME_PATH }))
       .output(Schema.flip(itemSchema)),
   },
+  account: {
+    access: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: ACCESS_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
+  supportAccess: {
+    grant: oc
+      .meta(openapi({ method: HTTP_METHOD.GET, path: SUPPORT_ACCESS_PATH }))
+      .output(Schema.flip(itemSchema)),
+  },
 };
 
 const unnamed = implement(unnamedContract).$context<HostedContext>();
@@ -139,6 +135,8 @@ const unnamedRouter = unnamed.router({
   item: unnamed.item.handler(() => ({ name: "item" })),
   deviceAgents: { beat: unnamed.deviceAgents.beat.handler(() => ({ name: "beat" })) },
   taskFiles: { pageFrame: unnamed.taskFiles.pageFrame.handler(() => ({ name: "frame" })) },
+  account: { access: unnamed.account.access.handler(() => ({ name: "access" })) },
+  supportAccess: { grant: unnamed.supportAccess.grant.handler(() => ({ name: "grant" })) },
 });
 
 const testRouter = test.router({
@@ -162,7 +160,6 @@ const testRouter = test.router({
   }),
 });
 
-/** The route groups' way of answering the same values: `hostedJsonResponse`, `hostedRefusing`, and a defect left to the platform. */
 const oldGroup = Layer.mergeAll(
   HttpRouter.add(
     HTTP_METHOD.GET,
@@ -215,7 +212,6 @@ const read = (response: Response) =>
     }),
   );
 
-/** The same request answered by the oRPC router and by the old group. */
 const bothAnswer = (
   init: { path: string; method?: string; body?: string },
   // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
@@ -421,7 +417,7 @@ it.effect(
 );
 
 it.effect(
-  "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version and a page's frame",
+  "a request naming no client is refused a procedure as needing an update, but for a host daemon naming its version, a page's frame, and a call v0.45.0 makes unnamed",
   () =>
     Effect.gen(function* () {
       // SAFETY: the test procedures yield no service, so an empty context stands in for the web runtime's.
@@ -443,10 +439,14 @@ it.effect(
           (yield* answered(BEAT_PATH)).status,
           (yield* answered(BEAT_PATH, { [HOST_WIRE.VERSION_HEADER]: "0.16.0" })).status,
           (yield* answered(FRAME_PATH)).status,
+          (yield* answered(ACCESS_PATH)).status,
+          (yield* answered(SUPPORT_ACCESS_PATH)).status,
           (yield* answered("/api/test/nowhere")).status,
         ],
         [
           HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
+          HOSTED_HTTP_STATUS.OK,
+          HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.OK,
           HOSTED_HTTP_STATUS.NOT_FOUND,
@@ -492,14 +492,12 @@ it.effect(
     }),
 );
 
-/** A JSON body of exactly `bytes` bytes naming an item, its name padded to fit. */
 const itemBodyOf = (bytes: number): string => {
   const frame = JSON.stringify({ name: "" }).length;
 
   return JSON.stringify({ name: "x".repeat(bytes - frame) });
 };
 
-/** A body sent in chunks of at most `chunkBytes`, as a chunked upload arrives, with no length stated. */
 const chunkedBody = (text: string, chunkBytes: number): ReadableStream<Uint8Array> => {
   const bytes = new TextEncoder().encode(text);
 
@@ -514,7 +512,6 @@ const chunkedBody = (text: string, chunkBytes: number): ReadableStream<Uint8Arra
   });
 };
 
-/** The capped procedure's answer to a POST of the body given, under the headers given beside its JSON type. */
 const cappedAnswer = (
   body: string | ReadableStream<Uint8Array>,
   headers: Record<string, string> = {},

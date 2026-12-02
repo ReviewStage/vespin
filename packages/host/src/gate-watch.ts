@@ -6,6 +6,10 @@ import { Context } from "effect";
 export const GATE_STEP = {
   /** The account's preferences reconciled and its access read. */
   ACCESS: "access",
+  /** The account's local store opened, with its refused messages and waiting writes laid back. */
+  LOCAL: "local",
+  /** The small kept lists laid: the workspaces, the account's own asks, and the automations. */
+  LAID: "laid",
   /** The task list opened: its kept rows stood and its follow begun. */
   TASKS: "tasks",
   /** The workspaces opened. */

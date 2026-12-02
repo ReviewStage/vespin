@@ -1,37 +1,14 @@
-/**
- * bridge.ts -- the bridges a tunnel reaches in an agent's sandbox, by kind: the script each runs in the sandbox's PTY.
- *
- * A bridge is one Node script run in the running sandbox session's PTY,
- * as the agent's browser bridge is (`agents/browser/sandbox-browser.ts`):
- * it puts the PTY in raw mode, so nothing it is sent is echoed, buffered
- * by line, or read as a signal, says it is ready, and from then on speaks
- * the tunnel's channel frames (`@repo/features/sandbox-tunnel-wire`) one
- * JSON line each way. A PTY is not binary-safe, so a channel's bytes cross
- * base64-encoded, and a line is JSON, which holds no raw line break; the
- * PTY may still turn a written `\n` into `\r\n`, which each reader drops.
- *
- * The port bridge opens a TCP connection to the port on the sandbox's
- * loopback for each channel opened, closes the connection when its channel
- * closes and the channel when its connection does, and closes a channel
- * whose port nothing listens on as refused. The mirror bridge
- * (`mirror-bridge.ts`) runs at the agent's checkout and sends its files to
- * the Mac on the one channel the Mac opens.
- */
-
 import { TUNNEL_KIND } from "@repo/features/sandbox-tunnel-wire";
 import type { CommandAsk } from "@repo/sandbox";
 import { CODER } from "../agents/coder-host/bounds.js";
 import { MIRROR_BRIDGE_SOURCE } from "./mirror-bridge.js";
 
-/** A bridge a tunnel asks for: its kind, and the argument that kind takes. */
 export type TunnelBridge =
   | { readonly kind: typeof TUNNEL_KIND.PORT_FORWARD; readonly port: number }
   | { readonly kind: typeof TUNNEL_KIND.MIRROR };
 
-/** The bridge's own word, a line with a `bridge` key: ready, from then on speaking frames, or failed at the step it names, as it exits. */
 export const TUNNEL_BRIDGE_WORD = { KEY: "bridge", READY: "ready", FAILED: "failed" } as const;
 
-/** The port bridge, as Node runs it with the port as its one argument. */
 export const PORT_BRIDGE_SOURCE = `"use strict";
 const net = require("node:net");
 const port = Number(process.argv[1]);
@@ -83,7 +60,6 @@ process.stdin.on("end", () => {
 say({ bridge: "ready" });
 `;
 
-/** A bridge's source and its one argument: the port it forwards, or the checkout it mirrors. */
 function scriptOf(bridge: TunnelBridge): readonly [string, string] {
   switch (bridge.kind) {
     case TUNNEL_KIND.PORT_FORWARD:
@@ -93,7 +69,6 @@ function scriptOf(bridge: TunnelBridge): readonly [string, string] {
   }
 }
 
-/** The bridge a tunnel asks for, as the PTY's start frame runs it: Node, its source inline. */
 export function tunnelBridge(bridge: TunnelBridge): CommandAsk {
   return {
     command: "node",

@@ -1,36 +1,3 @@
-/**
- * chatgpt-device-login.ts -- connecting an account's ChatGPT plan through Codex's own device-code login, run by the service one step at a time as the panel asks.
- *
- * Codex's device-code login works on every plan that has Codex, Business
- * included. The service runs it as Codex runs it: a start asks
- * OpenAI for a user code under Codex's client, and the account enters it
- * at OpenAI's verification page; each poll asks OpenAI once whether the
- * code was entered (a 403 or a 404 is still pending), and once it was,
- * exchanges the authorization code OpenAI answered, with the PKCE verifier
- * it answered beside it, for the account's tokens. A Vercel function lives
- * too briefly to wait out the fifteen minutes a code stands, so the panel
- * drives the polling.
- *
- * The device authorization and its user code, which together claim the
- * sign-in, stay on the service, sealed on the pending login
- * (`@repo/database/models/chatgpt-device-login-store`), and the panel holds
- * only the login's opaque id. A poll runs under the login's row lock, so two
- * polls at once never exchange one authorization code twice, and a settled
- * login answers how it settled to every poll after.
- *
- * A login is kept only once its ID token checks out against OpenAI's
- * published keys under Codex's client (`verifyCodexDeviceIdToken`), and it
- * is kept on one of the account's `chatgpt_oauth` rows: the one signed in
- * as the same email where it holds one, else a new one at the bottom of the
- * account's order where the login was started to add one, else its first,
- * so payer choice, statuses, limits, and the sweep read it as they read any. An exchange is never retried: a lost answer may have
- * spent the code, so it settles the login refused, and the account starts
- * again.
- *
- * A failure is answered as one of a fixed set, and no token, code, or
- * OpenAI's words are ever logged or answered.
- */
-
 import { randomUUID } from "node:crypto";
 import {
   beginChatGptDeviceLogin,
@@ -64,22 +31,17 @@ import {
   verifyCodexDeviceIdToken,
 } from "./chatgpt-credentials.js";
 
-/** How long OpenAI takes a user code, as Codex gives up after it. */
 const DEVICE_CODE_LIFETIME = Duration.minutes(15);
 
-/** How often the panel polls where OpenAI named no interval, and the least it is told to wait between polls. */
 const POLL_INTERVAL_SECONDS = { DEFAULT: 5, MIN: 1 } as const;
 
-/** The statuses a code poll answers that say the code is not entered yet, as Codex reads them. */
 const PENDING_STATUSES: ReadonlySet<number> = new Set([
   HTTP_STATUS.FORBIDDEN,
   HTTP_STATUS.NOT_FOUND,
 ]);
 
-/** The bounds of a success, and where a server's own failure begins. */
 const STATUS_RANGE = { OK_MIN: 200, OK_MAX: 299, SERVER_ERROR: 500 } as const;
 
-/** OpenAI's answer to a user-code request, as Codex reads it: its interval a string of seconds. */
 const UserCodeAnswerSchema = Schema.Struct({
   device_auth_id: Schema.NonEmptyString,
   user_code: Schema.optionalKey(Schema.NonEmptyString),
@@ -87,14 +49,12 @@ const UserCodeAnswerSchema = Schema.Struct({
   interval: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
 });
 
-/** OpenAI's answer once the code was entered: the authorization code and the PKCE pair it was issued for. */
 const CodeAnswerSchema = Schema.Struct({
   authorization_code: Schema.NonEmptyString,
   code_challenge: Schema.String,
   code_verifier: Schema.NonEmptyString,
 });
 
-/** The token endpoint's answer to the exchange, as far as it is read. */
 const ExchangeAnswerSchema = Schema.Struct({
   access_token: Schema.NonEmptyString,
   refresh_token: Schema.NonEmptyString,
@@ -102,18 +62,15 @@ const ExchangeAnswerSchema = Schema.Struct({
   expires_in: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))),
 });
 
-/** What a pending login's seal holds, as JSON: the two values that together claim the sign-in. */
 const DeviceCodesJson = Schema.fromJsonString(
   Schema.Struct({ deviceAuthId: Schema.String, userCode: Schema.String }),
 );
 
-/** What a poll answers: how the login stands, and whether this poll is the one that connected it. */
 interface ChatGptDevicePoll {
   readonly outcome: ChatGptDeviceLoginOutcome;
   readonly connectedNow: boolean;
 }
 
-/** The seconds OpenAI named between polls, or the default where it named none that reads as a count. */
 function intervalOf(interval: string | number | undefined): number {
   const seconds = Predicate.isString(interval) ? Number(interval.trim()) : interval;
 
@@ -127,13 +84,6 @@ function intervalOf(interval: string | number | undefined): number {
 const succeeded = (status: number) =>
   status >= STATUS_RANGE.OK_MIN && status <= STATUS_RANGE.OK_MAX;
 
-/**
- * Begins a device-code connection for the account: asks OpenAI for a user
- * code under Codex's client and keeps what claims the sign-in sealed on a
- * pending login of its own, beside any the account holds, which adds a
- * subscription where `add` says to rather than replacing its first. None
- * where OpenAI could not be asked or answered no code.
- */
 export const startChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   ring: KeyRing,
@@ -173,17 +123,10 @@ export const startChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(functio
   return Option.some(start);
 });
 
-/**
- * The account's tokens for an entered code: the authorization code
- * exchanged under Codex's client with the verifier OpenAI answered beside
- * it, in the form Codex sends, and its ID token checked. Settles where it
- * cannot, since an exchange is never sent twice.
- */
 const exchangeCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   code: typeof CodeAnswerSchema.Type,
   cache: ChatGptSigningKeys,
 ) {
-  // The authorization code and its verifier are revealed here alone, into the one form OpenAI reads them from.
   const answered = yield* postToOpenAi(CODEX_DEVICE_OAUTH.TOKEN_URL, {
     form: {
       grant_type: "authorization_code",
@@ -222,14 +165,6 @@ const exchangeCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/**
- * One check of the account's device-code login, under its row's lock: how
- * it settled, where it did; expired once its code lapsed; still pending
- * while OpenAI says the code is not entered, or could not answer; and
- * otherwise connected, its credentials kept on one of the account's
- * ChatGPT rows as the module's header says, or refused. A login that is not the account's, or no longer stands, reads
- * as canceled.
- */
 export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: DeviceLoginOwner,
   ring: KeyRing,
@@ -264,7 +199,6 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
 
       if (Option.isNone(codes)) return yield* settle(CHATGPT_DEVICE_LOGIN.REFUSED);
 
-      // The device authorization and its code are revealed here alone, into the one body OpenAI reads them from.
       const polled = yield* postToOpenAi(CODEX_DEVICE_OAUTH.CODE_POLL_URL, {
         json: { device_auth_id: codes.value.deviceAuthId, user_code: codes.value.userCode },
       });
@@ -272,7 +206,6 @@ export const pollChatGptDeviceLogin = /* @__PURE__ */ Effect.fnUntraced(function
       if (Option.isNone(polled)) return answer(CHATGPT_DEVICE_LOGIN.PENDING);
       const { status, body } = polled.value;
 
-      // Note that a throttle or a server error is asked again at the next poll, as a code not entered yet is.
       if (
         PENDING_STATUSES.has(status) ||
         status === HTTP_STATUS.TOO_MANY_REQUESTS ||

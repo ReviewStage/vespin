@@ -87,6 +87,7 @@ import {
   usePictureRef,
 } from "./picture-source.js";
 import { Press } from "./press.js";
+import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import {
   SUGGESTION_LOOK,
@@ -94,7 +95,13 @@ import {
   type SuggestionLook,
   suggestionHeard,
 } from "./suggestion-look.js";
-import { type BrandColors, type StatusTone, toneColor, useColors } from "./tokens/colors.js";
+import {
+  type BrandColors,
+  clearOf,
+  type StatusTone,
+  toneColor,
+  useColors,
+} from "./tokens/colors.js";
 import { RADIUS, SPACE } from "./tokens/space.js";
 import { MONOSPACE_FONT, PROSE_LEADING, PROSE_SIZE, ROLE_SIZE, TEXT_SIZE } from "./tokens/type.js";
 import { Video } from "./video.js";
@@ -1230,11 +1237,6 @@ function ListItem({
   );
 }
 
-/** A color with none of it showing, the clear end of a fade into it. */
-function clearOf(color: string): string {
-  return /^#[\da-f]{6}$/iu.test(color) ? `${color}00` : "transparent";
-}
-
 /** A fade over a sideways scroller's edge into its card's fill, toward the edge it stands at. */
 function EdgeFade({ ground, side }: { readonly ground: string; readonly side: ScrollEdge }) {
   return (
@@ -2128,14 +2130,11 @@ export function Markdown({
   const { fontScale, width } = useWindowDimensions();
   const markOf = useChipMarkOf();
   const viewPictures = usePicturesView();
-  const [measured, setMeasured] = useState<number | undefined>(undefined);
-  const [measuredAt, setMeasuredAt] = useState(width);
-
-  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
-  if (measuredAt !== width) {
-    setMeasuredAt(width);
-    setMeasured(undefined);
-  }
+  // Note that the width measured is the drawn words', so a recycled row's words handed another item measure theirs anew rather than hold the last item's (`useRecycledRowState`).
+  // Note that a change of the window's width, a fold, an unfold, or a turn, forgets the width measured too, since words in a bubble that wraps its words are measured no wider than they stood and would hold their chips there for good.
+  const [measured, setMeasured] = useRecycledRowState<number | undefined>(undefined, [width]);
+  // Note that the blocks a recycled row drew for another item are drawn anew, so nothing one of them held of its item (a table's widths, a picture's size, a fold left open, a block's scroll) stands under the next; the same item's words growing as it streams keep them.
+  const row = useRecycledRow();
 
   const blocks = useMemo(
     () =>
@@ -2215,10 +2214,15 @@ export function Markdown({
       >
         {diagrams ? (
           <DiagramRenderer>
-            <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+            <Blocks
+              key={row}
+              blocks={blocks}
+              drawing={drawing}
+              after={runsOn ? after : undefined}
+            />
           </DiagramRenderer>
         ) : (
-          <Blocks blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
+          <Blocks key={row} blocks={blocks} drawing={drawing} after={runsOn ? after : undefined} />
         )}
         {after === undefined || runsOn ? null : (
           <Text style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>{after}</Text>

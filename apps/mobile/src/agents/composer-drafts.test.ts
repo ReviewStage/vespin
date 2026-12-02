@@ -1,5 +1,3 @@
-// composer-drafts.test.ts -- an agent's unsent words, and the pictures held in a thread's box, never outlive the account that typed them.
-
 import { expect, it } from "vitest";
 import {
   followDraftsAccount,

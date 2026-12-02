@@ -470,7 +470,7 @@ test("a phone draws no Back and Forward in the drawer's head; a wide window keep
   assert.equal(historyArrows(page), true);
 });
 
-test("Escape puts a phone's drawer away and gives the keyboard back to the work it was opened from", () => {
+test("Escape puts a phone's drawer away and gives the keyboard back to where it was opened from", () => {
   const focus = HTMLElement.prototype.focus;
   vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
     this: HTMLElement,
@@ -482,9 +482,10 @@ test("Escape puts a phone's drawer away and gives the keyboard back to the work 
   });
   const page = mount(PHONE, false);
 
-  const work =
-    page.querySelector<HTMLElement>("main.desktop-main button:not([disabled])") ??
-    assert.fail("the work holds a button");
+  // Note that the work holds a stand-in for the keyboard to rest on, as the workspace's root stands on its Chief of Staff's page, which offers no press while it is read.
+  const work = document.createElement("div");
+  work.tabIndex = -1;
+  (page.querySelector("main.desktop-main") ?? assert.fail("the work stands")).append(work);
 
   work.focus();
 

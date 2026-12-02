@@ -14,6 +14,10 @@ export const SPACE = {
   SECTION: 22,
   /** Above a message that opens a writer's run (`MessageRow`), as Slack parts one writer's messages from the next. */
   MESSAGE: 28,
+  /** Inside a card, between its hairline and what it holds, as round 4 pads its cards, such as the one a step's calls stand in (`CallGroup`). */
+  CARD: 16,
+  /** Between capsules standing side by side, such as an Activity row's options. */
+  CHIP: 8,
 } as const;
 
 /**
@@ -30,7 +34,7 @@ export const GLYPH_GAP = {
   COMPACT: 4,
   /** A regular piece in the body style: a button, a capsule, a path, a group header. */
   REGULAR: 6,
-  /** A row's words beside the mark or face that leads them. */
+  /** A row's words beside the mark or face that leads them, and a picker's picked value. */
   ROW: 8,
   /** A message's words beside its writer's face (`MessageRow`), wider than a row's beside its larger face, as Slack stands a message's words past its avatar. */
   MESSAGE: 12,
@@ -66,8 +70,10 @@ export const MARK_SIZE = {
   FOLD: 12,
   /** A writer's face or tile beside a message's name. */
   WRITER: 20,
-  /** A message's writer's face, leading its run at the layout margin (`MessageRow`), as Slack stands a message's avatar. */
+  /** A message's writer's face, leading its run at the layout margin (`MessageRow`), as Slack stands a message's avatar, and who did what on an Activity row (`ActivityRow`). */
   MESSAGE_FACE: 36,
+  /** The disc at an Activity row's face's corner holding the glyph of its kind, as an app icon's badge stands on its icon. */
+  KIND_BADGE: 18,
   /** An avatar on its own, such as a person's on their page. */
   AVATAR: 28,
   /** A teammate's face among a row's end marks, and on a chip. */
@@ -95,8 +101,30 @@ export const COUNT_INSET = 6;
 /** How far a `KindBadge`'s fill stands past its word, in points, as Slack's APP badge stands. */
 export const BADGE_INSET = { HORIZONTAL: 6, VERTICAL: 2 } as const;
 
+/**
+ * What stands under a message's words in a Manager's chat, measured from
+ * round 4's approved Manager chat (the developer, Nov 27, 2026): its
+ * reactions' capsules, then its thread's replies line, as Slack stands them.
+ */
+export const MESSAGE_FOOT = {
+  /** Between the words and the capsules, and between two capsules, side by side or wrapped. */
+  GAP: 6,
+  /** A reaction capsule's height at the default text size: a subheadline line and its insets. */
+  CHIP_HEIGHT: 28,
+  /** A reaction capsule's emoji and count in from its ends. */
+  CHIP_INSET: 10,
+  /** Between two of a thread's repliers' faces on its replies line. */
+  FACE_GAP: 2,
+} as const;
+
 /** The least a press stands as, in points, as Apple's guidelines ask of a target, whatever size its mark is drawn at. */
 export const PRESS_SIZE = 44;
+
+/** The least a list's row stands, in points: a press's least size, as iOS's own rows stood before iOS 26 raised them to about 52 pt and as round 4's layout draws them, so a row of one line stands on its own padding (`ROW_INSET.VERTICAL`). */
+export const ROW_MIN_HEIGHT = PRESS_SIZE;
+
+/** How far a row of the system's glass buttons stands clear of the scroll it runs in, above and below, so the glass's shadow is never cut. */
+export const GLASS_SHADOW_ROOM = 2;
 
 /** How tall a bar of glass at a screen's foot stands holding one line, such as the composer's pill: a press (`PRESS_SIZE`) with a hair of glass around it, as Messages' field stands. */
 export const BAR_HEIGHT = 48;
@@ -167,6 +195,10 @@ export const ROW_INSET = {
   THREAD_LINE_GAP: 3,
   /** Between an Inbox thread's title and its preview where its task leads it, as the panel's description stands 2 px under its title, the task's line and the title standing flush. */
   THREAD_PREVIEW_GAP: 2,
+  /** An Activity row's top and bottom, with no hairline between rows, as round 4 parts them by air alone. */
+  ACTIVITY_VERTICAL: 12,
+  /** Between an Activity row's lines: who did what, its task, its preview. */
+  ACTIVITY_LINE_GAP: 2,
   /**
    * Between the column's edge and a selected row's rounded fill, so the fill
    * stands set in, as Mail's selected message does. Note that it stays under

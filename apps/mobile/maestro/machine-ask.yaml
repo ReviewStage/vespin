@@ -10,9 +10,13 @@ appId: dev.vespin.ios
     arguments:
       fixture: inbox
       machineAsk: "true"
+# Note that the sheet is waited on for half a minute, as every flow's first
+# words are after a launch, because a loaded runner's launch took 59 seconds
+# and left the sheet standing just after a 10-second wait ran out (run
+# 46763338728, iPhone 18 Pro; its iPad stood on the splash screen still).
 - extendedWaitUntil:
     visible: "Run this command?"
-    timeout: 10000
+    timeout: 30000
 - assertVisible: "Ada's MacBook Pro"
 - assertVisible: "Deny…"
 - waitForAnimationToEnd

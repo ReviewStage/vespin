@@ -5,6 +5,7 @@ import {
 } from "@repo/credentials/snapshot";
 import { supportAccessAnswerSchema } from "@repo/features/account-wire";
 import {
+  pictureHeaderViewSchema,
   pictureSourceParamsSchema,
   pictureSourceViewSchema,
 } from "@repo/features/picture-source-wire";
@@ -12,26 +13,12 @@ import { ACT } from "@repo/sync";
 import { Schema as EffectSchema } from "effect";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 
-/**
- * account.ts -- the account's asks of the host: signing in, signing out, the account deleted, and its grant of support access, declared.
- *
- * Each is answered by the account's composer. The sign-out and the deletion
- * are answered by hand (`act-port/account-procedures.ts`), around their
- * handlers: the sign-out asks first where something would be lost, and both
- * stop the window's recording before the account it files under is gone. A
- * canceled sign-in answers nothing, and a cancel the host could not carry
- * answers that same nothing, as it always has.
- */
-
-/** Which provider a sign-in goes through. */
 const providerParamsSchema = EffectSchema.Struct({
   provider: EffectSchema.Literals(Object.values(ACCOUNT_PROVIDER)),
 });
 
-/** Whether the grant of support access is granted for seven days, or revoked. */
 const supportAccessParamsSchema = EffectSchema.Struct({ grant: EffectSchema.Boolean });
 
-/** The account's asks, each answered by the account's composer. */
 export const ACCOUNT_ACTS = declaredActs({
   ACCOUNT_BEGIN_SIGN_IN: hostAct({
     input: providerParamsSchema,
@@ -78,11 +65,17 @@ export const ACCOUNT_ACTS = declaredActs({
     panelOnly: false,
     door: ACT.REMOTE_WORK,
   }),
-  // Where the iOS app's image loader reads a picture: answered only where the screens run in the host's own process (`PlatformScreensInProcess`), since the address carries the account's header.
   ACCOUNT_PICTURE_SOURCE: hostAct({
     input: pictureSourceParamsSchema,
     output: EffectSchema.toType(pictureSourceViewSchema),
     refusal: "Could not read where that picture stands on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  ACCOUNT_PICTURE_HEADER: hostAct({
+    input: EffectSchema.Undefined,
+    output: EffectSchema.toType(pictureHeaderViewSchema),
+    refusal: "Could not read where pictures stand on this system.",
     panelOnly: true,
     door: ACT.READ,
   }),

@@ -71,7 +71,7 @@ import {
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { readConversationPictureBytes } from "../../storage/attachment-bytes.js";
 import { followAsMessaged } from "../../tasks/task-following.js";
-import { controlsAgent, writesToAgent } from "../agent-reach.js";
+import { controlsAgent, handedSenderWrites, writesToAgent } from "../agent-reach.js";
 import { keptHandedImages, senderLabel, turnContent } from "../attached-files.js";
 import { mentionedContext, mentionedServers, NO_MENTIONED_READS } from "../mentioned-context.js";
 import { readMentioned } from "../mentioned-reads.js";
@@ -88,6 +88,7 @@ import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { messageCredentialMissing } from "./agent-runtime-choice.js";
 import { chatOfLine } from "./manager-chat-line.js";
+import { ManagerFirstBoot } from "./manager-first-boot.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
@@ -180,6 +181,8 @@ export interface SteerLine {
   readonly adopts?: readonly string[] | undefined;
   /** The message of a Manager's chat a member's line is, written with it (`SteerChat`); none for a line of no chat. */
   readonly chat?: SteerChat | undefined;
+  /** The account another agent's line stands for where it is handed under a Chief of Staff's member (`handedForOf`), asked again under the dispatch claim (`handedSenderWrites`); none for a line handed under its sender's own. */
+  readonly handedFor?: string | undefined;
 }
 
 /**
@@ -502,11 +505,21 @@ const heldTaskOf = (userId: string, agent: Agent) =>
 
 /**
  * Why the agent takes no message now, read again as the hand-over runs:
- * its task out of the sender's reach, or the agent archived or gone;
- * nothing while it still takes one.
+ * its task out of the sender's reach, the agent archived or gone, or, for a
+ * line handed under a Chief of Staff's member, its sender no longer free to
+ * write to it; nothing while it still takes one.
  */
-const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, agent: Agent) {
+const refusalNow = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  handedFor?: string,
+) {
   const { taskId } = agent;
+
+  // Note that a line handed under a Chief of Staff's member is held to what its sender may write on the route it goes by now.
+  if (handedFor !== undefined && !(yield* handedSenderWrites(handedFor, agent))) {
+    return HOSTED_REFUSAL.NOT_PERMITTED;
+  }
 
   // Note that an agent on no task is held by its own read alone, below.
   if (taskId !== null && !(yield* taskNamesOf(userId, [taskId])).has(taskId)) {
@@ -628,6 +641,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   // An agent on its starter's own GitHub token, or on its starter's Mac, takes words from its starter alone.
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+
   // The line is written in the agent's conversation, which is its starter's whichever member sends it.
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   // A turn past its deadline is reaped first, so the words open a turn of their own rather than
@@ -665,6 +679,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   }
 
   if (yield* Effect.fromResult(read.repeated)) return { outcome: STEER_OUTCOME.REPEATED };
+
+  // A line handed under a Chief of Staff's member is refused before it queues, replays a lost line, or writes, where its sender may
+  // not write to it, though a repeat of one delivered reads as the repeat above; asked again under the dispatch claim (`refusalNow`).
+  if (
+    line.handedFor !== undefined &&
+    !(yield* hostedStoreOrUnavailable(handedSenderWrites(line.handedFor, agent)))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
   const held = yield* Effect.fromResult(read.task);
 
   if (Option.isNone(held)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -679,6 +703,18 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     const queued = yield* heldWhileBooting(userId, agent, steered);
 
     if (queued !== undefined) return queued;
+
+    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
+    // Note that the words are queued with the boot itself, so no line sent meanwhile goes ahead of them.
+    if (
+      (yield* Effect.fromResult(read.sessionId)) === undefined &&
+      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent, {
+        userId,
+        ...queuedLineOf(steered),
+      }))
+    ) {
+      return { outcome: STEER_OUTCOME.QUEUED };
+    }
 
     // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
     // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
@@ -783,7 +819,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   // Note that the archive is read again here, under the conversation's dispatch claim, because a plan's
   // archive takes the conversation's row lock the claim was taken under, and reads the line the claim
   // wrote as work under way, so the two never cross.
-  const handOver = Effect.flatMap(refusalNow(userId, agent), (refusal) => {
+  const handOver = Effect.flatMap(refusalNow(userId, agent, line.handedFor), (refusal) => {
     if (refusal === undefined) return send;
     outcome.refused = refusal;
 

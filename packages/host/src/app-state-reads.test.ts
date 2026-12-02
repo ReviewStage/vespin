@@ -21,9 +21,11 @@ import {
   selectInboxFeed,
   selectInboxHeldBeyondFeed,
   selectInboxHoldings,
+  selectInboxStanding,
   shareAppState,
 } from "./app-state-reads.js";
 import { AppStateStore, initialAppState } from "./client/app-state-store.js";
+import { HELD_STANDING } from "./held-read.js";
 import { INBOX_ATTENTION, INBOX_REACH, INBOX_WHOLE, inboxHoldingsAt } from "./inbox-rows.js";
 import { runModeFor } from "./run-mode.js";
 import { agentListRow, planListRow } from "./testing/task-list-rows.js";
@@ -98,7 +100,6 @@ describe("selectInboxHoldings", () => {
     platform: "ios",
   } as const;
 
-  /** An open thread posted once and last changed at `updatedAt`. */
   const thread = (id: string, updatedAt: number): InboxItem => ({
     id,
     agentId: "agent-1",
@@ -112,7 +113,6 @@ describe("selectInboxHoldings", () => {
     updatedAt,
   });
 
-  /** A launch's document with the feed's rows by task, whether they're the phone's kept ones, the tasks the account's read named, and the tasks kept beside the rows. */
   const documentWith = (
     byTask: Readonly<Record<string, readonly InboxItem[]>>,
     kept: boolean,
@@ -145,7 +145,6 @@ describe("selectInboxHoldings", () => {
     newer: [thread("b", 50), thread("c", 300)],
   };
 
-  /** An older item as whole holdings hold it. */
   const asWhole = (item: InboxItem) => item;
 
   const taskIdsOf = (document: AppStateSnapshot) =>
@@ -168,13 +167,11 @@ describe("selectInboxHoldings", () => {
     expect(listing(TASKS_READ.READY)).toBe(INBOX_FEED.ANSWERED);
   });
 
-  /** `document` with its task list standing as `listStatus` says. */
   const withList = (
     document: AppStateSnapshot,
     listStatus: AppStateSnapshot["tasks"]["listStatus"],
   ): AppStateSnapshot => ({ ...document, tasks: { ...document.tasks, listStatus } });
 
-  /** The tasks the Inbox groups `document`'s rows under, with none of the task list's own drawn. */
   const groupedUnder = (document: AppStateSnapshot) =>
     inboxGroupsIn(selectInboxHoldings(document), [], undefined, []).map(({ holder }) =>
       "task" in holder ? holder.task.id : holder.agent.id,
@@ -193,6 +190,17 @@ describe("selectInboxHoldings", () => {
 
     expect(feedOf(["older", "newer"])).toBe(INBOX_FEED.ANSWERED);
     expect(feedOf(["older"])).toBe(INBOX_FEED.READING);
+  });
+
+  it("stands the rows the device kept at once while the task list is read, an Inbox kept empty among them, and the service's rows over nothing kept as never read until it is drawn", () => {
+    const standingOf = (document: AppStateSnapshot) =>
+      selectInboxStanding(withList(document, TASKS_READ.READING));
+
+    expect(standingOf(documentWith({}, true, []))).toBe(HELD_STANDING.KEPT);
+    expect(standingOf(documentWith(byTask, false, []))).toBe(HELD_STANDING.NEVER);
+    expect(selectInboxStanding(withList(documentWith(byTask, false, []), TASKS_READ.READY))).toBe(
+      HELD_STANDING.LIVE,
+    );
   });
 
   it("groups a Manager's threads, which stand on no task, under the Manager as the list names it, in its workspace alone", () => {
@@ -313,7 +321,6 @@ describe("selectInboxHoldings", () => {
   });
 
   it("holds a thread any place's search found for a screen that opens it by its id", () => {
-    // A Manager's thread the Search tab found long settled, which neither the feed nor All's older pages hold, so its screen has nowhere else to read it from.
     const found = { ...thread("q", 1), status: INBOX_STATUS.CLOSED };
 
     const document: AppStateSnapshot = {
@@ -333,7 +340,6 @@ describe("selectInboxHoldings", () => {
 
   it("lists the older items All read only at every item's reach, and counts none of them at any reach", () => {
     const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
-    // An older thread the reader never read, which a count or the badge taking it would ask for attention on.
     const unread = { ...thread("x", 1), status: INBOX_STATUS.CLOSED, unread: true };
     const older = { [INBOX_SCOPE_KIND.TASK]: { archived: [unread] } };
 
@@ -352,17 +358,11 @@ describe("selectInboxHoldings", () => {
 
   it("draws an older thread on no task for a screen that opens it by its id, and counts it nowhere", () => {
     const live = selectInboxHoldings(documentWith(byTask, false, [{ taskId: "newer" }]));
-    // A Manager's thread long settled, which no task's inbox holds, so its screen has nowhere else to read it from.
     const manager = { ...thread("m", 1), status: INBOX_STATUS.CLOSED };
     const other = { ...thread("n", 2), status: INBOX_STATUS.CLOSED };
     const older = { [INBOX_SCOPE_KIND.TASK]: {}, agents: { "manager-1": [manager, other] } };
 
-    const opened = inboxHoldingsAt(
-      live,
-      { kind: INBOX_REACH.ATTENTION, thread: "m" },
-      older,
-      asWhole,
-    );
+    const opened = inboxHoldingsAt(live, { kind: INBOX_REACH.THREAD, thread: "m" }, older, asWhole);
 
     expect(opened.listed.agents).toEqual({ "manager-1": [manager] });
     expect(opened.counted.agents).toEqual({});

@@ -17,9 +17,12 @@ env:
     arguments:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+# Note that the launch waits half a minute for its words, as every flow's
+# first wait does, because a loaded runner's 21-second launch left them
+# standing just after a 15-second wait ran out (run 46763338728, iPad, dark).
 - extendedWaitUntil:
     visible: "On it. The invitations agent has its pull request open.*"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 # The message's long press offers Remind me about this, the Inbox's times
@@ -27,9 +30,11 @@ env:
 - longPressOn: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "Remind me about this"
 - tapOn: "Remind me about this"
-- assertVisible: "Tomorrow"
+# Note that each time is heard with the moment it names after it ("Tomorrow,
+# Tomorrow 9:00 AM"), its subtitle, so it is found by its first words.
+- assertVisible: "Tomorrow, .*"
 - takeScreenshot: message-reminder-offer
-- tapOn: "Tomorrow"
+- tapOn: "Tomorrow, .*"
 - assertNotVisible: "The reminder wasn't set."
 - waitForAnimationToEnd:
     timeout: 5000
@@ -56,10 +61,13 @@ env:
       fixture: inbox
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
+# Note that the summary counts the account's answers to the Manager's asks
+# in the Inbox among the thread's replies, as manager-thread.yaml reads it
+# since #11938.
 - extendedWaitUntil:
-    visible: "2 replies"
-    timeout: 15000
-- tapOn: "2 replies"
+    visible: "3 replies.*"
+    timeout: 30000
+- tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
     timeout: 10000

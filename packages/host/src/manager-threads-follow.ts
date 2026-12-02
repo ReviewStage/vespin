@@ -14,23 +14,28 @@
  * (`markingThread`, `remindingThread`), as the service will write it, so it
  * stands before the read carries it; one the service refused is put back by
  * the page read again (`redrawn`).
+ *
+ * The page is kept across a launch where the account keeps held reads
+ * (`keptHeld`), so a launch draws the threads' cards and mentions from what
+ * the device kept, and the service's page replaces them in place.
  */
 
-import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   MANAGER_THREADS_READ,
   type ManagerThreadsPageView,
   managerThreadsPageOf,
+  managerThreadsPageViewSchema,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
-import { pushLive } from "./live-push.js";
+import { pushedFailure, pushLive } from "./live-push.js";
 
 /** A read the service did not answer, as the client and the gate tell it, with what failed beneath it where the client said. */
 interface ThreadsUnanswered {
@@ -55,6 +60,8 @@ export interface ManagerThreadsFollowDependencies {
   /** Epoch milliseconds now, which a look is drawn through. */
   readonly now: () => number;
   readonly tell: (held: AppManagerThreads) => void;
+  /** Where the account keeps its held reads' last answers across a launch, its threads' page among them; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 /** A look at one thread, or Mark unread from one of its messages, as the window names it: its Manager, its root's id, and the mark it asks. */
@@ -90,15 +97,25 @@ type ThreadView = ManagerThreadsPageView["threads"][number];
 
 const decodePage = Schema.decodeUnknownOption(MANAGER_THREADS_READ.rows);
 
-/** A sealed answer as a follow reads it, a failure marked gone where the account signed out, with what failed beneath it. */
+/** A sealed answer as a follow reads it, a failure as `pushedFailure` reads it while the account still `stands` or not. */
 function sealedOrGone(
   sealed: SealedRead<ThreadsPart> | ThreadsUnanswered,
+  stands: boolean,
 ): SealedRead<ThreadsPart> | LiveFailure {
-  if (!("failure" in sealed)) return sealed;
-  const { failure, cause } = sealed;
-  const gone = failure === AGENT_CALL_FAILURE.NOT_FOUND || failure === LIVE_SIGNED_OUT.failure;
+  return "failure" in sealed ? pushedFailure(sealed, stands) : sealed;
+}
 
-  return cause === undefined ? { failure, gone } : { failure, cause, gone };
+/** The account's newest page kept in `store` across a launch, whole, under the account's own database, which holds no other account's. */
+function keptThreads(store: HeldKeptStore): HeldKept<string, ManagerThreadsPageView> {
+  return keptHeld(store, {
+    read: "managerThreads",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: (page: ManagerThreadsPageView) => page,
+    rowsOf: (page): ManagerThreadsPageView => page,
+  });
 }
 
 /** Follows `userId`'s newest page of threads live until let go, each page told through `answers`, and unanswered where a page could not be read; one held for an account no longer signed in reads nothing. */
@@ -107,10 +124,15 @@ function followThreads(
   userId: string,
   answers: HeldAnswers<ManagerThreadsPageView>,
 ): Effect.Effect<void> {
+  /** Whether the account the threads are read for still stands signed in behind an open gate. */
+  const stands = () => dependencies.gate() && dependencies.accountId() === userId;
+
   return pushLive({
     seal: (poll, after) =>
-      dependencies.gate() && dependencies.accountId() === userId
-        ? Effect.map(dependencies.seal(userId, poll, after), sealedOrGone)
+      stands()
+        ? Effect.map(dependencies.seal(userId, poll, after), (sealed) =>
+            sealedOrGone(sealed, stands()),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (rows) => Option.map(decodePage(rows), managerThreadsPageOf),
     publish: (page, cause) =>
@@ -189,6 +211,7 @@ export function heldManagerThreads(
       gate: dependencies.gate,
       follow: (userId, answers) => followThreads(dependencies, userId, answers),
       tell: dependencies.tell,
+      kept: dependencies.held === undefined ? undefined : keptThreads(dependencies.held),
     });
 
     const drawing = (change: (page: ManagerThreadsPageView) => ManagerThreadsPageView) =>

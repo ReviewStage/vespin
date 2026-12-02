@@ -36,12 +36,15 @@ interface PillLook {
 /** The glyph a mention leads with where its link reads as no chip of ours. */
 const LINK_GLYPH = GLYPH.GLOBE;
 
-/** What leads a chip's words in a pill: a Manager's face, at rest, since a field's words stand still, where the app holds one, its emoji on its disc where it wears one; else its kind's glyph. */
+/** What leads a chip's words in a pill: a file's type icon; a Manager's face, at rest, since a field's words stand still, where the app holds one, its emoji on its disc where it wears one; else its kind's glyph. */
 function chipLead(
   chip: MarkdownChip,
   markOf: ChipMarkOf | undefined,
 ): Pick<PillLook, "glyph" | "emoji" | "emojiFill" | "emojiFillDark" | "emojiEdge"> {
   const mark = chip.of === undefined ? undefined : markOf?.(chip.of);
+
+  // Note that a file's type icon is the asset catalog's picture in its ink, which the pill draws as it stands, as it draws a Manager's face.
+  if (mark?.kind === CHIP_MARK.FILE) return { glyph: mark.asset };
 
   if (mark?.kind !== CHIP_MARK.MANAGER) return { glyph: ENTITY_GLYPH[chip.entity] };
 

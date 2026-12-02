@@ -27,6 +27,7 @@ import {
   approvalAnswerRequestSchema,
 } from "../agent-approval-wire.js";
 import {
+  AGENT_BOUNDS,
   AGENT_LIST_QUERY,
   AGENT_WORKSPACE_QUERY,
   agentAnswerSchema,
@@ -35,6 +36,7 @@ import {
   agentChatHoldSchema,
   agentDeleteAnswerSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   agentListAnswerSchema,
   agentMoveRequestSchema,
   agentPageAnswerSchema,
@@ -71,8 +73,8 @@ import {
 import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from "./base.js";
 import { MESSAGE_REFUSALS } from "./messages.js";
 
-/** A change names a model, an effort, and a window, a title, an archive, or a pin, at most, so a body past this is no change. */
-const CHOICE_BODY_BYTES = 4_096;
+/** A change names a model, an effort, and a window, a title, an archive, a pin, or a Manager's instructions at JSON's widest escape, at most, so a body past this is no change. */
+const CHOICE_BODY_BYTES = 4_096 + 6 * AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS;
 
 /** A reminder is one instant or none, and room for the keys around it, so a body past this sets none. */
 const REMIND_BODY_BYTES = 1_024;
@@ -250,7 +252,7 @@ const archivedQuery = EffectSchema.optionalKey(EffectSchema.String);
 /**
  * One change of an agent (PATCH): its title, its archive, its pin, the
  * reader's read mark, its MCP servers, its permission mode, a Manager's
- * face, or its model and effort, tried in that order.
+ * face or instructions, or its model and effort, tried in that order.
  */
 const agentChangeRequestSchema = EffectSchema.Union([
   agentRenameRequestSchema,
@@ -260,6 +262,7 @@ const agentChangeRequestSchema = EffectSchema.Union([
   agentServersRequestSchema,
   agentPermissionModeRequestSchema,
   agentFaceRequestSchema,
+  agentInstructionsRequestSchema,
   modelChoiceSchema,
 ]);
 

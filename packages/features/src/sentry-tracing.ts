@@ -89,16 +89,22 @@ export const SENTRY_MIRROR_SPAN = {
   MATCH: "mirror.match",
 } as const;
 
-/** The roots kept every time: a send's, and a mirror's, which is rare and is read when one is slow. */
+/** The span main times a launch under, from the process starting to the panel's first frame drawn (`apps/desktop/src/main/services/launch-trace.ts`). */
+export const SENTRY_LAUNCH_SPAN = {
+  FIRST_PAINT: "launch.first_paint",
+} as const;
+
+/** The roots kept every time: a send's, a mirror's, which is rare and is read when one is slow, and a launch's, one a launch. */
 const KEPT_SPAN_NAMES: ReadonlySet<string> = new Set([
   ...Object.values(SENTRY_SEND_SPAN),
   SENTRY_MIRROR_SPAN.ATTEMPT,
   SENTRY_MIRROR_SPAN.PREFETCH,
+  SENTRY_LAUNCH_SPAN.FIRST_PAINT,
 ]);
 
 /**
- * The clients' and main's `tracesSampler`: a send's span and a mirror's
- * roots are kept every time, and every other trace by
+ * The clients' and main's `tracesSampler`: a send's span, a mirror's
+ * roots, and a launch's are kept every time, and every other trace by
  * `SENTRY_TRACES_SAMPLE_RATE`, or by its parent's decision where it has one.
  * Note that a send is rare and the trace through the service is what it is
  * for, so a sampled-out send would leave nothing to read.

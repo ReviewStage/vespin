@@ -9,15 +9,6 @@ import { accountProcedures } from "./account-procedures.js";
 import type { ActSender } from "./base.js";
 import { type SettledAct, settledAct, type TestActPort, testActPort } from "./testing.js";
 
-/**
- * The account's acts, through the act port as a window calls them: the
- * asks relayed as declared answer any window of this build's own and refuse
- * a frame it does not trust in each ask's own words; the sign-out and the
- * deletion each stop the recording before they run, and give it back where
- * the host never answered; and a sign-out the developer cancels at the
- * shell's question answers the account as it stands and stops nothing.
- */
-
 const PANEL: ActSender = { sender: Symbol("window"), panel: true };
 const OTHER_WINDOW: ActSender = { sender: Symbol("other window"), panel: false };
 
@@ -31,13 +22,11 @@ const SIGNED_IN: AccountSnapshot = {
 
 const SIGNED_OUT: AccountSnapshot = { status: ACCOUNT_STATUS.SIGNED_OUT };
 
-/** Each kind's refusal, as the window drew it before the kinds moved onto the port. */
 const REFUSAL = {
   [ACCOUNT_ACT_KIND.ACCOUNT_SIGN_OUT]: "Could not sign out on this system.",
   [ACCOUNT_ACT_KIND.ACCOUNT_DELETE]: "Could not delete that account on this system.",
 } as const;
 
-/** Each relayed ask with a payload its schema takes, what any window of this build's own hears of it, and its refusal. */
 const RELAYED: readonly {
   readonly kind: string & (typeof ACCOUNT_ACT_KIND)[keyof typeof ACCOUNT_ACT_KIND];
   readonly payload: WireBoundaryInput;
@@ -65,7 +54,6 @@ const RELAYED: readonly {
   {
     kind: ACCOUNT_ACT_KIND.ACCOUNT_SUPPORT_ACCESS,
     payload: { grant: false },
-    // Note that the test's host holds no session of the service's to write a grant under, so the grant is refused before anything travels.
     settled: { refused: "Couldn't change support access." },
     refusal: "Couldn't change support access.",
   },
@@ -78,11 +66,6 @@ afterEach(() => {
   port = undefined;
 });
 
-/**
- * A window's act port onto the account procedures, over a host whose
- * sign-out and deletion answer `ended`, recording every ask and every halt
- * and resume of the recording, in order.
- */
 function windowPort(
   options: {
     ended?: Effect.Effect<AccountSnapshot, unknown>;
@@ -110,7 +93,6 @@ function windowPort(
   return { client, happened };
 }
 
-/** A call settled to the sentence of its refusal, or a failure where it answered. */
 async function refusal(call: Promise<unknown>): Promise<string> {
   const settled = await settledAct(call);
 

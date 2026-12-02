@@ -1,4 +1,4 @@
-# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
+# agent.yaml -- an agent's page: its title in the bar, its transcript opened at its newest turn, still running, its test run held for an answer with Deny, Always allow and Allow under it, the working line saying it waits on you and the composer that a message denies it, the thread it posted whose ask waits on you as the ask's own card in the call's place, a call opened on its body, a run of calls opened, the pictures and the recording it showed, playing in place, the pull request it opened as its card, the page it showed opened whole, its older page read on Try again, its held call allowed, its options sheet opened from the page's menu, its model, Fast, permission mode, and MCP servers changed there, and its ⋯ menu's Rename, Pin, and Archive; its threads line over the box, which opens the thread it names; a sent line's Edit, and a finished turn's Rewind conversation to here and Fork to new agent; then an agent whose transcript stands empty.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -34,9 +34,12 @@ env:
     commands:
       - setOrientation: LANDSCAPE_LEFT
 # Note that the launch waits up to half a minute for its first words, as
-# `pull-request.yaml`'s do.
+# `pull-request.yaml`'s do. Note too that it waits for the working line,
+# which stands at the transcript's newest end where the page opens, rather
+# than the account's sent line, which the iPhone Duo's short window on iOS
+# 27.2 stands above the window (run 46764063065).
 - extendedWaitUntil:
-    visible: "Add a way to resend an invite that expired."
+    visible: "Waiting on you · 1 approval"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -63,6 +66,31 @@ env:
       ELEMENT: "expired-invites.csv.*3 lines"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+# The thread a turn before them posted, asking whether to run the migration
+# on preview, waits on the account, so it stands as the ask's own card in the
+# call's place, answered there by its presses (round 4's chat), over the
+# account's lines.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+# Note that the card is drawn on clear under the agent's name in the bar
+# (`scroll-to.yaml`'s `BELOW`), since a scroll that stops once it shows left
+# it under the bar's glass on an iPad.
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Run the memberships migration on preview\\?"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
+- assertVisible: "Approve"
+- assertVisible: "Decline"
+- assertNotVisible: "Posted"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-ask-in-place
 # Note that a scroll to the chip is undone by Jump to latest, which stands only
 # once the page has moved off its end, so the calls below stand where the page
 # opened them rather than behind the composer.
@@ -93,13 +121,40 @@ env:
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
 - takeScreenshot: agent-page-card
-- tapOn: "Invite funnel, Page"
 # Note that the wait is long, because the first web view a freshly booted
 # simulator opens launches WebKit's processes, which has taken a loaded CI
-# runner nearly 40 seconds.
-- extendedWaitUntil:
-    visible: "Invites sent in the staging workspace.*"
-    timeout: 90000
+# runner 97 seconds (run 46538196256's iPhone 18 Pro, in light).
+# Note too that the page is opened again once, from the card, where its
+# words never came, because on GitHub's macOS runners the simulator's
+# plug-in daemon (pkd) stalls for up to some 80 seconds now and then, and
+# WebKit's GPU process waits on it for the system's audio units as it
+# first serves the page. WebKit ends that process as unresponsive after
+# three seconds, and after a third time in thirty seconds it ends the
+# page's own process with it (`GPUProcessCrashedTooManyTimes`), which
+# leaves the page blank for good, however long a wait; a fresh page once
+# pkd answers again draws (run 46538196256's iPhone 18 Pro in dark, and
+# its iPhone Duo in light). So the retry goes back to the card first,
+# where a page left blank stands over it.
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Invite funnel, Page"
+          commands:
+            - tapOn:
+                id: "BackButton"
+                optional: true
+            - runFlow:
+                file: subflows/scroll-to.yaml
+                env:
+                  ELEMENT: "Invite funnel, Page"
+                  BELOW: "Build teammate invitations"
+                  BESIDE: ${FLOATING_TABS}
+      - tapOn: "Invite funnel, Page"
+      - extendedWaitUntil:
+          visible: "Invites sent in the staging workspace.*"
+          timeout: 90000
 # Note that the page's words are heard only once its loading ground, heard
 # as Loading while it stands, has faded from over them (`SealedPage`), so
 # the shot is taken once it has gone rather than of the ground.
@@ -215,9 +270,10 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-older
-# Read back, the list offers to jump to the newest row.
+# Read back, the list offers to jump to the newest row, where the working
+# line stands.
 - tapOn: "Jump to latest"
-- assertVisible: "Add a way to resend an invite that expired."
+- assertVisible: "Waiting on you · 1 approval"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-jump
@@ -245,23 +301,13 @@ env:
 # Opus's fast version, then each model its harness runs, Opus 5.5 to start; its permission mode, Ask for approval to start, each
 # mode with what it does; and the MCP servers it is handed, each connected
 # one with its switch. A change is drawn on the agent at once, as the fixture
-# lays it. Note that a regular window's bar stands Pin and Archive beside ⋯
-# rather than in it (`bar-act.yaml`), so there they are found before ⋯ opens.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+# lays it. Note that Pin and Archive stand in ⋯ in every window, so they are
+# found once it opens.
 - tapOn: "More"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Pin"
-      - assertVisible: "Archive"
+- assertVisible: "Pin"
+- assertVisible: "Archive"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-menu
@@ -438,52 +484,54 @@ env:
 - inputText: "Invite by email"
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
-# Pinned, Unpin stands in its place. Note that an iPad's sidebar and list
-# lead their Pinned groups with a glyph heard as "Pin" too, so there the bar's
-# Pin is found by the Archive beside it, which only the bar holds; a compact
-# window's ⋯ holds one "Pin" alone.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Pin
+# Pinned, Unpin stands in its place. Note that Pin and Archive stand in the
+# page's ⋯ in every window, and that an iPad's sidebar and list lead their
+# Pinned groups with a glyph heard as "Pin" too, which stands above the ⋯'s
+# Archive as well in landscape, so there the ⋯'s Pin is found between its
+# Rename and its Archive, which only the ⋯ holds; a compact window's ⋯ holds
+# one "Pin" alone.
+- tapOn: "More"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - tapOn:
           text: "Pin"
-          rightOf: "Archive"
+          below: "Rename"
+          above: "Archive"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn: "Pin"
 - runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Unpin
+    when:
+      notVisible: "Unpin"
+    commands:
+      - tapOn: "More"
 - assertVisible: "Unpin"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-pinned
-# Note that a compact window's ⋯ still stands open from Unpin, where a
-# regular window's stands closed; a tap off it near the screen's foot, which
-# no menu reaches, puts it away, so the bar's own More can be reached again.
+# Note that the ⋯ still stands open on Unpin; a tap off it at the window's
+# leading edge, which no menu reaches, puts it away, so the bar's own More can
+# be reached again. Note that the point is not dismiss.yaml's own near the
+# foot, because the folded Duo's short window stands the bar's ⋯ down to its
+# foot, where that tap pressed Permanently delete (run 46815630458).
 - runFlow:
     when:
       visible: "Permanently delete"
     commands:
       - runFlow:
           file: subflows/dismiss.yaml
+          env:
+            POINT: "4%, 50%"
 - assertNotVisible: "Permanently delete"
 - assertVisible: "Invite by email"
 # Archive asks first, in the panel's words, since the agent still works and
 # archiving it stops it; putting the question away (its Cancel, on the
 # iPhone's action sheet and the iPad's alert alike) leaves it.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
 - waitForAnimationToEnd:
@@ -498,10 +546,7 @@ env:
 # Confirmed, the archive is taken, as the fixture takes it, with no refusal
 # said over the composer; launched straight onto the page, there is nothing
 # to go back to, so the page stays.
-- runFlow:
-    file: subflows/bar-act.yaml
-    env:
-      ACT: Archive
+- tapOn: "More"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"
@@ -539,20 +584,20 @@ env:
     arguments:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
-- extendedWaitUntil:
-    visible: "Keep the old link working until the new one is sent."
-    timeout: 30000
-# Note that the page is let settle, at its newest turn's waiting line, before
-# the line is held, because Maestro aims a press where the screen read
-# before its wait put the line, and the line first shows at the window's
-# foot, where the dock's chips stand once the page settles, so a press there
-# opened the queue rather than the line's menu; and a press the moment the
-# line first shows can land before its long press menu's host stands, which
-# opened no menu on the iPhone now and then. Note too that the line is then
-# scrolled clear under the bar (`BELOW`), because the folded iPhone Duo's
-# short window opens the page with it under the bar's glass, where the whole
-# tree still counts it visible and the press landed on the bar, opening no
-# menu (run 46465495410).
+# Note that the launch waits for the newest turn's waiting line, not the
+# reader's line, which the turn's call card and approval card stand above
+# the folded iPhone Duo's short window as the page opens (run 46871980527),
+# and that the page is let settle there before the line is held, because
+# Maestro aims a press where the screen read before its wait put the line,
+# and the line first shows at the window's foot, where the dock's chips
+# stand once the page settles, so a press there opened the queue rather than
+# the line's menu; and a press the moment the line first shows can land
+# before its long press menu's host stands, which opened no menu on the
+# iPhone now and then. Note too that the line is then scrolled clear under
+# the bar (`BELOW`), because the folded iPhone Duo's short window opens the
+# page with it under the bar's glass, where the whole tree still counts it
+# visible and the press landed on the bar, opening no menu (run
+# 46465495410).
 - extendedWaitUntil:
     visible: "Waiting on you · 1 approval"
     timeout: 30000
@@ -630,7 +675,10 @@ env:
 # The second turn, finished, ends on its row of acts, whose ⋯ holds Fork to
 # new agent and Rewind conversation to here, since the teammate's line
 # follows it. Note that its ⋯ is found as the "More" under the turn's last
-# words, because the page's own ⋯ in the bar is "More" too and stands first.
+# words, because the page's own ⋯ in the bar is "More" too and stands first;
+# and as the ⋯ beside the turn's own Share…, because on the folded Duo the
+# bar stands as a rail at the window's side, its ⋯ beside the words, and the
+# tap went to it and opened the page's menu (#11984's run 46847184625).
 # Note too that the words are scrolled to clear under the bar (`BELOW`), so
 # the row of acts under them stands well above the dock; a centered scroll
 # left the row under the dock's chips on the dark iPhone, where the tap
@@ -644,6 +692,7 @@ env:
 - tapOn:
     text: "More"
     below: ".*71 of the 120 invites sent were accepted.*"
+    rightOf: "Share…"
 - assertVisible: "Fork to new agent"
 - assertVisible: "Rewind conversation to here"
 - waitForAnimationToEnd:
@@ -672,8 +721,8 @@ env:
       QUESTION: "Rewind conversation to this message.*"
 - assertVisible: "The digest should count pending invites separately from members."
 # Fork opens New agent as the panel's forked draft: headed by the agent and
-# the message's opening words, its Send lit with the box empty, which the
-# fixture answers with a new agent starting.
+# the message's opening words, Start in its bar lit with the field empty,
+# which the fixture answers with a new agent starting.
 - tapOn:
     text: "More"
     below: ".*71 of the 120 invites sent were accepted.*"
@@ -694,7 +743,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork
-- tapOn: "Send"
+- tapOn: "Start"
 - extendedWaitUntil:
     notVisible: "Fork of .*"
     timeout: 5000

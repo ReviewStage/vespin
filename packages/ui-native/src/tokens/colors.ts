@@ -185,6 +185,11 @@ export function useBarScheme(): BarScheme {
   return useColorScheme() === "dark" ? "dark" : "light";
 }
 
+/** A color with none of it showing, the clear end of a fade into it, such as a scroller's edge fading into its ground. */
+export function clearOf(color: string): string {
+  return /^#[\da-f]{6}$/iu.test(color) ? `${color}00` : "transparent";
+}
+
 /** The ink a tone is drawn in. */
 export function toneColor(colors: BrandColors, tone: StatusTone): string {
   return colors[TONE_ROLE[tone]];

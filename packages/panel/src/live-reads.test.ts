@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import assert from "node:assert/strict";
 import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -7,9 +9,12 @@ import {
   type ShownFailureSentry,
   sendShownFailure,
 } from "@repo/features/shown-failure";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
-import { modelsQuery } from "./live-reads.js";
+import { managerChatQuery, modelsQuery, useHeld } from "./live-reads.js";
 import { appStateQuery } from "./use-app-state.js";
 
 /**
@@ -20,7 +25,9 @@ import { appStateQuery } from "./use-app-state.js";
  * window between setup and the app forever, for an account with no task.
  * A read that failed because its call got no answer is reported as the
  * network's failure, as a phone waking with a stale connection shows one,
- * rather than opening an issue. Synthetic account.
+ * rather than opening an issue. A surface reading a held read through
+ * `useHeld` draws what the document holds, kept from a launch before, in its
+ * first frame, never waiting on its query's first answer. Synthetic account.
  */
 
 const ACCOUNT_ID = "account-live-reads-test";
@@ -91,4 +98,29 @@ test("a live read whose call got no answer is reported as a warning, opening no 
   assert.deepEqual(captured, []);
   assert.deepEqual(warned, ["A failure was shown on agent_transcript.read: network"]);
   off();
+});
+
+test("a held read the document holds is drawn, kept, in a surface's first frame", () => {
+  const client = new QueryClient();
+  clients.push(client);
+  const agentId = "agent-live-reads-test";
+  const chat = { messages: [], before: 7 };
+  // SAFETY: the chat's read reads its own slice of the document alone.
+  client.setQueryData(appStateQuery.queryKey, {
+    version: 1,
+    [LIVE_READ.MANAGER_CHAT]: { [agentId]: { rows: chat, kept: true } },
+  } as never);
+  const drawn: HeldRead<unknown>[] = [];
+
+  function Chat(): null {
+    drawn.push(useHeld(managerChatQuery(agentId)));
+
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(createElement(QueryClientProvider, { client }, createElement(Chat))));
+
+  assert.deepEqual(drawn[0], { standing: HELD_STANDING.KEPT, value: chat });
+  act(() => root.unmount());
 });

@@ -1,18 +1,3 @@
-/**
- * use-inline-description.ts -- a task's description edited in place on its page, as the desktop's and Notion's are: a press on its words puts the caret there, the words save on a pause, on Done or the keyboard put away, as the page is left and as the app goes to the background, and a conflict asks the panel's choice.
- *
- * The editor is the panel's (`@repo/features/description-edit-model`), the
- * sheet's before it: the service lays a save over anything written
- * meanwhile, so an agent's note in another section stands beside it. A save
- * goes a second after the last key, as the panel's editor's pause does
- * (`SAVE_PAUSE`); Done saves what is typed and leaves the words once the
- * service holds them; a conflict says so over the words and asks Keep mine,
- * Copy my text, or Use theirs, which leaves on their words; a refused save
- * says why in the failure notice, whose Try again saves again. Words the
- * service does not hold yet are saved as the page goes and as the app goes
- * to the background, a failed save tried once more.
- */
-
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   DOCUMENT_EDITOR_STATE,
@@ -58,82 +43,79 @@ import {
 import { useDocumentMentions } from "../use-document-mentions.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-/** How long typing rests before the words save, as the panel's editor waits (`SAVE_PAUSE`). */
 const SAVE_PAUSE_MS = 1_000;
 
-/**
- * The longest description edited in place, in characters. Note that a field
- * grown to its words lays all of them out once as it opens, so the press
- * that opens it grows with the description: measured on the iPhone 18 Pro
- * simulator at 88 ms for 12,000 characters, 94 ms for 25,000 and 766 ms for
- * 179,000, while each key stays under 2 ms at every size. Past this the
- * press would lag past 100 ms, and a longer description opens in the sheet,
- * which lays out only the words in sight.
- */
 export const INLINE_EDIT_MOST_CHARS = 25_000;
 
-/** Where a press on the words as read landed: where its block starts in the Markdown, and how far in from the block's start. */
 interface PressedAt {
   readonly at: number;
   readonly x: number;
   readonly y: number;
 }
 
-/** The description edited in place, as the page draws it. */
+export interface DescriptionRoom {
+  readonly drawn: (blocks: readonly string[]) => void;
+  readonly laid: (block: string, room: number) => void;
+}
+
+interface KeptRoom extends DescriptionRoom {
+  readonly total: () => number;
+}
+
+function roomMade(): KeptRoom {
+  const rooms = new Map<string, number>();
+  let shown: readonly string[] = [];
+
+  return {
+    drawn: (blocks) => {
+      shown = blocks;
+      const kept = new Set(blocks);
+
+      for (const block of rooms.keys()) if (!kept.has(block)) rooms.delete(block);
+    },
+    laid: (block, room) => {
+      rooms.set(block, room);
+    },
+    total: () => shown.reduce((sum, block) => sum + (rooms.get(block) ?? 0), 0),
+  };
+}
+
 export interface InlineDescription {
-  /** Whether the words stand as the field, the caret in them; read otherwise. */
   readonly editing: boolean;
-  /** Puts the words in the field with the caret where a press landed, or at their start. */
   readonly start: (at?: PressedAt) => void;
-  /** Saves what is typed and leaves the field once the service holds it. */
   readonly done: () => void;
-  /** Leaves the field as Done does once it gives up the keyboard, as Notes' and Notion's editing ends with the keyboard; not while a conflict asks its choice. */
   readonly onBlur: () => void;
   readonly field: RefObject<DocumentFieldHandle | null>;
-  /** Where the field takes the keyboard as it comes to stand: where the press landed, or the words' start. */
   readonly opensAt: DocumentFieldOpening | undefined;
+  readonly room: DescriptionRoom;
+  readonly fieldRoom: number | undefined;
   readonly draft: string;
   readonly onChange: (words: string) => void;
-  /** Whether the field takes keys: not while a save it waits on is out. */
   readonly editable: boolean;
-  /** What stands over the words: a conflict's note, or a description past its length; none otherwise. */
   readonly problem: string | undefined;
   readonly onAtWord: (word: CaretAtWord | undefined) => void;
-  /** What an `@` being typed offers; none while no `@` word stands. */
   readonly mentions: DocumentPageMentions | undefined;
 }
 
-/** What of the description edited in place the page around its section stands: whether it is edited, which its bar's Done follows, and what an `@` offers, which the page docks over the keyboard. */
 interface InlineChromeState {
   readonly editing: boolean;
   readonly mentions: DocumentPageMentions | undefined;
 }
 
-/**
- * What the page holds of the description edited in its section, so a press
- * on the words and each key draw the section, the bar's Done and the dock
- * again, never the page's other sections: the section publishes what the
- * page stands and binds its Start and Done, which the page's bar and menu
- * press.
- */
 export interface InlineChrome {
   readonly get: () => InlineChromeState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly start: (at?: PressedAt) => void;
   readonly done: () => void;
-  /** Publishes what the page stands of the description, from its section. */
   readonly publish: (state: InlineChromeState) => void;
-  /** Binds the section's Start and Done while it stands, the page's state set back once it goes. */
   readonly bind: (doors: {
     readonly start: (at?: PressedAt) => void;
     readonly done: () => void;
   }) => () => void;
 }
 
-/** Nothing edited, and nothing offered. */
 const IDLE: InlineChromeState = { editing: false, mentions: undefined };
 
-/** A page's chrome for its description edited in place, before any section binds it. */
 function chromeMade(): InlineChrome {
   let state = IDLE;
   let doors: { readonly start: (at?: PressedAt) => void; readonly done: () => void } | undefined;
@@ -169,22 +151,18 @@ function chromeMade(): InlineChrome {
   };
 }
 
-/** The page's chrome for its description edited in place, made once for the page. */
 export function useInlineChrome(): InlineChrome {
   return useState(chromeMade)[0];
 }
 
-/** Whether the page's description is edited now, which the page's bar reads. */
 export function useInlineEditing(chrome: InlineChrome): boolean {
   return useSyncExternalStore(chrome.subscribe, () => chrome.get().editing);
 }
 
-/** What an `@` typed in the page's description offers now, which the page's dock reads. */
 export function useInlineMentions(chrome: InlineChrome): DocumentPageMentions | undefined {
   return useSyncExternalStore(chrome.subscribe, () => chrome.get().mentions);
 }
 
-/** The description of the task `taskId` names, `body` as the page last read it, edited in place in its section; what the page stands of it published to the page's `chrome`; nothing is saved before the task is read. */
 export function useInlineDescription(
   taskId: string | undefined,
   workspaceId: string | undefined,
@@ -196,11 +174,11 @@ export function useInlineDescription(
   const notices = useFailureNotices();
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState(() => editorOpened(body));
-  // The editor as it stands now, read by a save's answer, a choice's press and a pause's timer, which land after the render that set them.
   const live = useRef(editor);
   const field = useRef<DocumentFieldHandle | null>(null);
   const [opening, setOpening] = useState<DocumentFieldOpening | undefined>(undefined);
-  // Whether the page still stands, so a Try again after it went sends nothing it no longer holds.
+  const [room] = useState(roomMade);
+  const [fieldRoom, setFieldRoom] = useState<number | undefined>(undefined);
   const standing = useRef(true);
 
   const { data: readerId } = useQuery({
@@ -251,7 +229,6 @@ export function useInlineDescription(
     });
   };
 
-  // Note that a save sends the words as they stand, one at a time, and lays the answer on the editor as it stands once it lands.
   const save = (request = pendingSave(editorRetried(live.current))) => {
     const now = live.current;
 
@@ -264,7 +241,6 @@ export function useInlineDescription(
     }
 
     update(editorSent(editorRetried(now), request));
-    // What the save came to, read once it settles: the service's answer, or the words its refusal is said in.
     let answered: TasksEditAnswer | undefined;
     let refusal: string | undefined;
     let noticed = false;
@@ -292,7 +268,6 @@ export function useInlineDescription(
 
       update(settled);
 
-      // Note that words typed while the save was out still go once it lands, though the page went meanwhile, since the leaving save found it out and sent nothing; a refusal or a conflict is let go, as nothing stands to say it.
       if (!standing.current) {
         if (settled.state.kind === DOCUMENT_EDITOR_STATE.EDITING) save(leavingSave(settled));
 
@@ -322,7 +297,6 @@ export function useInlineDescription(
     saveRef.current = save;
   });
 
-  // Note that the words save a pause after the last key, as the panel's editor saves them, never while a save is out or a conflict waits.
   useEffect(() => {
     if (!editing || editor.sending !== undefined || pendingSave(editor) === undefined) return;
 
@@ -331,12 +305,10 @@ export function useInlineDescription(
     return () => clearTimeout(timer);
   }, [editing, editor]);
 
-  // Note that Done leaves the field once the words it asked to save are the service's, so the words as read never stand older than what was typed.
   useEffect(() => {
     if (editing && editorCloses(editor)) setEditing(false);
   }, [editing, editor]);
 
-  // Note that words the service does not hold yet are saved as the app goes to the background and as the page goes, a failed save tried once more.
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
@@ -355,9 +327,8 @@ export function useInlineDescription(
 
   const start = (at?: PressedAt) => {
     if (editing) return;
-    // Note that the field takes the keyboard itself once it stands, where the press landed, so nothing here waits on it.
     setOpening(at ?? OPENS_AT_START);
-    // Note that the field opens on the words as the page last read them, the base its saves are laid against.
+    setFieldRoom(body.trim() === "" ? undefined : room.total() || undefined);
     update(editorOpened(body));
     setEditing(true);
   };
@@ -367,11 +338,9 @@ export function useInlineDescription(
     update(editorCloseAsked(live.current));
     save();
 
-    // Note that words already the service's leave at once, since no save goes out to settle them.
     if (editorCloses(live.current)) setEditing(false);
   };
 
-  // Note that the page's bar and dock read what the section publishes, so neither draws the page again.
   useEffect(() => {
     chrome.publish({ editing, mentions: offered });
   });
@@ -395,12 +364,13 @@ export function useInlineDescription(
     editing,
     start,
     done,
-    // Note that a conflict's choice stands over the field, so its giving up the keyboard then leaves the choice to settle what is kept.
     onBlur: () => {
       if (editing && live.current.state.kind !== DOCUMENT_EDITOR_STATE.CONFLICT) done();
     },
     field,
     opensAt: opening,
+    room,
+    fieldRoom,
     draft: editor.draft,
     onChange: (words) => update(editorTyped(live.current, words)),
     editable: editor.sending === undefined || !editor.closing,

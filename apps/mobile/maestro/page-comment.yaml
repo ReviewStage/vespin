@@ -93,13 +93,18 @@ env:
 # The words commented on now stand tinted in the page. A tap elsewhere in
 # the same paragraph, on the first word of its second line, opens nothing,
 # since a thread on words opens from those words alone.
+# Note that a phone presses the paragraph at a point of its own, its second
+# line's start, rather than of the window, because the folded Duo stands the
+# paragraph higher, and the window's point there fell on "Invites" itself and
+# opened its thread (#11984's run 46815630458, light and dark).
 - takeScreenshot: page-comment-marked
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
-          point: "8%,31%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,80%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -110,13 +115,17 @@ env:
 - assertNotVisible: "Reply"
 - takeScreenshot: page-comment-elsewhere
 # A tap on the words commented on, "Invites", opens their thread in the
-# sheet again.
+# sheet again. Note that a phone presses them at the paragraph's own point,
+# its first line's start, as it does its second line above, because the
+# window's point fell 6 pt above the paragraph on the folded Duo (run
+# 46871980527, light and dark).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - tapOn:
-          point: "10%,28%"
+          text: "Invites sent in the staging workspace.*"
+          point: "4%,25%"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

@@ -61,7 +61,10 @@
  * takes it, and never sent. One whose declaration holds its
  * caller (`QueuedWrite.holds`) answers it only once it is sent again, as a
  * start whose outcome its window draws does. At most `QUEUE_BOUND` wait;
- * past them a write unanswered is taken back. They are handed out to be
+ * past them a write unanswered is taken back, but for one laid back from the
+ * store (`requeue`), which waits however many do, so laying them back sends
+ * nothing, and one asked behind a write still waiting on its keys, which
+ * waits behind it rather than going ahead. They are handed out to be
  * kept (`queued`) and laid back over the rows (`requeue`) in a form of the
  * declaration's own, which names nothing of how they are kept.
  *
@@ -107,8 +110,15 @@
  * same transaction as its rows, as a mark of the collection's
  * (`SyncedCollection.mark`), rather than to the rows store, which hears
  * nothing of it.
+ *
+ * A kind may name the fields its reads filter by (`RowKind.indexed`), each
+ * indexed on its collection as the collection is made: in memory, and,
+ * where the kind is kept on disk, in its database too, as TanStack's
+ * persistence mirrors a collection's index, so a read by one of them finds
+ * its rows by the index rather than by reading every row kept.
  */
 
+import { BasicIndex } from "@tanstack/db";
 import {
   Deferred,
   Effect,
@@ -150,12 +160,17 @@ export interface StoredKind {
   readonly version: number;
 }
 
+/** A field a kind's rows are indexed by, read off the row as its collection's index reads it. */
+type IndexedField<Row extends object> = Parameters<RowCollection<Row, string>["createIndex"]>[0];
+
 /** A kind of row, as the client that reads it declares it. */
 export interface RowKind<Row extends object, Change> {
   /** The row's key, its entity id. */
   readonly key: (row: Row) => string;
   /** That its rows are kept on disk whole where the store has the account's database open; none keeps them in memory alone. */
   readonly stored?: StoredKind;
+  /** The fields its reads filter its rows by, each indexed on its collection, and in its database where it is kept on disk; none indexes nothing. */
+  readonly indexed?: readonly IndexedField<Row>[];
   /**
    * The row as `change` leaves it: a row, `ROW_GONE`, or `undefined` to leave
    * it alone; `row` is none where no read has answered the key.
@@ -628,6 +643,8 @@ type Retried = (typeof RETRIED)[keyof typeof RETRIED];
 /** One write waiting for the service: as it is kept, one more attempt of it, and its letting go. */
 interface Waiting {
   readonly entry: QueuedEntry;
+  /** The write's turn on its keys, so a later write on them can tell it still waits. */
+  readonly turn: Turn;
   readonly retried: Effect.Effect<Retried>;
   readonly letGo: Effect.Effect<void>;
 }
@@ -1603,6 +1620,7 @@ function written<Row extends object, Change, Input, Answer>(
 
         const waiting: Waiting = {
           entry: kept,
+          turn,
           retried: Effect.gen(function* () {
             // Note that the account is read again just before the send, because the session may move with no word to the pool, and a write is never carried under another's credential.
             if (queue.options?.holder?.() !== askedAs) {
@@ -1635,6 +1653,8 @@ function written<Row extends object, Change, Input, Answer>(
       });
 
     const room = () => queue.waiting.length < QUEUE_BOUND;
+    // Note that a write behind one still waiting on its keys never goes ahead of it, so the older is never sent again over the newer.
+    const behindWaiting = () => queue.waiting.some((each) => before.includes(each.turn));
 
     // Note that a kept write answers before its reads carry it, standing on in a fiber of the pool's; a refused one answers once it is taken back, on the service's word where it gave one; one unanswered that may wait answers at once that it waits, or, holding its caller, once it is sent again.
     return yield* Effect.uninterruptibleMask((restore) =>
@@ -1645,7 +1665,12 @@ function written<Row extends object, Change, Input, Answer>(
             ? restore(Deferred.await(heard))
             : Effect.succeed(waiting.queued(input));
 
-        if (plan !== undefined && entry !== undefined && room()) {
+        // Note that a write laid back from the store waits past the bound too, so laying the store back, as a launch opens, never waits on a send, and so does one behind a write waiting on its keys.
+        if (
+          plan !== undefined &&
+          entry !== undefined &&
+          (restored !== undefined || behindWaiting() || room())
+        ) {
           if (restored !== undefined || queue.waiting.length > 0) {
             yield* drawnOn;
             yield* Deferred.succeed(turn.answered, undefined);
@@ -1790,6 +1815,11 @@ export function entityPool(options?: PoolOptions): Effect.Effect<EntityPool, nev
           Scope.provide(place.scope)(
             Effect.gen(function* () {
               const synced = yield* syncedCollection(kind.key, place.keep);
+
+              for (const field of kind.indexed ?? []) {
+                synced.collection.createIndex(field, { indexType: BasicIndex });
+              }
+
               // Note that every kind holds its drawn rows in a collection, made once with it, wherever its rows are held, so a screen whose query lays the writes over the kind's rows itself reads one overlay, as a phone whose database would not open reads its kind from memory.
               const drawn = yield* syncedCollection(kind.key);
 

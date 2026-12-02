@@ -26,7 +26,6 @@
     "packages/features/src/gif-frames.ts": ["isGif"],
     "packages/features/src/github-login.ts": ["BOT_LOGIN_SUFFIX"],
     "packages/features/src/glyph-wire.ts": ["MAX_GLYPH_CHARS"],
-    "packages/features/src/inbox-digest.ts": ["inboxDigestThread"],
     "packages/features/src/inbox-feed-model.ts": ["feedFailedAgents"],
     "packages/features/src/inbox-list-model.ts": [
       "AGENT_THREADS_WAITING_WORDS",
@@ -176,7 +175,6 @@
     "packages/panel/src/tasks/inbox-pane.tsx": ["NewThreadRefused"],
     "packages/panel/src/tasks/mac-apps.ts": ["MachineAllowedApps"],
     "packages/panel/src/tasks/no-repositories-banner.tsx": ["GitHubState"],
-    "packages/panel/src/tasks/starter-tasks.ts": ["StarterNeed"],
     "packages/panel/src/tasks/task-mentions.tsx": ["SharedMentions"],
     "packages/panel/src/tasks/use-agent-composer.ts": ["ComposerHeld"],
     "packages/panel/src/tasks/use-agents.ts": [

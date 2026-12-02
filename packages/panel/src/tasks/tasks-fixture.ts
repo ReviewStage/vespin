@@ -121,9 +121,7 @@ const FIXTURE_FIRST: Workspace = {
   github: { login: "ada", active: true },
   personal: true,
   // Every workspace experiment the account turned on in its own workspace, so the captures draw each feature.
-  experiments: [
-    chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z"),
-  ],
+  experiments: [chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z")],
 };
 
 const FIXTURE_TEAM: Workspace = {
@@ -447,6 +445,7 @@ const FIXTURE_TASK_LIST: ListedTasksView = {
     ...FIXTURE_OTHER_TASKS,
   ],
   listStatus: TASKS_READ.READY,
+  listAnswered: true,
   workspaces: FIXTURE_WORKSPACES,
   github: { connected: true, login: null },
   // Every task's agents as the list followed live carries them: none, where no profile stages one.

@@ -33,6 +33,7 @@ import {
   agentSummarySchema,
   CONTEXT_WINDOW,
   type ListedAgent,
+  MANAGER_ROLE,
   NATIVE_AGENT_RUNTIMES,
   PULL_REQUEST_STATE,
   pullRequestAuthorOf,
@@ -113,6 +114,14 @@ const taskLiveRowSchema = EffectSchema.Struct({
   ownerName: EffectSchema.NullOr(EffectSchema.String),
   assigneeId: EffectSchema.NullOr(EffectSchema.String),
   assigneeName: EffectSchema.NullOr(EffectSchema.String),
+  /**
+   * The Manager the task is under, its name, its title or else its model's
+   * id, and its face; null for a task under none and once the Manager's row
+   * is gone, and absent from a service before tasks had Managers.
+   */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerFace: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   /** The reader's read mark (`read-mark.ts`); absent from a service before read marks were kept. */
@@ -228,6 +237,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   /** A Manager's face (`@repo/features/manager-face`); null for a coder, and absent from a statement before it was carried. */
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
+  /** The part a Manager plays for one member (`MANAGER_ROLE`), a word this build does not know read as none; null for a shared Manager and a coder, and absent from a statement before it was carried. */
+  managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
   turnId: EffectSchema.NullOr(EffectSchema.String),
   turnStatus: EffectSchema.NullOr(EffectSchema.String),
@@ -634,7 +645,7 @@ function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */
-function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
+export function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
   if (row.pullRequests !== undefined) return row.pullRequests;
 
   return row.published === null ? [] : [row.published];
@@ -806,6 +817,15 @@ function originOf(row: TaskLiveRow): Origin {
   };
 }
 
+/** The Manager the task is under as its row names it; none for a task under none, once its row is gone, and from a service before tasks had Managers. */
+function managerOf(row: TaskLiveRow): Pick<TaskSummary, "manager"> | undefined {
+  const { managerAgentId, managerName, managerFace } = row;
+
+  if (managerAgentId == null || managerName == null || managerFace == null) return undefined;
+
+  return { manager: { agentId: managerAgentId, name: managerName, face: managerFace } };
+}
+
 /** The task's followers as its row names them, each the assignee where the row's assignee is them; none from a service that does not answer them. */
 function followersOf(row: TaskLiveRow): Pick<TaskSummary, "followers"> | undefined {
   const ids = row.followerIds;
@@ -860,6 +880,7 @@ export function taskSummaryOf(
     ...(row.assigneeId === null || row.assigneeName === null
       ? undefined
       : { assignee: { userId: row.assigneeId, name: row.assigneeName } }),
+    ...managerOf(row),
     ...(row.parentTaskId === undefined || row.parentTaskId === null
       ? undefined
       : { parentTaskId: row.parentTaskId }),
@@ -951,6 +972,7 @@ function agentSummaryOf(
   );
 
   const mac = macOf(row);
+  const managerRole = Object.values(MANAGER_ROLE).find((each) => each === row.managerRole);
 
   const owner = agentOwnerOf({
     taskId: row.taskId,
@@ -982,6 +1004,7 @@ function agentSummaryOf(
     ...(row.kind === AGENT_KIND.MANAGER && row.saidAt !== undefined && row.saidAt !== null
       ? { saidAt: row.saidAt }
       : undefined),
+    ...(row.kind === AGENT_KIND.MANAGER && managerRole !== undefined ? { managerRole } : undefined),
     ...(row.machine === AGENT_MACHINE.DEVICE
       ? { machine: AGENT_MACHINE.DEVICE }
       : { sandboxVcpus: row.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),

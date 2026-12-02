@@ -1,4 +1,4 @@
-# manager-chat-dock.yaml -- a Manager's chat run past the screen opens with its composer at the screen's foot and its newest message just above it, however the keyboard last stood: opened again after Back with the keyboard up, come back to from a thread whose keyboard stood, and opened from the Tasks list's search with its field's keyboard up.
+# manager-chat-dock.yaml -- a Manager's chat, opened from its row in DMs and run past the screen, opens with its composer at the screen's foot and its newest message just above it, however the keyboard last stood: opened again after Back with the keyboard up, and come back to from a thread whose keyboard stood, which an iPad stands beside it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -20,7 +20,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: DMs
 - tapOn: "Release manager"
 - extendedWaitUntil:
     visible: "Left before it ships.*"
@@ -43,7 +43,8 @@ env:
 - assertVisible: "space"
 
 # Back with the keyboard up, then the chat opened again from its row.
-- tapOn: "Back"
+- runFlow:
+    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Release manager"
     timeout: 10000
@@ -61,16 +62,28 @@ env:
       id: "composer-field"
 
 # A thread opened from the newest message's long press, its keyboard raised,
-# and Back to the chat with it up.
+# and Back to the chat with it up: on an iPad, the thread beside the chat in
+# the split view's inspector, shot as it stands, the chat's lines wrapping
+# in the room the thread leaves and the thread's Send on the screen, and
+# left by the inspector's own close.
 - longPressOn: "Chat line 6 keeps.*"
 - tapOn: "Reply in thread"
-- extendedWaitUntil:
-    visible: "Thread"
-    timeout: 10000
+- runFlow:
+    file: subflows/thread-stands.yaml
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-chat-thread
 - tapOn:
     id: "thread-composer-field"
 - assertVisible: "space"
-- tapOn: "Back"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/leave-thread.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    file: subflows/back.yaml
 - extendedWaitUntil:
     visible: "Chat line 5 keeps.*"
     timeout: 10000
@@ -79,47 +92,6 @@ env:
     timeout: 5000
 - takeScreenshot: manager-chat-from-thread
 - assertNotVisible: "space"
-- assertVisible:
-    text: "Chat line 6 keeps.*"
-    above:
-      id: "composer-field"
-
-# The Tasks list's search field holding the keyboard, and the Manager its
-# list stands opened. Note that the field is pressed and nothing typed, since
-# words narrow the list to the tasks they find and leave its Managers out;
-# an empty search stands the whole list, the Managers first. The Search tab is
-# not used, since its Agents row for the Manager stands behind its field
-# floating over the keyboard, under the Manager's Inbox threads, where no tap
-# reaches it.
-- tapOn: "Back"
-- extendedWaitUntil:
-    visible: "Release manager"
-    timeout: 10000
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - runFlow:
-          file: subflows/list-search.yaml
-- runFlow:
-    when:
-      notVisible: "Search tasks"
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn: "Show Sidebar"
-      - waitForAnimationToEnd
-- tapOn: "Search tasks"
-- assertVisible: "space"
-- assertVisible: "Release manager"
-- tapOn: "Release manager"
-- extendedWaitUntil:
-    visible: "Chat line 6 keeps.*"
-    timeout: 15000
-- takeScreenshot: manager-chat-from-search-first
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: manager-chat-from-search
 - assertVisible:
     text: "Chat line 6 keeps.*"
     above:

@@ -14,24 +14,14 @@ import { LIVE_POLL, LIVE_SIGNED_OUT, LIVE_USER_QUERY } from "./live-wire.js";
 import { REPOSITORY_UNREACHED } from "./repository-reach-wire.js";
 import { HOSTED_API_ERROR } from "./service-wire.js";
 
-/**
- * hosted-call.test.ts -- how one hosted call's answer or failure reads as its domain's: one row per behavior of the translation.
- *
- * `mcpClients.list` declares only the refusals any procedure may answer;
- * `pullRequestChapters.read` refuses a repository out of reach, so it
- * stands for a procedure that declares a refusal carrying fields.
- */
-
 const BASE_URL = "https://app.test";
 
 const CLIENTS = { serverUrl: `${BASE_URL}/api/mcp`, clients: [] };
 
-/** The status the service answers an outage under. */
 const SERVICE_UNAVAILABLE = 503;
 
 const UNREACHED = { reason: REPOSITORY_UNREACHED.GONE, repository: "Acme/Relay" };
 
-/** An account holding the token given, which renewing never changes. */
 function account(token: string | undefined) {
   return accountBearer({
     readAccessToken: () => Effect.succeed(token),
@@ -40,7 +30,6 @@ function account(token: string | undefined) {
   });
 }
 
-/** An answer with the trace its cause names left out, since every call mints its own. */
 function untraced<Answer>(answer: Answer): Answer | object {
   if (!Predicate.isObjectOrArray(answer) || !("cause" in answer)) return answer;
   const { cause } = answer;
@@ -51,7 +40,6 @@ function untraced<Answer>(answer: Answer): Answer | object {
   return { ...answer, cause: facts };
 }
 
-/** One behavior: what the service answers, if it is asked, and what the call answers then. */
 interface Row {
   readonly behavior: string;
   readonly signedOut?: boolean;
@@ -191,7 +179,6 @@ it.effect(
         ),
       );
 
-      // Note that the link's promise steps run until the client is asked, so the deadline is armed before the clock moves.
       while (silent.requests.length === 0) yield* Effect.yieldNow;
       yield* TestClock.adjust("59 seconds");
       assert.equal(whole.pollUnsafe(), undefined, "still waiting a minute's moment short");

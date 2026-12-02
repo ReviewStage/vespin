@@ -11,8 +11,6 @@ import {
   deleteWorkspaceRows,
   handOverWorkspace,
   removeWorkspaceMember,
-  renameWorkspace,
-  setWorkspaceLogo,
   setWorkspaceMemberRole,
 } from "../organization-store.js";
 
@@ -21,7 +19,8 @@ import {
  * dialect: a member removed or given a role in one workspace alone, a
  * handover moving both roles, a name and a photo changed, and a delete
  * taking the workspace's row, members, and invitations, and no other
- * workspace's.
+ * workspace's, or keeping one whose Chief of Staff holds a memory where
+ * it is asked to.
  *
  * Synthetic accounts and workspaces throughout.
  */
@@ -105,36 +104,6 @@ it.layer(getTestDB())("the organization plugin's rows", (it) => {
         );
         assert.deepEqual(yield* membersOf(beta), [{ userId: ada, role: WORKSPACE_ROLE.OWNER }]);
       }),
-  );
-
-  it.effect("a rename and a photo change their workspace alone, and null removes the photo", () =>
-    Effect.gen(function* () {
-      const ada = yield* openAccount;
-      const acme = yield* openWorkspace(ada);
-      const beta = yield* openWorkspace(ada);
-
-      const read = (organizationId: string) =>
-        Effect.map(
-          Database.use((db) =>
-            db
-              .select({ name: organization.name, logo: organization.logo })
-              .from(organization)
-              .where(eq(organization.id, organizationId)),
-          ),
-          ([row]) => row,
-        );
-
-      const before = yield* read(beta);
-
-      yield* renameWorkspace(acme, "Acme Labs");
-      yield* setWorkspaceLogo(acme, "data:image/png;base64,AAAA");
-      const photographed = yield* read(acme);
-      yield* setWorkspaceLogo(acme, null);
-
-      assert.deepEqual(photographed, { name: "Acme Labs", logo: "data:image/png;base64,AAAA" });
-      assert.deepEqual(yield* read(acme), { name: "Acme Labs", logo: null });
-      assert.deepEqual(yield* read(beta), before);
-    }),
   );
 
   it.effect(

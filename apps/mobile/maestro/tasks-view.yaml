@@ -19,7 +19,7 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-# Note that the repositories' groups stand under Managers, Pinned and the
+# Note that the repositories' groups stand under Pinned and the
 # sections, so the list is scrolled to the ledger group below the fold,
 # through `subflows/to-row.yaml`, since an iPad's list is a column that a
 # scroll at the window's middle never moves.

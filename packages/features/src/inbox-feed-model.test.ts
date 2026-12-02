@@ -1,7 +1,3 @@
-/**
- * inbox-feed-model.test.ts -- the Inbox feed's entries and order: a Manager's ask folded into its chat thread, an agent the reader started that failed, what needs the reader, an order that holds while the reader stays, and the place each thread's links read under.
- */
-
 import { describe, expect, it } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { type InboxRow, inboxDigestOf } from "./inbox-digest.js";
@@ -19,6 +15,7 @@ import {
   feedUnreads,
   inboxFeedEntries,
   itemMessageReminder,
+  managerThreadReason,
   threadAskStanding,
   threadMessageReminder,
 } from "./inbox-feed-model.js";
@@ -124,7 +121,6 @@ function failedAgent(fields: Partial<FeedAgent> = {}): FeedAgent {
 }
 
 describe("inboxFeedEntries", () => {
-  // An older reply asking stands past the latest replies a thread's row draws, carried for its ask alone.
   const OLDER = "0f1e2d3c";
 
   it.each([
@@ -245,7 +241,6 @@ describe("feedNeedsYouCount", () => {
   }
 
   it("counts an ask waiting on the reader and an unread mention of them, each card once, and no plain unread reply", () => {
-    // A task thread whose open ask waits on the reader, read or not.
     const asking = agentPost("asking", {
       ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.OPEN },
     });
@@ -255,11 +250,9 @@ describe("feedNeedsYouCount", () => {
       digest: inboxDigestOf([asking]),
     });
 
-    // A task thread with a plain unread reply, and a Manager thread whose unread reply is someone else's words, neither of which mentions the reader.
     const reply = item("reply", { unread: true, digest: inboxDigestOf([agentPost("update")]) });
     const quiet = thread({ unread: true, readThrough: 4_500 });
 
-    // A Manager thread whose unread reply mentions the reader, and another whose mention they already read.
     const mentionReply = {
       ...message("2b3c4d5e", "9f8e7d6c", 6_000),
       text: `${ADA_LINK} can you look?`,
@@ -375,7 +368,6 @@ describe("threadAskStanding", () => {
       waitsOn: { userId: READER, name: "Ada" },
     });
 
-    // Note that the reader wrote last on the open ask, so it is its agent's turn and waits on no one.
     const agentsTurn = item("open", {
       waitsOn: { userId: READER, name: "Ada" },
       digest: inboxDigestOf([
@@ -397,6 +389,18 @@ describe("threadAskStanding", () => {
     });
 
     expect(threadAskStanding([answered, agentsTurn], READER, NOW)).toBeUndefined();
+  });
+
+  it("says a thread whose ask a member resolved without an answer is resolved", () => {
+    const resolved = item("resolved", {
+      status: INBOX_STATUS.CLOSED,
+      closedBy: { userId: READER, name: "Ada" },
+    });
+
+    expect(managerThreadReason(undefined, [resolved], READER, NOW)).toEqual({
+      words: "Resolved",
+      needsReader: false,
+    });
   });
 });
 
@@ -471,7 +475,6 @@ describe("feedOrder", () => {
 
     expect(first.entries.map((each) => each.key)).toEqual(["b", "c", "a"]);
 
-    // Note that `a` was written on in place and stays put, `c`'s reminder came due, `d` was posted since, and `e` came in with a read that landed late.
     const next = feedOrder(first.order, [
       entry("a", 9),
       entry("b", 3),

@@ -30,6 +30,12 @@ env:
           arguments:
             fixture: inbox
             UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityL
+# Note that the launch is waited out by the Inbox's first row before the row
+# is scrolled to, since a phone's scroll starts at once and read SpringBoard
+# on a loaded runner (scripts/maestro-launch-waits.mjs).
+- extendedWaitUntil:
+    visible: "Verify the digest's sender domain"
+    timeout: 30000
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -41,12 +47,31 @@ env:
 # The thread opens at its newest message, offering no way back.
 - assertNotVisible: "Jump to latest"
 # Two drags down the thread read back toward its first message, and the way back stands once the scroll settles.
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
+# Note that an iPad's list column widens past the window's middle at AX2
+# (#11861), so its drags stand at 85% across, inside the thread's column, as
+# `scroll-in.yaml`'s `BESIDE` drags do; at the middle they moved the list and
+# never the thread. Each drag's points are written out whole, because Maestro
+# reads a swipe's percentages when it loads the flow.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "85%, 30%"
+          end: "85%, 75%"
+      - swipe:
+          start: "85%, 30%"
+          end: "85%, 75%"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:
@@ -64,12 +89,26 @@ env:
 - takeScreenshot: thread-latest
 # Read back again, a reply sent from the box brings the reader to the
 # thread's foot, where it lands, as Slack does.
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
-- swipe:
-    start: "50%, 30%"
-    end: "50%, 75%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+      - swipe:
+          start: "50%, 30%"
+          end: "50%, 75%"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - swipe:
+          start: "85%, 30%"
+          end: "85%, 75%"
+      - swipe:
+          start: "85%, 30%"
+          end: "85%, 75%"
 - waitForAnimationToEnd:
     timeout: 5000
 - extendedWaitUntil:

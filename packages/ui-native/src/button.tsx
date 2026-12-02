@@ -39,12 +39,14 @@ import {
   tag,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -61,7 +63,7 @@ import {
 import { ROW_ACTION_TONE } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, type StatusTone, useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 /** How a button stands: filled for the one act a screen is for, outlined beside it, words alone, or Liquid Glass over content. */
@@ -74,6 +76,35 @@ export const BUTTON_LOOK = {
 } as const;
 
 export type ButtonLook = (typeof BUTTON_LOOK)[keyof typeof BUTTON_LOOK];
+
+/** How a press in a native stack's bar stands (expo-router's `Stack.Toolbar.Button` and `Stack.Toolbar.Menu`): the bar's own glass, or the system's prominent bar button filled in copper, for a page's one main act, such as a pull request's Review. */
+export const BAR_PRESS_LOOK = {
+  PLAIN: "plain",
+  PROMINENT: "prominent",
+} as const;
+
+export type BarPressLook = (typeof BAR_PRESS_LOOK)[keyof typeof BAR_PRESS_LOOK];
+
+/** The props a native stack bar's press takes for its look. */
+export type BarPress = {
+  readonly variant: BarPressLook;
+  readonly tintColor?: string;
+};
+
+/**
+ * A native stack bar's press in its look, spread onto the bar's button or
+ * menu. Note that a prominent one fills with the brand's selection fill,
+ * the accent in light and in dark the light theme's darker accent, rather
+ * than the dark accent itself, because the system draws its words white,
+ * which read on the dark accent at about 2:1, and expo-router 58.0.30 hands
+ * a bar menu no label color of ours (its menu view registers no
+ * `titleStyle`), as the sidebar's selection takes the same fill.
+ */
+export function barPress(look: BarPressLook, colors: BrandColors): BarPress {
+  return look === BAR_PRESS_LOOK.PROMINENT
+    ? { variant: look, tintColor: colors.SELECTION_FILL }
+    : { variant: look };
+}
 
 /** How big a button is drawn: a capsule inside a list row, a row's, or a screen's own act. */
 export const BUTTON_SIZE = {
@@ -209,81 +240,61 @@ function CapsuleWords({
   );
 }
 
-/** How a `Chip` stands: the system's small bordered capsule, an act's; or a place's name, as a mention's chip stands in a line of words, with no glyph. */
+/** How a `Chip` stands: the system's small bordered capsule, an act's; or a decide's option answered in one press, at the system's regular size, bordered in the ink, or filled in copper where the agent recommends it (round 4's Activity row, Nov 27, 2026). */
 export const CHIP_LOOK = {
   BORDERED: "bordered",
-  PLACE: "place",
+  OPTION: "option",
+  RECOMMENDED: "recommended",
 } as const;
 
-export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
+type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly onPress: () => void;
+  /** How it stands; the small bordered capsule where none is given. */
   readonly look?: ChipLook | undefined;
-  /** Whether what the place holds has something new to the reader, which sets a place chip's words semibold in the ink; a bordered chip takes none. */
-  readonly unread?: boolean | undefined;
-  /** What a press on it is heard to do, such as opening the place it names. */
-  readonly hint?: string | undefined;
 };
 
-/** How far a place chip's words stand in from its fill's edges, as a mention's chip does, here and on the web. */
-const PLACE_CHIP_INSET = { LEADING: 4, TRAILING: 6, VERTICAL: 2 } as const;
-
 /**
- * A place's name as its chip, as the app's mention chip stands in a line of
- * words: on the chip's strong fill, rounded as a tag, its name alone with no
- * glyph, muted at rest and semibold in the ink while what it holds is new,
- * a press that opens the place, which VoiceOver hears as a link. It heads a
- * card of the Inbox feed, naming the task or the Manager's chat it stands in.
+ * A decide's option as a capsule a press answers with, as round 4's Activity
+ * row stands them: the system's regular bordered capsule in the ink, its
+ * words in the body style, or, for the option the agent recommends, filled
+ * in the accent, its words in the brand's ink on it, as a filled `Button`'s
+ * stand, which VoiceOver hears as recommended. The system draws its press,
+ * its dimming, Button Shapes and Increase Contrast.
  */
-function PlaceChip({ label, onPress, unread = false, hint }: ChipProps) {
+function OptionChip({ label, symbol, onPress, look }: ChipProps) {
   const colors = useColors();
-  const large = useAccessibilitySize();
+  const recommended = look === CHIP_LOOK.RECOMMENDED;
 
   return (
     <SwiftUIButton
+      {...actContent(label, symbol, "body")}
       onPress={onPress}
       modifiers={[
-        buttonStyle("plain"),
-        accessibilityAddTraits(["isLink"]),
-        ...(hint === undefined ? [] : [accessibilityHint(hint)]),
+        buttonStyle(recommended ? BUTTON_LOOK.PROMINENT : BUTTON_LOOK.BORDERED),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        controlSize(BUTTON_SIZE.REGULAR),
+        tint(recommended ? colors.ACCENT : colors.TEXT),
+        ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
+        ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
       ]}
-    >
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: unread ? "semibold" : "medium" }),
-          foregroundStyle(unread ? colors.TEXT : colors.TEXT_MUTED),
-          lineLimit(large ? 3 : 1),
-          padding({
-            leading: PLACE_CHIP_INSET.LEADING,
-            trailing: PLACE_CHIP_INSET.TRAILING,
-            vertical: PLACE_CHIP_INSET.VERTICAL,
-          }),
-          background(
-            colors.FILL_STRONG,
-            SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.TAG }),
-          ),
-        ]}
-      >
-        {label}
-      </Text>
-    </SwiftUIButton>
+    />
   );
 }
 
 /**
  * A small act as the system's own small capsule button, as Mail and the App
  * Store stand an act under a card, bordered in the ink. The system draws its
- * press, its dimming, Button Shapes and Increase Contrast. A place's name
- * stands as the mention chip instead (`CHIP_LOOK.PLACE`, `PlaceChip`).
+ * press, its dimming, Button Shapes and Increase Contrast.
  */
 export function Chip(props: ChipProps) {
   const colors = useColors();
   const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
 
-  if (look === CHIP_LOOK.PLACE) return <PlaceChip {...props} />;
+  if (look === CHIP_LOOK.OPTION || look === CHIP_LOOK.RECOMMENDED) return <OptionChip {...props} />;
 
   return (
     <SwiftUIButton
@@ -334,7 +345,8 @@ export type ListScopes = {
 
 /**
  * A list's scopes as a row of the system's glass buttons, scrolling sideways
- * where they outrun the width, as Photos' search stands its scopes: the
+ * where they outrun the width and fading out at an end while more lies past
+ * it (`FadingScroll`), as Photos' search stands its scopes: the
  * chosen one filled in copper, as a picked option is, the rest clear glass
  * in the ink. Note that it is for a list whose scopes outrun a segmented
  * control's width, as a search's five do on an iPhone, where a segment cut
@@ -351,9 +363,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   }, [shown, chosen]);
 
   return (
-    <ScrollView
-      axes="horizontal"
-      showsIndicators={false}
+    <FadingScroll
       modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
     >
       <HStack
@@ -389,7 +399,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
           </SwiftUIButton>
         ))}
       </HStack>
-    </ScrollView>
+    </FadingScroll>
   );
 }
 
