@@ -22,6 +22,7 @@ import type {
   AppTranscript,
   AppTranscriptRead,
 } from "@repo/host/app-state";
+import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { createElement, type ReactElement } from "react";
 import type { AgentRoute } from "../agent-route.js";
@@ -557,6 +558,13 @@ export function listedAgentsOf(tasks: TasksControl): readonly ListedAgent[] | un
     : undefined;
 }
 
+/** Where a list read or failed stands, as the host says of it (`taskListStanding`): one read is the service's. */
+function standingOf(read: boolean, failed: boolean): HeldStanding {
+  if (read) return HELD_STANDING.LIVE;
+
+  return failed ? HELD_STANDING.NEVER_FAILED : HELD_STANDING.NEVER;
+}
+
 /**
  * A signed-in Tasks tab on screen on Home with no tasks, every
  * press ignored, bound for whichever task it is given as open.
@@ -585,6 +593,8 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     onPointTask: () => {},
     listFailed: false,
     listRead: true,
+    // Note that the list stands as its read says, so a test that sets only whether it was read or failed draws the standing that read means.
+    listStanding: standingOf(set.listRead ?? true, set.listFailed ?? false),
     region: { kind: TASK_REGION.NONE },
     copy: { onPress: ignore },
     mainTabs: {

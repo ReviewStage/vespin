@@ -34,6 +34,7 @@ export default defineConfig({
       "tools/oxlint/vespin",
       "tools/polish",
       "tools/demo-postgres",
+      "tools/strip-comments",
     ],
   },
 });

@@ -11,6 +11,14 @@
  * milliseconds in a JSON number, never a date, since ActivityKit decodes a
  * Swift `Date` as seconds since 2001; the widget converts it itself.
  *
+ * The running agents are drawn by the Managers they work under, and those
+ * under none by themselves (`managers`, `unmanaged`), which builds from
+ * before them never read: a
+ * Swift `Codable` decode passes over a key it does not name, so the state
+ * gains them as optional keys and keeps carrying the agents those builds
+ * draw, and a build that reads them takes a state without them as one from
+ * before them.
+ *
  * The app registers two tokens per phone, each beside the phone's APNs
  * device token and gateway as `push-device-wire.ts` registers them, which
  * name the phone the account already holds: the push-to-start token
@@ -21,6 +29,8 @@
  */
 
 import { Schema as EffectSchema } from "effect";
+import { managerFaceSchema } from "./manager-face.js";
+import { modelProviderSchema } from "./models-wire.js";
 import { pushDeviceTokenSchema, pushEnvironmentSchema } from "./push-device-wire.js";
 
 /** The activity's type as the widget's Swift names it, which a push-to-start's `attributes-type` says; its `attributes` are empty, since one activity covers every running agent. */
@@ -33,6 +43,8 @@ export const LIVE_ACTIVITY_BOUNDS = {
   MAX_AGENTS: 3,
   /** The most characters of an agent's title the content state carries; Apple caps a Live Activity's payload at 4 KB. */
   MAX_TITLE_CHARS: 80,
+  /** The most rows the Managers and the agents under none take together: as many as the Lock Screen's height fits. */
+  MAX_ROWS: 4,
 } as const;
 
 /** One running agent as the activity lists it. */
@@ -44,21 +56,55 @@ const liveActivityAgentSchema = EffectSchema.Struct({
   title: EffectSchema.String.check(EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS)),
   /** When its running turn started, in epoch milliseconds, from which the widget counts the time elapsed. */
   startedAt: EffectSchema.Number.check(EffectSchema.isGreaterThanOrEqualTo(0)),
+  /** The provider whose harness it runs in, whose mark leads its row as the app's agent tile leads it; none where its model names no provider, and from a service before it. */
+  harness: EffectSchema.optionalKey(modelProviderSchema),
 });
 
 export type LiveActivityAgent = typeof liveActivityAgentSchema.Type;
 
+/** One Manager some of the running agents work under, as the activity draws its row: its face, its name, and how many of them work. */
+const liveActivityManagerSchema = EffectSchema.Struct({
+  /** The Manager's agent id. */
+  id: EffectSchema.NonEmptyString.check(
+    EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_ID_CHARS),
+  ),
+  name: EffectSchema.String.check(EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_TITLE_CHARS)),
+  face: managerFaceSchema,
+  /** How many of the running agents work under it, at least one. */
+  working: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(1)),
+});
+
+export type LiveActivityManager = typeof liveActivityManagerSchema.Type;
+
 /**
  * The activity's content state: how many of the member's agents run, how
  * many asks wait on them, and up to `LIVE_ACTIVITY_BOUNDS.MAX_AGENTS` of
- * the running agents, the newest turn first. The end's state runs none and
- * lists none; the widget says it is done on its own.
+ * the running agents, the newest turn first; and, where any of them works
+ * under a Manager the member sees, those Managers, the busiest first, then
+ * the agents under none, the newest turn first, each its own row, in at
+ * most `LIVE_ACTIVITY_BOUNDS.MAX_ROWS` rows together. What the rows
+ * leave out is counted in `running` alone. A member none of whose running
+ * agents works under a Manager is sent neither, and the widget lists
+ * `agents` as it always has. The end's state runs none and lists none; the
+ * widget says it is done on its own.
  */
 export const liveActivityContentStateSchema = EffectSchema.Struct({
   running: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
   waiting: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
   agents: EffectSchema.Array(liveActivityAgentSchema).check(
     EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_AGENTS),
+  ),
+  /** The Managers the running agents work under, each a row; absent from a service before them, and where none of them works under one. */
+  managers: EffectSchema.optionalKey(
+    EffectSchema.Array(liveActivityManagerSchema).check(
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_ROWS),
+    ),
+  ),
+  /** The running agents under no Manager the member sees, each its own row after the Managers', the newest turn first; absent beside an absent `managers`. */
+  unmanaged: EffectSchema.optionalKey(
+    EffectSchema.Array(liveActivityAgentSchema).check(
+      EffectSchema.isMaxLength(LIVE_ACTIVITY_BOUNDS.MAX_AGENTS),
+    ),
   ),
 });
 

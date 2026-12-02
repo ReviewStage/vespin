@@ -321,11 +321,7 @@ export const selectTaskListListed = (state: AppStateSnapshot): boolean =>
 /** The account's workspaces, which tell their readers only as the list moves, not as the tasks beside it do. */
 export const selectWorkspaces = (state: AppStateSnapshot) => state.tasks.workspaces;
 
-/**
- * Whether the first read has answered with settings: nothing is drawn over
- * a document without them, and the window reports itself painted on the
- * first that holds them.
- */
+/** Whether the document holds the settings, which the host's bootstrap writes before any window reads it. */
 export const selectSettingsHeld = (state: AppStateSnapshot): boolean =>
   state.settings !== undefined;
 
