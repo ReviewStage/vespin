@@ -54,8 +54,8 @@ import type {
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
-  RepositoryReviewOptionsAnswerView,
   RepositoryPullRequestViewedAnswerView,
+  RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import {
   FILE_VIEWED_STATE,
@@ -271,6 +271,9 @@ const INVITE_STACK = [
   },
 ];
 
+/** The ready pull request's head commit, which its files are read at too. */
+const READY_HEAD_SHA = "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e";
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -291,7 +294,7 @@ const READY = pullRequestOf(
       queue: false,
       queued: null,
       autoMerge: null,
-      headSha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+      headSha: READY_HEAD_SHA,
       review: REVIEW_DECISION.APPROVED,
       checks: CHECK_SUMMARY.PASSING,
     },
@@ -906,6 +909,8 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
+      // Note that the files are read at the pull request's own head, so a comment on one of their lines names a commit it has, and its threads stand on them.
+      headSha: READY_HEAD_SHA,
       files: READY_FILES,
       truncated: false,
     },

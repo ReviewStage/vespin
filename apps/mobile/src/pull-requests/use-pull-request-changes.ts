@@ -17,7 +17,8 @@ import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import type { RepositoryChangesAnswerView } from "@repo/features/pull-request-view";
 import { ACT_KIND } from "@repo/host/acts";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import type { PullRequestKey } from "./use-pull-request.js";
@@ -49,8 +50,13 @@ function landedOf(answer: RepositoryChangesAnswerView) {
   const { pullRequest } = answer;
 
   return pullRequest === null
-    ? { files: [], truncated: false, url: undefined }
-    : { files: pullRequest.files, truncated: pullRequest.truncated, url: pullRequest.url };
+    ? { files: [], truncated: false, url: undefined, headSha: undefined }
+    : {
+        files: pullRequest.files,
+        truncated: pullRequest.truncated,
+        url: pullRequest.url,
+        headSha: pullRequest.headSha,
+      };
 }
 
 /** The changed files of the pull request `key` names, read as the screen first shows. */
@@ -88,25 +94,50 @@ export interface PullRequestChangesHeld {
   readonly files: readonly AgentChangedFile[];
   /** Whether GitHub listed more files than the read carries. */
   readonly truncated: boolean;
+  /** The head commit the files were read at; none where the read gave none. */
+  readonly headSha: string | undefined;
 }
 
 /**
  * The changed files of the pull request `key` names as the Files screen's
- * read holds them, reading none of its own, as the panel's tabs count
- * the files only once Files changed has read them: none until that screen
- * read them, and from then on its read, held while the calling screen is.
+ * read holds them, as the panel's tabs count the files only once Files
+ * changed has read them: none until that screen read them, and from then
+ * on its read, held while the calling screen is. It starts no read of its
+ * own but one: as the pull request's `head` moves, as a push moves it,
+ * files already read are read again, as the panel's tab reads Files
+ * changed again, since a read the cache keeps would otherwise go on
+ * counting the push before.
  */
-export function usePullRequestChangesHeld(key: PullRequestKey): PullRequestChangesHeld | undefined {
+export function usePullRequestChangesHeld(
+  key: PullRequestKey,
+  head: string | undefined,
+): PullRequestChangesHeld | undefined {
+  const acts = useHostActs();
+
   const { data: accountId } = useQuery({
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),
   });
 
-  // Note that the key is `usePullRequestChanges`'s own, so this sees its read, and `skipToken` starts none.
-  const read = useQuery<ReturnType<typeof landedOf>>({
+  // Note that the key and the read are `usePullRequestChanges`'s own, so this sees its read and reads it again alike, and `enabled: false` starts none as the page opens.
+  const read = useQuery({
     queryKey: [QUERY_ROOT, accountId, key.repository.toLowerCase(), key.number],
-    queryFn: skipToken,
+    queryFn: () => acts[ACT_KIND.PULL_REQUESTS_CHANGES](key).then(landedOf),
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
   });
+
+  const headSeen = useRef(head);
+  const held = read.data !== undefined;
+  const refetch = read.refetch;
+  useEffect(() => {
+    const was = headSeen.current;
+    headSeen.current = head;
+
+    if (was === undefined || head === undefined || was === head || !held) return;
+    void refetch();
+  }, [head, held, refetch]);
 
   return read.data;
 }

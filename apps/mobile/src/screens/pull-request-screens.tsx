@@ -511,9 +511,14 @@ interface ChangesRowsProps {
 /**
  * The Chapters and Files changed rows, each counting what it pushes as the
  * panel's tabs do, and how much of it the member marked viewed once Files
- * changed has read the files: a chapter viewed once every file it draws is.
+ * changed has read the files: a chapter viewed once every file it draws is,
+ * judged stale against the files' own head once they are read, so chapters
+ * told for a push the files are not of never count viewed over them.
  */
 function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRowsProps) {
+  // Note that once the files are read their own head is the one the chapters are judged by, even where they name none, as the panel's tab judges them.
+  const filesHead = held === undefined ? headSha : held.headSha;
+
   const chapterIsViewed = (chapter: Chapter) =>
     held !== undefined && chapterViewed(chapterPaths(chapter, held.files), viewed);
 
@@ -526,7 +531,7 @@ function ChangesRows({ chapters, headSha, published, held, viewed }: ChangesRows
         count={chaptersRowCount(
           chaptersShown(chapters.answer, chapters.generating, {
             pullRequest: headSha,
-            files: headSha,
+            files: filesHead,
           }),
           headSha !== undefined,
           chapterIsViewed,
@@ -994,8 +999,6 @@ function PullRequestPage({
   const writes = usePullRequestWrites(key);
   const reviewOptions = useReviewOptions(key);
   const chapters = usePullRequestChapters(key);
-  // The files Files changed read, which the rows count viewed by once it has.
-  const held = usePullRequestChangesHeld(key);
   const [chosen, setChosen] = useState<MergeMethod | undefined>(undefined);
   const [unfolded, setUnfolded] = useState(false);
   // The conversation's entries and threads opened whole, by their row's id.
@@ -1006,6 +1009,8 @@ function PullRequestPage({
   // The review whose words its sheet asks for, by the pull request it was asked on.
   const [writing, setWriting] = useState<ReviewWriting | undefined>(undefined);
   const pullRequest = landedAnswer(parts.pullRequest)?.pullRequest ?? undefined;
+  // The files Files changed read, which the rows count viewed by once it has, read again as a push moves the head.
+  const held = usePullRequestChangesHeld(key, pullRequest?.merging?.headSha);
   const checks = landedAnswer(parts.checks)?.pullRequest?.checks;
   const conversation = landedAnswer(parts.conversation)?.pullRequest ?? undefined;
   // The member's own pending review, and how many comments submitting it publishes, as the panel counts them.
