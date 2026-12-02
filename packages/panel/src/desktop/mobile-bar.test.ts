@@ -23,7 +23,30 @@ test.each([
       inbox: { open: true, chosen },
       automations: undefined,
       admin: { kind: ADMIN_TAB.DASHBOARD },
+      chief: undefined,
     }),
+    shown,
+  );
+});
+
+test.each([
+  { on: "the reader's Chief of Staff's chat", agentId: "chief", shown: true },
+  { on: "another agent's page", agentId: "other", shown: false },
+])("the bar on $on stands: $shown", ({ agentId, shown }) => {
+  const tasks = tasksControl();
+
+  assert.equal(
+    mobileBarShown(
+      SHELL_ROOM.NARROW,
+      { ...tasks, agentView: { ...tasks.agentView, agentId } },
+      {
+        place: ROUTED_PLACE.AGENT,
+        inbox: { open: false, chosen: undefined },
+        automations: undefined,
+        admin: { kind: ADMIN_TAB.DASHBOARD },
+        chief: "chief",
+      },
+    ),
     shown,
   );
 });

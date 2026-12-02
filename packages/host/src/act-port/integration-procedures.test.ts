@@ -7,15 +7,6 @@ import { INTEGRATION_ACT_KIND } from "../contract/index.js";
 import { hostActPort } from "../testing/host-act-port.js";
 import type { ActSender } from "./base.js";
 
-/**
- * Settings' integration acts, through the act port as a window calls them:
- * only a panel of this build's own renderer asks; any other window, and a
- * frame this build does not trust, are refused in each kind's own words
- * before the service is asked. The integrations' live follows are held in
- * `live-follows.test.ts`.
- */
-
-// The platform's handle on the window that asked, which no procedure here reads.
 const SENDER = Symbol("window");
 
 const PANEL: ActSender = { sender: SENDER, panel: true };
@@ -23,7 +14,6 @@ const OTHER_WINDOW: ActSender = { ...PANEL, panel: false };
 
 const LINEAR = { provider: INTEGRATION_PROVIDER.LINEAR } as const;
 
-/** Each kind's refusal, as the window drew it before the kinds moved onto the port. */
 const REFUSAL = {
   [INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT]: "Could not connect that integration on this system.",
   [INTEGRATION_ACT_KIND.INTEGRATIONS_CANCEL]:
@@ -36,7 +26,6 @@ const REFUSAL = {
 
 type Kind = keyof typeof REFUSAL;
 
-/** One ask of each kind, with a payload its schema takes. */
 const ASKS: readonly { readonly kind: Kind; readonly payload?: WireBoundaryInput }[] = [
   { kind: INTEGRATION_ACT_KIND.INTEGRATIONS_CONNECT, payload: LINEAR },
   { kind: INTEGRATION_ACT_KIND.INTEGRATIONS_CANCEL, payload: LINEAR },

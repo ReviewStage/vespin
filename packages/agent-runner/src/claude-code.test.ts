@@ -1,12 +1,3 @@
-/**
- * claude-code.test.ts -- the Agent SDK's door read back: a stored session's chain, which a rewind or a fork at a message cuts, read from the service's store where no disk holds the session.
- *
- * A sandbox made anew, and an agent forking another's session, hold the
- * CLI's transcript in the store alone, so a chain read from the disk there
- * finds nothing and the cut is never made. The store is the SDK's own
- * in-memory one; the checkout is a temporary directory of the test's own.
- */
-
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +15,6 @@ const CHAIN = [
   "10000000-0000-4000-8000-000000000003",
 ];
 
-/** One transcript line as the CLI writes it, the child of the one before it, where one stands. */
 function entryOf(cwd: string, uuid: string, parentUuid: string | null, index: number) {
   const type = index % 2 === 0 ? "user" : "assistant";
 
@@ -48,7 +38,6 @@ it.effect("reads a stored session's chain from the store where no disk holds it"
   Effect.gen(function* () {
     const cwd = mkdtempSync(join(tmpdir(), "session-chain-"));
     const store = new InMemorySessionStore();
-    // Note that the SDK keys a checkout's project by its path, each character but a letter or digit a dash.
     const projectKey = cwd.replace(/[^a-zA-Z0-9]/gu, "-");
     yield* Effect.promise(() =>
       store.append(

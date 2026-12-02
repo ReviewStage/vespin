@@ -20,15 +20,6 @@ import {
   integrationProviderFromWire,
 } from "./integration-wire.js";
 
-/**
- * What the MCP servers popover draws of a connected integration, from what
- * its server answered when asked for its tools: its switch where it
- * answered with them, and its reason with Reconnect where it answered
- * why not, so a grant the server will not take never reads as working;
- * which section each server stands under; and what a search finds.
- */
-
-/** Slack's row, connected, with its server's tools read answering `read`. */
 function slackRow(read: IntegrationToolsView | undefined) {
   const rows = serverRows({
     statusOf: (server: string) =>
@@ -100,7 +91,6 @@ test("a connection is checked until its server answers, and says its tools could
   assert.equal(failed.problem, "The tools could not be read.");
 });
 
-/** Every offered server's row where each stands as `standing` says, every connected server working. */
 function rowsWhere(
   standing: Partial<
     Record<IntegrationProvider, (typeof INTEGRATION_STATUS)[keyof typeof INTEGRATION_STATUS]>
@@ -188,7 +178,6 @@ test("switching one server keeps every other one off, an account this window dra
   assert.deepEqual(switchedServers(["linear", "notion-2"], "linear", true), ["notion-2"]);
 });
 
-// Note that a large account switched wholly off once listed every server beside "None"; a row names only the few that differ.
 it.each([
   { on: [], off: [], face: "None", note: "None connected yet." },
   { on: ["GitHub", "Linear"], off: [], face: "All", note: undefined },

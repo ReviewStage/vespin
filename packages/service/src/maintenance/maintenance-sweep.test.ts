@@ -13,7 +13,6 @@ import {
 
 const CRON_SECRET = Redacted.make("cron-secret-1");
 
-/** The scheduler's call; `null` sends no bearer at all. */
 function sweepRequest(
   authorization: string | null = `Bearer ${Redacted.value(CRON_SECRET)}`,
   method = "GET",
@@ -24,7 +23,6 @@ function sweepRequest(
   });
 }
 
-/** The instant each sweep was handed, recorded for the test to read back. */
 interface Recorded {
   syncLog: number[];
   turns: number[];
@@ -162,7 +160,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   return { options, recorded };
 }
 
-/** The sweep over a client that refuses every statement — the fakes above stand in for every query. */
 function sweep(options: MaintenanceSweepOptions) {
   return Effect.flatMap(
     Effect.provide(handleMaintenanceSweep(options), Layer.merge(noDatabase, memorySandbox().layer)),
@@ -288,7 +285,6 @@ it.effect(
           Effect.sync(() => recorded.turns.push(now)).pipe(
             Effect.andThen(Effect.die(new Error("a turn's row could not be read"))),
           ),
-        // The cron monitor as Sentry's check-in reads the run: failed where its effect failed.
         monitor: {
           run: (run) =>
             run.pipe(

@@ -10,12 +10,6 @@ import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testi
 import { Effect, Option } from "effect";
 import { standingOfAgent, TOOL_GATE } from "./gates.js";
 
-/**
- * An agent a Manager started reaches people through that Manager alone,
- * its own doors to them shut, for as long as the Manager can still be
- * reached. Over a real dialect; synthetic accounts and agents.
- */
-
 it.layer(getTestDB())("the doors of an agent a Manager started", (it) => {
   it.effect("stay shut while its Manager stands, and open once the Manager is archived", () =>
     Effect.gen(function* () {
