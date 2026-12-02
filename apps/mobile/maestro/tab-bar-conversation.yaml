@@ -62,9 +62,13 @@ env:
             id: "tasks-tab"
           timeout: 10000
       - takeScreenshot: tab-bar-list
-      # Select mode on the Activity list hides the bar; a link that opens a
-      # conversation over the list ends Select mode, and the bar stays aside
-      # under the conversation rather than standing again as Select mode ends.
+      # Select mode on the Activity list hides the bar; a conversation pushed
+      # onto the Activity tab's own stack over it, as a notification pushes
+      # one, takes the list out of front, and the bar stays aside under the
+      # conversation rather than standing again as the list's Select mode
+      # stops counting. Note that the link names the Activity tab's group,
+      # since an agent's own route opens on Tasks' stack
+      # (`+native-intent.tsx`), where Back would land on the Tasks list.
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -78,7 +82,7 @@ env:
       - runFlow:
           file: subflows/open-link.yaml
           env:
-            LINK: "vespin://tasks/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
+            LINK: "vespin:///(inbox)/tasks/agent/5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5"
       - extendedWaitUntil:
           visible:
             id: "composer-field"
@@ -88,11 +92,13 @@ env:
       - assertNotVisible:
           id: "tasks-tab"
       - takeScreenshot: tab-bar-select-link
-      # Back returns to the list still in Select mode, whose own bar stands in
-      # the tab bar's place, so the tab bar stays aside through the pop.
+      # Back returns to the Activity list still in Select mode, known by its
+      # Done, whose own bar stands in the tab bar's place, so the tab bar stays
+      # aside through the pop.
       - tapOn: "Back"
       - waitForAnimationToEnd:
           timeout: 5000
+      - assertVisible: "Done"
       - assertNotVisible:
           id: "tasks-tab"
       - takeScreenshot: tab-bar-select-back
