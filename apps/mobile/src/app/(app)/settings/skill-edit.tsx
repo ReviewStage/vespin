@@ -154,13 +154,14 @@ function EditSkill({
     ),
   });
 
-  // Note that the skill is read afresh each time Edit opens and kept for no later page, since a read held from before a save would write the old words back.
+  // Note that the skill is read afresh each time Edit opens, once its live summary stands, and kept for no later page, since a read held from before a save, or one paired with a newer summary, would write the old words back.
   const read = useQuery({
     queryKey: [SKILL_READ_QUERY, skillId],
     queryFn: () => acts[ACT_KIND.INSTALLED_SKILLS_READ]({ skillId }),
     retry: false,
     gcTime: 0,
     refetchOnMount: "always",
+    enabled: summary !== undefined,
   });
 
   const content =
@@ -182,7 +183,7 @@ function EditSkill({
   const failed = read.isError || (read.data !== undefined && "failure" in read.data);
 
   // Note that an edit waiting on the skills' live read over those the phone kept offers to read them again, since a refresh that fails leaves the kept skills standing and says nothing, and the edit would otherwise wait on it for good.
-  if (!failed && content !== undefined && summary === undefined && skillsKept) {
+  if (!failed && summary === undefined && skillsKept) {
     return (
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <EmptyState
