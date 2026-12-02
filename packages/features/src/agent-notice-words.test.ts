@@ -1,7 +1,3 @@
-/**
- * agent-notice-words.test.ts -- a lost connection's notice says the agent waits, then when its provider answered again.
- */
-
 import { CONNECTION_LOST_PROVIDER } from "@repo/wire/ui-messages";
 import { expect, it } from "vitest";
 import { connectionLostCaption } from "./agent-notice-words.js";

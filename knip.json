@@ -124,7 +124,7 @@
       "project": ["**/*.ts"]
     },
     "tools/strip-comments": {
-      "entry": ["src/cli.ts", "src/rules.ts"],
+      "entry": ["src/cli.ts", "src/rules.ts", "src/tree-sitter-read.ts"],
       "project": ["src/**", "tests/**"]
     },
     "tools/polish": {

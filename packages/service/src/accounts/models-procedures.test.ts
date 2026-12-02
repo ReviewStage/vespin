@@ -1,15 +1,3 @@
-/**
- * models-procedures.test.ts -- the models route, byte for byte, over a real dialect.
- *
- * The models route, answered by the hosted oRPC router the way the web
- * route answers it, over a real dialect: the signed-in desktop reads the offered models as
- * the catalog holds them, but for Anthropic's fast versions where the key
- * its agents run on, its own or ours, belongs to an organization never
- * granted fast mode, and nobody else reads anything.
- *
- * Synthetic accounts, bearers, and sealed keys throughout.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -63,10 +51,8 @@ const CATALOG: readonly CatalogModel[] = [OPUS, SOL];
 
 const OPUS_FAST: CatalogModel = { ...OPUS, id: "anthropic/claude-opus-5.5-fast" };
 
-/** The catalog with Opus's fast version listed beside it. */
 const FAST_CATALOG: readonly CatalogModel[] = [OPUS, OPUS_FAST, SOL];
 
-/** An account holding an Anthropic key of its own, as a save left it, with the fast access its save found. */
 const accountWithAnthropicKey = (userId: string, fastAccess: FastAccess | null) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -89,7 +75,6 @@ const accountWithAnthropicKey = (userId: string, fastAccess: FastAccess | null) 
     );
   });
 
-/** The ids the account reads, and the base models it is told have fast mode withheld. */
 const offeredTo = (catalog: Layer.Layer<ModelCatalog>, userId: string) =>
   Effect.map(answer(catalog, request(MODELS, { userId })), (answered) => {
     // SAFETY: the group answers the wire's models answer; the test reads the two fields it compares.
@@ -108,7 +93,6 @@ interface Answer {
   readonly body: WireBoundaryInput;
 }
 
-/** The answer as it left the handler: its status, the two headers a caller reads, and its bytes. */
 interface Bytes {
   readonly status: number;
   readonly contentType: string | null;
@@ -116,7 +100,6 @@ interface Bytes {
   readonly text: string;
 }
 
-/** The hosted router over the catalog handed in and the test's database, with a resolver that reads the test's own bearers. */
 const fetchOver = (catalog: Layer.Layer<ModelCatalog>) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<ModelCatalog | DatabaseServices>().pipe(
@@ -146,7 +129,6 @@ const fetchOver = (catalog: Layer.Layer<ModelCatalog>) =>
     return (request: Request) => Effect.promise(() => handle(request, webServices));
   });
 
-/** One request's bytes, as the route answers it. */
 const bytes = (catalog: Layer.Layer<ModelCatalog>, request: Request) =>
   Effect.gen(function* () {
     const response = yield* (yield* fetchOver(catalog))(request);
@@ -159,7 +141,6 @@ const bytes = (catalog: Layer.Layer<ModelCatalog>, request: Request) =>
     } satisfies Bytes;
   });
 
-/** One request answered, its body read as JSON. */
 const answer = (catalog: Layer.Layer<ModelCatalog>, request: Request) =>
   Effect.map(bytes(catalog, request), (answered): Answer => {
     // SAFETY: the route answers JSON; the test compares it as the wire value it is.
@@ -174,7 +155,6 @@ function request(
     method?: string;
     signedIn?: boolean;
     userId?: string;
-    /** The headers the client names itself by; none, as a build from before them sends. */
     client?: Readonly<Record<string, string>> | undefined;
   } = {},
 ): Request {
@@ -189,7 +169,6 @@ function request(
   });
 }
 
-/** The models as the wire carries them, each list a fresh array as JSON reads it back. */
 const wire = (models: readonly CatalogModel[]) =>
   models.map((model) => ({ ...model, efforts: [...model.efforts] }));
 
@@ -211,7 +190,6 @@ it.layer(getTestDB())("the models route", (it) => {
           },
         );
 
-        // A Preview holding an OpenAI stand-in key pays for no GPT agent of a member who saved no OpenAI key.
         const onPreview = Layer.merge(
           modelCatalogOf(CATALOG),
           Layer.succeed(HostedEnvironment, {
@@ -232,7 +210,6 @@ it.layer(getTestDB())("the models route", (it) => {
           status: HOSTED_HTTP_STATUS.OK,
           body: { models: [...wire([OPUS]), { ...wire([SOL])[0], credentialMissing: true }] },
         });
-        // Only an admin of ours spends it, since every member who can sign in to a Preview would otherwise run on it.
         yield* Effect.flatMap(Database, (db) =>
           db.update(user).set({ role: USER_ROLE.ADMIN }).where(eq(user.id, "user-keyed")),
         );
@@ -249,7 +226,6 @@ it.layer(getTestDB())("the models route", (it) => {
       Effect.gen(function* () {
         const catalog = modelCatalogOf([OPUS]);
         const json = "application/json";
-        // An account whose Anthropic key pays reads the catalog's models unmarked, as before.
         yield* accountWithAnthropicKey("user-bytes", null);
         assert.deepEqual(yield* bytes(catalog, request(MODELS, { userId: "user-bytes" })), {
           status: HOSTED_HTTP_STATUS.OK,

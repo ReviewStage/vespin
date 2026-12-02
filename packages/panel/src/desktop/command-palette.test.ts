@@ -772,12 +772,12 @@ function OffersGoTo({ ran }: { ran: string[] }): null {
   return null;
 }
 
-test("on a phone the palette is Search's page: Go to before anything is typed, a kind cut to its best few ends its heading in Show all, which chooses it, and the last row starts a task on the words through the window's New task", async () => {
+test("on a phone the palette is Search's page: Go to before anything is typed, a kind cut to its best few ends its heading in Show all, which chooses it, and the last row starts a task on the words through New task's card", async () => {
   const started: string[] = [];
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   act(() => root.render(withQueryClient(createElement(OffersGoTo, { ran: started }))));
-  // Note that New task is the window's command, which leaves Settings first, never the Tasks tab's door alone.
+  // Note that the row opens New task's card itself, since the window's ⌘N messages the reader's Chief of Staff.
   const tasks = tasksControl({ newTask: newTaskControl({ onOpen: () => started.push("door") }) });
 
   openPalette(
@@ -806,7 +806,7 @@ test("on a phone the palette is Search's page: Go to before anything is typed, a
 
   press("Start a task: “e”");
   await settle();
-  assert.deepEqual(started, ["New task"]);
+  assert.deepEqual(started, ["door"]);
 });
 
 /** A workspace, a task in it, and that task's agent, which a phone's Search lists under Recent once its page stands. */

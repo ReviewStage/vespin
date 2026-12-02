@@ -60,7 +60,7 @@ import { AutomationDirectory } from "../automation-directory.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { EntityGlyph, TaskStatusGlyph } from "../entities/entity-glyph.js";
 import { failureShown, unreadShown } from "../failure-report.js";
-import { FIND_PAGE, FindScope, PageFind } from "../find-in-tab.js";
+import { FindScope } from "../find-in-tab.js";
 import { MemberDirectory } from "../member-directory.js";
 import { PageIntro } from "../page-intro.js";
 import { useBackToOr } from "../places/narrow-backs.js";
@@ -136,7 +136,7 @@ import {
   useAutomationRunPlace,
   useTaskRun,
 } from "./automation-agent-run.js";
-import { DesktopHome } from "./desktop-home.js";
+import { ChiefOfStaffHome } from "./desktop-agent-page.js";
 import {
   AgentPane,
   DETAILS_WORDS,
@@ -187,7 +187,7 @@ import { useStandingDoor } from "./task-row-parts.js";
  * The work column while Tasks is chosen: the open task's column, its
  * toolbar above, and the side panel beside it, the
  * window's full height, while that is open (or over it, while it fills the
- * window); or, with none open, Home (`desktop-home.tsx`).
+ * window); or, with none open, the reader's Chief of Staff (`ChiefOfStaffHome`).
  * The task list itself is the sidebar's, and so is moving between tasks: the
  * toolbar offers no way out of the open task, only its actions: Start, which
  * hands the task to a coding agent, and the ⋯ menu, where Copy description and the
@@ -1945,10 +1945,6 @@ function TaskOpening({
 /** What the work column's two places are handed: the Tasks tab and how the column stands. */
 interface WorkColumnProps {
   tasks: TasksControl;
-  /** The signed-in account's name, which Home greets. */
-  accountName?: string | undefined;
-  /** Whether a fixture stages the window, whose tasks' looks Home's rows read as staged. */
-  staged?: boolean;
   /** The open description's sections changed since the developer last looked, held by the shell across the description's version history. */
   looks: TaskLooks;
   /** The room the panel's stage gives; narrow, a task is headed by one row of its own (`task-pane-switcher.tsx`). */
@@ -2017,8 +2013,6 @@ function sameWorkColumn(was: WorkColumnProps, now: WorkColumnProps): boolean {
     was.looks === now.looks &&
     was.room === now.room &&
     was.away === now.away &&
-    was.accountName === now.accountName &&
-    was.staged === now.staged &&
     samePageTasks(was.tasks, now.tasks)
   );
 }
@@ -2067,25 +2061,20 @@ export const DesktopTasks = memo(function DesktopTasks({
 }, sameWorkColumn);
 
 /**
- * The Tasks tab's work column on Home, the page of no task bound, whose own
- * composer New task hands the caret rather than opening its dialog over it;
- * a task started from it stands as its page until the start answers.
+ * The Tasks tab's work column on the workspace's root, the page of no task
+ * bound, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a
+ * task started from New task's dialog stands as its page until the start
+ * answers, the root left alone meanwhile.
  */
-export const DesktopHomePage = memo(function DesktopHomePage({
+export const ChiefOfStaffHomePage = memo(function ChiefOfStaffHomePage({
   tasks,
   room = SHELL_ROOM.WIDE,
   away,
-  accountName,
-  staged = false,
 }: WorkColumnProps): React.JSX.Element {
   return (
     <StartingOr tasks={tasks} room={room} away={away}>
       <div className="desktop-drag-strip" />
-      <PageFind page={FIND_PAGE.HOME} active={tasks.shown}>
-        <Fill as={FILL_ELEMENT.SECTION} className="home" aria-label="Home">
-          <DesktopHome tasks={tasks} room={room} accountName={accountName} staged={staged} />
-        </Fill>
-      </PageFind>
+      <ChiefOfStaffHome tasks={tasks} away={away} />
     </StartingOr>
   );
 });

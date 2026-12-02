@@ -1003,17 +1003,6 @@ const updateAgentTargetDeviceRow = SqlSchema.void({
     ),
 });
 
-const markTurnFastRefused = SqlSchema.void({
-  Request: Schema.Struct({ userId: Schema.String, turnId: Schema.String }),
-  execute: ({ userId, turnId }) =>
-    Database.use((db) =>
-      db
-        .update(turns)
-        .set({ fastRefused: true })
-        .where(and(eq(turns.userId, userId), eq(turns.id, turnId))),
-    ),
-});
-
 /** The turn a reservation of description notes is held against, as the subquery of the update names it apart from the row it updates. */
 const runningTurn = alias(turns, "running_turn");
 
@@ -3417,11 +3406,6 @@ export function updateAgentTargetDevice(
   targetDeviceId: string,
 ): AgentStoreEffect<void> {
   return updateAgentTargetDeviceRow({ userId, agentId, targetDeviceId });
-}
-
-/** The account's turn marked as one a step of ran at standard speed because Anthropic refused it Fast; nothing written for a turn the account does not own. */
-export function recordTurnFastRefused(userId: string, turnId: string): AgentStoreEffect<void> {
-  return markTurnFastRefused({ userId, turnId });
 }
 
 /** A turn's count of description notes, as a reservation left it: the turn, and every note it has taken or holds reserved, the reservation's own among them. */

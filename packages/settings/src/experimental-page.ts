@@ -1,5 +1,3 @@
-// experimental-page.ts -- Settings › Experimental as every client draws it: its two groups, each sorted by name, the page's words, the question a workspace experiment's flip asks, the line saying who last flipped one, and the title of feedback sent about one.
-
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { dateOfText } from "@repo/features/time-format";
@@ -14,11 +12,9 @@ import {
   type WorkspaceExperiment,
 } from "./experiments.js";
 
-/** The words of the page, its groups, and its rows, the desktop's, the web's, and the iOS app's alike. */
 export const EXPERIMENTAL_WORDS = {
   NO_EXPERIMENTS: "No experiments.",
   ACCOUNT_TITLE: "Just for you",
-  /** The workspace group's heading, before the workspace's name. */
   WORKSPACE_TITLE: "For everyone in ",
   WORKSPACE_CAPTION: "Only admins can change these.",
   LOCKED: "Only an admin can change this",
@@ -27,7 +23,6 @@ export const EXPERIMENTAL_WORDS = {
   KEPT_WHEN_OFF: "Turning it off later deletes nothing.",
 } as const;
 
-/** What turning each workspace experiment on or off changes for everyone in `workspace`, as its question says it. */
 const FLIP_WORDS = {
   [EXPERIMENT.REPLY_BUTTONS]: {
     on: (workspace: string) =>
@@ -52,44 +47,34 @@ const FLIP_WORDS = {
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }
 >;
 
-/** One workspace experiment's entry, its key narrowed to one. */
 export type WorkspaceExperimentEntry = ExperimentEntry & { readonly key: WorkspaceExperiment };
 
-/** One of the account's own experiments' entry, its key narrowed to one. */
 export type AccountExperimentEntry = ExperimentEntry & { readonly key: AccountExperiment };
 
-/** The page's two groups: the experiments a workspace's admins choose for everyone in it, and the account's own. */
 export interface ExperimentGroups {
   readonly workspace: readonly WorkspaceExperimentEntry[];
   readonly account: readonly AccountExperimentEntry[];
 }
 
-/** What a workspace experiment's flip asks before it is sent, since it reaches every member. */
 export interface ExperimentFlipAsk {
   readonly title: string;
   readonly body: string;
-  /** The act's own words, beside Cancel. */
   readonly verb: string;
-  /** What the act says while it is sent. */
   readonly running: string;
 }
 
-/** Two entries by name, alphabetically: the order each group lists them in. */
 function byName(one: ExperimentEntry, other: ExperimentEntry): number {
   return one.name.localeCompare(other.name, "en");
 }
 
-/** Whether an entry is a workspace experiment's, which narrows its key to one. */
 function isWorkspaceEntry(entry: ExperimentEntry): entry is WorkspaceExperimentEntry {
   return isWorkspaceExperiment(entry.key);
 }
 
-/** Whether an entry is one of the account's own experiments', which narrows its key to one. */
 function isAccountEntry(entry: ExperimentEntry): entry is AccountExperimentEntry {
   return !isWorkspaceExperiment(entry.key);
 }
 
-/** Whom a flip reaches, by how many members the workspace holds where the list says. */
 function reachWords(workspace: Pick<Workspace, "name" | "memberCount">): string {
   const { name, memberCount } = workspace;
 
@@ -98,11 +83,6 @@ function reachWords(workspace: Pick<Workspace, "name" | "memberCount">): string 
     : `This changes ${PRODUCT_NAME} for all ${memberCount} members of ${name} and their agents.`;
 }
 
-/**
- * The experiments standing, in any order (`LISTED_EXPERIMENTS`), split into
- * the page's two groups, each alphabetical by name, so the page never
- * depends on the order the registry keeps.
- */
 export function experimentGroups(entries: readonly ExperimentEntry[]): ExperimentGroups {
   return {
     workspace: entries.filter(isWorkspaceEntry).toSorted(byName),
@@ -110,7 +90,6 @@ export function experimentGroups(entries: readonly ExperimentEntry[]): Experimen
   };
 }
 
-/** The question a flip of `entry` to `on` asks for everyone in `workspace`: what changes for them, and that nothing is deleted. */
 export function experimentFlipAsk(
   entry: WorkspaceExperimentEntry,
   on: boolean,
@@ -127,12 +106,10 @@ export function experimentFlipAsk(
   };
 }
 
-/** How a workspace experiment's last flip opens its line: "Turned on" or "Turned off". */
 export function experimentTurnedWords(choice: Pick<WorkspaceExperimentChoice, "on">): string {
   return choice.on ? "Turned on" : "Turned off";
 }
 
-/** Who last turned a workspace experiment on or off, and the day, read at `now`, as one line: "Turned on by Ada Lovelace on Nov 3"; the day alone where that account is gone. */
 export function experimentChangedLine(choice: WorkspaceExperimentChoice, now: number): string {
   const turned = experimentTurnedWords(choice);
   const day = dateOfText(choice.changedAt, now);
@@ -142,7 +119,6 @@ export function experimentChangedLine(choice: WorkspaceExperimentChoice, now: nu
     : `${turned} by ${choice.changedBy.name} on ${day}`;
 }
 
-/** Send feedback's title: its own, or which experiment a note is about where that experiment's row opened it. */
 export function feedbackTitle(about: Experiment | undefined): string {
   const experiment = EXPERIMENTS.find((entry) => entry.key === about);
 

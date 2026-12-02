@@ -3,14 +3,6 @@ import type { BrowserLivePickedElement } from "@repo/features/browser-live-wire"
 import { describe, expect, it } from "vitest";
 import { browserNoteCrop, browserNotesMessage, notesFit } from "./browser-notes.js";
 
-/**
- * browser-notes.test.ts -- notes picked in a Browser tab make one message
- * of each note's words, the page it was picked on, and how the agent finds
- * its element, with its files attached by the names the words give them, and
- * the line the transcript draws of each element and its words; and they
- * fit a message only while its files, words, and bytes do.
- */
-
 const CHECKOUT = { title: "Checkout · Acme", address: "https://localhost:3000/checkout" };
 
 const BUTTON: BrowserLivePickedElement = {
@@ -81,7 +73,6 @@ describe("browserNotesMessage", () => {
       { name: "note-1-element.jpg", mediaType: "image/jpeg", data: "QUJD" },
       { name: "note-2-element.jpg", mediaType: "image/jpeg", data: "REVG" },
     ]);
-    // The transcript draws the member's own words under each element, never the words above.
     expect(message.comment).toEqual({
       title: "Checkout · Acme",
       words: [

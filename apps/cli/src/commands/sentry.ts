@@ -1,12 +1,3 @@
-/**
- * sentry.ts -- `vespin sentry list|disconnect`: a workspace's installations of our Sentry integration, as its Settings › Integrations reads and ends them.
- *
- * Both are procedures of the hosted contract (`contract/workspace-sentry.ts`)
- * about the workspace the command acts in (`../workspace.js`): any member
- * lists them, and only an owner or an admin disconnects one, which the
- * service holds. Installing one takes a browser, in the app.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -14,7 +5,6 @@ import { answer, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** The words a disconnect's refusal is told in. */
 const DISCONNECT_REFUSAL = {
   [HOSTED_API_ERROR.NOT_FOUND]:
     "The workspace holds no such Sentry installation. vespin sentry list names its installations.",

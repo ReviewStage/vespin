@@ -1,14 +1,3 @@
-/**
- * section.ts -- `vespin section list`, `create`, and `delete`: the sections the signed-in member keeps in a workspace's sidebar, each with the tasks in it.
- *
- * A section is the member's own, in one workspace, as the sidebar's is
- * (`@repo/features/task-section-wire`): `list` reads them through
- * `taskSections.list` for the workspace the command acts in, and `create`
- * and `delete` are one `taskSections.write` each. A section is named by its
- * id or its title (`resolveSection`), which `vespin task update --section`
- * reads the same way to move a task in.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
   TASK_SECTION_ICON_KIND,
@@ -22,7 +11,6 @@ import { answer, CommandFailed, columns } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** A section as every answer prints it: its id, title, emoji, and the ids of the tasks in it. */
 function sectionJson(section: TaskSection, sections: TaskSections) {
   const icon = section.icon;
 
@@ -37,7 +25,6 @@ function sectionJson(section: TaskSection, sections: TaskSections) {
   };
 }
 
-/** The member's sections of one workspace, as the sidebar reads them. */
 function sectionsOf(workspaceId: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -50,7 +37,6 @@ function sectionsOf(workspaceId: string) {
   });
 }
 
-/** The member's section of a workspace an argument names, by its id or its title in any case, with all their sections as they stand, or a usage failure where it names none, or several. */
 export function resolveSection(workspaceId: string, named: string) {
   return Effect.gen(function* () {
     const { sections, inWorkspace } = yield* sectionsOf(workspaceId);
@@ -190,7 +176,6 @@ const deleteCommand = Command.make(
   ]),
 );
 
-/** The section group: list, create, and delete. */
 export const sectionCommand = Command.make("section").pipe(
   Command.withDescription("List, make, and delete your sidebar sections"),
   Command.withSubcommands([listCommand, createCommand, deleteCommand]),

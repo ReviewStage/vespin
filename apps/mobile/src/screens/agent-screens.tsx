@@ -1953,8 +1953,10 @@ function AgentPage({
   readonly version: number | undefined;
   readonly title: string;
 }) {
-  const { agent, settled, retry } = useShownAgentRead(agentId);
+  const { agent, settled, failed, retry } = useShownAgentRead(agentId);
   const taskId = agent?.taskId ?? undefined;
+  // Note that the page is lost, with Try again, once the reads are settled without the agent's task, or once both ended without the agent though nothing settles (`failed`), as where the list's read and the agent's own both failed, so it never stands on Loading with nothing read behind it.
+  const lost = (settled || failed) && taskId === undefined;
 
   return (
     <PageScreen
@@ -1963,7 +1965,7 @@ function AgentPage({
       pageId={pageId}
       version={version}
       title={title}
-      lost={settled && taskId === undefined}
+      lost={lost}
       seekAgain={retry}
     />
   );

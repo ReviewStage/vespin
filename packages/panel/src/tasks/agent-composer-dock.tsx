@@ -69,6 +69,7 @@ function DrawnComposerDock({
   wording,
   talks = true,
   takesFocus = true,
+  sendable = true,
   archivedField = false,
 }: {
   agent: AgentSummary;
@@ -110,6 +111,8 @@ function DrawnComposerDock({
   talks?: boolean | undefined;
   /** Whether the field takes the caret as it mounts; not a card's in the Inbox feed, whose keys step the feed. */
   takesFocus?: boolean | undefined;
+  /** Whether the round button may send at all, beside the words; held while what would run the agent is not connected. */
+  sendable?: boolean | undefined;
   /** Whether the box keeps its field while the agent is archived, its note offering Unarchive beside it, as every thread's box and the Inbox's do, rather than giving way to the archive's note. */
   archivedField?: boolean | undefined;
 }): ReactNode {
@@ -145,6 +148,7 @@ function DrawnComposerDock({
               {...box}
               talksIn={talks ? agent.taskId : undefined}
               takesFocus={takesFocus}
+              sendable={sendable}
               onUnarchive={archivedField ? onUnarchive : undefined}
               composer={composer}
               usage={transcript.usage}

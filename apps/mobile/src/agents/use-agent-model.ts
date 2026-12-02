@@ -180,8 +180,8 @@ export function useAgentModelPick(
         if (write === writes.current) setNote(words);
       },
     }).then((went) => {
-      // Note that the latest change taken is laid on the agent's own read, so an agent the list doesn't hold picks on from it rather than from its first read.
-      if (went && write === writes.current) keepChoice(choice);
+      // Note that the agent's own read is read again once the latest change is taken, so an agent the list doesn't hold picks on from it rather than from its first read.
+      if (went && write === writes.current) keepChoice();
     });
   };
 

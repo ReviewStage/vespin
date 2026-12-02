@@ -36,7 +36,12 @@ import { TASK_CALL_FAILURE, TASKS_READ, type TasksView } from "@repo/features/ta
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxTask } from "@repo/host/app-state";
-import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import {
+  HELD_STANDING,
+  type HeldStanding,
+  heldValue,
+  taskListStanding,
+} from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import { STATUS_TONE, useRest } from "@repo/ui";
@@ -367,6 +372,8 @@ export interface TasksControl {
   listFailure?: FailureFacts;
   /** Whether the list drawn is one the service answered, rather than the empty one before the first read lands. */
   listRead: boolean;
+  /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
+  listStanding: HeldStanding;
   region: TaskRegion;
   /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
@@ -480,7 +487,7 @@ export interface TasksControl {
    * through their route (`places/routed-doors.ts`).
    */
   onAutomationRuns: (shown: boolean) => void;
-  /** Whether Home stands, the page of no task bound, which only its own route draws (`ROUTED_PLACE.HOME`), with no task still bound there. */
+  /** Whether the workspace's root stands, the page of no task bound, which only its own route draws (`ROUTED_PLACE.HOME`), with no task still bound there; it opens on the reader's Chief of Staff (`ChiefOfStaffHome`). */
   atHome: boolean;
   /** Whether the task's own place stands, with neither Home nor any routed place, the not-found page among them, standing in its place. */
   taskPlaceStands: boolean;
@@ -514,11 +521,11 @@ export interface TasksControl {
   /** The same move, as a question asking it first holds its own mutation over it. */
   moveTask: TaskMoveMutation;
   onRetryList: () => void;
-  /** New task: the presses that open it, its dialog, Home's own composer's asks, and a start under way (`use-new-task.ts`). */
+  /** New task: the presses that open it, its dialog, and a start under way (`use-new-task.ts`). */
   newTask: NewTask;
-  /** Leaves the open task for Home (`desktop-home.tsx`); a call on it stands, as opening another task leaves one. */
+  /** Leaves the open task for the workspace's root, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a call on it stands, as opening another task leaves one. */
   onLeaveTask: () => void;
-  /** Goes to Home from wherever the tab stands, which lets go of the open task as it arrives. */
+  /** Goes to the workspace's root from wherever the tab stands, which lets go of the open task as it arrives and opens on the reader's Chief of Staff. */
   onGoHome: () => void;
   /**
    * Leaves the place standing for the place the window's state says, as a
@@ -2262,7 +2269,6 @@ export function useTasksTab(input: {
       listedRows.task(taskId) ??
       (region.kind === TASK_REGION.READY && region.task.id === taskId ? region.task : undefined),
     place: {
-      atHome: () => homeNow.current.home.open && homeNow.current.boundFor === undefined,
       arrivals,
       keepPressedOver: (moved) => pressedOverNow.current(true, moved),
       standStartPage: () => {
@@ -3488,6 +3494,7 @@ export function useTasksTab(input: {
       ? { listFailure: viewed.listFailure }
       : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
+    listStanding: taskListStanding(viewed),
     region,
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },
