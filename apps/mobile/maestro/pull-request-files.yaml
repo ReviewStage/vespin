@@ -84,11 +84,16 @@ env:
     timeout: 10000
 # The generated table of 5,000 lines starts folded, as the desktop folds a
 # large file, and Show diff draws it; its first frame's time is logged for
-# the timing lane ("DiffView first frame").
-- runFlow:
-    file: subflows/open-link.yaml
-    env:
-      LINK: "vespin://tasks/pull/workspace-personal/ada/relay/128/file?path=src%2Fgenerated%2Finvite-messages.ts"
+# the timing lane ("DiffView first frame"). Note that it is opened from the
+# list, as a reader opens it, because a link to another file of the screen
+# already open, landing as the app came back from Safari, left that screen
+# standing (run 46842042718's light lanes).
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "invite-messages.ts"
+    timeout: 10000
+- tapOn: "invite-messages.ts"
 - extendedWaitUntil:
     visible: "Show diff"
     timeout: 15000
