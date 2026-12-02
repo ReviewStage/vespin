@@ -2,7 +2,6 @@
 
 // What Hermes lacks is filled in before anything of the host loads.
 import "../host/polyfills.js";
-import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import {
   AppIconAskProvider,
   type BrandColors,
@@ -14,14 +13,12 @@ import {
   RowPickContext,
   useColors,
 } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { SplitView } from "expo-router/unstable-split-view";
 import { useMemo } from "react";
 import { useColorScheme } from "react-native";
 import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
-import { appStateQuery } from "../host/app-state-query.js";
 import { HostProvider } from "../host/host-provider.js";
 import { launchHoldsNotices } from "../host/launch-arguments.js";
 import { InboxAttentionProvider } from "../inbox/inbox-groups.js";
@@ -41,6 +38,7 @@ import {
   keepSplitHost,
   SplitSidebarProvider,
   useColumnWidths,
+  usePlacesStanding,
   useSplitSidebar,
 } from "../split-columns.js";
 import { useAskedAppIcon, useChipMarks } from "../tasks/chip-marks.js";
@@ -90,16 +88,16 @@ function navigationTheme(colors: BrandColors, dark: boolean) {
  * picked row's page, every page pushed over it included. The system draws
  * the glass, the selection, the sidebar's toggle, its swipe, its menu
  * command and the columns' edges, which a person drags; the sidebar stands
- * only once an account is signed in. Elsewhere, the screens alone. Note that
+ * only while the app's places do (`usePlacesStanding`), so the sign-in,
+ * setup, the update screen and a scratch page stand across the whole window
+ * with no toggle, as Mail's account setup stands. Elsewhere, the screens
+ * alone. Note that
  * the split view stands at the root, as UIKit has a split view stand, since
  * it may stand inside no other native navigator; and beside the page, the
  * thread of a Manager's chat opened there, in the split view's inspector.
  */
 function AppFrame() {
-  const { data: signedIn = false } = useQuery({
-    ...appStateQuery,
-    select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
-  });
+  const placesStand = usePlacesStanding();
 
   if (!APP_SIDEBAR) return <Slot />;
 
@@ -107,7 +105,7 @@ function AppFrame() {
     <SidebarTasksProvider>
       <PlacesHeldProvider>
         <ThreadPanelProvider>
-          <AppSplitView signedIn={signedIn} />
+          <AppSplitView placesStand={placesStand} />
         </ThreadPanelProvider>
       </PlacesHeldProvider>
     </SidebarTasksProvider>
@@ -124,7 +122,7 @@ function AppFrame() {
  * hides, because the split view is built again whenever its count of
  * columns changes.
  */
-function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
+function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
   const sidebar = useSplitSidebar();
   const compose = useComposeAction();
   const inspector = useInspectorProps();
@@ -152,22 +150,22 @@ function AppSplitView({ signedIn }: { readonly signedIn: boolean }) {
         onCollapse={onCollapse}
         onExpand={onExpand}
         primaryBackgroundStyle="sidebar"
-        displayModeButtonVisibility="automatic"
-        presentsWithGesture
+        displayModeButtonVisibility={placesStand ? "automatic" : "never"}
+        presentsWithGesture={placesStand}
         topColumnForCollapsing="secondary"
         columnMetrics={widths}
-        preferredDisplayMode={signedIn ? sidebar.preferred : "secondaryOnly"}
+        preferredDisplayMode={placesStand ? sidebar.preferred : "secondaryOnly"}
       >
         <SplitView.Column>
           {/* Note that the sidebar stands the face picker its Managers' rows open (`FaceAsking`), as the place list column beside it stands its own. */}
-          {signedIn ? (
+          {placesStand ? (
             <FaceAsking>
               <AppSidebarPane />
             </FaceAsking>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>{signedIn ? <PlaceListColumn /> : null}</SplitView.Column>
-        <SplitView.Inspector>{signedIn ? <ThreadPanel /> : null}</SplitView.Inspector>
+        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
+        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );
