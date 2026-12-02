@@ -618,6 +618,9 @@ function readAt<Level extends object>(
 
 const encoder = new TextEncoder();
 
+/** How long a kept read's answer stands before it is kept, so a burst of answers is written once it rests. */
+const KEEP_SETTLE = Duration.seconds(2);
+
 /**
  * The held lifetime over one read the windows hold by key (`heldReads`),
  * told whole on its slice as each key's read moves: laid at the key's path
@@ -629,8 +632,8 @@ const encoder = new TextEncoder();
  * is followed only once the gate opens (`open`). A read kept across a
  * launch (`kept`) lays a key's kept answer, marked kept, where a window
  * holds it and nothing stands, before its follow first answers, and keeps
- * the service's answer once after each hold's first answer and again as its
- * last window lets it go, apart from the answer's own fiber. Note that the
+ * each answer the service gives once it has stood a moment, and again as a
+ * window lets it go, apart from the answer's own fiber. Note that the
  * slice is told as a statement, the moment it moves, so a follow that
  * answers from a callback tells it as one that answers from a fiber does.
  */
@@ -653,10 +656,10 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   return Effect.gen(function* () {
     let held = options.empty;
     const keptAnswers = options.kept;
-    /** The keys whose answer was kept since a window last held them. */
-    const keptSinceHold = MutableHashMap.empty<Key, true>();
     /** The keys whose answer is to be kept, written by a fiber of their own so no answer waits on the disk. */
     const keeping = yield* Queue.unbounded<Key>();
+    /** Each key's keep waiting for its answer to stand `KEEP_SETTLE`, which a later answer puts off. */
+    const settling = yield* FiberMap.make<Key>();
     /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
 
@@ -681,17 +684,22 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         return keptAnswers.keep(key, read.rows as AppHostReads[Slice]);
       });
 
+    // Note that each answer is kept once it has stood `KEEP_SETTLE`, a later one putting it off, so a read held for a whole session keeps what it last answered, and a read answering as fast as a chat writes is written once it rests rather than on each answer.
     if (keptAnswers !== undefined) {
-      yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.take(keeping), keepNow)));
+      yield* Effect.forkScoped(
+        Effect.forever(
+          Effect.flatMap(Queue.take(keeping), (key) =>
+            FiberMap.run(settling, key, Effect.delay(keepNow(key), KEEP_SETTLE)),
+          ),
+        ),
+      );
     }
 
     const answers = (key: Key): HeldAnswers<AppHostReads[Slice]> => ({
       answered: (rows) => {
         lay(key, { rows });
 
-        if (keptAnswers === undefined || MutableHashMap.has(keptSinceHold, key)) return;
-        MutableHashMap.set(keptSinceHold, key, true);
-        Queue.offerUnsafe(keeping, key);
+        if (keptAnswers !== undefined) Queue.offerUnsafe(keeping, key);
       },
       // Note that a read that stops answering keeps its rows, since its next answer brings them up to date.
       unanswered: (cause) => {
@@ -763,7 +771,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           MutableHashMap.remove(sizes, key);
 
           if (keptAnswers === undefined) return yield* reads.hold(key);
-          MutableHashMap.remove(keptSinceHold, key);
 
           if (readOf(key)?.rows === undefined) {
             const rows = yield* keptAnswers.loaded(key);
@@ -774,7 +781,9 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
           yield* reads.hold(key);
           // Note that the answer is kept before the hold's own release, which a read that is not paused may close.
-          yield* Effect.addFinalizer(() => keepNow(key));
+          yield* Effect.addFinalizer(() =>
+            Effect.andThen(FiberMap.remove(settling, key), keepNow(key)),
+          );
         }),
       held: reads.held,
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),

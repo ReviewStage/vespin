@@ -4635,7 +4635,7 @@ it.effect(
 );
 
 it.effect(
-  "a relaunch lays the models the last launch kept as a picker holds them, marked kept, before the service answers, and the service's answer replaces them and is kept",
+  "a relaunch lays the models the last launch kept as a picker holds them, marked kept, before the service answers, and each answer the service gives replaces them and is kept, one while the picker still holds them among them",
   () =>
     Effect.gen(function* () {
       const claude: CatalogModel = {
@@ -4665,6 +4665,7 @@ it.effect(
       yield* first.open;
       yield* first.acts.AGENTS_MODELS_FOLLOW.hold(undefined);
       yield* settled;
+      yield* TestClock.adjust("2 seconds");
       assert.deepEqual(store.get("user-dana"), { models: [claude] });
 
       // The next launch's service answers once let, offering another model.
@@ -4682,6 +4683,14 @@ it.effect(
       yield* Deferred.succeed(answers, undefined);
       yield* settled;
       assert.deepEqual(relaunched.models().at(-1), { "user-dana": { rows: { models: [gpt] } } });
+      yield* TestClock.adjust("2 seconds");
       assert.deepEqual(store.get("user-dana"), { models: [gpt] });
+
+      // Note that a refresh while the picker still holds them, as a window coming forward asks, is kept too, so a model the service took away stays away after a reload.
+      relaunched.answerKeys([KEPT], [claude]);
+      yield* relaunched.focus.raise;
+      yield* settled;
+      yield* TestClock.adjust("2 seconds");
+      assert.deepEqual(store.get("user-dana"), { models: [claude] });
     }),
 );

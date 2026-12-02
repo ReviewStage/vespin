@@ -4,8 +4,8 @@
  * A held read (`heldSlice`) answers what one window shows, such as a
  * Manager's chat, and lives in memory, so a launch drew none of them until
  * the service answered. A read that declares itself kept (`keptHeld`) has
- * its answer written here, trimmed to its own bound, once after each hold's
- * first answer and again as its last window lets it go; and a window
+ * its answer written here, trimmed to its own bound, once each answer has
+ * stood a moment and again as a window lets it go; and a window
  * holding it where nothing stands has that answer laid first, marked kept
  * (`AppHostRead.kept`), until the service's answer takes its place, as
  * Slack opens a channel from its local store. The store is one table of the
