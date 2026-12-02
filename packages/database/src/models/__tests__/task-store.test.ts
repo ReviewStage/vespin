@@ -560,6 +560,7 @@ it.layer(getTestDB())("a plan's workspace", (it) => {
           managerAgentId: null,
           // The workspace's first task.
           number: 1,
+          githubAccess: GITHUB_ACCESS.APP,
         };
 
         assert.deepEqual(yield* readTaskHeader(dean, taskId), Option.some(started));
@@ -584,6 +585,7 @@ it.layer(getTestDB())("a plan's workspace", (it) => {
           assigneeId: whole.task.assignee?.userId ?? null,
           managerAgentId: whole.task.manager?.agentId ?? null,
           number: whole.task.number,
+          githubAccess: whole.githubAccess,
         });
       }),
   );

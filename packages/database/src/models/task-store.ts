@@ -1103,6 +1103,7 @@ const findTaskHeaders = SqlSchema.findAll({
     assigneeId: Schema.NullOr(Schema.String),
     managerAgentId: Schema.NullOr(Schema.String),
     number: Schema.Number,
+    githubAccess: GitHubAccessSchema,
   }),
   execute: ({ userId, taskIds }) =>
     Database.use((db) =>
@@ -1119,6 +1120,7 @@ const findTaskHeaders = SqlSchema.findAll({
           assigneeId: task.assigneeId,
           managerAgentId: task.managerAgentId,
           number: task.number,
+          githubAccess: task.githubAccess,
         })
         .from(task)
         .where(and(inArray(task.id, [...taskIds]), taskReachableBy(userId))),
@@ -1714,6 +1716,8 @@ export interface TaskHeader {
   readonly managerAgentId: string | null;
   /** Its number in its workspace, which its links name it by (`taskLinkStep`). */
   readonly number: number;
+  /** How its repository was reached as it was named: the workspace's GitHub App, or its owner's own token. */
+  readonly githubAccess: GitHubAccess;
 }
 
 /**
@@ -1755,6 +1759,7 @@ export function readTaskHeaders(
             assigneeId: row.assigneeId,
             managerAgentId: row.managerAgentId,
             number: row.number,
+            githubAccess: row.githubAccess,
           },
         ]),
       ),
