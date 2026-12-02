@@ -1,0 +1,70 @@
+Auto-merging apps/mobile/maestro/affected-flows.json
+Auto-merging apps/mobile/modules/pill-field/ios/PillFieldModule.swift
+Auto-merging apps/mobile/src/screens/agent-screens.tsx
+Auto-merging apps/mobile/src/screens/inbox-ask.tsx
+Auto-merging apps/mobile/src/screens/manager-thread-screens.tsx
+Auto-merging packages/ui-native/CLAUDE.md
+Auto-merging packages/ui-native/src/index.ts
+built main 1a290384d0 + #10729 9718bc77a9 as eb8ba065a2
+description-edit.yaml is the branch's own (merged tree), with its nested steps
+install 0 (under .install.lock, 6832ca71 07:51 UTC Nov 21)
+fixture patch: True
+precompiled modules: unset (unset for every native build, as release-ios.yml; orchestrator 16:44 UTC Nov 18)
+curve 04:23:51 15930 MB
+curve 04:24:21 15614 MB
+curve 04:24:52 13688 MB
+curve 04:25:22 13414 MB
+curve 04:25:52 17501 MB
+curve 04:26:22 17421 MB
+curve 04:26:52 17401 MB
+curve 04:27:22 17043 MB
+curve 04:27:52 17485 MB
+curve 04:28:23 17392 MB
+curve 04:28:53 17363 MB
+curve 04:29:23 17206 MB
+curve 04:29:53 17109 MB
+curve 04:30:23 17074 MB
+curve 04:30:53 16629 MB
+curve 04:31:24 16614 MB
+curve 04:31:54 16584 MB
+curve 04:32:24 16570 MB
+curve 04:32:54 16550 MB
+curve 04:33:24 16533 MB
+curve 04:33:54 16516 MB
+curve 04:34:24 16487 MB
+curve 04:34:55 16629 MB
+curve 04:35:25 16493 MB
+curve 04:35:55 16477 MB
+curve 04:36:25 16449 MB
+curve 04:36:55 16418 MB
+curve 04:37:26 16390 MB
+curve 04:37:56 16353 MB
+curve 04:38:26 16320 MB
+curve 04:38:56 16254 MB
+curve 04:39:26 15975 MB
+curve 04:39:57 15348 MB
+curve 04:40:27 15169 MB
+curve 04:40:57 14814 MB
+curve 04:41:27 14720 MB
+curve 04:41:57 14446 MB
+curve 04:42:27 14597 MB
+curve 04:42:57 14197 MB
+curve 04:43:27 14127 MB
+curve 04:43:57 13962 MB
+curve 04:44:28 13850 MB
+curve 04:44:58 13577 MB
+curve 04:45:28 13356 MB
+curve 04:45:58 13161 MB
+curve 04:46:28 12933 MB
+curve 04:46:58 12807 MB
+curve 04:47:28 12777 MB
+BUILD EXIT 0 04:47:59
+sizes: Assets.car 25559736 bytes (main Vmain27.app 25566472), .app 131176 KB (main 130396 KB), zipped .app 49967998 bytes
+actool: 2 warnings or errors
+Podfile precompiled lines:  | XCFramework switches: 
+app Frameworks: ExpoFileSystem.framework ExpoFont.framework ExpoImage.framework ExpoImageManipulator.framework ExpoMediaLibrary.framework ExpoModulesCore.framework ExpoModulesJSI.framework ExpoModulesWorklets.framework ExpoVideo.framework React.framework ReactNativeDependencies.framework SDWebImage.framework SDWebImageAVIFCoder.framework SDWebImageSVGCoder.framework SDWebImageWebPCoder.framework WebRTC.framework hermesvm.framework libavif.framework 
+/Users/deanstratakos/vespin-ipad-agent/Vjnat10729.app: replacing existing signature
+p10729-ipad27-light-hwkey open: fails 0 shots 0 (the flow takes no screenshots; 6 steps passed) 
+  p10729-ipad27-light-hwkey: field after keys: 
+p10729-ipad27-dark-hwkey open: fails KEYBOARD (no software keyboard before the first inputText; the lane's frames cannot judge typing) RIG: the software keyboard stands before the first inputText... FAILED
+  p10729-ipad27-dark-hwkey: field after keys: 
