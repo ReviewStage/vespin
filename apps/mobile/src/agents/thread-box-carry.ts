@@ -1,7 +1,7 @@
 // thread-box-carry.ts -- what the reader typed in a Manager chat thread's box carried into the Inbox's box as it takes the box's place while an ask waits on the reader, and back once it no longer does, wherever the thread's box stands: its own page or a feed card's foot.
 
 import { type CarriedDraft, carryDraft, type DraftEnd } from "@repo/features/inbox-draft";
-import { useEffectEvent, useLayoutEffect } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { threadDraftEnd } from "../inbox/use-thread-answer.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
@@ -65,7 +65,8 @@ function sameStand(one: ThreadBoxStands | undefined, other: ThreadBoxStands): bo
  * box taking another ask's place carries nothing, each keeping its own.
  * `drawnBefore` is the box a screen drew while it recorded none (`stands`
  * none), as a thread's page draws the chat's while its ask is read, which
- * the first box recorded carries from where no screen recorded one before.
+ * the box it then records carries from, as it does where no screen recorded
+ * one before.
  */
 export function useThreadBoxCarry(
   agentId: string,
@@ -76,11 +77,21 @@ export function useThreadBoxCarry(
 ): void {
   const box = stands?.box;
   const itemId = stands?.box === THREAD_BOX.INBOX ? stands.itemId : undefined;
+  // Whether the screen drew `drawnBefore` while it recorded no box, since it last recorded one.
+  const unknown = useRef(false);
 
   const carry = useEffectEvent(() => {
-    if (stands === undefined) return;
+    if (stands === undefined) {
+      unknown.current = true;
+
+      return;
+    }
+
     const threads = lastStood.get(agentId) ?? new Map<string, ThreadBoxStands>();
-    const last = threads.get(root) ?? drawnBefore;
+    // Note that a box that stood while none was recorded is the one carried from, so what was typed in it goes into the box that takes its place, even where that box is the one recorded before it.
+    const drewBefore = unknown.current ? drawnBefore : undefined;
+    unknown.current = false;
+    const last = drewBefore ?? threads.get(root) ?? drawnBefore;
     lastStood.set(agentId, threads.set(root, stands));
 
     // Note that a box that takes the place of another ask's Inbox box carries nothing over, since each ask's draft is its own Inbox thread's, which its own box takes back up when it stands again.
