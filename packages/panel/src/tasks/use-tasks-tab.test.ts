@@ -4273,6 +4273,23 @@ test("the Board stands in the plan's place over the Inbox, which it puts away", 
   assert.equal(inboxNow().open, false);
 });
 
+test("the Board pressed before the workspaces are read opens once one is listed, unless the window moved first", () => {
+  const early = mount({ shown: true, tasks: { ...TWO_WORKSPACES, workspaces: [] } });
+  act(() => boardDoor?.open());
+  early.stand({ tasks: TWO_WORKSPACES });
+  const opened = early.at();
+  closeWindow();
+
+  const moved = mount({ shown: true, tasks: { ...TWO_WORKSPACES, workspaces: [] } });
+  act(() => boardDoor?.open());
+  act(() => moved.control().onSelect("notes"));
+  const elsewhere = moved.at();
+  moved.stand({ tasks: TWO_WORKSPACES });
+
+  assert.equal(opened, "/personal/tasks");
+  assert.equal(moved.at(), elsewhere, "a press the window moved past is dropped");
+});
+
 test("Home from an open plan leaves it, and from Home only puts the page in its place away, asking the host nothing", async () => {
   const tab = mount(
     { shown: true, tasks: { ...OPEN, tasks: [listed()] } },
