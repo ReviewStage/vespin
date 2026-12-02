@@ -97,7 +97,7 @@ import {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
-import { useMinuteWhile } from "./minute.js";
+import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import {
@@ -1315,8 +1315,11 @@ export function ListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
-  // Note that the row's time moves on natively (`RowTime`), so the row reads the minute only while VoiceOver reads what it is heard as, its age among it, and otherwise never draws again as the minute turns.
-  const now = useMinuteWhile(useVoiceOver());
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns, and otherwise never draws again as the minute turns; a reminder's words, which turn with the day, read the minute instead.
+  const voiceOver = useVoiceOver();
+  const minute = useMinuteWhile(voiceOver && due !== undefined);
+  const aged = useAgeWhile(at, voiceOver && due === undefined);
+  const now = due === undefined ? aged : minute;
 
   const end = (
     <HStack spacing={GLYPH_GAP.COMPACT}>
@@ -1846,8 +1849,8 @@ export function TaskRow(props: TaskRowProps) {
 
   const colors = useColors();
   const inset = useRowInset();
-  // Note that the row reads the minute only while VoiceOver hears it, as `ListRow` does, its drawn time moving on natively.
-  const minute = useMinuteWhile(useVoiceOver());
+  // Note that the row reads its age only while VoiceOver hears it, as `ListRow` does, turning as its drawn time turns natively.
+  const minute = useAgeWhile(props.at, useVoiceOver());
   const look = ROW_HEAD_LOOK.HOME;
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);

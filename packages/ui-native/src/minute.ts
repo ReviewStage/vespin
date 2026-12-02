@@ -1,10 +1,13 @@
 // minute.ts -- the minute an age is said from, moved on once a minute while the app stands in front, as the panel's `useMinute` moves the window's, the same minute held still for words no one hears, and the day it falls in.
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 /** How often the age of a moment moves, in milliseconds: the finest unit it says. */
 const MINUTE_MS = 60_000;
+
+/** How far past an age's turn its reader moves, so a timer a hair early never says the minute before, as the native time's draw stands (`RowTime.swift`'s `AgeSchedule`). */
+const PAST_TURN_MS = 250;
 
 /** A store read by no one, whose minute stands as it was read. */
 const STILL = (_listener: () => void) => () => undefined;
@@ -80,6 +83,65 @@ export function useMinute(): number {
  */
 export function useMinuteWhile(reading: boolean): number {
   return useSyncExternalStore(reading ? MINUTE.subscribe : STILL, MINUTE.read);
+}
+
+/** The whole minutes since `at`, the count a row's age is said in. */
+function minutesSince(at: number): number {
+  return Math.floor((Date.now() - at) / MINUTE_MS);
+}
+
+/**
+ * Tells `listener` just past each whole minute after `at`, when the age said
+ * from it turns, and at once when the app comes back to the front, until the
+ * returned stop is called.
+ */
+function ageTurns(at: number, listener: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const wait = () => {
+    const next = at + (minutesSince(at) + 1) * MINUTE_MS + PAST_TURN_MS;
+    timer = setTimeout(() => {
+      listener();
+      wait();
+    }, next - Date.now());
+  };
+
+  wait();
+
+  const watched = AppState.addEventListener("change", (state) => {
+    if (state !== "active") return;
+    clearTimeout(timer);
+    listener();
+    wait();
+  });
+
+  return () => {
+    clearTimeout(timer);
+    watched.remove();
+  };
+}
+
+/**
+ * The moment a row's age is said from while `reading` holds, moved on just
+ * past each whole minute after `at`, as the row's drawn time moves natively
+ * (`rowTime`), and otherwise as it stood, never drawing its reader again: for
+ * a row's age in what VoiceOver hears of it, so what it hears turns at the
+ * instant the row's time does, rather than up to a minute later at the
+ * clock's minute. It names the start of the age's minute, which says the
+ * same age as the clock does.
+ */
+export function useAgeWhile(at: number | undefined, reading: boolean): number {
+  const from = at ?? 0;
+  const watching = reading && at !== undefined;
+
+  const subscribe = useCallback(
+    (listener: () => void) => (watching ? ageTurns(from, listener) : STILL(listener)),
+    [from, watching],
+  );
+
+  const minutes = useSyncExternalStore(subscribe, () => minutesSince(from));
+
+  return from + minutes * MINUTE_MS;
 }
 
 /** The start of the minute's day in the reader's own zone, the same through the day. */

@@ -26,7 +26,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
 import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
-import { useMinuteWhile } from "./minute.js";
+import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { RowChoosingContext } from "./row-open.js";
 import { Text } from "./text.js";
@@ -230,8 +230,11 @@ export function ActivityRow(props: ActivityRowProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const ink = wordsInk(colors, unread, done);
-  // Note that the row's time moves on natively (`RowTime`), so the row reads the minute only while VoiceOver reads what it is heard as, its age among it, and otherwise never draws again as the minute turns.
-  const now = useMinuteWhile(useVoiceOver());
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns, and otherwise never draws again as the minute turns; a reminder's words, which turn with the day, read the minute instead.
+  const voiceOver = useVoiceOver();
+  const minute = useMinuteWhile(voiceOver && due !== undefined);
+  const aged = useAgeWhile(at, voiceOver && due === undefined);
+  const now = due === undefined ? aged : minute;
   const lines = large ? LINE_LINES.ACCESSIBILITY : LINE_LINES.STANDARD;
   const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
 
