@@ -14,51 +14,32 @@ import {
   readLinkPreview,
 } from "./link-preview-read.js";
 
-/**
- * link-preview-read.test.ts -- a page is read for a link's card only at an
- * address the service reads, a web page's over HTTPS: a plaintext address,
- * another scheme, a credential, or another port is refused before anything
- * is sent, as is an address the transport refuses as inside a network, as
- * the page or as a redirect; a page that is no HTML or sends the reader
- * round too often has no preview; and a page that answers says its title,
- * description, site, icon, and picture, each carried as the type its bytes
- * are. A scripted web stands in for the transport; the transport's own
- * refusals are `node-link-reach.test.ts`'s. Synthetic hosts throughout.
- */
-
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
 
-/** A page's HTML answer. */
 function html(body: string, type = "text/html; charset=utf-8"): Response {
   return new Response(body, { status: 200, headers: { "content-type": type } });
 }
 
-/** A redirect to `location`. */
 function redirect(location: string): Response {
   return new Response(null, { status: 302, headers: { location } });
 }
 
-/** An image answer, of the type the server claims, whatever the bytes are. */
 function picture(bytes: Uint8Array<ArrayBuffer>, type: string): Response {
   return new Response(bytes, { status: 200, headers: { "content-type": type } });
 }
 
-/** What the transport answers for an address the script refuses as inside a network. */
 const REFUSED = Symbol("refused");
 
-/** The web as a test scripts it: what each address answers, or that the transport refuses it. */
 interface ScriptedWeb {
   readonly answers: Readonly<Record<string, (() => Response) | typeof REFUSED>>;
 }
 
-/** One hop as the fake transport saw it: where it was sent, and with what headers. */
 interface SentHop {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** The preview read over the scripted web, with every hop the transport was asked to send, in order. */
 const readOver = (href: string, web: ScriptedWeb) =>
   Effect.gen(function* () {
     const sent: SentHop[] = [];
@@ -89,7 +70,6 @@ const readOver = (href: string, web: ScriptedWeb) =>
 
 const PAGE = "https://docs.example.com/guide";
 
-/** An address the read refuses: what the script answers along the way, and the hops it was asked for before refusing. */
 interface RefusedAddress {
   readonly name: string;
   readonly href: string;
@@ -187,7 +167,6 @@ it.effect(
               <meta property="og:image" content="https://cdn.example.com/guide.jpg">
             </head><body><p>Hello</p></body></html>`),
           "https://docs.example.com/static/icon.png": () => picture(PNG, "image/png"),
-          // Note that the server misnames the picture's type; its bytes say what it is.
           "https://cdn.example.com/guide.jpg": () => picture(JPEG, "application/octet-stream"),
         },
       });

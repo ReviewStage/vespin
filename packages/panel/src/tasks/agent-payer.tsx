@@ -29,36 +29,12 @@ import {
 } from "./agent-model.js";
 import { useOpenLink } from "./use-open-link.js";
 
-/**
- * agent-payer.tsx -- who pays for a coding agent, as one line: a mark, whose it is, and the plan or key.
- *
- * The line leads with a mark, as Capy's model picker does: the harness's own
- * mark for a plan, a key for an API key, and a laptop for a Mac's sign-in.
- * Then whose it is. The reader's own reads "Your Claude plan"; a teammate's,
- * whose plan or key every message to the agent spends whoever sends it, names
- * them by their person chip, "[Dean’s] Claude plan", so a teammate's agent
- * never reads as the reader's own. The app's own key names no one. The same
- * line closes the model chip's menu and the context popover. The reader's
- * own plan names itself after it where they hold several, "Your Codex plan
- * (ana@work.com)", which a screen recording masks, since it may be an email.
- *
- * An agent its starter's ChatGPT plan pays for ends the menu's line on
- * Manage usage, as OpenAI's UI guidelines ask
- * (developers.openai.com/siwc/ui-ux-guidelines), opening ChatGPT's usage
- * settings; a teammate's leaves it off, since the link opens the reader's
- * own ChatGPT account, not the plan that pays.
- */
-
-/** Where OpenAI's guidelines send Manage usage: ChatGPT's own usage settings. */
 const CHATGPT_USAGE_URL = "https://chatgpt.com/settings/usage";
 
-/** The link at the menu line's end on an agent the reader's own ChatGPT plan pays for. */
 const MANAGE_USAGE = "Manage usage";
 
-/** Whose a payer is where it is the reader's own. */
 const YOUR = "Your";
 
-/** Manage usage, opening ChatGPT's usage settings. */
 function ManageUsageLink(): React.JSX.Element {
   const openLink = useOpenLink();
 
@@ -69,7 +45,6 @@ function ManageUsageLink(): React.JSX.Element {
   );
 }
 
-/** The payer's mark: its plan's harness, a key, or a laptop. */
 function PayerGlyph({
   mark,
   provider,
@@ -85,7 +60,6 @@ function PayerGlyph({
   return <KeyRoundIcon />;
 }
 
-/** The payer's words after whose it is: "Your Claude plan", or the teammate's chip and "Claude plan". */
 function PayerWords({
   parts,
   owner,
@@ -107,32 +81,18 @@ function PayerWords({
   );
 }
 
-/**
- * The reader's own plan that pays for the agent (`payerPlanOf`), read from
- * their keys: the subscription the page named, or, for one a new agent
- * would start on (`next`), the first with room left; none on a teammate's
- * agent (`owner`), whose own plan pays.
- */
 export function usePayerPlan(
   payer: AgentPayer | undefined,
   subscriptionId: string | undefined,
   next: boolean,
   owner: Actor | undefined,
 ): SubscriptionKeySummary | undefined {
-  // Note that a plan is read from the reader's own keys, so a teammate's agent reads none of its starter's, nor its usage.
   const accountId = signedInAccountId(useAppStateSlice(selectAccount));
   const keys = useQuery(providerKeysQuery(accountId)).data;
 
   return payerPlanOf(payer, keys?.subscriptions, subscriptionId, next, owner !== undefined);
 }
 
-/**
- * The model menu's last line: who pays, its mark before it, with Manage
- * usage at its end where the reader's own ChatGPT plan does, and the plan's
- * usage under it where it is the reader's own (`plan`); nothing where no
- * payer is named. `owner` is the teammate who started the agent, none for
- * the reader's own.
- */
 export function payerLastLine(
   payer: AgentPayer | undefined,
   provider: ModelProvider | undefined,
@@ -149,7 +109,6 @@ export function payerLastLine(
     glyph: <PayerGlyph mark={parts.mark} provider={provider} />,
     words: <PayerWords parts={parts} owner={owner} />,
     masked: parts.masked,
-    // Note that the meters stand under the line only where some usage was heard, so a plan with none keeps the line's own height.
     ...(meters === undefined
       ? undefined
       : {
@@ -164,7 +123,6 @@ export function payerLastLine(
     : line;
 }
 
-/** Who pays, as the context popover's last line draws it: the mark and the words, as the menu's line says them. */
 export function PayerValue({
   payer,
   provider,
@@ -176,7 +134,6 @@ export function PayerValue({
   provider: ModelProvider | undefined;
   usage: AgentUsage | undefined;
   owner: Actor | undefined;
-  /** The reader's own plan that pays, by its name (`payerPlanName`); none for a teammate's. */
   planName?: string | undefined;
 }): React.JSX.Element | null {
   const parts = agentPayerParts(payer, provider, usage?.costUsd, planName);

@@ -1,7 +1,4 @@
 # turnstile: enable repairs
-# Merge this file into the default branch. No secrets needed: the agent reaches the model through
-# Turnstile, proving who it is with the run's GitHub OIDC token (hence id-token: write).
-# Set the runner and setup command below if the agent needs them to run your tests.
 name: Turnstile fix
 on:
   repository_dispatch:
@@ -11,10 +8,7 @@ permissions:
   id-token: write
 jobs:
   fix:
-    # Turnstile only serves the agent at a release tag, so pin a tag rather than a commit.
     uses: withturnstile/agentic-mq-fix/.github/workflows/fix.yml@v2
-    # Note that the repair agent runs the failing tests, which need the
-    # workspace installed: Node from .nvmrc, pnpm pinned by packageManager.
     with:
       node-version: "24"
       setup: corepack enable && ./scripts/bootstrap.sh

@@ -1,16 +1,3 @@
-/**
- * skills.ts -- `vespin skills list`, `view`, `install`, and `remove`: the skills installed into the app for the member's agents, as Settings › Skills lists and changes them.
- *
- * Each is one `installedSkills` procedure, in the workspace the command
- * acts in, which says who may do what. A skill is named by its id or its
- * name, read from the list. `install` does what Add skill does: it
- * previews the source first and prints what it would install, the skills
- * the source names (or the one there is) chosen as the dialog ticks them,
- * then installs them pinned to the commit the preview read, once the
- * person goes ahead; `--preview` stops at the preview. `remove` asks
- * first, as the page's Delete does.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import {
@@ -26,10 +13,8 @@ import { answer, CommandFailed, columns, confirmOrYes, note, readInput } from ".
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** The source argument that reads a skill's text from stdin. */
 const STDIN_SOURCE = "-";
 
-/** Refusals said in words that name what to do about them; a refused permission in each command's own. */
 const SKILL_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.REPOSITORY_NOT_REACHABLE]: `The workspace's GitHub installation does not reach that repository; add it to the installation in ${PRODUCT_NAME}'s GitHub settings.`,
   [HOSTED_API_ERROR.SKILL_NAME_TAKEN]: "A skill of that name is already installed there.",
@@ -39,14 +24,12 @@ const SKILL_REFUSAL_WORDS = {
     "You may no longer install skills in this workspace; nothing was installed.",
 } as const;
 
-/** A removal's refusals, a refused permission said as a removal's. */
 const REMOVE_REFUSAL_WORDS = {
   ...SKILL_REFUSAL_WORDS,
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "You may not remove that skill: a workspace's skill is removed by its installer and the workspace's owners and admins.",
 } as const;
 
-/** A skill as every answer prints it. */
 function skillJson(skill: InstalledSkillSummary) {
   return {
     id: skill.id,
@@ -60,7 +43,6 @@ function skillJson(skill: InstalledSkillSummary) {
   };
 }
 
-/** Where a skill's files came from, in a word or a repository's path. */
 function sourceWords(skill: InstalledSkillSummary): string {
   const { source } = skill;
 
@@ -69,7 +51,6 @@ function sourceWords(skill: InstalledSkillSummary): string {
   return `${source.owner}/${source.repo}${source.path === "" ? "" : `/${source.path}`}`;
 }
 
-/** The skills the member sees in a workspace: the workspace's, then their own. */
 function skillsOf(workspaceId: string) {
   return Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -79,7 +60,6 @@ function skillsOf(workspaceId: string) {
   });
 }
 
-/** The skill an argument names, by its id or its name in any case, or a usage failure where it names none, or several. */
 function resolveSkill(workspaceId: string, named: string) {
   return Effect.gen(function* () {
     const skills = yield* skillsOf(workspaceId);
@@ -107,7 +87,6 @@ function resolveSkill(workspaceId: string, named: string) {
   });
 }
 
-/** A preview as a person reads it, each skill ticked where an install takes it. */
 function previewLines(preview: InstalledSkillPreview, chosen: readonly string[]): string[] {
   switch (preview.kind) {
     case SKILL_PASTE_KIND.SOURCE:
@@ -131,7 +110,6 @@ function previewLines(preview: InstalledSkillPreview, chosen: readonly string[])
   }
 }
 
-/** What an install asks beside the source, as Add skill fills it from the preview: the skills to take and how to say them, or what is missing. */
 function installAsked(
   preview: InstalledSkillPreview,
   asked: {
@@ -141,7 +119,6 @@ function installAsked(
   },
 ) {
   if (preview.kind === SKILL_PASTE_KIND.SOURCE) {
-    // Note that a name is matched in any case, as a skill named for view or remove is, and taken as the source spells it.
     const named = asked.skill.map((wanted) => ({
       wanted,
       found: preview.skills.find((skill) => skill.name.toLowerCase() === wanted.toLowerCase()),
@@ -373,7 +350,6 @@ const removeCommand = Command.make(
   ]),
 );
 
-/** The skills group: list, view, install, and remove. */
 export const skillsCommand = Command.make("skills").pipe(
   Command.withDescription("List, read, install, and remove the skills your agents load"),
   Command.withSubcommands([listCommand, viewCommand, installCommand, removeCommand]),

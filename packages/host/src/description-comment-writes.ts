@@ -25,46 +25,22 @@ import {
 import { Effect } from "effect";
 import { COMMENT_THREAD, type CommentThreadRow } from "./description-comment-reads.js";
 
-/**
- * description-comment-writes.ts -- every write a window makes to a task's comments, declared once on the sync engine: a thread started, and a reply, an edit, a deletion, a resolve, or a reopen of one, each drawn over its thread in every subject that holds it the moment it is asked.
- *
- * A thread is started under the id its window minted, so the thread is
- * drawn in its subject, its first comment the reader's, before the service
- * answers (`description-comment-reads.ts` adopts it there). Every other write is a
- * change of the thread's own row: its status, its comments, or its going.
- * Each stands until the subject's read carries the transaction the service
- * answered it with, and is taken back where the service refused it, or
- * answered nothing, before its window hears so. Note that the last writer
- * wins: a change is drawn over whatever the read last answered, a
- * teammate's edit among it.
- *
- * What a write draws is what the window would read once it lands, but for
- * what only the service knows: a comment's files, which land with the read,
- * and the line a resolve or a reopen writes in the thread.
- */
-
-/** Who writes a comment here: the member signed in. */
 type CommentMember = NonNullable<DescriptionCommentWriter["by"]>;
 
 export interface DescriptionCommentWritesDependencies {
-  /** Carries a thread's start to the service, or answers that it went unanswered. */
   readonly start: (
     taskId: string,
     start: DescriptionCommentStart,
   ) => Effect.Effect<TasksCommentAnswer>;
-  /** Carries one thing done to one thread to the service, or answers that it went unanswered. */
   readonly act: (
     taskId: string,
     threadId: string,
     action: DescriptionCommentActionRequest,
   ) => Effect.Effect<TasksCommentAnswer>;
-  /** The member signed in, whose comment a write draws; none where nobody is. */
   readonly member: () => CommentMember | undefined;
-  /** The host's own instant, which a comment drawn before the service names its own is written at. */
   readonly now: () => number;
 }
 
-/** The comment a member's write draws before the service answers it, under the key it was sent under. */
 function drawnComment(
   member: CommentMember | undefined,
   clientKey: string,
@@ -83,7 +59,6 @@ function drawnComment(
   };
 }
 
-/** Where a thread being started stands, as the service will place it: on the description's words its start measured, or on its page's element, or the whole page. */
 function placed(start: DescriptionCommentStart) {
   if (!("page" in start)) {
     return {
@@ -110,7 +85,6 @@ function placed(start: DescriptionCommentStart) {
   };
 }
 
-/** A thread as its start draws it before the service answers: open, its one comment the member's. */
 function drawnThread(
   { taskId, start }: TasksCommentStartParams,
   member: CommentMember | undefined,
@@ -128,12 +102,6 @@ function drawnThread(
   };
 }
 
-/**
- * Whether the thread already holds a reply the member sent with these words,
- * which the read answers before the reply stands down. Note that a comment
- * the service wrote names no key, so a reply is known by its writer and its
- * words, and the same words sent twice draw once until the read holds both.
- */
 function holdsReply(
   row: CommentThreadRow,
   member: CommentMember | undefined,
@@ -147,12 +115,6 @@ function holdsReply(
   );
 }
 
-/**
- * An entry carrying only the files an edit keeps, in the order it keeps
- * them, or every file it carries where the edit names none. Note that the
- * files an edit adds are drawn once the service answers, since only it
- * names them.
- */
 function keptFiles(
   entry: DescriptionCommentEntry,
   keep: readonly string[] | undefined,
@@ -164,7 +126,6 @@ function keptFiles(
   return kept.length === 0 ? rest : { ...rest, files: kept };
 }
 
-/** What one thing done to a thread draws over its row, from the row as it is drawn now. */
 function actChange(
   action: DescriptionCommentActionRequest,
   member: CommentMember | undefined,
@@ -190,7 +151,6 @@ function actChange(
         ),
       });
     case DESCRIPTION_COMMENT_ACTION.DELETE:
-      // Note that deleting a thread's first comment deletes the thread, as the service does.
       return (row) =>
         row.entries.find((entry) => entry.kind === DESCRIPTION_COMMENT_ENTRY.COMMENT)?.id ===
         action.entry
@@ -205,13 +165,6 @@ function actChange(
   }
 }
 
-/**
- * A comment write's answer as the engine takes it: the thread as it now
- * stands, or its deletion, kept until the read carries its transaction; a
- * refusal, or no answer at all, taken back. Where the read hands no wait,
- * the answer is taken in its place: a thread started as made, where the
- * read holds none yet, and any other thread as its answered fields.
- */
 function writtenOf(
   taskId: string,
   answer: TasksCommentAnswer,
@@ -231,7 +184,6 @@ function writtenOf(
   };
 }
 
-/** The comment writes a window makes, each declared on the thread it changes. */
 export function descriptionCommentWrites(dependencies: DescriptionCommentWritesDependencies) {
   const { member, now } = dependencies;
 
@@ -242,7 +194,6 @@ export function descriptionCommentWrites(dependencies: DescriptionCommentWritesD
     TasksCommentAnswer
   > = {
     kind: COMMENT_THREAD,
-    // Note that a start naming no id draws nothing, so it answers as the service does.
     keys: ({ start }) => (start.id === undefined ? [] : [start.id]),
     change: (params) => ({ made: drawnThread(params, member(), now()) }),
     send: ({ taskId, start }) =>

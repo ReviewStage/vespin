@@ -37,7 +37,6 @@ describe("liveRowsInSlices", () => {
     "decodes a large answer as its rows do, leaving out a row that does not read, while other work runs between its slices",
     () =>
       Effect.gen(function* () {
-        // Note that the answer holds several slices' rows, as a busy account's whole Inbox does.
         const things = Array.from({ length: 2_500 }, (_, at) => ({ id: `t${at}`, count: at }));
 
         const carried = {

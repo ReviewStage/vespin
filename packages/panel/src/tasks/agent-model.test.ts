@@ -176,7 +176,6 @@ test("a finished turn that ended with the retired end_turn replies in its summar
   assert.equal(messageWords(turn), summary);
   assert.equal(finishedReplyLead([turn])?.lead, "Fixed the failing check.");
 
-  // A later call refused stands for the turn, which then replies in its own words.
   const refused: AgentTranscriptMessage = {
     ...turn,
     parts: [
@@ -216,7 +215,6 @@ test("the wakeup a turn booked is read off Claude Code's own call or ours alike,
     wakeupDelayOf(turnWith("ScheduleWakeup", { input: { delaySeconds: 270, prompt: "Check CI" } })),
     270_000,
   );
-  // The service held the booking to a minute, which its answer names, so the head says a minute and not the second asked.
   assert.equal(
     wakeupDelayOf(
       turnWith("schedule_wakeup", {
@@ -229,7 +227,6 @@ test("the wakeup a turn booked is read off Claude Code's own call or ours alike,
     ),
     60_000,
   );
-  // A refused call left the booking before it standing, and a cancel books none.
   assert.equal(
     wakeupDelayOf(
       turnWith(
@@ -253,7 +250,6 @@ test("the wakeup a turn booked is read off Claude Code's own call or ours alike,
   assert.equal(wakeupDelayOf(undefined), undefined);
 });
 
-/** A row of the developer's, as the service writes one. */
 function developer(id: string, text: string): AgentTranscriptMessage {
   return { id, role: "user", parts: [{ type: "text", text }] };
 }
@@ -293,7 +289,6 @@ test("a line after a turn still open is placed in that turn, unless it did not g
   );
 });
 
-/** A line sent under `clientKey`, still on its way. */
 function sentUnder(clientKey: string, text: string): SentLine {
   return {
     id: sentLineId(clientKey),
@@ -306,7 +301,6 @@ function sentUnder(clientKey: string, text: string): SentLine {
   };
 }
 
-/** The developer's row the service wrote for a line sent under `clientKey`. */
 function writtenFor(id: string, clientKey: string, text: string): AgentTranscriptMessage {
   return { ...developer(id, text), clientId: sentLineId(clientKey) };
 }
@@ -381,7 +375,6 @@ test("the checkout command fetches and switches to the branch", () => {
     checkoutCommand("luke/teammate-invitations"),
     "git fetch origin luke/teammate-invitations && git switch luke/teammate-invitations",
   );
-  // A branch a shell would read into is quoted, never read.
   assert.equal(
     checkoutCommand("luke/$(touch pwned)'x"),
     "git fetch origin 'luke/$(touch pwned)'\\''x' && git switch 'luke/$(touch pwned)'\\''x'",
@@ -413,7 +406,6 @@ test("a fast or Ultrafast version is named in the choice line", () => {
     model("anthropic/claude-opus-5.5-fast", "Claude Opus 5.5 (Fast)"),
     model("anthropic/claude-opus-5.5", "Claude Opus 5.5"),
     model("anthropic/claude-fable-5", "Claude Fable 5"),
-    // A suffixed id with no base beside it is a model of its own.
     model("anthropic/claude-haiku-4-fast", "Claude Haiku 4 (Fast)"),
     { ...model("openai/gpt-6.1-sol", "GPT-6.1 Sol"), provider: MODEL_PROVIDER.OPENAI },
     {
@@ -436,7 +428,6 @@ test("a fast or Ultrafast version is named in the choice line", () => {
     "Fable 5 Extra high",
   );
 
-  // A model with no effort of its own says none.
   const composer = {
     id: "cursor/composer-2.5",
     name: "Composer 2.5",
@@ -548,12 +539,10 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
     return [working, phase, status, failure];
   };
 
-  // A send answered with a turn newer than the list's holds the tab at work until the list catches up.
   assert.deepEqual(
     read({ status: AGENT_STATUS.COMPLETED, turn: settled }, { ...idle, turn: queued }),
     [true, "starting", AGENT_STATUS.RUNNING, undefined],
   );
-  // Once the list names that turn, its record is the one read, here failed with why.
   const failed = turn("t-2", 2_000, TURN_STATUS.FAILED, { failure: AGENT_FAILURE.MODEL });
   assert.deepEqual(read({ status: AGENT_STATUS.FAILED, turn: failed }, { ...idle, turn: queued }), [
     false,
@@ -561,7 +550,6 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
     AGENT_STATUS.FAILED,
     AGENT_FAILURE.MODEL,
   ]);
-  // A running turn works, and one a Stop was asked of is stopping until its runner ends it.
   const running = turn("t-2", 2_000, TURN_STATUS.RUNNING);
   assert.deepEqual(read({ status: AGENT_STATUS.RUNNING, turn: running }).slice(0, 2), [
     true,
@@ -571,7 +559,6 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
     read({ status: AGENT_STATUS.CANCELED, turn: { ...running, stopAsked: true } }).slice(0, 3),
     [true, "stopping", AGENT_STATUS.CANCELED],
   );
-  // A turn held open for a usage limit's reset works, its line naming when the limit resets.
   const resetsAt = new Date(2026, 10, 9, 15, 40).getTime();
 
   const waiting = tabTurnOf(
@@ -584,7 +571,6 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
     workingLineWords(waiting.phase, waiting.waitsUntil, resetsAt - 60_000),
     "Waiting for your usage limit to reset at 3:40 PM",
   );
-  // A send not yet answered, or a rewind out, works past an ended turn until its call answers.
   assert.deepEqual(
     read({ status: AGENT_STATUS.COMPLETED, turn: settled }, { ...idle, unanswered: true }).slice(
       0,
@@ -599,7 +585,6 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
     ),
     [true, "rewinding"],
   );
-  // With no turn, the summary's status says it: starting, then failed as one that never started.
   assert.deepEqual(read({ status: AGENT_STATUS.STARTING }).slice(0, 2), [true, "starting"]);
   assert.deepEqual(read({ status: AGENT_STATUS.FAILED }), [
     false,
@@ -611,7 +596,6 @@ test("a tab reads its agent from the newer of its summary's turn and its answere
 
 test("Stop is offered only while a turn runs that it can cancel, not while the agent sets up or once it has ended", () => {
   assert.equal(offersStop({ status: AGENT_STATUS.RUNNING }), true);
-  // A line awaiting a runner to take it, as while the agent's machine is set up, has no turn to cancel yet.
   assert.equal(offersStop({ status: AGENT_STATUS.RUNNING, stoppable: false }), false);
   assert.equal(offersStop({ status: AGENT_STATUS.STARTING }), false);
   assert.equal(offersStop({ status: AGENT_STATUS.COMPLETED }), false);
@@ -640,7 +624,6 @@ test("the working line counts from the press of the line that opened the turn, t
   assert.equal(agentWorkingSince([ask, opened, steer]), 500, "a steer awaiting its place");
   assert.equal(agentWorkingSince([opened]), 1_000, "a turn no line opened counts from its start");
 
-  // A call's small talk before its ask opens nothing: the ask the voice handed on does.
   const call = { channel: "voice", voice_session_id: "call-1", author: "developer" };
   const hello = { ...said("m-hello", "Hi there.", 100), metadata: call };
 
@@ -706,7 +689,6 @@ test("a message refused for a repository out of reach names the plan's remedy on
     text: messageFailureWords(AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE),
   });
 
-  // Giving the repository to our GitHub App is pressed on GitHub, not the task, so it stands for an agent with no task.
   const notSelected = messageFailureNote(
     {
       failure: AGENT_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
@@ -835,7 +817,6 @@ test("a choice nothing of the account's pays for is held in the cloud and on a d
     },
   ];
 
-  // A device that registered no Codex runs Claude Code alone.
   const claudeOnly = { providers: [MODEL_PROVIDER.ANTHROPIC] };
 
   const heldFor = (device: typeof claudeOnly | undefined, model: string) =>

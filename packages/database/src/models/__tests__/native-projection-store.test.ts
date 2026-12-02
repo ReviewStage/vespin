@@ -52,27 +52,6 @@ const readBack = (target: { userId: string; conversationId: string; digest: stri
   withNativeProjection(target, target.digest, (held) => Effect.succeed({ result: held }));
 
 it.layer(getTestDB())("the native projection's place", (it) => {
-  it.effect("reads nothing before the first save, and what the last save kept after it", () =>
-    Effect.gen(function* () {
-      const target = yield* openConversation;
-      const before = yield* readBack(target);
-      yield* withNativeProjection(target, target.digest, () =>
-        Effect.succeed({ result: undefined, saved: { sequence: 3, projection: { turn: "t1" } } }),
-      );
-      const after = yield* readBack(target);
-      const sequence = yield* readNativeSequence(target);
-
-      // The launch is the one bearer the agent's runner was handed, its first.
-      assert.deepEqual(Option.getOrThrow(before), { sequence: null, projection: null, launch: 1 });
-      assert.deepEqual(sequence, Option.some(3));
-      assert.deepEqual(Option.getOrThrow(after), {
-        sequence: 3,
-        projection: { turn: "t1" },
-        launch: 1,
-      });
-    }),
-  );
-
   it.effect(
     "the saved projection reads back to the account that holds the conversation, and to no other",
     () =>

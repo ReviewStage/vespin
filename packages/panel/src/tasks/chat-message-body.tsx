@@ -1,7 +1,3 @@
-/**
- * chat-message-body.tsx -- a Manager chat message's files and words, as every surface draws a chat message and as the Inbox's thread draws its own: the chat, its thread's tab, and a feed card.
- */
-
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -12,13 +8,10 @@ import { KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
-/** No picture kept with its size, as a person's message holds. */
 const NONE_SHOWN: readonly ShownPicture[] = [];
 
-/** A kept picture as the transcript names one, where a file of a message is one kept with its size; none for any other file. */
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);
 
-/** The pictures of a message kept with their size, drawn as a shown set, each under its caption. */
 function shownOf(message: ManagerChatLiveMessage): readonly ShownPicture[] {
   return message.attachments.flatMap((file): ShownPicture[] => {
     if (!("id" in file)) return [];
@@ -32,12 +25,6 @@ function shownOf(message: ManagerChatLiveMessage): readonly ShownPicture[] {
   });
 }
 
-/**
- * A message's files as chips, but for the pictures `shown` draws as a set:
- * a kept picture read through the agent's pictures by its id, named by its
- * file's name, else its caption, else its type; any other file by its
- * bytes and its name.
- */
 function fileChipsOf(
   message: ManagerChatLiveMessage,
   shown: readonly ShownPicture[],
@@ -56,14 +43,6 @@ function fileChipsOf(
   });
 }
 
-/**
- * A chat message's files and words, as every surface draws a chat message
- * and as the Inbox's thread draws its own (`MessageWords`): its files over
- * its words, each picture a person's words name standing where its marker
- * stands (`SentMessage`), and a Manager's pictures kept with their size as
- * the set it showed; read through the pictures it stands in
- * (`AgentPicturesProvider`).
- */
 export function ChatMessageBody({
   message,
   children,
@@ -79,7 +58,6 @@ export function ChatMessageBody({
     );
   }
 
-  // Note that the Manager's words name none of its files, so its files stand over them, its pictures side by side and its other files as chips, as the Inbox's thread stands an agent's.
   const shown = shownOf(message);
   const files = fileChipsOf(message, shown);
 

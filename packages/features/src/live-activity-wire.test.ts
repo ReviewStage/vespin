@@ -2,13 +2,6 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { liveActivityContentStateSchema } from "./live-activity-wire.js";
 
-/**
- * The content state as the bytes ActivityKit hands the widget's Swift
- * `AgentsActivityAttributes.ContentState` (`apps/mobile/modules/live-activity/ios/`),
- * whose keys and types the expected JSON is written from: a renamed key, or
- * an instant sent as anything but epoch milliseconds, is a widget that stops
- * decoding. Synthetic ids throughout.
- */
 describe("liveActivityContentStateSchema", () => {
   it("encodes to the JSON the widget decodes", () => {
     const encoded = Schema.encodeSync(liveActivityContentStateSchema)({

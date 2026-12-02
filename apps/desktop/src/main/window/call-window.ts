@@ -1,7 +1,3 @@
-/**
- * call-window.ts -- the floating call card's window: on top, on every Space, and never bringing the app forward.
- */
-
 import fs from "node:fs";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { RunMode } from "@repo/host";
@@ -20,7 +16,6 @@ export interface CallWindowOptions {
   preloadPath: string;
   rendererHtmlPath: string;
   rendererUrl: string;
-  /** The file the place the developer last dragged the card to is kept in. */
   placementPath: string;
 }
 
@@ -28,7 +23,6 @@ const decodePlacement = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ x: Schema.Finite, y: Schema.Finite })),
 );
 
-/** Where the card was last left, or nothing for a first run or a file that is not one. */
 function readPlacement(file: string): CallWindowPoint | undefined {
   let text: string;
 
@@ -41,26 +35,9 @@ function readPlacement(file: string): CallWindowPoint | undefined {
   return Option.getOrUndefined(decodePlacement(text));
 }
 
-/**
- * The one floating window that draws the standing call while no window
- * of the app has the keyboard. It loads the renderer's call entry from a
- * document of its own (`call.html`, which may reach no host), under the
- * same hardening as the panels, and that entry draws the document's call
- * slice alone; every press is an act main hands to the panel holding the
- * call. It is transparent and frameless, so the card is the whole of what
- * is seen; a non-activating panel, so pressing a control leaves the
- * developer's editor in front; and it floats over every Space and
- * full-screen app, out of Mission Control.
- *
- * It is opened the first time it is wanted and kept, hidden, after: a card
- * that comes and goes with every switch of app would reload its renderer
- * each time. A renderer that dies is let go of, and the next show opens a
- * fresh one. It never counts toward the app's lifetime.
- */
 export class CallWindow implements CallWindowSurface {
   readonly #options: CallWindowOptions;
   #window: BrowserWindow | undefined;
-  /** Whether the renderer has drawn its first frame, before which a show would flash an empty window. */
   #ready = false;
   #wanted = false;
   #closedForGood = false;
@@ -105,11 +82,6 @@ export class CallWindow implements CallWindowSurface {
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
-      // Note that the panel may take the keyboard, because a non-activating
-      // panel that cannot be key hands a press to the app instead: the app
-      // comes forward, its window takes the keyboard, and this one is hidden
-      // under the very press that was meant for it. Being key here leaves
-      // the app inactive and every other window where it was.
       focusable: true,
       acceptFirstMouse: true,
       skipTaskbar: true,
@@ -124,11 +96,7 @@ export class CallWindow implements CallWindowSurface {
     this.#window = window;
     this.#ready = false;
     window.setAlwaysOnTop(true, "floating");
-    // Kept out of the Window menu's list, where a window nobody chose to open
-    // would read as one of the app's own.
     window.excludedFromShownWindowsMenu = true;
-    // Note that the process type is left alone, because transforming it is
-    // what hides and re-shows the Dock icon each time the window is raised.
     window.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: true,
       skipTransformProcessType: true,
@@ -145,16 +113,8 @@ export class CallWindow implements CallWindowSurface {
 
       try {
         fs.writeFileSync(this.#options.placementPath, JSON.stringify({ x: left, y: top }));
-      } catch {
-        // Note that a place that cannot be kept is let go of, because the
-        // card opening at its corner next time costs nothing, and a throw
-        // from this listener would take the process, and the call, with it.
-      }
+      } catch {}
     });
-    // A renderer that dies after it drew is stood back up at once while the
-    // card is wanted, since the presence tells this window nothing more
-    // until the call's standing moves. One that dies before it ever drew
-    // waits for the next show, so a renderer that cannot load never loops.
     window.webContents.on("render-process-gone", () => {
       if (window !== this.#window) return;
       const reopen = this.#wanted && this.#ready;
@@ -177,7 +137,6 @@ export class CallWindow implements CallWindowSurface {
     return window !== undefined && window.webContents === webContents;
   }
 
-  /** A dead renderer's close: the next show, if any, opens a fresh one. */
   close(): void {
     const window = this.#window;
     this.#window = undefined;
@@ -186,7 +145,6 @@ export class CallWindow implements CallWindowSurface {
     if (window && !window.isDestroyed()) window.destroy();
   }
 
-  /** The quit's own close: nothing is opened after it, whatever the call does. */
   closeForGood(): void {
     this.#closedForGood = true;
     this.close();

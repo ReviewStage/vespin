@@ -24,15 +24,8 @@ import { hostKernelOver } from "./host-kernel.js";
 import { runModeFor } from "./run-mode.js";
 import { fixedAccountSource } from "./testing/fixed-account-source.js";
 
-/**
- * The settings concern's own hosted clients, built before the account is and
- * so linked to its credential late: a call goes out as the linked credential
- * would, which for a cookie session is with no header at all.
- */
-
 const SERVICE_BASE_URL = "https://app.example.test";
 
-/** A settings concern in a run that sends, over a service that answers every request and keeps what each carried; the launch begun where `launchedIn` says, where the platform says. */
 const sendingSettings = Effect.fnUntraced(function* (
   packaged: boolean,
   launchedIn?: ProductLaunchedIn,
@@ -61,7 +54,6 @@ const sendingSettings = Effect.fnUntraced(function* (
       HostKernelTag,
       hostKernelOver({
         stateRoot,
-        // A run that sends, so the counted events leave on a flush.
         runMode: runModeFor({ capture: false, fixture: false }),
         accountBaseUrl: `${SERVICE_BASE_URL}/api/auth`,
         now: () => 0,
@@ -71,7 +63,6 @@ const sendingSettings = Effect.fnUntraced(function* (
       }),
     ),
     Layer.succeed(Environment, ConfigProvider.fromEnvRecord({})),
-    // A version the counted events allowlist reads, so the launch is counted.
     Layer.succeed(AppIdentity, {
       appVersion: "1.0.0",
       packaged,
@@ -92,7 +83,6 @@ const sendingSettings = Effect.fnUntraced(function* (
     readAccountKey: () => Effect.succeed(undefined),
     confirmAccount: () => Effect.void,
   });
-  // The lifetime arms the counted events, where usage data is shared, and counts this launch.
   yield* settings.lifetime;
 
   const sent = () =>
@@ -145,7 +135,6 @@ it.effect(
 
 it.effect("a launch that learns late that usage data is on is counted then, and once", () =>
   Effect.gen(function* () {
-    // A run from source reads usage data off at launch, as a launch whose settings read failed does.
     const { settings, sent, service } = yield* sendingSettings(false);
 
     const flush = Effect.provideService(
@@ -186,12 +175,10 @@ it.effect("a launch the system woke in the background says so on its count", () 
       .flatMap((request) => JSON.parse(request.body).events)
       .find((event: { name: string }) => event.name === PRODUCT_EVENT.APP_LAUNCH);
 
-    // Note that the key is read as the counted events' wire names it.
     assert.equal(launch?.properties.launched_in, PRODUCT_LAUNCHED_IN.BACKGROUND);
   }).pipe(Effect.provide([NodeFileSystem.layer, NodePath.layer])),
 );
 
-/** One browser tab's settings concern over the shared state root, and what it sent its panel. */
 const tabOver = Effect.fnUntraced(function* (
   stateRoot: string,
   changedElsewhere: Layer.Layer<never> | Layer.Layer<SettingsChangedElsewhere>,
@@ -203,7 +190,6 @@ const tabOver = Effect.fnUntraced(function* (
       HostKernelTag,
       hostKernelOver({
         stateRoot,
-        // A run that sends nothing, so no count leaves for the service.
         runMode: runModeFor({ capture: false, fixture: true }),
         accountBaseUrl: `${SERVICE_BASE_URL}/api/auth`,
         now: () => 0,
@@ -237,7 +223,6 @@ const tabOver = Effect.fnUntraced(function* (
   return { settings, sent };
 });
 
-/** A writing tab, and a reading tab whose shell says the file changed each time `signal` is offered. */
 const twoTabs = Effect.fnUntraced(function* () {
   const stateRoot = yield* temporaryDirectoryScoped("settings-elsewhere-");
   const signal = yield* Queue.unbounded<void>();
@@ -256,7 +241,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { writer, reader, signal } = yield* twoTabs();
-      // The reader has read the file before the writer changes it.
       assert.equal((yield* reader.settings.store.snapshot()).stored.theme, undefined);
 
       yield* writer.settings.store.set("theme", THEME.DARK);
@@ -279,7 +263,6 @@ it.effect(
     ),
 );
 
-/** The address every sync of this file's account reads and writes, as the session names it. */
 const SYNCED_ACCOUNT = "ada@app.test";
 
 it.effect(
@@ -287,7 +270,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("settings-first-sync-");
-      // A Mac on Split with wrap off, its baseline kept by a build before the diff display joined the account.
       yield* Effect.promise(() =>
         fs.writeFile(
           path.join(stateRoot, "settings.json"),
@@ -303,7 +285,6 @@ it.effect(
       const writes = yield* Queue.unbounded<string>();
       let written = 0;
 
-      // The account already holds Unified from another device; the first write fails, and every one after lands.
       const service: typeof globalThis.fetch = async (input, init) => {
         const request = new Request(input, init);
 
@@ -363,12 +344,10 @@ it.effect(
         readAccountKey: () => Effect.succeed(SYNCED_ACCOUNT),
         confirmAccount: () => Effect.void,
       });
-      // Note that the syncs drain on the lifetime's fiber, so it is handed the service they reach.
       yield* Effect.provideService(settings.lifetime, FetchHttpClient.Fetch, service);
 
       yield* settings.reconcileAccountPreferences();
       yield* Queue.take(writes);
-      // The first sync took the account's Unified; the member picks Split again.
       yield* Effect.orDie(
         settings.acts.SETTING_UPDATE({ field: "diffLayout", value: DIFF_LAYOUT.SPLIT }),
       );

@@ -1,19 +1,3 @@
-/**
- * workspace-members.ts -- `vespin workspace members`, `remove`, `role`, `invitations`, `invite`, `uninvite`, `rename`, and `slug`: who is in the workspace a command acts in, its invitations, and its name and slug.
- *
- * `members` reads `workspaces.members`, owners first, then admins, then
- * members, with whoever the workspace's work still names but left. `remove`
- * and `role` are one `workspaces.removeMember` and `changeRole` each, on a
- * member named by account id or email, read against that same list
- * (`namedMember`); `remove` asks first, or takes `--yes`. `invitations`,
- * `invite`, and `uninvite` are `workspaceInvitations.list`, `invite`, and
- * `cancel`, each answered with accept links. `rename` is one
- * `workspaces.rename` and `slug` one `workspaces.setSlug`; a slug the
- * workspace stood under stays its own, so a link written under it still
- * opens it. All act in the workspace `-w`, `VESPIN_WORKSPACE`, or the
- * default names (`../workspace.js`), and the service decides who may.
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -28,26 +12,22 @@ import { answer, CommandFailed, columns, confirmOrYes } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** What a removal's refusals say. */
 const REMOVE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "The owner removes an admin or a member, and an admin a member alone; nobody removes the owner or themselves.",
   [HOSTED_API_ERROR.NOT_FOUND]: "Nobody of that account is a member of the workspace.",
 } as const;
 
-/** What a role change's refusals say. */
 const ROLE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner gives a role, and never to themselves.",
   [HOSTED_API_ERROR.NOT_FOUND]: "Nobody of that account is a member of the workspace.",
 } as const;
 
-/** What an invitations read's refusals say. */
 const INVITATIONS_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the workspace's owner or an admin reads its invitations.",
 } as const;
 
-/** What an invitation's refusals say. */
 const INVITE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner or an admin invites, the owner alone as an admin; or the address is not one an invitation may go to; or the workspace holds as many pending invitations as it may.",
@@ -55,7 +35,6 @@ const INVITE_REFUSAL_WORDS = {
     "That address is already a member's, or already holds a pending invitation.",
 } as const;
 
-/** What a cancel's refusals say. */
 const UNINVITE_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner or an admin cancels its invitations.",
@@ -63,13 +42,11 @@ const UNINVITE_REFUSAL_WORDS = {
     "No pending invitation of the workspace has that id. vespin workspace invitations lists them.",
 } as const;
 
-/** What a rename's refusals say. */
 const RENAME_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]:
     "Only the workspace's owner or an admin renames it, and an account's first workspace, named for its owner, is never renamed.",
 } as const;
 
-/** What a slug change's refusals say, beyond what any call's would. */
 const SLUG_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the workspace's owner may change its slug.",
   [HOSTED_API_ERROR.WORKSPACE_SLUG_MALFORMED]: `A slug is lowercase letters and digits, with single hyphens between them, at most ${WORKSPACE_BOUNDS.MAX_SLUG_CHARS} characters.`,
@@ -78,16 +55,10 @@ const SLUG_REFUSAL_WORDS = {
     "Another workspace holds or held that slug; choose another.",
 } as const;
 
-/** The member argument of `remove` and `role`. */
 const memberArgument = Argument.String("member").pipe(
   Argument.withDescription("The member, by account id or email, as members prints them"),
 );
 
-/**
- * The member of the workspace a command names, by account id or by email in
- * any case, as `workspaces.members` lists them; a usage failure listing the
- * members where none matches.
- */
 export const namedMember = (workspaceId: string, named: string) =>
   Effect.gen(function* () {
     const { hosted } = yield* session;
@@ -110,7 +81,6 @@ export const namedMember = (workspaceId: string, named: string) =>
     });
   });
 
-/** The members as a write answers them, printed as `members` prints them. */
 function membersAnswer(
   members: readonly {
     readonly userId: string;
@@ -132,7 +102,6 @@ function membersAnswer(
   });
 }
 
-/** Invitations as `invitations` and `uninvite` print them. */
 function invitationsAnswer(invitations: readonly WorkspaceInvitation[], said?: string) {
   return answer({
     json: { invitations },

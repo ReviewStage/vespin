@@ -23,6 +23,9 @@ export const KEPT_COMMENT_MARKERS: readonly RegExp[] = [
   /^#\s*v\d+(\.\d+)*\s*$/,
 ];
 
+export const JSDOC_TYPE_TAG =
+  /@(type|param|returns?|typedef|template|satisfies|callback|property|import)\b/;
+
 export const KNIP_TAG = /@(public|internal|beta|alpha)\b/;
 
 export const EXCLUDED_PATHS: readonly string[] = [

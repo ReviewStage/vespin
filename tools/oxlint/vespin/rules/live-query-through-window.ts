@@ -6,12 +6,6 @@ import {
 } from "../shared/live-query-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * Every read of a window of rows in the iOS app goes through `useWindow`,
- * which answers a read state, so no screen draws an empty list or a missing
- * row while its read is still loading. An import of `useLiveQuery` is refused
- * in the app's and its design system's sources but for `use-window.ts`.
- */
 export const liveQueryThroughWindowRule = defineRule({
   meta: {
     type: "problem",
@@ -25,7 +19,6 @@ export const liveQueryThroughWindowRule = defineRule({
     },
   },
   createOnce(context) {
-    /** The names this file imports the library whole under, whose `useLiveQuery` is as direct as one imported by name. */
     let namespaces = new Set<string>();
 
     return {

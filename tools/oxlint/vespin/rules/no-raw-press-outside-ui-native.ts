@@ -9,32 +9,20 @@ import {
   REACT_NATIVE_MODULE,
 } from "../shared/native-press-guard.ts";
 
-/** The name an import or export specifier names on the module's side. */
 function moduleSideName(name: ESTree.ModuleExportName): string {
   return name.type === "Identifier" ? name.name : String(name.value);
 }
 
-/** The name a JSX tag hangs from: `View` for `<View>`, `RN` for `<RN.View>`. */
 function tagRoot(name: ESTree.JSXElementName): string | undefined {
   if (name.type === "JSXIdentifier") return name.name;
   if (name.type === "JSXMemberExpression") return tagRoot(name.object);
   return undefined;
 }
 
-/** The member a namespace tag names: `Pressable` for `<RN.Pressable>`. */
 function tagMember(name: ESTree.JSXElementName): string | undefined {
   return name.type === "JSXMemberExpression" ? name.property.name : undefined;
 }
 
-/**
- * Outside `@repo/ui-native`, the iOS app draws with that package and never
- * builds a control of its own: no React Native control (`Pressable`,
- * `TextInput`, `Switch`, the touchables, its `Button`) is imported or
- * re-exported, by name or with all of React Native; no press prop is handed
- * to a React Native primitive; and `@expo/ui` and `expo-glass-effect` are
- * imported nowhere, since every piece of SwiftUI and glass a screen draws is
- * one of the package's wrappers.
- */
 export const noRawPressOutsideUiNativeRule = defineRule({
   meta: {
     type: "problem",
@@ -104,9 +92,6 @@ export const noRawPressOutsideUiNativeRule = defineRule({
           reportControls(node.specifiers);
         }
       },
-      // Note that a star re-export of React Native is refused whole, `export *
-      // as` among it, because an import of its controls from the module that
-      // re-exports them never names `react-native` for this rule to see.
       ExportAllDeclaration(node) {
         const source = node.source.value;
         if (isWrappedModule(source)) {

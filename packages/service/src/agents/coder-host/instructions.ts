@@ -8,7 +8,6 @@ import {
   AGENT_MACHINE,
   type AgentBrief,
   type AgentRunsOnRequest,
-  MANAGER_ROLE,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -452,47 +451,17 @@ export interface ManagerPlace {
   readonly role?: ManagerRole | null | undefined;
   /** The same repositories where they were read, which alone a Chief of Staff offers to survey; none where they were not. */
   readonly workspaceRepositories?: readonly string[] | undefined;
+  /** Its instructions, as its team wrote them, which close its lines; none where it has none. */
+  readonly instructions?: string | null | undefined;
 }
 
-/**
- * Which of the workspace's repositories a Chief of Staff surveys when its
- * member takes the greeting's offer: the workspace's own alone, never
- * another its member's GitHub reaches; the one there is, without asking;
- * one the member picks of several, asked once; and where there is none, a
- * pointer to add one. Where they were not read, it is told the rule alone.
- */
-function surveyedRepositoryOf(repositories: readonly string[] | undefined): string {
-  const named = (each: string) => `\`${each}\``;
+/** A Manager's instructions as its every turn carries them, as its team wrote them; none where they are empty. */
+function managerInstructionsBlock(instructions: string | null | undefined): readonly string[] {
+  const written = instructions?.trim() ?? "";
 
-  if (repositories === undefined) {
-    return "Read only the workspace's own repositories, never another your GitHub sign-in reaches; where it has several, ask once which, a single choice.";
-  }
+  if (written === "") return [];
 
-  if (repositories.length === 0) {
-    return "The workspace has no repository yet: if they say yes, point them to add one to the workspace, from its setup card or Settings, rather than listing their GitHub's.";
-  }
-
-  if (repositories.length === 1) {
-    return `The workspace's one repository is ${named(repositories[0] ?? "")}: if they say yes, survey it without asking which.`;
-  }
-
-  return `The workspace's repositories are ${repositories.map(named).join(", ")}: if they say yes, ask once which to survey, a \`decide\` ask with a single choice. Never offer another your GitHub sign-in reaches.`;
-}
-
-/**
- * What a member's Chief of Staff is told beyond a Manager's lines: that it
- * is its member's alone, where work the team should see goes, and how it
- * answers the offer its greeting makes, to read the workspace's repository
- * and suggest Managers. Note that these lines are short and plain, as every
- * word here is paid on every turn.
- */
-function chiefOfStaffLines(repositories: readonly string[] | undefined): readonly string[] {
-  return [
-    `You are this member's Chief of Staff: their own private assistant, which no one else in the workspace sees. Your asks go to them alone.`,
-    `Work they want teammates to see belongs to a shared Manager: hand it to one with \`${AGENT_TOOL.MESSAGE_AGENT}\`, or offer to make one.`,
-    `Your greeting offers to read the repository and suggest Managers. ${surveyedRepositoryOf(repositories)}`,
-    `To survey one, read it, and where you have no checkout of it, make a task in it and start an agent to survey it and report back to you. Then send your suggestions as one \`${AGENT_TOOL.SEND_TO_USER}\` message with a \`decide\` ask, \`multiple: true\`, one option for each Manager, its label the Manager's name and its detail the face you'd give it and a line on what it would own; make each one they pick with \`${AGENT_TOOL.CREATE_MANAGER}\`, which shares it with the workspace; then tell them they're up.`,
-  ];
+  return [`<instructions>\n${written}\n</instructions>`];
 }
 
 /** Where a Manager's tasks work: one of its repositories, or, where it has none, whichever repository the work is in. */
@@ -506,7 +475,9 @@ function managerRepositoryOf(repositories: readonly string[]): string {
  * What a Manager is told beyond the coder's lines: its role, the greeting its
  * conversation opens on,
  * how it starts and briefs work, and when it reaches a person, its asks
- * named only where they reach an Inbox (`chat_send`'s `ask`). Note that
+ * named only where they reach an Inbox (`chat_send`'s `ask`), and last its
+ * instructions as its team wrote them, which a turn reads as it starts, so a
+ * change reaches the next one. Note that
  * this is short on purpose, as its starter asked: each tool's description
  * carries how to call it, so these lines say only what a Manager does that a
  * coder does not. The agents it starts get no prompt of their own; the
@@ -532,9 +503,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`) only when a member asks you for one.`,
     `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
-    ...(place.role === MANAGER_ROLE.CHIEF_OF_STAFF
-      ? chiefOfStaffLines(place.workspaceRepositories)
-      : []),
+    ...managerInstructionsBlock(place.instructions),
   ].join("\n");
 }
 
@@ -642,6 +611,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       repositories,
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
+      instructions: agent.instructions,
     },
     asksInChat(context.standing),
   )}`;

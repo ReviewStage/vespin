@@ -1,21 +1,3 @@
-/**
- * inbox.ts -- shot D, "The Inbox": three threads the plan's coding agents opened, each ending with an ask, waiting on the plan's Inbox tab, and the sidebar's Inbox counting them.
- *
- * Throwaway (`README.md`). SPEC: sidebar open with the Inbox count badge;
- * the plan's column on its Inbox tab; side panel closed. Three threads from
- * the plan's two coding agents (`coding-agent.ts`), oldest first as the
- * board orders them, each drawn from its version 5 `thread`: a `decide`
- * whose message names the exact lines of `src/members/invite.ts` it is
- * about, with a question from Dean and the agent's answer after it; an
- * `answer` whose message draws a screenshot the agent took in its sandbox
- * of the expired invite page; and a `do` with its steps and a link. Each
- * item keeps the version 4 fields the service writes beside its thread for
- * an older desktop. The inbox read is answered once from its start and held
- * after, since its loop asks again as soon as an answer lands; the code
- * block's lines are answered through `TASKS_FILE` and the picture through
- * `CODING_AGENTS_INBOX_ATTACHMENT` (`expired-invite-picture.ts`).
- */
-
 import type { CodeToken } from "@repo/features/tasks-view";
 import { inboxAttachmentAddress } from "@repo/features/inbox-attachment-link";
 import {
@@ -42,20 +24,16 @@ import { EXPIRED_INVITE_PNG_BASE64 } from "./expired-invite-picture";
 import { TASK_REPOSITORY, SHOT_ID, shotTasksView } from "./plan-document";
 import { NEVER, type ShotSpec } from "./shot-spec";
 
-/** The items waiting, by id; the answer to the inbox read must carry the same ids. */
 export const INBOX_ITEM_IDS = [
   "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
   "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
   "e3f4a5b6-c7d8-4e9f-8a1b-2c3d4e5f6071",
 ] as const;
 
-/** The picture the question carries, as the service keeps it. */
 const ATTACHMENT_ID = "f4a5b6c7-d8e9-4fa0-9b1c-3d4e5f607182";
 
-/** The workspace the shots' plan stands in, as a picture's address names it (`account.ts`). */
 const WORKSPACE_SLUG = "acme";
 
-/** Each thread's messages, by id. */
 const MESSAGE_ID = {
   DECISION: "a1c2e3f4-0b1d-4e2f-8a3b-4c5d6e7f8091",
   DECISION_QUESTION: "a2c3e4f5-1b2d-4e3f-9a4b-5c6d7e8f90a2",
@@ -64,41 +42,32 @@ const MESSAGE_ID = {
   STEP: "c1e2a3b4-4d5f-4a6b-8c7d-8e9f0a1b2cd5",
 } as const;
 
-/** Dean, as a member's message names him (`account.ts`). */
 const DEAN = { userId: "user-dean", name: "Dean Stratakos" } as const;
 
-/** The vercel page the manual step is done on. */
 const ENVIRONMENT_URL = "https://vercel.com/acme/relay/settings/environment-variables";
 
-/** The cursor the one read of the inbox ends on. */
 const READ_THROUGH = "1";
 
-/** The commit the finished agent read `invite.ts` at, on its branch. */
 const INVITE_SHA = "3f9c2b7e1d4a6058c9e2f1b3a7d6e4c0b8a5f219";
 
 const INVITE_PATH = "src/members/invite.ts";
 
-/** The line of `invite.ts` the decision is about. */
 const TTL_LINE = 6;
 
-/** The colors the host's highlighter gives TypeScript, in GitHub's dark and light themes. */
 const KEYWORD = { color: "#ff7b72", lightColor: "#cf222e" } as const;
 const FUNCTION = { color: "#d2a8ff", lightColor: "#8250df" } as const;
 const STRING = { color: "#a5d6ff", lightColor: "#0a3069" } as const;
 const COMMENT = { color: "#8b949e", lightColor: "#6e7781" } as const;
 const CONSTANT = { color: "#79c0ff", lightColor: "#0550ae" } as const;
 
-/** One line from its runs, a bare string drawn in the theme's own foreground. */
 function line(...runs: readonly (string | CodeToken)[]): CodeToken[] {
   return runs.map((part) => (typeof part === "string" ? { text: part } : part));
 }
 
-/** One colored run. */
 function run(text: string, colors: Omit<CodeToken, "text">): CodeToken {
   return { text, ...colors };
 }
 
-/** `src/members/invite.ts` as it stood at {@link INVITE_SHA}, every line colored. */
 const INVITE_FILE: readonly CodeToken[][] = [
   line(run("import", KEYWORD), " { db } ", run("from", KEYWORD), " ", run('"../db"', STRING), ";"),
   line(
@@ -184,7 +153,6 @@ const INVITE_FILE: readonly CodeToken[][] = [
   line("}"),
 ];
 
-/** One item waiting on the developer, first posted `minutes` before launch and changed last as its thread's latest message was written. */
 function waiting(
   item: Pick<InboxItem, "id" | "agentId" | "key" | "title" | "blocks" | "response"> & {
     readonly thread: readonly InboxMessage[];
@@ -202,7 +170,6 @@ function waiting(
   };
 }
 
-/** The agent's message, written `minutes` before launch, ending with the ask given where it asks. */
 function agentSaid(
   id: string,
   text: string,
@@ -218,7 +185,6 @@ function agentSaid(
   };
 }
 
-/** The picture the question draws, by its address under its item. */
 function questionPicture(itemId: string): string {
   const address = inboxAttachmentAddress(
     { kind: LINK_PLACE.INBOX_ITEM, planId: SHOT_ID.TASK, itemId },
@@ -228,7 +194,6 @@ function questionPicture(itemId: string): string {
   return `![The expired invite page: This invite is no longer valid](<${address}> "/invites/:token, a day after the link expired")`;
 }
 
-/** The three items, as the service answers the plan's inbox. */
 function shotInboxItems(): InboxItem[] {
   const [decision, question, step] = INBOX_ITEM_IDS;
   return [
@@ -374,7 +339,6 @@ function shotInboxItems(): InboxItem[] {
   ];
 }
 
-/** The plan's inbox read past `after`: every item from the start, then held, since nothing changes. */
 function inboxPage(taskId: string, after: string): InboxAnswer | typeof NEVER {
   if (after !== INBOX_CURSOR_START) return NEVER;
   return { items: taskId === SHOT_ID.TASK ? shotInboxItems() : [], cursor: READ_THROUGH };
@@ -391,7 +355,6 @@ export function inboxShot(): ShotSpec {
         payload.attachmentId === ATTACHMENT_ID
           ? { contentType: INBOX_IMAGE_TYPE.PNG, base64: EXPIRED_INVITE_PNG_BASE64 }
           : undefined,
-      // Note that the window is answered as the agent's commit held it, the block's line lit in it.
       [ACT_KIND.TASKS_FILE]: (payload) => {
         if (payload.path !== INVITE_PATH) return undefined;
         const firstLine = Math.max(1, payload.firstLine);

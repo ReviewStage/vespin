@@ -23,7 +23,6 @@ const tester = new RuleTester();
 tester.run("no-object-keys-cast", noObjectKeysCastRule, {
   valid: [
     { code: "const slices = Record.keys(SLICES);", filename: SOURCE },
-    // Counting the keys reads them as strings, which is all `Object.keys` answers.
     { code: "const same = Object.keys(a).length === Object.keys(b).length;", filename: SOURCE },
   ],
   invalid: [

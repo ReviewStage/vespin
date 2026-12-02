@@ -32,18 +32,14 @@ function page(code: string): { code: string; filename: string } {
 
 tester.run("one-message-box", oneMessageBoxRule, {
   valid: [
-    // A box drawn on the message box.
     page('import { MessageBox, useMessageBox } from "./message-box.js";'),
-    // The message box itself, the design system that defines the parts, and a test build with them.
     { code: FIELD, filename: BUILDER_FILE },
     {
       code: 'import { ComposerFoot } from "../composer-frame/composer-foot.js";',
       filename: UI_FILE,
     },
     { code: FIELD, filename: TEST_FILE },
-    // A name the parts share from another module is no part: the landing page's own field.
     page('import { ComposerField } from "./landing-field.js";'),
-    // The card's placeholder, which a skeleton draws, is no part.
     page('import { PromptInputCard } from "../ai-elements/prompt-input.js";'),
   ],
   invalid: [
@@ -56,7 +52,6 @@ tester.run("one-message-box", oneMessageBoxRule, {
       ...page('import { useComposerPickers } from "../tasks/composer-pickers.js";'),
       errors: [{ messageId: "partOutsideBox", data: { part: "useComposerPickers" } }],
     },
-    // A namespace is no way around it.
     {
       ...page('import * as ui from "@repo/ui";\nfunction A() { return <ui.ComposerBody />; }'),
       errors: [{ messageId: "partOutsideBox", data: { part: "ComposerBody" } }],

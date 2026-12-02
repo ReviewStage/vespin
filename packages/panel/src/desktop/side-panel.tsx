@@ -247,60 +247,14 @@ import { type CardSubject, tabCard } from "./tab-card.js";
 import { TabStrip } from "./tab-strip.js";
 import { type TranscriptCopier, useTranscriptCopier } from "./transcript-copier.js";
 
-/** A phone's Activity, as the panel's strip is handed it: where it lists the tabs, how a row's press leaves the list, none where the panel lists none (a task's), and where the tab shown is handed on. */
 interface StripActivity {
   readonly slot: HTMLElement | null;
   readonly onListed: ((listed: boolean) => void) | undefined;
   readonly onShown: (shown: ShownTab | undefined) => void;
 }
 
-/**
- * side-panel.tsx -- the open task's side panel at the window's right: its toggle, its tabs and their "+", its full-screen button, the tab shown, and the edge it is resized by.
- *
- * Each part draws what `use-side-panel.ts` holds and hands every press back
- * to it, so the panel decides nothing about when it shows.
- *
- * The panel runs the window's full height. Its top row is the window's drag
- * handle above it, holding the tabs and their "+" at its left and the
- * full-screen button at its right, which leaves room past itself for the
- * toggle; the tabs narrow, then scroll, rather than push either. The toggle
- * is the window's rather than the panel's (desktop-shell.tsx), so the
- * panel's coming and going never moves it. Each tab stands where it was
- * opened, at the strip's end, and a task that has used none, and has no agent, says
- * so in the panel's body under the "+". The task's coding agents follow, one tab each, named by model and wearing
- * its harness's mark for where the agent stands; after them stand the subagents opened from
- * the "+" or a delegation's row in an agent's tab, one tab
- * each, named by job. A draft agent opened from the "+" stands after the
- * agents until its first message starts it. Every tab closes, and closing
- * an agent's or a subagent's closes only the view: the agent goes on as it
- * was, and the "+" opens its tab again; closing a draft's lets the draft
- * go, nothing of it having been started. Every tab's right-click offers
- * Close and Close others, the Inbox's, the Comments', an agent's, and a
- * file's Pin to the sidebar, and a transcript's tab its two copies. Where a delegated
- * worker stands is what its own tab's pages say, kept here for its glyph
- * while the panel is drawn, and taken as running until a page says
- * otherwise. What an agent's or a delegated worker's tab last drew is kept
- * here too, for as long as the panel is drawn, so its card can preview its
- * latest step once another tab is shown.
- *
- * Shutting the panel, opening it, or bringing it back from full screen
- * changes the window's layout at once: nothing plays, and the panel the new
- * state stands, or none, is drawn on that frame.
- */
-
-/**
- * What the panel leaves the document beside it, as desktop.css declares it
- * on the task's area: the panel is dragged no wider than the area less this,
- * and has no greatest width of its own. The task's grid holds the same room
- * while the window narrows, its column no wider than the area less this.
- */
 const DOCUMENT_RESERVE_PROPERTY = "--document-reserve";
 
-/**
- * The room the document keeps in the task's area, in CSS pixels. Where the
- * stylesheet declares none it keeps the panel's own least width, the floor
- * the stylesheet gives it beside the open sidebar.
- */
 function documentReserve(area: HTMLElement): number {
   const declared = Number.parseFloat(
     getComputedStyle(area).getPropertyValue(DOCUMENT_RESERVE_PROPERTY),
@@ -309,23 +263,10 @@ function documentReserve(area: HTMLElement): number {
   return Number.isFinite(declared) ? declared : SIDE_PANEL_WIDTH.MIN;
 }
 
-/** A task with no page, the same array every render. */
 const NO_PAGES: readonly PageLine[] = [];
 
-/** No name typed: what a panel told of no other task draws its tabs' tasks under. */
 const NO_TYPED_NAMES: TaskNames = new Map();
 
-/**
- * What the panel stands beside: a plan's page, whose panel holds every kind
- * of tab, or the window's Inbox, where it stands for the
- * chosen item's task, holding what the item opened there, the task's
- * files, pages, and Pull requests, and none of the kinds its page draws
- * from what it holds, the fixed three and Terminal; nor is a tab of it
- * pinned there, since the Inbox is no plan's page, and its one Inbox tab
- * is named for the thread rather than the task's Inbox (`thread`). An
- * agent on no task's page, as a Manager's, holds its panel as the Inbox
- * does, standing for no task: only what its words opened there.
- */
 export const SIDE_PANEL_HOLDER = {
   TASK: "plan",
   INBOX: "inbox",
@@ -333,33 +274,24 @@ export const SIDE_PANEL_HOLDER = {
 
 export type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
 
-/** Whether two places a File tab reads through are one. */
 function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   if ("taskId" in a) return "taskId" in b && a.taskId === b.taskId;
 
   return !("taskId" in b) && a.workspaceId === b.workspaceId && a.repository === b.repository;
 }
 
-/**
- * Where a File tab reads its file: where it was opened, as its tab saved it,
- * or, for one opened on the panel's own place or before its place was known,
- * that place (`own`), with the repository as the task names it now.
- */
 function fileReadsOf(file: OpenFile, own: FileReads): FileReads {
   const saved = file.reads;
 
   return saved === undefined || sameReadPlace(saved.place, own.place) ? own : saved;
 }
 
-/** No place beside the panel's own, the same array every render. */
 const NO_PLACES: readonly PagePlace[] = [];
 
-/** Whether the page tab stands on the place given, as one that saved no place does on the panel's own. */
 function pageStandsOn(tab: OpenPage, place: PagePlace): boolean {
   return tab.place === undefined || tab.place.taskId === place.taskId;
 }
 
-/** The places the page tabs given stand on other than `own`, each once. */
 function placesBeside(tabs: readonly OpenPage[], own: PagePlace): readonly PagePlace[] {
   const places = new Map<string, PagePlace>();
 
@@ -372,19 +304,16 @@ function placesBeside(tabs: readonly OpenPage[], own: PagePlace): readonly PageP
   return places.size === 0 ? NO_PLACES : [...places.values()];
 }
 
-/** What the line under the panel's bar says of a tab of another task than the one the panel stands for. */
 const BESIDE_WORDS = {
   OPEN_TASK: "Open task",
   PATH: "Tab's task",
 } as const;
 
-/** The names being typed for tasks, which the task a tab of another task names is drawn under (`useNamedTask`), and the door to that task, the tab still chosen in its panel. */
 export interface TaskOfTab {
   readonly typedNames: TaskNames;
   readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
 }
 
-/** The task a page or a file of the panel's strip stands on, where it stands on one: a page's place, or the task a file reads through. */
 function tabTaskOf(
   tab: SidePanelTab,
   pages: readonly OpenPage[],
@@ -420,14 +349,11 @@ function tabTaskOf(
   }
 }
 
-/** No fixed kind, the same array every render. */
 const NO_KINDS: readonly FixedSidePanelTab[] = [];
 
-/** No Terminal tab, as the Inbox's panel draws. */
 const NO_TERMINALS: readonly TerminalStripTab[] = [];
 const NO_LOCALS: readonly LocalStripTab[] = [];
 
-/** The key each agent's cloud and Local rows in the "+" are drawn under, by kind and then by agent, made the first time it is asked for, apart from the agent's own row's. */
 const terminalRowKeys = new Map<TerminalKind, Map<string, string>>();
 
 function terminalRowKey(kind: TerminalKind, agentId: string): string {
@@ -442,38 +368,21 @@ function terminalRowKey(kind: TerminalKind, agentId: string): string {
   return made;
 }
 
-/**
- * The fixed kinds each holder's panel offers: a task's every one it draws,
- * never the plan's, which the column's Overview holds, nor the Inbox's,
- * whose threads open in the window's Inbox.
- */
 const HOLDER_KINDS = {
   [SIDE_PANEL_HOLDER.TASK]: DRAWN_KINDS,
   [SIDE_PANEL_HOLDER.INBOX]: NO_KINDS,
 } as const satisfies Record<SidePanelHolder, readonly FixedSidePanelTab[]>;
 
-/** The fixed kinds a holder's panel offers. The panel's "+" and ⌘K both ask here, so neither offers what the other does not. */
 export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePanelTab[] {
   return HOLDER_KINDS[holder];
 }
 
-/** The column holding the keys, the door its page's area is handed through, and the door a press that hands the keys over goes through. */
 export interface ColumnFocus {
   readonly onArea: (area: HTMLDivElement | null) => void;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
 
-/**
- * The column of a page with a side panel that holds the keys: the one the
- * pointer or the focus last went into, or the one a door that opened a tab
- * asked for since (`keys`, `tab-press.ts`), and the door a press that hands
- * the keys over goes through. Note that it is heard on the page's area,
- * handed through `onArea`, as it bubbles, because the columns are no
- * controls of their own to hear it; and that an ask is taken, and let go
- * (`onTaken`), by the page standing as it is drawn, a page drawn by the door
- * that asked among them, so it never waits for a page kept out of sight.
- */
 export function useColumnFocus(
   keys: ColumnKeys | undefined,
   onTaken: (ask: number) => void,
@@ -505,10 +414,8 @@ export function useColumnFocus(
   return { onArea, focus, setFocus };
 }
 
-/** No worker's tab stands but a delegated one's, which its agent's open tab keeps (`drawsSubagent`). */
 const NO_SUBAGENTS: readonly string[] = [];
 
-/** The "+" menu's sections after the fixed kinds. */
 export const ADD_SECTION = {
   PULL_REQUESTS: "Pull requests",
   PAGES: "Pages",
@@ -517,14 +424,12 @@ export const ADD_SECTION = {
   BROWSER: "Browser",
 } as const;
 
-/** A coding agent whose cloud browser the "+" offers a new tab in: the agent, and whose browser it is as the tab will say. */
 interface CloudBrowserOffer {
   readonly agentId: string;
   readonly agent: AgentSummary;
   readonly owner: CloudBrowserOwner;
 }
 
-/** A tab an agent's cloud browser holds, as the "+" offers it: its id, what it is called, its address, and whose browser it is in. */
 interface ListedCloudBrowser {
   readonly id: string;
   readonly title: string;
@@ -532,14 +437,12 @@ interface ListedCloudBrowser {
   readonly owner: CloudBrowserOwner;
 }
 
-/** An agent's terminal as the "+" offers it: the agent, and whether ⌘J would open its Terminal tab from here. */
 export interface TerminalOffer {
   readonly agent: AgentSummary;
   readonly label: string;
   readonly showsOnChord: boolean;
 }
 
-/** A pull request's tab as the "+" offers it: the pull request by its repository and number, as the task's line names it, and the agent of the task that opened it, its name as its own tab wears it, and its pull request as listed, where one did. */
 export interface ChangesOffer {
   readonly address: NumberedAddress;
   readonly pullRequest: NamedPullRequest;
@@ -548,32 +451,22 @@ export interface ChangesOffer {
   readonly listed: AgentPullRequest | undefined;
 }
 
-/** What the chosen tab's body hands its toolbar's ⋯ (`useHandedTabActions`), and the tab it was drawn for, which alone offers them. */
 interface HandedTabActions {
   readonly tab: SidePanelTab;
   readonly actions: TabActionGroups;
 }
 
-/** What the "+" calls the row that opens a Browser tab. */
 const NEW_BROWSER_TAB = "New browser tab";
 
-/**
- * One of the task's agents' cloud Browser tabs as the panel draws it, by
- * the id the strip keeps it under: the tab the service lists, or a draft
- * this window holds that opens nothing yet; and whose browser it is in.
- */
 type DrawnCloudBrowser = { readonly id: string; readonly owner: CloudBrowserOwner } & (
   | { readonly tab: AgentBrowserTab }
   | { readonly draft: CloudBrowserDraft }
 );
 
-/** No cloud Browser tab on the task, the same array every render. */
 const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
 
-/** What a draft of a tab in an agent's browser is called, until it opens a page. */
 const NEW_CLOUD_TAB = "New tab";
 
-/** What a cloud Browser tab is called: its page's title, its address's host until it has one, and the word for a Browser tab before either; a draft's own words. */
 function cloudBrowserTitleOf(drawn: DrawnCloudBrowser): string {
   if (!("tab" in drawn)) return NEW_CLOUD_TAB;
   const { tab } = drawn;
@@ -583,17 +476,11 @@ function cloudBrowserTitleOf(drawn: DrawnCloudBrowser): string {
   return (URL.canParse(tab.address) ? new URL(tab.address).host : "") || TAB_WORDS.BROWSER;
 }
 
-/**
- * The task's agents in the order started, an archived one among them, since
- * the pull request an agent opened, merged or not, stays the task's once the
- * agent is archived.
- */
 function everyTaskAgent(
   agents: Pick<AgentsControl, "agents" | "archived">,
 ): readonly AgentSummary[] {
   const listed = agents.agents ?? [];
 
-  // Note that an agent listed among `agents` is left out of the archived, so each is taken once.
   const archived = (agents.archived ?? []).filter(
     (agent) => !listed.some((each) => each.id === agent.id),
   );
@@ -603,18 +490,10 @@ function everyTaskAgent(
   return [...listed, ...archived].sort((one, other) => one.createdAt - other.createdAt);
 }
 
-/** A pull request as the panel names its tab: its number, title, and where it stands, and its page. */
 type NamedPullRequest = PullRequestMarked & Pick<AgentPullRequest, "title" | "url">;
 
-/** How the panel names each pull request by its repository and number, where anything it holds names it. */
 type PullRequestNames = (pullRequest: NumberedAddress) => NamedPullRequest | undefined;
 
-/**
- * The agent of the task whose listed pull request is the one given, in the
- * order the agents started, and that pull request as the list carries it;
- * none where none of them opened it. Note that it is drawn alone, the
- * agent beside the pull request on its card, and never what a tab opens.
- */
 export function listedAgentOf(
   agents: Pick<AgentsControl, "agents" | "archived" | "pullRequests">,
   pullRequest: NumberedAddress,
@@ -635,7 +514,6 @@ export function listedAgentOf(
   return undefined;
 }
 
-/** The Pull request tabs among `tabs`, each under its tab's key (`tabKey`), by its pull request, as who each names is read (`useChangesPeopleOf`). */
 function pullRequestTabsKeyed(
   tabs: readonly (ChangesKindTab | ChangesStripTab)[],
 ): readonly (readonly [string, NumberedAddress])[] {
@@ -644,12 +522,6 @@ function pullRequestTabsKeyed(
   );
 }
 
-/**
- * The task's pull requests as the "+" and ⌘K offer them: one row for each
- * pull request the task's lines name by its page, those still open first as
- * the lines stand, each once however many of its agents opened it, with the
- * agent whose listed pull request it is beside it where one is.
- */
 export function changesOffers(
   lines: readonly TaskPullRequestLine[],
   agents: AgentsControl,
@@ -677,7 +549,6 @@ export function changesOffers(
   });
 }
 
-/** Opens a pull request's tab, by its repository and number, on the view given: the conversation its chip asks for, or the files a link to its changes does. A chip is a link, so the tab opens as a link does (`onOpen`). */
 export function showPullRequest(
   panel: Pick<SidePanelControl, "onOpen" | "onPullRequestView">,
   pullRequest: NumberedAddress,
@@ -688,14 +559,6 @@ export function showPullRequest(
   panel.onOpen(tab);
 }
 
-/**
- * How the panel names each of its Pull request tabs: by the task's line for
- * its pull request, which the task list carries live, and for one no line
- * names, as a link to another repository's opens, by what the host holds of
- * it as GitHub has it now (`repositoryPullRequestPublishedQuery`), held
- * through the panel's workspace for every such tab the strip holds, since
- * only the tab shown reads it on its own.
- */
 function usePullRequestNames(
   taskId: string,
   workspaceId: string | undefined,
@@ -718,7 +581,6 @@ function usePullRequestNames(
   const lineOf = (address: NumberedAddress) =>
     named.find((each) => samePullRequestAddress(each.address, address))?.pullRequest;
 
-  // Note that the tabs are handed on as one array while they name the same pull requests, so a draw that changed none holds none anew.
   const unnamed = useSteadyDoors(
     workspaceId === undefined
       ? []
@@ -750,26 +612,15 @@ function usePullRequestNames(
     read.find((each) => samePullRequestAddress(each.address, address))?.pullRequest;
 }
 
-/**
- * What a "+" menu hangs on its rows beyond their looks, the cards the
- * tabs of the same things hang (`stripTabs`): where the panel's own "+" is
- * drawn, it hands what those cards read; ⌘K, which hangs its own, hands
- * none.
- */
 export interface PanelCards {
   readonly agents: AgentsControl;
   readonly held: HeldTranscripts;
-  /** The open plan, whose pages a page row's card previews. */
   readonly pagePlace: PagePlace;
-  /** The agent whose tab the plan's column shows, whose card follows its run. */
   readonly shownAgent: string | undefined;
-  /** Opens an agent's tab in the plan's column, as a pull request's card offers. */
   readonly onOpenAgent: (agentId: string) => void;
-  /** Who each pull request names, as its tab last read them, by its tab's key (`tabKey`). */
   readonly people: ReadonlyMap<string, HeldPeople>;
 }
 
-/** An agent's tab card as a row of its browser hangs it, named as the row names the agent. */
 function agentRowCard(
   agent: AgentSummary,
   label: string,
@@ -786,17 +637,6 @@ function agentRowCard(
   });
 }
 
-/**
- * The "+" menu's Browser rows: first each tab the agents' cloud browsers
- * hold, named by its page's title and wearing the glyph of whose browser it
- * is in, which opens that tab in the strip, since a tab an agent opens
- * stands in none by itself (`use-side-panel.ts`'s `drawnCloudBrowsers`);
- * then New browser tab, opened afresh each time, as a browser's
- * new tab is, so its row names no tab, and always in a coding agent's cloud
- * browser: on a task with one agent, a draft in its browser at once; on a
- * task with several, a submenu of whose browser, each wearing its glyph, the
- * one viewed first; and no New browser tab row at all on a task with none.
- */
 function browserEntries(
   browsers: Parameters<typeof panelEntries>[0]["browsers"],
   cards: PanelCards | undefined,
@@ -827,13 +667,11 @@ function browserEntries(
   const base = { id: ADD_SECTION.BROWSER, ...look, section: ADD_SECTION.BROWSER };
 
   if (more.length === 0) {
-    // Note that the one agent's name is searched by too, as the submenu's choices are.
     const row = { ...base, terms: [only.owner.name] };
 
     return [...listed, { row, onPick: () => browsers.onAgent(only.agentId) }];
   }
 
-  // Each choice wears its agent's failed mark and hangs its agent's card, as the agent's own row does.
   const submenu = {
     label: "Open the tab in",
     rows: browsers.agents.map(({ agentId, agent, owner }) => ({
@@ -848,11 +686,9 @@ function browserEntries(
     onPick: browsers.onAgent,
   };
 
-  // Note that a pick of the row itself opens its submenu, so its own press does nothing.
   return [...listed, { row: { ...base, submenu }, onPick: () => undefined }];
 }
 
-/** The "+" menu's row for a kind: its glyph and its name, whether or not its tab is open, the Plan's the task's own where it is known. */
 function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRow {
   return {
     id: tab,
@@ -861,51 +697,26 @@ function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRo
   };
 }
 
-/**
- * What the panel may open, as its "+" menu offers it and ⌘K finds it: the
- * fixed kinds given. Each
- * row wears its tab's own look (`tab-look.tsx`). Picking a row whose tab is
- * open chooses that tab rather than opening another, as a browser's tab
- * search does, so no row says it is open. Then, under Pull requests,
- * each of the task's pull requests (`changesOffers`), named as its Pull
- * request tab is, by its number and title (a kind still spelled `changes`,
- * as the tab of an agent's files alone was), with the agent that opened it
- * beside it where one of the task's did, found by the agent's name too,
- * which opens the pull request's tab. The task's coding agents are opened
- * from the task's column's own "+" (`main-tabs.tsx`).
- */
 export function panelEntries(input: {
   panel: SidePanelControl;
   kinds: readonly FixedSidePanelTab[];
-  /** The task's pull requests on offer; none where the caller offers none. */
   changes?: readonly ChangesOffer[];
-  /** The plan's pages, each by its newest version, which the "+" offers; none where the caller offers none. */
   pages?: readonly PageLine[];
-  /** The task's agents' terminals on offer, and the door a row's pick asks a new shell through; none where the caller offers none. */
   terminals?: {
     readonly offers: readonly TerminalOffer[];
     readonly onNew: (agentId: string) => void;
   };
-  /** The task's cloud agents' Local tabs on offer, and the door a row's pick asks a new local shell through; none where the caller offers none. */
   locals?: {
     readonly offers: readonly TerminalOffer[];
     readonly onNew: (agentId: string) => void;
   };
-  /**
-   * Where a new Browser tab may open: each of the task's coding agents'
-   * cloud browsers, the one viewed first, drafted through `onAgent`; none
-   * where the caller offers none.
-   */
   browsers?: {
     readonly agents: readonly CloudBrowserOffer[];
     readonly onAgent: (agentId: string) => void;
-    /** The tabs the agents' cloud browsers hold, which a row opens in the strip through `onOpen`; none where the caller reads none. */
     readonly listed?: readonly ListedCloudBrowser[] | undefined;
     readonly onOpen: (id: string) => void;
   };
-  /** The task the panel stands beside, whose name and status the Plan's row wears; none where the caller does not know it. */
   plan?: PlanStanding | undefined;
-  /** What the rows' cards read, where the caller hangs them; none where it hangs its own. */
   cards?: PanelCards | undefined;
 }): AddEntry[] {
   const { panel, changes = [], pages = [], cards } = input;
@@ -915,8 +726,6 @@ export function panelEntries(input: {
     onPick: () => panel.onChoose(kind),
   }));
 
-  // Note that a pull request's row is named by its page, because an agent's
-  // id already names the agent's own row in the task's summary.
   const changesRows = changes.map(({ address, label, pullRequest, agent, listed }) => {
     const look = tabLook({ kind: TAB_KIND.CHANGES, pullRequest });
     const tab = changesTab(address);
@@ -972,10 +781,6 @@ export function panelEntries(input: {
     onPick: () => panel.onChoose(pageTab(page.id)),
   }));
 
-  // A cloud row opens a new terminal in its agent's sandbox, its own tab, as New terminal does,
-  // and wears the terminal's still glyph and none of its agent's state marks, as the tab it opens does;
-  // its words after the name count the agent's terminals. Note that it is named by a key of its
-  // own, because the agent's id names the agent's own row where the summary lists them.
   const terminalRows = (input.terminals?.offers ?? []).map(({ agent, label, showsOnChord }) => ({
     row: {
       id: terminalRowKey(TERMINAL_KIND.CLOUD, agent.id),
@@ -985,7 +790,6 @@ export function panelEntries(input: {
       section: ADD_SECTION.CLOUD,
       replayMasked: true,
     },
-    // Note that the row hangs its tab's card: its agent's, saying under a rule whose sandbox its shell runs in.
     card:
       cards === undefined
         ? undefined
@@ -1002,7 +806,6 @@ export function panelEntries(input: {
     onPick: () => input.terminals?.onNew(agent.id),
   }));
 
-  // A Local row opens a new terminal on this Mac in its cloud agent's mirror, its own tab, beside its cloud row.
   const localRows = (input.locals?.offers ?? []).map(({ agent, label }) => ({
     row: {
       id: terminalRowKey(TERMINAL_KIND.LOCAL, agent.id),
@@ -1032,39 +835,22 @@ export function panelEntries(input: {
   return [...kinds, ...changesRows, ...pageRows, ...terminalRows, ...localRows, ...browserRows];
 }
 
-/**
- * What a holder's panel offers by its "+" rules (`panelEntries`): the kinds
- * `offeredPanelKinds` lets it, each of the task's agents' pull requests, the plan's pages, a terminal for each
- * agent where the platform runs them and the panel is not the Inbox's,
- * each tab the agents' cloud browsers hold where the caller read them, and
- * a new Browser tab in each cloud agent's browser, the one viewed first,
- * on a task's panel. The panel's "+" and
- * ⌘K's "This task" both ask here, so neither offers what the other does
- * not, but for the browsers' tabs, which only the panel reads.
- */
 export function panelOffers(input: {
   holder: SidePanelHolder;
-  /** The account signed in, whose cloud Browser draft the "+" starts. */
   account: string | undefined;
   taskId: string;
   panel: SidePanelControl;
   agents: AgentsControl;
   pages: readonly PageLine[];
-  /** Adds a shell to an agent's sandbox; none where the platform runs no terminals. */
   onNewTerminal: ((agentId: string) => void) | undefined;
-  /** Adds a shell on this Mac in a cloud agent's mirror; none where the platform mirrors none. */
   onNewLocal?: ((agentId: string) => void) | undefined;
-  /** The agent whose browser a new tab is offered in first: the one the panel or the column shows. */
   viewedAgent: string | undefined;
-  /** The tabs the holder's agents' cloud browsers hold, each offered to open in the strip; none where the caller reads none. */
   listedBrowsers?: readonly ListedCloudBrowser[] | undefined;
-  /** The task's pull requests as its lines name them, each offered once. */
   pullRequests: readonly TaskPullRequestLine[];
   plan?: PlanStanding | undefined;
   cards: PanelCards;
 }): AddEntry[] {
   const { holder, account, taskId, panel, agents, onNewTerminal, cards } = input;
-  // Note that a task's strip under one agent offers that agent's things alone, as it draws them, but its pull requests, which are the task's.
   const only = holder === SIDE_PANEL_HOLDER.TASK ? panel.agent : undefined;
   const mine = (agentId: string) => only === undefined || agentId === only;
 
@@ -1080,7 +866,6 @@ export function panelOffers(input: {
     };
   };
 
-  // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
   const cloudOffers: readonly CloudBrowserOffer[] =
     holder === SIDE_PANEL_HOLDER.INBOX
       ? []
@@ -1095,7 +880,6 @@ export function panelOffers(input: {
     kinds: offeredPanelKinds(holder),
     changes: changesOffers(input.pullRequests, agents),
     pages: input.pages,
-    // Note that a panel that draws no Terminal, the Inbox's among them, offers none.
     ...(onNewTerminal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
       ? undefined
       : {
@@ -1104,7 +888,6 @@ export function panelOffers(input: {
             onNew: onNewTerminal,
           },
         }),
-    // Note that only a cloud agent has a mirror, so an agent on a Mac is offered no Local tab.
     ...(input.onNewLocal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
       ? undefined
       : {
@@ -1127,14 +910,11 @@ export function panelOffers(input: {
   });
 }
 
-/** A tab's card as a hover hangs it (`tab-card.tsx`): none for a kind that hangs none, when the hover hangs its hint. */
 function hungCard(subject: CardSubject): ReactNode {
   return tabCard(subject) ?? undefined;
 }
 
-/** A Pull request tab's look, named by its pull request's number and title as the panel names it (`PullRequestNames`), wearing its mark for where it stands, and by its number alone until then; a turn's Changes tab by its own word. */
 function changesLook(tab: ChangesKindTab, names: PullRequestNames): KindLook {
-  // A turn's changes wear the changes' glyph under their own name, since no pull request stands behind them.
   if (tab.kind === STRIP_TAB_KIND.TURN_CHANGES) {
     return {
       ...tabLook({ kind: TAB_KIND.CHANGES, pullRequest: undefined }),
@@ -1152,10 +932,6 @@ function changesLook(tab: ChangesKindTab, names: PullRequestNames): KindLook {
     : tabLook({ kind: TAB_KIND.CHANGES, pullRequest: named });
 }
 
-/**
- * The task's agents as the "+" offers their terminals, each marked where ⌘J
- * would open its Terminal tab from the panel's own tab (`terminal-entry.ts`).
- */
 function terminalOffers(
   agents: AgentsControl,
   panel: Pick<SidePanelControl, "tab" | "lastTerminal">,
@@ -1177,61 +953,37 @@ function terminalOffers(
   }));
 }
 
-/** Nothing to move: what the panel opens from its own "+" stands where the keys already are. */
 const noFocusMove = () => undefined;
 
-/** One tab the strip draws: the tab, how it looks, how it closes, and how its transcript is copied. */
 export interface DrawnTab {
   tab: SidePanelTab;
   look: TabLook;
-  /** Closes the tab, as its × does. */
   close: () => void;
   copy?: ((copy: TranscriptCopy) => void) | undefined;
-  /** The agent a transcript's tab beside the Inbox shows, whose own menu its tab offers. */
   agent?: AgentSummary | undefined;
 }
 
-/**
- * The tabs the strip draws, in their kinds' order: the open fixed tabs, the
- * subagents, the files, and the agents' changes. A delegated worker's
- * transcript is read whole from the service for a copy, since its tab
- * holds it only while shown. A subagent's tab hangs a card on hover,
- * previewing its latest step from what its tab last held (`heldLatest`),
- * and never reading the service for it. A page's tab hangs the
- * page's card, a preview of its newest version under its title
- * (`page-card.tsx`).
- */
 function stripTabs(input: {
   panel: SidePanelControl;
   unread: readonly StripTab[];
   agents: AgentsControl;
-  /** The control a Pull request or Terminal tab draws its agent through (`useAgentsElsewhere`). */
   agentsOf: (agentId: string) => AgentsControl;
   subagents: readonly DrawnSubagent[];
   files: readonly OpenFile[];
   changes: readonly ChangesKindTab[];
-  /** How the panel names each pull request its tabs show. */
   names: PullRequestNames;
   pages: readonly DrawnPage[];
   terminals: readonly TerminalStripTab[];
   locals: readonly LocalStripTab[];
-  /** The holder's cloud Browser tabs, as the service lists them: the agent's, or the task's agents'. */
   cloudBrowsers: readonly DrawnCloudBrowser[];
   held: HeldTranscripts;
   copied: TranscriptCopier;
-  /** Opens an agent's tab in the plan's column, as a card naming the agent offers. */
   onOpenAgent: (agentId: string) => void;
-  /** The agent whose tab the plan's column shows, whose card follows its run. */
   shownAgent: string | undefined;
-  /** The open plan, whose pages a page tab's card previews, and whose panel a closed cloud Browser draft leaves. */
   pagePlace: PagePlace;
-  /** Whether the Inbox kind holds one thread, as it does beside the window's Inbox, and is named Thread. */
   thread: boolean;
-  /** Who each pull request names, as its tab last read them, by its tab's key (`tabKey`). */
   people: ReadonlyMap<string, HeldPeople>;
-  /** The account signed in, whose cloud Browser draft a closed draft's tab lets go. */
   account: string | undefined;
-  /** How a run action's Terminal tab looks (`useRunTabLooks`); none for a developer's own shell. */
   runLookOf: (tab: ShellTab) => RunTabLook | undefined;
 }): DrawnTab[] {
   const { panel, unread, agents, subagents, files, changes, pages, terminals, locals, held } =
@@ -1293,7 +1045,6 @@ function stripTabs(input: {
     };
   });
 
-  // A file's tab hangs the file's card, as every place naming the file does.
   const fileTabs = files.map(({ path }) => ({
     tab: fileTab(path),
     look: look(fileTab(path), {
@@ -1303,7 +1054,6 @@ function stripTabs(input: {
     close: () => panel.onClose(fileTab(path)),
   }));
 
-  // A Pull request tab hangs its pull request's card, naming the task's agent that opened it, where one did; a turn's Changes tab hangs none.
   const changesTabs = changes.map((tab) => {
     const listed =
       tab.kind === STRIP_TAB_KIND.CHANGES ? listedAgentOf(agents, tab.changes) : undefined;
@@ -1332,7 +1082,6 @@ function stripTabs(input: {
     };
   });
 
-  // A page's tab hangs the page's card, previewing its newest version.
   const pageTabs = pages.map(({ tab, line, place }) => ({
     tab,
     look: look(tab, {
@@ -1348,9 +1097,6 @@ function stripTabs(input: {
     close: () => panel.onClose(tab),
   }));
 
-  // A cloud terminal tab is named by its terminal, wears the terminal glyph and its agent's name, and
-  // hangs its agent's card, saying under a rule whose sandbox its shell runs in; a run action's wears
-  // the action's icon, and a spinner at its end while it runs.
   const terminalTabs = terminals.map((tab) => {
     const subject = agentSubject(agentsOf(tab.terminal), tab.terminal, held, false);
     const run = input.runLookOf(tab);
@@ -1367,7 +1113,6 @@ function stripTabs(input: {
     };
   });
 
-  // A Local tab is named by its terminal, wears the terminal glyph and its agent's name, and hangs its agent's card; a local agent's run action's wears the action's icon, and a spinner at its end while it runs.
   const localTabs = locals.map((tab) => {
     const subject = agentSubject(agentsOf(tab.local), tab.local, held, false);
     const run = input.runLookOf(tab);
@@ -1384,8 +1129,6 @@ function stripTabs(input: {
     };
   });
 
-  // A cloud Browser tab is named by its page's title, wearing the glyph of whose browser it is in,
-  // and hangs a card saying whose browser that is, with its address; a draft closed is discarded.
   const cloudBrowserTabs = panel.strip
     .filter(
       (tab): tab is CloudBrowserStripTab =>
@@ -1418,7 +1161,6 @@ function stripTabs(input: {
       ];
     });
 
-  // An agent's transcript beside the Inbox wears the agent's tab as its column draws it, and hangs its card.
   const transcriptTabs = panel.strip
     .filter(
       (tab): tab is TranscriptStripTab =>
@@ -1443,7 +1185,6 @@ function stripTabs(input: {
       ];
     });
 
-  // A thread of a Manager's chat beside its page, or of a task agent's Inbox beside the Inbox's feed, wears the thread's glyph and its word, as the window's Inbox names a thread.
   const threadTabs = panel.strip
     .filter(
       (tab): tab is ThreadStripTab | InboxThreadStripTab =>
@@ -1470,47 +1211,16 @@ function stripTabs(input: {
   ];
 }
 
-/** What an agent's transcript's tab beside the Inbox opens on the agent's task, by the agent: its tab there, and its Terminal tab. */
 export interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
-  /** None where the platform runs no terminals. */
   readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
 
-/** The ids the chosen tab and the panel it shows stand under: the tab controls the panel, and the panel is labeled by the tab. */
 interface PanelWiring {
   readonly tab: string;
   readonly panel: string;
 }
 
-/**
- * The strip of tabs across the panel's top: the open fixed tabs, then the
- * subagents and the files, then the "+". A fixed tab's own word is all it
- * needs to say, so it hangs no pill, but the Plan tab, which hangs the
- * task's card as its sidebar row does, and the Inbox, which hangs what
- * waits as the plan's summary row does, while a subagent's hangs a card naming
- * it whole with when it last moved and its latest step
- * (`agent-tab-card.tsx`), and a Changes tab its pull request's, naming the
- * agent whose it is (`PullRequestCard`), and a page's a preview of the page
- * (`PageCard`), each drawn by `tabCard` as every other place naming what
- * the tab shows draws it; no tab has a chord. A tab something arrived on
- * while another was shown reads in semibold until shown. Every tab, of
- * whatever kind, stands at the strip's end once opened, a subagent's
- * wearing the worker's glyph with a ring while it runs, until the developer
- * drags or steps any tab to any place, which the task keeps
- * (`use-side-panel.ts`). A tab pinned to the sidebar is drawn and moved as
- * any other. Every tab's right-click offers Close, Close others, which
- * closes every tab but it and chooses it, and a fixed tab's, a file's, and
- * a Changes tab's Pin or Unpin, which puts it in the sidebar or takes it out; a
- * subagent's adds the two copies of its transcript, built from the rows the
- * tab draws (`transcript-copy.ts`) and answered with the window's toast,
- * which the bar's ⋯ also offers while the subagent's tab is the chosen one;
- * an agent's beside the Inbox offers the agent's one menu, as its tab in
- * the task's column does, with Open in task (`agent-actions.tsx`).
- * The "+" stands after all of them, apart from the strip, so it is never
- * dragged nor dropped before. ⌘W closes the chosen tab while the panel
- * holds the window's focus (`keys`).
- */
 function PanelTabs({
   panel,
   holder,
@@ -1540,49 +1250,28 @@ function PanelTabs({
 }: {
   panel: SidePanelControl;
   holder: SidePanelHolder;
-  /** The open task, which a tab's pin is of. */
   taskId: string;
-  /** What the panel's pages stand on (`SidePanel`'s), which a page row's card previews. */
   pagePlace: PagePlace;
-  /** Whether the panel offers its keys: on screen, not on its way out, and holding the window's focus. */
   keys: boolean;
   unread: readonly StripTab[];
   agents: AgentsControl;
-  /** The control a Pull request or Terminal tab draws its agent through. */
   agentsOf: (agentId: string) => AgentsControl;
-  /** The open subagent tabs the task draws, in the strip's order. */
   subagents: readonly DrawnSubagent[];
-  /** The open file tabs, in the strip's order. */
   files: readonly OpenFile[];
-  /** The open Pull request and turn Changes tabs the task draws, in the order opened. */
   changes: readonly ChangesKindTab[];
-  /** How the panel names each pull request its tabs show. */
   names: PullRequestNames;
-  /** The open page tabs, each with the page as the place it stands on lists it, in the order opened. */
   pages: readonly DrawnPage[];
-  /** The open Terminal tabs of the task's agents, in the order opened. */
   terminals: readonly TerminalStripTab[];
-  /** The open Local tabs of the task's cloud agents, in the order opened. */
   locals: readonly LocalStripTab[];
-  /** The task's agents' cloud Browser tabs, as the service lists them. */
   cloudBrowsers: readonly DrawnCloudBrowser[];
-  /** What the "+" offers (`panelEntries`), which the empty panel offers too. */
   offers: readonly AddEntry[];
-  /** What the agents' and the delegated workers' tabs last drew, which the workers' hover cards preview. */
   held: HeldTranscripts;
-  /** What the chosen tab's body hands its right-click, under the tab it was drawn for (`useHandedTabActions`). */
   handed: HandedTabActions | undefined;
-  /** Opens an agent's tab in the plan's column, as a Changes tab's card offers. */
   onOpenAgent: (agentId: string) => void;
-  /** The agent whose tab the plan's column shows, whose Changes card follows its run. */
   shownAgent: string | undefined;
-  /** Where a phone's Activity lists the tabs in the strip's place, how a row's press leaves the list, and where the tab shown is handed on; none where the strip is the way between them. */
   activity?: StripActivity | undefined;
-  /** The ids the chosen tab and the panel it shows stand under, so each names the other; none while no panel stands for the tab. */
   wiring: PanelWiring | undefined;
-  /** Whether the panel is on screen, which an agent's Archive and delete ask on. */
   shown: boolean;
-  /** What a transcript's tab beside the Inbox opens on its task; none elsewhere. */
   transcriptDoors: TranscriptDoors | undefined;
 }): React.JSX.Element {
   const copied = useTranscriptCopier();
@@ -1611,19 +1300,14 @@ function PanelTabs({
     onOpenAgent,
     shownAgent,
     pagePlace,
-    // Note that beside the window's Inbox the one Inbox tab is the chosen thread, never a task's Inbox.
     thread: holder === SIDE_PANEL_HOLDER.INBOX,
     people,
   });
 
   const strip = inTaskOrder(kinds, panel.order, (entry) => entry.tab);
-  // Note that only a task's panel hands its looks over, since the Inbox's borrows its task's.
   useStripLooks(LOOK_STRIP.PANEL, holder === SIDE_PANEL_HOLDER.TASK ? taskId : undefined, strip);
   const linkItemsOf = useLinkItems();
 
-  // ⌘W closes the tab chosen, as its menu's Close does; with none, the key
-  // falls through to the menu bar, which closes the window (`app-menu.ts`).
-  // Close others closes every tab but the one at `at`, then shows it; none where there is no other.
   const closeOthersOf = (entry: DrawnTab, at: number): (() => void) | undefined => {
     const others = strip.filter((_, place) => place !== at);
 
@@ -1637,11 +1321,9 @@ function PanelTabs({
 
   const chosen = strip.find((entry) => entry.look.selected);
   const tabSubject = (entry: DrawnTab) => shortcutSubject(SHORTCUT_SUBJECT.TAB, tabKey(entry.tab));
-  // The chosen tab is what the panel's keys act on, so its menu prints them.
   useShortcutTarget(chosen === undefined ? undefined : tabSubject(chosen), CHOSEN_TAB_KEYS);
   useAppCommand(APP_COMMAND.CLOSE_TAB, keys ? chosen?.close : undefined);
 
-  // ⌥⌘W, ⌥⌘C, ⇧⌥⌘C, and ⇧⌘O act on the chosen tab while the panel holds the keys, the copies over the open task's own.
   const closeOthers =
     chosen === undefined ? undefined : closeOthersOf(chosen, strip.indexOf(chosen));
 
@@ -1666,7 +1348,6 @@ function PanelTabs({
   useAppCommand(APP_COMMAND.OPEN_ON_GITHUB, openOnGitHub, FOCUSED_OFFER);
 
   const pinOf = ({ tab, look }: DrawnTab): TabPin | undefined => {
-    // A task's page pins on the task; the Inbox's, nowhere.
     const on: PinHolder | undefined =
       holder === SIDE_PANEL_HOLDER.TASK ? { task: taskId } : undefined;
 
@@ -1682,7 +1363,6 @@ function PanelTabs({
   const doorsOf = (entry: DrawnTab, at: number): TabDoors => {
     const { agent } = entry;
 
-    // Note that the Inbox's panel names no tab of its own.
     const linked =
       holder === SIDE_PANEL_HOLDER.INBOX ? undefined : panelTabPlace({ taskId }, entry.tab);
 
@@ -1716,9 +1396,6 @@ function PanelTabs({
       <TabStrip
         label="Panel"
         sheet
-        // Note that beside what it stands by, a task's conversation or the Inbox's feed, the panel's row is that
-        // page's head's, on its hairline, so its tabs are underlined as the head's own are; full screen, its row
-        // its own, it keeps the pill.
         mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
@@ -1770,14 +1447,6 @@ function PanelTabs({
   );
 }
 
-/**
- * A phone's Activity: every tab the panel holds, each a row of
- * its glyph, its name, and what its tab says after it, newest arrivals in
- * the strip's own order, a press showing it across the panel; under them,
- * what the "+" offers, as the empty panel offers it, since a phone draws no
- * "+", each section's label close over its rows as the menu draws them.
- * With nothing open beside Overview it says so over the offers.
- */
 export function ActivityList({
   strip,
   offers,
@@ -1787,7 +1456,6 @@ export function ActivityList({
   offers: readonly AddEntry[];
   onListed: (listed: boolean) => void;
 }): React.JSX.Element {
-  // Note that a fixed kind already listed above is not offered again.
   const more = offers.filter(
     (entry) => entry.row.section !== undefined || !strip.some((each) => each.tab === entry.row.id),
   );
@@ -1802,12 +1470,9 @@ export function ActivityList({
             </Text>
           </div>
         ) : (
-          // Note that the open tabs are dense rows, as the offers under them (`MenuRowList`) are, so both read down one edge in one type.
-          // A row's name and what follows it show as its tab's do (`labelReplayUnmasked`), masked for a tab named for a person's thing.
           <ReplayUnmask>
             <List label="Activity" density={LIST_DENSITY.DENSE}>
               {strip.map((entry) => (
-                // Note that a tab's card hangs on its row as it hangs on the tab in the strip, since a row drops nothing its tab carries.
                 <RowHintOptions key={tabKey(entry.tab)} card={entry.look.card}>
                   <ListRow
                     leading={entry.look.icon}
@@ -1849,7 +1514,6 @@ export function ActivityList({
             </List>
           </ReplayUnmask>
         )}
-        {/* Note that the offers stand in one block, so the column's gap between sections never stands between a section's label and its rows. */}
         {more.length === 0 ? null : (
           <div className="side-panel-activity-more flex flex-col">
             <ReplayUnmask>
@@ -1874,36 +1538,16 @@ export function ActivityList({
   );
 }
 
-/**
- * The window's box holding the side panel's toggle, which the panel's "+"
- * menu hangs from where the toggle asked for it with nothing to show; none
- * where no toggle is drawn.
- */
 const panelToggleRoomStore = createStore<HTMLElement | null>(null);
 
-/** The ref the window hands the box its side panel's toggle stands in, which the panel's "+" menu hangs from (`ToggleOffers`). */
 export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
   return useCallback((room: HTMLElement | null) => panelToggleRoomStore.setState(() => room), []);
 }
 
-/**
- * The box just before the side panel's toggle, which a task's panel draws
- * its full-screen button in (`PanelFrame`'s `holder`); none where no
- * toggle is drawn.
- */
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
 
 const setFullScreenRoom = (room: HTMLElement | null) => fullScreenRoomStore.setState(() => room);
 
-/**
- * The "+" menu hung from the side panel's toggle, where the toggle or ⌘T
- * asked for it with nothing to show, since the panel never stands with
- * nothing in it: a pick opens the panel on what it names, and the menu
- * closing, by a pick or not, answers the ask. Focus goes back to the toggle,
- * as a native menu hands it back to its trigger. Where no toggle is drawn,
- * a phone's page, whose ⋯ offers Show panel, it hangs at the window's top
- * right, where the toggle would stand.
- */
 function ToggleOffers({
   entries,
   onAnswered,
@@ -1923,7 +1567,6 @@ function ToggleOffers({
 
   if (!drawn.mounted) return null;
 
-  // Note that the corner stands only where no toggle does, as the box the menu hangs from in its place.
   if (room === null) return <div ref={setCorner} className="panel-offers-corner" />;
 
   const close = () => {
@@ -1940,7 +1583,6 @@ function ToggleOffers({
       placeholder="Search tabs"
       rows={entries.map(entryRow)}
       value={undefined}
-      // Note that a menu offering nothing says so, rather than that a query matched nothing.
       noMatch={entries.length === 0 ? "Nothing to open here" : "No tabs match"}
       align={POPOVER_ALIGN.END}
       bounds={POPOVER_BOUNDS.WINDOW}
@@ -1966,29 +1608,21 @@ function ToggleOffers({
   );
 }
 
-/** An open page tab the panel draws, with the page as the place it stands on lists it, and that place. */
 interface DrawnPage {
   tab: PageStripTab;
   line: PageLine;
   place: PagePlace;
 }
 
-/** An open subagent tab the task draws: its tab, the delegation that started it, what the strip calls it, and where its glyph says it stands. */
 interface DrawnSubagent {
   tab: SubagentStripTab;
   delegation: NonNullable<SubagentStripTab["delegation"]>;
-  /** Its title, or its task's first line until it has one. */
   label: string;
   untitled: boolean;
   state: GlyphState;
-  /** What its hint says of where it stands, as its own tab's transcript says it. */
   stateWords: string | undefined;
 }
 
-/**
- * A subagent as its tab draws it, `status` saying where the delegated
- * worker stands; nothing for a tab no delegation started.
- */
 function drawnSubagent(
   tab: SubagentStripTab,
   status: AgentStatus,
@@ -1999,7 +1633,6 @@ function drawnSubagent(
 
   if (delegation === undefined) return undefined;
 
-  // Its own page says its title, and its agent's pages say every worker's.
   const title =
     held.workers.get(subagent)?.title ??
     held.agents.get(delegation.agent)?.subagentTitles.get(subagent);
@@ -2014,7 +1647,6 @@ function drawnSubagent(
   };
 }
 
-/** The open subagent tabs the task draws now (`drawsSubagent`), in the strip's order: each delegated worker whose agent's tab is open. */
 function drawnSubagents(
   tabs: readonly SubagentStripTab[],
   standings: WorkerStandings,
@@ -2031,19 +1663,11 @@ function drawnSubagents(
   });
 }
 
-/** What a delegated worker runs on: its agent's own pair, and the one the call that started it says. */
 interface DelegationChoices {
   readonly own: ModelChoice | undefined;
   readonly delegated: ModelChoice | undefined;
 }
 
-/**
- * The pair a delegated worker runs on: its agent's own, and the pair the
- * call that started it says, a half it left out being its agent's own.
- * Note that the call is read among what its agent's tab last held,
- * whatever turn that was, because the call says it once and for good; its
- * agent's own pair stands in until that call is held.
- */
 function delegationChoices(
   delegation: NonNullable<SubagentStripTab["delegation"]>,
   subagent: string,
@@ -2057,12 +1681,6 @@ function delegationChoices(
   return { own, delegated: own && delegatedChoice(started, subagent, own) };
 }
 
-/**
- * What a subagent's card says, its tab's and its row's in a transcript
- * alike: from what its own tab last held, its pair as the call that started
- * it says it. A worker runs one
- * turn, so the run its tab last read is its run for good.
- */
 function subagentCardReading(
   drawn: DrawnSubagent,
   agents: Pick<AgentsControl, "agents">,
@@ -2085,7 +1703,6 @@ function subagentCardReading(
         state: stateWords,
       }),
       choice: choices.delegated,
-      // Note that the tile falls back on its agent's model, as the worker's tab does, until the call that started it is held.
       tile: subagentActor((choices.delegated ?? choices.own)?.model, state, label),
       transcript:
         messages &&
@@ -2099,11 +1716,6 @@ function subagentCardReading(
   };
 }
 
-/**
- * Brings a call's row to the middle of the plan column's transcript once the
- * column draws it, as a worker's sender line opens its agent at the call
- * that started the worker; a row folded away, or never drawn, is left be.
- */
 function seekCall(callId: string): void {
   focusSeek({
     find: () =>
@@ -2111,7 +1723,6 @@ function seekCall(callId: string): void {
         `.desktop-task-column [role="log"] [data-call-id="${CSS.escape(callId)}"]`,
       ),
     ready: drawnVisibly,
-    // Note that the log's own virtualizer scrolls it (`runHolding`), so no write beside it undoes one of its own.
     act: (row) => {
       const log = row.closest<HTMLElement>('[role="log"]');
       const run = runHolding(row);
@@ -2124,42 +1735,22 @@ function seekCall(callId: string): void {
   });
 }
 
-/** What a transcript's rows hang, by where they stand: a call's, and an agent's transcript's, whose workers are its delegations. */
 export interface TaskCards {
   readonly call: TranscriptCards;
   readonly agent: (agentId: string) => TranscriptCards;
 }
 
-/**
- * The cards a transcript's rows hang, each the card the tab the row opens
- * hangs, drawn as that tab draws it (`tab-card.tsx`): an agent's, code
- * shown the file's with the app's note on the lines, a page's previewing it,
- * the plan's or another task's the task's card, and a subagent's row its
- * worker's, read as its tab reads its own, `chosen` telling whether that
- * tab is the one shown, whose transcript follows the run; a tab that hangs
- * none leaves the row its hint. A call's own rows name no worker, and hang
- * none for one. An agent's transcript also names the task whose description it was
- * handed, by `task`, and every transcript names an agent a call is about by
- * its tab's tile and name, by `agent`. Every kind of target names the tab
- * it opens, so a kind added to `TOOL_TARGET` is a choice made here.
- */
 export function taskCards(input: {
-  /** The task's agents, the open task's read as each card or tile is asked for (`agentsNow`). */
   agents: HeldAgents;
   held: HeldTranscripts;
   chosen: (tab: StripTab) => boolean;
-  /** The task the transcript stands on, which a page's row reads its card from and a plan's row names; none where its rows open neither. */
   pages: PagePlace | undefined;
-  /** The description's task, which an agent's description card names as its sender. */
   task?: BriefTask | undefined;
-  /** What the window holds to say a place of ours a worker's title spells bare by its chip's name (`usePlainLinkNames`); none keeps it as written. */
   links?: PlainLinkNames | undefined;
 }): TaskCards {
   const { held, chosen, pages, task, links } = input;
   const { models } = input.agents;
-  // Note that the agents are read as each card or tile is drawn, so the cards stand the same value across a step of a turn.
   const agentsAt = () => agentsNow(input.agents);
-  // The task the transcript stands on, whose Plan tab a row opens.
   const taskId = pages?.taskId;
 
   const subjectOf = (opened: ToolTarget, name: string | undefined): CardSubject | undefined => {
@@ -2196,7 +1787,6 @@ export function taskCards(input: {
     return subject === undefined ? undefined : hungCard(subject);
   };
 
-  // An agent the plan lists is named on a call's row as its tab wears it; one it does not is left to the call's answer.
   const agent = (agentId: string) => {
     const subject = agentSubject(agentsAt(), agentId, held, false);
 
@@ -2213,7 +1803,6 @@ export function taskCards(input: {
       />
     );
 
-  // Note that each agent's cards are the same value for as long as these are, so a transcript handed them draws nothing again for them.
   const byAgent = new Map<string, TranscriptCards>();
 
   return {
@@ -2241,18 +1830,12 @@ export function taskCards(input: {
   };
 }
 
-/** An agent on the task as its tab names it; none for an agent the task does not list. */
 function taskAgentLabel(agents: AgentsControl, agentId: string): string | undefined {
   const agent = agents.agents?.find((each) => each.id === agentId);
 
   return agent === undefined ? undefined : agentName(agent, agents.models);
 }
 
-/** What the chosen tab shows. */
-/**
- * A page's tab, with the page's comment threads, held on the task and the page and written through the description's comment
- * doors naming the page, beside the open task or an Inbox item's alike.
- */
 function TaskPagePane({
   doors,
   ...pane
@@ -2269,7 +1852,6 @@ function TaskPagePane({
   return <PagePane {...pane} comments={control === undefined ? undefined : { control, doors }} />;
 }
 
-/** The page tabs a panel draws: those it keeps (`keptPagesAfter`), in the order they were first kept, the one `tab` shows among them. */
 function useKeptPages(
   tab: SidePanelTab | undefined,
   pages: readonly DrawnPage[],
@@ -2288,14 +1870,6 @@ function useKeptPages(
   return next.flatMap((each) => pages.filter((page) => sameTab(page.tab, each.tab)));
 }
 
-/**
- * The page tabs a panel keeps drawn, the one shown and the rest hidden
- * under React's `Activity` (`kept-pages.ts`), each handing its ⋯ for its
- * own tab. Note that `Activity` takes down a hidden page's effects, its
- * find, its links, and its comments' listeners among them, and brings them
- * back up as it is shown again, so a page hidden hears nothing of the
- * window and is told what it missed on its return.
- */
 function KeptPageTabs({
   pages,
   tab,
@@ -2305,9 +1879,7 @@ function KeptPageTabs({
   onTabActions,
 }: {
   pages: readonly DrawnPage[];
-  /** The tab the panel shows, which may be none of these. */
   tab: SidePanelTab;
-  /** Whether the panel holds the window's keys, so the page shown finds in itself. */
   findActive: boolean;
   agents: AgentsControl;
   onOpenTarget: (target: ToolTarget) => void;
@@ -2374,65 +1946,39 @@ function TabContent({
 }: {
   tab: SidePanelTab;
   taskId: string;
-  /** The workspace the panel reads its pull requests through: its task's, or the agent's whose page holds it; none until it is known. */
   workspaceId: string | undefined;
-  /** What the panel's pages and cloud Browser drafts stand on: the task, or the agent whose page holds the panel. */
   pagePlace: PagePlace;
-  /** The task's repository, which a file's tab is read from as it stands now. */
   repository: string | null;
-  /** Whether a File tab reads the task's files: a task's panel's does. */
   codeFilesRead: boolean;
-  /** The open file tabs, which a file's tab reads its lit lines and where it reads from. */
   files: readonly OpenFile[];
-  /** The open page tabs, which a page's tab draws its newest version of, read on the place it stands on. */
   pages: readonly DrawnPage[];
   agents: AgentsControl;
-  /** The control a Pull request or Terminal tab draws its agent through. */
   agentsOf: (agentId: string) => AgentsControl;
   standings: WorkerStandings;
-  /** Whether the panel is on screen, so a subagent's tab knows to follow its transcript. */
   shown: boolean;
-  /** Opens what a row of a tab is about in the tab that draws it, as a page comment's opens an agent's tab. */
   onOpenTarget: (target: ToolTarget) => void;
-  /** What a worker's rows hang, its agent's cards (`taskCards`). */
   cards: TaskCards;
-  /** A delegated worker's page said where it stands now. */
   onWorkerStatus: (callId: string, status: AgentStatus) => void;
-  /** A delegated worker's tab drew its transcript anew, by the call that started it. */
   onWorkerHeld: TabViews["onWorkerHeld"];
-  /** Whether a File or Changes tab's tree is open, which holds for every one of them alike, and its toggle. */
   fileTree: TreeShown;
-  /** Shows a file browsed to from a File tab's tree or breadcrumbs, or chosen with ⌘ in the Changes tree (`SidePanelControl.onBrowseFile`). */
   onBrowseFile: (from: string | undefined, path: string, newTab: boolean) => void;
-  /** Walks a File tab's history a step (`SidePanelControl.onFileHistory`). */
   onFileHistory: (from: string, step: FileHistoryStep) => void;
-  /** Closes a tab whose subject is gone, as an archived agent's Terminal tab closes. */
   onCloseTab: (tab: SidePanelTab) => void;
-  /** What each Pull request tab shows, by agent and number (`SidePanelControl.pullRequestViews`). */
   pullRequestViews: SidePanelControl["pullRequestViews"];
-  /** Chooses what a Pull request tab shows. */
   onPullRequestView: SidePanelControl["onPullRequestView"];
-  /** Opens another pull request in a tab of the panel, as a Pull request tab's stack offers (`open-pull-request.ts`). */
   onOpenPullRequest: (pullRequest: NumberedAddress) => void;
-  /** The holder's cloud Browser tabs, which a cloud Browser tab reads its tab from. */
   cloudBrowsers: readonly DrawnCloudBrowser[];
-  /** Lands on the tab a draft opened, the draft let go of; or discards a draft. */
   cloudDrafts: {
     readonly onOpened: (draftId: string, tab: AgentBrowserTab) => void;
     readonly onDiscard: (draftId: string) => void;
   };
-  /** An agent's transcript and composer, drawn by the panel's holder: the Inbox's, beside an item. */
   transcript: ((agentId: string) => React.ReactNode) | undefined;
-  /** A thread of a Manager's chat and its box, drawn by the panel's holder: the Manager's page. */
   thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
-  /** A task agent's Inbox thread and its box, drawn by the panel's holder: the window's Inbox feed. */
   inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
-  /** Hears what a tab's body offers its toolbar's ⋯, under the tab it is drawn for (`useHandedTabActions`). */
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
   const directory = useMemberDirectory();
 
-  // Note that no fixed kind is drawn now (`DRAWN_KINDS`): the plan's, the Inbox's, and Comments stand elsewhere.
   if (Predicate.isString(tab)) return null;
 
   switch (tab.kind) {
@@ -2445,7 +1991,6 @@ function TabContent({
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
-      // The tab stands for one the service no longer lists only until the panel moves on, a render away.
       if (drawn === undefined) return <SpinnerRegion delay label={readingWords("the browser")} />;
 
       if ("draft" in drawn) {
@@ -2491,14 +2036,11 @@ function TabContent({
     }
 
     case STRIP_TAB_KIND.PAGE: {
-      // A page drawn stands among the pages the panel keeps, beside the tab's body (`KeptPageTabs`).
       if (pages.some((each) => sameTab(each.tab, tab))) return null;
 
-      // The tab stands for a page its place no longer lists only until the panel moves on, a render away.
       return <SpinnerRegion delay label={readingWords("the page")} />;
     }
 
-    // A turn's changes stand in a tab of their own, read on the agent's machine, with no pull request behind them.
     case STRIP_TAB_KIND.TURN_CHANGES:
       return (
         <LazyBoundary
@@ -2515,20 +2057,16 @@ function TabContent({
         </LazyBoundary>
       );
     case STRIP_TAB_KIND.CHANGES: {
-      // A panel whose task or agent is not read yet names no workspace to read the pull request through, which it soon will.
       if (workspaceId === undefined) {
         return <SpinnerRegion delay label={readingWords("the pull request")} />;
       }
 
-      // Note that a link in a pull request's own tab, to its earlier entries or a reply, leaves for GitHub, because the tab already is that pull request.
       return (
         <PullRequestsOnGitHub key={tabKey(tab)}>
           <OpenPullRequestProvider value={onOpenPullRequest}>
-            {/* A file chosen with ⌘ in its Changes tree opens in a File tab of its own, where the panel reads File tabs by the task (`open-file-tab.ts`). */}
             <OpenFileTabProvider
               value={codeFilesRead ? (path) => onBrowseFile(undefined, path, true) : undefined}
             >
-              {/* The tab is a chunk of its own, read the first time one is drawn or its card hangs (`pages-on-demand.ts`). */}
               <LazyBoundary
                 fallback={<SpinnerRegion delay label={readingWords("the pull request")} />}
                 loaded={pullRequestTabLoaded}
@@ -2556,14 +2094,10 @@ function TabContent({
     case STRIP_TAB_KIND.FILE: {
       const file = files.find((each) => each.path === tab.file);
 
-      // The tab stands for a file no longer open only until the panel moves
-      // on, a render away.
       if (file === undefined) return <SpinnerRegion delay label={readingWords("the file")} />;
       const reads = fileReadsOf(file, { place: { taskId }, repository });
       const { place } = reads;
 
-      // Note that the task given another repository draws the file afresh,
-      // because the lines held were read from the one before.
       return (
         <Fragment key={reads.repository ?? undefined}>
           <FileView
@@ -2617,7 +2151,6 @@ function TabContent({
         );
       }
 
-      // A tab no delegation started stands only until the panel moves back to the board, a render away.
       return <SpinnerRegion delay label={readingWords("the worker")} />;
     }
 
@@ -2626,21 +2159,6 @@ function TabContent({
   }
 }
 
-/**
- * Shows and hides the panel. It stands at the window's top right, beside
- * neither top row it serves, the way the sidebar's toggle stands beside the
- * traffic lights: one button in one place whether the panel is hidden,
- * beside the document, full screen, or still sliding, so a press lands on
- * it however fast the presses come. Where the room holds the panel only full
- * screen, a narrow one's, it reads Close panel while the panel is open, since the
- * panel covers everything else. It stands on every task's page but its
- * details, which take the panel's room, so it is also what offers the
- * panel's shortcut. ⌘T is the task's page's, which hands it to the column
- * holding the window's focus (desktop-tasks.tsx). While the task is not
- * drawn there is no panel to show, so it is disabled and offers none. On a
- * task's page it stands at the end of the agents' tabs' row instead, with the
- * panel's full-screen button just before it (desktop.css).
- */
 export function SidePanelToggle({
   panel,
   disabled,
@@ -2648,7 +2166,6 @@ export function SidePanelToggle({
   panel: SidePanelControl;
   disabled: boolean;
 }): React.JSX.Element {
-  // A panel standing only full screen covers the whole window, so its toggle is the way out of it.
   const closes = panel.open && panel.fullScreenOnly;
   const label = closes ? "Close panel" : panel.open ? "Hide panel" : "Show panel";
   const offer = (run: () => void) => (disabled ? undefined : run);
@@ -2670,11 +2187,6 @@ export function SidePanelToggle({
   );
 }
 
-/**
- * The panel's chord alone, where its toggle is not drawn: a phone's page,
- * whose ⋯ offers Show panel and whose panel, open, heads itself with the
- * way back that shuts it (`SidePanel`'s `phone`).
- */
 export function SidePanelChord({
   panel,
   disabled,
@@ -2687,10 +2199,6 @@ export function SidePanelChord({
   return null;
 }
 
-/**
- * Grows the panel over the document, or brings it back beside it. It stands
- * while the panel is open, so it offers the full-screen chord.
- */
 function FullScreenToggle({
   fullScreen,
   onToggle,
@@ -2713,14 +2221,11 @@ function FullScreenToggle({
   );
 }
 
-/** The panel as the window draws it, and the edge it is resized by. */
 export interface SidePanelDrawing {
-  /** The panel to draw, or nothing while it is shut. */
   panel: SidePanelControl | undefined;
   edge: ResizeEdgeHandle;
 }
 
-/** Note that the edge's drag is held here rather than in the panel, because a drag that shuts the panel goes on, and may open it again. */
 export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
   const edge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
@@ -2730,19 +2235,12 @@ export function useSidePanelDrawing(panel: SidePanelControl): SidePanelDrawing {
     label: "Resize panel",
     onResize: panel.onResize,
     onToggleCollapsed: panel.onToggle,
-    // Note that a tab that never fills the window, as a Manager's chat's thread, holds at the panel's widest rather than growing over the page.
     onToggleExpanded: panel.expands ? panel.onToggleFullScreen : undefined,
   });
 
   return { panel: panel.open ? panel : undefined, edge };
 }
 
-/**
- * The panel itself, drawn while it is open. Full screen,
- * it covers the document rather than taking its place, and an empty room
- * holds the panel's own width beside the document beneath, so the document
- * keeps its layout and is there to be uncovered as the panel goes back.
- */
 export function SidePanel({
   panel,
   edge,
@@ -2769,73 +2267,35 @@ export function SidePanel({
   taskOfTab,
 }: SidePanelDrawing & {
   panel: SidePanelControl;
-  /** The tabs holding something that arrived while another was shown, each in semibold until it is shown. */
   unread: readonly StripTab[];
   holder: SidePanelHolder;
-  /** The task the panel stands beside. */
   taskId: string;
-  /** The workspace the panel reads its pull requests through: its task's, or the agent's on no task whose page it stands beside; none until it is known. */
   workspaceId: string | undefined;
-  /** The task's repository, `owner/name`, or none before one is chosen. */
   repository: string | null;
-  /** The pages agents wrote for the plan, each by its newest version; none where it has none. */
   pages: readonly PageLine[] | undefined;
   agents: AgentsSource;
-  /** The task's agents whose tabs stand open in the task's column, whose workers' tabs stand here; nothing while unread. */
   openAgents: readonly string[] | undefined;
-  /** The agent whose tab follows its run in the plan's column, whose card previews its latest step (`followedAgent`); none while another tab is shown or the column is out of sight. */
   shownAgent: string | undefined;
-  /** What the agents' and the workers' tabs last drew and said, which the workers' tabs and cards read. */
   views: TabViews;
-  /** Whether the task's page is on screen, which a subagent's tab follows its transcript under. */
   shown: boolean;
-  /** Whether the panel holds the window's focus, which its ⌘W, ⌘T, and ⌘F answer to. */
   focused: boolean;
-  /** Opens what a row of a tab is about in the tab that draws it, as an agent's card opens its tab in the task's column. */
   onOpenTarget: (target: ToolTarget) => void;
-  /** The task's banner, where one stands (`task-banner.tsx`), drawn under the bar while the panel fills the window and covers the column that draws it otherwise. */
   banner?: React.ReactNode;
-  /** An agent's transcript and composer, which its transcript tab shows beside the Inbox; none elsewhere, where the agent's column shows them. */
   transcript?: ((agentId: string) => React.ReactNode) | undefined;
-  /** What the agent of a transcript's tab opens on its task, which its menu offers; none where no transcript's tab stands. */
   transcriptDoors?: TranscriptDoors | undefined;
-  /** A thread of a Manager's chat and its box, which its thread tab shows beside the Manager's page; none elsewhere. */
   thread?: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
-  /** A task agent's Inbox thread and its box, which its tab shows beside the window's Inbox feed; none elsewhere. */
   inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
-  /**
-   * A phone's page header standing for the panel's bar: where it is handed
-   * and the panel stands only full screen, the panel's bar is not drawn, and
-   * the page's header names the tab, goes back, and holds its ⋯, which the
-   * tab shown is handed up for. A task's page hands only that, its panel a
-   * tab pushed over its column and listing none (`task-pane-switcher.tsx`);
-   * a page with its own Activity hands whether the panel lists its tabs
-   * rather than showing one, and the way to ask for the list or leave it,
-   * the list standing for its strip and its "+"; none beside anything but a
-   * task's page.
-   */
   activity?:
     | {
         readonly listed?: boolean | undefined;
         readonly onListed?: ((listed: boolean) => void) | undefined;
-        /** Hands the header the tab shown past the plan, or none (`ShownTab`). */
         readonly onShown: (shown: ShownTab | undefined) => void;
       }
     | undefined;
-  /**
-   * Where the panel stands over a phone's page other than a task's, an
-   * Inbox item's, which has no header of its own to name the
-   * tab: the panel heads itself (`phone-head.tsx`), its way back shutting it
-   * to the page named, the tab shown or the list of its tabs centered, and a
-   * ⋯ holding the list, the tab's own actions, and Close; none elsewhere.
-   */
   phone?: { readonly back: string; readonly onBack: () => void } | undefined;
-  /** The tasks a page or a file of another task shown here is named by under the bar, with the door that opens it there; none where no such line stands. */
   taskOfTab?: TaskOfTab | undefined;
 }): React.JSX.Element | null {
-  // Note that the open task's agents' rows are read here, where they are drawn, so a step of a turn draws this and not the page around it.
   const agents = useTaskAgents(agentsSource);
-  // A phone's panel over a page other than a task's keeps its own Activity: whether it lists its tabs, and the tab shown.
   const [ownListed, setOwnListed] = useState(false);
   const [ownShown, setOwnShown] = useState<ShownTab | undefined>(undefined);
 
@@ -2847,11 +2307,9 @@ export function SidePanel({
       : undefined;
 
   const activity = taskActivity ?? ownActivity;
-  // Where a phone's Activity lists the tabs, drawn there from the strip, which holds how each tab looks.
   const [activitySlot, setActivitySlot] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
-  // What the chosen tab's body offers on its right-click beyond what the strip does, let go only by the tab that handed it.
   const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
 
   const handTabActions = useCallback((tab: SidePanelTab, actions: TabActionGroups | undefined) => {
@@ -2866,13 +2324,8 @@ export function SidePanel({
 
   const { tab } = panel;
 
-  // Each Pull request tab is named by its pull request as the task's lines name it, or as the host holds what GitHub says of it.
   const pullRequestNames = usePullRequestNames(taskId, workspaceId, panel.changes);
-  // Whether a File or Changes tab's tree is open, for every one of them
-  // alike and for the window's life, as an editor's explorer stands across
-  // its tabs.
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
-  // How wide the tree stands, kept across launches as the Inbox's list's width is.
   const fileTreeWidth = useFileTreeWidth();
   const { width: treeWidth, onResize: onTreeResize } = fileTreeWidth;
 
@@ -2885,7 +2338,6 @@ export function SidePanel({
     [fileTreeOpen, treeWidth, onTreeResize],
   );
 
-  // The subagents with a tab open, in the strip's order: a delegated worker's tab stands while its agent's does.
   const { held: drawnTranscripts, standings } = views;
 
   const links = usePlainLinkNames();
@@ -2898,7 +2350,6 @@ export function SidePanel({
     links,
   );
 
-  // A worker's tab hangs the cards its agent's rows hang, each read as its tab reads its own, the tab chosen here or the agent's followed in the column.
   const chosenTab = panel.tab;
   const pagePlace = useMemo(() => ({ taskId }), [taskId]);
 
@@ -2916,15 +2367,12 @@ export function SidePanel({
     [agents, drawnTranscripts, chosenTab, shownAgent, pagePlace, links],
   );
 
-  // The file tabs of files opened on the task, in the strip's order.
   const files = panel.files.filter((file) => file.browsedOn === taskId);
 
-  // A pull request's tab stands on the task it was opened on; a turn's Changes tab while its agent is the task's, archived or not.
   const changes = panel.changes.filter((each) =>
     drawsChanges(each, { taskAgents: agents.heldIds }),
   );
 
-  // An agent's Terminal tab stands while the agent is the task's, as its Changes tab does, and never beside the Inbox or where the platform runs no terminals.
   const terminalsOffered =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.TERMINALS) }).data ===
     true;
@@ -2935,7 +2383,6 @@ export function SidePanel({
     ? NO_TERMINALS
     : panel.terminals.filter((each) => drawsTerminal(each, { taskAgents: agents.agentIds }));
 
-  // An agent's Local tab stands as its Terminal tab does, on a host that mirrors an agent's files on this Mac alone.
   const localsOffered =
     useQuery({ ...appStateQuery, select: selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS) })
       .data === true;
@@ -2946,19 +2393,14 @@ export function SidePanel({
     ? NO_LOCALS
     : panel.locals.filter((each) => drawsLocal(each, { taskAgents: agents.agentIds }));
 
-  // A Pull request, Terminal, or Local tab draws its agent where the agent stands, through the place's agents where they list it.
   const agentsOf = useAgentsElsewhere(agents, [
     ...terminals.map((each) => each.terminal),
     ...locals.map((each) => each.local),
   ]);
 
-  // The cloud Browser tabs stand on every platform, since the page draws them
-  // from the service and needs nothing of main's: a task's panel lists every one
-  // of its agents', never the Inbox's, which borrows its task's panel.
   const cloudListing = holder !== SIDE_PANEL_HOLDER.INBOX;
   const cloudPlace = useMemo(() => ({ taskId }), [taskId]);
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudListing);
-  // A draft of a tab in an agent's browser stands after the tabs the service lists, until it opens one.
   const cloudDraftsHeld = useCloudBrowserDrafts(cloudPlace, cloudListing);
 
   const cloudBrowsers = useMemo(() => {
@@ -2982,8 +2424,6 @@ export function SidePanel({
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
   }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
 
-  // The "+" offers each tab the agents' browsers hold, which stands in the strip only once opened from there.
-  // Note that a task's strip under one agent offers that agent's browser tabs alone.
   const listedBrowsers = useMemo(
     () =>
       cloudBrowsers.flatMap((drawn) =>
@@ -3010,7 +2450,6 @@ export function SidePanel({
     return drawn === undefined ? TAB_WORDS.BROWSER : cloudBrowserTitleOf(drawn);
   };
 
-  // The "+" offers a new tab in each of the holder's coding agents' cloud browsers, the one viewed first.
   const viewedAgent = shownAgent ?? (panel.tab === undefined ? undefined : agentOfTab(panel.tab));
   const account = useWindowAccount();
 
@@ -3022,8 +2461,6 @@ export function SidePanel({
     onDiscard: (draftId: string) => discardCloudDraft(account, cloudPlace, draftId),
   };
 
-  // A page's tab stands while the place it stands on lists the page: the panel's own, as the
-  // panel's pages, or, for a tab of another place its strip draws, that place's own pages.
   const taskPages = pages ?? NO_PAGES;
 
   const pagesElsewhere = useMemo(
@@ -3034,7 +2471,6 @@ export function SidePanel({
     [panel.pages, panel.strip, pagePlace],
   );
 
-  // The pages of each place the strip's other page tabs stand on, held while the strip draws them.
   const besidePlaces = useMemo(
     () => placesBeside(pagesElsewhere, pagePlace),
     [pagesElsewhere, pagePlace],
@@ -3059,10 +2495,8 @@ export function SidePanel({
     return line === undefined ? [] : [{ tab, line, place }];
   });
 
-  // The page tabs drawn, the one shown and those kept hidden beside it, so a return finds each page as it was left.
   const keptPages = useKeptPages(tab, pageTabs);
 
-  // The strip is named by its tab as the panel draws it: a file by its whole path, and an agent the task does not list by the word for one.
   const label =
     tab === undefined
       ? undefined
@@ -3075,8 +2509,6 @@ export function SidePanel({
           browser: cloudBrowserLabel,
         });
 
-  // A page or a file of another task than the panel's own names that task under the bar, and Open task goes
-  // there with the tab still chosen, the panel standing as it is.
   const ownTask = taskId;
   const tabTask = tab === undefined ? undefined : tabTaskOf(tab, panel.pages, files);
 
@@ -3086,8 +2518,6 @@ export function SidePanel({
   );
 
   const keys = shown;
-  // An agent another place holds, pressed in the tab shown, opens in the middle as the window goes
-  // there, and the panel goes along as it stands, so the page read beside it stays.
   const { heldIds } = agents;
   const { onCarry } = panel;
 
@@ -3107,11 +2537,9 @@ export function SidePanel({
     [heldIds, onCarry],
   );
 
-  // Note that only one tab panel stands at a time, so the one pair of ids serves whichever tab is chosen.
   const tabId = useId();
   const panelId = useId();
   const wiring: PanelWiring | undefined = listing ? undefined : { tab: tabId, panel: panelId };
-  // The panel's "+" asks for a new shell where the panel already holds the keys.
   const openTerminal = useOpenTerminal(panel, noFocusMove);
   const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, panel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(taskId);
@@ -3150,7 +2578,6 @@ export function SidePanel({
     },
   });
 
-  // Note that the panel is drawn only with something in it; while shut, it stands here only for the toggle's ask, as the "+" menu hung from the toggle.
   if (!panel.open) {
     return panel.toggleAsked ? (
       <ToggleOffers entries={offers} onAnswered={panel.onToggleAskedAnswered} />
@@ -3184,7 +2611,6 @@ export function SidePanel({
           besideTask === undefined ||
           taskOfTab === undefined ? null : (
             <TabNotice>
-              {/* Note that the task is a crumb, as a task's path draws its parent, so it reads as the path the tab stands under and is cut only where the line runs out. */}
               <div className="flex min-w-0 flex-1">
                 <Breadcrumbs
                   label={BESIDE_WORDS.PATH}
@@ -3256,23 +2682,15 @@ export function SidePanel({
         />
       }
     >
-      {/* A panel with nothing to offer but kinds it has never closed stands
-            empty, the "+" above offering any; otherwise every tab closed, it
-            offers in place all that the "+" offers. */}
       {listing ? (
         <Fill ref={setActivitySlot} className="side-panel-content" />
       ) : tab === undefined ? (
         <Fill className="side-panel-content" />
       ) : (
-        // A page's words stand in a sandboxed frame no find of the window
-        // reaches, so a page's tab finds itself, through its frame or in its
-        // source; a cloud Browser tab's page is drawn on a canvas, which no
-        // find of the window reaches either.
         <FindScope
           className="side-panel-content"
           role="tabpanel"
           id={panelId}
-          // Note that the words stay as the fallback, because a tab not yet listed (a cloud Browser's, while its listing is read) is no element to name the panel by.
           aria-label={label}
           aria-labelledby={tabId}
           active={keys && focused && stripTabTakesFind(tab)}
@@ -3286,7 +2704,6 @@ export function SidePanel({
             onOpenTarget={onOpenTarget}
             onTabActions={handTabActions}
           />
-          {/* Note that whatever the tab's body hands its ⋯ is handed for this tab, at any depth of the body (`useTabActions`). */}
           <HandTabActionsContext value={(actions) => handTabActions(tab, actions)}>
             <TabContent
               tab={tab}
@@ -3328,10 +2745,6 @@ export function SidePanel({
   );
 }
 
-/**
- * The row a panel's tabs stand in, beside its actions: the strip, then the "+". An underlined strip measures its
- * pinned tab against it (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
- */
 function PanelTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <div className="side-panel-tabs @container flex min-w-0 flex-auto items-center gap-list-gap">
@@ -3340,11 +2753,6 @@ function PanelTabsRow({ children }: { children: React.ReactNode }): React.JSX.El
   );
 }
 
-/**
- * The side panel while its task is read, in the frame it lands in: at its
- * width, its edge and its full-screen button its own, and its strip empty
- * until its tabs land, never in blocks for them.
- */
 export function SidePanelSkeleton({
   drawing,
   panel,
@@ -3365,23 +2773,12 @@ export function SidePanelSkeleton({
   );
 }
 
-/** What a phone's panel calls the list of its tabs, as a title and as the ⋯'s item that shows it. */
 const TABS = "Tabs";
 
-/** What the panel's ⋯ on a phone is called. */
 const PANEL_THING = "Panel";
 
-/** What a phone's panel is called where no tab is shown. */
 const PANEL_LABEL = "Panel";
 
-/**
- * A phone's panel's header over a page other than a task's (`SidePanel`'s
- * `phone`): the way back's glyph, shutting the panel to the page it names,
- * the tab shown, or the list of tabs, centered, and a ⋯ holding the list and
- * Close, the tab's keeping, which prints ⌘W as the tab's own Close does,
- * then the tab's own actions, each naming the tab under it, its Permanently
- * delete last.
- */
 function PanelPhoneHead({
   back,
   title,
@@ -3393,12 +2790,10 @@ function PanelPhoneHead({
 }: {
   back: { readonly back: string; readonly onBack: () => void };
   title: string;
-  /** Whether the title is the app's own words, never a tab's. */
   titleReplayUnmasked: boolean;
   listing: boolean;
   shown: ShownTab | undefined;
   onList: () => void;
-  /** Closes the tab shown; none where none is. */
   onCloseShown: (() => void) | undefined;
 }): React.JSX.Element {
   return (
@@ -3449,17 +2844,6 @@ function PanelPhoneHead({
   );
 }
 
-/**
- * The frame every side panel stands in, the task's and the Inbox's: the panel's pane at the window's
- * right, its width the window's, over its top row of `tabs`, the chosen
- * tab's `actions`, and its full-screen button, or none there where the button
- * stands beside the panel's toggle instead (a task's), with what it
- * shows under the row and its resize edge at its left. Full screen, it covers what it stood
- * beside rather than taking its place, and an empty room holds the panel's
- * own width beside it, so what is beneath keeps its layout and is there to
- * be uncovered as the panel goes back. Where the room holds it only full
- * screen it has neither the button nor the edge, and keeps no room.
- */
 function PanelFrame({
   panel,
   edge,
@@ -3476,19 +2860,12 @@ function PanelFrame({
     SidePanelControl,
     "width" | "fullScreen" | "fullScreenOnly" | "expands" | "onToggleFullScreen"
   >;
-  /** What the pane is called to a reader. */
   label: string;
-  /** What the panel stands beside, which the shell lays its row out by: a task's stands its full-screen button just before the panel's toggle, where one is drawn, rather than at the row's end, since its agents' tabs' row holds both. */
   holder: SidePanelHolder;
-  /** The row's tabs, which take what the row leaves beside the full-screen button. */
   tabs: React.ReactNode;
-  /** Drawn under the row while the panel fills the window and covers what draws it otherwise. */
   banner?: React.ReactNode;
-  /** Whether a phone's header stands for the bar, which is then not drawn (`task-pane-switcher.tsx`). */
   switched?: boolean;
-  /** Drawn under the row: a phone's header in the bar's place, where the panel heads itself (`SidePanel`'s `phone`), and the line naming the task of a tab of another task. */
   head?: React.ReactNode;
-  /** Hears an address pressed in the tab shown that the window goes to, past the place around (`OnLeavingHere`); none where nothing listens. */
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -3497,14 +2874,11 @@ function PanelFrame({
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
-  // Escape takes the panel out of filling the window, wherever it fills it: beside its document again, or shut by
-  // its way back where the room holds it only full screen (`places/narrow-backs.ts`).
   useAppCommand(
     APP_COMMAND.EXIT_FULL_SCREEN,
     panel.fullScreen ? panel.onToggleFullScreen : undefined,
   );
 
-  // Note that a tab that never fills the window offers no full screen, its kind's own answer (`stripTabExpands`).
   const fullScreenToggle =
     panel.fullScreenOnly || !panel.expands ? null : (
       <FullScreenToggle fullScreen={panel.fullScreen} onToggle={panel.onToggleFullScreen} />
@@ -3512,7 +2886,6 @@ function PanelFrame({
 
   return (
     <>
-      {/* A panel only ever full screen is never uncovered beside it, so it keeps no room. */}
       {panel.fullScreen && !panel.fullScreenOnly ? (
         <div
           className="side-panel-room min-w-0 max-w-side-panel flex-none"
@@ -3528,8 +2901,6 @@ function PanelFrame({
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}
       >
-        {/* The row is a drag region, and each control in it is not; Chromium takes regions in
-            document order, so the controls follow it. */}
         <div className="side-panel-bar">
           {tabs}
           {beside === null ? fullScreenToggle : null}
@@ -3541,11 +2912,8 @@ function PanelFrame({
         ) : (
           <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
         )}
-        {/* Last, so the drag region of the row above does not take the
-            edge's top from it. Full screen has no edge to drag. */}
         {panel.fullScreen ? null : <ResizeEdge edge={edge} />}
       </aside>
-      {/* Beside the toggle it stands still with it, a title-bar control, while the panel slides beneath. */}
       {beside === null || fullScreenToggle === null ? null : createPortal(fullScreenToggle, beside)}
     </>
   );

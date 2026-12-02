@@ -1,20 +1,8 @@
-/* The renderer ships one stylesheet; esbuild inlines these imports. The
-   panel's own sheets, and the shared tokens they read, come in the order the
-   cascade needs from `@repo/panel/styles/index.css`, which the web imports too. */
 @import "@repo/panel/styles/index.css";
-/* The window's faces, the web's own (`--ui-font-sans`, `--ui-font-mono`),
-   bundled as files beside the stylesheet so they draw offline. */
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
-/* The AI Elements components' utilities, over the tokens above; compiled by
-   scripts/tailwind.mjs as the stylesheet is built. Its rules sit in cascade
-   layers the panel's sheets opened first, so coming after them changes no
-   winner. */
 @import "./tailwind.css";
 
-/* The floating call window (`call.html`) is the card alone: its ground is no
-   ground at all, so the card is the whole of what is seen, centered in the
-   room the window leaves its shadow. */
 html.call-window,
 html.call-window body,
 html.call-window #root {
