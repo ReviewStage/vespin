@@ -643,6 +643,33 @@ it.effect.each([
     }),
 );
 
+it.effect(
+  "an automation refused for one account lets go of no workspace's runs for the next one signed in",
+  () =>
+    Effect.gen(function* () {
+      const { hold, toldOf, live, reset, open } = yield* subject();
+      const refused = yield* Scope.make();
+      yield* hold(RUNS).pipe(Scope.provide(refused));
+      yield* settled;
+      yield* Scope.close(refused, Exit.void);
+      yield* reset;
+      yield* open;
+
+      live.workspaceRuns.set({
+        runs: [{ ...STARTING_RUN, automationId: AUTOMATION_ID, automationName: "Theirs" }],
+      });
+
+      yield* hold(WORKSPACE_RUNS);
+      yield* settled;
+
+      const drawn = toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS).at(-1)?.[WORKSPACE_ID];
+      assert.deepEqual(
+        drawn?.rows?.map((run) => run.automation.id),
+        [AUTOMATION_ID],
+      );
+    }),
+);
+
 it.effect("a run's agent passing its grace with no row moving is redrawn on the held runs", () =>
   Effect.gen(function* () {
     const { hold, toldOf, live } = yield* subject();

@@ -118,6 +118,8 @@ type Waits = ByKind<Map<string, TxWait>>;
 /** What the composer holds for the windows: each held read, the follows' waits, and the list collections standing. */
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
+  /** The automations whose runs the service refused this session, which the account's leaving forgets. */
+  readonly refusedHere: Set<string>;
   readonly waits: Waits;
   /** Each followed workspace's automations standing in the pool, by the workspace's id, for as long as its follow stands. */
   readonly lists: Map<string, AutomationListCollections>;
@@ -447,7 +449,7 @@ export function composeAutomations(
       }),
     });
 
-    return composed(dependencies, gate, asked, { slices, waits, lists });
+    return composed(dependencies, gate, asked, { slices, waits, lists, refusedHere });
   });
 }
 
@@ -456,7 +458,7 @@ function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
   asked: Asked,
-  { slices, waits, lists }: Held,
+  { slices, waits, lists, refusedHere }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
@@ -645,8 +647,13 @@ function composed(
   };
 
   const kinds = Object.values(AUTOMATION_FOLLOW);
-  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`).
-  const reset = Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true });
+
+  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`), and that the automations refused are the account's that left, so the next account's runs are never let go for them.
+  const reset = Effect.andThen(
+    Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true }),
+    Effect.sync(() => refusedHere.clear()),
+  );
+
   const open = Effect.forEach(kinds, (kind) => slices[kind].open, { discard: true });
 
   return { methods: {}, acts, lifetime: Effect.void, open, reset };
