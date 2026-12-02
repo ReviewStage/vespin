@@ -4,7 +4,8 @@
 -- takes (`manager-faces.ts`), in the order the members joined. It runs after the conversion (`chief_of_staff_conversion`),
 -- so a member whose Manager was converted keeps it. Note that it only inserts, one member's two rows at a time, and takes
 -- no lock past theirs, and that a member a sign-up or a join made one for meanwhile is passed over by the unique index
--- (`agent_chief_of_staff`), its unused conversation taken back, so running it again makes nothing.
+-- (`agent_chief_of_staff`), its unused conversation taken back, so running it again makes nothing, and a member whose
+-- account or workspace is deleted while it runs is passed over.
 DO $backfill$
 DECLARE
 	characters text[] := ARRAY['ghost', 'planet', 'cat', 'backpack', 'mug', 'speech-bubble'];
@@ -48,20 +49,26 @@ BEGIN
 		IF picked IS NULL THEN
 			picked := jsonb_build_object('character', characters[seed % 6 + 1], 'color', colors[(seed % 6 + seed / 6) % 9 + 1]);
 		END IF;
-		INSERT INTO "conversations" ("user_id", "kind", "runtime") VALUES (missing."user_id", 'agent', 'claude_code')
-		RETURNING "id" INTO opened_id;
-		INSERT INTO "agent" (
-			"id", "user_id", "organization_id", "task_id", "conversation_id", "title", "idempotency_key", "model", "effort",
-			"kind", "manager_role", "serves_user_id", "face"
-		) VALUES (
-			made_id, missing."user_id", missing."organization_id", NULL, opened_id, 'Chief of Staff', gen_random_uuid()::text,
-			'anthropic/claude-opus-5.5', 'high', 'manager', 'chief_of_staff', missing."user_id", picked
-		)
-		ON CONFLICT DO NOTHING;
-		GET DIAGNOSTICS inserted = ROW_COUNT;
-		IF inserted = 0 THEN
-			DELETE FROM "conversations" WHERE "id" = opened_id;
-		END IF;
+		-- Note that a member whose account or workspace a delete took since the loop read them fails a foreign key, and their
+		-- rows alone are taken back, so the backfill goes on for the rest rather than failing the whole deploy's migration.
+		BEGIN
+			INSERT INTO "conversations" ("user_id", "kind", "runtime") VALUES (missing."user_id", 'agent', 'claude_code')
+			RETURNING "id" INTO opened_id;
+			INSERT INTO "agent" (
+				"id", "user_id", "organization_id", "task_id", "conversation_id", "title", "idempotency_key", "model", "effort",
+				"kind", "manager_role", "serves_user_id", "face"
+			) VALUES (
+				made_id, missing."user_id", missing."organization_id", NULL, opened_id, 'Chief of Staff', gen_random_uuid()::text,
+				'anthropic/claude-opus-5.5', 'high', 'manager', 'chief_of_staff', missing."user_id", picked
+			)
+			ON CONFLICT DO NOTHING;
+			GET DIAGNOSTICS inserted = ROW_COUNT;
+			IF inserted = 0 THEN
+				DELETE FROM "conversations" WHERE "id" = opened_id;
+			END IF;
+		EXCEPTION WHEN foreign_key_violation THEN
+			NULL;
+		END;
 	END LOOP;
 END
 $backfill$;

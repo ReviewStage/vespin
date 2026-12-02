@@ -26,8 +26,14 @@ import {
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import { Effect } from "effect";
+import { Cause, Duration, Effect, Schedule } from "effect";
 import { providerModelOf } from "../providers/model-catalog.js";
+
+/** How a make that failed is tried again: a few times, soon, as the flow it hangs off still answers. */
+const MAKE_RETRY = {
+  TIMES: 3,
+  FIRST: Duration.millis(100),
+} as const;
 
 /** The providers whose models a Chief of Staff is made on as its member's default: those every workspace runs. */
 const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
@@ -53,12 +59,32 @@ function madeOn(stored: ModelChoice | undefined): ChiefOfStaffChoice {
   };
 }
 
-/** The member's Chief of Staff in the workspace made where they have none: whether this made it. */
+/**
+ * The member's Chief of Staff in the workspace made where they have none:
+ * whether this made it. Note that a default that could not be read makes it
+ * on the app's own, because a model is changed in its Settings any time,
+ * and a make that failed is tried again a few times, because the flow it
+ * hangs off has already committed and nothing makes it later.
+ */
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
-    const preferences = yield* readAccountPreferences(membership.userId);
+    const preferences = yield* readAccountPreferences(membership.userId).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(
+            `Chief of Staff made on the default model: ${causeKind(Cause.fail(failure))}`,
+          ),
+          undefined,
+        ),
+      ),
+    );
 
-    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent));
+    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent)).pipe(
+      Effect.retry({
+        schedule: Schedule.exponential(MAKE_RETRY.FIRST),
+        times: MAKE_RETRY.TIMES,
+      }),
+    );
   });
 
 /**
