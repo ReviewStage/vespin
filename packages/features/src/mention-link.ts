@@ -1491,7 +1491,7 @@ export function bareAddressesIn(text: string): readonly MentionLink[] {
  * draws one: an inline link whatever its label, an `@` mention's among
  * them, an autolink, and an address standing alone. A picture is no link.
  */
-export function linksIn(text: string): readonly MentionLink[] {
+function linksIn(text: string): readonly MentionLink[] {
   return [...writtenLinksIn(text, true)].sort((first, second) => first.start - second.start);
 }
 

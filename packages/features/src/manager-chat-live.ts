@@ -167,7 +167,7 @@ function reactionCount(
  * new to the message stands last of those, and one already given keeps its
  * place. `emoji` is the kind's, kept where the kind stands with one.
  */
-export function withReaction(
+function withReaction(
   reactions: readonly ManagerChatReactionCount[],
   kind: string,
   reacted: boolean,

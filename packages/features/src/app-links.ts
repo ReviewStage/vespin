@@ -48,7 +48,7 @@ function isAppLink(argument: string): boolean {
 }
 
 /** The place a link in the app's own scheme names, and the workspace it was written under where it names one; nothing for any other address. */
-export function placeOfAppLink(url: string): ShownLink | undefined {
+function placeOfAppLink(url: string): ShownLink | undefined {
   return isAppLink(url) ? readShownLink(url) : undefined;
 }
 

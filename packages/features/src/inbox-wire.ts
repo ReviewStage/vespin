@@ -2024,47 +2024,6 @@ export function inboxAnswersRefusal(
 }
 
 /**
- * An older desktop's answer, given against the item's version 4 response,
- * as the answer to the open ask, which the message `asking.id` ends with:
- * a pick as a pick, Approve and Decline as a pick of that option, Done as
- * Mark done with every step ticked, since an older desktop shows none to
- * tick, and the rest as they are. The note becomes the answering message's
- * words. An acknowledgment answers no ask, since an item that asks nothing
- * has none. Note that the answer is not checked here: `inboxAnswersRefusal`
- * reads it against the ask.
- */
-export function inboxReplyAnswers(
-  asking: { readonly id: string; readonly ask: InboxAsk },
-  reply: InboxReply,
-): InboxAnswers | undefined {
-  const ask = asking.id;
-
-  switch (reply.reply) {
-    case INBOX_REPLY.CHOSE:
-      return reply.choices === undefined
-        ? { ask, reply: INBOX_REPLY.CHOSE }
-        : { ask, reply: INBOX_REPLY.CHOSE, choices: reply.choices };
-    case INBOX_REPLY.APPROVED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.APPROVE] };
-    case INBOX_REPLY.DECLINED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.DECLINE] };
-    case INBOX_REPLY.DONE:
-      return asking.ask.type === INBOX_ASK.DO
-        ? { ask, reply: INBOX_REPLY.DONE, steps: asking.ask.steps.map((_step, index) => index) }
-        : { ask, reply: INBOX_REPLY.DONE };
-    case INBOX_REPLY.SUBMITTED:
-      return reply.values === undefined
-        ? { ask, reply: INBOX_REPLY.SUBMITTED }
-        : { ask, reply: INBOX_REPLY.SUBMITTED, values: reply.values };
-    case INBOX_REPLY.NOT_DONE:
-    case INBOX_REPLY.ANSWERED:
-      return { ask, reply: reply.reply };
-    case INBOX_REPLY.ACKNOWLEDGED:
-      return undefined;
-  }
-}
-
-/**
  * A member's answer to an ask, with the words of the message that carries
  * it, as the agent hears an answer (`inboxAnswerMessage`) and as whether it
  * hears it is read (`inboxAnswerHeard`): how they answered, the options

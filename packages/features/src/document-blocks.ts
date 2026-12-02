@@ -653,7 +653,7 @@ function printCode(language: string, text: string): string {
 }
 
 /** A block's content printed as Markdown, in the panel's style, with no blank lines after it. */
-export function printBlock(block: BlockContent): string {
+function printBlock(block: BlockContent): string {
   const lines = block.lines.map((line) => printRuns(line.runs));
 
   switch (block.kind) {

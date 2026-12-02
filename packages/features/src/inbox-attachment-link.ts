@@ -1,5 +1,5 @@
 import { type LINK_DESTINATION, type LinkDestination, linkOf } from "./link-grammar.js";
-import { isLinkHome, LINK_HOME_PATTERN } from "./link-home.js";
+import { isLinkHome } from "./link-home.js";
 import { insideCode } from "./mention-link.js";
 import { parsedUrl } from "./parsed-url.js";
 
@@ -36,17 +36,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** A holder's id, as a link spells one: letters, digits, `_`, and `-`. */
 const HOLDER_ID = /^[A-Za-z0-9_-]{1,200}$/u;
-
-/**
- * Every picture address of an item in a text, by either scheme, the item's
- * id and the picture's; each step before them any run that holds no slash,
- * space, or parenthesis, bounded, so the scan stays linear over any text,
- * and the picture's id ends the address.
- */
-const ADDRESS_IN_TEXT = new RegExp(
-  `${LINK_HOME_PATTERN}\\/[^\\s/()]{1,200}\\/(?:plan|task|agent)\\/[^\\s/()]{1,200}\\/${INBOX_STEP}\\/([0-9a-f-]{36})\\/${FILES_STEP}\\/([0-9a-f-]{36})(?![\\w-])`,
-  "gu",
-);
 
 /** The most characters an address is read from; past this no picture's address is that long. */
 const MAX_ADDRESS_CHARS = 1_024;
@@ -144,17 +133,6 @@ export function inboxAttachmentOf(address: string): InboxAttachmentRef | undefin
   if (!UUID.test(itemId) || !UUID.test(attachmentId)) return undefined;
 
   return { itemId, attachmentId };
-}
-
-/** The ids of the item's own pictures a text names, in the order first named, each once. */
-export function inboxAttachmentIdsIn(text: string, itemId: string): readonly string[] {
-  const named = new Set<string>();
-
-  for (const [, item, attachment] of text.matchAll(ADDRESS_IN_TEXT)) {
-    if (item === itemId && attachment !== undefined && UUID.test(attachment)) named.add(attachment);
-  }
-
-  return [...named];
 }
 
 /** A picture's destination as the path or address it names, out of its angle brackets. */

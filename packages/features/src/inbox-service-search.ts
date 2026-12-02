@@ -40,7 +40,7 @@ export type InboxSearchPlace = (typeof INBOX_SEARCH_PLACE)[keyof typeof INBOX_SE
 export const INBOX_SEARCH_MIN_CHARS = 2;
 
 /** How long typing pauses before an Inbox search's words are asked of the host, so a word typed out reads once rather than once a letter. */
-export const INBOX_SEARCH_PAUSE_MILLIS = 250;
+const INBOX_SEARCH_PAUSE_MILLIS = 250;
 
 /** The words a search field holding `typed` asks of the service (`AGENTS_INBOX_SEARCH`): trimmed and cut to what the service reads, or none where fewer than `INBOX_SEARCH_MIN_CHARS` stand. */
 export function serviceInboxSearchQuery(typed: string): string | undefined {

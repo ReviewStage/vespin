@@ -33,7 +33,7 @@
  * The order (`feedOrder`) is the newest activity first as the reader comes,
  * and holds from then on: an entry read or written on in place keeps its
  * place, one whose reminder came due since stands first, and an entry new
- * to the feed is laid in by its activity. Unreads (`feedUnreads`) narrows it to what is
+ * to the feed is laid in by its activity. Unreads (`feedListed`) narrows it to what is
  * unread, keeping an entry read while it stands. Both hold plain values a
  * client keeps between deliveries (a ref, a state), keys alone.
  *
@@ -90,7 +90,7 @@ export const FEED_ENTRY = {
 export type FeedEntryKind = (typeof FEED_ENTRY)[keyof typeof FEED_ENTRY];
 
 /** Why an entry needs the reader, the first that holds in this order where several do (the module's head). */
-export const FEED_NEED = {
+const FEED_NEED = {
   /** An open ask of it waits on them. */
   ASK: "ask",
   /** An unread message of it someone else wrote mentions them. */
@@ -120,7 +120,7 @@ const THREAD_ASK = {
   RESOLVED: "resolved",
 } as const;
 
-export type ThreadAskStanding =
+type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.NEEDS_YOU }
   | { readonly kind: typeof THREAD_ASK.WAITING_ON; readonly waitsOn: InboxPerson }
   | { readonly kind: typeof THREAD_ASK.ANSWERED }
@@ -342,7 +342,7 @@ function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: num
  * holds no ask, or one still open is the reader's own but put off or its
  * agent's turn, which an earlier ask answered does not stand for.
  */
-export function threadAskStanding(
+function threadAskStanding(
   items: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
@@ -947,14 +947,6 @@ export function feedListed<Entry extends FeedStanding>(
   const listed = entries.filter((entry) => takes(entry) || kept.has(entry.key));
 
   return { held: listed.map((entry) => entry.key), entries: listed };
-}
-
-/** The entries Unreads lists (`feedListed`). */
-export function feedUnreads<Entry extends FeedStanding>(
-  entries: readonly Entry[],
-  held: readonly string[],
-): FeedListShown<Entry> {
-  return feedListed(entries, FEED_LIST.UNREAD, held);
 }
 
 /** What reading an entry moves (`feedEntryRead`). */

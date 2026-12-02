@@ -167,10 +167,7 @@ export function goalConditions(messages: readonly AgentTranscriptMessage[]): Rea
 }
 
 /** A verdict as one of the goals' whose conditions are given, its reason split after the goal's own; none where it is a project's own Stop hook. */
-export function goalVerdict(
-  notice: GoalNotice,
-  conditions: ReadonlySet<string>,
-): GoalNotice | undefined {
+function goalVerdict(notice: GoalNotice, conditions: ReadonlySet<string>): GoalNotice | undefined {
   for (const condition of conditions) {
     const own = ofGoal(notice, condition);
 

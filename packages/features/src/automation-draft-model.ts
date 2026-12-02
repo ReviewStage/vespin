@@ -381,7 +381,7 @@ function textProblem(text: string, most: number, empty: string, long: string): s
 }
 
 /** The schedule a cron reads as in the picker's terms, a cron it did not write kept as custom. */
-export function scheduleDraftOf(cron: string): ScheduleDraft {
+function scheduleDraftOf(cron: string): ScheduleDraft {
   const spelled = cron.trim();
   const custom = { ...NEW_SCHEDULE, kind: SCHEDULE_KIND.CUSTOM, cron: spelled };
   const [minuteField, hourField, dayOfMonth, month, dayOfWeek, ...rest] = spelled.split(/\s+/u);
@@ -478,7 +478,7 @@ export function onceDateText(date: string): string {
 }
 
 /** The cron a schedule draft spells; a one-time one spells none, and keeps the cron it had. */
-export function cronOf(schedule: ScheduleDraft): string {
+function cronOf(schedule: ScheduleDraft): string {
   const { minute, hour } = schedule;
 
   switch (schedule.kind) {

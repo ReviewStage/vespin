@@ -44,7 +44,7 @@ import type { TaskSummary } from "./task-wire.js";
 import type { Workspace } from "./workspace-wire.js";
 
 /** What a Spotlight item is: one of the member's tasks, or one of their Inbox threads. */
-export const SPOTLIGHT_DOMAIN = {
+const SPOTLIGHT_DOMAIN = {
   TASK: "task",
   THREAD: "thread",
 } as const;
@@ -81,7 +81,7 @@ export interface ContinuedActivity {
 }
 
 /** What the index must take to match the lists: the items new or changed, and the ids no longer listed. */
-export interface SpotlightChanges {
+interface SpotlightChanges {
   readonly index: readonly SpotlightItem[];
   readonly remove: readonly string[];
 }
@@ -284,7 +284,7 @@ function sameItem(one: SpotlightItem, other: SpotlightItem): boolean {
 }
 
 /** What the index holding `indexed` must take to hold `next`: what is new or reads otherwise, and what is no longer listed. */
-export function spotlightChanges(
+function spotlightChanges(
   indexed: ReadonlyMap<string, SpotlightItem>,
   next: readonly SpotlightItem[],
 ): SpotlightChanges {

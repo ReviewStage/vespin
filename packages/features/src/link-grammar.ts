@@ -355,15 +355,6 @@ const LINES_FRAGMENT = /^#L(\d{1,9})(?:-L(\d{1,9}))?$/u;
 /** A pull request's or an issue's number as its page's path spells it: whole, from one. */
 const PAGE_NUMBER = /^[1-9]\d{0,8}$/u;
 
-/** Linear's own host, whose `/<workspace>/issue/<identifier>` pages are its issues. */
-const LINEAR_HOST = "linear.app";
-
-/** The step before an issue's identifier in a Linear page's path. */
-const LINEAR_ISSUE_STEP = "issue";
-
-/** A Linear issue's identifier, its team's key and its number, `ENG-123`, as Linear spells it. */
-const LINEAR_IDENTIFIER = /^[A-Z][A-Z0-9_]{0,9}-[1-9]\d{0,8}$/u;
-
 /** The scheme the app's own forms are written in, for what has no page of its own on the web. */
 const MENTION_PROTOCOL = "mention:";
 
@@ -1284,23 +1275,6 @@ export function issueAddressOf(target: string): NumberedAddress | undefined {
   return page?.kind === GITHUB_PAGE.ISSUE
     ? { repository: page.repository, number: page.number }
     : undefined;
-}
-
-/**
- * The identifier of the issue a page of Linear's is, `ENG-123` from
- * `https://linear.app/acme/issue/ENG-123/its-title`, in capitals; nothing
- * for any other address, another of Linear's pages among them.
- */
-export function readLinearIssue(target: string): string | undefined {
-  const url = parsedUrl(target);
-
-  if (url === undefined || url.hostname !== LINEAR_HOST) return undefined;
-  const [first, , step, identifier] = url.pathname.split("/");
-
-  if (first !== "" || step !== LINEAR_ISSUE_STEP || identifier === undefined) return undefined;
-  const upper = identifier.toUpperCase();
-
-  return LINEAR_IDENTIFIER.test(upper) ? upper : undefined;
 }
 
 /** What a link opens as outside the app: a page on the web, in the browser, or a mail address, as a draft in the mail app. */

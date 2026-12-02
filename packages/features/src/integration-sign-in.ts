@@ -87,7 +87,7 @@ export const SIGN_IN_ACTION = {
 } as const;
 
 /** One read of where a provider stands, as a sign-in hears it. */
-export interface SignInRead {
+interface SignInRead {
   readonly status: IntegrationStatus | undefined;
   /** Why the provider's sign-in failed, where the read named it among its sign-in failures. */
   readonly failure?: SignInFailure | undefined;
@@ -117,7 +117,7 @@ export function signInBegun(mark: number, at: number, seenPending: boolean): Sig
  * answers pending cannot be seen to fail, only to connect or to run out of
  * time.
  */
-export function signInAfterRead(signIn: SignIn | undefined, read: SignInRead): SignIn | undefined {
+function signInAfterRead(signIn: SignIn | undefined, read: SignInRead): SignIn | undefined {
   if (read.status === INTEGRATION_STATUS.CONNECTED) return undefined;
 
   if (signIn !== undefined && read.mark <= signIn.since) return signIn;

@@ -421,7 +421,7 @@ const stopRecordingAction = Schema.Struct({
 });
 
 /** One action on a browser's tabs. */
-export const browserAgentActionSchema = Schema.Union([
+const browserAgentActionSchema = Schema.Union([
   listAction,
   openAction,
   navigateAction,

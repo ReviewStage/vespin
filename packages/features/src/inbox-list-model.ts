@@ -518,7 +518,7 @@ export function inboxLineAsk(item: InboxRow): InboxKnownAsk | undefined {
 }
 
 /** What an Activity row says its writer did, after their name in bold (`inboxActivity`): "Build invitations asked", "Fix digest sender needs you". */
-export const INBOX_DID = {
+const INBOX_DID = {
   ASKED: "asked",
   /** A do waiting on the reader, which asks them to act rather than to answer. */
   NEEDS_YOU: "needs you",

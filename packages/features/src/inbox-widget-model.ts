@@ -39,7 +39,7 @@ const INBOX_WIDGET_BOUNDS = {
 } as const;
 
 /** The ask a row's glyph says, as the Inbox's row says it (`INBOX_LINE`); a notice says none. */
-export const INBOX_WIDGET_ASK = {
+const INBOX_WIDGET_ASK = {
   DECIDE: INBOX_LINE.DECIDE,
   DO: INBOX_LINE.DO,
   ANSWER: INBOX_LINE.ANSWER,
