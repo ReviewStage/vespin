@@ -9,6 +9,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
+import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 
@@ -44,11 +45,14 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 const INDEX_SEGMENT = /(^|\/)index$/u;
 
 /**
- * Whether a screen of the stack, by its route in it, is a conversation the
- * tab bar steps aside for (`iosRouteHidesTabs`), read as its address:
- * `tasks/agent/[id]/index` as `/tasks/agent/[id]`.
+ * Whether a screen of the stack, by its route in it, sets the tab bar aside:
+ * a conversation (`iosRouteHidesTabs`), read as its address,
+ * `tasks/agent/[id]/index` as `/tasks/agent/[id]`, and the Activity list
+ * while it stands in Select mode.
  */
-function hidesTabs(routeName: string): boolean {
+function hidesTabs(routeName: string, choosing: boolean): boolean {
+  if (routeName === SPLIT_ROOT.INBOX) return choosing;
+
   return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
 }
 
@@ -81,7 +85,12 @@ function hidesTabs(routeName: string): boolean {
  * once the pop has committed, and the bar came back half a second after
  * Back. The bar stands as the screen in front asks, so a page pushed over a
  * conversation that is no conversation itself, such as a task, stands it
- * again.
+ * again. Note that the Activity list asks too while it stands in Select mode,
+ * whose bar at the foot takes the tab bar's place, because a conversation a
+ * notification pushed over the list in Select mode pops back to it, and the
+ * pop reads the list's own ask, where the tabs' `hidden` for Select mode
+ * follows the route only once the pop has committed, and the bar stood over
+ * the selection's bar for the length of the pop.
  *
  * The Inbox's and Tasks' roots stand no header of the stack's from their
  * first frame. Note that this is said here rather than only by the root's
@@ -105,6 +114,7 @@ export function TabStack() {
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+  const choosing = useInboxChoosingOn();
 
   return (
     <Stack
@@ -123,7 +133,9 @@ export function TabStack() {
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
         ...(compact &&
-          hidesTabs(route.name) && { unstable_nativeProps: { hidesBottomBarWhenPushed: true } }),
+          hidesTabs(route.name, choosing) && {
+            unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+          }),
       })}
     >
       {agentRouteBar(agentBarReads)}

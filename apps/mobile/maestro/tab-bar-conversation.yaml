@@ -1,4 +1,4 @@
-# tab-bar-conversation.yaml -- the tab bar stands aside for a conversation in a compact window: none under an agent's page opened at launch, none through a back swipe let go short of halfway, the bar again on the list Back returns to, and none under a conversation a link opens over the Activity list standing in Select mode.
+# tab-bar-conversation.yaml -- the tab bar stands aside for a conversation in a compact window: none under an agent's page opened at launch, none through a back swipe let go short of halfway, the bar again on the list Back returns to, none under a conversation a link opens over the Activity list standing in Select mode, and none as Back returns to that list.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -82,3 +82,11 @@ env:
       - assertNotVisible:
           id: "tasks-tab"
       - takeScreenshot: tab-bar-select-link
+      # Back returns to the list still in Select mode, whose own bar stands in
+      # the tab bar's place, so the tab bar stays aside through the pop.
+      - tapOn: "Back"
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - assertNotVisible:
+          id: "tasks-tab"
+      - takeScreenshot: tab-bar-select-back
