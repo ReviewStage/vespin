@@ -39,6 +39,7 @@ import {
   tag,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { RECOMMENDED } from "@repo/features/inbox-list-model";
 import { labelFill } from "@repo/features/label-fill";
 import { TASK_PRIORITY_WORDS, TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
@@ -239,11 +240,50 @@ function CapsuleWords({
   );
 }
 
+/** How a `Chip` stands: the system's small bordered capsule, an act's; or a decide's option answered in one press, at the system's regular size, bordered in the ink, or filled in copper where the agent recommends it (round 4's Activity row, Nov 27, 2026). */
+export const CHIP_LOOK = {
+  BORDERED: "bordered",
+  OPTION: "option",
+  RECOMMENDED: "recommended",
+} as const;
+
+type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
+
 type ChipProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
   readonly onPress: () => void;
+  /** How it stands; the small bordered capsule where none is given. */
+  readonly look?: ChipLook | undefined;
 };
+
+/**
+ * A decide's option as a capsule a press answers with, as round 4's Activity
+ * row stands them: the system's regular bordered capsule in the ink, its
+ * words in the body style, or, for the option the agent recommends, filled
+ * in the accent, its words in the brand's ink on it, as a filled `Button`'s
+ * stand, which VoiceOver hears as recommended. The system draws its press,
+ * its dimming, Button Shapes and Increase Contrast.
+ */
+function OptionChip({ label, symbol, onPress, look }: ChipProps) {
+  const colors = useColors();
+  const recommended = look === CHIP_LOOK.RECOMMENDED;
+
+  return (
+    <SwiftUIButton
+      {...actContent(label, symbol, "body")}
+      onPress={onPress}
+      modifiers={[
+        buttonStyle(recommended ? BUTTON_LOOK.PROMINENT : BUTTON_LOOK.BORDERED),
+        SwiftModifiers.buttonBorderShape("capsule"),
+        controlSize(BUTTON_SIZE.REGULAR),
+        tint(recommended ? colors.ACCENT : colors.TEXT),
+        ...(recommended ? [foregroundStyle(colors.ON_ACCENT)] : []),
+        ...(recommended ? [accessibilityValue(RECOMMENDED)] : []),
+      ]}
+    />
+  );
+}
 
 /**
  * A small act as the system's own small capsule button, as Mail and the App
@@ -252,7 +292,9 @@ type ChipProps = {
  */
 export function Chip(props: ChipProps) {
   const colors = useColors();
-  const { label, symbol, onPress } = props;
+  const { label, symbol, onPress, look = CHIP_LOOK.BORDERED } = props;
+
+  if (look === CHIP_LOOK.OPTION || look === CHIP_LOOK.RECOMMENDED) return <OptionChip {...props} />;
 
   return (
     <SwiftUIButton

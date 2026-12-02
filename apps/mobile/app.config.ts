@@ -11,6 +11,7 @@ import {
 import { basename, join } from "node:path";
 import plist, { type PlistValue } from "@expo/plist";
 import { everyLucideSymbol } from "@repo/brand/every-lucide-symbol";
+import { FILE_TYPE_ICON_ART, FILE_TYPE_ICONS_FOLDER } from "@repo/brand/file-type-icon-art";
 import { LUCIDE_SYMBOL_TEMPLATES } from "@repo/brand/lucide-symbols";
 import { BRAND_PALETTE, MANAGER_FACE_FILL } from "@repo/brand/palette";
 import { PRODUCT_MARK_SYMBOL_TEMPLATE } from "@repo/brand/product-mark-symbol";
@@ -434,7 +435,7 @@ const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
 // The version TestFlight lists the build under, beside its number.
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 
 // The Sentry project the app reports to and uploads its symbols under: the
 // desktop's, under the one DSN the release secrets hold for both
@@ -953,6 +954,40 @@ const withImageSets = (config: ExpoConfig): ExpoConfig =>
             "preserves-vector-representation": true,
             "template-rendering-intent":
               dark === undefined && light.includes("currentColor") ? "template" : "original",
+          },
+        };
+
+        writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
+      }
+
+      // Each file type's icon in its ink, the file tree's own art, light and dark, as the panel's file type icon draws it.
+      const typesFolder = join(catalog, FILE_TYPE_ICONS_FOLDER);
+      mkdirSync(typesFolder, { recursive: true });
+
+      writeFileSync(
+        join(typesFolder, "Contents.json"),
+        `${JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2)}\n`,
+      );
+
+      for (const [type, art] of Object.entries(FILE_TYPE_ICON_ART)) {
+        const imageSet = join(typesFolder, `${type}.imageset`);
+        mkdirSync(imageSet, { recursive: true });
+        writeFileSync(join(imageSet, `${type}.svg`), art.LIGHT);
+        writeFileSync(join(imageSet, `${type}-dark.svg`), art.DARK);
+
+        const contents = {
+          images: [
+            { filename: `${type}.svg`, idiom: "universal" },
+            {
+              appearances: [{ appearance: "luminosity", value: "dark" }],
+              filename: `${type}-dark.svg`,
+              idiom: "universal",
+            },
+          ],
+          info: { author: "xcode", version: 1 },
+          properties: {
+            "preserves-vector-representation": true,
+            "template-rendering-intent": "original",
           },
         };
 

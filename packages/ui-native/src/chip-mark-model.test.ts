@@ -214,6 +214,14 @@ describe("a chip's mark", () => {
     });
   });
 
+  // Note that the regression this catches is a file's chip drawn with the plain page glyph rather than its type's icon in its ink, as the window's file tree draws it.
+  it("is a file's type icon", () => {
+    expect(chipMarkOf({ kind: ENTITY_KIND.FILE, path: "src/members/invite.ts" }, HELD)).toEqual({
+      kind: CHIP_MARK.FILE,
+      asset: "FileTypeIcons/typescript",
+    });
+  });
+
   it("is none, leaving its kind's glyph, where the app holds nothing of it or the kind wears no mark of its own", () => {
     expect(chipMarkOf({ kind: ENTITY_KIND.PLAN, taskId: "t-unread" }, HELD)).toBeUndefined();
     expect(

@@ -31,7 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { andList } from "./words.js";
+import { andList, IRREVERSIBLE_WORDS } from "./words.js";
 
 /**
  * pull-request-model.ts -- an agent's pull request as every client's Pull request surface reads it: where it stands in a word, what its merge control offers and says, how its checks went, and who reviewed it.
@@ -604,6 +604,28 @@ export const REVIEW_SUBMIT_WORDS = {
   LEAD: "Submitted on GitHub as you.",
   /** The field's prompt where changes are asked for, which want their summary. */
   CHANGES_PLACEHOLDER: "Summarize the requested changes",
+  /** The field's prompt where its words may be left out, as a Comment's are while comments are pending. */
+  OPTIONAL_PLACEHOLDER: "Leave a summary comment (optional)",
+} as const;
+
+/** How many comments the member's pending review holds: "2 pending comments". */
+export function pendingCommentsWords(count: number): string {
+  return `${count} pending ${count === 1 ? "comment" : "comments"}`;
+}
+
+/** Where a review goes, and the pending comments submitting it publishes, where it holds any. */
+export function reviewSubmitLead(pending: number): string {
+  return pending === 0
+    ? REVIEW_SUBMIT_WORDS.LEAD
+    : `${REVIEW_SUBMIT_WORDS.LEAD} ${pendingCommentsWords(pending)} will be published.`;
+}
+
+/** What discarding the member's pending review says: its press in a menu, and the question it asks first. */
+export const DISCARD_REVIEW_WORDS = {
+  MENU: "Discard pending review…",
+  QUESTION: "Discard your pending review?",
+  MESSAGE: `This deletes every pending comment you added to it. ${IRREVERSIBLE_WORDS}`,
+  ACT: "Discard review",
 } as const;
 
 /**

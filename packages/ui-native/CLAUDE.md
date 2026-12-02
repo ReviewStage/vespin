@@ -336,7 +336,9 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   is the system's field in its own column, never a lone button over the
   detail, whose bar stays the page's alone. A pushed page shows its path (task › agent, repository › key) small
   and muted in the bar, `PATH_PART` joining it, with the page's own heading
-  under it; a split view's detail column draws the same path in its bar, but
+  under it; on an iPad every pushed page's bar words stand at its leading
+  edge, UIKit's `.editor` style (`TabStack`'s layout), a page with no heading
+  of its own naming itself there, so no page names itself twice; a split view's detail column draws the same path in its bar, but
   for a thread's, which heads the page over its title (`pathInHead`), so the
   column's narrow bar holds the thread's acts and the path's words stand uncut.
   A thread's path opens its task and its agent, as the panel's crumbs do: in a

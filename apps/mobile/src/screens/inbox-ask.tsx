@@ -1,4 +1,4 @@
-// inbox-ask.tsx -- the box under a thread, its open ask's controls standing inside it over the field, an answered ask's controls as the answer left them and a withdrawn or replaced ask's stepped back in the thread, and the thread's ⋯ menu: a decide's options, a do's steps with Mark done and Couldn't do it, an answer's fields, the composer that sends them with a note, replies, or starts a new thread with the agent, its empty Send a notice's Got it, and its ⋯ menu as the panel's row menu: Copy link, Mark as read or unread, Remind me, and Resolve.
+// inbox-ask.tsx -- the box under a thread, its open ask's controls standing inside it over the field, an open ask's own card answered in place where a chat stands it, an answered ask's controls as the answer left them and a withdrawn or replaced ask's stepped back in the thread, and the thread's ⋯ menu: a decide's options, a do's steps with Mark done and Couldn't do it, an answer's fields, the composer that sends them with a note, replies, or starts a new thread with the agent, its empty Send a notice's Got it, and its ⋯ menu as the panel's row menu: Copy link, Mark as read or unread, Remind me, and Resolve.
 
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import {
@@ -69,6 +69,7 @@ import {
   type AnswerFieldKind,
   AnswerFields,
   ArchivedNote,
+  ASK_GLYPH,
   AskActs,
   AskNote,
   type AskStep,
@@ -85,12 +86,14 @@ import {
   GLYPH,
   HeldAsk,
   type MessageParts,
+  OpenAskCard,
   type PictureRef,
   ResolvableAsk,
   SkillSuggestions,
   StepList,
   SteppedBack,
   type ThreadMessage,
+  UndeliveredReply as UndeliveredAnswer,
   type UndeliveredLine,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -98,8 +101,13 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import { messageFiles } from "../inbox/message-files.js";
-import type { ThreadFiles } from "../inbox/use-inbox.js";
-import { type ThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
+import {
+  type ThreadAnswer,
+  useThreadAnswer,
+  useThreadDraft,
+  useUndeliveredShown,
+} from "../inbox/use-thread-answer.js";
 import { useNewestNote } from "../newest-note.js";
 import {
   attachedFiles,
@@ -314,9 +322,23 @@ function OpenAskControls({
 
   return (
     <ResolvableAsk resolve={{ label: RESOLVE, onPress: answer.resolve }}>
-      <AskControls item={item} ask={ask} draft={draft} onDraft={answer.onDraft} doors={doors} />
+      <AskControls
+        item={item}
+        ask={ask}
+        draft={draft}
+        answer={answer}
+        doors={doors}
+        inPlace={false}
+      />
     </ResolvableAsk>
   );
+}
+
+/** Whether an open ask is answered by one press in place (`InPlaceAsk`): a decide of one pick with no None of these, or a do, by its Mark done or Couldn't do it; any other is filled in and sent. */
+function answersOnPress(ask: InboxKnownAsk): boolean {
+  if (ask.type === INBOX_ASK.DO) return true;
+
+  return ask.type === INBOX_ASK.DECIDE && ask.multiple !== true && !optionsCarryMedia(ask);
 }
 
 /**
@@ -329,33 +351,50 @@ function OpenAskControls({
  * first going ahead and the second holding back; a do's steps to tick, each with its code under it,
  * then Mark done, which ticks every one, and Couldn't do it; or an answer's
  * fields to fill, a text field stopping at the panel's most.
+ * `inPlace`, where a chat stands the ask's own card (`InPlaceAsk`), the
+ * press that answers a one-press ask (`answersOnPress`) sends at once
+ * instead: a decide's pick alone, leaving the box as it stands, and a do's
+ * press with the steps ticked and the box's draft, as its Send would.
  */
 function AskControls({
   item,
   ask,
   draft,
-  onDraft,
+  answer,
   doors,
+  inPlace,
 }: {
   readonly item: InboxItem;
   readonly ask: NonNullable<ReturnType<typeof openAsk>>;
   readonly draft: InboxDraft;
-  readonly onDraft: ThreadAnswer["onDraft"];
+  readonly answer: ThreadAnswer;
   readonly doors: OptionMediaDoors;
+  readonly inPlace: boolean;
 }): ReactNode {
+  const { onDraft } = answer;
+  const sends = inPlace && answersOnPress(ask);
+
   if (ask.type === INBOX_ASK.DECIDE) {
     const cards = optionsCarryMedia(ask);
     const recommended = recommendedLabels(ask);
+
+    // A pick of `choices`: sent alone at once where the card answers on a press, or attached to the box's reply. Note that a card answering on a press shows nothing picked, whatever the box holds, so a press on any option always sends that option.
+    const pick = (choices: readonly string[]) =>
+      sends
+        ? answer.sendAnswer(withPicks(EMPTY_INBOX_DRAFT, choices))
+        : onDraft(withPicks(draft, choices));
+
+    const picks = sends ? [] : draft.choices;
 
     const rows = (
       <ChoiceList
         choices={ask.options.map((option) => cardChoice(option, doors))}
         recommended={recommended}
-        picked={draft.choices}
+        picked={picks}
         multiple={ask.multiple === true}
         // Note that a pick of several says so over its options, in the panel's words, since its round marks read as a pick of one until something is picked.
         title={ask.multiple === true ? askHeadWords(ask, undefined) : undefined}
-        onChange={(choices) => onDraft(withPicks(draft, choices))}
+        onChange={pick}
         repository={doors.repository}
         onOpenLink={doors.openLink}
         none={
@@ -377,14 +416,14 @@ function AskControls({
       <AskActs
         rows={rows}
         acts={ask.options.map((option, at) => {
-          const picked = draft.choices.includes(option.label);
+          const picked = picks.includes(option.label);
 
           return {
             label: option.label,
             symbol: at === 0 ? GLYPH.CHECK : GLYPH.UNDO,
             pressed: picked,
             recommended: recommended.includes(option.label),
-            onPress: () => onDraft(withPicks(draft, picked ? [] : [option.label])),
+            onPress: () => pick(picked ? [] : [option.label]),
           };
         })}
       />
@@ -394,7 +433,7 @@ function AskControls({
   if (ask.type === INBOX_ASK.DO) {
     // Note that a press attaches its decision to the reply and takes it off pressed again, the box's Send sending it with the note, as the panel's presses do.
     const press = (reply: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE) =>
-      onDraft(withDoPress(ask, draft, reply));
+      sends ? answer.send({ ...draft, press: reply }) : onDraft(withDoPress(ask, draft, reply));
 
     const decision = doDecision(ask, draft);
 
@@ -651,6 +690,95 @@ export function heldChatAsk(
       card={held?.files.scope === undefined ? card : held.files.scope(card)}
       waiting={waitingOnWords(ask.waitsOn.name)}
     />
+  );
+}
+
+/** What an answer that did not go is named by under its card, so each Retry says what it sends: its answer as its stamp would say it ("Chose Approve", "Done 3/3"), read by the open ask `asking` only where it answered that ask, then its words. */
+function undeliveredWords(
+  line: UndeliveredReply,
+  asking: { readonly id: string | undefined; readonly ask: InboxKnownAsk },
+): string {
+  const answers = line.answers;
+
+  const answered =
+    answers === undefined
+      ? undefined
+      : sentStamp(answers, answers.ask === asking.id ? asking.ask : undefined).words;
+
+  return [answered, line.text.trim()]
+    .filter((words) => words !== undefined && words !== "")
+    .join(" · ");
+}
+
+/** What the card of an ask answered by its own words says on the press that opens its thread, where those words are typed, as a feed card's reply press says it. */
+export const REPLY_WORDS = `${INBOX_BOX_WORDS.REPLY_PLACEHOLDER}…`;
+
+/**
+ * An open ask that waits on the reader, as a chat stands its own card in
+ * place (`OpenAskCard`): under the Manager's message that carries it, or in
+ * the place of the call that posted it, answered there (Dean, Nov 27,
+ * 2026). It is the thread's own box (`useThreadAnswer`), glanced at rather
+ * than opened, so it settles no notice on sight, and its draft and sends are
+ * the thread's one hold, as a feed card's box is. A decide of one pick is
+ * answered by pressing its option, and a do by its Mark done or Couldn't do
+ * it (`answersOnPress`); any other ask is filled in on the card and sent by
+ * its Send, with what the thread's box holds beside it, and one answered by
+ * its own words alone opens its thread, where they are typed. What a send
+ * that did not go said stands under it. None once the ask no longer waits
+ * on the reader.
+ */
+export function InPlaceAsk({
+  listed,
+  readerId,
+  doors,
+  onOpenThread,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly doors: OptionMediaDoors;
+  readonly onOpenThread: () => void;
+}): ReactNode {
+  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
+  const { draft } = useThreadDraft(answer);
+  const undelivered = useUndeliveredShown(listed.item);
+  const { item } = listed;
+  const ask = openAsk(item);
+
+  if (ask === undefined || chatAskOf(item, readerId)?.kind !== CHAT_ASK.READER) return null;
+  const controls = controlsStand(item);
+
+  const acts = answersOnPress(ask)
+    ? []
+    : controls
+      ? [{ label: INBOX_BOX_WORDS.SEND, symbol: GLYPH.SEND, onPress: () => void answer.send() }]
+      : [{ label: REPLY_WORDS, symbol: GLYPH.REPLY, onPress: onOpenThread }];
+
+  return (
+    <OpenAskCard
+      glyph={ASK_GLYPH[ask.type]}
+      title={cardTitle(item.title)}
+      onOpen={onOpenThread}
+      note={answer.note}
+      replies={undelivered.lines.map((line) => (
+        <UndeliveredAnswer
+          key={line.key}
+          words={undeliveredWords(line, { id: openAskOf(item.thread ?? [])?.message.id, ask })}
+          line={{
+            ...undeliveredLineOf(line, answer),
+            // Note that Edit takes the reply back into the thread's box and opens the thread, where its note and pictures stand to be written again, which the card holds no field for.
+            onEdit: () => {
+              answer.editUndelivered(line.key);
+              onOpenThread();
+            },
+          }}
+        />
+      ))}
+    >
+      {controls ? (
+        <AskControls item={item} ask={ask} draft={draft} answer={answer} doors={doors} inPlace />
+      ) : null}
+      {acts.length === 0 ? null : <AskActs acts={acts} />}
+    </OpenAskCard>
   );
 }
 

@@ -81,6 +81,9 @@ const GRACE: GitHubPerson = { login: "grace", bot: false };
 const LINUS: GitHubPerson = { login: "linus", bot: false };
 const REVIEW_BOT: GitHubPerson = { login: "relay-review[bot]", bot: true };
 
+/** The member reading, whose pending review the queued pull request holds. */
+const MEMBER: GitHubPerson = { login: "dana", bot: false };
+
 /** The pull requests, by their numbers. */
 export const FIXTURE_PULL_REQUEST = {
   /** Open, its checks green and approved, ready to merge at once. */
@@ -424,7 +427,23 @@ const EXPIRY_THREAD = {
   more: 0,
 } as const;
 
-/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first. */
+/** A comment of the member's pending review on the queued pull request, starting a thread of its own on `line` of `path`, `ago` before the fixture landed. */
+function pendingDraft(id: string, path: string, line: number, body: string, ago: number) {
+  return {
+    id,
+    by: MEMBER,
+    path,
+    line,
+    startLine: null,
+    side: DIFF_SIDE.RIGHT,
+    startSide: null,
+    html: `<p>${body}</p>`,
+    body,
+    at: LANDED - ago,
+  };
+}
+
+/** Each one's conversation: where its reviewers stand, and its comments and reviews, oldest first; the queued one's with the member's pending review of two comments, which nobody else sees until they submit it. */
 const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerView> = new Map([
   [
     FIXTURE_PULL_REQUEST.READY,
@@ -497,6 +516,25 @@ const CONVERSATIONS: ReadonlyMap<number, RepositoryOverviewConversationAnswerVie
           entry(126, ADA, "Queued.", 70 * MINUTE),
         ],
         earlier: 2,
+        pendingReview: {
+          comments: 2,
+          drafts: [
+            pendingDraft(
+              "PRRC_pending_sender",
+              "src/invites/sender.ts",
+              12,
+              "Should the sender fall back to the workspace's name?",
+              8 * MINUTE,
+            ),
+            pendingDraft(
+              "PRRC_pending_settings",
+              "src/settings/invites.tsx",
+              40,
+              "Worth a test for an empty sender.",
+              6 * MINUTE,
+            ),
+          ],
+        },
       },
     },
   ],
@@ -732,13 +770,53 @@ const GENERATED = [
   "} as const;",
 ];
 
-/** The files the ready pull request changes, as GitHub lists them: a change in place, files added, one deleted, one moved, a picture GitHub sends no patch for, a lockfile, and a long generated table. */
+/**
+ * The invitation flow's tests the ready pull request touches, one line each,
+ * so its Files list runs well past a phone's window, as a real pull
+ * request's 40 files do, and a flow scrolls a row mid-list under the bar's
+ * search field. Note that they stand under `test/`, which the tree lists
+ * after `src/`, so the rows a flow finds at rest keep their places.
+ */
+const TEST_FILES: readonly AgentChangedFile[] = [
+  "accept",
+  "audit-log",
+  "bounce",
+  "cancel",
+  "copy",
+  "decline",
+  "digest",
+  "domain-allowlist",
+  "duplicate",
+  "email-preview",
+  "guest",
+  "join-link",
+  "limits",
+  "locale",
+  "magic-link",
+  "notify-admins",
+  "owner-transfer",
+  "pending-list",
+  "permissions",
+  "rate-limit",
+  "reminder",
+  "revoke",
+  "role-picker",
+  "seat-count",
+  "sso",
+  "team-picker",
+  "templates",
+  "throttle",
+  "token",
+  "webhook",
+].map((name) => changedFile(`test/invites/${name}.test.ts`, {}));
+
+/** The files the ready pull request changes, as GitHub lists them: a change in place, files added, one deleted, one moved, a picture GitHub sends no patch for, a lockfile, a long generated table, and the tests it touches. */
 const READY_FILES: readonly AgentChangedFile[] = [
   changedFile("src/invites/resend.ts", {
     additions: 9,
     deletions: 2,
     patch: [
-      "@@ -12,8 +12,15 @@ const WEEK_DAYS = 7;",
+      "@@ -12,5 +12,12 @@ const WEEK_DAYS = 7;",
       " ",
       " export async function resend(invite: Invite): Promise<void> {",
       '-  if (invite.expired) throw new Error("expired");',
@@ -803,6 +881,7 @@ const READY_FILES: readonly AgentChangedFile[] = [
     deletions: 0,
     patch: addedPatch(GENERATED),
   }),
+  ...TEST_FILES,
 ];
 
 /**

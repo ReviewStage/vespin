@@ -1,6 +1,6 @@
 // manager-sheets.tsx -- New Manager and a Manager's Settings, each a sheet of the desktop's one Manager card: its name, its face, its repositories, where it runs, and its model.
 
-import { iosAgentRoute } from "@repo/features/ios-app-links";
+import { IOS_TAB, iosAgentRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { NO_REPOSITORY } from "@repo/features/task-list-model";
@@ -37,7 +37,6 @@ import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
 import { useCloseSheet, useCloseSheetThen } from "../close-sheet.js";
-import { useOnTab } from "../tab-route.js";
 import { CLOUD, runsOnOptions, useModelPick, useRepositoryPick } from "../tasks/use-start.js";
 import { useTasksWorkspace } from "../tasks/use-tasks.js";
 
@@ -213,7 +212,6 @@ function FaceRow({
  */
 export function NewManagerScreen() {
   const router = useRouter();
-  const onTab = useOnTab();
   const leave = useCloseSheet();
   const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
@@ -257,8 +255,8 @@ export function NewManagerScreen() {
       create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
         if ("refused" in made) return made.refused;
 
-        // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
-        leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
+        // Note that the Manager's chat opens once the sheet has gone, on DMs' stack, where Managers are listed, in every window, as a press on its row there opens it; on an iPad its list then stands beside it.
+        leaveThen(() => router.push(iosRouteOnTab(iosAgentRoute(made.agentId), IOS_TAB.DMS)));
 
         return undefined;
       }),

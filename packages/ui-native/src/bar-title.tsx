@@ -1,10 +1,10 @@
-// bar-title.tsx -- a page's name in its stack's bar, led by an agent's face, and the muted line under it, such as a thread's task or "Inbox" under an agent's: UIKit's own title and subtitle.
+// bar-title.tsx -- a page's name in its stack's bar, led by an agent's face, and the muted line under it, such as a thread's task or "Inbox" under an agent's: UIKit's own title and subtitle, some of its words in an ink of their own where asked.
 
 import { Host, Spacer } from "@expo/ui/swift-ui";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { StyleSheet } from "react-native";
-import { BAR_KIND, type BarTitleMark, barSubtitle } from "./interactions.js";
+import { BAR_KIND, type BarTitleMark, barSubtitle, type InkedWords } from "./interactions.js";
 import {
   managerFaceAsset,
   managerFaceEdge,
@@ -57,14 +57,20 @@ function emojiMark(face: ManagerFace | undefined): BarTitleMark["emoji"] {
  * `barSubtitle` from a host of no size, for a page whose content is React
  * Native's own, such as the agent's transcript, so no `Screen` carries it.
  * Note that it stays mounted with empty words, which draw no line, so the
- * line comes and goes without the host being made again.
+ * line comes and goes without the host being made again. Where its words
+ * are also handed `inked`, as runs, they stand as UIKit's attributed
+ * subtitle, each run in its own ink where it names one, such as a pull
+ * request's lines added in green, the rest in the bar's own gray.
  */
 export function StackSubtitle({
   words,
+  inked,
   leading = false,
   face,
 }: {
   readonly words: string;
+  /** The same words in runs, some of which take an ink of their own; none for a line in the bar's gray alone. */
+  readonly inked?: readonly InkedWords[] | undefined;
   /** Whether the title and its subtitle stand at the bar's leading edge beside the back button, in the bar's own row, as a regular window's page stands them where a tab bar floats in the middle of that row; a build without it centers them. */
   readonly leading?: boolean | undefined;
   /** What leads the bar's title, and that title, as a conversation heads with who it is with: an agent's or a Manager's page; none for any other page, such as a thread's. */
@@ -78,7 +84,10 @@ export function StackSubtitle({
       : { title: face.title, asset, emoji: emojiMark(face.face) };
 
   return (
-    <Host style={styles.probe} modifiers={[barSubtitle(BAR_KIND.STACK, words, leading, mark)]}>
+    <Host
+      style={styles.probe}
+      modifiers={[barSubtitle(BAR_KIND.STACK, words, leading, mark, inked)]}
+    >
       <Spacer />
     </Host>
   );
