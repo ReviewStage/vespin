@@ -671,6 +671,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
     const keeping = yield* Queue.unbounded<{ readonly key: Key; readonly forget: boolean }>();
     /** Each key's keep waiting out its stretch (`KEEP_EVERY`), which keeps the answer standing as it ends. */
     const settling = yield* FiberMap.make<Key>();
+    /** The keys whose kept copy was let go for good, as a thing deleted asks, which keep nothing more until a window holds them anew. */
+    const forgotten = MutableHashMap.empty<Key, true>();
     /** How many bytes of JSON each key let go came to as it was let go. */
     const sizes = MutableHashMap.empty<Key, number>();
 
@@ -682,12 +684,17 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
 
     const readOf = (key: Key) => readAt(held, options.path(key));
 
-    // Note that only an answer the service gave is kept, never a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, so a window letting it go never writes it back.
+    // Note that only an answer the service gave is kept, never a kept one laid back that no answer has replaced yet, nor one its `denied` names, whose kept copy was let go, nor a key forgotten, so a window letting it go never writes it back.
     const keepNow = (key: Key) =>
       Effect.suspend(() => {
         const read = readOf(key);
 
-        if (keptAnswers === undefined || read?.rows === undefined || read.kept === true) {
+        if (
+          keptAnswers === undefined ||
+          read?.rows === undefined ||
+          read.kept === true ||
+          MutableHashMap.has(forgotten, key)
+        ) {
           return Effect.void;
         }
 
@@ -803,6 +810,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           MutableHashMap.remove(sizes, key);
 
           if (keptAnswers === undefined) return yield* reads.hold(key);
+          MutableHashMap.remove(forgotten, key);
 
           if (readOf(key)?.rows === undefined) {
             const rows = yield* keptAnswers.loaded(key);
@@ -825,9 +833,13 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         MutableHashMap.remove(sizes, key);
         lay(key, readOf(key)?.kept === true ? { rows, kept: true } : { rows });
       },
+      // Note that a key forgotten while a window still holds it keeps nothing more, its let-go keep and any page still on its way among it, so a page closing after the delete never writes back what was deleted.
       forget: (key) =>
         Effect.andThen(
-          forgetNow(key),
+          Effect.andThen(
+            Effect.sync(() => MutableHashMap.set(forgotten, key, true)),
+            forgetNow(key),
+          ),
           reads.drop((other) => Equal.equals(other, key)),
         ),
       open: reads.reopenHeld,
