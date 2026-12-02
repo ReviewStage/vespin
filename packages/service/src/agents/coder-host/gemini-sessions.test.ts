@@ -27,14 +27,13 @@ import {
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
-import { Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
 import type { WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Layer, Option, Predicate, Redacted, Result } from "effect";
+import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -45,10 +44,8 @@ import {
   runnerSandboxApi,
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
-import { AgentMachine } from "../machine/agent-machine.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
 import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
-import { runAdmits } from "../terminal/sandbox-reach.js";
 import { AgentImage } from "./agent-image.js";
 import { geminiSessions } from "./gemini-sessions.js";
 import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
@@ -354,101 +351,12 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         );
 
         assert.ok(copy?.args.includes(".gemini/antigravity-cli/cache/acp-auth-state.json"));
-
-        // The run holds its starter's sign-in, so it admits its starter alone, whatever pays for the agent later.
-        const name = api.sandboxes[0]?.name ?? "";
-
-        const listed = yield* Effect.flatMap(Sandbox, (sandbox) => sandbox.get(name)).pipe(
-          Effect.provide(services(api)),
-        );
-
-        assert.deepEqual(
-          [runAdmits(userId, agent, listed), runAdmits(`teammate-${randomUUID()}`, agent, listed)],
-          [true, false],
-        );
-
-        // A halt, as a switch to another harness makes, takes the run holding the sign-in with it.
-        assert.equal(yield* sessions.halt(opened.sessionId, agent.conversationId), true);
-        assert.equal(api.sandboxes[0]?.status, "stopped");
         assert.equal(
           JSON.stringify([api.commands, api.runs, api.policies, api.sandboxes]).includes(
             "fixture-plan",
           ),
           false,
         );
-      }),
-  );
-
-  it.effect(
-    "an agent that moves onto its starter's Google AI plan from the key has its running sandbox stopped first, and resumed for the plan's launch, and no sign-in is written into a run that was up without one",
-    () =>
-      Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-        const { userId, agent } = yield* openAgent(true, { plan: "refused", key: true });
-        const api = runnerSandboxApi();
-
-        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
-          Effect.provide(services(api)),
-        );
-
-        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const [sandbox] = api.sandboxes;
-        assert.deepEqual([api.commands.length, sandbox?.status], [1, "running"]);
-
-        // A sign-in written into a run as a launch that found it up would write it there.
-        const signIn = {
-          path: ".gemini/antigravity-cli/antigravity-oauth-token",
-          contents: Redacted.make(PLAN_TOKEN),
-        };
-
-        const writtenInto = Effect.gen(function* () {
-          const machine = yield* AgentMachine;
-          const found = Option.getOrThrow(yield* machine.findPlace(userId, opened.sessionId));
-          assert.ok(found.running !== undefined);
-
-          return yield* Effect.result(machine.writeHomeFiles(found.running, [signIn], false));
-        }).pipe(Effect.provide(services(api)));
-
-        // The key's run never held one, so a teammate may have been in it: nothing is staged there.
-        const refused = yield* writtenInto;
-        assert.ok(
-          Result.isFailure(refused) && Predicate.isTagged(refused.failure, "SandboxUnavailable"),
-        );
-        assert.equal(
-          JSON.stringify(api.uploads.map((upload) => [...upload.values()])).includes(
-            "fixture-plan",
-          ),
-          false,
-        );
-
-        // The starter reconnects the plan, which stands ahead of the key, while the sandbox still runs.
-        yield* saveProviderKey(
-          userId,
-          PROVIDER_KEY_PROVIDER.GOOGLE,
-          PROVIDER_KEY_KIND.GEMINI_PLAN,
-          sealGeminiPlan(ring(), userId, { token: PLAN_TOKEN, authState: undefined }, "1.5.21"),
-          "Google AI",
-          null,
-          new Date(0),
-        );
-        yield* runnerTook(agent.id);
-        yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-
-        assert.equal(api.commands.length, 2);
-        // The run the key's launch went in was stopped, and the plan's launch went in a run of its own.
-        const [onKey, onPlan] = api.commands;
-
-        assert.deepEqual(
-          [sandbox?.status, onPlan?.sandboxSessionId !== onKey?.sandboxSessionId],
-          ["stopped", true],
-        );
-        assert.equal((yield* launchRead(api.commands[1], readGeminiConfig)).config.plan, true);
-
-        // The plan's own run holds its sign-in, so a later launch that finds it up writes it there again.
-        assert.ok(Result.isSuccess(yield* writtenInto));
       }),
   );
 

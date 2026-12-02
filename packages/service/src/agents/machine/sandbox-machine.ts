@@ -859,54 +859,8 @@ const HOME_WRITE_SCRIPT = [
   'exit "$copied"',
 ].join("\n");
 
-/**
- * The tag a sandbox carries naming the run its home files were written in
- * (`writeHomeFiles`), which only the service writes, through the provider's
- * API, so nothing inside the sandbox can claim a run held them; a run
- * resumed since is another and reads as none (`homeFilesHeld`).
- */
-const HOME_FILES_TAG = "homeFilesRun";
-
-/** Whether the sandbox's running run holds home files a launch of ours wrote there, as its `HOME_FILES_TAG` says; none for one not running, or none at all. */
-export function runHoldsHomeFiles(
-  sandbox: Pick<ListedSandbox, "running" | "tags"> | undefined,
-): boolean {
-  const running = sandbox?.running;
-
-  return running !== undefined && sandbox?.tags?.[HOME_FILES_TAG] === running;
-}
-
-/** Why home files were not written into a run that was up before the launch and holds none yet (`writeHomeFiles`). */
-const HOME_RUN_UNHELD = "the sandbox's run was up before the launch and holds no sign-in yet";
-
-/** The place's run as one already holding home files, read from its provider; unavailable where it holds none, so they are never written where a teammate may have been, and retryable, so the turn's delivery comes again and stops the run first (`runner-sessions.ts`'s `mayTakeAgain`, `placeStoppedFirst`). */
-const runHeldFirst = (api: SandboxService, place: MachinePlace) =>
-  Effect.flatMap(api.get(place.name), (standing) =>
-    runHoldsHomeFiles(standing) && standing?.running === place.running
-      ? Effect.void
-      : Effect.fail(new SandboxUnavailable({ retryable: true, detail: HOME_RUN_UNHELD })),
-  );
-
 /** How much of a failed copy's stderr the log keeps: its paths and `install`'s words, never a file's, which no step prints. */
 const HOME_COPY_STDERR_CHARS = 500;
-
-/**
- * The sandbox marked as holding home files for its running run
- * (`HOME_FILES_TAG`), its tags written whole with the mark beside what it
- * carries. A mark not written is logged and passed over: the next launch
- * that writes them reads the run as never holding them, and stops it first.
- */
-const homeFilesMarked = (api: SandboxService, place: MachinePlace) =>
-  Effect.gen(function* () {
-    const standing = yield* api.get(place.name);
-
-    if (standing === undefined) return;
-    yield* api.updateTags(place.name, { ...standing.tags, [HOME_FILES_TAG]: place.running });
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(`The agent's home files' run was not marked: ${failure._tag}`),
-    ),
-  );
 
 /**
  * The files written under the agent's home in the sandbox given, as
@@ -948,8 +902,7 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
         ],
       });
 
-      if (ran.exitCode === 0) return yield* homeFilesMarked(api, place);
-
+      if (ran.exitCode === 0) return;
       yield* Effect.logWarning(
         `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${ran.stderr.slice(-HOME_COPY_STDERR_CHARS)}`,
       );
@@ -1021,14 +974,7 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 
-    writeHomeFiles: (place, files, freshRun) =>
-      Effect.andThen(
-        freshRun ? Effect.void : runHeldFirst(api, place),
-        homeFilesWritten(api, place, files),
-      ),
-
-    homeFilesHeld: (found) =>
-      found.running !== undefined && runHoldsHomeFiles(keptOf(found).sandbox),
+    writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
 
     // Note that a sandbox's runner reads every line past its config from us, so a line written
     // here is a caller's mistake, refused loudly rather than written where nothing reads it.

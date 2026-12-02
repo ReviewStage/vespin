@@ -467,28 +467,13 @@ export interface AgentMachineService {
    * made for them `0700`), never in its checkout or on its drive: a
    * harness's sign-in, as `agy`'s on a Google AI plan; a file named with no
    * words is removed, so none an earlier sign-in left stands. Their words go no
-   * further than the place, which is marked, where none inside it can write,
-   * as holding them for its run (`homeFilesHeld`). Never written into a run
-   * that was up before the launch writing them (`freshRun` false) and holds
-   * none yet, since a teammate may have reached it before its starter's
-   * sign-in was theirs alone: that is unavailable, and the turn's delivery,
-   * tried again, stops the run first (`runner-sessions.ts`'s
-   * `placeStoppedFirst`). Refused (`LaunchRefused`) on a device, whose
+   * further than the place. Refused (`LaunchRefused`) on a device, whose
    * harnesses run on its own logins and are handed no file of ours.
    */
   readonly writeHomeFiles: (
     place: MachinePlace,
     files: readonly HomeFile[],
-    freshRun: boolean,
   ) => Effect.Effect<void, SandboxError | LaunchRefused>;
-  /**
-   * Whether the found place's running run already holds home files a launch
-   * of ours wrote there (`writeHomeFiles`), as its mark, which nothing inside
-   * the place can write, says: false for a run they were never written in,
-   * one resumed since included, so a launch that writes a sign-in of its
-   * starter's alone stops it first. A device writes none, so it answers true.
-   */
-  readonly homeFilesHeld: (found: FoundPlace) => boolean;
   /**
    * The agent's own checkout cloned before a relaunch where the running
    * place holds none, the workspace's cloud setup scripts run after that

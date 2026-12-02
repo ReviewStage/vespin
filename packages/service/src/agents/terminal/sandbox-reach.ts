@@ -11,63 +11,15 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readVisibleAgent } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import { type ListedSandbox, Sandbox, type SandboxError } from "@repo/sandbox";
+import type { SandboxError } from "@repo/sandbox";
 import { Effect, Option, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
-import { mayHoldStarterSignIn, reachedAgentById, reachesAgentSandbox } from "../agent-reach.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
-import { runHoldsHomeFiles } from "../machine/sandbox-machine.js";
+import { controlsAgent, reachedAgentById } from "../agent-reach.js";
 import { AgentSandbox, SHELL_REFUSAL, type ShellRefusal } from "./agent-sandbox.js";
-
-/**
- * Whether the run the sandbox stands in now may be reached by the account,
- * as the sandbox's listing says it: its starter's always; a teammate's only
- * where it holds no sign-in a launch wrote into it (`runHoldsHomeFiles`),
- * which stays in the run until it stops whatever pays for the agent since,
- * as after its starter disconnected the plan.
- */
-export function runAdmits(
-  userId: string,
-  agent: Pick<Agent, "userId">,
-  sandbox: ListedSandbox | undefined,
-): boolean {
-  return agent.userId === userId || !runHoldsHomeFiles(sandbox);
-}
-
-/**
- * Whether the account may reach the run the session's sandbox stands in now
- * (`runAdmits`), read from the sandbox's provider for a teammate of an agent
- * whose harness may write a sign-in of its starter's alone
- * (`mayHoldStarterSignIn`) alone, so every other agent is decided with
- * nothing read; any where the agent has not run yet.
- */
-export const teammateRunAdmits = (
-  userId: string,
-  agent: Pick<Agent, "userId" | "model">,
-  sessionId: string | undefined,
-): Effect.Effect<boolean, SandboxError, Sandbox> =>
-  agent.userId === userId || sessionId === undefined || !mayHoldStarterSignIn(agent)
-    ? Effect.succeed(true)
-    : Effect.map(
-        Effect.flatMap(Sandbox, (api) => api.get(agentSandboxName(sessionId))),
-        (sandbox) => runAdmits(userId, agent, sandbox),
-      );
-
-/**
- * What a Terminal's attach asks again of the run it chose (`AgentSandboxService`'s
- * `attach`): the account still reaches the agent's sandbox by the one rule,
- * read afresh, and the run holds no sign-in of another's (`runAdmits`).
- * Refused where the store could not say.
- */
-export const attachAdmits = (userId: string, agent: Agent) => (sandbox: ListedSandbox) =>
-  Effect.map(
-    reachesAgentSandbox(userId, agent),
-    (reaches) => reaches && runAdmits(userId, agent, sandbox),
-  ).pipe(Effect.orElseSucceed(() => false));
 
 /** The agent a sandbox route reaches: the session its sandbox is tagged with, and the machine it runs on. */
 interface ReachedAgentSession {
@@ -80,9 +32,8 @@ interface ReachedAgentSession {
 /**
  * The agent the path names, still standing: the session its sandbox is
  * tagged with, or none where the agent has not run yet, and its machine. An archived agent
- * is gone, as its tab is, and one on its starter's own GitHub token, or one a
- * plan of its starter's alone may pay for, gives its sandbox to its starter
- * alone (`reachesAgentSandbox`).
+ * is gone, as its tab is, and one on its starter's own GitHub token gives its
+ * sandbox to its starter alone.
  */
 export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -90,9 +41,7 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReachedAgentSession, HostedRefusal, DatabaseServices> {
   const { agent } = yield* reachedAgentById(userId, id);
 
-  if (!(yield* hostedStoreOrUnavailable(reachesAgentSandbox(userId, agent)))) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
+  if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_RETIRED);
 
@@ -110,12 +59,9 @@ export const reachedAgentSession = /* @__PURE__ */ Effect.fnUntraced(function* (
 /**
  * The agent a relay's connection reaches, the Terminal tab's and the
  * tunnel's: visible to the account, still standing, and given to the account
- * by `reachesAgentSandbox`, with a repository, since an agent with none opens no
+ * by `controlsAgent`, with a repository, since an agent with none opens no
  * sandbox to reach; and the session its sandbox is tagged with, none before
  * it ran. None where any of that is not so, as a relay closes on no agent.
- * Note that the run it reaches is asked of where a Terminal's attach chooses
- * it (`attachAdmits`), from the sandbox's listing the attach reads anyway,
- * so no read of the provider's is made here.
  */
 export function relayReachedAgent(userId: string, agentId: string) {
   return Effect.gen(function* () {
@@ -124,8 +70,8 @@ export function relayReachedAgent(userId: string, agentId: string) {
     if (Option.isNone(found) || found.value.archivedAt !== null) return Option.none();
     const agent = found.value;
 
-    // Note that a sandbox of an agent on its starter's own GitHub token, or one a plan of its starter's alone may pay for, is its starter's alone.
-    if (!hasRepository(agent) || !(yield* reachesAgentSandbox(userId, agent))) return Option.none();
+    // Note that a sandbox of an agent on its starter's own GitHub token is its starter's alone.
+    if (!controlsAgent(userId, agent) || !hasRepository(agent)) return Option.none();
     const [session] = yield* standingSessionsOf(agent.userId, [agent.conversationId]);
 
     return Option.some({ agent, sessionId: session?.sessionId });

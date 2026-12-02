@@ -39,6 +39,8 @@ export interface FakePermission {
 /** One prompt's play: the updates written first, the permissions asked in order, then its answer, or the error it fails with; or nothing until a cancel where it hangs. */
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
+  /** Whether it fails for want of a sign-in, as `agy` answers a request with none it can use (`-32000`, "Authentication required"). */
+  readonly signedOut?: boolean;
   readonly permissions?: readonly FakePermission[];
   readonly hang?: boolean;
   readonly error?: { readonly code: number; readonly message: string };
@@ -240,6 +242,16 @@ export function fakeAgy(
       const playPrompt = (id: number | string, sessionId: string, prompt: FakePrompt) =>
         Effect.gen(function* () {
           for (const each of prompt.updates ?? []) yield* update(sessionId, each);
+
+          if (prompt.signedOut === true) {
+            yield* write({
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32000, message: "Authentication required" },
+            });
+
+            return;
+          }
 
           for (const permission of prompt.permissions ?? []) {
             if (!(yield* ask(sessionId, permission))) {

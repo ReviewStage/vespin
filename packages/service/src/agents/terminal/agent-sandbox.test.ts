@@ -23,7 +23,7 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { agentSandboxName } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { keptSandboxTerminals } from "../sandbox-use.js";
-import { AgentSandbox, ATTACH_REFUSED, agentSandboxLayer, SHELL_REFUSAL } from "./agent-sandbox.js";
+import { AgentSandbox, agentSandboxLayer, SHELL_REFUSAL } from "./agent-sandbox.js";
 import { attachTerminal, RUN_ACTION_EXIT, RUN_ACTION_SIGNAL, TMUX, TMUX_EXIT } from "./tmux.js";
 
 /**
@@ -681,29 +681,6 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         );
         assert.equal(api.state.interactive.length, 1);
         assert.ok(attachTerminal(unknown).args.join(" ").includes("new-session -A"));
-      }),
-  );
-
-  it.effect(
-    "an attach asks the member again of the run it chose, a stopped sandbox woken first, and one refused there is given no shell",
-    () =>
-      Effect.gen(function* () {
-        const api = standing(SANDBOX_STATUS.STOPPED);
-        const asked: (string | undefined)[] = [];
-
-        const attached = yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.attach(SESSION, SHELL, {}, (run) =>
-            Effect.sync(() => {
-              asked.push(run.status);
-
-              return false;
-            }),
-          ),
-        ).pipe(Effect.provide(api.layer));
-
-        assert.equal(attached.state, ATTACH_REFUSED);
-        assert.deepEqual(asked, [SANDBOX_STATUS.RUNNING]);
-        assert.equal(api.state.interactive.length, 0);
       }),
   );
 

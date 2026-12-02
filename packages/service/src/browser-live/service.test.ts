@@ -122,12 +122,7 @@ const REACHED: ReachedBrowserTab = {
     cursorViewportH: null,
     cursorAt: null,
   },
-  agent: {
-    id: AGENT,
-    userId: "starter-1",
-    githubAccess: GITHUB_ACCESS.APP,
-    model: "anthropic/claude-opus-5.5",
-  },
+  agent: { id: AGENT, userId: "starter-1", githubAccess: GITHUB_ACCESS.APP },
 };
 
 /** An account store that answers the bearer and cookie given for their members, and a tab store reached by one member alone. */

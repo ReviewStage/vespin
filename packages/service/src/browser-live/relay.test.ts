@@ -18,7 +18,6 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type Cause, Duration, Effect, Fiber, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { controlsAgent } from "../agents/agent-reach.js";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import { SERVER_AGENT_TOOL } from "../events/server-events.js";
 import { Sync, type SyncService } from "../sync/watch.js";
@@ -87,12 +86,7 @@ function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrows
     },
     agent:
       agent === undefined
-        ? {
-            id: "agent-1",
-            userId: "starter-1",
-            githubAccess: GITHUB_ACCESS.APP,
-            model: "anthropic/claude-opus-5.5",
-          }
+        ? { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.APP }
         : agent,
   };
 }
@@ -202,7 +196,6 @@ function world(
     readTab: () => Effect.sync(() => Option.fromUndefinedOr(row)),
     sessionOf: () => Effect.succeed(options.session ?? Option.some(SESSION)),
     browser,
-    drives: (userId, reached) => Effect.succeed(controlsAgent(userId, reached.agent)),
     takeOver: (_tab, userId, heldUntil, now) =>
       Effect.sync(() => {
         const driver = drivenBy(now);
@@ -793,7 +786,6 @@ it.effect("a member who does not control the agent cannot take its tab over", ()
       id: "agent-1",
       userId: "starter-1",
       githubAccess: GITHUB_ACCESS.TOKEN,
-      model: "anthropic/claude-opus-5.5",
     });
 
     const store = world(browser, { reached: ownToken });
@@ -1439,14 +1431,7 @@ it.effect(
     Effect.gen(function* () {
       const { peer, browser, commands } = yield* liveBrowser();
       const panel = yield* scriptedViewer;
-
-      const ownToken = {
-        id: "agent-1",
-        userId: "starter-1",
-        githubAccess: GITHUB_ACCESS.TOKEN,
-        model: "anthropic/claude-opus-5.5",
-      };
-
+      const ownToken = { id: "agent-1", userId: "starter-1", githubAccess: GITHUB_ACCESS.TOKEN };
       const driven = drivenTab(MEMBER, AN_HOUR_IN, ownToken);
       const store = world(browser, { reached: driven });
 

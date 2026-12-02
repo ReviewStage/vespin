@@ -132,7 +132,8 @@ only by the sandbox's agent user, for the Antigravity CLI to use and renew
 there. We never use it ourselves. That copy is kept outside the agent's
 checkout and drive, so it goes when the sandbox stops (Section 7 says when).
 The agent's commands run as that user, so they can read it, and what they
-print reaches the agent's model and its transcript.
+print reaches the agent's model and its transcript. A member of your
+workspace who can open that agent's Terminal can read it there too.
 
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud

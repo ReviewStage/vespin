@@ -72,7 +72,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
-import { reachesAgentSandbox, writesToAgent } from "../agent-reach.js";
+import { writesToAgent } from "../agent-reach.js";
 import {
   type AgentSessions,
   KEY_REFUSAL,
@@ -88,7 +88,6 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { reachedAgentSession } from "../terminal/sandbox-reach.js";
 import { macOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { clearedAgent } from "./clear.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
@@ -1059,7 +1058,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
     );
 
     it.effect.each(GEMINI_PLAN_LAST_PAYERS)(
-      "a Gemini agent whose last launch ran $name takes no teammate's line, and gives no teammate its sandbox, while its starter keeps the Google AI plan its next launch may spend",
+      "a Gemini agent whose last launch ran $name takes no teammate's line while its starter keeps the Google AI plan its next launch may spend",
       ({ payer }) =>
         Effect.gen(function* () {
           const { owner, teammate, taskId } = yield* openTeam;
@@ -1089,18 +1088,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           assert.deepEqual(sent, Result.fail(HOSTED_REFUSAL.NOT_PERMITTED));
-
-          // The plan's sign-in is written into the sandbox, so its Terminal and its browser's driving are the starter's alone.
-          assert.deepEqual(
-            yield* Effect.result(reachedAgentSession(teammate, onKey.id)),
-            Result.fail(HOSTED_REFUSAL.NOT_PERMITTED),
-          );
-          assert.ok(Result.isSuccess(yield* Effect.result(reachedAgentSession(owner, onKey.id))));
-
-          assert.deepEqual(
-            [yield* reachesAgentSandbox(teammate, onKey), yield* reachesAgentSandbox(owner, onKey)],
-            [false, true],
-          );
         }),
     );
 

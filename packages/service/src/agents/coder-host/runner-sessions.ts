@@ -1406,13 +1406,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             // The harness's sign-in, where it reads one from files, stands before it starts.
             made.homeFiles.length === 0
               ? Effect.void
-              : machine.writeHomeFiles(
-                  place.running,
-                  made.homeFiles,
-                  path !== undefined &&
-                    path !== LAUNCH_PATH.RELAUNCHED &&
-                    path !== LAUNCH_PATH.WARM,
-                ),
+              : machine.writeHomeFiles(place.running, made.homeFiles),
             // Note that a post refused for want of its bearer is refused for good.
             made.sources === undefined
               ? Effect.void
@@ -2583,11 +2577,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * down is taken, and the place's record cleared of it. Note that the
      * record is what says a runner runs, so a message sent next would
      * otherwise be written to a runner on its way down and lost. A session
-     * no runner runs in has nothing to end. A sandbox whose run holds a
-     * sign-in of its starter's alone (`homeFilesHeld`), as a Gemini plan's,
-     * is stopped too, its drive kept, since a switch to another harness halts
-     * it and teammates are kept only from the harness that wrote it
-     * (`../agent-reach.ts`'s `mayHoldStarterSignIn`).
+     * no runner runs in has nothing to end.
      */
     const haltHolding = (sessionId: string, conversationId: string) =>
       Effect.gen(function* () {
@@ -2599,36 +2589,22 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (found.value.agentId !== agent.id) return;
         const live = found.value.runner;
 
-        if (live !== undefined) {
-          const { handle } = live;
-          yield* delivered(agent, live, [stopLine(live.mark.firstSequence)]);
-          // Note that the read is handed the bound, because it answers null for a command still running once its own wait is up.
-          const exited = machine.runnerExit(handle, CODER.RUNNER_HALT);
-          const stopped = yield* exited;
+        if (live === undefined) return;
+        const { handle } = live;
+        yield* delivered(agent, live, [stopLine(live.mark.firstSequence)]);
+        // Note that the read is handed the bound, because it answers null for a command still running once its own wait is up.
+        const exited = machine.runnerExit(handle, CODER.RUNNER_HALT);
+        const stopped = yield* exited;
 
-          if (stopped === null) {
-            yield* machine.kill(handle);
-            yield* exited;
-          }
-
-          yield* recordAgentRunnerToken(userId, agent.id, null);
-          yield* machine.recordRunner(recordOf(found.value, userId, agent.id), {
-            kind: RUNNER_RECORD.NONE,
-          });
+        if (stopped === null) {
+          yield* machine.kill(handle);
+          yield* exited;
         }
 
-        // Note that a run holding a sign-in of its starter's alone goes with the halt, as a switch to another harness halts it,
-        // so no run that holds one outlives the harness that wrote it, whose agents alone are kept from teammates.
-        const { running } = found.value;
-
-        if (
-          harness.writesSignIn !== undefined &&
-          running !== undefined &&
-          machine.homeFilesHeld(found.value)
-        ) {
-          yield* machine.stop(running);
-          yield* recordedSandboxStopped(agentSandboxName(sessionId));
-        }
+        yield* recordAgentRunnerToken(userId, agent.id, null);
+        yield* machine.recordRunner(recordOf(found.value, userId, agent.id), {
+          kind: RUNNER_RECORD.NONE,
+        });
       });
 
     /** A change of model or effort, under the agent's runner lease. */
@@ -2675,34 +2651,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       });
 
     /**
-     * The place a launch resumes: the one found, but stopped first where it
-     * runs and the launch writes a sign-in of its starter's alone into a run
-     * that never held one (`writesSignIn`, `homeFilesHeld`), as a run begun
-     * before the starter connected the plan, while a teammate could still
-     * reach its shells, so it comes back with none of what ran in it
-     * before, every shell and process a teammate may have left there ended;
-     * its drive, which holds the agent's checkout and the harness's sessions,
-     * outlives the stop. Read again once it reads stopped; none where it is gone.
-     */
-    const placeStoppedFirst = (found: FoundPlace, agent: Agent, sessionId: string) =>
-      Effect.gen(function* () {
-        const { running } = found;
-
-        if (running === undefined || harness.writesSignIn === undefined) return found;
-
-        if (machine.homeFilesHeld(found) || !(yield* harness.writesSignIn(agent))) return found;
-        yield* Effect.logInfo(
-          `A ${HARNESS_SPEC[harness.harness].name} launch stops its sandbox before it first writes its starter's sign-in`,
-        );
-        yield* machine.stop(running);
-        yield* recordedSandboxStopped(agentSandboxName(sessionId));
-        // Note that Vercel answers a stop before it ends, so the place is read once it reads stopped, to be resumed rather than launched into.
-        yield* settledStopped(sessionId);
-
-        return Option.getOrUndefined(yield* machine.findPlace(userId, sessionId));
-      });
-
-    /**
      * The runner launched with no message of its own where none runs, its
      * caller holding the agent's runner lease: the place resumed, made anew
      * where its disk is gone, and the runner launched on the
@@ -2716,24 +2664,21 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      */
     const launchedWithoutMessage = (sessionId: string, agent: Agent) =>
       Effect.gen(function* () {
-        const standing = yield* machine.findPlace(userId, sessionId);
+        const found = yield* machine.findPlace(userId, sessionId);
 
-        if (Option.isNone(standing) || standing.value.agentId !== agent.id) return undefined;
+        if (Option.isNone(found) || found.value.agentId !== agent.id) return undefined;
 
-        if (standing.value.runner !== undefined) return undefined;
+        if (found.value.runner !== undefined) return undefined;
         const layout = yield* machine.layout(agent);
 
         if (!layout.linesRead) return undefined;
-        const found = yield* placeStoppedFirst(standing.value, agent, sessionId);
-
-        if (found === undefined) return undefined;
-        const wasUp = found.running !== undefined;
+        const wasUp = found.value.running !== undefined;
 
         const resumed = yield* relaunched(
           agent,
           sessionId,
-          machine.resume(found, agent, yield* cloudSetupOf(agent, found.machine)),
-          found.machine,
+          machine.resume(found.value, agent, yield* cloudSetupOf(agent, found.value.machine)),
+          found.value.machine,
           wasUp,
           layout,
           undefined,

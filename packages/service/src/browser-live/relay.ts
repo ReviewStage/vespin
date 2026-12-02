@@ -94,6 +94,7 @@ import {
   Stream,
 } from "effect";
 import { BROWSER_TAKEOVER_HOLD_MS } from "../agents/agent-browser-tabs.js";
+import { controlsAgent } from "../agents/agent-reach.js";
 import { BROWSER_UNREACHABLE, type BrowserUnreachable } from "../agents/browser/agent-browser.js";
 import type {
   CdpCommand,
@@ -143,13 +144,6 @@ export interface BrowserLiveDependencies {
       conversationId: string,
     ) => Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope>;
   };
-  /**
-   * Whether the member may drive the tab's agent's browser: who reaches its
-   * sandbox (`reachesAgentSandbox`), in a run holding no sign-in of
-   * another's (`teammateRunAdmits`), in production, since a driven page may
-   * read the sandbox's files; none where that could not be read.
-   */
-  readonly drives: (userId: string, reached: ReachedBrowserTab) => Effect.Effect<boolean, unknown>;
   /** Makes the member the tab's driver until the instant given, answering whether they now drive it. */
   readonly takeOver: (
     tabId: string,
@@ -468,14 +462,14 @@ function openView(
   startedAt: Date,
 ): Effect.Effect<LiveView> {
   return Effect.gen(function* () {
-    const { tab } = reached;
+    const { tab, agent } = reached;
 
     return {
       viewer,
       ask,
       reached,
       deps,
-      drivable: yield* deps.drives(ask.userId, reached).pipe(Effect.orElseSucceed(() => false)),
+      drivable: controlsAgent(ask.userId, agent),
       driving: yield* Ref.make<number | undefined>(undefined),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<

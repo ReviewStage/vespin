@@ -128,9 +128,6 @@ export type ShellRefusal =
 
 type ShellEffect<A> = Effect.Effect<Result.Result<A, ShellRefusal>, SandboxError>;
 
-/** What an attach answers where the member may not have a shell in the run it chose (`admits`). */
-export const ATTACH_REFUSED = "refused";
-
 /** What an attach finds: a running sandbox's PTY, minted for one connection, with the sandbox's name, its session, and whether the shell is a run action's, which takes nothing typed; or where the sandbox stands instead, one never opened or still starting. */
 type SandboxAttach =
   | {
@@ -140,8 +137,7 @@ type SandboxAttach =
       readonly shell: InteractiveShell;
       readonly readOnly: boolean;
     }
-  | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING }
-  | { readonly state: typeof ATTACH_REFUSED };
+  | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING };
 
 /** What an open finds: a running sandbox's PTY, minted for one connection, or where the sandbox stands instead. */
 export type SandboxOpen =
@@ -227,14 +223,6 @@ export interface AgentSandboxService {
     terminalId: string,
     /** The workspace's variables a shell made afresh starts with; one that stands keeps what it started with, as any shell does. */
     environment: Readonly<Record<string, string>>,
-    /**
-     * Whether the member may have a shell in the sandbox as it stands once
-     * its run is chosen, a stopped one woken among them, asked again then
-     * since the run may have changed since the member was let in; a shell
-     * it refuses is never made or attached (`ATTACH_REFUSED`). Every run
-     * is admitted where none is given.
-     */
-    admits?: (sandbox: ListedSandbox) => Effect.Effect<boolean, SandboxError>,
   ) => Effect.Effect<SandboxAttach, SandboxError>;
   /** A PTY minted on the running sandbox for a command of the caller's own, or where the sandbox stands; a stopped sandbox is never woken here. */
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
@@ -522,7 +510,7 @@ function agentSandboxOver(
       ),
     rename: (sessionId, terminalId, title) => onShell(sessionId, renameTerminal(terminalId, title)),
     kill: (sessionId, terminalId) => onShell(sessionId, killTerminal(terminalId)),
-    attach: (sessionId, terminalId, environment, admits) =>
+    attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
         const sandboxName = agentSandboxName(sessionId);
 
@@ -550,13 +538,6 @@ function agentSandboxOver(
           return {
             state: state === SANDBOX_STATE.STOPPED ? SANDBOX_STATE.STOPPED : SANDBOX_STATE.STARTING,
           };
-        }
-
-        // Note that the member is asked again of the run chosen, which may hold a sign-in theirs was let in before.
-        if (admits !== undefined && !(yield* admits(sandbox))) {
-          yield* Effect.provideContext(recordedTerminalEnded(sandboxName, terminalId), context);
-
-          return { state: ATTACH_REFUSED };
         }
 
         const standingShell = yield* api.run(running, holdsTerminal(terminalId));

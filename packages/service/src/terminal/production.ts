@@ -29,7 +29,7 @@ import { workspaceEnvironmentOf } from "../agents/coder-host/runner-sessions.js"
 import { connectPty } from "../agents/sandbox-pty.js";
 import { touchedAgentSandbox } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
-import { attachAdmits, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -79,7 +79,6 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
               ),
               memberToken: agent.githubAccess === GITHUB_ACCESS.TOKEN,
               environment: run(workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL)),
-              admits: (sandbox) => run(attachAdmits(userId, agent)(sandbox)),
             });
           }),
         ),

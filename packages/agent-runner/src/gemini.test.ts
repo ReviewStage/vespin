@@ -276,7 +276,7 @@ it.effect(
 );
 
 it.effect(
-  "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy cannot sign in",
+  "runs on the plan's sign-in, withholding a key its environment holds, its settings naming no provider and its token kept as a file, and ends asking for a new sign-in where agy reads none it can use, at its open or at a prompt",
   () =>
     Effect.gen(function* () {
       const planEnv = sandboxEnv();
@@ -298,17 +298,28 @@ it.effect(
         theme: "kept",
       });
 
-      const service = fakeService();
-      const refused = yield* launch([{ signedOut: true, prompts: [] }], service, planEnv);
-      yield* refused.write({ ...CONFIG, plan: true });
-      yield* refused.write(message("Go on.", LINE.FIRST));
+      // Where agy reads no sign-in it can use, at its session's open or at a prompt, the launch asks for a new one.
+      const refusedOn = (script: FakeAgyScript) =>
+        Effect.gen(function* () {
+          const service = fakeService();
+          const refused = yield* launch([script], service, planEnv);
+          yield* refused.write({ ...CONFIG, plan: true });
+          yield* refused.write(message("Go on.", LINE.FIRST));
 
-      assert.equal(yield* Fiber.join(refused.run), RUNNER_END.FAILED);
-      assert.deepEqual(messagesOf(service.applied).at(-1), {
-        type: RUNNER_EVENT.END,
-        reason: RUNNER_END.FAILED,
-        detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
-      });
+          return [yield* Fiber.join(refused.run), messagesOf(service.applied).at(-1)];
+        });
+
+      const signedOut = [
+        RUNNER_END.FAILED,
+        {
+          type: RUNNER_EVENT.END,
+          reason: RUNNER_END.FAILED,
+          detail: GEMINI_PLAN_SIGNED_OUT_DETAIL,
+        },
+      ];
+
+      assert.deepEqual(yield* refusedOn({ signedOut: true, prompts: [] }), signedOut);
+      assert.deepEqual(yield* refusedOn({ prompts: [{ signedOut: true }] }), signedOut);
     }),
 );
 
