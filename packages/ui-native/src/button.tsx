@@ -247,7 +247,7 @@ export const CHIP_LOOK = {
   RECOMMENDED: "recommended",
 } as const;
 
-export type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
+type ChipLook = (typeof CHIP_LOOK)[keyof typeof CHIP_LOOK];
 
 type ChipProps = {
   readonly label: string;
