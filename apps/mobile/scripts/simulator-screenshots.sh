@@ -315,14 +315,21 @@ run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
     local failed=0
-    # Note that the app's notification permission is unset before each suite,
-    # because the grant the notification rounds set outlives Maestro's clear,
-    # which reinstalls the app, so the next appearance's sign-in.yaml found
-    # its prompt already allowed (STAG-5095).
-    set_notifications "$1" unset || failed=1
+    # Note that the app's notification permission is unset before a suite
+    # that follows the notification rounds, because the grant they set
+    # outlives Maestro's clear, which reinstalls the app, so the next
+    # appearance's sign-in.yaml found its prompt already allowed
+    # (STAG-5095). It is left alone before the first suite, where nothing
+    # has asked yet, because applesimutils restarts SpringBoard, after which
+    # a just-booted simulator's usernotificationsd answered the app's read
+    # of its settings no more.
+    if ((granted)); then
+        set_notifications "$1" unset || failed=1
+    fi
     run_suite "$1" "$2" || failed=1
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
+        granted=1
     fi
     prune_device_logs "$2"
     return "$failed"
@@ -330,6 +337,9 @@ run_flows() {
 
 failed=0
 for name in "$@"; do
+    # Whether the notification rounds have granted the app's notifications on
+    # this simulator, which the next suite takes back first.
+    granted=0
     # Note that the workflow names each simulator's artifact by this slug.
     slug=$(printf '%s' "$name" | sed 's/@/ iOS /' | tr '[:upper:] ' '[:lower:]-')
     udid=$(simulator_udid "$name")
