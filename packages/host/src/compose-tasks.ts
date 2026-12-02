@@ -160,7 +160,6 @@ import {
   NO_PAGES,
   TASK_LIST_PARTS,
 } from "./app-state.js";
-import { experimentInAnyWorkspace } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type {
   OpenTaskLeaving,
@@ -408,6 +407,8 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in any of the account's workspaces, as the list is account-wide; off where none is named. */
+  instant?: () => boolean;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -430,8 +431,6 @@ export interface TasksComposer extends Composer {
   reset: Effect.Effect<void>;
   open: Effect.Effect<void>;
   listed: (txid: string | undefined) => Effect.Effect<void>;
-  /** Whether Instant surfaces is on in any of the account's workspaces, as the view holds them. */
-  instantSurfaces: () => boolean;
   queueable: readonly AnyWrite[];
   pullRequestListings: Effect.Effect<Stream.Stream<PullRequestListing>, never, Scope.Scope>;
   agentsListed: () => readonly ListedAgent[] | undefined;
@@ -1147,9 +1146,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listedBefore: TaskListDrawn | undefined;
 
-  /** Whether Instant surfaces is on in any of the account's workspaces, as the view holds them, kept ones at launch among them. */
-  const instantSurfaces = (): boolean =>
-    experimentInAnyWorkspace(view.workspaces, EXPERIMENT.INSTANT_SURFACES);
+  const instantSurfaces = (): boolean => dependencies.instant?.() === true;
 
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
@@ -2923,7 +2920,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       yield* followAccount;
     }),
     listed,
-    instantSurfaces,
     queueable: [
       anyWrite(started),
       anyWrite(renamed),

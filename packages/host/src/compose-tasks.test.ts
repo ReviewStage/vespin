@@ -55,7 +55,6 @@ import {
 } from "@repo/features/tasks-view";
 import { GATEWAY_METHOD } from "@repo/gateway";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { EXPERIMENT } from "@repo/settings";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
@@ -502,8 +501,6 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* temporaryDirectoryScoped("tasks-instant-");
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
-      const instant = { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedAt: 0 };
-      service.memberships = [{ ...PERSONAL, experiments: [{ ...instant, changedBy: null }] }];
 
       const launched = Effect.gen(function* () {
         const local = yield* localCopy(yield* sqliteBackend(root));
@@ -514,7 +511,7 @@ it.effect(
           store: local.store,
         });
 
-        const launch = yield* subject(service, { pool });
+        const launch = yield* subject(service, { pool, instant: () => true });
         yield* local.open("user-dana", {
           kept: () => [],
           moves: Stream.empty,

@@ -430,6 +430,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         taskListKinds: listKinds,
         held: local?.held,
         keptPageVersions: local?.held,
+        instant,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -511,7 +512,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxNamed: tasks.inboxNamed,
         coldMarked: tasks.coldMarked,
         tasksListed,
-        instantSurfaces: tasks.instantSurfaces,
+        instantSurfaces: instant,
         pool,
         agentListed,
       }),
