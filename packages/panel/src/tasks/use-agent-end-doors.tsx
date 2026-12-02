@@ -10,30 +10,22 @@ import {
   endLineOffersContinue,
   endLineReason,
 } from "@repo/features/agent-continue-model";
+import { endLineOffersTryAgain, RETRY_LINE } from "@repo/features/agent-end-line";
 import type { AgentSummary } from "@repo/features/agent-wire";
-import { CONTINUE_IN_CLOUD_LABEL } from "@repo/features/failure-remedy";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import { BUTTON_VARIANT, Button, STATUS_TONE } from "@repo/ui";
-import { GLYPH } from "@repo/ui/icons";
+import { STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { type ReactNode, useMemo } from "react";
 import { useToast } from "../toast.js";
 import { TryAgainPress } from "./agent-end-row.js";
-import {
-  endLineOffersOtherModel,
-  endLineOffersTryAgain,
-  offersStop,
-  tabTurnOf,
-} from "./agent-model.js";
+import { endLineOffersOtherModel, offersStop, tabTurnOf } from "./agent-model.js";
 import {
   ContinueAgent,
   ContinuedComposerNote,
   ContinuedTrail,
   RefusalContinue,
 } from "./continue-agent.js";
-import { RETRY_LINE } from "./github-sign-in-card.js";
-import type { MoveCarry } from "./move-agent.js";
 import type { HeldComposer } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 
@@ -41,7 +33,7 @@ import type { AgentsControl } from "./use-agents.js";
 export interface AgentEndDoors {
   /** Brings the agent back from the archive; present exactly while it is archived, when no message is sent. */
   readonly unarchive: (() => void | Promise<void>) | undefined;
-  /** What a failed turn's end line ends on: Continue, Continue in cloud, a continue on another model, or Try again; none where it ends on its words. */
+  /** What a failed turn's end line ends on: Continue, a continue on another model, or Try again; none where it ends on its words. */
   readonly endPress: ReactNode;
   /** The row under the end line, or at the conversation's end: the agents that continued it, where an archive took the box. */
   readonly endTrail: ReactNode;
@@ -65,8 +57,6 @@ export function useAgentEndDoors({
   control,
   composer,
   starter,
-  hostLost,
-  moveToCloud,
   onOpenTarget,
   shown,
 }: {
@@ -75,10 +65,6 @@ export function useAgentEndDoors({
   composer: HeldComposer;
   /** The teammate who started the agent (`teammateStarter`); none for the reader's own. */
   starter: string | undefined;
-  /** The machine that dropped the agent's turn, as its transcript says; none where none did. */
-  hostLost: { readonly host: string } | undefined;
-  /** Moves the agent to the cloud (`useMoveToCloud`); none where Move to would not. */
-  moveToCloud: ((carry?: MoveCarry) => void) | undefined;
   /** Opens what a row is about in the tab that draws it; none where nothing opens one. */
   onOpenTarget: ((target: ToolTarget) => void) | undefined;
   shown: boolean;
@@ -160,11 +146,6 @@ export function useAgentEndDoors({
       carry={continued.length > 0 ? carry : undefined}
       label={continued.length > 0 ? CONTINUE_AGAIN_LABEL : CONTINUE_LABEL}
     />
-  ) : hostLost !== undefined && moveToCloud !== undefined ? (
-    // Note that a turn its machine dropped is carried on in the cloud, since a message to the machine waits on it coming back.
-    <Button variant={BUTTON_VARIANT.OUTLINE} icon={<GLYPH.CLOUD />} onClick={() => moveToCloud()}>
-      {CONTINUE_IN_CLOUD_LABEL}
-    </Button>
   ) : otherModel ? (
     <RefusalContinue agent={agent} control={control} carry={carry} />
   ) : triesAgain ? (

@@ -11,7 +11,6 @@ import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { Clock, Effect, Option, Schema } from "effect";
-import { TASKLESS_LIVE, tasklessLiveParam } from "../../agents/taskless-reads.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   type AccountItemsReader,
@@ -62,13 +61,8 @@ const encodeKeys = Schema.encodeSync(PageKeys);
 function readerOf(params: {
   readonly userId: string;
   readonly settledSince: string;
-  readonly taskless: string;
 }): AccountItemsReader {
-  return {
-    userId: params.userId,
-    settledSince: instantParam(params.settledSince),
-    taskless: params.taskless === TASKLESS_LIVE.CARRIED,
-  };
+  return { userId: params.userId, settledSince: instantParam(params.settledSince) };
 }
 
 /**
@@ -92,29 +86,23 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
 
     return {
       ...accountOlderItemsPageStatements(reader, keys),
-      ...inboxHoldersStatements(
-        reader.userId,
-        accountOlderItemsKeyed(reader, keys),
-        reader.taskless,
-      ),
+      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys)),
     };
   },
-  serve: ({ userId, before }, _query, request) =>
+  serve: ({ userId, before }) =>
     Effect.gen(function* () {
       const past = pastOf(before);
 
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       const now = yield* Clock.currentTimeMillis;
       const settledSince = String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS);
-      const taskless = tasklessLiveParam(request);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(readerOf({ userId, settledSince, taskless }), past.value),
+        accountOlderItemsPage(readerOf({ userId, settledSince }), past.value),
       );
 
       return {
         settledSince,
-        taskless,
         pageKeys: encodeKeys(page.keys),
         pageNext: page.end === undefined ? "" : encodePast(page.end),
       };

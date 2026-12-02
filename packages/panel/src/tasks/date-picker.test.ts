@@ -3,8 +3,7 @@
 import assert from "node:assert/strict";
 import type { DescriptionEditRequest } from "@repo/features/description-edit";
 import type { Task } from "@repo/features/task-wire";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import type { Editor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { Effect } from "effect";
@@ -75,7 +74,7 @@ function drawn(): HTMLElement {
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(
           Fragment,
           null,
@@ -107,7 +106,7 @@ function drawnAtRest(task: Task = TASK, editable = true, saving = false) {
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const draw = (plan: Task) =>
     act(() =>

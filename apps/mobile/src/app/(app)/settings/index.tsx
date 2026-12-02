@@ -1,4 +1,4 @@
-// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment, its Memory, and its Automations; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills; and the build, What's new, Help, Send feedback, and Email us.
+// index.tsx -- Settings' main list, as iOS's own Settings stands it, its groups untitled and each row led by the panel's glyph for its page, in the panel's sidebar order: the account at its head pushing to Account; the workspace the app works in pushing to its page, then its Cloud environment and its Memory; Notifications pushing to its own page, Agents, Machines, Integrations, MCP, and Skills; Experimental; and the build, What's new, Help, Send feedback, and Email us.
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE } from "@repo/features/analytics";
@@ -68,6 +68,7 @@ export default function SettingsScreen() {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
+
   const { data: photos } = useQuery({ ...appStateQuery, select: selectPhotos });
   const notifications = useNotificationPermission();
   const device = usePushDeviceKey();
@@ -179,6 +180,16 @@ export default function SettingsScreen() {
                 onPress={() => router.push(SETTINGS_ROUTE.SKILLS)}
               />
             )}
+          </ListSection>
+          {/* Note that Experimental stands alone, as it does at the foot of the panel's sidebar, since it holds both the workspace's experiments and the account's own. */}
+          <ListSection>
+            <PushRow
+              symbol={GLYPH.EXPERIMENTAL}
+              label={SETTINGS_PAGE_TITLE[SETTINGS_VIEW.EXPERIMENTAL]}
+              goes={PUSH_ROW_GOES.PAGE}
+              onPress={() => router.push(SETTINGS_ROUTE.EXPERIMENTAL)}
+              testId="settings-experimental"
+            />
           </ListSection>
           <ListSection>
             <ValueRow label="Version" value={buildWords()} />

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { WireRecord } from "@repo/wire";
 import { test } from "vitest";
-import { cardTitle, plainWords } from "./plain-words.js";
+import { cardTitle, cutLine, plainWords } from "./plain-words.js";
 import { TOOL_BLOCK } from "./tool-call-block.js";
 import {
   calledAgent,
@@ -445,6 +445,28 @@ test("a card's title says each link by its name, as markdown reads the link, and
   assert.equal(cardTitle("Keep [a](b c d) as written"), "Keep [a](b c d) as written");
 });
 
+test("a title cut inside a link says the link by its name, never its half as Markdown", () => {
+  // A Manager's ask, named by its question cut at the title's bound, as TestFlight 106 drew it.
+  assert.equal(
+    cardTitle("Mira Ortiz ⌘K filter, [@#418](https://github.com/acme/relay/pull/41…"),
+    "Mira Ortiz ⌘K filter, #418…",
+  );
+  assert.equal(cardTitle("Ask [@Mira Or…"), "Ask Mira Or…");
+  // A route's brackets inside the link's address leave the link it is in as the one cut.
+  assert.equal(
+    cardTitle("Review [@page.tsx](https://github.com/acme/app/blob/HEAD/app/[slug]/pa…"),
+    "Review page.tsx…",
+  );
+});
+
+test("words cut to a title's bound are never cut inside a link", () => {
+  const question =
+    "[@Mira Ortiz](https://vespin.dev/acme/person/u1) filter, [@#418](https://github.com/acme/relay/pull/418): approve?";
+
+  assert.equal(cutLine(question, 80), "[@Mira Ortiz](https://vespin.dev/acme/person/u1) filter,…");
+  assert.equal(cutLine(question, 200), question);
+});
+
 test("a card's title is plain words: the marks a markdown line opens on, strong emphasis, code spans, and a link's destination are left out, and an identifier keeps its underscores", () => {
   assert.equal(
     cardTitle("**Goal:** find where `planList` refreshes.\n\n- Read it"),
@@ -619,6 +641,25 @@ test("an agent's reply on an inbox thread is its own row, naming the item's key 
   });
 });
 
+test("a refused cloud setup save says it saved nothing, and shows why", () => {
+  const refused = toolCallView({
+    tool: "edit_sandbox_setup",
+    input: { target: "setup", script: "pnpm install" },
+    output: { status: "rejected", reason: "Not saved: the member who started you is neither." },
+  });
+
+  assert.equal(refused.refused, true);
+  assert.deepEqual(callLine(refused.kind, refused.subject, refused.description), {
+    verb: "Didn't save the cloud setup script",
+    subject: "",
+    code: false,
+  });
+  assert.deepEqual(refused.output, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "Not saved: the member who started you is neither.",
+  });
+});
+
 test("an inbox call that did nothing shows why, so a refused post never reads as posted", () => {
   const view = toolCallView({
     tool: "post_to_inbox",
@@ -767,6 +808,10 @@ test("an agent a call starts, reads, or messages opens its tab while it is on th
     assert.deepEqual(toolTarget(call(tool)), opened, `${tool}, answered before the service said`);
     assert.equal(toolTarget(call(tool, false)), undefined, tool);
   }
+
+  // A message to an agent named by its id's first characters opens the whole id its answer gives.
+  const shortened = { ...call("message_agent", true), input: { agentId: "agent", text: "Hi." } };
+  assert.deepEqual(toolTarget(shortened), { kind: TOOL_TARGET.AGENT, agent: "agent-2" });
 });
 
 test("an archive names the agent its answer titles and opens nothing, its tab being gone, and an unarchive opens the agent it brought back", () => {

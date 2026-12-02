@@ -178,6 +178,7 @@ export function RunRow({
       ref={(node) => {
         row.current = node;
       }}
+      placeKey={run.id}
       leading={
         <ActorMark
           actor={automationRunActor(run, automationName ?? automationRunTitle(run))}

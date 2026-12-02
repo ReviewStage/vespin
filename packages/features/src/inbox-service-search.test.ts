@@ -108,3 +108,22 @@ test("a search left asks nothing more and lets nothing go, so what it found stan
   );
   assert.equal(search.searching(), false);
 });
+
+test("a search left and typed again waits on its own answer, not the one asked before it left", async () => {
+  const { asks, ask } = heldAsks();
+  const search = inboxServiceSearch({ place: INBOX_SEARCH_PLACE.INBOX, ask });
+
+  search.type("ledger");
+  vi.advanceTimersByTime(INBOX_SEARCH_PAUSE_MILLIS);
+  search.leave();
+  search.type("ledger");
+  vi.advanceTimersByTime(INBOX_SEARCH_PAUSE_MILLIS);
+  asks[0]?.answer({ replaced: true });
+  await vi.runAllTimersAsync();
+
+  assert.equal(search.searching(), true);
+  asks[1]?.answer({});
+  await vi.runAllTimersAsync();
+
+  assert.equal(search.searching(), false);
+});

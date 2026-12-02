@@ -117,8 +117,9 @@ export interface InboxServiceSearchOptions {
  * typed have stood for `INBOX_SEARCH_PAUSE_MILLIS`, so a run of keys asks
  * once, for its last words. Words fewer than `INBOX_SEARCH_MIN_CHARS`, and
  * `end`, let go of what the place asked, once, where it asked anything.
- * Note that an answer counts only for the words it was asked for, since the
- * host answers a search newer words replaced too (`replaced`), and that a
+ * Note that an answer counts only for the latest ask and the words it was
+ * asked for, since the host answers a search newer words replaced too
+ * (`replaced`), and that a
  * refusal or a throw counts as an answer, so `searching` never stands for
  * good.
  */
@@ -131,6 +132,8 @@ export function inboxServiceSearch(options: InboxServiceSearchOptions): InboxSer
   let pause: ReturnType<typeof setTimeout> | undefined;
   /** The words last asked, which the host holds the found items of until they are let go. */
   let asked: string | undefined;
+  /** How many asks went, so only the latest one's answer counts, whatever words it was asked for. */
+  let turns = 0;
   let searching = false;
 
   const flip = (next: boolean): void => {
@@ -150,9 +153,12 @@ export function inboxServiceSearch(options: InboxServiceSearchOptions): InboxSer
   const askNow = (query: string): void => {
     pause = undefined;
     asked = query;
+    turns += 1;
+    const turn = turns;
 
+    // Note that only the latest ask's answer ends the search, since the same words left and typed again ask anew while the first ask is still out.
     const settled = () => {
-      if (words === query && pause === undefined) flip(false);
+      if (turn === turns && words === query && pause === undefined) flip(false);
     };
 
     ask({ place, query }).then(settled, settled);

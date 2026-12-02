@@ -33,10 +33,9 @@ import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { pasteCutWords } from "@repo/features/words";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { experimentsOn } from "@repo/settings/testing";
 import { relayout } from "@repo/ui/testing/resize-observer";
 import { Effect } from "effect";
 import { act, createElement } from "react";
@@ -138,10 +137,10 @@ import { tasksControl } from "../testing/tasks-control.js";
 import { viewerPlace } from "../testing/viewer-place.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 // Note that each case starts with the document handing Descriptions on, whatever an earlier case handed.
-beforeEach(() => handState(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeEach(() => handState(NO_EXPERIMENTS));
 
 // Landed before any box renders, as the panel lands it after its first paint.
 beforeAll(() => Effect.runPromise(editorBundleLanded));
@@ -772,7 +771,7 @@ test("a recording an agent's words draw plays where it stands, and its Expand op
   }
 });
 
-test("a thread draws a comment's files over its words: an agent's pictures stand once, where its words draw them, one they do not draw over them, and a member's picture and file over their words, the viewer walking each picture once", async () => {
+test("a thread draws a comment's files: an agent's pictures stand once, where its words draw them, one they do not draw over them, the viewer walking each once, and a member's picture as its chip at the start of their words, their file over them", async () => {
   const [before, after, unnamed, mine, spec] = [
     "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c80",
     "5e8d2c1a-7b3f-4a6e-9c2d-1f4b6a8e3c81",
@@ -830,17 +829,20 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
   );
 
   const alts = (within: Element) =>
-    [...within.querySelectorAll<HTMLImageElement>(".picture-block img")].map((image) => image.alt);
+    [
+      ...within.querySelectorAll<HTMLImageElement>(
+        '.picture-block img, [aria-label="Pictures attached"] img',
+      ),
+    ].map((image) => image.alt);
 
   assert.deepEqual(alts(agent), ["older.png", "Before", "After"], "each picture stands once");
-  assert.deepEqual(alts(member), ["mine.png"]);
+  assert.deepEqual(alts(member), [], "a member's picture is no thumbnail");
   assert.deepEqual(attachedNames(agent), []);
-  assert.deepEqual(attachedNames(member), ["spec.pdf"]);
+  assert.deepEqual(attachedNames(member), ["spec.pdf", "mine.png"], "but its chip in their words");
 
   // What the message carried stands over its words, as every message's files do.
   for (const [comment, carried] of [
-    [agent, agent.querySelector("[data-inbox-file-pictures]")],
-    [member, member.querySelector("[data-inbox-file-pictures]")],
+    [agent, agent.querySelector('[aria-label="Pictures attached"]')],
     [member, member.querySelector('[aria-label="Attached files"]')],
   ] as const) {
     const words = comment.querySelector("[data-inbox-message-text]");
@@ -868,13 +870,11 @@ test("a thread draws a comment's files over its words: an agent's pictures stand
         ),
     );
 
-  assert.deepEqual(viewer(), ["After", "3 of 4"]);
+  assert.deepEqual(viewer(), ["After", "3 of 3"]);
   key("ArrowRight");
-  assert.deepEqual(viewer(), ["mine.png", "4 of 4"]);
+  assert.deepEqual(viewer(), ["older.png", "1 of 3"]);
   key("ArrowRight");
-  assert.deepEqual(viewer(), ["older.png", "1 of 4"]);
-  key("ArrowRight");
-  assert.deepEqual(viewer(), ["Before", "2 of 4"]);
+  assert.deepEqual(viewer(), ["Before", "2 of 3"]);
 });
 
 function standingCard(): readonly [string | null | undefined, string | null | undefined] {
@@ -1562,7 +1562,6 @@ test("in the window's Inbox a skill an answer's words name is the chip a sent me
     5_000,
   );
 
-  handState(experimentsOn(EXPERIMENT.SKILLS));
   world.inboxes = new Map([
     [BILLING.id, [THRESHOLD, answered]],
     [INVITES.id, [EXPIRY]],

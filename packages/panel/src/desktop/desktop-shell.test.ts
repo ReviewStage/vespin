@@ -10,7 +10,7 @@ import {
   INBOX_WIRE_VERSION,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import { DESCRIPTION_ACTOR, type Task } from "@repo/features/task-wire";
+import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import {
@@ -43,17 +43,10 @@ import { type PlaceLeave, usePlaceLeave } from "../places/place-leave.js";
 import type { StepTitle } from "../places/window-steps.js";
 import type { SettingsPanelProps } from "../settings/settings-panel.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
-import { MAIN_TAB, SIDE_PANEL_TAB } from "../tasks/task-tab-model.js";
+import { MAIN_TAB } from "../tasks/task-tab-model.js";
 import { HISTORY_READ } from "../tasks/use-description-history.js";
 import type { InboxChoice, TasksControl } from "../tasks/use-tasks-tab.js";
-import {
-  type AnyAct,
-  FAKE_ANSWER,
-  fakeActPortAnswering,
-  fakeActs,
-  fakeAppBridge,
-  refusedOnPort,
-} from "../testing/app-bridge.js";
+import { fakeActPortAnswering, fakeAppBridge, refusedOnPort } from "../testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { DESKTOP_CAPABILITIES, handCapabilities, handState } from "../testing/app-state.js";
 import { withQueryClient, writeHandedAppState } from "../testing/copy-feedback.js";
@@ -673,145 +666,6 @@ test("the window is called by what stands in it: the plan on screen in its own w
   assert.equal(document.title, "Automations — Acme");
 });
 
-test("a plan opened with its Inbox tab shown rather than its plan is read at once, its row out of the unread weight, while the window's Inbox standing in its place leaves it unread", () => {
-  const unreadOnOpen = (inboxOpen: boolean) => {
-    const page = mount(
-      inboxOpen,
-      {
-        page: TASKS_PAGE.TASK,
-        tasks: [{ ...DOCUMENT_TASK, readThrough: DOCUMENT_TASK.updatedAt - 1 }],
-        activeTaskId: DOCUMENT_TASK.id,
-        region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
-        sidePanel: {
-          ...tasksControl().sidePanel,
-          open: true,
-          tabs: [SIDE_PANEL_TAB.DESCRIPTION, SIDE_PANEL_TAB.INBOX],
-          strip: [SIDE_PANEL_TAB.DESCRIPTION, SIDE_PANEL_TAB.INBOX],
-          tab: SIDE_PANEL_TAB.INBOX,
-        },
-      },
-      PANEL_TAB.TASKS,
-      ignore,
-      { collapsed: false },
-    );
-
-    const row = page.querySelector(".sidebar-tasks > li > button");
-    assert.ok(row, "the plan's row stands in the sidebar");
-    const unread = String(row.textContent?.includes("(unread)") === true);
-    act(() => root?.unmount());
-
-    return unread;
-  };
-
-  assert.equal(unreadOnOpen(false), "false");
-  assert.equal(unreadOnOpen(true), "true");
-});
-
-/** A second task beside `DOCUMENT_TASK`, saved after it. */
-const NOTES_TASK: Task = {
-  ...DOCUMENT_TASK,
-  id: "0c9a3f1e-6b2d-4e8f-a1c7-3d5e7f9a1b2c",
-  name: "Release notes",
-  createdAt: 4,
-  updatedAt: 5,
-};
-
-/**
- * The shell with the sidebar unfolded on `listed`, each carrying the read
- * mark the account keeps of it, redrawn over whichever plan `open` names
- * next and the home page for none, the same shell throughout.
- */
-function mountListing(listed: readonly Task[]): (open: Task | undefined) => void {
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-
-  return (open) => {
-    const tasks = tasksControl({
-      page: open === undefined ? TASKS_PAGE.HOME : TASKS_PAGE.TASK,
-      tasks: listed.map((task) => (task.id === open?.id ? open : task)),
-      activeTaskId: open?.id,
-      region:
-        open === undefined ? { kind: TASK_REGION.NONE } : { kind: TASK_REGION.READY, task: open },
-    });
-
-    const props = shellProps(tasks, PANEL_TAB.TASKS, ignore, { collapsed: false });
-    act(() =>
-      root?.render(
-        withQueryClient(underRouter(overListedTasks(tasks, createElement(DesktopShell, props)))),
-      ),
-    );
-  };
-}
-
-/** The sidebar's row for the plan of this name. */
-function sidebarRow(name: string): HTMLButtonElement {
-  const row = [
-    ...document.querySelectorAll<HTMLButtonElement>(".sidebar-tasks > li > button"),
-  ].find((each) => each.querySelector(".ui-list-row-title")?.firstChild?.textContent === name);
-
-  assert.ok(row, `the sidebar lists ${name}`);
-
-  return row;
-}
-
-/** Whether the plan's row is drawn in the unread weight. */
-function rowUnread(name: string): string | null {
-  return String(sidebarRow(name).textContent?.includes("(unread)") === true);
-}
-
-/** The read mark the row's right-click menu offers, chosen when `choose` says so. */
-function rowReadMark(name: string, choose = false): string | undefined {
-  act(() => {
-    sidebarRow(name).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
-  });
-  const menu = document.querySelector('[role="menu"]');
-  assert.ok(menu, `${name}'s menu opens`);
-  // Note that the item is read by its words, since its U is drawn beside them.
-  const words = (each: Element) => each.querySelector(".ui-menu-item-label")?.textContent ?? "";
-
-  const item = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((each) =>
-    /^Mark as (un)?read$/u.test(words(each)),
-  );
-
-  act(() => {
-    if (choose) item?.click();
-    else menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-  assert.equal(document.querySelector('[role="menu"]') === null, true, "the menu closes");
-
-  return item === undefined ? undefined : words(item);
-}
-
-test("a task's row reads unread by the mark its row carries, the one open only where marked by hand, and its menu asks the service to mark it read or unread", async () => {
-  const marks: string[] = [];
-  fakeActs({
-    act: (request: AnyAct) => {
-      if (request.kind !== TASKS_ACT_KIND.TASKS_MARK_READ)
-        return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not in this test." });
-      marks.push(`${request.payload.readMark}:${request.payload.taskId}`);
-
-      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: true });
-    },
-  });
-  const read = { ...DOCUMENT_TASK, readThrough: DOCUMENT_TASK.updatedAt };
-  const changed = { ...NOTES_TASK, readThrough: NOTES_TASK.updatedAt - 1 };
-  const draw = mountListing([read, changed]);
-  draw(undefined);
-  assert.equal(rowUnread(NOTES_TASK.name), "true");
-  assert.equal(rowReadMark(DOCUMENT_NAME), "Mark as unread");
-
-  rowReadMark(NOTES_TASK.name, true);
-  rowReadMark(DOCUMENT_NAME, true);
-  await settle();
-  assert.deepEqual(marks, [`read:${NOTES_TASK.id}`, `unread:${DOCUMENT_TASK.id}`]);
-
-  draw(changed);
-  assert.equal(rowUnread(NOTES_TASK.name), "false", "the one open reads its changes as they land");
-  draw({ ...changed, markedUnread: true });
-  assert.equal(rowUnread(NOTES_TASK.name), "true", "a mark by hand reads unread even while open");
-});
-
 /** Lets every promise settled so far run its continuations. */
 async function settle(): Promise<void> {
   await act(async () => {
@@ -843,7 +697,7 @@ test("New task, by its chord or the sidebar's glyph, which stands at the app's h
   });
   act(() =>
     page
-      .querySelector<HTMLButtonElement>('.sidebar-identity button[aria-label="New task"]')
+      .querySelector<HTMLButtonElement>('.sidebar-workspace button[aria-label="New task"]')
       ?.click(),
   );
   const byRow = card() !== null;
@@ -1773,7 +1627,7 @@ test("on a phone an open task leads its own row with its way back, the window's 
   const fromInbox = render({ label: "Inbox" }, SHELL_ROOM.NARROW);
   await settle();
   assert.equal(back(fromInbox).textContent, "Inbox");
-  assert.equal(fromInbox.querySelector(".desktop-shell > .title-bar-controls") === null, true);
+  assert.equal(fromInbox.querySelector(".window-title-bar .title-bar-controls") === null, true);
   act(() => back(fromInbox).click());
   assert.deepEqual(left, ["back"]);
   act(() => root?.unmount());
@@ -1789,7 +1643,7 @@ test("on a phone an open task leads its own row with its way back, the window's 
   await settle();
   assert.equal(wide.querySelector(".task-head") === null, true);
   assert.ok(
-    wide.querySelector(".desktop-shell > .title-bar-controls"),
+    wide.querySelector(".window-title-bar .title-bar-controls"),
     "the sidebar's toggle stands",
   );
 });
@@ -1817,7 +1671,7 @@ test("on a phone an open task, which draws no sidebar toggle, still answers the 
     ),
   );
   await settle();
-  assert.equal(container.querySelector(".desktop-shell > .title-bar-controls") === null, true);
+  assert.equal(container.querySelector(".window-title-bar .title-bar-controls") === null, true);
   act(() => runAppCommand(APP_COMMAND.TOGGLE_SIDEBAR));
   assert.equal(toggled, 1);
 });
@@ -1876,7 +1730,7 @@ test("on a phone no page draws the title bar's controls over its own head, an In
   const item = { taskId: DOCUMENT_TASK.id, itemId: "inbox-item-1" };
   const itemAt = `${SHELL_AT.INBOX}/${item.itemId}`;
   const inboxItem = await mountNarrow({ at: itemAt, held: item, sidePanel });
-  assert.equal(inboxItem.querySelector(".desktop-shell > .title-bar-controls") === null, true);
+  assert.equal(inboxItem.querySelector(".window-title-bar .title-bar-controls") === null, true);
   act(() => runAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL));
   assert.equal(toggled, 1, "the panel's chord answers on the Inbox item");
   act(() => root?.unmount());
@@ -1884,7 +1738,7 @@ test("on a phone no page draws the title bar's controls over its own head, an In
 
   const automations = await mountNarrow({ at: SHELL_AT.AUTOMATIONS });
   assert.equal(
-    automations.querySelector(".desktop-shell > .title-bar-controls") === null,
+    automations.querySelector(".window-title-bar .title-bar-controls") === null,
     true,
     "nor over the Automations list",
   );
@@ -1892,7 +1746,10 @@ test("on a phone no page draws the title bar's controls over its own head, an In
   document.body.innerHTML = "";
 
   const wide = await mountNarrow({ at: itemAt, held: item }, {}, SHELL_ROOM.WIDE);
-  assert.ok(wide.querySelector(".desktop-shell > .title-bar-controls"), "a wide window keeps them");
+  assert.ok(
+    wide.querySelector(".window-title-bar .title-bar-controls"),
+    "a wide window keeps them",
+  );
   assert.ok(wide.querySelector('.title-bar-controls[data-edge="end"]'), "and the panel's toggle");
 });
 

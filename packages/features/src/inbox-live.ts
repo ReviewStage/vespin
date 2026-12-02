@@ -2,8 +2,10 @@
  * inbox-live.ts -- the inbox reads the desktop follows over Neon Realtime, each declared once (`live-read.ts`): what waits on the developer across the account, one plan's or one agent's inbox, and every item the account reaches; and the answers the held reads give, built from their rows.
  */
 
+import { readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
+  ACCOUNT_INBOX_OUTSIDE,
   ACCOUNT_INBOX_REPOSITORYLESS,
   type AccountFailedRun,
   type AccountInboxAnswer,
@@ -23,8 +25,10 @@ import {
   type InboxMessage,
   inboxAnswerFileSchema,
   inboxAnswersSchema,
+  inboxFileOfRow,
   inboxItemSchema,
   inboxMessageSchema,
+  inboxPictureSideSchema,
   inboxReadAskSchema,
   inboxThreadOrder,
   standingAsk,
@@ -62,6 +66,16 @@ function latestOrder<Key extends string>(key: Key) {
   ] as const;
 }
 
+/** The parts a poll of what waits is held on (`ACCOUNT_INBOX_READ`'s `heldOn`): every part but the tasks outside the list and their agents. */
+export const ACCOUNT_INBOX_HELD_ON = [
+  "items",
+  "taskless",
+  "tasks",
+  "automations",
+  "agents",
+  "failedRuns",
+] as const;
+
 /**
  * What waits on the developer across the account, as one live read
  * declares it, by the account (`inbox`): one part per part of the account
@@ -72,10 +86,21 @@ function latestOrder<Key extends string>(key: Key) {
  * for a released desktop (v0.22.0), which reads them, and keeps every part
  * but `agents`, whose decode strips it, so it sends the digest over those
  * (`olderParts`). This build reads none of the three. An item on no task, a
- * Manager's thread, waits in `items` with a null `taskId`, carried only to a
- * build that reads one (`HOSTED_API_VERSION` 6 on), which the service binds
- * as `taskless` from the headers the build names itself in, so the Dock
+ * Manager's thread, waits in `items` with a null `taskId`, so the Dock
  * counts it as a task's.
+ *
+ * Beside them, to a reader that asks (`ACCOUNT_INBOX_OUTSIDE`) past no
+ * digest, it carries the task list's own rows of each task `tasks` names
+ * that the live list holds not as of `liveSince`, which the service binds
+ * as the list does (`standsLive`), with every agent of each, as a read of
+ * one task outside the list answers it (`TASK_ROWS_READ`), so the reader
+ * draws them without reading each alone. Every other ask answers them
+ * empty, and a service before them none, so a reader keeps what it was
+ * carried rather than taking a later answer's empty rows in its place. The
+ * poll is held on the parts before them alone (`ACCOUNT_INBOX_HELD_ON`),
+ * which is the digest a released build sends, since its decode strips the
+ * two, and which a newer build sends too.
+ *
  * The service answers `unavailable` where its
  * deployment's Realtime is misconfigured, which the desktop answers by
  * asking again.
@@ -86,11 +111,16 @@ export const ACCOUNT_INBOX_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_REPOSITORYLESS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
-    taskless: LIVE_PARAM.SERVED,
+    [ACCOUNT_INBOX_OUTSIDE.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
+    liveSince: LIVE_PARAM.SERVED,
+    outsideCarried: LIVE_PARAM.SERVED,
   },
   query: {
     [ACCOUNT_INBOX_REPOSITORYLESS.QUERY]: EffectSchema.optionalKey(
       EffectSchema.Literal(ACCOUNT_INBOX_REPOSITORYLESS.INCLUDE),
+    ),
+    [ACCOUNT_INBOX_OUTSIDE.QUERY]: EffectSchema.optionalKey(
+      EffectSchema.Literal(ACCOUNT_INBOX_OUTSIDE.CARRY),
     ),
   },
   mode: LIVE_MODE.SNAPSHOT,
@@ -115,7 +145,12 @@ export const ACCOUNT_INBOX_READ = liveRead({
       key: "id",
       order: [["failedAt", ORDER.DESC]],
     }),
+    /** The task list's row of each task `tasks` names outside the live list, carried only to an ask for them; absent from a service before them. */
+    outsideTasks: liveRows({ ...TASK_LIST_READ.parts.tasks, optional: true }),
+    /** Every agent of those tasks, archived ones among them, as the task list's agents answer them; absent from a service before them. */
+    outsideAgents: liveRows({ ...TASK_LIST_READ.parts.agents, optional: true }),
   },
+  heldOn: ACCOUNT_INBOX_HELD_ON,
   olderParts: ["items", "taskless", "tasks", "automations", "failedRuns"],
 });
 
@@ -258,7 +293,8 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
   text: EffectSchema.String,
-  ask: EffectSchema.NullOr(inboxReadAskSchema),
+  /** The ask the message ends with; one this build cannot read reads as null, a message that asks nothing. */
+  ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
   /** The key the reader's own message was sent under; null on every other, and absent from a service before it. */
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -268,6 +304,9 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
 /** One file as its row carries it: the message that carried it, and where it stands among its files. */
 const inboxLiveFileSchema = EffectSchema.Struct({
   ...inboxAnswerFileSchema.fields,
+  /** A picture's size in pixels as its header states it; null for any other file and a picture kept before its size was, and absent from a service before it. */
+  width: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
+  height: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   messageId: EffectSchema.NullOr(EffectSchema.String),
   position: EffectSchema.NullOr(countedNumber),
 });
@@ -297,6 +336,8 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   /** Null where the reader set no reminder on the item; absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  /** The message the reader's reminder stands on; null where it stands on the item as a whole or none stands, and absent from a service before it. */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   /** The reminder under its name before the rename, carried for a desktop from before it; this build reads `remindAt`. */
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
@@ -374,7 +415,11 @@ function groupedBy<Row>(
     const key = keyOf(row);
 
     if (key === null) continue;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
+    const group = groups.get(key);
+
+    // Note that a group is pushed onto rather than copied, because a copy for each row made a long thread's grouping quadratic.
+    if (group === undefined) groups.set(key, [row]);
+    else group.push(row);
   }
 
   return groups;
@@ -384,7 +429,7 @@ function groupedBy<Row>(
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])
     .toSorted((one, other) => (one.position ?? Infinity) - (other.position ?? Infinity))
-    .map(({ attachmentId, name, mediaType }) => ({ attachmentId, name, mediaType }));
+    .map((file) => inboxFileOfRow(file));
 }
 
 /** A message as the wire carries it, the member named where their account stands, no files where it carried none, and its ask as it stands on the item, as the held read writes it. */
@@ -450,6 +495,7 @@ function inboxItemOfLiveRow(
     settledAt,
     markedUnread,
     remindAt,
+    remindMessageId,
     snoozedUntil: _snoozedUntil,
     ...item
   } = row;
@@ -482,6 +528,9 @@ function inboxItemOfLiveRow(
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),
     ...(remindAt === undefined || remindAt === null ? undefined : { remindAt }),
+    ...(remindMessageId === undefined || remindMessageId === null
+      ? undefined
+      : { remindMessageId }),
   };
 }
 
@@ -522,6 +571,8 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
   unread: EffectSchema.Boolean,
   /** When the reader's reminder on the item comes due, which a reminder moves without moving `updatedAt`; null where they set none, absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  /** The message the reader's reminder stands on, which moving it to another message changes without moving `remindAt`; null where none, absent from a service before it. */
+  remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   waitsOn: EffectSchema.String,
   messages: countedNumber,
   /** The item's workspace, carried for a desktop from before the inbox's channels were removed, which decodes a stamp without it as no stamp. */
@@ -543,9 +594,7 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
  * which the reader takes in place of what it holds of the item; a part's
  * `gone` names items alone. The settled items it carries are those changed
  * since `settledSince`, which the service binds from its clock. Items on
- * no task, of an agent on none, are carried only to a build that reads a
- * null `taskId` (`HOSTED_API_VERSION` 6 on), which the service binds as
- * `taskless` from the headers the build names itself in.
+ * no task, of an agent on none, are carried with a null `taskId`.
  */
 export const INBOX_ITEMS_READ = liveRead({
   name: LIVE_READ.INBOX_ITEMS,
@@ -554,7 +603,6 @@ export const INBOX_ITEMS_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_ITEMS.SINCE]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -572,9 +620,8 @@ export const INBOX_OLDER_PAGE_SIZE = 50;
 /**
  * One page of the account's settled inbox items the items read leaves out,
  * read once rather than followed, for an Inbox that lists items past what
- * `INBOX_ITEMS_READ` carries: those the account may read, on no task only
- * for a build that reads one (`taskless`), settled, and last changed,
- * settled, and brought back by the reader's reminder before `settledSince`,
+ * `INBOX_ITEMS_READ` carries: those the account may read, settled, whose
+ * last change, settling, and the reader's reminder all stand before `settledSince`,
  * which the service binds from its clock as the items read does and answers
  * beside the rows. They come the latest changed first (`updatedAt`, then
  * id), each whole as the items read answers it: its stamp, its row, and the
@@ -598,7 +645,6 @@ export const INBOX_OLDER_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
   },
@@ -641,8 +687,8 @@ export const INBOX_SEARCH_QUERY_MAX_CHARS = 200;
  * settled, which the list a client holds no longer carries. The rows are
  * read on the rules of who may read an item, a task, and an agent that
  * every read of them keeps, so one the account does not reach is never
- * answered. Items on no task, and their agents, are carried only to a build
- * that reads a null `taskId`, as `INBOX_ITEMS_READ` carries them. The service
+ * answered. Items on no task, and their agents, are carried as
+ * `INBOX_ITEMS_READ` carries them. The service
  * binds the items found itself (`found`), reading the query once. A query of
  * no words finds nothing; one longer than `INBOX_SEARCH_QUERY_MAX_CHARS` is
  * refused as an invalid request.
@@ -653,7 +699,6 @@ export const INBOX_SEARCH_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     query: LIVE_PARAM.TEXT,
-    taskless: LIVE_PARAM.SERVED,
     found: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,

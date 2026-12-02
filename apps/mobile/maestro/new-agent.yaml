@@ -15,10 +15,13 @@ appId: dev.vespin.ios
     file: subflows/tab.yaml
     env:
       TAB: Tasks
-- scrollUntilVisible:
-    element: "Teammate invitations"
-    direction: DOWN
-- tapOn: "Teammate invitations"
+# Note that the row is reached through `open-row.yaml`, since an iPad's
+# Tasks list is a column beside the page and a scroll at the window's middle
+# never moves it, and the row stands below the column's fold.
+- runFlow:
+    file: subflows/open-row.yaml
+    env:
+      ROW: "Teammate invitations"
 # Note that the page is waited for before the scroll, since a scroll that
 # finds nothing yet swipes, and that swipe flung the page past its Agents.
 - assertVisible: "Created by .*"
@@ -53,7 +56,38 @@ appId: dev.vespin.ios
 - assertVisible: ".*Sonnet 5.5"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-models
+# A pick of GPT-6.1 Sol, which the fixture lists at a fast and an Ultrafast
+# version, stands Speed in Fast's place, as the panel's menu does; Sonnet,
+# which it lists no fast version of, grays Fast out with why. Note that a
+# compact window's sheet, which has Done, is drawn up to its full height
+# first, because at half height GPT-6.1 Sol stands below the iPhone's fold,
+# where the whole tree still counts it visible, and the tap there landed off
+# the sheet and closed it (run 46435564582). It is then scrolled to by what
+# stands on screen, which a short window needs.
+- runFlow:
+    when:
+      visible: "Done"
+    commands:
+      - runFlow:
+          file: subflows/full-sheet.yaml
+      - scrollUntilVisible:
+          element: ".*GPT-6.1 Sol"
+          direction: DOWN
+- tapOn: ".*GPT-6.1 Sol"
+- runFlow:
+    when:
+      notVisible: "Speed"
+    commands:
+      - runFlow:
+          file: subflows/scroll-to.yaml
+          env:
+            ELEMENT: "Speed"
+            DIRECTION: UP
+- assertVisible: "Speed"
+- waitForAnimationToEnd
+- takeScreenshot: new-agent-speed
 - tapOn: ".*Sonnet 5.5"
+- assertVisible: "No fast version of Sonnet 5.5"
 - waitForAnimationToEnd
 # Note that the popover's tap off comes first, so it never follows the sheet's Done and lands on the page behind.
 - runFlow:
@@ -67,6 +101,7 @@ appId: dev.vespin.ios
       visible: "Done"
     commands:
       - tapOn: "Done"
+- assertNotVisible: "Effort"
 - assertVisible: "Sonnet 5.5.*"
 - waitForAnimationToEnd
 - takeScreenshot: new-agent-picked

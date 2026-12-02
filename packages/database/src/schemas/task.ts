@@ -24,6 +24,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
 
@@ -92,6 +93,18 @@ export const task = pgTable(
      * it with them.
      */
     assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
+    /**
+     * The Manager the task is under, apart from its human assignee: an agent
+     * of kind `manager` on no task, of the task's workspace, unarchived as
+     * it was written (`task-store.ts`'s `managerAdmitted`); null for a task
+     * under none. A Manager archived later stays on its tasks, as a member
+     * who left stays assigned, until someone clears or changes it, and a task
+     * moved to another workspace lets it go. Deleting the Manager's row lets
+     * the task go with none.
+     */
+    managerAgentId: uuid("manager_agent_id").references((): AnyPgColumn => agentTable.id, {
+      onDelete: "set null",
+    }),
     /**
      * Who made the task, apart from the member it was made for (`user_id`):
      * that member by hand (`developer`, every task from before this column),
@@ -170,6 +183,8 @@ export const task = pgTable(
     uniqueIndex("task_organization_number").on(table.organizationId, table.number),
     // A workspace's tasks assigned to one member, and that member leaving letting each of them go.
     index("task_organization_assignee").on(table.organizationId, table.assigneeId),
+    // A workspace's tasks under one Manager, and that Manager's delete letting each of them go.
+    index("task_organization_manager").on(table.organizationId, table.managerAgentId),
     // A task's children, and its delete letting each of them go.
     index("task_parent").on(table.parentTaskId).where(sql`${table.parentTaskId} is not null`),
     check("task_parent_not_self", sql`${table.parentTaskId} <> ${table.id}`),

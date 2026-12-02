@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
+import { FAILURE_FACT } from "@repo/features/failure-facts";
 import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { SlackListedChannel } from "@repo/features/slack-bot-wire";
 import { TASK_CALL_FAILURE, TASKS_READ } from "@repo/features/tasks-view";
@@ -258,11 +259,15 @@ it.effect(
       service.experimentAnswered = Deferred.await(answered);
 
       const turning = yield* Effect.forkChild(
-        act("WORKSPACE_EXPERIMENT_SET", { workspaceId: ACME.id, experiment: "memory", on: true }),
+        act("WORKSPACE_EXPERIMENT_SET", {
+          workspaceId: ACME.id,
+          experiment: "reply-buttons",
+          on: true,
+        }),
       );
 
       yield* settled;
-      const drawn = { experiment: "memory", on: true, changedAt: 0 };
+      const drawn = { experiment: "reply-buttons", on: true, changedAt: 0 };
       assert.deepEqual(last()?.workspaces, [
         PERSONAL,
         { ...ACME, experiments: [{ ...drawn, changedBy: { id: "user-dana", name: "Dana" } }] },
@@ -279,6 +284,31 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect("a workspace's experiment turned on asks the models again as the follow answers it", () =>
+  Effect.gen(function* () {
+    const service = fakeService([]);
+    service.memberships = [PERSONAL, ACME];
+    let modelsAsked = 0;
+
+    const { act, call, settled } = yield* subject(service, {
+      modelsMoved: Effect.sync(() => {
+        modelsAsked += 1;
+      }),
+    });
+
+    yield* call("TASKS_REFRESH", undefined);
+    yield* settled;
+    assert.equal(modelsAsked, 0, "the follow's first answer moves nothing");
+    yield* act("WORKSPACE_EXPERIMENT_SET", {
+      workspaceId: ACME.id,
+      experiment: "gemini",
+      on: true,
+    });
+    yield* settled;
+    assert.equal(modelsAsked, 1);
+  }),
 );
 
 it.effect(
@@ -1553,6 +1583,28 @@ it.effect(
       yield* settled;
 
       assert.deepEqual(heldTokenRepositories(pushed).at(-1), { [ACME.id]: { rows: after } });
+    }),
+);
+
+it.effect(
+  "a workspace's token repositories the service did not answer stand failed with what failed beneath them",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      const cause = { _tag: FAILURE_FACT.HOSTED_UNANSWERED, status: 504 } as const;
+      Object.assign(service.workspaces, {
+        tokenRepositories: () =>
+          Effect.succeed({ ok: false as const, failure: WORKSPACE_CALL_FAILURE.UNANSWERED, cause }),
+      });
+      const { workspaces, pushed, settled } = yield* subject(service);
+
+      yield* workspaces.acts.WORKSPACE_TOKEN_REPOSITORIES_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+
+      // Note that the window reports a read's failure by these facts, so a read the network cut off is never reported as a bare unread.
+      assert.deepEqual(heldTokenRepositories(pushed).at(-1), {
+        [ACME.id]: { failed: true, cause },
+      });
     }),
 );
 

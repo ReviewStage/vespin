@@ -25,7 +25,7 @@ import {
   RESET_CREDIT_OUTCOME,
   type ResetCreditOutcome,
 } from "@repo/features/provider-key-wire";
-import { DateTime, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Record as EffectRecord, Option, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { handWaitedTurnsOn } from "../agents/coder-host/steer.js";
@@ -51,8 +51,7 @@ const OUTCOME_OF_CODE = {
 } as const satisfies Record<string, ResetCreditOutcome>;
 
 const ConsumeAnswerSchema = Schema.Struct({
-  // SAFETY: Object.keys of a literal const object answers exactly its keys.
-  code: Schema.Literals(Object.keys(OUTCOME_OF_CODE) as (keyof typeof OUTCOME_OF_CODE)[]),
+  code: Schema.Literals(EffectRecord.keys(OUTCOME_OF_CODE)),
 });
 
 /** The outcomes after which no limit stands on the plan. */

@@ -26,6 +26,7 @@
  * screen's own.
  */
 
+import { inboxRowOf } from "@repo/features/inbox-digest";
 import {
   holderWorkspaceId,
   type InboxAnyHolder,
@@ -36,19 +37,33 @@ import {
   inboxWaitingKept,
   NO_INBOX_WAITING,
 } from "@repo/features/inbox-list-model";
+import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
   answerKeeper,
   inboxGroupsIn,
+  selectInboxBeyondFeed,
+  selectInboxHeldBeyondFeed,
   selectInboxHoldings,
+  selectInboxOlder,
   selectInboxReader,
 } from "@repo/host/app-state-reads";
-import { INBOX_ATTENTION, type InboxReach, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
-import { heldValue, useHeldValue } from "@repo/ui-native";
+import {
+  INBOX_ATTENTION,
+  INBOX_REACH,
+  type InboxReach,
+  inboxHoldingsAt,
+  inboxHoldingsOfRows,
+  openedBy,
+  type PlacedInboxRow,
+} from "@repo/host/inbox-rows";
+import { type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -57,9 +72,10 @@ import {
   useState,
 } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useTaskListCollections, useTaskListRowsOf } from "../host/host-provider.js";
+
 import { LAUNCH_PHASE, noteLaunchPhase } from "../launch-phases.js";
-import { useInboxRows } from "./inbox-rows.js";
+import { useAgentRowsOf, useTaskRowsOf } from "../tasks/task-windows.js";
+import { useInboxRow, useInboxRows, useInboxRowsPlace } from "./inbox-rows.js";
 import { useSendsDrawnOnRows } from "./use-thread-answer.js";
 
 /** No holder grouped: what a read before the document lands answers. */
@@ -74,11 +90,16 @@ const NO_HOLDERS: readonly string[] = [];
 /** The holders the Inbox's items stand under, each item as its row, and whether they were read: the document landed and, where the phone keeps the items on disk, the query of them answered. */
 interface InboxGroupsRead {
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+  /** The same holders with the items past the feed the reach draws beside their own (`inboxHoldingsAt`), the older items All read and those a search found, which nothing counts; the very `groups` where none stands. */
+  readonly listed: readonly InboxGroup<InboxAnyHolder>[];
   readonly read: boolean;
 }
 
 /** None grouped, and none read yet. */
-const NOT_READ: InboxGroupsRead = { groups: NO_GROUPS, read: false };
+const NOT_READ: InboxGroupsRead = { groups: NO_GROUPS, listed: NO_GROUPS, read: false };
+
+/** An older item as a fixture run's whole holdings hold it: as it is. */
+const asWhole = (item: InboxItem): InboxItem => item;
 
 /** The tasks and agents `holdings` names as holding items, each read by its id from the task list's collections, as the grouping looks them up. */
 function useHoldersListed(
@@ -86,8 +107,6 @@ function useHoldersListed(
     | { readonly tasks: readonly { readonly taskId: string }[]; readonly agents: object }
     | undefined,
 ) {
-  const { tasks, agents } = useTaskListCollections();
-
   const holders = useMemo(
     () => holdings?.tasks.map(({ taskId }) => taskId) ?? NO_HOLDERS,
     [holdings],
@@ -100,37 +119,97 @@ function useHoldersListed(
 
   // Note that only the tasks holding items are read, which is all the grouping looks up, so a task that holds none moving, as a working agent's turn moves its task, groups nothing again.
   return {
-    listed: useTaskListRowsOf(tasks, holders),
-    listedAgents: useTaskListRowsOf(agents, agentHolders),
+    listed: useTaskRowsOf(holders),
+    listedAgents: useAgentRowsOf(agentHolders),
   };
+}
+
+/**
+ * What the host holds past the feed that a screen reading `reach` may list:
+ * under All the older items it read, beside the items `place`'s search
+ * found where a search asks; for a thread opened by its id, those and every
+ * place's found items, so a thread a search found opens as it was listed;
+ * and the older items alone at any other reach, which draws none of them
+ * (`inboxHoldingsAt`), since an item past the feed is settled long ago and
+ * no scope but All lists one. Never none, since the grouping waits on it.
+ */
+function beyondFeedAt(
+  state: AppStateSnapshot,
+  reach: InboxReach | undefined,
+  place: InboxSearchPlace | undefined,
+): AppInboxItems {
+  const older = selectInboxOlder(state);
+
+  if (reach?.kind === INBOX_REACH.WHOLE && place !== undefined)
+    return selectInboxBeyondFeed(state, { older: true, place }) ?? older;
+
+  if (reach !== undefined && openedBy(reach) !== undefined)
+    return selectInboxHeldBeyondFeed(state) ?? older;
+
+  return older;
 }
 
 /**
  * The holders of the Inbox's items in the workspace `workspaceId` names, as
  * the list model groups them (`inboxGroupsIn`), each item as its row, as far
  * as `reach` reads where they are kept on disk; every workspace's where none
- * is named; none, and nothing read, where `reach` is none. Grouped again only
- * as the feed, what holds items, or a task holding items moves.
+ * is named; none, and nothing read, where `reach` is none. Where `place`
+ * names a search asking the service, All lists the items it found too, never
+ * counting them (`beyondFeedAt`). Grouped again only as the feed, what holds
+ * items, or a task holding items moves.
  */
 function useGroupsOf(
   workspaceId: string | undefined,
   reach: InboxReach | undefined,
+  place?: InboxSearchPlace | undefined,
+): InboxGroupsRead {
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const rows = useInboxRows(told?.stored === true ? reach : undefined);
+
+  return useGroupsOfRows(workspaceId, reach, rows, place);
+}
+
+/**
+ * The holders `useGroupsOf` groups, of `rows` where the phone keeps the
+ * Inbox on disk and of the document's whole items otherwise; none, and
+ * nothing read, where `reach` is none or the kept rows are not read yet;
+ * under All, the items `place`'s search found beside them (`beyondFeedAt`).
+ */
+function useGroupsOfRows(
+  workspaceId: string | undefined,
+  reach: InboxReach | undefined,
+  rows: readonly PlacedInboxRow[] | undefined,
+  place?: InboxSearchPlace | undefined,
 ): InboxGroupsRead {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const stored = told?.stored === true;
-  const rows = useInboxRows(stored ? reach : undefined);
 
-  // Note that a kept phone's items are its rows, and a fixture run's the document's whole, each grouped the same way.
-  const kept = useMemo(
-    () =>
-      reach === undefined || told?.stored !== true || rows === undefined
-        ? undefined
-        : inboxHoldingsOfRows(rows, told),
-    [reach, told, rows],
+  const beyond = useCallback(
+    (state: AppStateSnapshot) => beyondFeedAt(state, reach, place),
+    [reach, place],
   );
 
-  const whole = reach === undefined || stored ? undefined : told;
-  const { listed, listedAgents } = useHoldersListed(kept ?? whole);
+  const { data: older } = useQuery({ ...appStateQuery, select: beyond });
+
+  // Note that a kept phone's items are its rows, the older ones laid in as rows too, and a fixture run's the document's whole, each grouped the same way, the older items listed alone and counted nowhere (`inboxHoldingsAt`).
+  const kept = useMemo(
+    () =>
+      reach === undefined || told?.stored !== true || rows === undefined || older === undefined
+        ? undefined
+        : inboxHoldingsAt(inboxHoldingsOfRows(rows, told), reach, older, inboxRowOf),
+    [reach, told, rows, older],
+  );
+
+  const whole = useMemo(
+    () =>
+      reach === undefined || told === undefined || stored || older === undefined
+        ? undefined
+        : inboxHoldingsAt(told, reach, older, asWhole),
+    [reach, told, stored, older],
+  );
+
+  // Note that the tasks and agents read are those the older items stand on too, which hold every one the feed's do.
+  const { listed, listedAgents } = useHoldersListed(kept?.listed ?? whole?.listed);
   const read = kept !== undefined || whole !== undefined;
 
   // Note that the launch notes when a screen first grouped the Inbox, so `app:ready` says how much of its wait came after.
@@ -138,14 +217,40 @@ function useGroupsOf(
     if (read) noteLaunchPhase(LAUNCH_PHASE.INBOX);
   }, [read]);
 
+  // Note that the launch notes when the document first said the Inbox is kept, and when the kept rows were first read, so `app:ready` says whether its wait was the host's word or the disk's.
+  const rowsRead = stored && rows !== undefined;
+
+  useEffect(() => {
+    if (stored) noteLaunchPhase(LAUNCH_PHASE.KEPT_TOLD);
+  }, [stored]);
+
+  useEffect(() => {
+    if (rowsRead) noteLaunchPhase(LAUNCH_PHASE.KEPT_ROWS);
+  }, [rowsRead]);
+
   return useMemo(() => {
-    if (kept !== undefined)
-      return { groups: inboxGroupsIn(kept, listed, workspaceId, listedAgents), read: true };
+    if (kept !== undefined) {
+      const groups = inboxGroupsIn(kept.counted, listed, workspaceId, listedAgents);
+
+      return {
+        groups,
+        listed:
+          kept.listed === kept.counted
+            ? groups
+            : inboxGroupsIn(kept.listed, listed, workspaceId, listedAgents),
+        read: true,
+      };
+    }
 
     if (whole === undefined) return NOT_READ;
+    const groups = inboxRowGroups(inboxGroupsIn(whole.counted, listed, workspaceId, listedAgents));
 
     return {
-      groups: inboxRowGroups(inboxGroupsIn(whole, listed, workspaceId, listedAgents)),
+      groups,
+      listed:
+        whole.listed === whole.counted
+          ? groups
+          : inboxRowGroups(inboxGroupsIn(whole.listed, listed, workspaceId, listedAgents)),
       read: true,
     };
   }, [kept, whole, listed, workspaceId, listedAgents]);
@@ -184,7 +289,8 @@ function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): In
 
   const groups = held.all.groups.filter((group) => holderWorkspaceId(group.holder) === workspaceId);
 
-  const read = { groups, read: held.all.read };
+  // Note that what asks for attention lays no older item beside its own, so its listed holders are its groups.
+  const read = { groups, listed: groups, read: held.all.read };
   // Note that a workspace's share is made once, the first time a screen asks, and held beside the read it was made from.
   held.inWorkspace.set(workspaceId, read);
 
@@ -201,6 +307,19 @@ function inWorkspaceOf(held: AttentionHeld, workspaceId: string | undefined): In
  */
 export function InboxAttentionProvider({ children }: { readonly children: ReactNode }) {
   const [store] = useState(() => heldValue(ATTENTION_UNREAD));
+  // Note that the read stands again on each collection the kind's rows are made in, since it outlives a sign-out, and TanStack DB refuses a live query reading the next account's collection under the name the last one's had (`useInboxRowsPlace`).
+  const place = useInboxRowsPlace();
+
+  return (
+    <InboxAttention.Provider value={store}>
+      <InboxAttentionRead key={place} store={store} />
+      {children}
+    </InboxAttention.Provider>
+  );
+}
+
+/** The read `InboxAttentionProvider` holds, written to `store` as it moves; it draws nothing. */
+function InboxAttentionRead({ store }: { readonly store: HeldValue<AttentionHeld> }) {
   const all = useGroupsOf(undefined, INBOX_ATTENTION);
   // Note that what waits is counted over the reader's sends standing too, so a reply out takes its thread off the counts at once, as the Inbox's own rows draw it.
   const drawn = useSendsDrawnOnRows(all.groups);
@@ -225,7 +344,7 @@ export function InboxAttentionProvider({ children }: { readonly children: ReactN
     return () => clearTimeout(timer);
   }, [store, all, drawn, readerId, dueTurns]);
 
-  return <InboxAttention.Provider value={store}>{children}</InboxAttention.Provider>;
+  return null;
 }
 
 /**
@@ -249,21 +368,40 @@ export function useInboxGroupsIn(
  * The same holders (`useInboxGroupsIn`), with whether they were read, so a
  * screen tells none read yet from none held, as a thread opened by its id
  * must before it says the thread is missing. What asks for attention is the
- * app's one read (`InboxAttentionProvider`); any other reach the screen's own.
+ * app's one read (`InboxAttentionProvider`); any other reach the screen's own,
+ * which under All lists the items `place`'s search found as well.
  */
 export function useInboxGroupsRead(
   workspaceId: string | undefined,
   reach: InboxReach = INBOX_ATTENTION,
+  place?: InboxSearchPlace | undefined,
 ): InboxGroupsRead {
   const store = useContext(InboxAttention);
   const shared = reach === INBOX_ATTENTION && store !== UNSHARED;
-  const own = useGroupsOf(workspaceId, shared ? undefined : reach);
+  const own = useGroupsOf(workspaceId, shared ? undefined : reach, place);
 
   const held = useHeldValue(store, (attention) =>
     shared ? inWorkspaceOf(attention, workspaceId) : undefined,
   );
 
   return held ?? own;
+}
+
+/**
+ * The holder of the one thread `id` names, grouped as a screen's read of
+ * `reach` groups it (`useInboxGroupsRead`), from its row as the kind's
+ * collection holds it now (`useInboxRow`), so a thread the list drew is
+ * drawn in its screen's first frame rather than once that screen's own read
+ * of `reach` answers; nothing read where the phone keeps no Inbox on disk or
+ * the collection holds no such row, as for a thread a link or a
+ * notification opens that no list loaded.
+ */
+export function useInboxThreadRowRead(id: string | undefined, reach: InboxReach): InboxGroupsRead {
+  const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
+  const row = useInboxRow(told?.stored === true ? id : undefined);
+  const rows = useMemo(() => (row === undefined ? undefined : [row]), [row]);
+
+  return useGroupsOfRows(undefined, rows === undefined ? undefined : reach, rows);
 }
 
 /**
@@ -289,15 +427,33 @@ export function useInboxWaiting(workspaceId: string | undefined): InboxWaiting {
 
 /**
  * The same holders (`useInboxGroupsIn`) with their whole items, threads
- * and all, where the document holds them, as a fixture run's does; none
+ * and all, where the document holds them, as a fixture run's does, with the
+ * items past the feed `reach` draws beside them, as the rows list them; none
  * where the phone keeps them on disk, whose threads are read from their
  * messages as one opens (`useThreadMessages`).
  */
 export function useInboxWholeGroupsIn(
   workspaceId: string | undefined,
+  reach: InboxReach = INBOX_ATTENTION,
 ): readonly InboxGroup<InboxAnyHolder, InboxItem>[] {
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
-  const holdings = told?.stored === true ? undefined : told;
+
+  // Note that what lies past the feed is read as the rows read it (`beyondFeedAt`), so a thread a search found opens whole by its id, a Manager's on no task among them.
+  const beyond = useCallback(
+    (state: AppStateSnapshot) => beyondFeedAt(state, reach, undefined),
+    [reach],
+  );
+
+  const { data: older } = useQuery({ ...appStateQuery, select: beyond });
+
+  const holdings = useMemo(
+    () =>
+      told === undefined || told.stored === true || older === undefined
+        ? undefined
+        : inboxHoldingsAt(told, reach, older, asWhole).listed,
+    [told, reach, older],
+  );
+
   const { listed, listedAgents } = useHoldersListed(holdings);
 
   return useMemo(

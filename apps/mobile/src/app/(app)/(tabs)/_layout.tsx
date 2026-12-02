@@ -1,4 +1,4 @@
-// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Inbox with its count, Tasks, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window over a conversation or while the Inbox stands in Select mode. An iPad stands the place its sidebar picked, with no tabs.
+// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window over a conversation or while the Inbox stands in Select mode. An iPad stands the place its sidebar picked, with no tabs.
 
 import {
   IOS_TAB,
@@ -17,9 +17,10 @@ import { useQuickActionRouting } from "expo-quick-actions/router";
 import { Slot, usePathname, useRouter, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useState } from "react";
+import { useAccountFiles } from "../../../account-files.js";
 import { useInboxChoosingOn } from "../../../inbox/inbox-choosing.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
-import { useInboxBadge } from "../../../inbox/use-inbox.js";
+import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
 import { useMemberPicturesFollow } from "../../../member-pictures.js";
 import { useNewTaskAfterSetup } from "../../../setup/setup-place.js";
 import { APP_SIDEBAR, useSidebarChoiceLapse } from "../../../sidebar-shown.js";
@@ -70,16 +71,26 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // Note that nothing here draws the bar: the system draws it in Liquid Glass
 // and minimizes it as a list scrolls down. Every tab keeps its label in any window, as Apple's own
 // apps do, since a bar of icons alone read as empty. The selected tab is tinted in the brand's copper,
-// and the Inbox carries the panel's count of what waits on you, hidden at
+// and Activity, the Inbox's tab under a bell, its route still `(inbox)` so
+// links, Handoff, the widget and a push open it as before, carries the
+// panel's count of what waits on you, hidden at
 // none, its fill the attention fill, the light copper in either theme, since
 // the system's white figures read at under 3:1 on the dark theme's accent,
 // counted on the same threads the Inbox lists. Search is the system's search
 // tab (`role="search"`), which the system stands on its own round glass at the
-// bar's trailing end. Note that the bar holds no round + for New task, which
+// bar's trailing end, and which keeps its field as it was left, as Apple's
+// search tabs do: expo-router turns on UIKit's `automaticallyActivatesSearch`,
+// which raised the keyboard at every tap, so it is turned off here, and
+// `prominent` keeps Search on its own glass on iOS 27, where UIKit detaches a
+// search tab only while that activation is on (iOS 26 detaches it always, and
+// takes no `prominent`). Note that the bar holds no round + for New task, which
 // held that round slot on iOS 27 and pushed Search in among the tabs, where
 // four labeled tabs left the Inbox's count under the selected tab's glass
-// (the developer, Nov 24, 2026); New task is the compose button on every tab
-// root's bar instead (`useComposeAction`), as Mail and Messages stand it.
+// (the developer, Nov 24, 2026); New task floats over the bar instead, as a
+// round of the system's glass at the trailing foot of Home's, DMs' and
+// Activity's own lists (`NewTaskFloatingAction`, round 4), as Slack stands
+// its compose over its tabs, and stays the compose on Search's and
+// Automations' bars (`useComposeAction`).
 //
 // The bar is `sidebarAdaptable` on an iPhone, as Apple's tab sidebar
 // guidance has it: folded, iOS 27 stands the Duo's tabs as a glass rail on
@@ -96,7 +107,7 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // Pinned, Following, and the member's sections as groups atop its list.
 // Tabs stay mounted across a fold, a rotation, or a resize, so each keeps
 // the open thread or task.
-// Each tab carries an id of its own (`inbox-tab`, `tasks-tab`, `automations-tab`, `search-tab`),
+// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `automations-tab`, `search-tab`),
 // since a list's title, a back button, and a split view's search field
 // share their names, and a flow taps a tab by it.
 //
@@ -121,6 +132,8 @@ function useTabsKept(): readonly string[] {
   useKeepInboxShown(useInboxShown());
   // The members of the workspace the phone works in, whose pictures every face reads, followed once for every tab.
   useMemberPicturesFollow();
+  // The pictures and files kept for another account let go as this one signs in, however it came to.
+  useAccountFiles();
   useSidebarChoiceLapse();
   // New task over the app setup's Finish just let in, where the workspace reaches a repository.
   useNewTaskAfterSetup();
@@ -149,9 +162,9 @@ function PlacesSlot() {
   const router = useRouter();
   const onInbox = iosTabOfGroup(tabGroupOf(segments)) === IOS_TAB.INBOX;
 
-  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it; it is heard once a sheet over it, such as Settings, has gone, as the route under the sheet comes back to stand.
+  // Note that the Inbox turned off while it stands gives way to Tasks, as the iPhone's tab bar moves off a tab it hides, since the sidebar no longer offers it: by the same navigation the sidebar's Tasks row makes, heard only while a place's own route is focused, so never under a sheet such as Settings, only once it has gone.
   useEffect(() => {
-    if (!inboxShown && onInbox) router.replace(SPLIT_TAB.TASKS);
+    if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
   }, [inboxShown, onInbox, router]);
 
   return <Slot />;
@@ -161,7 +174,7 @@ function PlacesSlot() {
 function AppTabs() {
   const colors = useColors();
   const inboxShown = useInboxShown();
-  const waiting = useInboxBadge();
+  const waiting = useInboxTabBadge();
   const segments = useTabsKept();
   const iconOnly = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const pathname = usePathname();
@@ -191,11 +204,11 @@ function AppTabs() {
       <NativeTabs.Trigger
         name="(inbox)"
         hidden={!inboxShown}
-        accessibilityLabel="Inbox"
-        testID="inbox-tab"
+        accessibilityLabel="Activity"
+        testID="activity-tab"
       >
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
-        <NativeTabs.Trigger.Label>Inbox</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
+        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
         {/* Note that the badge is left out at none rather than marked hidden, since NativeTabs draws a badge that holds a value whatever its hidden says. */}
         {waiting === 0 ? null : (
           <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
@@ -216,6 +229,8 @@ function AppTabs() {
       <NativeTabs.Trigger
         name="(search)"
         role="search"
+        disableAutomaticSearchActivation
+        prominent
         accessibilityLabel="Search"
         testID="search-tab"
       >

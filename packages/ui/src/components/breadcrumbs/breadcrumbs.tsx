@@ -50,7 +50,9 @@ import { useCrumbFold } from "./crumb-fold.js";
  * Two looks: a bar's path in the caption type, every crumb a quiet pill
  * that narrows by its share, fading out at its end, the current one last of
  * all; and a toolbar's heading, a way back then the page's name in the
- * bar title type.
+ * bar title type, whose crumbs give way before the page's name does, their
+ * words cut down to their glyph and never past it, so the name and what
+ * stands beside it in the bar stay whole.
  *
  * A path may end on what its caller draws in a last crumb's place (`end`),
  * behind its chevron: a toolbar's heading ends on the page's own name as a
@@ -123,7 +125,7 @@ const LOOK = {
   [BREADCRUMBS_VARIANT.TITLE]: {
     nav: "text-muted-foreground",
     list: "gap-breadcrumb-gap",
-    item: "flex-none gap-breadcrumb-gap",
+    item: "min-w-control flex-[0_1000_auto] gap-breadcrumb-gap",
     wordsItem: "min-w-0 flex-initial gap-breadcrumb-gap",
     separator: "flex-none items-center [&>svg]:size-breadcrumb-title-chevron",
     words: "text-toolbar-title font-toolbar-title",

@@ -17,6 +17,7 @@ import { getTestDB } from "../../testing/index.js";
 import {
   accountExperimentOn,
   readAccountAccess,
+  readAccountCredit,
   readAccountPreferences,
   writeAccountPreferences,
 } from "../account-store.js";
@@ -32,7 +33,8 @@ import {
  * chapters model, which reads as Haiku until the account chooses and for a
  * stored value no build lists any more. The diff display's choices are
  * read back through their settings' guards, so a theme no build lists any
- * more reads as none. The role is read off the account's own row and no
+ * more reads as none. The role, and the name and address a note to the
+ * founders is signed with, are read off the account's own row and no
  * other's.
  *
  * Synthetic accounts throughout.
@@ -61,42 +63,42 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
       const userId = yield* openAccount;
 
       const turnedOn = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: true },
+        experiments: { [EXPERIMENT.TURN_CHANGES]: true },
       });
 
-      assert.deepEqual(turnedOn.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(turnedOn.experiments, { [EXPERIMENT.TURN_CHANGES]: true });
 
       // An empty patch asks nothing of what stood.
       const untouched = yield* writeAccountPreferences(userId, { experiments: {} });
-      assert.deepEqual(untouched.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(untouched.experiments, { [EXPERIMENT.TURN_CHANGES]: true });
 
       yield* writeAccountPreferences(userId, { preferences: {} });
       const afterShared = yield* readAccountPreferences(userId);
-      assert.deepEqual(afterShared?.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(afterShared?.experiments, { [EXPERIMENT.TURN_CHANGES]: true });
 
       const turnedOff = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: false },
+        experiments: { [EXPERIMENT.TURN_CHANGES]: false },
       });
 
-      assert.deepEqual(turnedOff.experiments, { [EXPERIMENT.MEMORY]: false });
+      assert.deepEqual(turnedOff.experiments, { [EXPERIMENT.TURN_CHANGES]: false });
     }),
   );
 
   it.effect("a stored key no build lists any more reads as nothing, and the rest still reads", () =>
     Effect.gen(function* () {
       const userId = yield* openAccount;
-      yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
+      yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } });
       const db = yield* Database;
       yield* db
         .update(accountPreference)
         // A key written by a build that listed an experiment this one no longer does.
         .set({
-          experiments: sql`${JSON.stringify({ [EXPERIMENT.MEMORY]: true, graduated: true })}::jsonb`,
+          experiments: sql`${JSON.stringify({ [EXPERIMENT.TURN_CHANGES]: true, graduated: true })}::jsonb`,
         })
         .where(eq(accountPreference.userId, userId));
 
       const read = yield* readAccountPreferences(userId);
-      assert.deepEqual(read?.experiments, { [EXPERIMENT.MEMORY]: true });
+      assert.deepEqual(read?.experiments, { [EXPERIMENT.TURN_CHANGES]: true });
     }),
   );
 
@@ -123,7 +125,7 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
       const userId = yield* openAccount;
 
       const written = yield* writeAccountPreferences(userId, {
-        experiments: { [EXPERIMENT.MEMORY]: true },
+        experiments: { [EXPERIMENT.TURN_CHANGES]: true },
       });
 
       assert.equal(written.updatedAt, undefined);
@@ -136,14 +138,23 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
     () =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: true } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), true);
-        assert.equal(yield* accountExperimentOn(yield* openAccount, EXPERIMENT.SKILLS), false);
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.SKILLS]: false } });
-        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.SKILLS), false);
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.TURN_CHANGES]: true },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: true },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), true);
+        assert.equal(
+          yield* accountExperimentOn(yield* openAccount, EXPERIMENT.REWIND_FILES),
+          false,
+        );
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.REWIND_FILES]: false },
+        });
+        assert.equal(yield* accountExperimentOn(userId, EXPERIMENT.REWIND_FILES), false);
       }),
   );
 
@@ -151,12 +162,12 @@ it.layer(getTestDB())("the account store's experiments", (it) => {
     Effect.gen(function* () {
       const owner = yield* openAccount;
       const other = yield* openAccount;
-      yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.MEMORY]: true } });
+      yield* writeAccountPreferences(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } });
       yield* writeAccountPreferences(other, { preferences: {} });
 
       assert.deepEqual((yield* readAccountPreferences(other))?.experiments, {});
       assert.deepEqual((yield* readAccountPreferences(owner))?.experiments, {
-        [EXPERIMENT.MEMORY]: true,
+        [EXPERIMENT.TURN_CHANGES]: true,
       });
     }),
   );
@@ -246,7 +257,9 @@ it.layer(getTestDB())("the account store's chapters model", (it) => {
         assert.equal(chosen.updatedAt, undefined);
 
         yield* writeAccountPreferences(userId, { preferences: {} });
-        yield* writeAccountPreferences(userId, { experiments: { [EXPERIMENT.MEMORY]: true } });
+        yield* writeAccountPreferences(userId, {
+          experiments: { [EXPERIMENT.TURN_CHANGES]: true },
+        });
         assert.equal((yield* readAccountPreferences(userId))?.chaptersModel, CHAPTERS_MODEL.OPUS);
 
         const other = yield* openAccount;
@@ -305,6 +318,19 @@ it.layer(getTestDB())("the account store's access", (it) => {
       const nothing = { role: undefined, supportAccessUntil: undefined };
       assert.deepEqual(yield* readAccountAccess(userId), nothing);
       assert.deepEqual(yield* readAccountAccess(`user-${randomUUID()}`), nothing);
+    }),
+  );
+
+  it.effect("reads the credit off the account's own row, and nothing for no such account", () =>
+    Effect.gen(function* () {
+      const userId = yield* openAccount;
+      yield* openAccount;
+
+      assert.deepEqual(yield* readAccountCredit(userId), {
+        name: "Test User",
+        email: `${userId}@app.test`,
+      });
+      assert.equal(yield* readAccountCredit(`user-${randomUUID()}`), undefined);
     }),
   );
 });

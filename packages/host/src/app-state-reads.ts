@@ -62,6 +62,7 @@ import {
   type AppInboxItems,
   type AppManagerChat,
   type AppMemories,
+  type AppState,
   type AppStateDelivery,
   type AppStateRead,
   type AppStateSnapshot,
@@ -266,6 +267,10 @@ export const selectPortForwarding = (state: AppStateSnapshot) => state.portForwa
 export const selectMirrors = (state: AppStateSnapshot) => state.mirrors;
 export const selectVoiceCall = (state: AppStateSnapshot) => state.voiceCall;
 
+/** The Manager chat threads the account is in, their newest page as the host follows it for it (`ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW`); none until read. */
+export const selectManagerThreads = (accountId: string) => (state: AppStateSnapshot) =>
+  state[LIVE_READ.MANAGER_THREADS][accountId];
+
 /** The apps the account let in over MCP, the command-line tool's sign-in among them, as the host follows them for it; none until read. */
 export const selectMcpClients = (accountId: string) => (state: AppStateSnapshot) =>
   state[LIVE_READ.MCP_CLIENTS][accountId];
@@ -332,20 +337,19 @@ export const selectSharesUsageData = (state: AppStateSnapshot): boolean | undefi
   sharesUsageData(state);
 
 /** Whether the account keeps an Inbox (`@repo/settings`'s `inbox`): every window draws it but the account's that turned it off; signed out, or before the settings are read, it stands. */
-export const selectInboxOn = (state: AppStateSnapshot): boolean =>
-  state.settings?.stored.inbox !== false;
+export const selectInboxOn = (state: AppState): boolean => state.settings?.stored.inbox !== false;
 
 /** The MCP servers a new agent starts switched off (`@repo/settings`'s `newAgentServersOff`); signed out, or before the settings are read, none. */
 export const selectNewAgentServersOff = (state: AppStateSnapshot): readonly string[] =>
   newAgentServersOffFrom(state.settings?.stored.newAgentServersOff);
 
 /** Every experiment the account chose as its store holds them, a workspace experiment's old choice among them; signed out, every one is off. Read only to combine with a workspace's (`workspace-experiments.ts`). */
-export const selectStoredExperimentChoices = (state: AppStateSnapshot): ExperimentChoices =>
+export const selectStoredExperimentChoices = (state: AppState): ExperimentChoices =>
   state.settings?.experiments ?? NO_EXPERIMENTS;
 
 /** Every experiment of its own the account chose; signed out, every one is off. A workspace experiment is the workspace's, read through `workspace-experiments.ts`. */
 const selectExperimentChoices = memoizedSelect(
-  (state: AppStateSnapshot) => [selectStoredExperimentChoices(state)],
+  (state: AppState) => [selectStoredExperimentChoices(state)],
   (choices: ExperimentChoices): AccountExperimentChoices => accountExperimentChoices(choices),
 );
 
@@ -388,7 +392,7 @@ export function supportAccessStanding(state: AppStateSnapshot, now: number): Sup
   };
 }
 
-const experimentSelects = new Map<AccountExperiment, (state: AppStateSnapshot) => boolean>();
+const experimentSelects = new Map<AccountExperiment, (state: AppState) => boolean>();
 
 /**
  * Whether the signed-in account has one of its own experiments on: the one
@@ -398,14 +402,12 @@ const experimentSelects = new Map<AccountExperiment, (state: AppStateSnapshot) =
  * `select` a surface hands Query stands still from render to render. Signed
  * out, every experiment is off.
  */
-export function selectExperiment(
-  experiment: AccountExperiment,
-): (state: AppStateSnapshot) => boolean {
+export function selectExperiment(experiment: AccountExperiment): (state: AppState) => boolean {
   const held = experimentSelects.get(experiment);
 
   if (held !== undefined) return held;
 
-  const select = (state: AppStateSnapshot): boolean =>
+  const select = (state: AppState): boolean =>
     experimentOn(selectExperimentChoices(state), experiment);
 
   experimentSelects.set(experiment, select);
@@ -440,11 +442,14 @@ export function selectCapability(capability: HostCapability): (state: AppStateSn
  * parts hands each the same object. For an answer Query's structural
  * sharing cannot keep, such as a `Map` or a `Set`, which would otherwise be
  * made anew, and redraw its reader, on every delivery to any slice.
+ * `State` is the document it reads: a window's snapshot, or main's own
+ * document where a reader there names `AppState`.
  */
-export function memoizedSelect<Inputs extends unknown[], A>(
-  inputs: (state: AppStateSnapshot) => [...Inputs],
-  derive: (...inputs: Inputs) => A,
-): (state: AppStateSnapshot) => A {
+export function memoizedSelect<
+  Inputs extends unknown[],
+  A,
+  State extends AppState = AppStateSnapshot,
+>(inputs: (state: State) => [...Inputs], derive: (...inputs: Inputs) => A): (state: State) => A {
   let held: { readonly inputs: Inputs; readonly answer: A } | undefined;
 
   return (state) => {
@@ -663,11 +668,7 @@ function tasksOfFeed(read: InboxItemReads): readonly { readonly taskId: string }
  * draws its kept rows at once rather than after a round trip.
  */
 export const selectInboxHoldings = memoizedSelect(
-  (state: AppStateSnapshot) => [
-    state[LIVE_READ.INBOX_ITEMS],
-    state.inbox.tasks,
-    state.tasks.listStatus,
-  ],
+  (state: AppState) => [state[LIVE_READ.INBOX_ITEMS], state.inbox.tasks, state.tasks.listStatus],
   (feed, tasks, listStatus): InboxHoldings => {
     const read = feedReads(feed);
 
@@ -772,8 +773,46 @@ export function selectInboxHeldBeyondFeed(state: AppStateSnapshot): AppInboxItem
   );
 }
 
+/** Items by the task each stands on, and on no task by its agent, as `AppInboxItems` holds them, each item whole or as its row. */
+export type InboxItemsOf<Item> = {
+  readonly [INBOX_SCOPE_KIND.TASK]: Readonly<Record<string, readonly Item[]>>;
+  readonly agents?: Readonly<Record<string, readonly Item[]>>;
+};
+
+/** An item as a holder's list orders it: whole, or as its row. */
+type OrderedItem = Pick<InboxItem, "id" | "status" | "updatedAt">;
+
+/** Each slice of older items' items by their ids, made once a slice. */
+const olderById = new WeakMap<AppInboxItems, ReadonlyMap<string, InboxItem>>();
+
+/**
+ * The whole item `id` names among the older items All read past the feed
+ * (`selectInboxOlder`), threads and all; none where none is read. Note that
+ * the phone keeps no message of an older item, so a thread it opens or a
+ * search it reads takes the item's words from here.
+ */
+export function inboxOlderItem(
+  older: AppInboxItems | undefined,
+  id: string,
+): InboxItem | undefined {
+  if (older === undefined) return undefined;
+  let byId = olderById.get(older);
+
+  if (byId === undefined) {
+    const lists = [
+      ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
+      ...Object.values(older.agents ?? {}),
+    ];
+
+    byId = new Map(lists.flatMap((items) => items.map((item) => [item.id, item] as const)));
+    olderById.set(older, byId);
+  }
+
+  return byId.get(id);
+}
+
 /** Whether `older` holds no item on any holder, as before All reads a page. */
-function holdsNone(older: AppInboxItems): boolean {
+function holdsNone<Item>(older: InboxItemsOf<Item>): boolean {
   return (
     Object.keys(older[INBOX_SCOPE_KIND.TASK]).length === 0 &&
     Object.keys(older.agents ?? {}).length === 0
@@ -781,7 +820,7 @@ function holdsNone(older: AppInboxItems): boolean {
 }
 
 /** Every id `lists` hold, of every holder. */
-function idsIn(lists: Iterable<readonly InboxItem[]>): ReadonlySet<string> {
+function idsIn(lists: Iterable<readonly OrderedItem[]>): ReadonlySet<string> {
   const ids = new Set<string>();
 
   for (const items of lists) for (const item of items) ids.add(item.id);
@@ -795,11 +834,11 @@ function idsIn(lists: Iterable<readonly InboxItem[]>): ReadonlySet<string> {
  * draws them; a holder only older items stand on holds those alone, and
  * every other list is the very one `live` holds.
  */
-function listsWithOlder(
-  live: ReadonlyMap<string, readonly InboxItem[]>,
-  older: Readonly<Record<string, readonly InboxItem[]>> | undefined,
+function listsWithOlder<Item extends OrderedItem>(
+  live: ReadonlyMap<string, readonly Item[]>,
+  older: Readonly<Record<string, readonly Item[]>> | undefined,
   liveIds: ReadonlySet<string>,
-): Map<string, readonly InboxItem[]> {
+): Map<string, readonly Item[]> {
   const lists = new Map(live);
 
   for (const [holder, items] of Object.entries(older ?? {})) {
@@ -847,10 +886,14 @@ export function inboxWithOlder(live: AppInboxItems, older: AppInboxItems): AppIn
  * the live list's alone; and the tasks only older items stand on after the
  * live holdings' own, the one whose item changed latest first. Both the
  * document's holdings and those the phone reads from its kept rows
- * (`inbox-rows.ts`'s `inboxHoldingsOfRows`) are laid over so. Note that
+ * (`inbox-rows.ts`'s `inboxHoldingsOfRows`) are laid over so, each with
+ * the older items as its own items stand, whole or as their rows. Note that
  * only All lists what this adds, and nothing counts it.
  */
-export function inboxHoldingsWithOlder(live: InboxHoldings, older: AppInboxItems): InboxHoldings {
+export function inboxHoldingsWithOlder<Item extends InboxFields & OrderedItem = InboxItem>(
+  live: InboxHoldings<Item>,
+  older: InboxItemsOf<Item>,
+): InboxHoldings<Item> {
   if (holdsNone(older)) return live;
   const liveIds = idsIn([...live.read.values(), ...Object.values(live.agents)]);
   const read = listsWithOlder(live.read, older[INBOX_SCOPE_KIND.TASK], liveIds);
@@ -962,7 +1005,7 @@ export function inboxGroupsIn<Item extends InboxFields = InboxItem>(
 }
 
 /** The signed-in account's id, whose own open items alone need them, as `inboxList` reads its reader; none while nobody is signed in. */
-export function selectInboxReader(state: AppStateSnapshot): string | undefined {
+export function selectInboxReader(state: AppState): string | undefined {
   return state.account.status === ACCOUNT_STATUS.SIGNED_IN ? state.account.id : undefined;
 }
 
@@ -1060,6 +1103,20 @@ export function selectWorkspaceExperiment(
   experiment: WorkspaceExperiment,
 ): (state: AppStateSnapshot) => boolean {
   return (state) => workspaceExperimentOnIn(state, workspaceId, experiment);
+}
+
+/**
+ * Whether any workspace the account is in has `experiment` on, as a
+ * `select`: for what is the member's own rather than a workspace's, as a
+ * Gemini API key is, offered where any of its workspaces may run it.
+ */
+export function selectExperimentInAnyWorkspace(
+  experiment: WorkspaceExperiment,
+): (state: AppStateSnapshot) => boolean {
+  return (state) =>
+    state.tasks.workspaces.some((workspace) =>
+      experimentOn(workspaceExperimentChoicesFrom(workspace.experiments), experiment),
+    );
 }
 
 /** One agent as the task list follows it. */

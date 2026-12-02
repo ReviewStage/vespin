@@ -1,30 +1,32 @@
-// menu-photos.ts -- a picture as a file in the app's caches, which a system menu draws in a choice's glyph place: each member's sign-in picture, a workspace's photo, and a repository's owner's picture.
+// menu-photos.ts -- a picture as the file expo-image keeps it in, which a system menu draws in a choice's glyph place: each member's sign-in picture, a workspace's photo, and a repository's owner's picture.
 
 import { accountPictureAt, pinnedPictureUrl } from "@repo/features/account-picture";
 import { repositoryOwnerPictureUrl } from "@repo/features/tasks-model";
 import { MARK_SIZE, type MenuPhotoFile, menuPhotoFile } from "@repo/ui-native";
-import { File, Paths } from "expo-file-system";
+import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, PixelRatio } from "react-native";
 import type { PictureOf } from "./member-pictures.js";
 
-/** What a photo's file is named with, before the picture it holds. */
-const PHOTO_PREFIX = "menu-photo";
-
 /**
- * How long a photo's file stands before it's read again, in milliseconds: a
- * day. Note that a picture's address can stay the same when the member
- * changes their photo, as GitHub's does, so a file kept for good would show
- * the old face until iOS cleared the app's caches.
+ * How long a photo stands before it's read again, in milliseconds: a day.
+ * Note that a picture's address can stay the same when the member changes
+ * their photo, as GitHub's does, so one kept for good would show the old face
+ * until iOS cleared the app's caches.
  */
 const PHOTO_LIFETIME = 24 * 60 * 60 * 1000;
 
-/** A `data:` address holding its bytes in base64, as the host holds a workspace's photo, its base64 captured. */
-const DATA_ADDRESS = /^data:[^,]*;base64,(.+)$/su;
+/** The scheme a file the loader keeps is addressed by. */
+const FILE_SCHEME = "file://";
 
-/** FNV-1a's offset basis and prime, for a short, steady name from a picture's address. */
-const FNV_OFFSET = 0x81_1c_9d_c5;
-const FNV_PRIME = 0x01_00_01_93;
+/** The scheme of a photo whose bytes its address carries, as the host holds a workspace's. */
+const DATA_SCHEME = "data:";
+
+/** The query word a downloaded photo's address carries the day it is read on, so each day's read is a new one. */
+const DAY_PARAMETER = "vespin-day";
+
+/** How soon a photo whose read failed is tried again, in milliseconds: ten minutes, so a phone back online soon draws the new day's. */
+const RETRY_AFTER = 10 * 60 * 1000;
 
 /** A photo's file as a hook holds it: where it stands, and since when it counts as fresh. */
 interface HeldPhoto {
@@ -32,79 +34,59 @@ interface HeldPhoto {
   readonly at: number;
 }
 
-/** Each download still under way, by the address of the file it writes, so two menus asking for one photo share its download. */
-const downloading = new Map<string, Promise<HeldPhoto | undefined>>();
-
-/** A picture's address as a short name: its FNV-1a hash, in hex. */
-function addressName(address: string): string {
-  let hash = FNV_OFFSET;
-
-  for (let index = 0; index < address.length; index++) {
-    hash ^= address.charCodeAt(index);
-    hash = Math.imul(hash, FNV_PRIME);
-  }
-
-  return (hash >>> 0).toString(16);
-}
-
-/**
- * Where a picture stands as a file of the app's caches, named by its address
- * at the size a menu draws it, so a changed address is a new file and the
- * same one is read again from disk while it's fresh.
- */
-function photoFile(address: string): File {
-  return new File(Paths.cache, `${PHOTO_PREFIX}-${addressName(address)}`);
-}
-
 /** Whether a photo counted fresh since `at` is still within its lifetime. */
 function freshSince(at: number | undefined): at is number {
   return at !== undefined && Date.now() - at < PHOTO_LIFETIME;
 }
 
-/** A `data:` address's bytes as the base64 it carries; none for any other address, or one not in base64. */
-function dataBase64(address: string): string | undefined {
-  return DATA_ADDRESS.exec(address)?.[1];
+/**
+ * The address a downloaded photo is read and kept under on the day `day`
+ * days from today: its own with that day's number added, so expo-image keeps
+ * one copy a day and reads the picture anew from the network the next day,
+ * whatever its server's headers say. Note that GitHub's picture hosts, the
+ * only ones a menu draws, ignore a query word they don't know.
+ */
+function dayAddress(address: string, day: number): string {
+  const dated = new URL(address);
+  dated.searchParams.set(DAY_PARAMETER, String(Math.floor(Date.now() / PHOTO_LIFETIME) + day));
+
+  return dated.toString();
 }
 
-/** Writes or fetches the picture into its file: a `data:` address's bytes written as they are, any other address downloaded. */
-function fetched(address: string, file: File): Promise<string> {
-  const base64 = dataBase64(address);
+/** The file expo-image keeps under `key`; none where it keeps none, as for a key never read or a file iOS cleared. */
+async function keptFile(key: string): Promise<string | undefined> {
+  const path = await Image.getCachePathAsync(key);
 
-  return base64 === undefined
-    ? File.downloadFileAsync(address, file, { idempotent: true }).then((saved) => saved.uri)
-    : file.write(base64, { encoding: "base64" }).then(() => file.uri);
+  return path === null ? undefined : `${FILE_SCHEME}${path}`;
 }
 
 /**
- * The picture's file: the download under way, the one already written while
- * it's fresh, or one begun now, which writes over a stale file. A download
- * that fails keeps the stale file where there is one, counted fresh from now
- * so it's tried again only after another lifetime, and answers none where
- * there isn't. Note that the download under way is asked first, because it
- * owns the file: an idempotent download deletes the stale file before it
- * moves the new one in. And note that the file is read through
- * `lastModified`, which answers null for a file gone, since iOS may clear
- * the app's caches at any moment; `info()` checks the file stands, then
- * throws where it vanished before its attributes were read.
+ * The photo's file as expo-image keeps it: a `data:` address's picture
+ * written into its cache under that address, and any other read once a day
+ * and kept on disk (`dayAddress`). Where today's read fails, as offline, the
+ * copy the loader still keeps of today's or yesterday's read stands in, tried
+ * again soon (`RETRY_AFTER`); none where it keeps neither. Note that the
+ * loader shares a download two menus ask for at once.
  */
-function downloaded(address: string): Promise<HeldPhoto | undefined> {
-  const file = photoFile(address);
-  const under = downloading.get(file.uri);
+async function keptPhoto(address: string): Promise<HeldPhoto | undefined> {
+  // Note that the loader writes only a loaded image or a file into its cache, so a `data:` photo is loaded first.
+  if (address.startsWith(DATA_SCHEME)) {
+    await Image.writeToCacheAsync(await Image.loadAsync(address), address);
+    const uri = await keptFile(address);
 
-  if (under !== undefined) return under;
-  const written = file.lastModified ?? undefined;
+    return uri === undefined ? undefined : { uri, at: Date.now() };
+  }
 
-  if (freshSince(written)) return Promise.resolve({ uri: file.uri, at: written });
-  const kept = written === undefined ? undefined : file.uri;
+  const today = dayAddress(address, 0);
+  const read = await Image.prefetch([today], { cachePolicy: "disk" }).catch(() => false);
+  const uri = await keptFile(today);
 
-  const download = fetched(address, file)
-    .then((uri) => ({ uri, at: Date.now() }))
-    .catch(() => (kept === undefined ? undefined : { uri: kept, at: Date.now() }))
-    .finally(() => downloading.delete(file.uri));
+  if (read && uri !== undefined) return { uri, at: Date.now() };
+  const kept = uri ?? (await keptFile(dayAddress(address, -1)));
 
-  downloading.set(file.uri, download);
-
-  return download;
+  return kept === undefined
+    ? undefined
+    : { uri: kept, at: Date.now() - PHOTO_LIFETIME + RETRY_AFTER };
 }
 
 /** A sign-in picture, asked for at `size` points in device pixels, a menu photo's where none is given; none for someone with no picture the app may draw. */
@@ -162,12 +144,28 @@ export function useMenuPictures(addresses: readonly string[]): MenuPictures {
         return next;
       });
 
-      void downloaded(address).then((photo) => {
-        if (!live) return;
+      // Note that a photo the loader keeps no copy of at all stands missed, so its choice draws its fallback.
+      void keptPhoto(address)
+        .catch(() => undefined)
+        .then((photo) => {
+          if (!live) return;
 
-        if (photo === undefined) setMissed((held) => new Set(held).add(address));
-        else setFiles((held) => new Map(held).set(address, photo));
-      });
+          if (photo !== undefined) {
+            setFiles((held) => new Map(held).set(address, photo));
+
+            return;
+          }
+
+          // Note that a file held before is let go too, since the loader no longer keeps it.
+          setMissed((held) => new Set(held).add(address));
+          setFiles((held) => {
+            if (!held.has(address)) return held;
+            const next = new Map(held);
+            next.delete(address);
+
+            return next;
+          });
+        });
     }
 
     return () => {

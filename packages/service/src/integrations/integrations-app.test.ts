@@ -25,7 +25,6 @@ import { vi } from "vitest";
 import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { cookieOriginGuard } from "../http/origin-guard.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   fixtureGitHubApp,
@@ -33,6 +32,7 @@ import {
   openGithubUser,
   standingGithubRow,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import {
   firstIntegrationAccount,
   GRANTING_SIGN_IN_URL,
@@ -262,7 +262,7 @@ const standing = (
       Effect.provide(services),
     )) as Context.Context<WebServices>;
 
-    const procedures = hostedFetch({ integrations: integrationsProcedures(groupSeams) });
+    const procedures = hostedFetchAsClient({ integrations: integrationsProcedures(groupSeams) });
 
     const answer = (request: Request): Promise<Response> =>
       new URL(request.url).pathname === HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED

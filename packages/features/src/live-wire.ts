@@ -187,11 +187,19 @@ const liveCursorAnswerSchema = EffectSchema.Struct({
  * carried. Every page names the same `next`, which the reader holds every
  * row at only once that last page is joined on, so it keeps it, and
  * confirms a write by it, only then.
+ *
+ * `heldBack` says a running transaction held the settled id back as the
+ * answer was read (the snapshot's `xmin` stood below its `xmax`). An id
+ * that stands still with nothing held back is a cluster nothing wrote to,
+ * which a reader holds every row of already, so only an id held back that
+ * stands still is a stall worth reading whole around. Absent from a service
+ * before it.
  */
 const liveSyncAnswerSchema = EffectSchema.Struct({
   past: EffectSchema.optionalKey(EffectSchema.String),
   next: EffectSchema.String,
   page: EffectSchema.optionalKey(EffectSchema.String),
+  heldBack: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 });
 
 /** One sealed statement as the service answers it, which Realtime's client subscribes to and renews with. */
@@ -340,6 +348,8 @@ export const LIVE_READ = {
   HISTORY: "taskHistory",
   /** One Manager's chat, by the agent: the service's `managerChat` query for its newest page, then the older pages its chat read past it, held for the windows that show the chat and a few they showed lately. */
   MANAGER_CHAT: "managerChat",
+  /** The Manager chat threads the account is in, across every Manager it reaches, by the account: the service's `managerThreads` query for its newest page, held for the windows that show them. */
+  MANAGER_THREADS: "managerThreads",
   /** One task's cloud Browser tabs, every one of its agents', or one agent's, by what they are listed for: the service's `taskBrowserTabsRead` or `agentBrowserTabsRead` query, by its kind, held for the windows whose side panel lists them and a few they listed lately. */
   BROWSER_TABS: "browserTabs",
   /** The repositories the account reaches in one workspace, or in every one where a list names none, by the workspace: fetched by the host while a window holds it. */
@@ -350,8 +360,6 @@ export const LIVE_READ = {
   HOSTS: "hosts",
   /** The account's machines with their own settings for agents' commands and apps, by the account: the service's `machinesRead`, declared as `MACHINES_READ`, held while Settings › Machines draws them and a while after. */
   MACHINES: "machines",
-  /** The machines one workspace owns, by the workspace: the service's `workspaceMachinesRead`, declared as `WORKSPACE_MACHINES_READ`, which answers a released build's Settings › Machines with none until the floor reaches 11. */
-  WORKSPACE_MACHINES: "workspaceMachines",
   /** The asks the account's machines hold for its answer, by the account: the service's `machineAsksRead`, declared as `MACHINE_ASKS_READ`, held while a window could draw one and by each machine of the account, which takes its answers from it. */
   MACHINE_ASKS: "machineAsks",
   /** One workspace's pending invitations, by the workspace: the service's `workspaceInvitations` query, held for an owner's or an admin's windows that draw them and a few they drew lately. */

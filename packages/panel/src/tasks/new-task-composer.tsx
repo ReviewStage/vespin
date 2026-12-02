@@ -7,7 +7,8 @@ import {
 import { FAILURE_REASON, type Failure, rejectedFailure } from "@repo/features/failure-remedy";
 import { wordsWithoutMarkers } from "@repo/features/file-marker";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import type { MacOffer, ModelChoice } from "@repo/features/models-wire";
+import { providerOf } from "@repo/features/model-label";
+import { type MacOffer, MODEL_PROVIDER, type ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { REMOVE_FROM_SECTION } from "@repo/features/task-sections-model";
@@ -48,8 +49,9 @@ import { sectionGlyph } from "../desktop/section-icon-picker.js";
 import { MemberDirectory } from "../member-directory.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useRelatableTasks } from "../task-list-collections.js";
-import { appStateQuery, selectExperiment, selectNewAgentServersOff } from "../use-app-state.js";
+import { appStateQuery, selectNewAgentServersOff } from "../use-app-state.js";
 import type { CallWhenStarted } from "../voice-call.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { useNewAgentPermissionMode } from "./agent-approvals.js";
 import { AgentComposer, COMPOSER_DOCK_CLASS, type ComposerWords } from "./agent-composer.js";
 import { modelsRunOn, unrunnableChoice } from "./agent-model.js";
@@ -118,7 +120,9 @@ import type { TasksControl } from "./use-tasks-tab.js";
  * with Retry, because a start sent before the list is read names no device, and
  * the service starts such an agent in the cloud for good: Cloud is only ever
  * where an agent runs because the chip said Cloud. The repository chip starts on the one the press chose
- * (a repository group's +), else the newest the workspace's tasks were about
+ * (a repository group's +), else the one its draft kept beside its words, as
+ * iOS's does, which the card writes there as the words or the pick change,
+ * else the newest the workspace's tasks were about
  * that its GitHub reaches, else the first its read lists, and stands on none
  * only where it reaches none or No repository was picked. A repository a read
  * does not list is dropped, so a later read listing it does not bring it back.
@@ -263,10 +267,13 @@ const TOO_LONG = CREATE_WITH_AGENT_WORDS.TOO_LONG;
 /** Why the chip is held on a tree's card, whose tasks share the other's repository. */
 const REPOSITORY_HELD = "A sub-task and its parent share one repository";
 
-/** What the card says where the member's devices could not be read, with Retry, rather than starting the task in the cloud. */
+/**
+ * What the card says where the models' read, which lists the member's devices beside them, failed, with Retry, rather than starting the task in the cloud.
+ * Note that it names that read rather than the devices alone, because the catalog is what failed, and a member new to devices would not know what theirs are.
+ */
 const DEVICES_UNREAD: Failure = {
   reason: FAILURE_REASON.OTHER,
-  text: `Couldn't read your devices, so ${PRODUCT_NAME} can't tell where this task should run.`,
+  text: "Couldn't load the models and devices this task can run on.",
 };
 
 /** What the card says where the account's last Runs on pick could not be read, with Retry, rather than starting the task in the cloud. */
@@ -326,6 +333,13 @@ function newTaskPlace(workspaceId: string | undefined, purpose: NewTaskPurpose):
   return { kind, workspaceId: workspaceId ?? null };
 }
 
+/** `draft` set to keep `repository` beside its words, or none; the very draft where it keeps that already. */
+function withRepository(draft: Draft, repository: string | null | undefined): Draft {
+  const next = repository ?? undefined;
+
+  return draft.repository === next ? draft : { ...draft, repository: next };
+}
+
 /** The section a card files its task in, its icon and name, whose × files it in none. */
 function SectionChip({
   section,
@@ -350,12 +364,20 @@ function SectionChip({
  * which runs this one agent and leaves the default as it stands. Note that a
  * start names only the pick, because a start naming no model runs on the
  * default stored as it is pressed, which a default drawn here may trail.
+ * A pick of Gemini's stands only while the workspace has Gemini on, so a
+ * composer moved to a workspace with it off stands on the default again.
  */
 function useDefaultChoice(
   kept: ModelChoice | undefined,
+  geminiOn: boolean,
 ): readonly [ModelChoice | undefined, ModelChoice | undefined, (next: ModelChoice) => void] {
-  const [picked, setPicked] = useState<ModelChoice | undefined>(kept);
+  const [held, setPicked] = useState<ModelChoice | undefined>(kept);
   const { choice } = useAgentDefault();
+
+  const picked =
+    held !== undefined && !geminiOn && providerOf(held.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : held;
 
   return [picked ?? choice, picked, setPicked];
 }
@@ -428,11 +450,14 @@ export function NewTaskComposer({
       : presetRelation !== undefined && treeKind(presetRelation.kind)
         ? presetRelation.task.repository
         : preset?.repository,
+    // Note that the draft's repository is its workspace's, so a chooser over another's stands on none of it.
+    repositories.scope === workspaceId ? draft.draft.repository : undefined,
   );
 
   const { chosen, choose: setChosen } = repositoryDefault;
 
-  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice);
+  const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
+  const [choice, pickedModel, choose] = useDefaultChoice(refused?.card.choice, geminiOn);
 
   // The section the press that opened the card chose, or the refused card's, which the chip's × lets go.
   const [sectionId, setSectionId] = useState<string | undefined>(
@@ -564,7 +589,10 @@ export function NewTaskComposer({
   const pickFailed = runsOnStands && runsOnPick.failed;
 
   // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
-  const models = useMemo(() => modelsRunOn(newTask.models, device), [newTask.models, device]);
+  const models = useMemo(
+    () => modelsRunOn(newTask.models, device, geminiOn),
+    [newTask.models, device, geminiOn],
+  );
 
   // Note that a card whose chip says Cloud names the cloud, because the service keeps the pick as where the tasks an agent makes for the member run.
   const runsOn = runsOnStands ? newTaskRunsOn(device) : undefined;
@@ -594,15 +622,12 @@ export function NewTaskComposer({
     newTask.onShowMention,
   );
 
-  // A `/` offers no skill while the Skills experiment is off.
+  // A `/` offers the skills of the workspace and the repository the task starts in.
   const queryClient = useQueryClient();
-
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
 
   const skills = useMemo(
     () =>
-      workspaceId === undefined || !skillsOn
+      workspaceId === undefined
         ? undefined
         : keptSkills(() =>
             queryClient.fetchQuery(
@@ -611,7 +636,7 @@ export function NewTaskComposer({
               ),
             ),
           ),
-    [queryClient, workspaceId, repository, skillsOn],
+    [queryClient, workspaceId, repository],
   );
 
   // A skill's chip opens its `SKILL.md` on GitHub, as on an agent's page no task holds, since no File tab stands here.
@@ -760,9 +785,19 @@ export function NewTaskComposer({
       align={POPOVER_ALIGN.START}
       value={repository}
       chooser={repositories}
-      onChoose={setChosen}
+      onChoose={(next) => {
+        setChosen(next);
+        draft.update((was) => withRepository(was, tree ? undefined : next));
+      }}
       onUnreached={judged && repository !== null ? () => drop(repository) : undefined}
-      onClear={tree ? undefined : () => setChosen(null)}
+      onClear={
+        tree
+          ? undefined
+          : () => {
+              setChosen(null);
+              draft.update((was) => withRepository(was, null));
+            }
+      }
       onListed={repositoryDefault.onListed}
       pending={!tree && chosen !== null && repository === null}
       held={tree ? REPOSITORY_HELD : undefined}
@@ -777,7 +812,12 @@ export function NewTaskComposer({
       // words it holds, as the field's of a refused card's, is no edit.
       heldUpdateOver<Draft>((move) =>
         draft.update((was) => {
-          const moved = move(was);
+          // Note that the words carry the card's pick into the draft, a pick made before them included, and leave the draft's own where none is made, because the chip stands on none until a read lists it.
+          const moved = withRepository(
+            move(was),
+            tree ? undefined : chosen === undefined ? was.repository : chosen,
+          );
+
           edited = moved.text !== was.text;
 
           return moved;

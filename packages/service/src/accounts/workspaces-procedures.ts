@@ -163,7 +163,10 @@ export function workspacesProcedures(seams: WorkspacesProcedureSeams) {
      * Note that the choice is written by the store rather than the plugin,
      * because an experiment is the app's state and not the plugin's, and an
      * owner or admin may make it, which `managedWorkspace` holds. A key this
-     * build does not list as a workspace's experiment is refused.
+     * build does not list as a workspace's experiment is refused, a graduated
+     * one an older build's switch still sends among them, because that build
+     * takes its drawn change back at once on a refusal, where an answer that
+     * changed nothing would leave the switch drawn as flipped.
      */
     setExperiment: account.setExperiment.effect(function* ({ context, input }) {
       const { userId } = context;

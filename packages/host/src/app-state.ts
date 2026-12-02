@@ -46,6 +46,7 @@ import { LIVE_READ, type LiveRead } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
 import type { MachineLine } from "@repo/features/machine-live";
 import type { ManagerChatLiveMessage, ManagerChatPageView } from "@repo/features/manager-chat-live";
+import type { ManagerThreadsPageView } from "@repo/features/manager-threads-live";
 import type { McpClientsAnswer } from "@repo/features/mcp-client-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import type { MirrorStandings } from "@repo/features/mirror-steps";
@@ -84,7 +85,7 @@ import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Equal, Predicate, Result, Schema } from "effect";
+import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
 
@@ -116,6 +117,10 @@ export const RUN_PROFILE = {
   INBOX: "inbox",
   /** The same account, its Inbox holding about as many threads as a busy real account (600 beside the staged ones), so launch and a workspace switch are timed at a real account's size. */
   INBOX_LARGE: "inbox-large",
+  /** The same account, its release Manager days into its work: its chat's newest page with older pages past it, and its transcript's newest window, each turn dozens of calls deep, so opening a busy Manager's page is timed at its size. */
+  INBOX_MANAGER_LONG: "inbox-manager-long",
+  /** The same account, its release Manager asking beside its staged questions each shape a decide's controls must stand in: a yes or no too wide for one line, under a title cut inside a link; six long options; two too long to press side by side; and a pick of several. */
+  INBOX_ASKS: "inbox-asks",
   /** The same account, its tasks each a long description, several agents, and a long transcript, any of them opened from the sidebar as a signed-in window opens one, so opening a task is timed at a real task's size. */
   TASKS_OPEN: "tasks-open",
   /** The same account and items, its tasks assigned to it and its agents at work, which its own page lists. */
@@ -158,7 +163,7 @@ export const RUN_PROFILE = {
   SETTINGS_WORKSPACE: "settings-workspace",
   /** The same account, Settings on Agents: its Claude plan connected and its ChatGPT sign-in expired. */
   SETTINGS_AGENTS: "settings-agents",
-  /** The same account, Settings on Hosts: a server online, one to upgrade, and one offline. */
+  /** The same account, Settings on Machines: a server online, one to upgrade, and one offline. */
   SETTINGS_HOSTS: "settings-hosts",
   /** The same account in the desktop app, Settings on This Mac: Computer use on with Accessibility still to allow, and many apps always allowed. */
   SETTINGS_THIS_MAC: "settings-this-mac",
@@ -376,9 +381,10 @@ export interface AppTranscript {
  * when the follow that read it began, when it asked the service, when the
  * service answered, and when the page was laid for the windows; and the
  * longest the host's process stood still from the follow's start to the lay,
- * where its platform hears that (`PlatformLoopStalls`). Note that a stall
- * there holds the answer and the lay alike, however soon the service
- * answered.
+ * where its platform hears that (`PlatformLoopStalls`); and on a page read
+ * after the follow's newest page, that page's own read, so a wait is told
+ * apart from the newest page's. Note that a stall there holds the
+ * answer and the lay alike, however soon the service answered.
  */
 export interface AppTranscriptRead {
   readonly followedAt: number;
@@ -386,6 +392,16 @@ export interface AppTranscriptRead {
   readonly answeredAt: number;
   readonly laidAt: number;
   readonly stalledMs?: number;
+  /** The follow's newest page's own read, on a page the follow read after it. */
+  readonly newest?: AppTranscriptNewestRead;
+}
+
+/** A follow's newest page's read, as a page read after it carries it: when it was asked, answered, and laid, and when the first read past it was asked, however many it took. */
+export interface AppTranscriptNewestRead {
+  readonly askedAt: number;
+  readonly answeredAt: number;
+  readonly laidAt: number;
+  readonly pastAskedAt?: number;
 }
 
 /**
@@ -554,7 +570,7 @@ export interface AppDevicePresence {
 /** The account's devices' beats the windows hold, by the account, as the host's read of them stands. */
 export type AppDevicePresences = Readonly<Record<string, AppHostRead<AppDevicePresence>>>;
 
-/** The account's hosts as Settings › Hosts draws them, by name, with each removal still out drawn gone, and the install script's address its commands name. */
+/** The account's hosts as Settings › Machines draws them, by name, with each removal still out drawn gone, and the install script's address its commands name. */
 export interface AppHostsHeld {
   hosts: readonly HostLine[];
   installScriptUrl: string;
@@ -767,6 +783,9 @@ export interface AppManagerChat extends ManagerChatPageView {
 /** Each Manager's chat the host holds for the windows: those a window shows, and the few let go lately, by the agent's id, each as its own read stands. */
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
+/** The Manager chat threads the account is in, as the host holds them for the windows: the newest page, by the account signed in, as its read stands, with the account's own marks drawn over it. */
+export type AppManagerThreads = Readonly<Record<string, AppHostRead<ManagerThreadsPageView>>>;
+
 /** The automations' held reads, by their names: each workspace's automations, each workspace's runs, and each automation's runs (`compose-automations.ts`). */
 export type AppAutomationReads = Pick<
   AppState,
@@ -853,6 +872,7 @@ export interface AppHostReads {
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
+  [LIVE_READ.MANAGER_THREADS]: ManagerThreadsPageView;
   [LIVE_READ.HELD_TASK]: HeldTask;
 }
 
@@ -1025,9 +1045,9 @@ export interface AppState {
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: AppRepositoryPullRequestHeld<RepositoryReviewOptionsAnswerView>;
   /** Each of those pull requests' chapters the windows chose, held while a Pull request tab holds them and a while after: what its Chapters tab draws. */
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
-  /** The account's own devices' beats, held while a window draws a device's standing and a while after: what Settings › Hosts, an agent's place, and Runs on judge a device by. */
+  /** The account's own devices' beats, held while a window draws a device's standing and a while after: what Settings › Machines, an agent's place, and Runs on judge a device by. */
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresences;
-  /** The account's hosts, held while Settings › Hosts draws them and a while after: what that page lists. */
+  /** The account's hosts, held while Settings › Machines draws them and a while after: what that page lists. */
   [LIVE_READ.HOSTS]: AppHosts;
   /** The account's machines with their own settings for agents' commands and apps, held while Settings › Machines draws them and a while after: what its settings for every machine read. */
   [LIVE_READ.MACHINES]: AppMachines;
@@ -1037,7 +1057,7 @@ export interface AppState {
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
   /** Each workspace's pending invitations an owner's or an admin's windows draw, held while a window draws them and a while after: what Settings › Workspace lists under Invitations. */
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
-  /** Which machine This Mac is and the device its host's record names, held for the signed-in session and told as it moves: what Settings › Hosts and Runs on name This Mac by. */
+  /** Which machine This Mac is and the device its host's record names, held for the signed-in session and told as it moves: what Settings › Machines and Runs on name This Mac by. */
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   /** Each agent's or worker's transcript the windows' tabs show, held while a tab shows it and a while after, followed only while one does: what an agent's tab and a worker's draw. Never written to disk. */
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -1067,6 +1087,8 @@ export interface AppState {
   [LIVE_READ.HISTORY]: AppHistories;
   /** Each Manager's chat the windows show, held while a window shows it and a while after: what the Manager's page draws. */
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;
+  /** The Manager chat threads the account is in, across every Manager it reaches, by the account, held while a window shows them and a while after: what the Inbox's feed draws. */
+  [LIVE_READ.MANAGER_THREADS]: AppManagerThreads;
   /** Each task's description the windows opened, held while a window has it open and a while after: what the task's page, a section's chip, and a mention's saved text draw. */
   [LIVE_READ.HELD_TASK]: AppHeldTasks;
   machineCommands: AppMachineCommandsSlice;
@@ -1254,6 +1276,8 @@ export const HOST_READ_SLICE = {
     rowId: "id" satisfies keyof ManagerChatLiveMessage,
     rowsAt: "messages" satisfies keyof AppManagerChat,
   },
+  // Note that the threads cross whole, since a page is at most fifty threads and a move reorders them.
+  [LIVE_READ.MANAGER_THREADS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.BROWSER_TABS]: { keys: READ_KEYS.TWO, on: KEYS_ON.SLICE },
   [LIVE_READ.DEVICE_PRESENCE]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.HOSTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
@@ -1311,8 +1335,7 @@ export type HostReadKeyPath<Slice extends HostReadSlice> =
       ? readonly [kind: string, id: string]
       : readonly [id: string];
 
-// SAFETY: `Object.keys` of the table names its own entries.
-const HOST_READ_SLICES = Object.keys(HOST_READ_SLICE) as HostReadSlice[];
+const HOST_READ_SLICES: readonly HostReadSlice[] = EffectRecord.keys(HOST_READ_SLICE);
 
 /**
  * One key of a slice that moved, by its path (its id or part, or its kind
@@ -1724,10 +1747,11 @@ export function appStateDelivery(
   next: AppStateSnapshot,
   taskList?: TaskListDelivery,
 ): AppStateDelivery | undefined {
-  // SAFETY: `Object.keys` of a snapshot names its own entries and its version, the last dropped here.
-  const names = [...new Set([...Object.keys(sent ?? {}), ...Object.keys(next)])].filter(
-    (name) => name !== "version",
-  ) as AppStateEntry[];
+  const held = sent === undefined ? [] : Struct.keys(sent);
+
+  const names = [...new Set([...held, ...Struct.keys(next)])].filter(
+    (name): name is AppStateEntry => name !== "version",
+  );
 
   // Note that a keyed slice crosses as the keys that moved in it wherever the window held it and still does, so it is never walked whole as well.
   const patched = HOST_READ_SLICES.flatMap((slice) => {

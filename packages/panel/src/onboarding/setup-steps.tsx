@@ -54,8 +54,9 @@ import { SetupUsageData } from "./setup-usage-data.js";
  * Each card is the sign-in's own, so setup reads as the sign-in going on,
  * and each offers a quiet Sign out, since setup stands with no sidebar.
  * An account invited into a team's workspace walks the survey and Connect
- * an agent alone. An agent is required: its step goes on only once Claude or Codex
- * is connected. A team's workspace is required too, once With my team is
+ * an agent alone. An agent is required: its step goes on only once a harness
+ * the account is offered can run one, Claude, Codex, Cursor, or Gemini where
+ * a workspace of its has Gemini on (`useCredentials`). A team's workspace is required too, once With my team is
  * chosen, since Back leads to Just me for anyone who changed their mind;
  * once made, its step coming back holds it to change rather than make again,
  * and setup finished as Just me deletes it, asking first, in red, where
@@ -143,12 +144,21 @@ export function useSetupGate(
   const fresh = welcomed(tasks, useListsTask(undefined));
 
   // Note that a read that failed is taken as an agent standing, so a hitch never stands setup before an account that has worked.
-  const agent =
+  const read =
     models !== undefined
       ? models.some((model) => model.credentialMissing !== true)
       : modelsFailed
         ? true
         : undefined;
+
+  // Note that a read asked again keeps what the last one said until it settles, because Home's composer asks again as it opens, and a gate waiting on that ask would take Home away and open it again for good.
+  const [settled, setSettled] = useState<{ readonly accountId: string; readonly agent: boolean }>();
+  useEffect(() => {
+    if (accountId !== undefined && read !== undefined) setSettled({ accountId, agent: read });
+  }, [accountId, read]);
+
+  const agent =
+    read ?? (settled !== undefined && settled.accountId === accountId ? settled.agent : undefined);
 
   const gate = setupGate({
     id: accountId,

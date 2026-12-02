@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 
 /**
@@ -120,7 +121,8 @@ export const PUSH_FAILURE_REASON = {
  * instant it began through every later failure.
  */
 export const pushDeviceStatusAnswerSchema = EffectSchema.Struct({
-  notify: pushNotifySchema,
+  /** A choice this build does not know reads as away, the default. */
+  notify: literalsReadingUnknown(Object.values(PUSH_NOTIFY), PUSH_NOTIFY.AWAY),
   lastDeliveredAt: EffectSchema.NullOr(EffectSchema.Number),
   failingSince: EffectSchema.NullOr(EffectSchema.Number),
   failureReason: EffectSchema.NullOr(EffectSchema.String),

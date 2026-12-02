@@ -1,4 +1,4 @@
-# thread-run-event.yaml -- an Inbox thread where the line saying the agent withdrew its ask stands between that agent's messages, which it splits into two runs, each under its own head.
+# thread-run-event.yaml -- an Inbox thread where the line saying the agent withdrew its ask stands between that agent's messages, which it splits into two runs, each under its own head, and the rule under its first message counts the replies after it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -8,8 +8,8 @@ appId: dev.vespin.ios
 # reached. The rounding task's "Where the invoice's tax rounds" holds three
 # messages of one agent a minute or two apart, which would stand as one run,
 # but for the withdrawn ask's line after the first (`@repo/host/fixture-inbox`):
-# the first stands alone under its head, then the line, then the other two
-# under a second head of their own.
+# the first stands alone under its head, then the line, then the rule
+# counting the two replies, then those two under a second head of their own.
 - launchApp:
     clearState: true
     arguments:
@@ -27,5 +27,6 @@ appId: dev.vespin.ios
 - assertVisible: ".*Should it round once, on the total\\?"
 - assertVisible: "Tax now rounds once, on the invoice's total."
 - assertVisible: "Added a test with three lines.*"
+- assertVisible: "2 replies"
 - waitForAnimationToEnd
 - takeScreenshot: thread-run-event

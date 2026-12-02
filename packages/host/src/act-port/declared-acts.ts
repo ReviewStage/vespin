@@ -53,14 +53,21 @@ function isActRefused(error: unknown): error is ActRefused {
   return error instanceof ActRefused;
 }
 
-/** The act's own refusal, in `sentence` where one is given, as the error its contract declares. */
-function refusalOf(act: AnyHostAct, sentence: string | undefined) {
+/**
+ * The act's own refusal, in the handler's sentence where it gives one, as
+ * the error its contract declares, carrying the facts of the call that
+ * failed beneath it as its data, for the window to report.
+ */
+function refusalOf(act: AnyHostAct, { sentence, cause }: ActRefused) {
   const refused = createORPCErrorConstructorMap(act.procedure["~orpc"].errorMap)[ACT_ERROR.REFUSED];
 
   // Note that every act contract declares the refusal (`contract/base.ts`), so this is an invariant rather than a branch.
   if (refused === undefined) throw new Error(`${act.kind} declares no refusal.`);
 
-  return refused(sentence === undefined ? undefined : { message: sentence });
+  return refused({
+    ...(sentence === undefined ? undefined : { message: sentence }),
+    ...(cause === undefined ? undefined : { data: cause }),
+  });
 }
 
 /** One act's answer to `input`, as the port gives it to the window; a procedure written by hand answers through it too, so it keeps the act's fallback. */
@@ -79,7 +86,7 @@ export function declaredAnswer<Act extends AnyHostAct>(
       if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
       const refused = Option.filter(Cause.findErrorOption(cause), isActRefused);
 
-      if (Option.isSome(refused)) return Effect.fail(refusalOf(act, refused.value.sentence));
+      if (Option.isSome(refused)) return Effect.fail(refusalOf(act, refused.value));
 
       return Option.match(act.unanswered, {
         onNone: () => Effect.failCause(cause),

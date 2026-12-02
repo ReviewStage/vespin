@@ -8,9 +8,12 @@
  * one `TASKS_START`, which makes the task and starts its agent together, as
  * Home's composer does, the pictures attached going with its words as the
  * panel's attachments do, and in the relation picked, as New task's rows
- * start one. Fast, the panel's switch, moves the pick onto its model's fast
- * version or back, offered only where the catalog lists one, and a pick of
- * another model keeps the speed where that model has it. A start names a model only
+ * start one. Fast, the panel's switch, or Speed in its place for a model
+ * with an Ultrafast version, moves the pick among its model's versions,
+ * offered where the catalog lists more than one and grayed out with why
+ * where it lists one alone (`speedRead`), and a
+ * pick of another model keeps the speed where that model has it
+ * (`pickedModelId`), as the panel's menu reads them. A start names a model only
  * where one was picked, so an untouched sheet starts on the account's
  * default at the moment it goes, as the panel's does. A read that could not
  * be read before it listed anything says so, in the panel's words, with Try
@@ -26,20 +29,24 @@ import {
   type RefusedCall,
   startFailureWords,
 } from "@repo/features/agent-refusal-words";
+import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import type { DevicePlatform } from "@repo/features/device-agent-wire";
-import { effortFor, effortLabel, effortsOf } from "@repo/features/model-effort";
-import { modelLabel } from "@repo/features/model-label";
+import { choiceAtModel, effortLabel, effortsOf } from "@repo/features/model-effort";
+import { providerOf } from "@repo/features/model-label";
+import {
+  modelSearchRows,
+  pickedModelId,
+  readModelChoice,
+  speedRead,
+} from "@repo/features/model-search";
 import {
   type CatalogModel,
   type MacOffer,
-  MODEL_SPEED,
-  MODEL_SPEED_SUFFIX,
+  MODEL_PROVIDER,
   type ModelChoice,
   type ModelsAnswer,
-  modelSpeedOf,
-  standardModelIdOf,
 } from "@repo/features/models-wire";
 import { RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { TASK_CREATE_RELATION_KIND, type TaskCreateRelation } from "@repo/features/task-wire";
@@ -60,15 +67,24 @@ import {
   selectModels,
   selectRepositoryList,
   selectRunsOnPick,
+  selectWorkspaceExperiment,
 } from "@repo/host/app-state-reads";
-import { CHOICE_MARK, type PickOption } from "@repo/ui-native";
+import { EXPERIMENT } from "@repo/settings";
+import {
+  CHOICE_MARK,
+  type ModelOption,
+  type PickOption,
+  type SpeedRowChoice,
+  useServiceReached,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useListedTasks } from "../host/host-provider.js";
+import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
 import { useMenuRepositoryPictures } from "../menu-photos.js";
+import { useRecentTasks } from "./task-windows.js";
 
 /** No models read yet. */
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -102,19 +118,19 @@ export function startRefusalWords(refused: RefusedCall): string {
 
 /** The model and effort a sheet starts on, and the pickers that change them. */
 export interface ModelPick {
-  /** The models offered, each once, its fast versions folded under it as the panel's menu folds them. */
-  readonly models: readonly PickOption[];
+  /** The models offered, each once, its fast and Ultrafast versions folded under it as the panel's menu folds them. */
+  readonly models: readonly ModelOption[];
   readonly efforts: readonly PickOption[];
   /** What the pickers show: the pick, or the account's default where none was made. */
   readonly shown: ModelChoice | undefined;
   /** What a start names: the pick, or none where nothing was picked. */
   readonly picked: ModelChoice | undefined;
-  /** The model shown, by its standard version's id, as the models are listed; none before the default is read. */
+  /** The model shown, by its base model's id (`readModelChoice`), as the models are listed; none before the default is read. */
   readonly model: string | undefined;
   readonly pickModel: (model: string) => void;
   readonly pickEffort: (effort: string) => void;
-  /** Fast: whether the pick is its model's fast version, and the switch; none where the catalog lists no fast version of it. */
-  readonly fast: { readonly on: boolean; readonly toggle: () => void } | undefined;
+  /** The speeds the shown model runs at, the one picked, and the pick, or Fast resting where the catalog lists it at one speed alone (`speedRead`); none before the default and the catalog are read. */
+  readonly speed: SpeedRowChoice | undefined;
   /** The devices that may run an agent, where the account may run one on its own device; none otherwise. */
   readonly devices: readonly MacOffer[];
   /** Why the models could not be read, where they listed nothing; none while they read or were read. */
@@ -131,29 +147,24 @@ function retryRefused(what: string): (cause: unknown) => void {
   return (cause) => console.error(`Reading ${what} again did not land.`, cause);
 }
 
-/** The models a picker offers, each once at standard speed, its fast versions folded under it as the panel's menu folds them, named as the panel names them (`modelLabel`). */
-export function modelOptions(catalog: readonly CatalogModel[]): readonly PickOption[] {
-  return catalog.flatMap((model) =>
-    modelSpeedOf(model.id) === MODEL_SPEED.STANDARD
-      ? [
-          {
-            id: model.id,
-            label: modelLabel(model.id, catalog),
-            lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
-          },
-        ]
-      : [],
-  );
-}
-
-/** The catalog id a pick of a model names: its version at the speed `running` is, where the catalog offers one, else the model's own. */
-export function atSpeed(offered: readonly CatalogModel[], model: string, running: string): string {
-  const speed = modelSpeedOf(running);
-
-  if (speed === MODEL_SPEED.STANDARD) return model;
-  const version = `${model}${MODEL_SPEED_SUFFIX[speed]}`;
-
-  return offered.some(({ id }) => id === version) ? version : model;
+/**
+ * The models a picker offers, each once, its fast and Ultrafast versions folded under it,
+ * in the order the panel's menu lists them and found as its search finds
+ * them (`modelSearchRows`), named as the panel names them; `chosen`, by its
+ * base model's id, stays listed before a search however old.
+ */
+export function modelOptions(
+  catalog: readonly CatalogModel[],
+  chosen?: string,
+): readonly ModelOption[] {
+  return modelSearchRows(catalog, chosen).map(({ model, label, terms, searchOnly }) => ({
+    id: model.id,
+    label,
+    provider: model.provider,
+    terms,
+    searchOnly,
+    lead: { kind: CHOICE_MARK.HARNESS, provider: model.provider },
+  }));
 }
 
 /** The efforts a picker offers for the model, as the catalog lists them; none before a model is known. */
@@ -201,33 +212,52 @@ function useModelsRead(): AppHostRead<ModelsAnswer> | undefined {
   return useQuery({ ...appStateQuery, select: selectModels }).data;
 }
 
+/** Whether the workspace has Gemini on, so its models are offered there (`modelsInWorkspace`); off while none is named or read. */
+export function useGeminiOn(workspaceId: string | undefined): boolean {
+  const select = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI),
+    [workspaceId],
+  );
+
+  return useQuery({ ...appStateQuery, select }).data === true;
+}
+
 /**
- * The models the account may start an agent on, followed while the sheet
+ * The models the account may start an agent on in the workspace named,
+ * Gemini's only where it has Gemini on, followed while the sheet
  * stands, and the model and effort picked among them: the account's default
  * until a pick is made, and on a change of model the effort the panel's
  * menu keeps (`effortFor`). A sheet opened from a suggestion starts on the
  * suggestion's model and effort (`seed`), as the panel's draft lays them on
  * its chip.
  */
-export function useModelPick(seed?: ModelChoice): ModelPick {
+export function useModelPick(workspaceId: string | undefined, seed?: ModelChoice): ModelPick {
   const acts = useHostActs();
   const held = useModelsRead();
+  const reached = useServiceReached();
   const read = held?.rows;
   const { data: fallback } = useQuery({ ...appStateQuery, select: selectAgentDefault });
-  const [picked, setPicked] = useState<ModelChoice | undefined>(seed);
-  const catalog = read?.models ?? NO_MODELS;
-  const shown = picked ?? fallback;
-  const models = useMemo(() => modelOptions(catalog), [catalog]);
-  const model = shown === undefined ? undefined : standardModelIdOf(shown.model);
+  const [kept, setPicked] = useState<ModelChoice | undefined>(seed);
+  const geminiOn = useGeminiOn(workspaceId);
 
-  const fastId =
-    model === undefined ? undefined : `${model}${MODEL_SPEED_SUFFIX[MODEL_SPEED.FAST]}`;
+  // Note that a pick of Gemini's stands only while the workspace has Gemini on, so a sheet moved to a workspace with it off stands on the default again.
+  const picked =
+    kept !== undefined && !geminiOn && providerOf(kept.model) === MODEL_PROVIDER.GOOGLE
+      ? undefined
+      : kept;
+
+  const listed = read?.models ?? NO_MODELS;
+  const catalog = useMemo(() => modelsInWorkspace(listed, geminiOn), [listed, geminiOn]);
+  const shown = picked ?? fallback;
+  const model = shown === undefined ? undefined : readModelChoice(catalog, shown.model).base;
+  const models = useMemo(() => modelOptions(catalog, model), [catalog, model]);
+  const speeds = shown === undefined ? undefined : speedRead(catalog, shown.model);
 
   // Note that a move between models or speeds keeps the effort where the new one lists it, else the nearest it lists, as the panel's menu does.
   const pickAt = (id: string) => {
-    const effort = effortFor(effortsOf(catalog, id), shown?.effort);
+    const next = choiceAtModel(catalog, id, shown ?? {});
 
-    if (effort !== undefined) setPicked({ model: id, effort });
+    if (next !== undefined) setPicked(next);
   };
 
   return {
@@ -236,24 +266,22 @@ export function useModelPick(seed?: ModelChoice): ModelPick {
     shown,
     picked,
     model,
-    pickModel: (picked) =>
-      pickAt(shown === undefined ? picked : atSpeed(catalog, picked, shown.model)),
+    pickModel: (picked) => pickAt(pickedModelId(catalog, picked, shown?.model)),
     pickEffort: (effort) => {
-      if (shown !== undefined) setPicked({ model: shown.model, effort });
+      if (shown !== undefined) setPicked({ ...shown, effort });
     },
-    fast:
-      shown === undefined ||
-      model === undefined ||
-      fastId === undefined ||
-      !catalog.some(({ id }) => id === fastId)
-        ? undefined
+    speed:
+      speeds === undefined || "resting" in speeds
+        ? speeds
         : {
-            on: shown.model === fastId,
-            toggle: () => pickAt(shown.model === fastId ? model : fastId),
+            speeds: speeds.speeds,
+            picked: speeds.speed,
+            onPick: (speed) => pickAt(speeds.idAt(speed)),
           },
     // Note that a device still setting itself up takes no agent, so it is not offered.
     devices: (read?.macs ?? NO_DEVICES).filter((device) => device.setup === undefined),
-    failed: held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing, since the app's one offline notice said why.
+    failed: reached && held?.failed === true && read === undefined ? MODELS_READ_FAILED : undefined,
     retry: () => {
       acts[ACT_KIND.AGENTS_MODELS_RETRY]().catch(retryRefused("the models"));
     },
@@ -301,6 +329,8 @@ export function runsOnOf(place: string) {
 export interface RepositoryPick {
   readonly options: readonly PickOption[];
   readonly picked: string | undefined;
+  /** The repository chosen for this task, picked or the draft's, as a draft keeps it; none where `picked` is the starting default. */
+  readonly chosen: string | undefined;
   readonly pick: (repository: string) => void;
   /** Whether the repositories were read, so none listed means the workspace reaches none. */
   readonly read: boolean;
@@ -367,17 +397,20 @@ export function useWorkspaceRepositories(workspaceId: string | undefined): Works
  * The repositories the workspace's GitHub reaches, followed while the sheet
  * stands, and the one a task starts in: the pick, else the newest the
  * account's tasks were about that the workspace reaches, else the first it
- * lists, as Home's chip starts. A draft's repository (`drafted`) stands as
- * the first pick while the workspace reaches it, and gives way otherwise.
+ * lists, as Home's chip starts. A draft's repository (`drafted`) stands
+ * until another is picked while the workspace reaches it, and gives way
+ * otherwise; it may be named after the sheet opens, as a saved draft is
+ * once its workspace is known.
  */
 export function useRepositoryPick(
   workspace: Workspace | undefined,
   drafted?: string | undefined,
 ): RepositoryPick {
   const { listed, read, failed, retry } = useWorkspaceRepositories(workspace?.id);
+  const serviceReached = useServiceReached();
   const pictureOf = useMenuRepositoryPictures(listed);
-  const tasks = useListedTasks();
-  const [picked, setPicked] = useState<string | undefined>(drafted);
+  const tasks = useRecentTasks();
+  const [picked, setPicked] = useState<string | undefined>(undefined);
   const recent = useMemo(() => recentRepositories(tasks), [tasks]);
 
   const reached = (repository: string) =>
@@ -387,7 +420,7 @@ export function useRepositoryPick(
 
   const starting = recent.find(reached) ?? listed[0];
   // Note that a draft's repository may be one the workspace it opens in no longer reaches, so it stands only while it does.
-  const kept = picked !== undefined && picked === drafted && !reached(picked) ? undefined : picked;
+  const chosen = picked ?? (drafted !== undefined && reached(drafted) ? drafted : undefined);
 
   return {
     options: listed.map((repository) => ({
@@ -395,10 +428,13 @@ export function useRepositoryPick(
       label: repository,
       lead: { kind: CHOICE_MARK.REPOSITORY, repository, picture: pictureOf(repository) },
     })),
-    picked: kept ?? starting,
+    picked: chosen ?? starting,
+    chosen,
     pick: setPicked,
     read,
-    failed: failed ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
+    // Note that a read that failed while the phone does not reach the service says nothing here, since the app's one offline notice said why; the list's own `failed` still stands for a screen that draws its region's state.
+    failed:
+      failed && serviceReached ? repositoryFailureNote(TASK_CALL_FAILURE.UNANSWERED) : undefined,
     retry,
   };
 }

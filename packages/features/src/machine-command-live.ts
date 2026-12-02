@@ -7,6 +7,7 @@
  * waiting too long is refused there.
  */
 
+import { itemKind } from "@repo/wire";
 import { Schema } from "effect";
 import {
   LIVE_MODE,
@@ -48,7 +49,8 @@ export const MACHINE_COMMANDS_READ = liveRead({
     commands: liveRows({
       row: Schema.Struct({
         id: Schema.String,
-        kind: Schema.Literals(Object.values(MACHINE_COMMAND_KIND)),
+        /** What the command does; a kind this build does not know is what the row is (`itemKind`), so the row is left out, never run as another command. */
+        kind: itemKind(Schema.Literals(Object.values(MACHINE_COMMAND_KIND))),
         command: Schema.String,
         timeoutSeconds: Schema.Number,
         queuedAt: countedNumber,

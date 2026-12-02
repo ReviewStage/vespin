@@ -44,8 +44,8 @@ import {
 } from "../tasks/use-agents.js";
 import type { MainTabsControl } from "../tasks/use-main-tabs.js";
 import { selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
-import { keptKey, useKeptLeaving } from "../use-kept.js";
-import { useAccountChoice } from "../view-choices.js";
+import { keptKey } from "../use-kept.js";
+import { useDeviceFold } from "../view-choices.js";
 import type { MenuAction } from "./action-menu.js";
 import { AGENT_ROW_CELLS, AgentListRow } from "./agent-list-row.js";
 import { useAgentsSelection } from "./agents-selection.js";
@@ -140,7 +140,7 @@ const ARCHIVED = { LABEL: "Archived", LIST: "Archived agents" } as const;
 /** What the archived fold's count is read as while folded. */
 const ARCHIVED_NOUN: CountNoun = { one: "archived agent", many: "archived agents" };
 
-/** Where an earlier build kept whether Archived stood open on this device, moved up to the account once, where it is one choice for every task's Overview. */
+/** Where this device keeps whether Archived stands open, one fold for every task's Overview. */
 const KEPT_UNFOLDED = keptKey("app.taskArchivedUnfolded", Schema.fromJsonString(Schema.Boolean));
 
 /** New agent as the group's +, standing at rest on its head, its chord in its tooltip as the strip's "+" says it, and why it is unavailable where it is. */
@@ -288,12 +288,11 @@ function PlanArchivedAgents({
   onOpen: (agentId: string) => void;
   onOpenPullRequest: (pullRequest: NumberedAddress) => void;
 }): React.JSX.Element | null {
-  const { value: unfolded, choose: setUnfolded } = useAccountChoice(
+  const { value: unfolded, choose: setUnfolded } = useDeviceFold(
     VIEW_CHOICE_KEY.ARCHIVED_AGENTS_OPEN,
-    null,
+    KEPT_UNFOLDED,
     false,
     useAppStateSlice(selectFixtureStaged) === true,
-    useKeptLeaving(KEPT_UNFOLDED),
   );
 
   const selection = useAgentsSelection(acts, archived, shown);

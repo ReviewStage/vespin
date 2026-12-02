@@ -296,6 +296,22 @@ export function callHeading(startedAt: number, now: number): string {
   return `${dayWord(startedAt, now)}, ${TIME_OF_DAY.format(startedAt)}`;
 }
 
+/**
+ * When a thread was last answered, as its summary says it after "Last
+ * reply", in Slack's words: the day in lower case and its time inside a
+ * week, "today at 5:05 PM", "yesterday at 9:12 AM", "Monday at 3:42 PM",
+ * and the date past it, "Sep 21", since a time of day weeks ago tells the
+ * reader nothing.
+ */
+export function repliedText(at: number, now: number): string {
+  const daysAgo = Math.round((midnightOf(now) - midnightOf(at)) / DAY_MS);
+
+  if (daysAgo >= 7 || daysAgo < 0) return dateText(at, now, true);
+  const day = daysAgo <= 1 ? dayWord(at, now).toLowerCase() : dayWord(at, now);
+
+  return `${day} at ${TIME_OF_DAY.format(at)}`;
+}
+
 /** What separates how long a turn worked from when it ended, and a call's heading from its length. */
 export const WORKED_SEPARATOR = " · ";
 

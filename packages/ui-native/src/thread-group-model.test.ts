@@ -40,12 +40,30 @@ describe("threadRuns", () => {
       [["a"], ["b"]],
     ],
     [
+      "the reader's pending comment starts a run of its own, so it is never taken for one of their published ones",
+      [
+        message("a", "Ada", 0),
+        { ...message("b", "Ada", 1), pending: true },
+        message("c", "Ada", 2),
+      ],
+      [["a"], ["b"], ["c"]],
+    ],
+    [
       "a member named as the agent is still another writer",
       [message("a", "Relay", 0, true), message("b", "Relay", 1)],
       [["a"], ["b"]],
     ],
   ])("%s", (_case, messages, runs) => {
     expect(threadRuns(messages).map((run) => run.map((each) => each.id))).toEqual(runs);
+  });
+
+  it("stands the message it is told to keep alone in a run of its own, so the rule counting a thread's replies stands under its first", () => {
+    const thread = [message("a", "Relay", 0, true), message("b", "Relay", 1, true)];
+
+    expect(threadRuns(thread, "a").map((run) => run.map((each) => each.id))).toEqual([
+      ["a"],
+      ["b"],
+    ]);
   });
 });
 

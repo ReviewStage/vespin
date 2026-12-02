@@ -1,5 +1,5 @@
 /**
- * command-palette.tsx -- ⌘K: the tasks, the open task's agents and files, the Inbox's items, the workspace's automations, every command the window can run now, and the Settings pages and settings, found by typing, in a dialog over the window.
+ * command-palette.tsx -- ⌘K: the tasks, the open task's agents and files, the workspace's Managers and agents, the Inbox's items, the workspace's automations, every command the window can run now, and the Settings pages and settings, found by typing, in a dialog over the window.
  *
  * The palette is `@repo/ui`'s command dialog (`@repo/ui/command`), its
  * rows the window's menu rows, under a row of filters as Cursor's palette has them: All, then
@@ -35,6 +35,12 @@
  * files are the open task's repository read whole in the one listing the File
  * tab's search reads, the first time a file is searched, and fuzzy-matched on
  * their paths.
+ *
+ * The Agents filter lists the listed workspace's Managers first, each in its
+ * face, then every unarchived agent of it the window's task list carries,
+ * the one moved last first, each beside its task's name; under All, once
+ * anything is typed, those it found. A Manager opens its page, and an agent
+ * its tab on its task, or its own page where it has no task.
  *
  * The Inbox's items are the listed workspace's, as the window's Inbox lists
  * them, followed the first time the Inbox is searched (`use-inbox-search.ts`):
@@ -95,6 +101,7 @@ import {
   searchTokens,
 } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { agentLastMovedAt } from "@repo/features/task-agents-model";
 import { orderTasks, repositoryLabel } from "@repo/features/task-list-model";
 import {
   TASK_CREATE_RELATION_KIND,
@@ -108,11 +115,9 @@ import {
   SETTLED_STATUS,
   settleOffered,
   sidebarTasks,
-  TASK_MARK,
   TASK_REGION,
 } from "@repo/features/tasks-model";
 import type { TasksTreeAnswer } from "@repo/features/tasks-view";
-import { TERMINAL_ASK } from "@repo/features/terminal-entry";
 import { noMatchWords, readFailedWords, readingWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import type {
@@ -121,12 +126,7 @@ import type {
   WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
-import {
-  EXPERIMENT,
-  type ExperimentChoices,
-  HOST_CAPABILITY,
-  type HostCapability,
-} from "@repo/settings";
+import { type ExperimentChoices, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
 import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
@@ -255,10 +255,11 @@ import { refusalLine } from "../tasks/file-tab-model.js";
 import { InboxItemCard, InboxItemEnd, inboxItemGlyph } from "../tasks/inbox-item-parts.js";
 import { refusedAnswer, taskTreeQueryOptions } from "../tasks/repository-reads.js";
 import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actions-button.js";
-import { openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
+import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
-import { TaskKey } from "../tasks/task-standing.js";
+import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,
@@ -271,7 +272,6 @@ import { type InboxSearch, useInboxSearch } from "../tasks/use-inbox-search.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
-import { type PinWrites, usePinWrites } from "../tasks/use-pin-writes.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
 import { SIDE_PANEL_TAB_KIND, type SidePanelControl } from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
@@ -284,10 +284,11 @@ import {
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
 import { agentEntries } from "./agent-entries.js";
 import { inboxEntries } from "./main-tabs.js";
@@ -304,6 +305,7 @@ import {
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
+import { type StandingDoor, useStandingDoor } from "./task-row-parts.js";
 import { useAutomations } from "./use-automations.js";
 import { WorkspaceRef } from "./workspace-ref.js";
 
@@ -312,6 +314,7 @@ const PALETTE_FILTER = {
   ALL: "all",
   TASKS: "plans",
   THIS_TASK: "this-task",
+  AGENTS: "agents",
   INBOX: "inbox",
   PEOPLE: "people",
   AUTOMATIONS: "automations",
@@ -336,6 +339,7 @@ const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
   [PALETTE_FILTER.TASKS]: "Tasks",
   [PALETTE_FILTER.THIS_TASK]: "This task",
+  [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
   [PALETTE_FILTER.PEOPLE]: "People",
   [PALETTE_FILTER.AUTOMATIONS]: "Automations",
@@ -362,14 +366,12 @@ const SEARCH_TITLE = "Search";
 
 /** The command each place Go to lists runs, the one its "Go to" row under Commands runs. */
 const GO_TO_COMMAND = {
-  [GO_TO.MERGE_QUEUE]: APP_COMMAND.MERGE_QUEUE,
   [GO_TO.AUTOMATIONS]: APP_COMMAND.AUTOMATIONS,
   [GO_TO.SETTINGS]: APP_COMMAND.SETTINGS,
 } as const satisfies Record<GoTo, AppCommand>;
 
 /** The glyph each place Go to lists leads with, the one its sidebar row or its page leads with. */
 const GO_TO_GLYPH = {
-  [GO_TO.MERGE_QUEUE]: <GLYPH.QUEUED />,
   [GO_TO.AUTOMATIONS]: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
   [GO_TO.SETTINGS]: <EntityGlyph kind={ENTITY_KIND.SETTINGS} />,
 } as const satisfies Record<GoTo, React.JSX.Element>;
@@ -1425,7 +1427,6 @@ const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.SETTINGS,
   APP_COMMAND.KEYBOARD_SHORTCUTS,
   APP_COMMAND.ADMIN,
-  APP_COMMAND.MERGE_QUEUE,
 ]);
 
 /**
@@ -1449,7 +1450,7 @@ const OPEN_THING_COMMANDS: readonly AppCommand[] = [
 
 /**
  * The commands a row of the open thing's own offers with its chord
- * (`readMarkRows`, `taskPinRows`, `taskCommandRows`, `runRows`), so no run
+ * (`readMarkRows`, `taskCommandRows`, `runRows`), so no run
  * of commands lists them again: U, but the Inbox's, which only the run
  * lists, P, Version history, and ⌥⌘R, whose row names the action it runs.
  */
@@ -1540,9 +1541,9 @@ function actionRows(
 
 /**
  * The places a phone's Search page goes to before anything is typed, as
- * the iOS app's Go to lists them: the Merge queue, Automations, and
- * Settings, each the window reaches now, by its page's name, running the
- * command its "Go to" row under Commands runs.
+ * the iOS app's Go to lists them: Automations and Settings, each the
+ * window reaches now, by its page's name, running the command its "Go to"
+ * row under Commands runs.
  */
 function goToRows(
   run: (command: AppCommand) => void,
@@ -1560,7 +1561,7 @@ function goToRows(
   );
 }
 
-/** The workspace's Managers, as a phone's Search page lists them before anything is typed, each opening its page. */
+/** The workspace's Managers, as a phone's Search page lists them before anything is typed and the Agents filter lists them first, each in its face and opening its page. */
 function managerRows(
   managers: readonly ListedAgent[] | undefined,
   open: (agentId: string) => void,
@@ -1569,7 +1570,13 @@ function managerRows(
     const label = agent.title ?? MANAGER_WORD;
 
     return {
-      icon: <GLYPH.MANAGER />,
+      // Note that a Manager wears its face, as its sidebar row does, and the Manager's glyph from a service that names none.
+      icon:
+        agent.face === undefined ? (
+          <GLYPH.MANAGER />
+        ) : (
+          <ManagerGlyph face={agent.face} status={agent.status} />
+        ),
       label,
       terms: [label],
       replayMasked: true,
@@ -1586,12 +1593,12 @@ function tabAgentOf(tab: TasksControl["mainTabs"]["tab"]): string | undefined {
 }
 
 /**
- * An agent opened last, as a phone's Search page lists it under Recent: its
- * tab's glyph and name, and its task's name beside it, as This task's rows
- * name it. Choosing it opens it where it was opened, on its task's tab, or
- * its own page where it has no task.
+ * An agent as a phone's Search page lists it under Recent, and the Agents
+ * filter after the Managers: its tab's glyph and name, and its task's name
+ * beside it, as This task's rows name it. Choosing it opens it where it
+ * lives, on its task's tab, or its own page where it has no task.
  */
-function recentAgentRow(
+function listedAgentRow(
   agent: ListedAgent,
   tasks: TasksControl,
   rows: TaskListRows,
@@ -1759,40 +1766,9 @@ function readMarkRows(
 }
 
 /**
- * Pin task, or Unpin task once it is pinned, for the plan on screen, as its
- * sidebar row's menu offers it: the reader's own pin, through the same mark.
- * None while no plan is looked at.
- */
-function taskPinRows(
-  tasks: TasksControl,
-  rows: TaskListRows,
-  pins: Pick<PinWrites, "onMarkTask">,
-  reads: ReadMarks,
-  choose: (run: () => void) => void,
-): readonly PaletteRow[] {
-  const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
-
-  if (task === undefined) return [];
-  const pinned = task.pinnedAt !== undefined;
-  const item = pinned ? PANEL_COMMAND.UNPIN_TASK : PANEL_COMMAND.PIN_TASK;
-  const label = commandWords(item, COMMAND_PLACE.PALETTE);
-  const mark = pinned ? TASK_MARK.UNPIN : TASK_MARK.PIN;
-
-  return [
-    {
-      icon: item.icon,
-      label,
-      command: item.command,
-      terms: [label],
-      onChoose: () => choose(() => pins.onMarkTask(task.id, mark)),
-    },
-  ];
-}
-
-/**
  * The plan on screen's own commands, as its ⋯ menu offers them
  * (`task-actions.tsx`'s `taskActionGroups`): Rename where its page offers
- * the door its ⋯ asks, Version history while Descriptions is on, New sub-task, Add task relation, which
+ * the door its ⋯ asks, Version history, New sub-task, Add task relation, which
  * opens the head's add menu as S opens the status menu, Remove parent on a
  * task with a parent, Cancel task on a task not already canceled, and
  * Change repository; each runs what its menu item runs, Version history
@@ -1808,7 +1784,6 @@ function taskCommandRows(
   reads: ReadMarks,
   rename: OpenTaskRename | undefined,
   choose: (run: () => void) => void,
-  historyOffered: boolean,
 ): readonly PaletteRow[] {
   const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
 
@@ -1817,9 +1792,7 @@ function taskCommandRows(
 
   const commands: readonly { item: PanelCommand; run: () => void }[] = [
     ...(renamed === undefined ? [] : [{ item: PANEL_COMMAND.RENAME_TASK, run: renamed }]),
-    ...(historyOffered
-      ? [{ item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) }]
-      : []),
+    { item: PANEL_COMMAND.VERSION_HISTORY, run: () => tasks.onOpenHistory(task.id) },
     {
       item: PANEL_COMMAND.NEW_CHILD_TASK,
       run: () => tasks.newTask.onOpenRelated(task.id, TASK_CREATE_RELATION_KIND.SUB_TASK_OF),
@@ -1856,17 +1829,68 @@ function taskCommandRows(
   });
 }
 
+/** What a row that takes the task on screen out from under its Manager says. */
+const REMOVE_MANAGER = "Remove Manager";
+
+/**
+ * The task on screen's Manager, as its Manager chip sets it: Set Manager to
+ * each of the workspace's Managers it is not under, by face and title, and
+ * Remove Manager where it is under one. Listed only once something is
+ * typed, since a workspace may share many Managers, so an empty field lists
+ * the task's own commands alone. None while no task is looked at.
+ */
+function taskManagerRows(
+  tasks: TasksControl,
+  rows: TaskListRows,
+  reads: ReadMarks,
+  managers: readonly ListedAgent[] | undefined,
+  searched: boolean,
+  setStanding: StandingDoor["set"],
+  choose: (run: () => void) => void,
+): readonly PaletteRow[] {
+  const task = reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched);
+
+  if (task === undefined || !searched) return [];
+  const current = task.manager?.agentId;
+
+  const offered = (managers ?? [])
+    .filter((agent) => agent.id !== current)
+    .map((agent): PaletteRow => {
+      const name = agent.title ?? MANAGER_WORD;
+      const label = `Set ${MANAGER_WORD} to ${name}`;
+
+      return {
+        icon: <ManagerMark face={agent.face} />,
+        label,
+        terms: [label, name],
+        replayMasked: true,
+        onChoose: () => choose(() => void setStanding(task, { managerAgentId: agent.id })),
+      };
+    });
+
+  return current === undefined
+    ? offered
+    : [
+        ...offered,
+        {
+          icon: <GLYPH.MANAGER />,
+          label: REMOVE_MANAGER,
+          terms: [REMOVE_MANAGER],
+          onChoose: () => choose(() => void setStanding(task, { managerAgentId: null })),
+        },
+      ];
+}
+
 /**
  * U and P on what is open, while no sidebar row has the keyboard, whose
  * own answer over these (`useFocusedRowKeys`): the plan on screen, marked
- * read or unread and pinned as its menus do. Note that the Inbox's U is its
+ * read or unread as its menus do. Note that the Inbox's U is its
  * chosen item's (`use-inbox-read-marks.ts`), so nothing here stands while
  * the Inbox does.
  */
 function useOpenThingKeys(
   tasks: TasksControl,
   rows: TaskListRows,
-  pins: Pick<PinWrites, "onMarkTask">,
   inboxStanding: InboxStanding,
   reads: ReadMarks,
 ): void {
@@ -1878,14 +1902,7 @@ function useOpenThingKeys(
   const toggleRead =
     task === undefined ? undefined : () => reads.mark(task, !reads.markedUnread(task.id));
 
-  const togglePin =
-    task === undefined
-      ? undefined
-      : () =>
-          pins.onMarkTask(task.id, task.pinnedAt === undefined ? TASK_MARK.PIN : TASK_MARK.UNPIN);
-
   useAppCommand(APP_COMMAND.TOGGLE_READ, toggleRead);
-  useAppCommand(APP_COMMAND.PIN, togglePin);
 }
 
 /** Every Settings page this platform offers, in the sidebar's order, under its own glyph and name. */
@@ -2457,17 +2474,11 @@ export function CommandPalette({
 
   const reads = useReadMarks();
 
-  // The watched task's history is its description's, which stands by its own workspace's choice.
-  const historyOffered = useWorkspaceExperiment(
-    reads.watched === undefined ? undefined : taskOf(tasks, rows, reads.watched)?.workspaceId,
-    EXPERIMENT.DESCRIPTIONS,
-  );
-
   const renameOffer = useTaskRenameOffer();
   const relationWrites = useTaskRelationWrites();
-  const pins = usePinWrites(tasks.typedNamesNow);
   const standing = useStandingWrites(tasks.typedNamesNow);
-  useOpenThingKeys(tasks, rows, pins, inboxStanding, reads);
+  const standingDoor = useStandingDoor(tasks);
+  useOpenThingKeys(tasks, rows, inboxStanding, reads);
   // Note that a phone's page ranks a filter's worth under All too, so a kind cut to its best few knows to offer Show all.
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
   // The task's terminals and Browser tabs are offered as the panel's "+" offers them, through its own doors.
@@ -2563,14 +2574,29 @@ export function CommandPalette({
   const automations = useAutomations(automationsAsked ? tasks.workspace?.id : undefined);
   const now = useMinute();
 
-  // Note that a phone's page lists the workspace's Managers before anything is typed, while its Managers experiment is on.
-  const managersListed =
-    useWorkspaceExperiment(tasks.workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
+  // Note that the workspace's Managers and agents are held the first time they are searched, on the Inbox's terms.
+  const agentsAsked =
+    open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
+  // Note that a phone's page lists the workspace's Managers before anything is typed, and the Agents filter lists them.
   const { managers } = useWorkspaceManagers(
     tasks.workspace?.id,
-    managersListed && open && pageEmpty,
+    tasks.signedIn && open && (pageEmpty || agentsAsked),
     tasks.agentsCarried,
+  );
+
+  // Note that the agents are those the window's task list already carries, so the palette asks the service for none.
+  const workspaceAgents = useUnarchivedAgents(
+    agentsAsked && tasks.agentsCarried ? tasks.workspace?.id : undefined,
+  );
+
+  // Note that the agents past the Managers are ordered once for what the list carries rather than on every key, since a workspace may hold hundreds.
+  const listedAgents = useMemo(
+    () =>
+      (workspaceAgents ?? [])
+        .filter((agent) => agent.kind !== AGENT_KIND.MANAGER)
+        .toSorted((a, b) => agentLastMovedAt(b) - agentLastMovedAt(a)),
+    [workspaceAgents],
   );
 
   const drafts = useDraftWriter();
@@ -2657,6 +2683,14 @@ export function CommandPalette({
         ...runRows(runOffer, tasks, rows, onTasks),
       ],
     ],
+    // Note that the Managers are a tier of their own, so every one found ranks above the agents found.
+    [PALETTE_FILTER.AGENTS]: () =>
+      agentsAsked
+        ? [
+            managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+            listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
+          ]
+        : [],
     [PALETTE_FILTER.PEOPLE]: () => [
       peopleRows(members, tasks.me, (userId) => onTasks(() => tasks.onOpenPerson(userId))),
     ],
@@ -2678,16 +2712,15 @@ export function CommandPalette({
         ...copyLinkRows(links.linksAt(fromPanel), (held) => choose(() => links.copy(held))),
         ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
         ...readMarkRows(tasks, reads, choose),
-        ...taskPinRows(tasks, rows, pins, reads, choose),
-        ...taskCommandRows(
+        ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
+        ...taskManagerRows(
           tasks,
           rows,
-          relationWrites,
-          standing,
           reads,
-          renameOffer,
+          managers,
+          tokens.length > 0,
+          standingDoor.set,
           choose,
-          historyOffered,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
         ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
@@ -2737,6 +2770,9 @@ export function CommandPalette({
   const noticeOf = {
     [PALETTE_FILTER.TASKS]: () => tasksNotice(tasks),
     [PALETTE_FILTER.THIS_TASK]: () => undefined,
+    // Note that the agents are the task list's, so their filter says the list is still read, or failed, as Tasks does; under All, Tasks already says it.
+    [PALETTE_FILTER.AGENTS]: () =>
+      filter === PALETTE_FILTER.AGENTS ? tasksNotice(tasks) : undefined,
     [PALETTE_FILTER.INBOX]: () => (inboxAsked ? inboxNotice(inboxSearch) : undefined),
     [PALETTE_FILTER.PEOPLE]: () =>
       peopleNotice(tasks, membersRead, () => {
@@ -2803,7 +2839,7 @@ export function CommandPalette({
       },
     ).map((each) =>
       each.kind === SEARCH_FOUND_KIND.AGENTS
-        ? recentAgentRow(each.row, tasks, rows, directory, onTasks)
+        ? listedAgentRow(each.row, tasks, rows, directory, onTasks)
         : each.row.draw(),
     );
 
@@ -2919,6 +2955,7 @@ export function CommandPalette({
         inputRef={keystrokes}
       />
       {standing.dialog}
+      {standingDoor.dialog}
     </>
   );
 }

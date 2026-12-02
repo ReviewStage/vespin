@@ -36,7 +36,7 @@ import * as Sentry from "@sentry/node";
 import { Context, Effect, type Scope } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import type { RunnerHarness, RunnerMessage, RunnerTrace } from "./protocol.js";
+import type { Harness, RunnerMessage, RunnerTrace } from "./protocol.js";
 
 /** The spans of a launch's startup. */
 export const RUNNER_SPAN = {
@@ -230,7 +230,7 @@ function observed(startup: Startup, message: RunnerMessage): boolean {
 /** The SDK started on the trace handed, and the startup's span begun at the process's start, its config's read beneath it. */
 function begunStartup(
   trace: RunnerTrace,
-  harness: RunnerHarness,
+  harness: Harness,
   profiling: ProfilingNode | undefined,
 ): Startup {
   Sentry.init(sentryOptions(trace, profiling));
@@ -318,7 +318,7 @@ function tracedLaunch(startup: Startup): LaunchTrace {
  */
 export const launchTrace = (
   trace: RunnerTrace | undefined,
-  harness: RunnerHarness,
+  harness: Harness,
 ): Effect.Effect<LaunchTrace, never, Scope.Scope> =>
   trace === undefined
     ? Effect.succeed(UNTRACED)

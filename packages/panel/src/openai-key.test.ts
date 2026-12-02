@@ -31,7 +31,7 @@ import { withQueryClient } from "./testing/copy-feedback.js";
  * account and keys.
  */
 
-const HINT = "Add an OpenAI key in Settings";
+const HINT = "Add an OpenAI API key in Settings";
 const NO_EDITOR = { current: undefined };
 const NO_KEYWORDS: readonly string[] = [];
 const ignore = () => undefined;

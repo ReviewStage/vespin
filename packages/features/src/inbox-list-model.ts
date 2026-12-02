@@ -22,7 +22,13 @@
 import { Predicate } from "effect";
 import { ATTACHMENT_VIEW, attachmentView } from "./attachment-model.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
-import { fileMarker, fileMarkers, isPictureName, markersAsNames } from "./file-marker.js";
+import {
+  fileMarker,
+  fileMarkers,
+  isPictureName,
+  markedPictures,
+  markersAsNames,
+} from "./file-marker.js";
 import { fillInWords, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -840,6 +846,32 @@ export function inboxSearchWordsOf(
     const item = itemOf(row.id);
 
     return item === undefined ? [row.title] : inboxItemWords(item);
+  };
+}
+
+/** No word a client kept for a row. */
+const NO_KEPT_WORDS: readonly string[] = [];
+
+/**
+ * Every line of words a row says, as a search reads it on a client that
+ * keeps its items on disk as rows, their messages apart: an item past the
+ * feed, which the client never keeps (All's older items, a search's found
+ * ones), read from its whole copy (`beyondItemOf`, `inboxItemWords`), and
+ * every other row its title beside the words `keptWords` found its kept
+ * messages say. Note that an item past the feed is read whole however few
+ * rows it lists, because none of its messages is kept, so its title alone
+ * would let a thread the service found by its words drop out of the list.
+ */
+export function inboxKeptSearchWordsOf(
+  keptWords: ReadonlyMap<string, readonly string[]>,
+  beyondItemOf: (itemId: string) => InboxItem | undefined,
+): (row: InboxRow) => readonly string[] {
+  return (row) => {
+    const beyond = beyondItemOf(row.id);
+
+    return beyond === undefined
+      ? [row.title, ...(keptWords.get(row.id) ?? NO_KEPT_WORDS)]
+      : inboxItemWords(beyond);
   };
 }
 
@@ -1894,8 +1926,14 @@ export const INBOX_MEDIA = {
 
 type InboxMediaKind = (typeof INBOX_MEDIA)[keyof typeof INBOX_MEDIA];
 
+/** A picture's size in pixels as its file's row carries it, which it stands at before its bytes arrive; absent where the row carries none. */
+interface CarriedSize {
+  readonly width?: number;
+  readonly height?: number;
+}
+
 /** One file drawn after a message's words, by the attachment its bytes are read by. */
-export interface InboxMessageMedia {
+export interface InboxMessageMedia extends CarriedSize {
   readonly kind: InboxMediaKind;
   readonly attachmentId: string;
   readonly name: string;
@@ -1916,6 +1954,8 @@ export interface InboxThreadMessage {
   /** Whether a member typed it, whose line breaks are kept as typed. */
   readonly typed: boolean;
   readonly media: readonly InboxMessageMedia[];
+  /** The pictures a member's words name by their markers ("[Picture 1]"), by name, each drawn where its marker stands as its chip and so left out of `media`, as the panel's message places a member's files (`useWordFiles`); empty for an agent's, whose words write no markers. */
+  readonly named: ReadonlyMap<string, InboxMessageMedia>;
   /** The item's own files its words draw where they name them, a picture or a video it carried, by the attachment each is read by. */
   readonly drawn: readonly InboxDrawnMedia[];
   /** What the answer it carries says it was, in the past, as the panel's stamp says it: "Chose Both", "Done 3/3"; none on a message that answers nothing. */
@@ -1931,9 +1971,16 @@ export interface InboxAnswerValue {
 }
 
 /** One of the item's own files a message's words draw in place, and how: a picture, or a video or sound clip it carried, played where the words name it. */
-export interface InboxDrawnMedia {
+export interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
+}
+
+/** A file's size as its row carries it, both sides or neither. */
+function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
+  return file?.width === undefined || file.height === undefined
+    ? {}
+    : { width: file.width, height: file.height };
 }
 
 /** A file's kind as a thread draws it after its words: a picture, a video, a sound clip, or a file of any other kind, such as a PDF, as its chip. */
@@ -1949,6 +1996,13 @@ function mediaKindOf(file: InboxMessageFile): InboxMediaKind {
   return INBOX_MEDIA.FILE;
 }
 
+/** How a member's files are read and renamed as pictures, as their words mark each (`markedPictures`). */
+const MEMBER_PICTURES = {
+  nameOf: (file: InboxMessageFile) => file.name,
+  isPicture: (file: InboxMessageFile) => mediaKindOf(file) === INBOX_MEDIA.PICTURE,
+  renamed: (file: InboxMessageFile, name: string) => ({ ...file, name }),
+};
+
 /**
  * Each message of an item's thread, in its order, as a client draws it
  * without the panel's member directory: the agent's under `agentName`, a
@@ -1960,7 +2014,10 @@ function mediaKindOf(file: InboxMessageFile): InboxMediaKind {
  * one, and anything else they name is a picture. Note that a WebM stands as the video it is, though
  * the panel draws it where its pictures stand, since a player is what plays
  * it; and that a file of another kind, such as a PDF, stands after the words
- * as its chip whether or not they name it, as the panel's chips stand.
+ * as its chip whether or not they name it, as the panel's chips stand. A
+ * picture a member's marker names stands where the marker does, as its chip
+ * (`named`), the marker kept in the words; any other marker is said as its
+ * file's name.
  */
 export function inboxThreadMessages(
   item: InboxItem,
@@ -1969,14 +2026,32 @@ export function inboxThreadMessages(
 ): readonly InboxThreadMessage[] {
   return (item.thread ?? []).map((message) => {
     const agent = message.author === INBOX_MESSAGE_AUTHOR.AGENT;
-    const carried = new Map((message.files ?? []).map((file) => [file.attachmentId, file]));
 
-    const drawn = picturesDrawn(message.text, item.id).map(({ attachmentId }) => {
+    // Note that each picture a member put in is marked in their words as a picture, so it stands as its chip there whether they named it or not, as the panel draws it (`markedPictures`).
+    const inline = new Set(
+      picturesDrawn(message.text, item.id).map(({ attachmentId }) => attachmentId),
+    );
+
+    // Note that a picture its words already draw by its address stands there alone, so it takes no marker.
+    const { words: text, files: sent } = agent
+      ? { words: message.text, files: message.files ?? [] }
+      : markedPictures(message.text, message.files ?? [], {
+          ...MEMBER_PICTURES,
+          isPicture: (file) => MEMBER_PICTURES.isPicture(file) && !inline.has(file.attachmentId),
+        });
+
+    const carried = new Map(sent.map((file) => [file.attachmentId, file]));
+
+    const drawn = picturesDrawn(text, item.id).map(({ attachmentId }) => {
       const file = carried.get(attachmentId);
 
       const kind = file === undefined ? INBOX_MEDIA.PICTURE : mediaKindOf(file);
 
-      return { kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind, attachmentId };
+      return {
+        kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind,
+        attachmentId,
+        ...carriedSize(file),
+      };
     });
 
     // Note that a picture, video, or sound clip the words draw stands where they draw it alone, an MP4 among them, which the panel's file split keeps after the words.
@@ -1986,15 +2061,34 @@ export function inboxThreadMessages(
     const onCard =
       message.ask?.status === INBOX_ASK_STATUS.OPEN ? optionFileIds(message.ask) : new Set();
 
-    const files = inboxCommentFiles(message.files ?? [], message.text, item.id);
+    const files = inboxCommentFiles(sent, text, item.id);
+
+    // Note that a member's marker names a picture by its name, a picture's or its file's own, the first of that name alone, and an agent's words write none, as the panel reads them.
+    const markers = new Set(agent ? [] : fileMarkers(text).map(({ name }) => name));
+
+    const named = new Map<string, InboxMessageMedia>();
 
     const media = [...files.pictures, ...files.others].flatMap((file): InboxMessageMedia[] => {
       const kind = mediaKindOf(file);
       const drawnInPlace = kind !== INBOX_MEDIA.FILE && drawnIds.has(file.attachmentId);
 
-      return drawnInPlace || onCard.has(file.attachmentId)
-        ? []
-        : [{ kind, attachmentId: file.attachmentId, name: file.name, mediaType: file.mediaType }];
+      if (drawnInPlace || onCard.has(file.attachmentId)) return [];
+
+      const shown = {
+        kind,
+        attachmentId: file.attachmentId,
+        name: file.name,
+        mediaType: file.mediaType,
+        ...carriedSize(file),
+      };
+
+      if (kind !== INBOX_MEDIA.PICTURE || !markers.has(file.name) || named.has(file.name)) {
+        return [shown];
+      }
+
+      named.set(file.name, shown);
+
+      return [];
     });
 
     const { answers } = message;
@@ -2010,10 +2104,11 @@ export function inboxThreadMessages(
         userId: agent ? undefined : message.member?.userId,
       },
       at: message.createdAt,
-      // Note that a marker naming one of its files is said as the file's name, since the file stands as its own picture or chip after the words.
-      words: markersAsNames(message.text),
+      // Note that a marker naming one of its pictures stays its marker, drawn as the picture's chip, and any other is said as the file's name, since that file stands as its own picture or chip over the words.
+      words: markersAsNames(text, named),
       typed: !agent,
       media,
+      named,
       drawn,
       ...(answers === undefined ? undefined : { stamp: sentStamp(answers, asked?.ask) }),
       ...((answers?.values ?? []).length === 0
@@ -2386,7 +2481,10 @@ export interface InboxEventNames {
 }
 
 /** One line as a client draws it: a member's close under their name, an agent's withdrawal or replacement under the agent's, in the panel's words. */
-function eventShown(line: InboxThreadEventLine, names: InboxEventNames): InboxThreadEventShown {
+export function inboxEventShown(
+  line: InboxThreadEventLine,
+  names: InboxEventNames,
+): InboxThreadEventShown {
   const at = line.at;
   const agent = { name: names.agentName, agent: true };
 
@@ -2437,7 +2535,7 @@ export function inboxThreadEventsShown(
   for (const [after, lines] of inboxThreadEvents(item, item.thread ?? [])) {
     shown.set(
       after,
-      lines.map((line) => eventShown(line, names)),
+      lines.map((line) => inboxEventShown(line, names)),
     );
   }
 

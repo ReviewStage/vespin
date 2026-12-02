@@ -6,6 +6,7 @@
  * taking a kernel that holds all of them.
  */
 import type { AccountRenewalWindow, OpenConsent } from "@repo/credentials";
+import { ServiceReach } from "@repo/features";
 import type { ProductClientPlatform, ProductLaunchedIn } from "@repo/features/analytics";
 import type {
   DeviceArch,
@@ -18,13 +19,14 @@ import {
   type ConfigProvider,
   Context,
   Data,
-  type Effect,
+  Effect,
   Layer,
   Logger,
-  type Option,
+  Option,
   type Path,
   type Result,
   type Stream,
+  SubscriptionRef,
   type Tracer,
 } from "effect";
 import type { FileSystem } from "effect/FileSystem";
@@ -108,24 +110,6 @@ export class PlatformRenewalWindow extends Context.Service<
   PlatformRenewalWindow,
   AccountRenewalWindow
 >()("@repo/host/PlatformRenewalWindow") {}
-
-/**
- * How the platform downloads a response straight into a file, as the
- * iPhone's native download does through `expo-file-system`: a client whose
- * every request writes its body to the file at `path` rather than handing
- * it back, answering the status and headers alone, so a picture's bytes
- * never reach JavaScript as base64. The headers a request carries, the
- * account's bearer among them, are handed to the native request alone and
- * never to anything logged. The desktop and the web provide none, and draw
- * a picture from its bytes.
- */
-export interface FileDownloadSeam {
-  readonly into: (path: string) => HttpClient;
-}
-
-export class PlatformFileDownload extends Context.Service<PlatformFileDownload, FileDownloadSeam>()(
-  "@repo/host/PlatformFileDownload",
-) {}
 
 /**
  * That the platform's screens run in the host's own process, as the
@@ -507,13 +491,33 @@ export type ReportAttributes = {
   readonly reason?: string;
   /** Which try at the step this was, from 1, where the line says a step that is tried again failed. */
   readonly attempt?: number;
+  /** Set where the line was reported while the service refused this build as older than it serves (`ServiceReach`), which only an update fixes; `reporterLayer` sets it. */
+  readonly updateNeeded?: true;
 };
 
 export class Reporter extends Context.Service<Reporter, HostReporter>()("@repo/host/Reporter") {}
 
+/**
+ * The host's reporter over the sink given. Note that each line it reports
+ * while the service's reach says the service refused this build as older
+ * than it serves (`ServiceReach`'s `updateNeeded`) carries `updateNeeded`,
+ * read as the line is reported, so every step that fails then, whichever
+ * keep it is of, is told as the update's to fix; a host whose calls tell no
+ * reach reports its lines as they are.
+ */
 export const reporterLayer = (report: HostReporter["report"]): Layer.Layer<Reporter> =>
   Layer.merge(
-    Layer.succeed(Reporter, { report }),
+    Layer.effect(
+      Reporter,
+      Effect.map(Effect.serviceOption(ServiceReach), (reach) => ({
+        report: (message: string, attributes?: ReportAttributes) => {
+          const updateNeeded =
+            Option.isSome(reach) && SubscriptionRef.getUnsafe(reach.value).updateNeeded === true;
+
+          report(message, updateNeeded ? { ...attributes, updateNeeded } : attributes);
+        },
+      })),
+    ),
     // v4 states the whole active set rather than swapping one logger out of
     // it, so the tracer's own logger is named here beside this one: it is what
     // puts a log line on the span it was written under, and the default

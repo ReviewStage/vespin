@@ -18,17 +18,43 @@ import {
   inboxRowsMerged,
   inboxRowsWhere,
   type PlacedInboxRow,
+  type ThreadMessage,
   threadMessagesWhere,
   threadOfRows,
+  threadsMessagesWhere,
 } from "@repo/host/inbox-rows";
 import { WINDOW_READ, windowRows } from "@repo/host/read-window";
 import type { Collection, InitialQueryBuilder } from "@tanstack/react-db";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, useSyncExternalStore } from "react";
 import { useInboxRowsSource } from "../host/host-provider.js";
 import { useWindow } from "../host/use-window.js";
 
+/** What a reader of nothing hears: never anything. */
+const NOTHING_TO_HEAR = () => undefined;
+
 /** No write standing over any row. */
 const NONE_PENDING: ReadonlyMap<string, PlacedInboxRow> = new Map();
+
+/** The number each collection the kind's rows stood in was given as first read, kept without holding the collection. */
+const PLACES = new WeakMap<Collection<PlacedInboxRow, string>, number>();
+
+/** No collection standing yet. */
+const NO_PLACE = 0;
+
+/** The last number a collection was given. */
+let lastPlace = NO_PLACE;
+
+/** The number `collection` was given as first read, or the next one where it has none yet. */
+function placeOf(collection: Collection<PlacedInboxRow, string> | undefined): number {
+  if (collection === undefined) return NO_PLACE;
+  const given = PLACES.get(collection);
+
+  if (given !== undefined) return given;
+  lastPlace += 1;
+  PLACES.set(collection, lastPlace);
+
+  return lastPlace;
+}
 
 /** The query a screen reads `source`'s rows by, as far as `reach` reads. */
 function rowsQuery(
@@ -57,6 +83,19 @@ function useStanding(source: InboxRowsSource) {
 
   // Note that `moves` is read only to read the rows again each time they move.
   return useMemo(() => (moves >= 0 ? source.standing() : undefined), [source, moves]);
+}
+
+/**
+ * Which collection the kind's rows stand in now, as a number that moves each
+ * time the pool makes it again, as a sign-in opens the account's database;
+ * none while none stands. A reader that outlives the account's database is
+ * keyed by it, because TanStack DB refuses a mounted live query that reads a
+ * second collection under an id it read before
+ * (`SourceCollectionIdReuseError`), and every account's database names the
+ * kind's collection the same.
+ */
+export function useInboxRowsPlace(): number {
+  return placeOf(useStanding(useInboxRowsSource())?.collection);
 }
 
 /**
@@ -92,6 +131,25 @@ export function useInboxRows(reach: InboxReach | undefined): readonly PlacedInbo
 }
 
 /**
+ * The row of the thread `id` names as the kind's collection holds it now,
+ * every write standing drawn over it (`InboxRowsSource.row`), read in the
+ * render itself with no query, so a thread a list drew draws in its screen's
+ * first frame, and read again as the kind or a write over it moves; none
+ * where nothing is named or the collection holds no such row.
+ */
+export function useInboxRow(id: string | undefined): PlacedInboxRow | undefined {
+  const source = useInboxRowsSource();
+
+  const subscribe = useCallback(
+    (heard: () => void) => (id === undefined ? NOTHING_TO_HEAR : source.watch(heard)),
+    [source, id],
+  );
+
+  // Note that the source answers the very row until it moves, so the screen draws again only as its own row does, never as another row of the kind moves.
+  return useSyncExternalStore(subscribe, () => (id === undefined ? undefined : source.row(id)));
+}
+
+/**
  * The messages of the thread `threadId` names, oldest first, read from the
  * kind they are kept in on disk as the thread opens, so a launch never reads
  * a thread it does not show; none where nothing keeps them, as where the
@@ -117,6 +175,46 @@ export function useThreadMessages(
   const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
 
   return useMemo(() => (rows === undefined ? undefined : threadOfRows(rows)), [rows]);
+}
+
+/** No threads' messages read, as `useThreadsMessages` answers before its query loads or where none is named. */
+const NO_THREADS_MESSAGES: ReadonlyMap<string, readonly InboxMessage[]> = new Map();
+
+/**
+ * The messages of each thread `threadIds` names, oldest first, by the
+ * thread, read in one query from the kind they are kept in on disk, as
+ * `useThreadMessages` reads one thread's, such as a Manager's thread
+ * reading its asks' whole Inbox threads; none where nothing keeps them or
+ * before the query has loaded, so its reader stands on the rows' tails.
+ */
+export function useThreadsMessages(
+  threadIds: readonly string[],
+): ReadonlyMap<string, readonly InboxMessage[]> {
+  const source = useInboxRowsSource();
+  const standing = useStanding(source);
+  const messages = standing === undefined ? undefined : source.messages();
+
+  const kept = useWindow((q) =>
+    threadIds.length === 0 || messages === undefined
+      ? undefined
+      : q
+          .from({ message: messages })
+          .where(({ message }) => threadsMessagesWhere(message, threadIds)),
+  );
+
+  const rows = kept.status === WINDOW_READ.ROWS && kept.settled ? kept.rows : undefined;
+
+  return useMemo(() => {
+    if (rows === undefined) return NO_THREADS_MESSAGES;
+    const byThread = new Map<string, ThreadMessage[]>();
+
+    for (const row of rows)
+      byThread.set(row.threadId, [...(byThread.get(row.threadId) ?? []), row]);
+
+    return new Map(
+      [...byThread].map(([threadId, held]) => [threadId, threadOfRows(held)] as const),
+    );
+  }, [rows]);
 }
 
 /** No kept message answers a search: what one reads before its query answers, or where nothing is typed. */

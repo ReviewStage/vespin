@@ -11,9 +11,12 @@
  * whole read lays it at once, and an ask out as it lands, asked before the
  * write, is dropped. A key let go stays among those let go lately, drawn at
  * once by a window holding it again, which asks it again; nothing else asks
- * a key no window holds.
+ * a key no window holds. A read that keeps its last answer across a launch
+ * (`kept`) lays it before any window holds the key (`seed`), so the first
+ * window draws it at once while it is asked, and the ask's answer replaces it.
  */
 
+import type { FailureFacts } from "@repo/features/failure-facts";
 import {
   Deferred,
   type Duration,
@@ -22,12 +25,19 @@ import {
   MutableHashMap,
   Option,
   Queue,
+  Result,
   Schedule,
   type Scope,
   Stream,
 } from "effect";
 import type { AppHostReads, AppState, HostReadKeyPath } from "./app-state.js";
-import { type HeldAnswers, type HeldSlice, heldSlice, type SliceKeyed } from "./live-collection.js";
+import {
+  type HeldAnswers,
+  type HeldRows,
+  type HeldSlice,
+  heldSlice,
+  type SliceKeyed,
+} from "./live-collection.js";
 import type { WindowFocus } from "./window-focus.js";
 
 /** One key's loop as it stands: what it tells of its key, the cause it waits on next, each Try again waiting for its next ask to land, and whether an ask is out and a write's answer overtook it. */
@@ -51,6 +61,8 @@ export interface HeldFetch<Key, Rows> {
   readonly reread: (named: (key: Key) => boolean) => Effect.Effect<void>;
   /** Lays `rows` as `key`'s answer where its read is followed, as a write whose own answer is the whole read does; nothing where it is not. */
   readonly answered: (key: Key, rows: Rows) => Effect.Effect<void>;
+  /** Lays what `key` last answered as kept across a launch (`kept`), where it holds nothing yet, as the account gate opening asks; nothing where none was kept. */
+  readonly seed: (key: Key) => Effect.Effect<void>;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -60,6 +72,13 @@ export interface HeldFetch<Key, Rows> {
 /** Answers each Try again in `waiting`, its ask having landed or never coming. */
 const landed = (waiting: readonly Deferred.Deferred<void>[]) =>
   Effect.forEach(waiting, (each) => Deferred.succeed(each, undefined), { discard: true });
+
+/** A fetch's ask that answered no rows, failing with what failed beneath it where the call said (`heldFetch`'s `fetch`), and none where it did not. */
+export function unfetched(
+  cause: FailureFacts | undefined,
+): Effect.Effect<Option.Option<never>, FailureFacts> {
+  return cause === undefined ? Effect.succeed(Option.none()) : Effect.fail(cause);
+}
 
 /**
  * A read the windows hold by key, fetched of the service as `fetch` asks it
@@ -75,13 +94,20 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
   readonly gate: () => boolean;
   /** The windows coming forward, on each of which every key a window holds is asked again. */
   readonly focus: WindowFocus;
-  /** One ask of `key`'s read, given what it holds now: what it answered, or none where it was refused or not answered. */
+  /**
+   * One ask of `key`'s read, given what it holds now: what it answered, or
+   * none where it was refused or not answered; failing with the facts of
+   * what failed beneath an ask the service did not answer, which a window
+   * that draws the read failed reports.
+   */
   readonly fetch: (
     key: Key,
     held: AppHostReads[Slice] | undefined,
-  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>>;
+  ) => Effect.Effect<Option.Option<AppHostReads[Slice]>, FailureFacts>;
   /** How often a key a window holds is asked again besides; never where it is not given. */
   readonly every?: Duration.Input;
+  /** What `key` last answered as kept across a launch, which `seed` lays; none keeps nothing. */
+  readonly kept?: ((key: Key) => Effect.Effect<Option.Option<AppHostReads[Slice]>>) | undefined;
   readonly tell: (slice: AppState[Slice]) => void;
 }): Effect.Effect<HeldFetch<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
@@ -128,13 +154,14 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
             loop.overtaken = false;
 
             return Effect.gen(function* () {
-              const rows = yield* options.fetch(key, answers.rows());
+              const fetched = yield* Effect.result(options.fetch(key, answers.rows()));
               loop.asking = false;
+              const rows = Result.getOrElse(fetched, () => Option.none<AppHostReads[Slice]>());
 
               // Note that an answer asked before a write that answered the read whole is older than what that write laid.
               if (loop.overtaken) loop.overtaken = false;
               else if (Option.isSome(rows)) answers.answered(rows.value);
-              else answers.unanswered();
+              else answers.unanswered(Result.isFailure(fetched) ? fetched.failure : undefined);
             }).pipe(Effect.ensuring(landed(landing)));
           });
 
@@ -152,7 +179,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
         }),
       );
 
-    const slice: HeldSlice<Key> = yield* heldSlice<Slice, Key>({
+    const slice: HeldSlice<Key> & HeldRows<Key, Rows> = yield* heldSlice<Slice, Key>({
       empty: options.empty,
       path: options.path,
       gate: options.gate,
@@ -208,6 +235,14 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
           loop.answers.answered(rows);
 
           if (loop.asking) loop.overtaken = true;
+        }),
+      // Note that what was kept is laid only where nothing stands, so an answer or a write's laid meanwhile is never drawn over.
+      seed: (key) =>
+        Effect.gen(function* () {
+          if (options.kept === undefined || slice.rowsOf(key) !== undefined) return;
+          const kept = yield* options.kept(key);
+
+          if (Option.isSome(kept) && slice.rowsOf(key) === undefined) slice.lay(key, kept.value);
         }),
       open: slice.open,
       end: slice.end,

@@ -9,10 +9,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createStore, type Store, useSelector } from "@tanstack/react-store";
 import { Option } from "effect";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
 import { selectAccount, useAppStateSlice } from "./use-app-state.js";
+import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
 
 /**
  * view-choices.ts -- one of the account's view choices (a sort, a filter, a fold) as a surface reads and makes it, kept on the account so it follows the member to every device.
@@ -404,4 +405,70 @@ export function useAccountChoice<Key extends ViewChoiceKey>(
   };
 
   return { value, choose, change };
+}
+
+/** A fold as this device keeps it: its value; the press that makes another; and the press that makes one over the fold standing as it is pressed. */
+export interface DeviceFold<Value> {
+  readonly value: Value;
+  readonly choose: (next: Value) => void;
+  readonly change: (changed: (standing: Value) => Value) => void;
+}
+
+/**
+ * The fold `kept` names (a group folded, a section opened), kept on this
+ * device and never on the account, since how a list stands folded belongs
+ * to the device it is read on, as a width does, while a view choice
+ * follows the member. The folds were the account's for a while, under
+ * `key`, so a device keeping none of one yet draws the account's meanwhile
+ * and, once the account's read answers, keeps that (or `fallback`, where
+ * the account keeps none) here, so nothing folded before stands open
+ * again; from then on the account's is neither read nor written. A press
+ * before the read answers is made over the account's fold as drawn. A fold
+ * another window of this device keeps is drawn here at once
+ * (`useKeptFollowed`). A `staged` run (a fixture run's) keeps its folds in
+ * the surface alone.
+ */
+export function useDeviceFold<Key extends ViewChoiceKey>(
+  key: Key,
+  kept: KeptKey<ViewChoiceValue<Key>>,
+  fallback: ViewChoiceValue<Key>,
+  staged: boolean,
+): DeviceFold<ViewChoiceValue<Key>> {
+  const [onDevice, keep, changeKept] = useKeptFollowed(kept, fallback);
+  const [held, hold] = useState<ViewChoiceValue<Key> | undefined>(undefined);
+  const [unseeded, setUnseeded] = useState(() => !isKept(kept));
+  const account = useViewChoice(key, unseeded && !staged ? null : undefined);
+  const seed = unseeded && !staged ? Option.getOrUndefined(account.value) : undefined;
+  const { answered } = account;
+
+  useEffect(() => {
+    if (!unseeded || staged || !answered) return;
+    setUnseeded(false);
+
+    // Note that another window, or a press here, may have kept one since this surface was drawn, which stands.
+    if (!isKept(kept)) keep(seed ?? fallback);
+  }, [unseeded, staged, answered, seed, fallback, kept, keep]);
+
+  const change = (changed: (standing: ViewChoiceValue<Key>) => ViewChoiceValue<Key>) => {
+    if (staged) {
+      hold((was) => changed(was ?? fallback));
+
+      return;
+    }
+
+    if (!unseeded) {
+      changeKept(changed);
+
+      return;
+    }
+
+    setUnseeded(false);
+    changeKept((was) => changed(seed ?? was));
+  };
+
+  return {
+    value: staged ? (held ?? fallback) : (seed ?? onDevice),
+    choose: (next) => change(() => next),
+    change,
+  };
 }

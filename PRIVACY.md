@@ -47,9 +47,8 @@ Owners and admins can invite people by email, upload a workspace photo, and
 connect a GitHub App installation. Within a workspace we store each task's
 name, its description (a Markdown document written by members and agents) with its
 full revision history, comments on the description, inbox items and their answers,
-pages that agents make, pictures and short videos added to any of these, and,
-if the Memory experiment is on, short facts agents save about how your team
-works. Every member of the workspace can see all of this. Agents record their
+pages that agents make, pictures and short videos added to any of these, and
+short facts agents save about how your team works. Every member of the workspace can see all of this. Agents record their
 browser's videos as WebM, which iPhones cannot play, so for each video an agent records
 in a cloud sandbox, we also keep an MP4 copy, made in that agent's sandbox.
 The copy is shown to the same people as its video, is deleted with it, and is
@@ -103,6 +102,16 @@ Apart from them, we generally do not keep copies of repository content beyond
 what lands in an agent's transcript, except a pull request's number, title,
 state, and checks, and any chapters you generate for it.
 
+When an agent writes how it checked its pull request, the pictures and
+recordings it showed in its own transcript may be committed to the
+repository's `pr-assets` branch, where one already exists, and drawn in the
+pull request's description. They are then repository content on GitHub:
+anyone who can read the repository can see them, everyone on a public one,
+and they stay in the repository's history after the conversation is deleted
+in Vespin. Agents are told to post only pictures of the change itself on
+test data, never a conversation, a message, customer or production data, a
+credential, or a window of your Mac.
+
 ### Credentials you save
 
 If you save an Anthropic, OpenAI, or Cursor API key, a GitHub personal access
@@ -151,10 +160,18 @@ handed to an agent. Your workspace's agents can also read, post, and react as th
 any Slack channel it has been added to, private channels included, and DM you
 there, sharing the pictures, recordings, and sound clips they made, unless you
 turned Slack notifications off; your reply to such a message reaches the agent
-that sent it. So messages in those channels may reach the agent that reads them, its
+that sent it. A Manager's message there shows the Manager's name and a picture
+of its face, which we serve to anyone with its address so Slack can show it:
+the address names only the face (its character, color, and emoji or icon),
+never the Manager, you, or your workspace, and an emoji face is drawn from
+Twemoji's art, which we fetch from jsDelivr by that emoji alone. So messages in those channels may reach the agent that reads them, its
 transcript, and its traces. A private channel's messages an agent reads land
 in its transcript, which anyone who can open the task can read, whether or
-not they are in that channel. If you allow an app such as Claude Code or Cursor to connect to our MCP
+not they are in that channel. An automation your workspace sets to fire on a
+new Slack message is handed each new message in a channel the bot is in that
+it watches, with its writer's name and its link: its run's agent reads it, it
+lands in that agent's transcript and traces, and it is kept as the run's
+summary in the automation's history. If you allow an app such as Claude Code or Cursor to connect to our MCP
 server, we store a record of the app, your consent, and hashed tokens.
 
 ### Commands on your Mac
@@ -216,6 +233,17 @@ servers, by bundle id, with each app's name and icon as the Mac shows them,
 so that `@` in the web app, or on another of your machines, can list them.
 Only you see them, and only while Computer use is on for you.
 
+When the web app, the iOS app, or another of your machines draws a mention of
+an app on a Mac, and none of your Macs always allows that app, it may ask one
+of your own Macs for that one app's icon. The Mac answers with the app's icon,
+or that it has no such app; it never sends the list of apps it holds. We keep
+that answer on our servers for your account alone, by the app's bundle id: the
+icon, or that the Mac had no such app, so asking about an app tells us whether
+one of your Macs has it. Only you see it, and only while Computer use is on for
+you. We ask again after a week for an icon, a day for an app your Mac didn't
+have, and an hour where no Mac answered, and every answer is deleted with your
+account.
+
 ### Agents on your own machines
 
 Agents can run directly on This Mac, once you turn on its toggle in Machines,
@@ -253,22 +281,11 @@ doesn't, the agent doesn't start, and its transcript says to sign in with
 ### Usage data and screen recordings
 
 The Mac app and the web app send counts of which features you use, from a
-fixed list of event names and values. They never include anything you type or
-say, titles, branches, file paths, prompts, or error text. These counts are
-anonymous: each copy of the app (on a Mac, in a browser, or on an iPhone or
-iPad) makes a random ID for itself the first time it counts, keeps it in its
-settings on that device, and sends its counts under that ID alone, never under
-your account, name, email, or workspace. The Service accepts them only while
-you are signed in, but does not pass your account on with them. The ID stays
-the same when you sign out or sign in as someone else on that device.
-
-The Service counts work done through it (such as tasks created and agents
-started), with no name or email. Each account's counts are filed under the
-same ID, made from your account's ID with a secret key only the Service
-holds, so the ID can't be traced back to your account without that key, and
-your counts can be erased with your account. Those counts are grouped by
-workspace, with each workspace's creation date, and its name only if it has
-more than one member.
+fixed list of event names and values, under your account's name and email.
+They never include anything you type or say, titles, branches, file paths,
+prompts, or error text. The Service counts work done through it (such as
+tasks created and agents started) the same way. Counts are grouped by
+workspace, with each workspace's name and creation date.
 
 The Vespin iOS app sends the same kind of counts while you are signed in and
 share usage data:
@@ -303,7 +320,14 @@ on those same steps, whether it came from the copy the app kept on the phone
 or was read from the Service, and how, whose picture it was (an agent's, a thread's,
 a description's, or a comment's), its size rounded to a step (under 100 KB,
 500 KB, 1 MB, 3 MB, or larger), and the app's build number, never which
-picture it was or what it showed. They go through the Service, as the Mac
+picture it was or what it showed, and, each time you tap, how long the app
+took to hear the tap after your finger lifted, each time you stop typing in
+a message box, how many keys you typed and how long the app took to hear
+them (nearly the slowest, and the slowest), and each time a row's menu
+opens, how long it took from your finger landing, each rounded down to a
+step (under 4 thousandths of a second, then steps from 4 thousandths up to
+10 seconds or more), and the app's build number, never what you tapped,
+what you typed, or which row it was. They go through the Service, as the Mac
 app's do, and the app holds no PostHog key of its own.
 
 The Mac app and the web app also count each file Vespin refuses to attach
@@ -317,19 +341,14 @@ Vespin's window, such as the screens you visit and where you click, never your
 screen or other apps. Text you type and other content that may be sensitive is
 masked before a recording leaves your device. Recordings are filed under your
 account's id, name, and email, so we can find them when you ask for help and
-erase them with your account. They are kept apart from the anonymous counts:
-the two share no ID and no workspace. Someone with access to our PostHog
-project could still match when a device's counts were made against when a
-recording was, or match the Service's counts to a recording by their shared
-workspace and timing; we do not do this. While a maintainer is signed in as
-your account with your support access (section 4), their use of the web app is
-recorded the same way, under your account, and counted under that browser's
-own ID.
+erase them with your account. While a maintainer is signed in as your account
+with your support access (section 4), their use of the web app is counted and
+recorded the same way, under your account.
 
 The Vespin iOS app records your sessions too, to help us find and fix bugs.
 Text, images, and what you type are masked on your iPhone or iPad before a
-recording leaves it; recordings are sent to Sentry, filed under no account,
-and stop when "Share usage data" is off.
+recording leaves it; recordings are sent to Sentry, filed under your account's
+id, and stop when "Share usage data" is off.
 
 Turning off Settings › Account › "Share usage data" stops the counts, the
 recordings, and the Sentry reports described below from that Mac or browser,
@@ -343,8 +362,7 @@ sample of launches and page loads. They use Sentry's default data collection,
 so reports may include error messages, stack traces, request addresses and
 headers, device details, and your IP address. Sentry replaces values whose
 names look like credentials, and Vespin removes query parameter values and
-token-shaped parts of addresses. The Mac app's and the web app's reports do not
-name your account; the Service's name it by its id only. The
+token-shaped parts of addresses. Reports name your account by its id only. The
 Service does not send Sentry what was sent to or returned by a model, though an
 error's own words can quote what an agent was working on. The Mac app also sends
 Sentry diagnostic data about its resource use, such as processor usage, and
@@ -387,8 +405,9 @@ or GitHub) and how it ended, with the app's own lines about its sign-in before
 it. It uses Sentry's default data collection, so reports may include error
 messages, stack traces, the addresses of the app's own requests, device and
 iOS details, the app's version and build, and your IP address. A report
-naming a sign-in token in an address is dropped, and reports do not name your
-account. Each time you open the app, it sends Sentry a performance
+naming a sign-in token in an address is dropped, and reports name your
+account by its id only, or not at all for a crash before you are signed in
+again at launch. Each time you open the app, it sends Sentry a performance
 trace of its start: how long each of its startup steps took, from iOS
 starting it to your Inbox's first rows, and a processor profile of which of
 the app's own functions ran and for how long, never the values they handled.
@@ -574,11 +593,13 @@ out, and when another account signs in to the web app in that browser.
 Changes you made offline and messages to agents that were not delivered are
 held only in the open tab, and are lost when it closes.
 
-When you close New task in the Vespin iOS app and choose Save draft, the
-app keeps that draft's words on your iPhone or iPad, one draft for each
-workspace, in the app's own settings, until you start that task or discard
-the draft, and deletes them when you sign out. It never keeps the draft's
-pictures, and it sends none of it to us until you start the task.
+While you write a New task in the Vespin iOS app, the app keeps its words
+on your iPhone or iPad, one draft for each workspace, in the app's own
+settings, so closing New task leaves them for the next time you open it.
+It keeps them until you start that task or empty its words, and deletes
+them when you sign out. The draft's pictures are held only in the app's
+memory, so they're gone once the app quits. It sends none of it to us
+until you start the task.
 
 Transcripts and pictures you open are held in memory only.
 
@@ -750,8 +771,8 @@ made before default-branch drives expires thirty days after its last use. When y
 
 - **Account data** (profile, sessions, OAuth tokens, saved credentials,
   preferences, your sounds, your view choices, integration records, your phones' push
-  tokens, when you were last active at a client, and the notifications held
-  for you) is deleted at once.
+  tokens, the app icons your Macs answered for, when you were last active at a
+  client, and the notifications held for you) is deleted at once.
 - **Your tasks, descriptions, transcripts, and inbox items** are deleted at once,
   but for the tasks in workspaces with other members (below), and we ask
   Vercel to delete your agents' sandboxes and the drives holding their
@@ -771,21 +792,13 @@ made before default-branch drives expires thirty days after its last use. When y
   services until you uninstall them there.
 - **Workspaces with other members**, and the tasks, memories, comments, and
   description text you left in them, stay with the workspace without your name.
-- **Screen recordings and the Service's counts:** we ask PostHog to erase
-  everything filed under your account and under the ID the Service's counts
-  are filed under, which also covers the apps' counts and the Service's from
-  before they stopped naming you; if it cannot be reached, your account is
-  deleted anyway and PostHog keeps them.
-- **The apps' anonymous counts** are not tied to your account, so deleting it
-  cannot find or erase them; they stay in PostHog under each device's random
-  ID.
+- **Usage data and screen recordings:** we ask PostHog to erase them; if it
+  cannot be reached, your account is deleted anyway and PostHog keeps them.
 - **Onboarding emails:** we ask Resend to delete the contact it keeps under
   your email address, which stops them; if it cannot be reached, your account
   is deleted anyway and Resend keeps it.
 - **Error reports** already sent to Sentry are kept until Sentry's retention
-  ends, since Sentry offers no way to erase one account's reports. The Mac
-  app's, the web app's, and the iOS app's reports no longer name your account,
-  so the ones sent since cannot be found as yours.
+  ends, since Sentry offers no way to erase one account's reports.
 - **Integrations:** we ask Vercel Connect to revoke your grants; anything your
   agents already did at those services stays there.
 - **Google and GitHub sign-in:** we ask GitHub to revoke your authorization

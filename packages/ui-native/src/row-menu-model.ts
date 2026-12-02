@@ -2,6 +2,7 @@
 
 import type { IntegrationProvider } from "@repo/features/integration-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
 import {
@@ -12,7 +13,12 @@ import {
 import { TASK_STATUS, type TaskPriority, type TaskStatus } from "@repo/features/task-wire";
 import { GLYPH, type Glyph, glyphImage, type MarkLayer, UNASSIGNED_UNDER } from "./glyph.js";
 import { INTEGRATION_MARK_ASSET } from "./integration-marks.js";
-import { managerFaceAsset } from "./manager-face-look.js";
+import {
+  managerFaceAsset,
+  managerFaceEdge,
+  managerFaceFill,
+  managerFaceGlyph,
+} from "./manager-face-look.js";
 import { HARNESS_MARK_ASSET, REPOSITORY_CORNER } from "./mark-look.js";
 import {
   PRIORITY_MARK_SYMBOL,
@@ -78,7 +84,7 @@ export function menuPhotoFile(address: string): MenuPhotoFile | undefined {
   return address as MenuPhotoFile;
 }
 
-/** What an entity's choice is led by, each drawn as its rows draw it: a task's status, a task's priority, a person, no one, a section's emoji or glyph, or an integration. */
+/** What an entity's choice is led by, each drawn as its rows draw it. */
 export const CHOICE_MARK = {
   STATUS: "status",
   PRIORITY: "priority",
@@ -110,7 +116,7 @@ export type ChoiceMark =
   | { readonly kind: typeof CHOICE_MARK.INTEGRATION; readonly provider: IntegrationProvider }
   | {
       readonly kind: typeof CHOICE_MARK.MANAGER;
-      /** Its face, drawn at rest from the asset catalog in its own colors (`managerFaceAsset`), as its rows wear it. */
+      /** Its face, drawn at rest from the asset catalog in its own colors (`managerFaceAsset`), as its rows wear it, or its emoji on its disc where it wears one. */
       readonly face: ManagerFace;
     }
   | { readonly kind: typeof CHOICE_MARK.HARNESS; readonly provider: ModelProvider }
@@ -153,11 +159,7 @@ export function agentLead(
 /** A menu's item as its head is drawn: what leads it, and what it says under its words, where it says anything. */
 type LedItem = MenuLead & { readonly detail?: string | undefined };
 
-/**
- * A choice of a menu, checked where it stands: led by its entity's own mark
- * (`mark`), such as a status or a person, or by a plain glyph (`symbol`),
- * such as Group by's, never both.
- */
+/** A choice of a menu, checked where it stands, led as `MenuLead` says. */
 export type MenuChoice = {
   readonly label: string;
   /** What tells the choice apart where two may share a label, such as two tasks of one name; the label where none is given. */
@@ -193,13 +195,25 @@ export type ChoiceLook =
       /** The glyph that stands in its place until its photo is drawn, where a menu can't wait for it. */
       readonly fallback: Glyph;
     }
-  | { readonly kind: typeof MENU_ICON.EMOJI; readonly emoji: string }
+  | {
+      readonly kind: typeof MENU_ICON.EMOJI;
+      readonly emoji: string;
+      /** The disc it stands on, in the light theme's fill and the dark's, as a Manager's emoji face stands on its color; none for an emoji alone, such as a section's. */
+      readonly disc?: EmojiDisc | undefined;
+    }
   | {
       readonly kind: typeof MENU_ICON.MARK;
       readonly asset: string;
       /** Whether it is drawn fit in a glyph's square, as a harness's mark is, rather than at its own size, as an integration's is drawn for menus. */
       readonly sized: boolean;
     };
+
+/** The fill an emoji's disc stands in, in the light theme and the dark, which a menu picks between as it opens, and the hairline it stands inside in the light, where it has one. */
+type EmojiDisc = {
+  readonly light: string;
+  readonly dark: string;
+  readonly edge?: string | undefined;
+};
 
 /** An entity's mark as its choice's head, as its rows draw it. */
 export function markLook(mark: ChoiceMark): ChoiceLook {
@@ -244,8 +258,27 @@ export function markLook(mark: ChoiceMark): ChoiceLook {
             corner: REPOSITORY_CORNER,
             fallback: GLYPH.REPOSITORY,
           };
-    case CHOICE_MARK.MANAGER:
-      return { kind: MENU_ICON.MARK, asset: managerFaceAsset(mark.face, false), sized: false };
+    // Note that a menu holds one image to an item, so an emoji face's disc is drawn into that image under its emoji, in both themes' fills, the native module's menu picking between them and `LookIcon` drawing the theme's own.
+    case CHOICE_MARK.MANAGER: {
+      const glyph = managerFaceGlyph(mark.face);
+
+      // Note that a Lucide face stands bare in its color's section ink, as a section's glyph stands in a menu.
+      if (glyph !== undefined)
+        return { kind: MENU_ICON.GLYPH, glyph, section: MANAGER_FACE_GLYPH_INK[mark.face.color] };
+
+      return mark.face.emoji === undefined
+        ? { kind: MENU_ICON.MARK, asset: managerFaceAsset(mark.face, false), sized: false }
+        : {
+            kind: MENU_ICON.EMOJI,
+            emoji: mark.face.emoji,
+            disc: {
+              light: managerFaceFill(mark.face, false),
+              dark: managerFaceFill(mark.face, true),
+              edge: managerFaceEdge(false),
+            },
+          };
+    }
+
     case CHOICE_MARK.SECTION_GLYPH:
       return { kind: MENU_ICON.GLYPH, glyph: mark.glyph, section: mark.color };
   }
@@ -348,7 +381,7 @@ export const MENU_NODE = {
   MENU: "menu",
 } as const;
 
-/** How a node's icon is drawn: a glyph, a person's photo from a file on this device, or an integration's own mark. */
+/** How a node's icon is drawn: a glyph, a photo from a file on this device, a mark from the asset catalog such as an integration's, or an emoji. */
 export const MENU_ICON = {
   GLYPH: "glyph",
   PHOTO: "photo",
@@ -382,7 +415,12 @@ type MenuIcon =
       readonly asset: string;
       readonly size?: number | undefined;
     }
-  | { readonly kind: typeof MENU_ICON.EMOJI; readonly emoji: string; readonly size: number };
+  | {
+      readonly kind: typeof MENU_ICON.EMOJI;
+      readonly emoji: string;
+      readonly size: number;
+      readonly disc?: EmojiDisc | undefined;
+    };
 
 /**
  * One node of a row's menu tree, a field it lacks standing `undefined`,
@@ -493,7 +531,12 @@ function choiceIcon(choice: LedItem, inks: MenuInks): MenuIcon | undefined {
         size: look.sized ? MARK_SIZE.MENU_PHOTO : undefined,
       };
     case MENU_ICON.EMOJI:
-      return { kind: MENU_ICON.EMOJI, emoji: look.emoji, size: MARK_SIZE.MENU_PHOTO };
+      return {
+        kind: MENU_ICON.EMOJI,
+        emoji: look.emoji,
+        size: MARK_SIZE.MENU_PHOTO,
+        disc: look.disc,
+      };
     case MENU_ICON.PHOTO:
       return {
         kind: MENU_ICON.PHOTO,
@@ -501,7 +544,7 @@ function choiceIcon(choice: LedItem, inks: MenuInks): MenuIcon | undefined {
         size: MARK_SIZE.MENU_PHOTO,
         corner: look.corner,
       };
-    // Note that a choice saying more under its words draws its glyph alone, as `menuActContent` drew it, with no faint glyph under it.
+    // Note that a choice saying more under its words draws its glyph alone, as `menuActContent` draws one, with no faint glyph under it.
     case MENU_ICON.GLYPH:
       return glyphIcon(
         look.glyph,
@@ -537,6 +580,19 @@ function actNode(
   };
 }
 
+/** A choice as a node, within the menus `path` names, the system checking it where it is on. */
+function choiceNode(choice: MenuChoice, inks: MenuInks, path: readonly string[]): MenuNode {
+  return {
+    kind: MENU_NODE.CHOICE,
+    label: choice.label,
+    // Note that a choice led by an integration's mark or an emoji says nothing under its words (`saysUnder`).
+    detail: saysUnder(choice) ? choice.detail : undefined,
+    icon: choiceIcon(choice, inks),
+    on: choice.on,
+    heard: heard(choice, path),
+  };
+}
+
 /** A menu as a node, within the menus `path` names: its choices, then its menus within, in `ink`, then its acts in the menu's own ink. */
 function submenuNode(
   submenu: RowSubmenu,
@@ -555,17 +611,7 @@ function submenuNode(
         : { kind: MENU_ICON.MARK, asset: submenu.picture },
     tint: ink,
     nodes: [
-      ...submenu.choices.map(
-        (choice): MenuNode => ({
-          kind: MENU_NODE.CHOICE,
-          label: choice.label,
-          // Note that a choice led by an integration's mark or an emoji says nothing under its words (`saysUnder`).
-          detail: saysUnder(choice) ? choice.detail : undefined,
-          icon: choiceIcon(choice, inks),
-          on: choice.on,
-          heard: heard(choice, within),
-        }),
-      ),
+      ...submenu.choices.map((choice) => choiceNode(choice, inks, within)),
       ...(submenu.submenus ?? []).map((inner) => submenuNode(inner, inks, ink, within)),
       ...(submenu.actions ?? []).map((action) => actNode(action, inks.act, true, within)),
     ],

@@ -21,7 +21,10 @@ import { DESCRIPTION_COMMENT_BOUNDS } from "./description-comment-wire.js";
  * page, with where they stand and the element holding them, as a press or
  * a key lets them go, or a finger's rests, and that none are once they go;
  * and it says a press landed in the page that selected nothing, which
- * dismisses a card standing over it, as a press anywhere else does; and
+ * dismisses a card standing over it, as a press anywhere else does; that
+ * a press let go on the words a thread quotes, or in an element a thread is
+ * on whole, by the element's path, so a client with no pins opens the
+ * threads on it, as the iPhone does; and
  * which element marked the pointer is over, so the panel tells its
  * comments as it does over the element's pin.
  * The outline is a stylesheet the document adopts over an attribute set on
@@ -97,7 +100,13 @@ const elementPathSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(DESCRIPTION_COMMENT_BOUNDS.MAX_ELEMENT_PATH_CHARS),
 );
 
-/** An element picked in the frame, as it posts it: its path, its words, the heading it stands under, and where it stands. */
+/** The most characters of a picked element's crop, a base64 JPEG, past what the longest side the script draws makes. */
+const MAX_CROP_CHARS = 2_000_000;
+
+/** The longest side, in pixels, of a picked element's crop. */
+const CROP_SIDE = 1_200;
+
+/** An element picked in the frame, as it posts it: its path, its words, the heading it stands under, where it stands, and a crop of it. */
 const pickedSchema = EffectSchema.Struct({
   path: elementPathSchema,
   quote: EffectSchema.String.check(
@@ -110,6 +119,10 @@ const pickedSchema = EffectSchema.Struct({
   box: frameBoxSchema,
   /** Whether the quote is words selected in the element rather than the element as a whole. */
   words: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /** A picture of the element picked as the page drew it, a base64 JPEG; none where the frame could not draw one. */
+  crop: EffectSchema.optionalKey(
+    EffectSchema.String.check(EffectSchema.isMaxLength(MAX_CROP_CHARS)),
+  ),
 });
 
 export type PagePicked = typeof pickedSchema.Type;
@@ -119,9 +132,11 @@ export type PagePicked = typeof pickedSchema.Type;
  * was let go, by Escape in the page; where each element marked stands, or
  * none where the page holds it no more; the words selected, in the shape
  * of an element picked whose quote they are, or none once they go; that
- * a press landed in the page, selecting nothing; or the element marked that
- * the pointer is over, the innermost where several hold it, or none as it
- * leaves them.
+ * a press landed in the page, selecting nothing; the element marked a
+ * press selecting nothing let go in, on the words a thread quotes where it
+ * quotes words, the innermost where several hold it, outside a link; or the
+ * element marked that the pointer is over, the innermost where several hold
+ * it, or none as it leaves them.
  */
 export const pagePickAnswerSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(PAGE_PICK_TYPE), picked: pickedSchema }),
@@ -145,6 +160,10 @@ export const pagePickAnswerSchema = EffectSchema.Union([
   }),
   EffectSchema.Struct({
     type: EffectSchema.Literal(PAGE_PICK_TYPE),
+    opened: elementPathSchema,
+  }),
+  EffectSchema.Struct({
+    type: EffectSchema.Literal(PAGE_PICK_TYPE),
     over: EffectSchema.NullOr(elementPathSchema),
   }),
 ]);
@@ -158,7 +177,13 @@ export const pagePickAnswerSchema = EffectSchema.Union([
  * its siblings of its kind, from the body down; one too long to keep names
  * the nearest element above it that fits. Its words are its text, its
  * whitespace run together, else its label or alternative text, else its
- * kind; its section is the last heading at or before it.
+ * kind; its section is the last heading at or before it. An element picked
+ * goes with a crop of it: a copy of it, each node's computed style written
+ * on it, drawn in an SVG's foreign object onto a canvas over the nearest
+ * ground behind it, as a JPEG no longer on a side than `CROP_SIDE`. A page
+ * loads no image but its own data, so nothing taints the canvas; a part of
+ * an SVG drawing, which paints nothing outside it, and a frame that cannot
+ * draw it, or takes more than a second to, send the pick without one.
  */
 export const PAGE_PICK_SCRIPT = `(() => {
   "use strict";
@@ -167,8 +192,11 @@ export const PAGE_PICK_SCRIPT = `(() => {
   const MAX_QUOTE = ${DESCRIPTION_COMMENT_BOUNDS.MAX_QUOTE_CHARS};
   const MAX_SECTION = ${DESCRIPTION_COMMENT_BOUNDS.MAX_SECTION_CHARS};
   const MARK = "data-ui-pick";
+  const MAX_CROP = ${MAX_CROP_CHARS};
+  const CROP_SIDE = ${CROP_SIDE};
   const PRESSES = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
   const WORDS = "ui-comment-words";
+  const SLOP = 6;
   const pick = { on: false, hovered: null, shown: null, hinted: null, styled: false };
   const painted = typeof CSS !== "undefined" && CSS.highlights !== undefined && typeof Highlight === "function";
 
@@ -248,6 +276,67 @@ export const PAGE_PICK_SCRIPT = `(() => {
 
   const target = (event) => (event.target instanceof Element ? event.target : null);
 
+  // A copy of a node with its computed style written on it, its children copied the same way; a canvas becomes the picture it holds.
+  const styled = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.cloneNode();
+    if (!(node instanceof Element)) return null;
+    if (node instanceof HTMLCanvasElement) {
+      const picture = document.createElement("img");
+      try { picture.src = node.toDataURL(); } catch { return null; }
+      picture.setAttribute("style", "width:" + node.clientWidth + "px;height:" + node.clientHeight + "px");
+      return picture;
+    }
+    const copy = node.cloneNode(false);
+    if (copy instanceof HTMLScriptElement) return null;
+    copy.removeAttribute(MARK);
+    const computed = getComputedStyle(node);
+    let written = "";
+    for (const name of computed) written += name + ":" + computed.getPropertyValue(name) + ";";
+    copy.setAttribute("style", written);
+    for (const child of node.childNodes) {
+      const each = styled(child);
+      if (each !== null) copy.appendChild(each);
+    }
+    return copy;
+  };
+
+  // The ground drawn behind an element: the nearest color behind it that is not clear, else white.
+  const groundOf = (element) => {
+    for (let at = element; at instanceof Element; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      if (color !== "transparent" && !/rgba\\([^)]*,\\s*0\\)$/.test(color)) return color;
+    }
+    return "#ffffff";
+  };
+
+  // A picture of an element as the page draws it, a base64 JPEG, of an element drawing a box.
+  const cropOf = async (element) => {
+    const rect = element.getBoundingClientRect();
+    const width = Math.ceil(rect.width);
+    const height = Math.ceil(rect.height);
+    const copy = styled(element);
+    if (copy === null) return undefined;
+    copy.style.setProperty("margin", "0");
+    copy.style.setProperty("position", "static");
+    copy.style.setProperty("transform", "none");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '"><foreignObject width="100%" height="100%">' + new XMLSerializer().serializeToString(copy) + "</foreignObject></svg>";
+    const picture = new Image();
+    picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    await picture.decode();
+    const scale = Math.min(devicePixelRatio || 1, CROP_SIDE / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d");
+    if (context === null) return undefined;
+    context.fillStyle = groundOf(element);
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/jpeg", 0.85);
+    const crop = data.slice(data.indexOf(",") + 1);
+    return crop.length > 0 && crop.length <= MAX_CROP ? crop : undefined;
+  };
+
   const boxOf = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
   const find = (path) => {
@@ -285,8 +374,14 @@ export const PAGE_PICK_SCRIPT = `(() => {
     return range;
   };
 
-  const tint = () => {
+  // Note that a tint asked for anew is cleared and set on the next frame, because WebKit on a phone paints no tint set while a sheet covered the page, nor the same tint set again, until a press lands; a tint moved by a scroll is set at once, so it never flickers.
+  const tint = (anew = false) => {
     if (!painted) return;
+    if (anew) {
+      CSS.highlights.delete(WORDS);
+      // Note that the words are found again on the next frame, so a page drawn anew meanwhile is tinted as it then stands.
+      return (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(() => tint());
+    }
     style();
     const ranges = told.marks.flatMap((each) => {
       const element = typeof each.words === "string" ? find(each.path) : null;
@@ -413,13 +508,47 @@ export const PAGE_PICK_SCRIPT = `(() => {
       const element = target(event);
       if (name !== "click" || element === null) return;
       stop();
-      post({ picked: { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(element.getBoundingClientRect()) } });
+      const rect = element.getBoundingClientRect();
+      const picked = { path: pathOf(element), quote: quoteOf(element), section: sectionOf(element), box: boxOf(rect) };
+      // Note that an element drawing no box has nothing to crop, and a part of a drawing paints nothing outside its drawing, so each goes at once, with no crop rather than a blank one.
+      if (rect.width < 1 || rect.height < 1 || (element instanceof SVGElement && !(element instanceof SVGSVGElement))) return post({ picked });
+      // Note that a crop not drawn within a second is left out, so the comment's card never waits on it longer.
+      let timer;
+      const late = new Promise((resolve) => { timer = setTimeout(() => resolve(undefined), 1000); });
+      Promise.race([cropOf(element), late]).catch(() => undefined).then((crop) => {
+        clearTimeout(timer);
+        post({ picked: crop === undefined ? picked : Object.assign({ crop }, picked) });
+      });
     }, true);
   }
 
   // Note that a press the pick took for itself stops before this, and one that selected words is a selection's.
   addEventListener("click", () => {
     if (getSelection()?.isCollapsed !== false) post({ pressed: true });
+  }, true);
+
+  // Whether a point stands on the words a range takes, as drawn, or within a finger's slop of them.
+  const onWords = (range, x, y) => [...range.getClientRects()].some((rect) => x >= rect.left - SLOP && x <= rect.right + SLOP && y >= rect.top - SLOP && y <= rect.bottom + SLOP);
+
+  // The element marked that a press let go on, the innermost, by its path: on the words a thread quotes where it quotes words, as they are tinted, and anywhere in it where a thread is on it whole; none where none is, or while picking.
+  const openedBy = (element, event) => {
+    let opened = null;
+    for (const each of pick.on || element === null ? [] : told.marks) {
+      const marked = find(each.path);
+      if (marked === null || !marked.contains(element) || (opened !== null && !opened.element.contains(marked))) continue;
+      const range = typeof each.words === "string" ? wordsIn(marked, each.words) : null;
+      if (typeof each.words === "string" && (range === null || !onWords(range, event.clientX, event.clientY))) continue;
+      opened = { path: each.path, element: marked };
+    }
+    return opened === null ? null : opened.path;
+  };
+
+  // Note that the element marked is told as a press lets go rather than on its click, because WebKit on a phone clicks no element that listens for none itself, and a finger that scrolls or selects lets go of nothing, its press canceled; one on a link is the link's, and follows it.
+  addEventListener("pointerup", (event) => {
+    const element = target(event);
+    if (element === null || element.closest("a[href]") !== null || getSelection()?.isCollapsed === false) return;
+    const opened = openedBy(element, event);
+    if (opened !== null) post({ opened });
   }, true);
 
   addEventListener("keydown", (event) => {
@@ -444,7 +573,7 @@ export const PAGE_PICK_SCRIPT = `(() => {
       told.marks = ask.marks.filter((each) => each !== null && typeof each === "object" && typeof each.path === "string");
       told.said = "";
       tell();
-      tint();
+      tint(true);
       // Note that an element newly marked under a pointer resting on it is told, as one the pointer arrives on is.
       tellOver(told.at);
     } else if (ask.act === ${JSON.stringify(PAGE_PICK_ACT.SHOW)} && typeof ask.path === "string") {

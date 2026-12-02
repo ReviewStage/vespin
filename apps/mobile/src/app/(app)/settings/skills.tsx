@@ -1,4 +1,4 @@
-// skills.tsx -- Settings' Skills page for the workspace the app works in: the workspace's skills, then the account's own, each opening its SKILL.md, Delete, asked first, where the reader may, and Add skill from the bar's +.
+// skills.tsx -- Settings' Skills page for the workspace the app works in: the workspace's skills, then the account's own, each opening its SKILL.md, Edit in Create skill's form and Delete, asked first where the reader may, and New skill from the bar's +.
 
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { InstalledSkillSummary } from "@repo/features/installed-skill-route-wire";
@@ -36,7 +36,7 @@ import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
 import { useLiveFollow } from "../../../host/live-follow.js";
-import { SETTINGS_ROUTE } from "../../../settings-button.js";
+import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
@@ -104,8 +104,24 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
       onPress={() =>
         router.push({
           pathname: SETTINGS_ROUTE.SKILL,
-          params: { skill: row.skill.id, name: row.skill.name },
+          params: {
+            skill: row.skill.id,
+            name: row.skill.name,
+            ...(row.skill.manageable ? { editable: EDITABLE } : undefined),
+          },
         })
+      }
+      edit={
+        row.skill.manageable
+          ? {
+              label: SKILLS_LINE.EDIT,
+              onPress: () =>
+                router.push({
+                  pathname: SETTINGS_ROUTE.SKILL_EDIT,
+                  params: { skill: row.skill.id },
+                }),
+            }
+          : undefined
       }
       remove={
         row.skill.manageable
@@ -135,6 +151,7 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         <EmptyState
           title={SKILLS_LINE.READ_FAILED}
           symbol={GLYPH.FAILED}
+          readFailed
           retry={() =>
             void acts[ACT_KIND.INSTALLED_SKILLS_RETRY]({ workspaceId }).catch((cause: unknown) =>
               console.error("Reading the skills again did not go.", cause),
@@ -145,13 +162,13 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         <EmptyState title={READING} symbol={SKILLS_SYMBOL} loading />
       )
     ) : groups.workspace.length === 0 && groups.personal.length === 0 ? (
-      // Note that a workspace with no skill at all says so once, with Add skill, rather than the same line under two empty groups.
+      // Note that a workspace with no skill at all says so once, with New skill, rather than the same line under two empty groups.
       <EmptyState
         title={SKILLS_LINE.NONE}
         symbol={SKILLS_SYMBOL}
         action={{
-          label: SKILLS_LINE.ADD_SKILL,
-          onPress: () => router.push(SETTINGS_ROUTE.SKILL_ADD),
+          label: SKILLS_LINE.NEW_SKILL,
+          onPress: () => router.push(SETTINGS_ROUTE.SKILL_EDIT),
         }}
       />
     ) : (
@@ -169,10 +186,10 @@ function SkillsPage({ workspace }: { readonly workspace: Workspace }) {
         <Stack.Toolbar.Button
           icon={glyphSymbol(GLYPH.ADD)}
           tintColor={colors.TEXT}
-          accessibilityLabel={SKILLS_LINE.ADD_SKILL}
-          onPress={() => router.push(SETTINGS_ROUTE.SKILL_ADD)}
+          accessibilityLabel={SKILLS_LINE.NEW_SKILL}
+          onPress={() => router.push(SETTINGS_ROUTE.SKILL_EDIT)}
         >
-          {SKILLS_LINE.ADD_SKILL}
+          {SKILLS_LINE.NEW_SKILL}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Screen ground={SCREEN_GROUND.GROUPED}>{body}</Screen>

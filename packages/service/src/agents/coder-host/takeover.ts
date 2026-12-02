@@ -45,6 +45,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
 import { admitsPlanWriter, startsFromAgent } from "../agent-reach.js";
 import { agentSandboxOf } from "../agent-sandbox-open.js";
@@ -80,6 +81,7 @@ import {
 } from "./replay-summary.js";
 import { copySourceWork, SNAPSHOT_MISS, type SourceCopyServices } from "./snapshot.js";
 import { canceledTurn } from "./stop.js";
+import { crossesSwitch } from "./switch-guard.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
 /**
@@ -536,7 +538,9 @@ const placeRepository = (userId: string, place: StartWhere) =>
  * as the account, the source's files held to what fits beside `noteFiles`.
  * Note that a source the account reaches in no such place is refused as
  * naming nothing, so a source on another plan is never dropped and started
- * afresh; a message that is none of its journals is invalid. The work is
+ * afresh; a message that is none of its journals is invalid, as is a fork
+ * at a message before its latest switch to another harness while its
+ * workspace has the switch on (`switch-guard.ts`). The work is
  * taken once the transcript reads, so a Start refused on its message pushes
  * nothing.
  */
@@ -565,6 +569,18 @@ export const startFromOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const transcript = yield* sourceTranscriptOf(source, from, noteFiles);
   const forked = from.messageId !== undefined;
+  const sourceTarget = { userId: source.userId, conversationId: source.conversationId };
+
+  // Note that a fork at a message before the source's latest switch to another harness is refused while its workspace has the switch on, since no fork crosses harnesses (`switch.ts`, `switch-guard.ts`).
+  if (
+    from.messageId !== undefined &&
+    (yield* hostedStoreOrUnavailable(
+      crossesSwitch(source.organizationId, sourceTarget, from.messageId),
+    ))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
   const work = yield* sourceWorkOf(userId, source, repository, forked, idempotencyKey);
   const inPullRequest = !forked && (yield* goesOnInPullRequest(userId, source, published));
   const [, ...extras] = yield* hostedStoreOrUnavailable(readAgentRepositories(userId, source.id));
@@ -646,6 +662,7 @@ export const takeoverOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 const measuredStepOf = Effect.fnUntraced(function* (userId: string, lineage: readonly Agent[]) {
   for (const agent of lineage) {
     const context = yield* readAgentContext(userId, agent.id).pipe(
+      Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => Option.none()),
     );
 
@@ -767,7 +784,7 @@ const SANDBOX_CHECKOUTS: MachineCheckouts = {
 };
 
 /** The checkouts of the machine given, a Mac's as the account holds it (`macCheckoutsOf`); none where the account holds no such Mac standing. */
-export const checkoutsOn = (
+const checkoutsOn = (
   userId: string,
   machine: AgentMachineKind,
   deviceId: string | null | undefined,

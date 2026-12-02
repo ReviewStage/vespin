@@ -5,7 +5,7 @@ import { routeFromHttpRouter } from "../../route-effect.js";
 /**
  * Sends the browser to GitHub to install our GitHub App. The logic lives
  * in `packages/service/src/github/github-install-app.ts`, over the `GitHubApp` the web runtime
- * builds; this file only hands the group to the route adaptor.
+ * builds.
  */
 export default routeFromHttpRouter(
   githubInstallApp({ resolveSessionUserId: resolveBrowserSessionUserId }),

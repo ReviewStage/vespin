@@ -7,7 +7,7 @@ import { useEvent } from "expo";
 import { SymbolView } from "expo-symbols";
 import { useVideoPlayer, type VideoPlayer, type VideoSource, VideoView } from "expo-video";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useAccessibilitySize } from "./accessibility.js";
 import { GLYPH, glyphSymbol } from "./glyph.js";
 import { HeldMenu, useKeptActs } from "./held-menu.js";
@@ -15,6 +15,7 @@ import { KEPT_KIND } from "./keep-model.js";
 import { MediaBox } from "./media-box.js";
 import { MediaFailed } from "./media-failed.js";
 import { mediaFrame } from "./media-frame.js";
+import { NativeText as Text } from "./native-text.js";
 import {
   type PictureRef,
   type PictureSource,
@@ -108,7 +109,7 @@ type VideoProps = {
   readonly source: PictureRef | null | undefined;
   /** What the video is, its file's name, heard in its place. */
   readonly label: string;
-  /** Opens the video where it plays, offered where the system's player cannot read it; none offers nothing. */
+  /** Opens the video where it plays, offered where the system's player cannot read it or its bytes could not be read; none offers nothing. */
   readonly onOpenElsewhere?: (() => void) | undefined;
   /** A tile's fixed shape, width over height, as wide as its tile; the video's own shape and size, held to `MEDIA_BOUNDS`, where none is given. */
   readonly tileAspect?: number | undefined;
@@ -118,9 +119,8 @@ type VideoProps = {
 
 /**
  * A video in the system's own player, standing paused on its first frame
- * with the system's own controls over it from the start, its play button,
- * scrubber, full screen, and Picture in Picture, as a message's video stands
- * in Messages and Photos; no mark or control of ours stands over it. Note
+ * under the system's play mark, a tap opening it full screen with the
+ * system's own controls, as a message's video opens in Messages. Note
  * that one the player cannot read, such as the WebM an agent's browser
  * records, says so in its place and offers where it plays, rather than
  * standing as a player that never starts; and one whose bytes are not yet
@@ -156,7 +156,7 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
       : { kind: KEPT_KIND.VIDEO, source, name: label, plays: status === "readyToPlay" },
   );
 
-  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way.
+  // Note that a video whose bytes could not be read says so in its well with Try again, as a picture does, rather than spin as one still on its way, and still offers where it plays, since Safari reads it under its own sign-in.
   if (source === null) {
     return (
       <MediaBox frame={frame}>
@@ -164,6 +164,11 @@ export function Video({ source: ref, label, onOpenElsewhere, tileAspect, onRetry
           line={MEDIA_READ_WORDS.VIDEO_FAILED}
           heard={`${label} ${MEDIA_READ_WORDS.COULD_NOT_READ}`}
           onRetry={onRetry}
+          elsewhere={
+            onOpenElsewhere === undefined
+              ? undefined
+              : { label: OPEN_IN_SAFARI, onPress: onOpenElsewhere }
+          }
           style={[styles.frame, tiled]}
         />
       </MediaBox>

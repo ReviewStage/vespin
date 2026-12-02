@@ -32,20 +32,12 @@ import {
   inboxOfLiveRows,
 } from "@repo/features/inbox-live";
 import { INBOX_STATUS, type InboxItem } from "@repo/features/inbox-wire";
+import { liveRowsInSlices } from "@repo/features/live-read";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
 import { type TaskSummary, taskSummarySchema } from "@repo/features/task-wire";
 import { failureKind, reportUnexpected } from "@repo/runtime/effect";
 import type { EntityPool, HeldRows } from "@repo/sync";
-import {
-  and,
-  createLiveQueryCollection,
-  eq,
-  inArray,
-  isUndefined,
-  lt,
-  not,
-  or,
-} from "@tanstack/db";
+import { and, createLiveQueryCollection, inArray, isUndefined, lt, or } from "@tanstack/db";
 import { Clock, Effect, Option, Schema, type Scope } from "effect";
 import type { AppInboxItems, AppInboxRead } from "./app-state.js";
 import {
@@ -86,6 +78,14 @@ export const ACCOUNT_ITEMS_PAGES: PagedRows<AccountInboxItemsLiveRows> = {
 
 /** No item told on the document, whose rows a screen reads from the kind's collection instead. */
 const NO_ITEMS: AppInboxItems = { [INBOX_SCOPE_KIND.TASK]: {} };
+
+/** Every status but open, which an item must stand at to age out of the read's window, named as values SQLite can match (`inArray`). */
+const SETTLED_STATUSES = Object.values(INBOX_STATUS).filter(
+  (status) => status !== INBOX_STATUS.OPEN,
+);
+
+/** The items read's rows decoded a slice at a time, since a busy account's whole Inbox runs to tens of thousands of rows (`liveRowsInSlices`). */
+const INBOX_ITEMS_ROWS = liveRowsInSlices(INBOX_ITEMS_READ.parts);
 
 /**
  * What the database keeps beside the items, as the read's cursor: the sync
@@ -214,7 +214,10 @@ function rowsOf(placed: readonly PlacedItem[]): readonly PlacedInboxRow[] {
  * The ids of every item the kind's collection keeps that settled before the
  * read's window at `now`, as the eager follow's `withinWindow` drops them:
  * one no longer open that last changed, settled, and came due before it.
- * Note that the filter runs in SQLite, so only those items are read.
+ * Note that the status is matched by `inArray` rather than `not(eq(...))`,
+ * because SQLite runs only the first (`compileSafeSqlPrefilter`): with the
+ * second, every item older than the window was read and parsed after each
+ * answer, the open ones among them, which never age.
  */
 function agedIds(pool: EntityPool, now: number): Effect.Effect<readonly string[]> {
   const before = now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS;
@@ -227,7 +230,7 @@ function agedIds(pool: EntityPool, now: number): Effect.Effect<readonly string[]
             .from({ item: collection })
             .where(({ item }) =>
               and(
-                not(eq(item.status, INBOX_STATUS.OPEN)),
+                inArray(item.status, SETTLED_STATUSES),
                 lt(item.updatedAt, before),
                 or(isUndefined(item.settledAt), lt(item.settledAt, before)),
                 or(isUndefined(item.remindAt), lt(item.remindAt, before)),
@@ -448,7 +451,7 @@ export function followStoredItems(
         onTxWait: follow.onTxWait,
       },
       first,
-      INBOX_ITEMS_READ.rows,
+      INBOX_ITEMS_ROWS,
       (rows, standing, read) => {
         follow.decoded(rows, read);
 

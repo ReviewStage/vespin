@@ -22,8 +22,8 @@ import {
   SERVER_EVENT,
 } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { dictationProcedures } from "./dictation-procedures.js";
 
 /**
@@ -61,7 +61,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -185,7 +184,7 @@ const answer = (
     const webServices = services as Context.Context<WebServices>;
 
     const response = yield* Effect.promise(() =>
-      hostedFetch({ dictation: procedures })(request, webServices),
+      hostedFetchAsClient({ dictation: procedures })(request, webServices),
     );
 
     const text = yield* Effect.promise(() => response.text());

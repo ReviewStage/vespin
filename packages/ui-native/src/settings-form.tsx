@@ -26,11 +26,11 @@ import {
   background,
   buttonStyle,
   disabled,
-  font,
   foregroundStyle,
   frame,
   lineLimit,
   listRowBackground,
+  listRowSeparator,
   listSectionSpacing,
   menuIndicator,
   menuStyle,
@@ -50,10 +50,18 @@ import type { ReactElement, ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
+import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
-import { actionButton, LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
+import {
+  actionButton,
+  LongPressMenu,
+  ROW_ACTION_TONE,
+  type RowAction,
+  useKeptInsetSelection,
+} from "./list-row.js";
 import {
   Avatar,
   FailedMark,
@@ -63,11 +71,14 @@ import {
   RepositoryPicture,
   WorkingMark,
 } from "./marks.js";
+import { useServiceReached } from "./offline-read-model.js";
+import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
+import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
-import { MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, LEAD_COLUMN, MARK_SIZE, PRESS_SIZE, SPACE } from "./tokens/space.js";
 import { SYSTEM_COLOR, useSystemColors } from "./tokens/swipe-colors.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { type SwitcherWorkspace, WorkspaceTile } from "./workspace-tile.js";
@@ -114,9 +125,6 @@ const ROW_MORE_REACH = 12;
 
 /** The size of the glyph leading a `MenuRow`, as a list's leading mark stands. */
 const GLYPH_SIZE = 15;
-
-/** The size of the glyph leading a `PushRow` or a `NoteRow`, before Dynamic Type scales it. */
-const LEAD_GLYPH_SIZE = 17;
 
 /**
  * A row's value at its end, and the mark that says where a press goes, in
@@ -236,6 +244,7 @@ function PressedRow({
   children,
   testId,
   clear = false,
+  selected = false,
 }: {
   readonly label: string;
   /** The row's other words, read after its name. */
@@ -245,6 +254,8 @@ function PressedRow({
   readonly testId?: string | undefined;
   /** Whether it stands clear on a plain list's ground rather than raised on a form's card. */
   readonly clear?: boolean | undefined;
+  /** Whether its list stands it selected, as the page open beside the list, which VoiceOver hears. */
+  readonly selected?: boolean | undefined;
 }) {
   const colors = useColors();
 
@@ -254,6 +265,7 @@ function PressedRow({
       modifiers={[
         accessibilityLabel(label),
         ...spokenValue(...(value ?? [])),
+        ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
         listRowBackground(clear ? "clear" : colors.RAISED),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
@@ -501,7 +513,7 @@ type PushRowProps = {
  */
 export function PushRow({ label, symbol, detail, goes, onPress, testId }: PushRowProps) {
   const colors = useColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   return (
     <PressedRow label={label} value={[detail]} onPress={onPress} testId={testId}>
@@ -531,8 +543,8 @@ const ROW_PICTURE_SIDE = 28;
 
 /**
  * A row a press opens a picker from, as the panel's well opens its icon
- * picker: its words, then at its end what stands picked as its picture of
- * the asset catalog, such as a Manager's face, or `detail`'s muted words
+ * picker: its words, then at its end what stands picked as its picture,
+ * such as a Manager's face, or `detail`'s muted words
  * while nothing does, and the chevron. It is heard as its words, then what
  * stands.
  */
@@ -545,8 +557,8 @@ export function PictureRow({
   testId,
 }: {
   readonly label: string;
-  /** The picture of what stands picked; none while nothing does. */
-  readonly picture?: string | undefined;
+  /** The picture of what stands picked, drawn at the side it is handed; none while nothing does. */
+  readonly picture?: ((side: number) => ReactElement) | undefined;
   /** What stands picked, in words, such as "Blue planet". */
   readonly heard?: string | undefined;
   /** What the row says at its end while nothing stands picked. */
@@ -571,10 +583,7 @@ export function PictureRow({
                 <Text modifiers={[foregroundStyle(VALUE_INK)]}>{detail}</Text>
               )
             ) : (
-              <Image
-                assetName={picture}
-                modifiers={[resizable(), frame({ width: side, height: side })]}
-              />
+              picture(side)
             )
           }
         />
@@ -594,9 +603,24 @@ type ToggleRowProps = {
   readonly onChange: (on: boolean) => void;
   /** The name a flow finds the switch by. */
   readonly testId?: string | undefined;
+  /** A press of words under the detail, such as an experiment's Send feedback, as the panel's row ends its detail with one. */
+  readonly link?: ToggleRowLink | undefined;
 };
 
-/** A setting turned on or off, as the system's switch, in the brand's copper, with what it does under its name. */
+/** A press of words a switch's row holds under what it does. */
+interface ToggleRowLink {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+/**
+ * A setting turned on or off, as the system's switch, in the brand's copper,
+ * with what it does under its name, and a press of words under the switch's
+ * line where handed one. Note that the press stands beside the switch in the
+ * row rather than inside its label, so a switch that cannot be turned, such
+ * as a member's workspace experiment, leaves the press taking taps, and that
+ * it is a plain button, so it takes only the taps on its own words.
+ */
 export function ToggleRow({
   label,
   detail,
@@ -604,17 +628,19 @@ export function ToggleRow({
   disabled: off = false,
   onChange,
   testId,
+  link,
 }: ToggleRowProps) {
   const colors = useColors();
+  const ground = listRowBackground(colors.RAISED);
 
-  return (
+  const toggle = (
     <Toggle
       isOn={on}
       onIsOnChange={onChange}
       modifiers={[
         tint(colors.ACCENT),
         disabled(off),
-        listRowBackground(colors.RAISED),
+        ...(link === undefined ? [ground] : []),
         ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
@@ -628,12 +654,26 @@ export function ToggleRow({
       )}
     </Toggle>
   );
+
+  if (link === undefined) return toggle;
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.ROW} modifiers={[ground]}>
+      {toggle}
+      <SwiftUIButton onPress={link.onPress} modifiers={[buttonStyle("plain")]}>
+        <Text modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT)]}>
+          {link.label}
+        </Text>
+      </SwiftUIButton>
+    </VStack>
+  );
 }
 
-/** How a row still waiting stands: the bare spinner alone, as a group's rows while they are read, or beside words the person must read, as a sign-in that waits on them. */
+/** How a row still waiting stands: the bare spinner alone, as a group's rows while they are read, or beside words the person must read, as a sign-in that waits on them, or alone at a plain list's end while its next page is read, as Mail stands one under its oldest message. */
 export const LOADING_ROW_LOOK = {
   BARE: "bare",
   SAID: "said",
+  LIST_END: "list-end",
 } as const;
 
 type LoadingRowLook = (typeof LOADING_ROW_LOOK)[keyof typeof LOADING_ROW_LOOK];
@@ -654,6 +694,21 @@ export function LoadingRow({
   readonly look?: LoadingRowLook | undefined;
 }) {
   const colors = useColors();
+
+  // Note that a plain list's end stands on the list's own ground with no hairline under it, since its rows stand plain rather than in a form's raised group.
+  if (look === LOADING_ROW_LOOK.LIST_END) {
+    return (
+      <ProgressView
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY }),
+          tint(colors.TEXT_MUTED),
+          accessibilityLabel(words),
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+        ]}
+      />
+    );
+  }
 
   if (look === LOADING_ROW_LOOK.BARE) {
     return (
@@ -837,6 +892,33 @@ export function ActionRow({
   );
 }
 
+/**
+ * A form's section whose read failed, with nothing else to show: its
+ * title, why under it, and Try again, as Settings says a list it could not
+ * load. While the phone does not reach the service (`ServiceReached`), it
+ * says only that the section is there once back online and offers no Try
+ * again, since the app's one offline notice already said why and the read
+ * starts again by itself (`FOOTER_TONE.READ_FAILED`).
+ */
+export function ReadFailedSection({
+  title,
+  words,
+  onRetry,
+}: {
+  readonly title: string;
+  /** Why it could not be read, such as "The connected apps could not be read." */
+  readonly words: string;
+  readonly onRetry: () => void;
+}) {
+  const reached = useServiceReached();
+
+  return (
+    <ListSection title={title} footer={words} footerTone={FOOTER_TONE.READ_FAILED}>
+      {reached ? <ActionRow label={TRY_AGAIN_WORDS} onPress={onRetry} /> : null}
+    </ListSection>
+  );
+}
+
 /** One of the few things a `PickRows` picks among, with what it does under its name where it says. */
 export type PickOption = {
   readonly id: string;
@@ -858,27 +940,6 @@ type PickRowsProps = {
   /** Called with the option pressed; a choice that takes several hands its holder the press, which adds or takes back the pick. */
   readonly onPick: (id: string) => void;
 };
-
-/** The picked row's check, as iOS's own Settings draws it at a row's end. */
-const PICKED_MARK = GLYPH.CHECK;
-
-/** The check's size, as small and heavy as the system's own. */
-const PICKED_MARK_SIZE = 15;
-
-/** The picked row's copper check at its end, as iOS's own Settings checks a choice: the one pick look every list of choices draws, a decide ask's card among them. */
-export function PickedCheck() {
-  const colors = useColors();
-  const markSize = useScaledSize(PICKED_MARK_SIZE);
-
-  return (
-    <Image
-      {...glyphImage(PICKED_MARK)}
-      size={markSize}
-      color={colors.ACCENT}
-      modifiers={[font({ size: markSize, weight: "semibold" })]}
-    />
-  );
-}
 
 /** An entity's mark leading a row of `PickRows`, as its rows elsewhere draw it, at a glyph's size scaled with the reader's text: a repository's owner's picture, a model's harness mark, or the mark a menu draws for any other. */
 function LeadMark({ lead }: { readonly lead: ChoiceMark }) {
@@ -1104,16 +1165,19 @@ export interface MenuRowAct {
 /** One thing a connection's menu does, such as an integration's Disconnect. */
 export type MemberRowAct = MenuRowAct;
 
-/** Where a member's row stands: on a settings form's card, or clear in a plain list, such as Search's People. */
+/** Where a member's row stands: on a settings form's card, clear in a plain list, such as an iPhone's Search's People, or clear in a list whose pick opens beside it, as an iPad's Search opens a person in its detail, with no chevron, since nothing is pushed over the list. */
 export const MEMBER_ROW_LOOK = {
   FORM: "form",
   LIST: "list",
+  BESIDE: "beside",
 } as const;
 
-type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOOK];
+export type MemberRowLook = (typeof MEMBER_ROW_LOOK)[keyof typeof MEMBER_ROW_LOOK];
 
 type MemberRowProps = {
   readonly look?: MemberRowLook | undefined;
+  /** The row's id in its list, by which it stands selected while its page is open beside the list (`RowList`'s `selected`); none where it never does. */
+  readonly id?: string | undefined;
   readonly name: string;
   /** The line under their name: their address, or You on the reader's own row. */
   readonly line: string;
@@ -1127,12 +1191,13 @@ type MemberRowProps = {
 /**
  * A member of a workspace, as iOS Settings lists a family member: their
  * photo or letters, their name over a line in the muted ink, their role at
- * the end as the row's value where it says one, and the chevron, the whole
- * row one press that opens their page, where what the reader may do to them
- * stands as rows.
+ * the end as the row's value where it says one, and the chevron but where
+ * their page opens beside the list, the whole row one press that opens
+ * their page, where what the reader may do to them stands as rows.
  */
 export function MemberRow({
   look = MEMBER_ROW_LOOK.FORM,
+  id,
   name,
   line,
   picture,
@@ -1141,17 +1206,22 @@ export function MemberRow({
 }: MemberRowProps) {
   const colors = useColors();
   const faceSize = useScaledSize(ROW_FACE_SIZE);
+  const selection = useKeptInsetSelection(id);
 
   return (
     <PressedRow
       label={name}
       value={[line, role]}
       onPress={onOpen}
-      clear={look === MEMBER_ROW_LOOK.LIST}
+      clear={look !== MEMBER_ROW_LOOK.FORM}
+      selected={selection.selected}
     >
       <HStack
         spacing={SPACE.ROW}
-        modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+        modifiers={[
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ...selection.fill,
+        ]}
       >
         <Avatar name={name} picture={picture} size={faceSize} />
         <WordsAndEnd
@@ -1180,7 +1250,7 @@ export function MemberRow({
             role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
           }
         />
-        <GoesMark goes={PUSH_ROW_GOES.PAGE} />
+        {look === MEMBER_ROW_LOOK.BESIDE ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
       </HStack>
     </PressedRow>
   );
@@ -1246,8 +1316,10 @@ function RowActs({ acts }: { readonly acts: readonly MenuRowAct[] }) {
 
 type MenuRowProps = {
   readonly label: string;
-  /** The glyph leading it, in the muted ink. */
+  /** The glyph leading it, in the muted ink, where no `lead` stands in its place. */
   readonly symbol: Glyph;
+  /** An entity's mark leading it in the glyph's place, as `PickRows` leads a row with one, such as a repository's owner's picture; none for the glyph. */
+  readonly lead?: ChoiceMark | undefined;
   /** The line under its name in the muted ink, such as what serves a port; none for none. */
   readonly detail?: string | undefined;
   /** What stands at its end in the muted ink, such as Sharing; none for none. */
@@ -1257,19 +1329,24 @@ type MenuRowProps = {
 };
 
 /**
- * A thing a sheet lists, such as one of an agent's ports: its glyph, its
+ * A thing a sheet lists, such as one of an agent's ports or a Manager's
+ * repositories: its glyph, or the entity's own mark where it has one, its
  * name with a line under it, and a value at its end, each but the name in
  * the muted ink. Where it offers anything, a press opens the system's menu
  * of what it offers, as a contact's row opens one; VoiceOver hears it by its name,
  * then its line and its value.
  */
-export function MenuRow({ label, symbol, detail, value, acts }: MenuRowProps) {
+export function MenuRow({ label, symbol, lead, detail, value, acts }: MenuRowProps) {
   const colors = useColors();
   const glyphSize = useScaledSize(GLYPH_SIZE);
 
   const face = (
     <HStack spacing={SPACE.ROW}>
-      <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
+      {lead === undefined ? (
+        <Image {...glyphImage(symbol)} size={glyphSize} color={colors.TEXT_MUTED} />
+      ) : (
+        <LeadMark lead={lead} />
+      )}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={1}>
@@ -1326,8 +1403,8 @@ type NoteRowProps = {
   readonly words: string;
   /** What it is, under its words in the body's ink, such as a skill's description. */
   readonly detail?: string | undefined;
-  /** A quiet line under them, such as who kept it and when. */
-  readonly line: string;
+  /** A quiet line under them, such as who kept it and when; none where there is nothing to say. */
+  readonly line?: string | undefined;
   /** Where a press goes, such as a skill's file, the chevron at its end; a row with none takes no press. */
   readonly onPress?: (() => void) | undefined;
   /** The act that opens its words to be changed on a page of their own, such as Edit, on a press of the row where it goes nowhere else, with the chevron at its end, and first in the menu a long press opens; none where the reader may not. */
@@ -1361,7 +1438,7 @@ export function NoteRow({
   remove,
 }: NoteRowProps) {
   const colors = useColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
 
   const lines = (
     <VStack alignment="leading" spacing={SPACE.TIGHT}>
@@ -1373,11 +1450,13 @@ export function NoteRow({
           {detail}
         </Text>
       )}
-      <Text
-        modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-      >
-        {line}
-      </Text>
+      {line === undefined ? null : (
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+        >
+          {line}
+        </Text>
+      )}
     </VStack>
   );
 
@@ -1409,7 +1488,7 @@ export function NoteRow({
     listRowBackground(colors.RAISED),
     accessibilityElement("combine"),
     accessibilityLabel(words),
-    accessibilityValue(detail === undefined ? line : `${detail}, ${line}`),
+    accessibilityValue([detail, line].filter((part) => part !== undefined).join(", ")),
   ];
 
   if (edit === undefined && remove === undefined) {
@@ -1682,6 +1761,8 @@ function ProviderLead({
 type AutomationRowProps = {
   /** Where it stands: a form's card, or a plain list's ground; a form's where none is given. */
   readonly look?: AutomationRowLook | undefined;
+  /** The row's id in its list, by which it stands selected while its page is open beside the list (`RowList`'s `selected`); none where it never does. */
+  readonly id?: string | undefined;
   /** Its name, or a run's title. */
   readonly title: string;
   /** What fires it and when it runs next, or why a run stands as it does. */
@@ -1729,6 +1810,7 @@ type AutomationRowProps = {
  */
 export function AutomationRow({
   look = AUTOMATION_ROW_LOOK.FORM,
+  id,
   title,
   line,
   standing,
@@ -1746,8 +1828,10 @@ export function AutomationRow({
 }: AutomationRowProps) {
   const colors = useColors();
   const fills = useSystemColors();
-  const leadSize = useScaledSize(LEAD_GLYPH_SIZE);
+  const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
+  const leadWidth = useScaledSize(LEAD_COLUMN.FORM.width);
   const faceSize = useScaledSize(MARK_SIZE.FACE);
+  const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
 
   // Note that the Manager leads the last line, before how the newest run went, so the row grows no taller for it.
@@ -1770,9 +1854,13 @@ export function AutomationRow({
   const content = (
     <HStack
       spacing={SPACE.ROW}
-      modifiers={[SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle())]}
+      modifiers={[
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ...selection.fill,
+      ]}
     >
-      <HStack modifiers={[frame({ width: leadSize })]}>{lead}</HStack>
+      {/* Note that the lead stands in the form's lead column, the one its section's header stands its own mark in (`ListSection`'s `leadColumn`), so the two line up. */}
+      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.TIGHT}>
@@ -1787,7 +1875,7 @@ export function AutomationRow({
               {line}
             </Text>
             {lastLine === undefined ? null : (
-              <HStack spacing={SPACE.TIGHT}>
+              <HStack spacing={GLYPH_GAP.COMPACT}>
                 {manager?.face === undefined ? null : (
                   <ManagerFace face={manager.face} size={faceSize} seat={MANAGER_FACE_SEAT.WORDS} />
                 )}
@@ -1806,7 +1894,7 @@ export function AutomationRow({
         }
         end={
           !failed && when === undefined ? null : (
-            <HStack spacing={SPACE.TIGHT}>
+            <HStack spacing={GLYPH_GAP.COMPACT}>
               {failed ? <FailedMark /> : null}
               {when === undefined ? null : (
                 <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(VALUE_INK)]}>
@@ -1825,6 +1913,7 @@ export function AutomationRow({
     listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED),
     accessibilityElement("combine"),
     accessibilityLabel(title),
+    ...selection.heard,
     ...spokenValue(line, lastLine, when),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
   ];

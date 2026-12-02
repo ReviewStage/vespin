@@ -17,7 +17,8 @@ import { CatalogSection } from "../section";
 /**
  * manager-face-picker.tsx -- a Manager's face picked in the app's icon
  * picker (`IconPicker`), as a section's icon is: Recent and the characters,
- * every emoji, a search over both, and a face's colors popped up from the
+ * every Lucide glyph, every emoji, a search over all three, and a face's
+ * colors popped up from the
  * face pressed; the well a Manager's card hangs it from, wearing the face
  * or, with none picked, the add-icon glyph, compact in an editor; and the
  * well held while its form saves. The emoji load on a Query client of the
@@ -34,6 +35,7 @@ function pageRecent(): ManagerFaceRecent {
   let faces: readonly ManagerFace[] = [
     { character: MANAGER_FACE_CHARACTER.GHOST, color: MANAGER_FACE_COLOR.PURPLE },
     { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.ORANGE, emoji: "🦊" },
+    { character: MANAGER_FACE_CHARACTER.MUG, color: MANAGER_FACE_COLOR.TEAL, glyph: "rocket" },
   ];
 
   return {

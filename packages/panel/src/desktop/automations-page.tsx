@@ -5,6 +5,9 @@ import {
   AUTOMATION_RUN_STANDING,
   AUTOMATIONS_ORDER,
   AUTOMATIONS_ORDER_WORDS,
+  AUTOMATIONS_TAB,
+  AUTOMATIONS_TAB_WORDS,
+  AUTOMATIONS_TABS_HEARD,
   type AutomationGroup,
   type AutomationsOrder,
   automationFoldsWith,
@@ -19,6 +22,7 @@ import {
   finishedAutomations,
   RUNS_SHOWN,
   type RunsShown,
+  shownRuns,
 } from "@repo/features/automation-list-model";
 import {
   AUTOMATION_PRESET,
@@ -32,6 +36,7 @@ import {
   type AutomationListGroup,
   type AutomationScope,
   type AutomationSummary,
+  type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_FINISHED,
@@ -57,7 +62,7 @@ import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT, type Experiment, experimentOn, INTRO } from "@repo/settings";
+import { type Experiment, experimentOn, INTRO } from "@repo/settings";
 import {
   BackButton,
   BUTTON_VARIANT,
@@ -114,7 +119,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { PlusIcon, ZapIcon } from "lucide-react";
-import { Fragment, useCallback, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor-ref.js";
@@ -140,8 +145,8 @@ import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
-import { type KeptEarlier, useAccountChoice } from "../view-choices.js";
-import { useExperimentsIn, useWorkspaceExperiment } from "../workspace-experiments.js";
+import { useAccountChoice, useDeviceFold } from "../view-choices.js";
+import { useExperimentsIn } from "../workspace-experiments.js";
 import { useWorkspacesRead } from "../workspaces-read.js";
 import { type MenuAction, type MenuEntry, rowMenu } from "./action-menu.js";
 import { openRunAgent } from "./automation-agent-run.js";
@@ -193,9 +198,8 @@ import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
  * Under the list, or under the line saying there is none yet, stand the
  * suggested automations: a press opens a new automation's page filled in
  * from the suggestion's preset (`@repo/features/automation-presets`), to
- * look over and Create. A suggestion behind an experiment, as Memory digest
- * stands behind the workspace's Memory, is offered only while it is on, and
- * one the reader already made, or the workspace already holds, is offered
+ * look over and Create. A suggestion behind an experiment is offered only
+ * while it is on, and one the reader already made, or the workspace already holds, is offered
  * no more.
  * Beside New automation, Create with an agent opens New task's own card for
  * the agent that makes one: what to automate in the member's own words, the
@@ -205,6 +209,9 @@ import { resetViewAction, VIEW_OPTIONS, ViewOptions } from "./view-options.js";
 
 /** No Manager read yet, or none listed, the same array every render. */
 const NO_MANAGERS: readonly ListedAgent[] = [];
+
+/** No runs read yet, the same array every render. */
+const NO_RUNS: readonly AutomationWorkspaceRun[] = [];
 
 /** What a phone's row's menu says before its Manager's name, opening the Manager's page. */
 const OPEN_MANAGER = "Open";
@@ -228,11 +235,11 @@ const UNREAD_LINE = "The automations could not be read.";
 /** Which of the list's groups stand folded until the reader folds or opens one: Finished alone. */
 const FOLDED_AT_FIRST: readonly AutomationListGroup[] = [AUTOMATION_LIST_GROUP.FINISHED];
 
-/** Nothing kept in this window before the account kept the folds, since the folds were kept on the account from the first. */
-const NOTHING_KEPT_EARLIER: KeptEarlier<readonly AutomationListGroup[]> = [
-  undefined,
-  () => undefined,
-];
+/** Where this device keeps which of the list's groups stand folded. */
+const KEPT_FOLDS = keptKey(
+  "app.automationsFolded",
+  Schema.fromJsonString(Schema.Array(Schema.Literals(Object.values(AUTOMATION_LIST_GROUP)))),
+);
 
 /** What the Runs tab says where its runs could not be read, and while they are first read. */
 const RUNS_UNREAD_LINE = "The runs could not be read.";
@@ -781,10 +788,10 @@ function AutomationGroupRows({
  * sidebar's groups wear, led by its owner's picture, the workspace's tile or
  * the reader's own, and Finished by its glyph, and folds on a press, counting
  * its rows while folded, and at rest on a phone, as the sidebar's and the iOS
- * app's do. Which groups stand folded is one of the account's view choices
- * (`VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED`), so it follows the reader to every
- * device, Finished folded until opened, since nothing more of it is due; a
- * fixture run folds and keeps nothing.
+ * app's do. Which groups stand folded is kept on this device
+ * (`useDeviceFold`), starting from the account's where it kept them
+ * (`VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED`), Finished folded until opened,
+ * since nothing more of it is due; a fixture run folds and keeps nothing.
  */
 function AutomationList({
   groups,
@@ -797,12 +804,11 @@ function AutomationList({
   const coarse = useCoarsePointer();
   const staged = useQuery({ ...appStateQuery, select: selectFixtureStaged }).data === true;
 
-  const folds = useAccountChoice(
+  const folds = useDeviceFold(
     VIEW_CHOICE_KEY.AUTOMATIONS_FOLDED,
-    null,
+    KEPT_FOLDS,
     FOLDED_AT_FIRST,
     staged,
-    NOTHING_KEPT_EARLIER,
   );
 
   // Note that a press folds or opens the group as the folds stand as it is pressed, so a fold another device made since is kept.
@@ -822,8 +828,10 @@ function AutomationList({
         <AutomationListHeads managers={shown.managers !== undefined} more={!coarse} />
       )}
       {groups.map((group) => {
-        const mine = group.automations.every((automation) => automation.mine === true);
-        const name = automationOwnerName(group.owner, shown.workspace?.name, mine);
+        // Note that an owner or admin also reads teammates' personal automations, which stand in the reader's group, so the head is the reader's where any is theirs, while its name says Only you only where all are.
+        const mine = group.automations.some((automation) => automation.mine === true);
+        const allMine = group.automations.every((automation) => automation.mine === true);
+        const name = automationOwnerName(group.owner, shown.workspace?.name, allMine);
 
         return (
           <AutomationGroupList
@@ -1025,7 +1033,6 @@ const SUGGESTIONS: readonly {
   {
     preset: AUTOMATION_PRESET.MEMORY_DIGEST,
     glyph: <GLYPH.MEMORY />,
-    experiment: EXPERIMENT.MEMORY,
   },
   {
     preset: AUTOMATION_PRESET.RED_MAIN_TRIAGE,
@@ -1229,13 +1236,10 @@ function ListPage({
     useKeptLeaving(KEPT_ORDER),
   );
 
-  const managersListed =
-    useWorkspaceExperiment(workspace?.id, EXPERIMENT.MANAGERS) && tasks.signedIn;
-
   // Note that the column stands whether or not the Managers are read yet, so the rows do not move as they land.
   const { managers = NO_MANAGERS } = useWorkspaceManagers(
     workspace?.id,
-    managersListed,
+    tasks.signedIn,
     tasks.agentsCarried,
   );
 
@@ -1330,7 +1334,7 @@ function AutomationsTabs({
     { value: AUTOMATIONS_PAGE.LIST, label: AUTOMATIONS },
     {
       value: AUTOMATIONS_PAGE.RUNS,
-      label: "Runs",
+      label: AUTOMATIONS_TAB_WORDS[AUTOMATIONS_TAB.RUNS],
       count: runsCount(runningRuns(read), STATUS_TONE.WORKING),
     },
   ] as const;
@@ -1338,7 +1342,7 @@ function AutomationsTabs({
   return (
     <Inline gap={GAP.SECTION}>
       <ChoiceBar<AutomationsTabKind>
-        label="Show"
+        label={AUTOMATIONS_TABS_HEARD.TABS}
         items={tabs}
         value={tab}
         look={CHOICE_BAR_LOOK.SEGMENTED}
@@ -1393,17 +1397,25 @@ function RunsPage({
     listed.find((automation) => automation.id === automationId)?.mine !== false;
 
   const workspacesUnread = workspace === undefined && workspacesRead.failed;
+  const runs = read !== undefined && "runs" in read ? read.runs : NO_RUNS;
+
+  // Note that a run that starts stands at the top, so the page keeps a reader scrolled down where they read and says how many started (`newAbove`), a change of which runs it shows counting none.
+  const newAbove = useMemo(
+    () => ({ keys: shownRuns(runs, shown).map((run) => run.id), narrowing: shown }),
+    [runs, shown],
+  );
 
   return (
     <ReplayUnmask>
       <CollectionPage
         frame={PAGE_FRAME.TOOLBAR}
+        newAbove={newAbove}
         label={AUTOMATIONS}
         toolbar={<AutomationsHead tasks={tasks} room={room} phoneStart={phoneStart} />}
         filters={
           <AutomationsTabs tasks={tasks}>
             <ChoiceBar<RunsShown>
-              label="Runs shown"
+              label={AUTOMATIONS_TABS_HEARD.RUNS_SHOWN}
               items={runsShownChoices(read !== undefined && "runs" in read ? read.runs : [])}
               value={shown}
               look={CHOICE_BAR_LOOK.SEGMENTED}
@@ -1605,9 +1617,11 @@ function useWorkspaceSentry(workspaceId: string | undefined): SentryOffer {
   return { read, failed, onRetry: retry, installing, refusal, onInstall };
 }
 
-/** Whether a listed workspace's Slack bot is connected, held as Sentry is; not while the read is out or failed. */
-function useWorkspaceSlackBot(workspaceId: string): boolean {
-  return useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack.team !== undefined;
+/** Whether a listed workspace's Slack bot is connected, held as Sentry is; unknown while the read is out or failed. */
+function useWorkspaceSlackBot(workspaceId: string): boolean | undefined {
+  const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
+
+  return slack === undefined ? undefined : slack.team !== undefined;
 }
 
 /** The editor over a listed workspace, offered that workspace's Sentry and Slack bot. */
@@ -1616,7 +1630,7 @@ function WorkspaceEditor({
   editor,
 }: {
   workspaceId: string;
-  editor: (sentry: SentryOffer, slackBot: boolean) => React.JSX.Element;
+  editor: (sentry: SentryOffer, slackBot: boolean | undefined) => React.JSX.Element;
 }): React.JSX.Element {
   return editor(useWorkspaceSentry(workspaceId), useWorkspaceSlackBot(workspaceId));
 }
@@ -1721,7 +1735,7 @@ function AutomationsPages({
   if (asked !== newTarget) setNewTarget(asked);
   const target = editing === AUTOMATIONS_PAGE.NEW ? asked : undefined;
 
-  const editor = (sentry: SentryOffer, slackBot: boolean) => (
+  const editor = (sentry: SentryOffer, slackBot: boolean | undefined) => (
     // Keyed by the agent a new page is for, then by what it edits, so a new page opened for another agent starts its own draft.
     <Fragment key={target}>
       <AutomationEditor
@@ -1757,7 +1771,7 @@ function AutomationsPages({
     // Keyed by the workspace, then by what it edits, so another workspace's page or another automation's holds nothing of the last's draft.
     <Fragment key={workspace?.id}>
       {workspace === undefined ? (
-        editor(SENTRY_UNREAD, false)
+        editor(SENTRY_UNREAD, undefined)
       ) : (
         <WorkspaceEditor workspaceId={workspace.id} editor={editor} />
       )}

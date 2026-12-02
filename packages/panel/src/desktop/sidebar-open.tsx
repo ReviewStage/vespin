@@ -14,6 +14,7 @@
 
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
+import { Struct } from "effect";
 import type React from "react";
 import {
   createContext,
@@ -26,7 +27,6 @@ import {
 } from "react";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
 import type { SidebarPin, SidePanelControl } from "../tasks/use-side-panel.js";
-import { unreadWatching } from "../tasks/use-task-looks.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import type { OpenedTask } from "./task-actions.js";
 
@@ -128,8 +128,7 @@ function heldOf(tasks: TasksControl): SidebarTasksControl {
 
 /** Whether two of the column's tabs read the same: every field the same one, and of the side panel and the agents the parts it reads. */
 function sameHeld(was: SidebarTasksControl, now: SidebarTasksControl): boolean {
-  // SAFETY: a tab's own keys are the fields of its shape, the one both sides are drawn from.
-  const keys = Object.keys(now) as (keyof SidebarTasksControl)[];
+  const keys = Struct.keys(now);
 
   if (keys.length !== Object.keys(was).length) return false;
   const { sidePanel: panelWas } = was;
@@ -164,33 +163,6 @@ function useOpenedTask(tasks: Pick<TasksControl, "region" | "agents">): OpenedTa
   const task = region.kind === TASK_REGION.READY ? region.task : undefined;
 
   return useMemo(() => (task === undefined ? undefined : { task, agents }), [task, agents]);
-}
-
-/**
- * The marks a column draws its rows with: the open row marked only where
- * `marking` (the task's own place standing on the Tasks tab), the pin the
- * open task was opened from (`chosen`) marked in its row's place while its
- * holder stands open, and nothing unread while the window is `staged`.
- */
-export function openMarks(
-  marking: boolean,
-  chosen: { readonly pin: SidebarPin; readonly holder: string } | undefined,
-  staged: boolean,
-): OpenMarks {
-  const current = (open: SidebarOpen, taskId: string) => marking && taskId === open.tasks.boundFor;
-
-  const markedPin = (open: SidebarOpen) =>
-    chosen !== undefined && current(open, chosen.holder) ? chosen.pin : undefined;
-
-  return {
-    current,
-    marked: (open, taskId, pin) => {
-      const shown = markedPin(open);
-
-      return shown === undefined ? pin === undefined && current(open, taskId) : pin === shown;
-    },
-    unread: (open, task) => unreadWatching(task, staged, open.watched),
-  };
 }
 
 /**
@@ -254,17 +226,4 @@ export function useSidebarOpen<Answer>(
 
     return now;
   });
-}
-
-/** Whether two lists hold the same items in the same order, as an answer read again stands for the one before. */
-export function sameItems<Item>(was: readonly Item[], now: readonly Item[]): boolean {
-  return was.length === now.length && was.every((item, at) => item === now[at]);
-}
-
-/** The tasks of `tasks` unread as the task opening stands (`OpenMarks.unread`), which a group's Mark all as read is offered over. */
-export function useUnreadAmong(
-  tasks: readonly TaskSummary[],
-  marks: OpenMarks,
-): readonly TaskSummary[] {
-  return useSidebarOpen((open) => tasks.filter((task) => marks.unread(open, task)), sameItems);
 }

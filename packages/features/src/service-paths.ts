@@ -10,6 +10,12 @@ export const HOSTED_SERVICE_PATH = {
   /** A feedback submission, forwarded as email to the founders (POST); it takes no credential. */
   FEEDBACK: "/api/feedback",
   /**
+   * A note an agent acting for the signed-in member sends the founders
+   * (POST), which the service carries on to `FEEDBACK` signed as the
+   * member's; `feedback-wire.ts` declares it.
+   */
+  ACCOUNT_FEEDBACK: "/api/account/feedback",
+  /**
    * Store and read account preferences (GET, PUT). Only settings named by
    * `@repo/settings` as cross-device preferences belong here.
    */
@@ -50,6 +56,14 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_CHATGPT_DEVICE_POLL: "/api/account/chatgpt/device/poll",
   /** A device-code connection dropped (POST), by its login. */
   ACCOUNT_CHATGPT_DEVICE_CANCEL: "/api/account/chatgpt/device/cancel",
+  /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's (POST): the login to wait on. */
+  ACCOUNT_GEMINI_PLAN_LOGIN: "/api/account/gemini/plan-login",
+  /** One check of a Google AI plan's login (POST), by its login: the address to sign in at, once `agy` printed it. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_POLL: "/api/account/gemini/plan-login/poll",
+  /** The code Google showed handed to `agy` (POST), by its login. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_CODE: "/api/account/gemini/plan-login/code",
+  /** A Google AI plan's login dropped with its sandbox (POST), by its login. */
+  ACCOUNT_GEMINI_PLAN_LOGIN_CANCEL: "/api/account/gemini/plan-login/cancel",
   /**
    * The memories our agents kept in a workspace the account is a member
    * of, named in the query: read them (GET), or forget one by its id
@@ -204,6 +218,8 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
+  LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */
   LIVE_AGENT_TRANSCRIPT: "/api/live/agent-transcript",
   /** One task's inbox under `?id=`, sealed for following over Neon Realtime (GET): its open and latest settled items, or `not-found` or `unavailable`. */
@@ -246,8 +262,6 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_HOSTS: "/api/live/hosts",
   /** The account's machines with their settings for agents' commands and apps, sealed for following over Neon Realtime (GET), or their rows inline where polled. `machine-live.ts` declares the answer. */
   LIVE_MACHINES: "/api/live/machines",
-  /** The machines one workspace owns under `?workspaceId=`, sealed for following over Neon Realtime (GET), or `not-found`, or their rows inline where polled. `workspace-machine-live.ts` declares the answer. */
-  LIVE_WORKSPACE_MACHINES: "/api/live/workspace-machines",
   /** The asks the account's machines hold for its answer, sealed for following over Neon Realtime (GET), or their rows inline where polled. `machine-ask-live.ts` declares the answer. */
   LIVE_MACHINE_ASKS: "/api/live/machine-asks",
   /** One coding agent's pull request's newest chapters, the agent under `?id=` and the pull request under `&number=`, sealed for following over Neon Realtime (GET), with whether the reader can generate them, or `not-found`. `pull-request-chapters-live.ts` declares the answer. */
@@ -306,6 +320,8 @@ export const HOSTED_SERVICE_PATH = {
   DEVICE_PRESENCE: "/api/hosts/presence",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, as an agent's `@` offers them on the web (GET). `host-wire.ts` declares the body. */
   HOST_ALLOWED_APPS: "/api/hosts/allowed-apps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of a Mac where none is kept (POST, so the app rides in the body). `host-wire.ts` declares the bodies. */
+  HOST_APP_ICON: "/api/hosts/app-icon",
   /** One of the account's hosts removed, its secret refused at once (POST). */
   HOST_REMOVE: "/api/hosts/remove",
   /** One of the account's machines changed: how agents' commands run there, whether agents may use its apps, or an app it always allows taken back (POST). `host-wire.ts` declares the body. */
@@ -320,12 +336,6 @@ export const HOSTED_SERVICE_PATH = {
   HOST_PAIRING_APPROVE: "/api/hosts/pairing/approve",
   /** A pending pairing denied by its code, so its box is answered denied (POST). */
   HOST_PAIRING_DENY: "/api/hosts/pairing/deny",
-  /** The machines one workspace owns, to a member of it (GET, `WORKSPACE_MACHINES_QUERY`), answered with none to a released build until the floor reaches 11. `workspace-machine-wire.ts` declares the bodies. */
-  WORKSPACE_MACHINES: "/api/workspaces/machines",
-  /** One of a workspace's machines renamed, as a released build asks, answered not found until the floor reaches 11 (POST). */
-  WORKSPACE_MACHINE_RENAME: "/api/workspaces/machines/rename",
-  /** One of a workspace's machines removed, as a released build asks, answered not found until the floor reaches 11 (POST). */
-  WORKSPACE_MACHINE_REMOVE: "/api/workspaces/machines/remove",
   /**
    * The shell commands the account's agents asked to run on the developer's
    * Mac: the ones waiting, held open while none is, each claimed for the
@@ -533,8 +543,6 @@ export const HOSTED_SERVICE_PATH = {
   WORKSPACE_ENVIRONMENT_DELETE: "/api/workspaces/environment/delete",
   /** Several of a workspace's environment variables set at once by an owner or admin (POST), all or none, answering the variables as they then stand. */
   WORKSPACE_ENVIRONMENT_SAVE: "/api/workspaces/environment/save",
-  /** Every pull request GitHub's merge queues hold across the repositories a workspace's tasks work in, to a member with the Merge queue experiment on (GET, `MERGE_QUEUE_QUERY`) (`merge-queue-wire.ts`). */
-  WORKSPACE_MERGE_QUEUE: "/api/workspaces/merge-queue",
   /** A workspace's cloud sandbox setup, its install script and each repository's setup script, to a member (GET, `WORKSPACE_SANDBOX_SETUP_QUERY`) (`workspace-sandbox-setup-wire.ts`). */
   WORKSPACE_SANDBOX_SETUP: "/api/workspaces/sandbox-setup",
   /** A workspace's install script saved by an owner or admin (PUT), answering the setup as it then stands. */

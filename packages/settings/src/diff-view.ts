@@ -128,20 +128,17 @@ export const DIFF_THEMES = {
   ],
 } as const;
 
-/** What each layout is called on a control. */
 export const DIFF_LAYOUT_LABEL = {
   [DIFF_LAYOUT.UNIFIED]: "Unified",
   [DIFF_LAYOUT.SPLIT]: "Split",
 } as const satisfies Record<DiffLayout, string>;
 
-/** What each indicator is called on a control. */
 export const DIFF_INDICATORS_LABEL = {
   [DIFF_INDICATORS.CLASSIC]: "Classic (+/-)",
   [DIFF_INDICATORS.BARS]: "Bars",
   [DIFF_INDICATORS.NONE]: "None",
 } as const satisfies Record<(typeof DIFF_INDICATORS)[keyof typeof DIFF_INDICATORS], string>;
 
-/** What each inline diff is called on a control. */
 export const INLINE_DIFF_LABEL = {
   [INLINE_DIFF.WORD_ALT]: "Words (smart)",
   [INLINE_DIFF.WORD]: "Words",
@@ -149,7 +146,6 @@ export const INLINE_DIFF_LABEL = {
   [INLINE_DIFF.NONE]: "Off",
 } as const satisfies Record<(typeof INLINE_DIFF)[keyof typeof INLINE_DIFF], string>;
 
-/** What each font is called on a control: its own name. */
 export const DIFF_FONT_LABEL = {
   [DIFF_FONT.SF_MONO]: "SF Mono",
   [DIFF_FONT.MENLO]: "Menlo",
@@ -158,7 +154,6 @@ export const DIFF_FONT_LABEL = {
   [DIFF_FONT.ANDALE_MONO]: "Andale Mono",
 } as const satisfies Record<(typeof DIFF_FONT)[keyof typeof DIFF_FONT], string>;
 
-/** What each line height is called on a control, tightest first. */
 export const DIFF_LINE_HEIGHT_LABEL = {
   [DIFF_LINE_HEIGHT.COMPACT]: "Compact",
   [DIFF_LINE_HEIGHT.NORMAL]: "Normal",

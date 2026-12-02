@@ -4,13 +4,19 @@ import { requireNativeView } from "expo";
 import type { ComponentType, Ref } from "react";
 import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 
-/** A pill as the view draws it: the Markdown it is written back as, its words and glyph, what VoiceOver hears, and, for a held picture's, the file its thumbnail is drawn from in the glyph's place. */
+/** A pill as the view draws it: the Markdown it is written back as, its words and glyph, what VoiceOver hears, for a held picture's, the file its thumbnail is drawn from in the glyph's place, and for a Manager's emoji face, its emoji and disc. */
 export interface NativePill {
   readonly markdown: string;
   readonly words: string;
   readonly glyph: string;
   readonly heard: string;
   readonly thumbnail?: string | undefined;
+  /** A Manager's emoji, drawn on its disc in the glyph's place, the disc in `emojiFill`, or `emojiFillDark` in the dark. */
+  readonly emoji?: string | undefined;
+  readonly emojiFill?: string | undefined;
+  readonly emojiFillDark?: string | undefined;
+  /** The hairline the disc stands inside in the light alone. */
+  readonly emojiEdge?: string | undefined;
 }
 
 /** A run of the words as the view takes it: plain words, or one pill. */
@@ -37,7 +43,7 @@ export type NativeToldRun =
   | { readonly text: string }
   | { readonly pill: { readonly markdown: string } };
 
-/** What the view tells as its words or its caret move: its runs, the caret's line before and after it, each pill as the object character, where the caret stands in the drawn words, whether words are selected, and how many changes have been typed. */
+/** What the view tells as its words or its caret move: its runs, the caret's line before and after it, each pill as the object character, where the caret stands in the drawn words, whether words are selected, how many changes have been typed, and when a key typed the change told. */
 export interface NativeWords {
   readonly runs: readonly NativeToldRun[];
   readonly before: string;
@@ -45,6 +51,8 @@ export interface NativeWords {
   readonly caret: number;
   readonly selected: boolean;
   readonly changes: number;
+  /** When the keyboard typed the change told, on the performance clock, where a key typed it; none for a caret's move, a change JavaScript made, or a build whose field tells none. */
+  readonly typedAt?: number | undefined;
 }
 
 /** The `@` word a pick replaces, as JavaScript was told it: where it started in the drawn words, and its words. */
@@ -83,6 +91,7 @@ interface NativePillFieldProps {
   readonly editable?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;
+  /** The height the view sized itself to, told after it has; read only to know the view first stands in a window. */
   readonly onHeight: (event: NativeSyntheticEvent<{ readonly height: number }>) => void;
   readonly onFocusChange: (event: NativeSyntheticEvent<{ readonly focused: boolean }>) => void;
   /** A press on a pill that wears a thumbnail, by the pill's Markdown. */

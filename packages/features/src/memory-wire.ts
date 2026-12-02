@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -26,8 +27,7 @@ import { trimmedText } from "./text-schema.js";
  * A member's own client, such as the command-line tool, also keeps a memory
  * in their own words (POST, `memorySaveRequestSchema`) and searches the
  * workspace's memories by a few words (`ACCOUNT_MEMORIES_SEARCH`), as the
- * member MCP server's `save_memory` and `search_memory` do, and only while
- * the member has Memory on, as those tools are. A memory that looks like it
+ * member MCP server's `save_memory` and `search_memory` do. A memory that looks like it
  * holds a credential is refused before the store is reached, as an agent's
  * is.
  *
@@ -47,7 +47,7 @@ import { trimmedText } from "./text-schema.js";
 export const MEMORY_BOUNDS = {
   /** The longest memory kept: a fact or a convention in a sentence or three, never a document. */
   MAX_CHARS: 400,
-  /** The most memories one workspace keeps; past it a new one is refused until one is corrected or forgotten. */
+  /** The most memories one workspace keeps; a new one kept at it displaces the workspace's least recently used. */
   MAX_MEMORIES: 1_000,
   /** The longest search read; a search is a few words, never a passage. */
   MAX_QUERY_CHARS: 300,
@@ -148,7 +148,8 @@ export const memorySaveRequestSchema = EffectSchema.Struct({
 
 /** What a keep came to, and the memory as it then stands. */
 export const memorySaveAnswerSchema = EffectSchema.Struct({
-  outcome: EffectSchema.Literals(Object.values(MEMORY_SAVED)),
+  /** An outcome this build does not know reads as kept, which claims no more than that the memory stands as answered. */
+  outcome: literalsReadingUnknown(Object.values(MEMORY_SAVED), MEMORY_SAVED.KEPT),
   memory: memorySummarySchema,
 });
 

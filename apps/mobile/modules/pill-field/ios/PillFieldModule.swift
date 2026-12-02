@@ -92,7 +92,7 @@ public final class PillFieldModule: Module {
     }
 
     View(DocumentFieldView.self) {
-      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret")
+      Events("onLines", "onHeight", "onFocusChange", "onLinkAsk", "onCaret", "onComment")
 
       Prop("value") { (view: DocumentFieldView, value: DocumentValueRecord) in
         view.take(value.lines.map(DocumentLine.init), seen: value.seen)
@@ -112,6 +112,10 @@ public final class PillFieldModule: Module {
 
       Prop("formats") { (view: DocumentFieldView, formats: FormatsRecord?) in
         view.formats = formats
+      }
+
+      Prop("comment") { (view: DocumentFieldView, comment: CommentActRecord?) in
+        view.comment = comment
       }
 
       Prop("fitsWords") { (view: DocumentFieldView, fits: Bool?) in
@@ -156,7 +160,7 @@ private let defaultMaxLines = 6
 private let space: unichar = 0x20
 private let lineBreak: unichar = 0x0A
 
-/// The least change in the field's height, in points, that is told to JavaScript.
+/// The least change in the field's height, in points, that the field sizes itself to and tells JavaScript of.
 private let heightStep: CGFloat = 0.5
 
 /// The pill's room around its glyph and words, and its corner, as the panel's chip stands (`markdown.tsx`'s `chip`).
@@ -178,6 +182,12 @@ struct PillRecord: Record {
   @Field var heard: String = ""
   /// The file a picture's pill draws its thumbnail from in its glyph's place; none for every other pill.
   @Field var thumbnail: String? = nil
+  /// A Manager's emoji, drawn on its disc in the glyph's place, the disc in its fill's light and dark shades; none for every other pill.
+  @Field var emoji: String? = nil
+  @Field var emojiFill: UIColor? = nil
+  @Field var emojiFillDark: UIColor? = nil
+  /// The hairline the disc stands inside in the light alone; none where none is given.
+  @Field var emojiEdge: UIColor? = nil
 }
 
 struct RunRecord: Record {
@@ -236,13 +246,24 @@ struct Pill: Equatable {
   let heard: String
   /// The file a picture's pill draws its thumbnail from, where JavaScript has written one.
   let thumbnail: String?
+  /// A Manager's emoji face, its emoji and its disc's fill in the light and the dark, which stands in the glyph's place; none for every other pill.
+  let emoji: EmojiFace?
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil) {
+  struct EmojiFace: Equatable {
+    let emoji: String
+    let fill: UIColor
+    let fillDark: UIColor
+    /// The hairline the disc stands inside in the light; none in the dark, or where none is given.
+    let edge: UIColor?
+  }
+
+  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
+    self.emoji = emoji
   }
 
   init(_ record: PillRecord) {
@@ -251,6 +272,11 @@ struct Pill: Equatable {
     glyph = record.glyph
     heard = record.heard
     thumbnail = record.thumbnail
+    if let emoji = record.emoji, !emoji.isEmpty, let fill = record.emojiFill {
+      self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
+    } else {
+      self.emoji = nil
+    }
   }
 }
 
@@ -441,9 +467,17 @@ final class PillViewProvider: NSTextAttachmentViewProvider {
 /// How round a picture pill's thumbnail is cut, as the sent message's chip cuts its own (`markdown.tsx`'s `THUMBNAIL_CORNER`).
 private let thumbnailCorner: CGFloat = 4
 
+/// How much of a Manager's emoji face's disc its emoji fills, as every face sets it (`manager-face-look.ts`'s `MANAGER_FACE_EMOJI_SCALE`).
+private let emojiFaceScale: CGFloat = 0.62
+
+/// How thick an emoji face's hairline stands, in points, as every face draws it (`manager-face-look.ts`'s `MANAGER_FACE_EDGE_WIDTH`).
+private let emojiFaceEdgeWidth: CGFloat = 0.5
+
 /// The panel's chip: its kind's glyph and its words on a rounded fill, cut short where the line is narrower; a picture's wears its thumbnail in the glyph's place.
 final class PillView: UIView {
   private let glyph = UIImageView()
+  /// A Manager's emoji on its disc, standing in the glyph's place where the pill names one.
+  private let face = UILabel()
   private let label = UILabel()
   private let pill: Pill
   private let onPress: ((Pill) -> Void)?
@@ -469,6 +503,7 @@ final class PillView: UIView {
     addSubview(glyph)
     addSubview(label)
     showThumbnail()
+    showEmojiFace()
 
     if isUserInteractionEnabled {
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pressed)))
@@ -501,6 +536,34 @@ final class PillView: UIView {
     }
   }
 
+  /// Stands a Manager's emoji on its disc in the glyph's place, as its face draws it in a row, the disc taking the fill of the screen's appearance as light and dark trade places.
+  private func showEmojiFace() {
+    guard let emoji = pill.emoji else { return }
+    glyph.isHidden = true
+    face.text = emoji.emoji
+    face.textAlignment = .center
+    face.backgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark ? emoji.fillDark : emoji.fill
+    }
+    face.clipsToBounds = true
+    addSubview(face)
+    edgeEmojiFace()
+    // Note that a layer's border takes no dynamic color, so the hairline is set again as light and dark trade places.
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PillView, _: UITraitCollection) in
+      view.edgeEmojiFace()
+    }
+  }
+
+  /// Stands the emoji's disc inside its hairline in the light, and takes it away in the dark.
+  private func edgeEmojiFace() {
+    guard let edge = pill.emoji?.edge, traitCollection.userInterfaceStyle != .dark else {
+      face.layer.borderWidth = 0
+      return
+    }
+    face.layer.borderWidth = emojiFaceEdgeWidth
+    face.layer.borderColor = edge.cgColor
+  }
+
   @objc private func pressed() {
     onPress?(pill)
   }
@@ -530,6 +593,12 @@ final class PillView: UIView {
       pill.thumbnail == nil
       ? CGRect(x: PillSpace.leading, y: 0, width: glyphSide, height: bounds.height)
       : CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+    // Note that an emoji's disc stands as a square centered on the pill, as a thumbnail does, its emoji a little under the disc's side, as a row's face sets it.
+    if pill.emoji != nil {
+      face.frame = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      face.layer.cornerRadius = glyphSide / 2
+      face.font = UIFont.systemFont(ofSize: glyphSide * emojiFaceScale)
+    }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
       x: wordsStart,
@@ -789,7 +858,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidChange(_ textView: UITextView) {
     guard !quiet else { return }
-    changed()
+    // Note that a change the keyboard typed carries when it landed, on the clock React Native's performance clock counts, so JavaScript times how long it stood behind the key (`key:lag`).
+    changed(typedAt: ProcessInfo.processInfo.systemUptime)
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
@@ -928,17 +998,17 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     setNeedsLayout()
   }
 
-  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript.
-  private func changed() {
+  /// What a change typed does: counts it, keeps typing in the plain face, and tells JavaScript, with when the keyboard typed it where it did.
+  private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
     placeholderLabel.isHidden = textView.textStorage.length > 0
     setNeedsLayout()
-    tell()
+    tell(typedAt: typedAt)
   }
 
-  /// Tells JavaScript the runs, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
-  private func tell() {
+  /// Tells JavaScript the runs, and when a key typed them in milliseconds of uptime where one did, so it writes the Markdown with a marker typed as words escaped, and the caret's line before and after it with each pill as the object character.
+  private func tell(typedAt: TimeInterval? = nil) {
     let string = textView.textStorage.string as NSString
     let selected = textView.selectedRange
     let caret = min(selected.location, string.length)
@@ -949,14 +1019,16 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let nextBreak = string.range(of: "\n", options: [], range: rest)
     let lineEnd = nextBreak.location == NSNotFound ? string.length : nextBreak.location
 
-    onWords([
+    var words: [String: Any] = [
       "runs": heldRuns().map(\.told),
       "before": string.substring(with: NSRange(location: lineStart, length: caret - lineStart)),
       "after": string.substring(with: NSRange(location: selectionEnd, length: lineEnd - selectionEnd)),
       "caret": caret,
       "selected": selected.length > 0,
       "changes": changes,
-    ])
+    ]
+    if let typedAt { words["typedAt"] = typedAt * 1000 }
+    onWords(words)
   }
 
   /// Puts the selection's Markdown on the pasteboard as plain words, as the desktop's box copies.
@@ -1065,7 +1137,18 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     placeholderLabel.textColor = look.placeholder
   }
 
-  /// Stands the text view over the whole field, grown to its words up to its most lines and scrolling past them, and tells JavaScript the height it asks for.
+  /**
+   * Stands the text view over the whole field, grown to its words up to its
+   * most lines and scrolling past them, and sizes the field to that height
+   * itself. Note that the height is committed as the view's own size in
+   * React Native's tree (`setViewSize`), which Expo commits at once on the
+   * main thread, so Fabric lays the field out and mounts its new frame in
+   * this same turn, and a SwiftUI host matching its contents grows with it,
+   * however long JavaScript is busy; a height JavaScript set as a style
+   * would wait on its render, and a late one would set the field back. The
+   * width stays Yoga's. JavaScript is still told the height, which it reads
+   * only to take the keyboard once the field first stands.
+   */
   override func layoutSubviews() {
     super.layoutSubviews()
     let width = bounds.width
@@ -1099,6 +1182,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     if let toldHeight, abs(toldHeight - height) < heightStep { return }
     toldHeight = height
+    setViewSize(CGSize(width: CGFloat.nan, height: height))
     onHeight(["height": height])
   }
 }

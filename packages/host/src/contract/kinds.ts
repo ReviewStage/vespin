@@ -63,6 +63,18 @@ export const ACCOUNT_ASK_ACT_KIND = {
   CHATGPT_DEVICE_WAIT: "chatGpt.device.wait",
   CHATGPT_DEVICE_CANCEL: "chatGpt.device.cancel",
   /**
+   * Settings › Agents › Gemini › Connect: a Google AI plan's login through
+   * `agy`'s own login, run by the service in a sandbox of the account's,
+   * begun, waited on while the host asks after it on its interval until it
+   * moves on, handed the code Google showed, and withdrawn. The answers
+   * carry the address to sign in at and, once connected, the keys as the
+   * service then holds them, never a token; the code crosses once, to `agy`.
+   */
+  GEMINI_PLAN_START: "gemini.plan.start",
+  GEMINI_PLAN_WAIT: "gemini.plan.wait",
+  GEMINI_PLAN_CODE: "gemini.plan.code",
+  GEMINI_PLAN_CANCEL: "gemini.plan.cancel",
+  /**
    * Settings › Integrations › GitHub: the member's own classic GitHub
    * personal access token held for the window while it holds the stream
    * open, asked again at once, saved, and removed. The hold's stream carries
@@ -267,10 +279,12 @@ export const AGENT_ACT_KIND = {
   HOSTS_PAIRING_READ: "hosts.pairingRead",
   /** The apps the account's own machines always allow agents to use, each machine's by its name, which an agent's `@` offers where it is typed off the agent's Mac; asked of the service on every host. */
   HOSTS_ALLOWED_APPS: "hosts.allowedApps",
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, which a chip naming the app draws where it is drawn off that Mac; asked of the service on every host. */
+  HOSTS_APP_ICON: "hosts.appIcon",
   HOSTS_PAIRING_APPROVE: "hosts.pairingApprove",
   HOSTS_PAIRING_DENY: "hosts.pairingDeny",
   AGENTS_LIST: "agents.list",
-  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from. */
+  /** One workspace's agents, newest started first: what an automation's Same agent is chosen from, and what an `@` list finds for its words, archived ones among them. */
   AGENTS_WORKSPACE_LIST: "agents.workspaceList",
   AGENTS_START: "agents.start",
   /** A Manager made in a workspace: an agent of kind `manager` on no task, which the New Manager dialog makes. */
@@ -298,6 +312,15 @@ export const AGENT_ACT_KIND = {
   AGENTS_MANAGER_CHAT_FOLLOW: "agents.managerChatFollow",
   /** A held Manager's chat, which the panel reads on app state, read again at once, as Try again asks. */
   AGENTS_MANAGER_CHAT_RETRY: "agents.managerChatRetry",
+  /**
+   * The Manager chat threads the account is in, across every Manager it
+   * reaches, their newest page held followed while a window holds the stream
+   * open, under the account signed in: what it holds reaches the panel on
+   * app state (`LIVE_READ.MANAGER_THREADS`), so the stream carries nothing.
+   */
+  AGENTS_MANAGER_THREADS_FOLLOW: "agents.managerThreadsFollow",
+  /** The held Manager chat threads, which the panel reads on app state, read again at once, as Try again asks. */
+  AGENTS_MANAGER_THREADS_RETRY: "agents.managerThreadsRetry",
   /** The page of a held Manager's chat older than the oldest message it holds, as the held chat names it, laid past them on app state: whether it landed, or why it was not read. */
   AGENTS_MANAGER_CHAT_OLDER: "agents.managerChatOlder",
   AGENTS_MESSAGE: "agents.message",
@@ -331,8 +354,6 @@ export const AGENT_ACT_KIND = {
   AGENTS_REWIND: "agents.rewind",
   /** One agent's harness started on a fresh session in the same agent, its transcript kept (`/clear`, `coder-host/clear.ts`). */
   AGENTS_CLEAR: "agents.clear",
-  /** One agent moved between the cloud and one of the member's devices in the same agent, its transcript kept (`coder-host/move.ts`). */
-  AGENTS_MOVE: "agents.move",
   /** An agent's failed first launch booted again, from its Retry (`coder-host/boot.ts`). */
   AGENTS_BOOT: "agents.boot",
   /** An agent's chat said shown, at once and then every minute while it stays shown, which holds its sandbox and keeps it warm for the next message, or said hidden as it stops being, which lets go (`use-warm-agent.ts`). */
@@ -357,6 +378,8 @@ export const AGENT_ACT_KIND = {
   AGENTS_PIN: "agents.pin",
   /** A look at a Manager's chat, which moves the reader's own read mark of it. */
   AGENTS_MARK_READ: "agents.markRead",
+  /** The reader's own reminder on one thread of a Manager's chat set for an instant, or cleared. */
+  AGENTS_REMIND_THREAD: "agents.remindThread",
   AGENTS_DELETE: "agents.delete",
   /**
    * Which agent's tab the panel shows, or none: what an agent's end leaves no
@@ -448,7 +471,6 @@ export const AGENT_INBOX_ACT_KIND = {
   AGENTS_INBOX_ATTACHMENT: "agents.inboxAttachment",
   AGENTS_PICTURE: "agents.picture",
   /** One picture a tool answered an agent, fetched by the host under the account straight into a file of the device, where the platform downloads to a file, so its bytes never reach the window's JavaScript. */
-  AGENTS_PICTURE_FILE: "agents.pictureFile",
 } as const;
 
 /**
@@ -479,9 +501,10 @@ export const CLI_ACT_KIND = {
 
 /**
  * Settings' Skills: the skills the account sees in a workspace held for the
- * window while it holds the stream open, a pasted GitHub source or skill
- * text previewed and installed for the account or its workspace, and one
- * removed. The hold's stream carries nothing:
+ * window while it holds the stream open, a paste drafted into Create
+ * skill's form, a skill created from it for the account or its workspace
+ * or written over, a pasted GitHub source or skill text previewed and
+ * installed as a released panel asks, and one removed. The hold's stream carries nothing:
  * what it holds reaches the panel on app state (`LIVE_READ.INSTALLED_SKILLS`),
  * and each write is drawn there as it is asked or answered.
  */
@@ -491,6 +514,9 @@ export const INSTALLED_SKILL_ACT_KIND = {
   INSTALLED_SKILLS_RETRY: "installedSkills.retry",
   INSTALLED_SKILLS_READ: "installedSkills.read",
   INSTALLED_SKILLS_PREVIEW: "installedSkills.preview",
+  INSTALLED_SKILLS_DRAFT: "installedSkills.draft",
+  INSTALLED_SKILLS_CREATE: "installedSkills.create",
+  INSTALLED_SKILLS_UPDATE: "installedSkills.update",
   INSTALLED_SKILLS_INSTALL: "installedSkills.install",
   INSTALLED_SKILLS_IMPORT: "installedSkills.import",
   INSTALLED_SKILLS_REMOVE: "installedSkills.remove",
@@ -771,15 +797,6 @@ export const MAC_PHOTO_ACT_KIND = {
 } as const;
 
 /**
- * The skills this Mac's own coding agents keep (`mac-skills.ts`), read from
- * their skills folders by the desktop's main, which Settings › Skills asks
- * as its Bring in from your Mac opens.
- */
-export const MAC_SKILLS_ACT_KIND = {
-  MAC_SKILLS_READ: "macSkills.read",
-} as const;
-
-/**
  * A shell on this Mac (`mac-shells.ts`): the developer's login shell opened
  * in a folder for the asking panel, attached, and closed, answered by the
  * desktop's main, which holds it; and a local agent's run action run in its
@@ -986,8 +1003,6 @@ export const WORKSPACE_ACT_KIND = {
   WORKSPACE_BILLING_SETUP: "workspace.billingSetup",
   /** Stripe's Customer Portal page where a workspace's card is changed and its invoices read, opened in the browser. */
   WORKSPACE_BILLING_PORTAL: "workspace.billingPortal",
-  /** Every pull request GitHub's merge queues hold across a workspace's repositories, read as the Merge queue page opens and again while it stands; refused while the account's Merge queue experiment is off. */
-  WORKSPACE_MERGE_QUEUE_READ: "workspace.mergeQueueRead",
   /** The machines of a workspace's members, as the @ list offers them and a machine's chip names its owner, read as a place drawing them opens. */
   WORKSPACE_MACHINES_READ: "workspace.machinesRead",
 } as const;
@@ -1069,7 +1084,6 @@ export const PORT_ACT_KIND = {
   ...MACHINE_COMMAND_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...PORT_FORWARD_ACT_KIND,
@@ -1139,6 +1153,10 @@ export const PORT_ACT_USE = {
   CHATGPT_DEVICE_START: ACT_USE.WRITE,
   CHATGPT_DEVICE_WAIT: ACT_USE.WRITE,
   CHATGPT_DEVICE_CANCEL: ACT_USE.WRITE,
+  GEMINI_PLAN_START: ACT_USE.WRITE,
+  GEMINI_PLAN_WAIT: ACT_USE.WRITE,
+  GEMINI_PLAN_CODE: ACT_USE.WRITE,
+  GEMINI_PLAN_CANCEL: ACT_USE.WRITE,
   GITHUB_TOKEN_FOLLOW: ACT_USE.READ,
   GITHUB_TOKEN_RETRY: ACT_USE.READ,
   GITHUB_TOKEN_SAVE: ACT_USE.WRITE,
@@ -1190,6 +1208,7 @@ export const PORT_ACT_USE = {
   HOSTS_THIS_MAC_SET: ACT_USE.WRITE,
   HOSTS_PAIRING_READ: ACT_USE.FETCH,
   HOSTS_ALLOWED_APPS: ACT_USE.FETCH,
+  HOSTS_APP_ICON: ACT_USE.FETCH,
   HOSTS_PAIRING_APPROVE: ACT_USE.WRITE,
   HOSTS_PAIRING_DENY: ACT_USE.WRITE,
   AGENTS_LIST: ACT_USE.READ,
@@ -1204,6 +1223,8 @@ export const PORT_ACT_USE = {
   AGENTS_MANAGER_CHAT_FOLLOW: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_RETRY: ACT_USE.READ,
   AGENTS_MANAGER_CHAT_OLDER: ACT_USE.WRITE,
+  AGENTS_MANAGER_THREADS_FOLLOW: ACT_USE.READ,
+  AGENTS_MANAGER_THREADS_RETRY: ACT_USE.READ,
   AGENTS_MESSAGE: ACT_USE.WRITE,
   AGENTS_CHAT_SEND: ACT_USE.WRITE,
   AGENTS_CHAT_REACT: ACT_USE.WRITE,
@@ -1224,7 +1245,6 @@ export const PORT_ACT_USE = {
   AGENTS_STOP: ACT_USE.WRITE,
   AGENTS_REWIND: ACT_USE.WRITE,
   AGENTS_CLEAR: ACT_USE.WRITE,
-  AGENTS_MOVE: ACT_USE.WRITE,
   AGENTS_BOOT: ACT_USE.WRITE,
   AGENTS_WARM: ACT_USE.WRITE,
   AGENTS_UNSEND: ACT_USE.WRITE,
@@ -1240,6 +1260,7 @@ export const PORT_ACT_USE = {
   AGENTS_ARCHIVE: ACT_USE.WRITE,
   AGENTS_PIN: ACT_USE.WRITE,
   AGENTS_MARK_READ: ACT_USE.WRITE,
+  AGENTS_REMIND_THREAD: ACT_USE.WRITE,
   AGENTS_DELETE: ACT_USE.WRITE,
   AGENTS_SHOWN: ACT_USE.WRITE,
   AGENTS_SEEN: ACT_USE.WRITE,
@@ -1269,7 +1290,6 @@ export const PORT_ACT_USE = {
   AGENTS_INBOX_READ_ALL: ACT_USE.WRITE,
   AGENTS_INBOX_ATTACHMENT: ACT_USE.FETCH,
   AGENTS_PICTURE: ACT_USE.FETCH,
-  AGENTS_PICTURE_FILE: ACT_USE.FETCH,
 
   AUTOMATIONS_CREATE: ACT_USE.WRITE,
   AUTOMATIONS_CHANGE: ACT_USE.WRITE,
@@ -1292,6 +1312,9 @@ export const PORT_ACT_USE = {
   INSTALLED_SKILLS_RETRY: ACT_USE.READ,
   INSTALLED_SKILLS_READ: ACT_USE.FETCH,
   INSTALLED_SKILLS_PREVIEW: ACT_USE.FETCH,
+  INSTALLED_SKILLS_DRAFT: ACT_USE.FETCH,
+  INSTALLED_SKILLS_CREATE: ACT_USE.WRITE,
+  INSTALLED_SKILLS_UPDATE: ACT_USE.WRITE,
   INSTALLED_SKILLS_INSTALL: ACT_USE.WRITE,
   INSTALLED_SKILLS_IMPORT: ACT_USE.WRITE,
   INSTALLED_SKILLS_REMOVE: ACT_USE.WRITE,
@@ -1317,8 +1340,6 @@ export const PORT_ACT_USE = {
   MAC_PHOTO_TO_JPEG: ACT_USE.FETCH,
 
   MAC_RESOURCES_READ: ACT_USE.FETCH,
-
-  MAC_SKILLS_READ: ACT_USE.FETCH,
 
   MAC_SHELL_MIRROR: ACT_USE.WRITE,
   MAC_SHELL_OPEN: ACT_USE.WRITE,
@@ -1488,7 +1509,6 @@ export const PORT_ACT_USE = {
   WORKSPACE_BILLING_STATUS: ACT_USE.FETCH,
   WORKSPACE_BILLING_SETUP: ACT_USE.WRITE,
   WORKSPACE_BILLING_PORTAL: ACT_USE.WRITE,
-  WORKSPACE_MERGE_QUEUE_READ: ACT_USE.FETCH,
   WORKSPACE_MACHINES_READ: ACT_USE.FETCH,
 } as const satisfies Record<keyof typeof PORT_ACT_KIND, ActUse>;
 
@@ -1503,7 +1523,6 @@ export const PLATFORM_PORT_ACT_KIND = {
   ...MAC_APP_ACT_KIND,
   ...MAC_PHOTO_ACT_KIND,
   ...MAC_RESOURCES_ACT_KIND,
-  ...MAC_SKILLS_ACT_KIND,
   ...MAC_SHELL_ACT_KIND,
   ...MAC_TERMINAL_ACT_KIND,
   ...TERMINAL_ACT_KIND,

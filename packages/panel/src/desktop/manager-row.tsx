@@ -11,8 +11,9 @@
 
 import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
 import { agentLastMovedAt } from "@repo/features/task-agents-model";
-import type { ListRowNest } from "@repo/ui";
+import type { ListRowFold, ListRowNest } from "@repo/ui";
 import type { VirtualRowPlace } from "@repo/ui/virtual-rows";
+import { memo } from "react";
 import { AgentCard, listedRowSubject } from "../tasks/agent-ref.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { AgentListRow, type AgentRowLook } from "./agent-list-row.js";
@@ -21,8 +22,13 @@ import type { ChosenRows } from "./tasks-selection.js";
 /** No pull request, which a Manager's row never names, since a Manager opens none of its own. */
 const NO_PULL_REQUESTS: ReadonlyMap<string, AgentPullRequest> = new Map();
 
-/** One Manager's row; see the module's head. */
-export function ManagerRow({
+/**
+ * One Manager's row; see the module's head. It is drawn again only where it
+ * is handed another prop (`memo`), because the sidebar draws its column anew
+ * on every delivery of the task list, and a row that made its subject, card,
+ * and presses afresh each time drew its whole menu again with them.
+ */
+export const ManagerRow = memo(function ManagerRow({
   agent,
   agents,
   me,
@@ -32,6 +38,7 @@ export function ManagerRow({
   chosen,
   place,
   nest,
+  fold,
   look,
   onOpen,
 }: {
@@ -52,6 +59,8 @@ export function ManagerRow({
   place?: VirtualRowPlace | undefined;
   /** Where it stands among the rows nested beside it, in a list that nests them. */
   nest?: ListRowNest | undefined;
+  /** The agents working under it, nested under its row, which it folds; none where none stand. */
+  fold?: ListRowFold | undefined;
   look: AgentRowLook;
   onOpen: (agentId: string) => void;
 }): React.JSX.Element {
@@ -75,6 +84,7 @@ export function ManagerRow({
       chosen={chosen}
       place={place}
       nest={nest}
+      fold={fold}
       more={more}
       current={current}
       runsOn={false}
@@ -83,4 +93,4 @@ export function ManagerRow({
       onOpenPullRequest={() => onOpen(agent.id)}
     />
   );
-}
+});

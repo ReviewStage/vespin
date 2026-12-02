@@ -101,8 +101,20 @@ const STATUS = { NOT_FOUND: 404, SERVER_ERROR: 500 } as const;
 /** The query a module is imported under to be its file's text, as Vite spells it. */
 const RAW_QUERY = "?raw";
 
+/** The extension of a WebAssembly module a route imports as its bytes. */
+const WASM_EXTENSION = ".wasm";
+
 /** How long a stop waits on the connections still open, a page's held reads among them, before it closes them. */
 const SHUTDOWN_GRACE = Duration.seconds(1);
+
+/**
+ * How Vite loads `vite.config.ts`, as `package.json`'s scripts load it: through
+ * its module runner. Note that its default loader bundles the config but leaves
+ * the workspace's packages to Node, which cannot follow their `.js` exports to
+ * the `.ts` files they name, so a package the config imports that imports
+ * another fails the load.
+ */
+const CONFIG_LOADER = "runner";
 
 /**
  * The site as `pnpm dev` serves it, in middleware mode under this server.
@@ -111,7 +123,11 @@ const SHUTDOWN_GRACE = Duration.seconds(1);
  * a socket of Vite's own would be a second port: an edit shows on the page's
  * next load.
  */
-const VITE: InlineConfig = { root: WEB, server: { middlewareMode: true, ws: false } };
+const VITE: InlineConfig = {
+  root: WEB,
+  configLoader: CONFIG_LOADER,
+  server: { middlewareMode: true, ws: false },
+};
 
 /**
  * Where the built pages are written: the repository's scratch, so a
@@ -155,13 +171,24 @@ function flagsProvider(argv: readonly string[]): ConfigProvider.ConfigProvider {
 }
 
 /**
- * Answers a file a route imports `?raw` with its text, as the function's
- * bundle inlines it (`server/function-bundles.ts`) and Vite answers it to a
- * test, since Node knows no such import: the host's install script.
+ * Answers a file a route imports `?raw` with its text, and a WebAssembly
+ * module with its bytes, as the function's bundle inlines them
+ * (`server/function-bundles.ts`), since Node knows no such import: the host's
+ * install script, and resvg's module, which draws a Manager's face.
  */
 function answerRawImports(): void {
   registerHooks({
     load(url, context, nextLoad) {
+      if (url.endsWith(WASM_EXTENSION)) {
+        const bytes = readFileSync(fileURLToPath(url)).toString("base64");
+
+        return {
+          format: "module",
+          shortCircuit: true,
+          source: `export default Uint8Array.from(atob(${JSON.stringify(bytes)}), (c) => c.charCodeAt(0));`,
+        };
+      }
+
       if (!url.endsWith(RAW_QUERY)) return nextLoad(url, context);
       const text = readFileSync(fileURLToPath(url), "utf8");
 
@@ -264,6 +291,8 @@ const buildPages = Effect.fnUntraced(function* (directory: string) {
         BUILD_HEAP,
         VITE_BIN,
         "build",
+        "--configLoader",
+        CONFIG_LOADER,
         "--outDir",
         directory,
         "--emptyOutDir",

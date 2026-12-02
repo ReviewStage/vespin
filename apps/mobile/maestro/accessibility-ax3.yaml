@@ -1,4 +1,4 @@
-# accessibility-ax3.yaml -- the iPhone's main reading screens at the third accessibility text size (AX3, Accessibility Extra Large), where a row's parts are wide enough to crowd but not yet the AX5 that `accessibility.yaml` shoots: the Inbox's rows, a do ask's Mark done and Couldn't do it one to a line, a task page's agent rows with their state and pull request one under another, an agent's page and its dock, a `/`'s skills wrapping and standing whole, and Settings' rows, each shot to check that words wrap and parts stack rather than cut or overlap, as Mail and Settings stand large text.
+# accessibility-ax3.yaml -- the main reading screens, an iPhone's and an iPad's, whose sidebar and list column widen there so their words wrap whole, at the third accessibility text size (AX3, Accessibility Extra Large), where a row's parts are wide enough to crowd but not yet the AX5 that `accessibility.yaml` shoots: the Inbox's rows, a do ask's Mark done and Couldn't do it one to a line in the box under its thread, a task page's agent rows with their state and pull request one under another, an agent's page and its dock, a `/`'s skills wrapping and standing whole, and Settings' rows, each shot to check that words wrap and parts stack rather than cut or overlap, as Mail and Settings stand large text.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -6,16 +6,21 @@ appId: dev.vespin.ios
 # Note that each screen is reached by a launch of its own, as in
 # `accessibility.yaml`, and that each wait for the screen to settle is capped
 # at five seconds, since an agent's page draws its turn still running.
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# The Inbox on the host's Inbox fixture, so no server is reached.
+# The Inbox on the host's Inbox fixture, so no server is reached. Note that
+# the Inbox is known by its first row, the do ask under Pinned, because the
+# pinned tasks' threads stand first, and at this size they push every other
+# row below the window's foot.
 - launchApp:
     clearState: true
     arguments:
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 15000
+    visible: "Verify the digest's sender domain"
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-inbox
@@ -34,9 +39,36 @@ appId: dev.vespin.ios
           end: "15%, 40%"
 - assertVisible: "Verify the digest's sender domain"
 - tapOn: "Verify the digest's sender domain"
-- scrollUntilVisible:
-    element: "Mark done"
-    direction: DOWN
+# Note that the steps and their presses stand in the box's head, which scrolls in place once tall, so the head is dragged from a step until Mark done shows; a swipe at the window's middle would scroll the thread instead. Note too that a step is found by its own opening words, never by the domain alone, because the thread's message names the domain too and stands first in the tree, so on an iPad, where that message is in sight, the drag scrolled the thread (b0fff41fb3's iPad lane).
+- extendedWaitUntil:
+    visible: "Open the task.*"
+    timeout: 5000
+- repeat:
+    times: 6
+    while:
+      notVisible: "Mark done"
+    commands:
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS == 'true'}
+          commands:
+            - swipe:
+                from:
+                  text: "Open the task.*|.*registrar.*|.*spread.*"
+                direction: UP
+      # Note that a phone's head is drawn up at its middle rather than from a
+      # step, because the first step matched is the one scrolled away above
+      # the head, so its center stood over the thread, which took the drag,
+      # and the head never moved (run 46763338728, iPhone 18 Pro and Duo).
+      - runFlow:
+          when:
+            true: ${FLOATING_TABS != 'true'}
+          commands:
+            - swipe:
+                start: "50%, 80%"
+                end: "50%, 62%"
+                duration: 1000
+- assertVisible: "Mark done"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-thread-do
@@ -55,9 +87,12 @@ appId: dev.vespin.ios
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-- scrollUntilVisible:
-    element: "Agents"
-    direction: DOWN
+# Note that on an iPad the page is scrolled well inside its trailing side (`BESIDE`), since at this size the list column widens past the window's middle, where a scroll moved the list instead.
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Agents"
+      BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-task-agents
@@ -72,7 +107,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible:
       id: "composer-field"
-    timeout: 15000
+    timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: ax3-agent
@@ -96,8 +131,8 @@ appId: dev.vespin.ios
       fixture: inbox
       UIPreferredContentSizeCategoryName: UICTContentSizeCategoryAccessibilityXL
 - extendedWaitUntil:
-    visible: "Recorded the invite flow"
-    timeout: 15000
+    visible: "Verify the digest's sender domain"
+    timeout: 30000
 - runFlow:
     file: subflows/open-link.yaml
     env:

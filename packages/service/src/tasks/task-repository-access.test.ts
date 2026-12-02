@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { archiveAgent } from "@repo/database/models/agent-store";
 import { createTask, listTasks, readTask } from "@repo/database/models/task-store";
 import {
   fakeWorkspaceSeams,
   getTestDB,
   joinWorkspace,
+  openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
@@ -15,7 +17,6 @@ import type { WireRecord } from "@repo/wire";
 import { Clock, type Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { sessionSandboxesLayer } from "../agents/session-sandboxes.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import {
   fakeGitHub,
@@ -25,6 +26,7 @@ import {
   overNoGitHub,
   type SentToGitHub,
 } from "../testing/github-app-fake.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { tasksProcedures } from "./tasks-procedures.js";
 
@@ -67,7 +69,7 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
       ),
     );
 
-    const handle = hostedFetch({
+    const handle = hostedFetchAsClient({
       tasks: tasksProcedures({
         resolveUserId: (incoming: Request) =>
           Effect.succeed(
@@ -152,11 +154,12 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
   );
 
   it.effect(
-    "a child plan takes its parent's repository and assignee, a released desktop's place to run naming nothing of the parent's, and one naming another repository is refused with nothing made",
+    "a child plan takes its parent's repository, assignee, and Manager, the Manager dropped once archived, a released desktop's place to run naming nothing of the parent's, and one naming another repository is refused with nothing made",
     () =>
       Effect.gen(function* () {
         const owner = yield* openTokenMember();
         const workspace = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspace);
 
         const parent = yield* createTask(owner, {
           organizationId: workspace,
@@ -164,6 +167,7 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
           repository: "octo-member/side",
           githubAccess: GITHUB_ACCESS.TOKEN,
           assigneeId: owner,
+          managerAgentId: manager.id,
         });
 
         const send = yield* standing(new Map([["Bearer owner", owner]]));
@@ -185,12 +189,14 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
             repository: child.task.repository,
             githubAccess: child.githubAccess,
             assignee: child.task.assignee?.userId,
+            manager: child.task.manager?.agentId,
           },
           {
             parentTaskId: parent.id,
             repository: "octo-member/side",
             githubAccess: GITHUB_ACCESS.TOKEN,
             assignee: owner,
+            manager: manager.id,
           },
         );
 
@@ -205,6 +211,12 @@ it.layer(getTestDB())("a plan's repository on a member's own GitHub token", (it)
           body: { error: HOSTED_API_ERROR.CHILD_REPOSITORY_LOCKED },
         });
         assert.equal((yield* listTasks(owner)).length, 2);
+
+        // The parent keeps its archived Manager, which a child made now goes without rather than being refused.
+        yield* archiveAgent(owner, manager.id, true);
+        const later = yield* start({ name: "Later", parentTaskId: parent.id });
+        assert.equal(later.status, 201, JSON.stringify(later.body));
+        assert.equal(later.body.task.manager, undefined);
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 

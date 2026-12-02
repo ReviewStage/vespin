@@ -3,20 +3,26 @@
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import type { ManagerFace } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
+import { NO_REPOSITORY } from "@repo/features/task-list-model";
 import { ACT_UNREACHED_WORDS, readingWords } from "@repo/features/words";
 import {
   BAR_TITLE,
+  CHOICE_MARK,
+  FailedReadRow,
   FOOTER_TONE,
   GLYPH,
   glyphSymbol,
   ListSection,
   LoadingRow,
   ManagerFaceRow,
-  ManagerFaceSheet,
   MenuPickRow,
+  MenuRow,
   PickRows,
+  PUSH_ROW_GOES,
+  PushRow,
   Screen,
   SettingsForm,
+  TRY_AGAIN_WORDS,
   useAsyncAction,
   useColors,
   ValueRow,
@@ -25,7 +31,8 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { useFollowedAgent } from "../agents/use-agent.js";
+import { FaceSheet } from "../agents/face-ask.js";
+import { useAgentRepositories, useAgentTranscript, useFollowedAgent } from "../agents/use-agent.js";
 import { useAgentActions } from "../agents/use-agent-actions.js";
 import { useAgentModelPick } from "../agents/use-agent-model.js";
 import { useCreateManager } from "../agents/use-managers.js";
@@ -44,7 +51,7 @@ const WORDS = {
   FACE_UNPICKED: "Picked for you",
   FACE_PICKED_FOR_YOU: "One no other Manager here wears is picked for you, unless you choose one.",
   REPOSITORIES: "Repositories",
-  REPOSITORIES_HINT: "The first picked is its checkout.",
+  REPOSITORIES_HINT: "The first picked is its checkout. Pick none for a Manager in no repository.",
   MACHINE: "Machine",
   MODEL: "Model",
   EFFORT: "Effort",
@@ -56,6 +63,16 @@ const WORDS = {
   NO_REPOSITORIES: "This workspace reaches no repositories yet.",
   CLOUD: "Cloud",
 } as const;
+
+/** The repository row New Manager lets every pick go by, standing under the list. */
+const NO_REPOSITORY_ID = "no-repository";
+const NO_REPOSITORY_OPTION = { id: NO_REPOSITORY_ID, label: NO_REPOSITORY } as const;
+
+/** The page a Manager's repositories are listed on, pushed in its Settings sheet. */
+const REPOSITORIES_ROUTE = "/manager-settings/repositories";
+
+/** What a flow finds the Repositories row by once it names several, which only then takes a press. */
+const REPOSITORIES_ROW_ID = "manager-repositories";
 
 /** What a flow finds the name field by. */
 const NAME_FIELD_ID = "manager-name";
@@ -112,6 +129,53 @@ function SheetBar({
   );
 }
 
+/** The bar of a page pushed in the sheet: its title, the system's back chevron leading it, on the sheet's ground. */
+function PushedBar({ title }: { readonly title: string }) {
+  const colors = useColors();
+
+  return (
+    <Stack.Screen
+      options={{
+        headerShown: true,
+        title,
+        headerTintColor: colors.TEXT,
+        headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.GROUPED },
+      }}
+    />
+  );
+}
+
+/**
+ * The Settings sheet's Repositories row, as the desktop's chip names them: the
+ * one it works in, or "—" for none; or, for several, its checkout with the
+ * rest counted after it ("acme/relay +2"), a press pushing the page that
+ * lists them all (`ManagerRepositoriesScreen`).
+ */
+function RepositoriesRow({
+  agentId,
+  repositories,
+}: {
+  readonly agentId: string;
+  readonly repositories: readonly string[];
+}) {
+  const router = useRouter();
+  const [checkout, ...rest] = repositories;
+
+  if (rest.length === 0) return <ValueRow label={WORDS.REPOSITORIES} value={checkout ?? "—"} />;
+
+  return (
+    <PushRow
+      label={WORDS.REPOSITORIES}
+      detail={`${checkout} +${rest.length}`}
+      goes={PUSH_ROW_GOES.PAGE}
+      onPress={() => router.push({ pathname: REPOSITORIES_ROUTE, params: { agent: agentId } })}
+      testId={REPOSITORIES_ROW_ID}
+    />
+  );
+}
+
 /** What a flow finds the Face row by. */
 const FACE_ROW_ID = "manager-face";
 
@@ -136,12 +200,12 @@ function FaceRow({
 
 /**
  * New Manager, as a sheet over the tabs, as the desktop's card makes one:
- * its name, kept as typed; the repositories it works in, one or more, the
+ * its name, kept as typed; the repositories it works in, none or more, the
  * first picked its checkout, starting on New task's own repository until a
- * pick; where it runs, the cloud until a device is picked; its model and
+ * pick, all let go for a Manager in none, as a task may start in none; where it runs, the cloud until a device is picked; its model and
  * effort, on the account's default until a pick; and its face, none until a
  * pick, so the service picks one no other Manager of the workspace wears,
- * as the desktop's card leaves it. Create, lit once a name and a repository stand,
+ * as the desktop's card leaves it. Create, lit once a name and a repository or No repository stand,
  * makes it in the workspace the phone works in (`useCreateManager`) and,
  * once made, closes the sheet and opens the Manager's chat; a refusal says
  * why under the name and keeps the sheet, with what was picked kept for
@@ -154,7 +218,7 @@ export function NewManagerScreen() {
   const leaveThen = useCloseSheetThen();
   const workspace = useTasksWorkspace();
   const repositories = useRepositoryPick(workspace);
-  const model = useModelPick();
+  const model = useModelPick(workspace?.id);
   const create = useCreateManager(workspace?.id);
   const making = useAsyncAction(() => ACT_UNREACHED_WORDS);
   const [name, setName] = useState("");
@@ -165,37 +229,39 @@ export function NewManagerScreen() {
 
   const chosen = picks ?? (repositories.picked === undefined ? [] : [repositories.picked]);
 
-  const [first, ...rest] = chosen;
   const choice = model.shown;
   const trimmed = name.trim();
-  const ready = trimmed !== "" && first !== undefined && choice !== undefined;
+
+  // Note that a Manager in no repository is made only on No repository picked, never on a default that names none, as the desktop's card makes it.
+  const ready =
+    trimmed !== "" && (picks !== undefined || chosen.length > 0) && choice !== undefined;
 
   // A change lets the last refusal go, since it spoke of what was picked before.
   const changed = () => making.clear();
 
   const toggle = (repository: string) => {
-    setPicks(
-      chosen.includes(repository)
-        ? chosen.filter((each) => each !== repository)
-        : [...chosen, repository],
-    );
+    if (repository === NO_REPOSITORY_ID) setPicks([]);
+    else
+      setPicks(
+        chosen.includes(repository)
+          ? chosen.filter((each) => each !== repository)
+          : [...chosen, repository],
+      );
     changed();
   };
 
   const make = () => {
-    if (first === undefined || choice === undefined || trimmed === "") return;
+    if (!ready || choice === undefined) return;
 
     void making.run(() =>
-      create({ name: trimmed, repositories: [first, ...rest], runsOn, choice, face }).then(
-        (made) => {
-          if ("refused" in made) return made.refused;
+      create({ name: trimmed, repositories: chosen, runsOn, choice, face }).then((made) => {
+        if ("refused" in made) return made.refused;
 
-          // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
-          leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
+        // Note that the Manager's chat opens once the sheet has gone, on its own tab, as a task New task made opens.
+        leaveThen(() => router.push(onTab(iosAgentRoute(made.agentId))));
 
-          return undefined;
-        },
-      ),
+        return undefined;
+      }),
     );
   };
 
@@ -237,11 +303,22 @@ export function NewManagerScreen() {
             }
             footerTone={repositories.failed === undefined ? undefined : FOOTER_TONE.FAILURE}
           >
-            {repositories.read || repositories.options.length > 0 ? (
-              <PickRows options={repositories.options} picked={chosen} onPick={toggle} />
-            ) : (
+            {repositories.read || repositories.options.length > 0 ? null : repositories.failed ===
+              undefined ? (
               <LoadingRow words={readingWords("the repositories")} />
+            ) : (
+              <FailedReadRow
+                label={repositories.failed}
+                act={TRY_AGAIN_WORDS}
+                onPress={repositories.retry}
+              />
             )}
+            {/* Note that No repository stands under the list however its read went, so a workspace with no GitHub, or one whose read failed, still makes a Manager. */}
+            <PickRows
+              options={[...repositories.options, NO_REPOSITORY_OPTION]}
+              picked={chosen.length === 0 && picks !== undefined ? [NO_REPOSITORY_ID] : chosen}
+              onPick={toggle}
+            />
           </ListSection>
           <ListSection title={WORDS.MACHINE}>
             <MenuPickRow
@@ -282,7 +359,7 @@ export function NewManagerScreen() {
           </ListSection>
         </SettingsForm>
       </Screen>
-      <ManagerFaceSheet
+      <FaceSheet
         face={face}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
@@ -300,9 +377,10 @@ export function NewManagerScreen() {
  * chat, as the desktop's Settings… opens the same card in its edit look:
  * its name, saved on Done where it changed (the agent's Rename); its model
  * and effort, each changed at once as picked, as the agent's model sheet
- * changes them, a refusal saying why under them; and its checkout and where
- * it runs, standing as it was made and saying so, since neither changes
- * after. Its face, picked from the same faces the desktop's card offers,
+ * changes them, a refusal saying why under them; and its repositories and
+ * where it runs, standing as it was made and saying so, since neither
+ * changes after, several repositories named by the checkout and a count
+ * whose press lists them all. Its face, picked from the same faces the desktop's card offers,
  * changes at once as picked (`AGENTS_FACE`), as its model does, the ring
  * moving once the change lands and a refusal saying why under it.
  */
@@ -310,7 +388,10 @@ export function ManagerSettingsScreen() {
   const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
   const leave = useCloseSheet();
   const agent = useFollowedAgent(agentId);
+  const repositories = useAgentRepositories(agentId, agent?.repository);
   const actions = useAgentActions(agentId, undefined);
+  // Note that the transcript is followed while Settings stands, so the model's choices move as the Manager's goal does.
+  useAgentTranscript(agentId);
   const model = useAgentModelPick(agentId);
   const [name, setName] = useState<string | undefined>(undefined);
   const [facePicking, setFacePicking] = useState(false);
@@ -365,19 +446,52 @@ export function ManagerSettingsScreen() {
                 />
               </ListSection>
               <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
-                <ValueRow label={WORDS.REPOSITORIES} value={agent.repository ?? "—"} />
+                <RepositoriesRow agentId={agentId} repositories={repositories} />
                 <ValueRow label={WORDS.MACHINE} value={agent.mac?.name ?? WORDS.CLOUD} />
               </ListSection>
             </>
           )}
         </SettingsForm>
       </Screen>
-      <ManagerFaceSheet
+      <FaceSheet
         face={agent?.face}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
       />
+    </>
+  );
+}
+
+/**
+ * Every repository a Manager works in, named by the route's `agent`, on a page
+ * pushed in its Settings sheet, its checkout first, one to a row led by its
+ * owner's picture, as the desktop's chip lists them on its card; the page scrolls as a form does, and
+ * says under them that they stand as the Manager was made.
+ */
+export function ManagerRepositoriesScreen() {
+  const { agent: agentId = "" } = useLocalSearchParams<{ agent: string }>();
+  const agent = useFollowedAgent(agentId);
+  const repositories = useAgentRepositories(agentId, agent?.repository);
+
+  return (
+    <>
+      <PushedBar title={WORDS.REPOSITORIES} />
+      <Screen>
+        <SettingsForm>
+          <ListSection footer={WORDS.FIXED_AFTER_CREATE}>
+            {repositories.map((repository) => (
+              <MenuRow
+                key={repository}
+                label={repository}
+                symbol={GLYPH.REPOSITORY}
+                lead={{ kind: CHOICE_MARK.REPOSITORY, repository, picture: undefined }}
+                acts={[]}
+              />
+            ))}
+          </ListSection>
+        </SettingsForm>
+      </Screen>
     </>
   );
 }

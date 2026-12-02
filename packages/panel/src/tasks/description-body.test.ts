@@ -9,8 +9,11 @@ import {
   type Workspace,
   type WorkspaceMember,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import {
+  type ExperimentChoices,
+  GRADUATED_WORKSPACE_EXPERIMENT,
+  NO_EXPERIMENTS,
+} from "@repo/settings";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,10 +38,10 @@ import type { EditAgents } from "./edit-ref.js";
 import type { TaskLooks } from "./use-task-looks.js";
 
 // Note that the description, its comments, and its history stand only while the account has Descriptions on.
-beforeAll(() => readExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeAll(() => readExperiments(NO_EXPERIMENTS));
 
 // Note that each case starts with the document handing Descriptions on, whatever an earlier case handed.
-beforeEach(() => handState(experimentsOn(EXPERIMENT.DESCRIPTIONS)));
+beforeEach(() => handState(NO_EXPERIMENTS));
 
 /**
  * description-body.test.ts -- the open task's document says who created it and who last wrote it,
@@ -125,9 +128,9 @@ interface Drawn {
   readonly account?: { readonly id: string; readonly email: string; readonly name: string };
   /** The task's own page, where each section and the title carry a ⋯. */
   readonly sectionLinks?: NonNullable<React.ComponentProps<typeof DescriptionBody>["sectionLinks"]>;
-  /** The account's experiments, Descriptions alone on where none are named. */
+  /** The account's experiments, none on where none are named. */
   readonly experiments?: ExperimentChoices;
-  /** When the task's workspace last turned Task descriptions on; at the epoch where none is named. */
+  /** When the task's workspace turned Task descriptions on while it was an experiment; never, where none is named. */
   readonly descriptionsOnSince?: number;
 }
 
@@ -135,7 +138,7 @@ interface Drawn {
 async function draw(task: Task, drawn: Drawn = {}): Promise<HTMLElement> {
   fakeAppBridge({});
   fakeActPort({});
-  const experiments = drawn.experiments ?? experimentsOn(EXPERIMENT.DESCRIPTIONS);
+  const experiments = drawn.experiments ?? NO_EXPERIMENTS;
   const since = drawn.descriptionsOnSince;
 
   const listed =
@@ -152,7 +155,7 @@ async function draw(task: Task, drawn: Drawn = {}): Promise<HTMLElement> {
                 github: null,
                 experiments: [
                   {
-                    experiment: EXPERIMENT.DESCRIPTIONS,
+                    experiment: GRADUATED_WORKSPACE_EXPERIMENT.DESCRIPTIONS,
                     on: true,
                     changedBy: null,
                     changedAt: since,
@@ -246,10 +249,16 @@ test("the saved body is drawn as Markdown", () => {
 
 test("under its title the description says who created the task and when, then when it was last edited, and a description nobody edited says only who created it", async () => {
   // Note that only the date is fixed, so the description's minute reads `now` and nothing waits on a timer.
-  const now = Date.UTC(2026, 9, 14, 12);
+  const now = Date.UTC(2026, 11, 14, 12);
   vi.useFakeTimers({ now, toFake: ["Date"] });
   const day = 24 * 60 * 60 * 1000;
-  const started = { ...TASK, createdAt: now - 3 * day, createdBy: CHARLES };
+
+  const started = {
+    ...TASK,
+    createdAt: now - 3 * day,
+    updatedAt: now - 3 * day,
+    createdBy: CHARLES,
+  };
 
   const edited = {
     ...started,
@@ -285,33 +294,7 @@ test("under its title the description says who created the task and when, then w
   );
 });
 
-test("while Descriptions is off the task's title stands with who created it and none of the description: no edit, no section, no changed line", async () => {
-  const day = 24 * 60 * 60 * 1000;
-  const now = Date.now();
-  const edit = { actor: DESCRIPTION_ACTOR.DEVELOPER, duringCall: false, by: DEAN, at: now };
-
-  const edited: Task = {
-    ...TASK,
-    createdAt: now - 3 * day,
-    createdBy: CHARLES,
-    lastEdit: edit,
-    sectionEdits: [{ section: "Goal", ...edit }],
-  };
-
-  const looks: TaskLooks = { changed: new Set(["Goal"]), dismiss: () => undefined };
-
-  const view = await draw(edited, { readerId: DEAN.userId, looks, experiments: {} });
-
-  const byline = view.querySelector(".description-byline");
-  assert.equal(byline?.previousElementSibling?.textContent, TASK.name);
-  assert.deepEqual([...(byline?.querySelectorAll(".actor-line") ?? [])].map(lineWords), [
-    "Created by Charles Pan · 3d ago",
-  ]);
-  assert.ok(!view.textContent?.includes("Invite a teammate by email."), "no section is drawn");
-  assert.ok(!view.textContent?.includes("Changed since you last looked"), "no changed line");
-});
-
-test("a description last edited before its workspace turned Task descriptions back on says it has not been updated since, and one edited after says when", async () => {
+test("a description last edited before its workspace's descriptions are dated from says it has not been updated since, and one edited after says when", async () => {
   // Note that the instant is the local noon, so the day the byline names is Oct 3 in every time zone.
   const before = new Date(2026, 9, 3, 12).getTime();
   const edit = { actor: DESCRIPTION_ACTOR.DEVELOPER, duringCall: false, by: DEAN };
@@ -319,6 +302,13 @@ test("a description last edited before its workspace turned Task descriptions ba
   const stale = await draw(editedAs(edit, before), { descriptionsOnSince: before + 1 });
   assert.match(
     lineWords(stale.querySelector(".description-byline-edited")) ?? "",
+    /^Not updated since Oct 3/u,
+  );
+
+  // Note that a workspace that never turned Task descriptions on dates its descriptions from the day it graduated, Nov 30, 2026.
+  const neverOn = await draw(editedAs(edit, before));
+  assert.match(
+    lineWords(neverOn.querySelector(".description-byline-edited")) ?? "",
     /^Not updated since Oct 3/u,
   );
 
@@ -559,11 +549,11 @@ test("a save that writes a section above the one the keyboard stands on leaves T
 
   fakeAppBridge({});
   fakeActPort({});
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   handMembers(() => ({ rows: { members: MEMBERS } }));
   const container = document.body.appendChild(document.createElement("div"));
   const root = mountRoot(container);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const drawDescription = (task: Task) =>
     act(() =>

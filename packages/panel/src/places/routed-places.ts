@@ -34,7 +34,6 @@ import {
   AUTOMATIONS_WORDS,
   HOME_WORDS,
   INBOX_WORDS,
-  MERGE_QUEUE_WORDS,
   NAMED_STEP,
   type NamedStep,
   NEW_AUTOMATION_WORDS,
@@ -43,6 +42,7 @@ import {
   taskName,
   VERSION_HISTORY_WORDS,
 } from "../history-titles.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type InboxAt, listedInboxChoice } from "../inbox-route.js";
 import {
   agentPageLinks,
@@ -52,16 +52,15 @@ import {
   type LinkThing,
   slugOf,
   type WindowAt,
+  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "../links-at-hand.js";
 import {
   adminRouteStands,
   inboxRouteStands,
-  mergeQueueRouteStands,
   type RouteAccess,
   settingsPageRouteStands,
   settingsSubRouteStands,
   useRouteAccess,
-  versionHistoryRouteStands,
   workspaceRouteStands,
 } from "../route-gates.js";
 import type { TaskListRows } from "../task-list-collections.js";
@@ -490,31 +489,10 @@ export const ROUTED_PLACE = {
     // An automation's setup, its runs, and a run share its editor and what is written in it.
     draft: (params) => params.automationId,
   },
-  MERGE_QUEUE: {
-    routes: ["/places/$workspace/merge-queue"],
-    claims: everyAddress,
-    // Note that it stands only while the account's Merge queue experiment is on, so Back and Forward pass over it once it is off.
-    gate: (params, access) =>
-      params.workspace === undefined || mergeQueueRouteStands(params.workspace, access),
-    stillThere: () => true,
-    binding: PLACE_BINDING.KEPT,
-    overThePlan: true,
-    inTaskPlace: false,
-    listedOnly: true,
-    title: (_tasks, under, views) => (views.mergeQueue ? { label: MERGE_QUEUE_WORDS } : under()),
-    named: () => undefined,
-    // Note that no link names it while it stands behind an experiment, so the tab keeps the address it was opened at.
-    links: () => [],
-    narrowBack: undefined,
-    narrowInstead: undefined,
-    surfaces: () => [{ surface: PRODUCT_SURFACE.MERGE_QUEUE }],
-    draft: noDraft,
-  },
   VERSION_HISTORY: {
     routes: ["/version-history"],
     claims: everyAddress,
-    gate: (params, access) =>
-      params.workspace === undefined || versionHistoryRouteStands(access, params.workspace),
+    gate: everyAddress,
     // Note that a version history is passed over once its task is deleted, as the task's own step is.
     stillThere: (_params, _search, there) =>
       there.historyTask === undefined || there.taskStands(there.historyTask),

@@ -117,6 +117,8 @@ async function collectionsAt(
   const database = await openDatabaseAsync(name, undefined, folder);
   const persistence = createExpoSQLitePersistence({ database });
 
+  noteLaunchPhase(LAUNCH_PHASE.KEPT);
+
   return {
     keep: (stored) => (config) =>
       persistedCollectionOptions({
@@ -127,6 +129,7 @@ async function collectionsAt(
         syncMode: "on-demand",
       }),
     close: () => database.closeAsync(),
+    generations: persistence.adapter,
   };
 }
 

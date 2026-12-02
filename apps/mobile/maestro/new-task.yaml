@@ -1,4 +1,4 @@
-# new-task.yaml -- New task from the Inbox bar's compose: Home's composer as a page of its own, the task described, its repository picked from its capsule under the composer's field, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft whose swipe down and ✕ ask Discard draft or Save draft, saved for the next New task and then discarded; then the composer's + Photos opening the system's photo picker, closed unpicked.
+# new-task.yaml -- New task from the Inbox's New task (the round floating over an iPhone's tab bar, an iPad bar's compose): Home's composer as a page of its own, the task described, its repository picked from its capsule over the composer, and the task started with its agent, the agent's page opened; then a task related to another picked from the composer's +; then a draft kept as the swipe down and the ✕ close the sheet with no question, standing in the next New task until its words are emptied; then the composer's + Photos opening the system's photo picker, closed unpicked.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -14,8 +14,13 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
+# Note that the list settles before New task is pressed, because a press on
+# the floating round right after launch, while the Inbox's rows still
+# landed, reached the app and opened nothing (run 46764196050, iPhone 18
+# Pro, dark).
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - assertVisible: "ada/relay"
@@ -35,9 +40,12 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: new-task-filled
 - tapOn: "Send"
+# Note that the sheet's close is waited on for 15 seconds, because a loaded
+# Mac's iPhone 18 Pro closed it and opened the agent's page only after the 5
+# its other closes wait (the rig's run of 1c82e80f67).
 - extendedWaitUntil:
     notVisible: "Describe the task"
-    timeout: 5000
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: new-task-started
 # A task may start related to another, Blocked by it here, and File for
@@ -47,8 +55,9 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Audit the invite emails for broken links."
@@ -60,22 +69,29 @@ env:
     id: "new-task-attach"
 - tapOn: "Task relation"
 - tapOn: "Blocked by"
-- tapOn: "Teammate invitations"
+# Note that the task picked is Invite email copy, which holds no Inbox item,
+# because on an iPad the Activity column beside the form sheet holds rows
+# named Teammate invitations, which the whole tree counts visible, and a tap
+# on "Teammate invitations" landed on one of them and closed the menu
+# unpicked (run 46435564582).
+- tapOn: "Invite email copy"
 - waitForAnimationToEnd
-- assertVisible: "Blocked by · Teammate invitations"
+- assertVisible: "Blocked by · Invite email copy"
 - takeScreenshot: new-task-relation
-# A sheet with words typed keeps them, as Mail's compose does: the swipe
-# down is held and asks Discard draft or Save draft from the system's sheet,
-# whose Cancel keeps the page; the ✕ (Cancel) opens the same two as its
-# menu; and a draft saved stands in the next New task's field, until it is
-# discarded. Note that the app is launched again for it, so the Inbox and
-# its bar's compose stand.
+# A sheet with words typed keeps them as the panel's New task does: the
+# swipe down and the ✕ (Cancel) each close it at once, with no question, and
+# the words stand in the next New task's field until they are emptied. Note
+# that the app is launched again for it from a cleared state, so the Inbox
+# and its bar's compose stand, and the relation's words above, which a
+# relaunch keeps as their draft, stand in no field.
 - launchApp:
+    clearState: true
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - inputText: "Show who sent each pending invite."
@@ -83,36 +99,25 @@ env:
     start: "50%, 12%"
     end: "50%, 85%"
     duration: 600
-- assertVisible: "Save draft"
-- waitForAnimationToEnd
-- takeScreenshot: new-task-swipe-ask
-# Note that the ask's own Cancel is found under its Save draft, because the
-# ✕ is heard as Cancel too, and on an iPad a bare Cancel found the ✕ under
-# the alert, which left the ask standing.
-- tapOn:
-    text: "Cancel"
-    below: "Save draft"
-- extendedWaitUntil:
-    notVisible: "Save draft"
-    timeout: 5000
-- assertVisible: "Show who sent each pending invite."
-- tapOn: "Cancel"
-- assertVisible: "Discard draft"
-- assertVisible: "Save draft"
-- waitForAnimationToEnd
-- takeScreenshot: new-task-discard
-- tapOn: "Save draft"
 - extendedWaitUntil:
     notVisible: "Show who sent each pending invite."
     timeout: 5000
 - tapOn: "New task"
 - assertVisible: "Show who sent each pending invite."
 - waitForAnimationToEnd
-- takeScreenshot: new-task-draft-saved
+- takeScreenshot: new-task-draft-kept
 - tapOn: "Cancel"
-- tapOn: "Discard draft"
 - extendedWaitUntil:
     notVisible: "Show who sent each pending invite."
+    timeout: 5000
+- tapOn: "New task"
+- assertVisible: "Show who sent each pending invite."
+# Note that the field takes the keyboard as the sheet opens, its caret after the words kept, so they are erased with no tap, which would set the caret inside them.
+- eraseText: 60
+- assertVisible: "Describe the task"
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Describe the task"
     timeout: 5000
 - tapOn: "New task"
 - assertVisible: "Describe the task"
@@ -122,15 +127,17 @@ env:
     notVisible: "Describe the task"
     timeout: 5000
 # The sheet's + menu's Photos opens the system's photo picker. Maestro may
-# read none of it, since XCTest's snapshot stops at its remote view, run out
-# of the app's process: always on an iPad, and now and then on an iPhone,
-# where a run has drawn the picker and read none of its words for half a
-# minute. So the picker is known by our own sheet's words going, which it
-# covers, and coming back once it closes unpicked; nothing in it is pressed
-# by name. A picture laid into the field as a pill is `pill-field.yaml`'s.
-# Note that the wait on the picker is long, because the picker's process
-# starts cold on a fresh simulator, which has taken a loaded runner thirteen
-# seconds.
+# read none of it, since it runs out of the app's process: always on an
+# iPad, and now and then on an iPhone, where a run has drawn the picker and
+# read none of its words for half a minute. And since the flows read
+# XCTest's whole tree (`config.yaml`), our sheet's words stay in it under the
+# picker, so their going says nothing either. So the picker is let settle
+# before its shot, closed unpicked by the drags below, and known gone by the
+# sheet's Cancel then closing the sheet, which a tap landing on a picker
+# still standing never does; nothing in it is pressed by name. A picture
+# laid into the field as a pill is `pill-field.yaml`'s. Note that the settle
+# is long, because the picker's process starts cold on a fresh simulator,
+# which has taken a loaded runner thirteen seconds.
 - launchApp:
     arguments:
       fixture: inbox
@@ -139,8 +146,9 @@ env:
 # Inbox after the assert's short wait, and the failure's own frame, taken a
 # moment later, then shows it.
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
+- waitForAnimationToEnd
 - tapOn: "New task"
 - assertVisible: "Describe the task"
 - runFlow:
@@ -150,15 +158,20 @@ env:
 - tapOn:
     id: "new-task-attach"
 - tapOn: "Photos"
-- extendedWaitUntil:
-    notVisible: "Describe the task"
+- waitForAnimationToEnd:
     timeout: 30000
-- waitForAnimationToEnd
+# Note that a picker that failed to open says so on the sheet, which the
+# whole tree still reads, so its note is looked for before the shot: the
+# steps after it would pass over a sheet that never stood under a picker.
+- assertNotVisible: "Photos couldn.t be opened.*"
 - takeScreenshot: new-task-picker
 # On an iPad, whose floating tabs `FLOATING_TABS` names, the picker is drawn
 # down from its top to close it, and its close pressed where that drag left
-# it. On an iPhone it fills the window under the status bar, and is drawn
-# down by its header, over its "Select up to" line.
+# it. Note that the close is pressed whatever the drag did, since the sheet's
+# words, which stay in the tree, can no longer tell; a press where no picker
+# stands lands on the dimmed ground beside the form sheet, which does not
+# close it. On an iPhone the picker fills the window under the status bar,
+# and is drawn down by its header, over its "Select up to" line.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -168,12 +181,8 @@ env:
           end: "50%, 85%"
           duration: 600
       - waitForAnimationToEnd
-      - runFlow:
-          when:
-            notVisible: "Describe the task"
-          commands:
-            - tapOn:
-                point: "4%, 10%"
+      - tapOn:
+          point: "4%, 10%"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -182,11 +191,20 @@ env:
           start: "50%, 11%"
           end: "50%, 90%"
           duration: 600
-# The sheet, holding nothing, is canceled without a question.
-- extendedWaitUntil:
-    visible: "Describe the task"
-    timeout: 10000
-- tapOn: "Cancel"
+# The sheet, holding nothing, is canceled without a question; its closing is
+# what says the picker went. Note that Cancel is pressed again while the
+# sheet stands, because on the folded iPhone Duo the drag left the picker up
+# and the first Cancel closed it rather than the sheet (run 46435564582), and
+# that a third press is never made, so a picker that never closes still
+# fails the flow.
+- waitForAnimationToEnd
+- repeat:
+    times: 2
+    while:
+      visible: "Describe the task"
+    commands:
+      - tapOn: "Cancel"
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     notVisible: "Describe the task"
     timeout: 5000

@@ -23,7 +23,6 @@ import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import type { TaskNames } from "@repo/features/tasks-model";
-import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "@repo/features/terminal-entry";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
   agentTranscript,
@@ -62,6 +61,7 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
+  TABS_MARK,
   TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -80,6 +80,7 @@ import {
   changesTab,
   cloudBrowserTab,
   fileTab,
+  type InboxThreadStripTab,
   inTaskOrder,
   type LocalStripTab,
   type PageStripTab,
@@ -181,6 +182,7 @@ import {
   SIDE_PANEL_WIDTH,
 } from "../tasks/task-tab-model.js";
 import { useOpenTerminal } from "../tasks/terminal-commands.js";
+import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
 import {
@@ -405,6 +407,7 @@ function tabTaskOf(
 
     case STRIP_TAB_KIND.TRANSCRIPT:
     case STRIP_TAB_KIND.THREAD:
+    case STRIP_TAB_KIND.INBOX_THREAD:
     case STRIP_TAB_KIND.SUBAGENT:
     case STRIP_TAB_KIND.CHANGES:
     case STRIP_TAB_KIND.TURN_CHANGES:
@@ -1068,7 +1071,13 @@ export function panelOffers(input: {
   const ownerOf = (agentId: string): CloudBrowserOwner => {
     const subject = agentSubject(agents, agentId, cards.held, false);
 
-    return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+    return {
+      name: subject.name,
+      icon: <AgentGlyph agent={subject.agent} />,
+      subject,
+      models: agents.models,
+      onOpen: () => cards.onOpenAgent(agentId),
+    };
   };
 
   // Note that an agent on a Mac is offered none, because only a cloud sandbox runs a browser.
@@ -1434,11 +1443,12 @@ function stripTabs(input: {
       ];
     });
 
-  // A thread of a Manager's chat beside its page wears the thread's glyph and its word, as the window's Inbox names a thread.
+  // A thread of a Manager's chat beside its page, or of a task agent's Inbox beside the Inbox's feed, wears the thread's glyph and its word, as the window's Inbox names a thread.
   const threadTabs = panel.strip
     .filter(
-      (tab): tab is ThreadStripTab =>
-        !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.THREAD,
+      (tab): tab is ThreadStripTab | InboxThreadStripTab =>
+        !Predicate.isString(tab) &&
+        (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD),
     )
     .map((tab) => ({
       tab,
@@ -1705,7 +1715,11 @@ function PanelTabs({
         : null}
       <TabStrip
         label="Panel"
-        sheet={holder === SIDE_PANEL_HOLDER.TASK}
+        sheet
+        // Note that beside what it stands by, a task's conversation or the Inbox's feed, the panel's row is that
+        // page's head's, on its hairline, so its tabs are underlined as the head's own are; full screen, its row
+        // its own, it keeps the pill.
+        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -1874,7 +1888,7 @@ export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
 
 /**
  * The box just before the side panel's toggle, which a task's panel draws
- * its full-screen button in (`PanelFrame`'s `besideToggle`); none where no
+ * its full-screen button in (`PanelFrame`'s `holder`); none where no
  * toggle is drawn.
  */
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
@@ -2355,6 +2369,7 @@ function TabContent({
   cloudDrafts,
   transcript,
   thread,
+  inboxThread,
   onTabActions,
 }: {
   tab: SidePanelTab;
@@ -2410,6 +2425,8 @@ function TabContent({
   transcript: ((agentId: string) => React.ReactNode) | undefined;
   /** A thread of a Manager's chat and its box, drawn by the panel's holder: the Manager's page. */
   thread: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, drawn by the panel's holder: the window's Inbox feed. */
+  inboxThread: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /** Hears what a tab's body offers its toolbar's ⋯, under the tab it is drawn for (`useHandedTabActions`). */
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element | null {
@@ -2423,6 +2440,8 @@ function TabContent({
       return <>{transcript?.(tab.transcript)}</>;
     case STRIP_TAB_KIND.THREAD:
       return <>{thread?.(tab)}</>;
+    case STRIP_TAB_KIND.INBOX_THREAD:
+      return <>{inboxThread?.(tab)}</>;
     case STRIP_TAB_KIND.CLOUD_BROWSER: {
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
@@ -2744,6 +2763,7 @@ export function SidePanel({
   transcript,
   transcriptDoors,
   thread,
+  inboxThread,
   activity: taskActivity,
   phone,
   taskOfTab,
@@ -2781,6 +2801,8 @@ export function SidePanel({
   transcriptDoors?: TranscriptDoors | undefined;
   /** A thread of a Manager's chat and its box, which its thread tab shows beside the Manager's page; none elsewhere. */
   thread?: ((tab: ThreadStripTab) => React.ReactNode) | undefined;
+  /** A task agent's Inbox thread and its box, which its tab shows beside the window's Inbox feed; none elsewhere. */
+  inboxThread?: ((tab: InboxThreadStripTab) => React.ReactNode) | undefined;
   /**
    * A phone's page header standing for the panel's bar: where it is handed
    * and the panel stands only full screen, the panel's bar is not drawn, and
@@ -2943,7 +2965,13 @@ export function SidePanel({
     const ownerOf = (agentId: string): CloudBrowserOwner => {
       const subject = agentSubject(agents, agentId, drawnTranscripts, false);
 
-      return { name: subject.name, icon: <AgentGlyph agent={subject.agent} /> };
+      return {
+        name: subject.name,
+        icon: <AgentGlyph agent={subject.agent} />,
+        subject,
+        models: agents.models,
+        onOpen: () => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agentId }),
+      };
     };
 
     const drawn: DrawnCloudBrowser[] = [
@@ -2952,7 +2980,7 @@ export function SidePanel({
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts]);
+  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   // The "+" offers each tab the agents' browsers hold, which stands in the strip only once opened from there.
   // Note that a task's strip under one agent offers that agent's browser tabs alone.
@@ -3134,7 +3162,7 @@ export function SidePanel({
       panel={panel}
       edge={edge}
       label="Panel"
-      besideToggle={holder === SIDE_PANEL_HOLDER.TASK}
+      holder={holder}
       banner={banner}
       switched={switched}
       onLeavingHere={carryToAgent}
@@ -3290,6 +3318,7 @@ export function SidePanel({
               cloudDrafts={cloudDrafts}
               transcript={transcript}
               thread={thread}
+              inboxThread={inboxThread}
               onTabActions={handTabActions}
             />
           </HandTabActionsContext>
@@ -3299,10 +3328,13 @@ export function SidePanel({
   );
 }
 
-/** The row a panel's tabs stand in, beside its actions: the strip, then the "+". */
+/**
+ * The row a panel's tabs stand in, beside its actions: the strip, then the "+". An underlined strip measures its
+ * pinned tab against it (`@repo/ui`'s `TABS_MARK.UNDERLINE`), so it is a container of its own width.
+ */
 function PanelTabsRow({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="side-panel-tabs flex min-w-0 flex-auto items-center gap-list-gap">
+    <div className="side-panel-tabs @container flex min-w-0 flex-auto items-center gap-list-gap">
       {children}
     </div>
   );
@@ -3321,7 +3353,13 @@ export function SidePanelSkeleton({
   panel: SidePanelControl;
 }): React.JSX.Element {
   return (
-    <PanelFrame {...drawing} panel={panel} label="Panel" besideToggle tabs={null}>
+    <PanelFrame
+      {...drawing}
+      panel={panel}
+      label="Panel"
+      holder={SIDE_PANEL_HOLDER.TASK}
+      tabs={null}
+    >
       {null}
     </PanelFrame>
   );
@@ -3415,7 +3453,7 @@ function PanelPhoneHead({
  * The frame every side panel stands in, the task's and the Inbox's: the panel's pane at the window's
  * right, its width the window's, over its top row of `tabs`, the chosen
  * tab's `actions`, and its full-screen button, or none there where the button
- * stands beside the panel's toggle instead (`besideToggle`), with what it
+ * stands beside the panel's toggle instead (a task's), with what it
  * shows under the row and its resize edge at its left. Full screen, it covers what it stood
  * beside rather than taking its place, and an empty room holds the panel's
  * own width beside it, so what is beneath keeps its layout and is there to
@@ -3426,7 +3464,7 @@ function PanelFrame({
   panel,
   edge,
   label,
-  besideToggle = false,
+  holder,
   tabs,
   banner,
   switched = false,
@@ -3440,8 +3478,8 @@ function PanelFrame({
   >;
   /** What the pane is called to a reader. */
   label: string;
-  /** Whether the full-screen button stands just before the panel's toggle, where one is drawn, rather than at the row's end: a task's page's, whose agents' tabs' row holds both. */
-  besideToggle?: boolean;
+  /** What the panel stands beside, which the shell lays its row out by: a task's stands its full-screen button just before the panel's toggle, where one is drawn, rather than at the row's end, since its agents' tabs' row holds both. */
+  holder: SidePanelHolder;
   /** The row's tabs, which take what the row leaves beside the full-screen button. */
   tabs: React.ReactNode;
   /** Drawn under the row while the panel fills the window and covers what draws it otherwise. */
@@ -3455,7 +3493,7 @@ function PanelFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   const toggleRoom = useSelector(fullScreenRoomStore);
-  const beside = besideToggle ? toggleRoom : null;
+  const beside = holder === SIDE_PANEL_HOLDER.TASK ? toggleRoom : null;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3485,6 +3523,7 @@ function PanelFrame({
         className="side-panel relative flex min-w-0 max-w-side-panel flex-none flex-col border-l border-border"
         aria-label={label}
         data-full-screen={String(panel.fullScreen)}
+        data-holder={holder}
         data-pane-switch={switched ? "" : undefined}
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}

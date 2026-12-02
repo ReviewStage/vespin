@@ -21,6 +21,7 @@ import {
   createTaskOnce,
   saveDescriptionText,
   type TaskAssigneeNotMember,
+  type TaskManagerRefused,
   type TaskTreeRepositoryLocked,
   updateTask,
 } from "@repo/database/models/task-store";
@@ -216,6 +217,7 @@ type DemoSeedEffect<A> = Effect.Effect<
   | Cause.UnknownError
   | StoreFailure
   | TaskAssigneeNotMember
+  | TaskManagerRefused
   | TaskTreeRepositoryLocked
   | TaskBlockSelf
   | TaskBlockAcrossWorkspaces

@@ -3,7 +3,7 @@ import type {
   HostedAgentPortsClient,
   HostedPullRequestClient,
 } from "@repo/features";
-import type { AccountInboxAnswer } from "@repo/features/account-inbox-wire";
+import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
@@ -31,6 +31,8 @@ import {
   type AgentMarkReadParams,
   type AgentPermissionModeParams,
   type AgentPinParams,
+  type AgentRemindThreadParams,
+  type AgentRemindThreadView,
   type AgentRenameParams,
   type AgentServersParams,
   type AgentStartParams,
@@ -64,7 +66,7 @@ import {
   TASK_INBOX_READ,
 } from "@repo/features/inbox-live";
 import type { AgentInboxSearchAnswer, InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxItemRemindRequest } from "@repo/features/inbox-wire";
 import {
   acknowledgedNow,
   answeredNow,
@@ -77,6 +79,7 @@ import { WRITE_UNTAKEN, writeUntakenOf } from "@repo/features/keyed-write";
 import { commitShaSchema } from "@repo/features/link-grammar";
 import { LIVE_READ, type LiveRead, pagedSyncParams } from "@repo/features/live-wire";
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
@@ -150,7 +153,7 @@ import {
   PULL_REQUEST_FOLLOWS,
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
-import type { FileDownloadSeam } from "./effect/seams.js";
+import { PlatformLoopStalls } from "./effect/seams.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { type AccountHeld, accountHeld, type HeldFetch, heldFetch } from "./held-fetch.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -191,6 +194,7 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { type HeldManagerChats, heldManagerChats } from "./manager-chat-follow.js";
+import { type HeldManagerThreads, heldManagerThreads } from "./manager-threads-follow.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
@@ -208,7 +212,7 @@ import {
   type ScopeInboxes,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
-import { AGENT } from "./task-list-collections.js";
+import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
   followTranscript,
@@ -222,10 +226,8 @@ import {
   windowsPage,
   withOlderPage,
 } from "./transcript-follow.js";
+import { sentUntilAnswered } from "./unanswered-resend.js";
 import type { WindowFocus } from "./window-focus.js";
-
-/** What a picture asked into a file answers where the platform downloads none into a file, so the window reads it as bytes instead. */
-const UNANSWERED_PICTURE_FILE = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
 /**
  * The names the agents' waiting writes are kept under. Note that each is
@@ -303,10 +305,10 @@ export type AgentClient = Pick<
   | "archive"
   | "pin"
   | "markRead"
+  | "remindThread"
   | "stop"
   | "rewind"
   | "clear"
-  | "move"
   | "warm"
   | "runAction"
   | "stopRunAction"
@@ -332,7 +334,6 @@ export type AgentClient = Pick<
   | "markInboxRead"
   | "inboxAttachment"
   | "agentPicture"
-  | "agentPictureFile"
 >;
 
 /** The service's side of a pull request named by its repository and number, as a Pull request tab asks it with no agent. */
@@ -350,6 +351,18 @@ export type PullRequestClient = Pick<
   | "githubImage"
 >;
 
+/**
+ * The models the service last answered the account signed in, kept where
+ * the host keeps that account's settings, so a launch draws the model and
+ * Runs on pickers as they last stood while the service is asked again.
+ */
+export interface KeptModels {
+  /** The models kept for `userId`, where that is who is signed in; none otherwise, or where none could be read. */
+  readonly read: (userId: string) => Effect.Effect<Option.Option<ModelsAnswer>>;
+  /** Keeps what the service answered `userId` in place of what was kept. */
+  readonly keep: (userId: string, answer: ModelsAnswer) => Effect.Effect<void>;
+}
+
 export interface AgentsDependencies extends AccountGateDependencies {
   kernel: Pick<HostKernel, "emit" | "now"> & AccountGateDependencies["kernel"];
   client: AgentClient;
@@ -359,16 +372,18 @@ export interface AgentsDependencies extends AccountGateDependencies {
   ports: Pick<HostedAgentPortsClient, "list" | "shared" | "share" | "unshare">;
   /** The account signed in now, by its id, which every live read names; none where nobody is. */
   accountId: () => string | undefined;
-  /** How the platform downloads a picture straight into a file (`PlatformFileDownload`); none where it draws one from its bytes, so `AGENTS_PICTURE_FILE` answers unanswered. */
-  fileDownload?: FileDownloadSeam | undefined;
   /** The content this host keeps under keys it never changes under, which a picture's, an attachment's, and an image's reads answer from (`kept-content.ts`). */
   kept: KeptContent;
   /** The windows coming forward, on which every fetched read a window holds is asked again. */
   focus: WindowFocus;
+  /** The models last answered the account signed in, kept across a launch (`KeptModels`); none keeps nothing, so a launch draws them once the service answers. */
+  keptModels?: KeptModels;
   /** The member signed in now, as an answer or a close drawn before the service says how it stands names them; none where nobody is. */
   reader?: () => InboxReader | undefined;
   /** How the platform keeps the Inbox's items in the pool: lean, beside their messages, where it keeps collections on disk, as the iPhone does; whole where none is said. */
   inboxKeeping?: InboxKeeping;
+  /** The kinds the task list's plans and agents stand in (`taskListKinds`), every write to an agent drawn over the agents'; in memory where none is named. */
+  taskListKinds?: TaskListKinds;
   /** The words the kept Inbox messages say, which a search reads, where the Inbox is kept lean (`LocalCopy.words`). */
   keptWords?: KeptWords;
   /**
@@ -389,8 +404,11 @@ export interface AgentsDependencies extends AccountGateDependencies {
   agentListed?: (agentId: string) => AgentSummary | undefined;
   /** Reads an agent a window opens into the task list with its task where the list holds neither (`TasksComposer.openedOutside`); none reads nothing. */
   openedOutside?: (agentId: string) => Effect.Effect<void>;
-  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not (`TasksComposer.inboxNamed`); none reads nothing. */
-  inboxNamed?: (taskIds: readonly string[]) => Effect.Effect<void>;
+  /** Reads the tasks the account's Inbox holds items of into the task list where it holds them not, drawing those its answer carried the rows of rather than reading them (`TasksComposer.inboxNamed`); none reads nothing. */
+  inboxNamed?: (
+    taskIds: readonly string[],
+    carried: TaskListLiveRows | undefined,
+  ) => Effect.Effect<void>;
   /** Marks the task list now and answers how to draw rows read after the mark into it as cold tasks (`TasksComposer.coldMarked`), as the older Inbox items' tasks and agents are; none while it cannot be read outside of, and none where nothing draws them. */
   coldMarked?: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   /** The task list's summaries of the tasks named, of those it holds now, which the account's kept Inbox keeps beside its items (`account-items-follow.ts`); none keeps none. */
@@ -443,11 +461,13 @@ export interface AgentsComposer extends Composer {
   readonly modelsMoved: Effect.Effect<void>;
   /** The session's account reads opened for the account signed in, as the gate opening opens them. */
   readonly open: Effect.Effect<void>;
+  /** The account's Inbox follow alone, which the gate opening opens first where the platform keeps the Inbox on disk; `open` opens it too, which does nothing where it stands. */
+  readonly openInbox: Effect.Effect<void>;
   /** Every transcript's, every plan's inbox's, the account inbox's, and the account's items' subscription let go, as a sign-out lets them go. */
   readonly reset: Effect.Effect<void>;
   /** The row writes this composer declares that may wait for the service, which a queue kept on disk is laid back by. */
   readonly queueable: readonly AnyWrite[];
-  /** The messages the service refused, as the account's local database keeps them (`local-copy.ts`). */
+  /** The messages the service refused, and those on their way to a Manager's chat, as the account's local database keeps them (`local-copy.ts`). */
   readonly refused: {
     /** The signed-in account's, as the database keeps them. */
     readonly kept: () => readonly unknown[];
@@ -473,6 +493,17 @@ const INBOX_QUEUED_WRITE = {
   REMIND: "agents.inboxSnooze",
   READ_ALL: "agents.inboxReadAll",
 } as const;
+
+/** A reminder's body as the service takes it: its message named only where one is and the reminder is set, and the instant a cleared one came due at only where one is named, so a clear, or a reminder on the whole thread, sends what a client before either sent. */
+function reminderBody(
+  until: number | null,
+  messageId: string | undefined,
+  dueAt: number | undefined,
+): InboxItemRemindRequest {
+  if (until === null) return dueAt === undefined ? { until } : { until, dueAt };
+
+  return messageId === undefined ? { until } : { until, messageId };
+}
 
 /** The transcript a window holds, as the slice keys it. */
 function transcriptKeyOf({ agentId, callId }: AgentTranscriptKey): TranscriptKey {
@@ -542,6 +573,16 @@ export function composeAgents(
     const asked = askedOf(dependencies, http);
     const { client } = dependencies;
 
+    // Note that a transcript's follow runs on the fiber of the window's hold, which carries none of the platform's seams the composer was built beside, so the loop stalls are taken here and handed on to it.
+    const loopStalls = yield* Effect.serviceOption(PlatformLoopStalls);
+
+    /** `follow` beside the platform's loop stalls, where it hears them. */
+    const besidePlatform = <A, E, R>(follow: Effect.Effect<A, E, R>) =>
+      Option.match(loopStalls, {
+        onNone: () => follow,
+        onSome: (stalls) => Effect.provideService(follow, PlatformLoopStalls, stalls),
+      });
+
     const transcripts = yield* transcriptFollows({
       seal: (key, poll, userId, after, cursor) =>
         asked(
@@ -580,14 +621,17 @@ export function composeAgents(
               ? queues.held(key.agentId, answers)
               : Effect.succeed(heldTranscript(answers)),
             (held) =>
-              followTranscript(
-                transcripts,
-                key,
-                {
-                  newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
-                  after: (after) => asked(client.messagesNow(key.agentId, after, key.callId, true)),
-                },
-                held,
+              besidePlatform(
+                followTranscript(
+                  transcripts,
+                  key,
+                  {
+                    newest: () => asked(client.messagesNewest(key.agentId, key.callId, true)),
+                    after: (after) =>
+                      asked(client.messagesNow(key.agentId, after, key.callId, true)),
+                  },
+                  held,
+                ),
               ),
           ),
         ),
@@ -608,8 +652,16 @@ export function composeAgents(
     });
 
     const accounts = yield* accountInboxes({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(ACCOUNT_INBOX_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, carry) =>
+        asked(
+          client.liveRead(
+            ACCOUNT_INBOX_READ,
+            carry === true
+              ? { userId, [ACCOUNT_INBOX_OUTSIDE.QUERY]: ACCOUNT_INBOX_OUTSIDE.CARRY }
+              : { userId },
+            poll ? { after } : undefined,
+          ),
+        ),
       pool: dependencies.pool,
       accountWide,
       ...(dependencies.inboxKeeping === undefined
@@ -685,6 +737,17 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_CHAT_FOLLOW),
     });
 
+    const managerThreads = yield* heldManagerThreads({
+      seal: (userId, poll, after) =>
+        asked(client.liveRead(MANAGER_THREADS_READ, { userId }, poll ? { after } : undefined)),
+      accountId: dependencies.accountId,
+      gate,
+      now: dependencies.kernel.now,
+      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+    });
+
+    const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
+
     // Note that a session's reads close before the window is told it holds none, so nothing the last account drew lands after.
     const sessionReads = yield* accountReads<LiveRead>(
       () => (gate() ? dependencies.accountId() : undefined),
@@ -742,6 +805,7 @@ export function composeAgents(
       Effect.scoped(Effect.andThen(preferences.hold(userId), Effect.never));
 
     const accountFollow = yield* FiberHandle.make();
+    const mainThreadsHold = yield* FiberHandle.make();
     const fetched = yield* fetchedReads(dependencies, asked);
 
     const parts = yield* agentPullRequests({
@@ -790,9 +854,9 @@ export function composeAgents(
       http,
       { transcripts, slice: transcriptSlice, queues },
       { inboxes, holders, accountWide },
-      { accounts, followed: accountFollow },
+      { accounts, followed: accountFollow, threadsHeld: mainThreadsHold },
       { reads: sessionReads, followItems, preferences, holdPreferences, older, searchFibers },
-      { repositoryChapters, origins, managerChats },
+      { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold },
       fetched,
       { parts, repositoryParts },
     );
@@ -819,6 +883,8 @@ interface ScopeFollows {
 interface AccountFollow {
   readonly accounts: AccountInboxes;
   readonly followed: FiberHandle.FiberHandle;
+  /** Main's own hold on the Manager chat threads, for the Dock. */
+  readonly threadsHeld: FiberHandle.FiberHandle;
 }
 
 /** The session's account reads, and the follow of every item the account reaches among them. */
@@ -858,6 +924,10 @@ interface LiveFollows {
   readonly origins: HeldSlice<string>;
   /** Every Manager's chat, its newest page and the older pages read past it, by the agent. */
   readonly managerChats: HeldManagerChats;
+  /** The Manager chat threads the account is in, their newest page, by the account. */
+  readonly managerThreads: HeldManagerThreads;
+  /** The windows' hold on the threads, under the account signed in. */
+  readonly managerThreadsHold: AccountHeld;
 }
 
 /** The pull requests the windows hold: what each agent published, and every Pull request tab's parts by the repository and number. */
@@ -901,17 +971,30 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_WORKSPACE_TOOLS_FOLLOW),
     });
 
+    const { keptModels } = dependencies;
+
+    /** The models the service answered `userId`, kept where the account that asked is still the one signed in. */
+    const modelsAsked = (userId: string) =>
+      Effect.gen(function* () {
+        const answer = yield* asked(client.models());
+
+        if ("failure" in answer) return Option.none();
+
+        if (keptModels !== undefined && accountId() === userId) {
+          yield* keptModels.keep(userId, answer);
+        }
+
+        return Option.some(answer);
+      });
+
     const models = yield* heldFetch<typeof LIVE_READ.MODELS, string>({
       empty: NO_KEYS_HELD,
       path: (userId) => [userId],
       gate,
       focus,
       fetch: (userId) =>
-        userId === accountId()
-          ? Effect.map(asked(client.models()), (answer) =>
-              "failure" in answer ? Option.none() : Option.some(answer),
-            )
-          : Effect.succeed(Option.none()),
+        userId === accountId() ? modelsAsked(userId) : Effect.succeed(Option.none()),
+      kept: keptModels?.read,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
 
@@ -930,7 +1013,7 @@ function composed(
   { transcripts, slice: transcriptSlice, queues }: Transcripts,
   { inboxes, holders, accountWide }: ScopeFollows,
   /** What waits across the account, and main's one follow of it. */
-  { accounts, followed: accountFollow }: AccountFollow,
+  { accounts, followed: accountFollow, threadsHeld: mainThreadsHold }: AccountFollow,
   /** The session's account reads, every item the account reaches and its preferences among them. */
   {
     reads: sessionReads,
@@ -940,13 +1023,14 @@ function composed(
     older,
     searchFibers,
   }: SessionReads,
-  /** The pull requests' chapters, the agents' origins, and the Managers' chats the windows hold. */
-  { repositoryChapters, origins, managerChats }: LiveFollows,
+  /** The pull requests' chapters, the agents' origins, the Managers' chats, and the Manager threads the account is in the windows hold. */
+  { repositoryChapters, origins, managerChats, managerThreads, managerThreadsHold }: LiveFollows,
   { tools, models, modelsHold }: FetchedReads,
   /** The parts of the pull requests the windows' Pull request tabs hold. */
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
+  const listKinds = dependencies.taskListKinds ?? taskListKinds(TASK_LIST_KEEPING.WHOLE);
   const gate = gateOf(dependencies);
   /** What a follow the gate keeps from the service is told; no account where the gate stands open but names none. */
   const gateKept = () => gateClosed(closedBy(dependencies) ?? GATE_CLOSED_BY.NO_ACCOUNT);
@@ -1192,7 +1276,7 @@ function composed(
     };
 
     return {
-      kind: AGENT,
+      kind: listKinds.agent,
       keys: ({ agentId }) => [agentId],
       change,
       send: (input, { key }) =>
@@ -1298,14 +1382,25 @@ function composed(
   /** A rewind, sent after every write of the agent's asked before it. */
   const rewound = queues.rewind(outboxSends);
 
-  /** A person's message to a Manager's chat, after every write of the agent's asked before it, so the Manager takes the lines in the order they were sent. */
-  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) =>
-    asked(client.chatSend(agentId, request)),
-  );
+  /**
+   * A person's message to a Manager's chat, after every write of the agent's
+   * asked before it, so the Manager takes the lines in the order they were
+   * sent; one the service did not answer is sent again under its key while
+   * its sender stays signed in (`sentUntilAnswered`), holding the writes
+   * asked after it.
+   */
+  const chatSent = queues.inTurn(({ agentId, ...request }: AgentChatSendParams) => {
+    const sender = dependencies.accountId();
 
-  /** A member's reaction to a message of a Manager's chat, after every write of the agent's asked before it, so a reaction given and taken back lands in the order it was pressed. */
-  const chatReacted = queues.inTurn(({ agentId, messageId, ...request }: ManagerChatReactParams) =>
-    asked(client.chatReact(agentId, messageId, request)),
+    return sentUntilAnswered(asked(client.chatSend(agentId, request)), {
+      still: () => sender !== undefined && dependencies.accountId() === sender,
+    });
+  });
+
+  /** A member's reaction to a message of a Manager's chat, after every write of the agent's asked before it, so a reaction given and taken back lands in the order it was pressed; its emoji is the host's to draw by, never sent. */
+  const chatReacted = queues.inTurn(
+    ({ agentId, messageId, kind, reacted }: ManagerChatReactParams) =>
+      asked(client.chatReact(agentId, messageId, { kind, reacted })),
   );
 
   /** A member's edit of their own message of a Manager's chat, after every write of the agent's asked before it, so the Manager is told of its messages and edits in the order they were written. */
@@ -1330,7 +1425,7 @@ function composed(
     { readonly agentId: string },
     AgentDeleteAnswerView
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: ({ agentId }) => [agentId],
     change: () => () => ROW_GONE,
     send: ({ agentId }) =>
@@ -1361,16 +1456,72 @@ function composed(
    * A look at a Manager's chat, drawn on the reader's mark of its row at
    * once, never moved back, or Mark unread from one of its messages, drawn
    * just before it; each kept once the list carries the service's instant.
+   * Note that a look at one of its threads draws nothing on the row, since
+   * the row's mark is the whole chat's, which the thread's leaves alone; it
+   * is drawn on the thread's own row of the account's Manager threads as it
+   * is sent, and put back by reading them again where the service refuses it.
    */
   const markedRead = agentWrite<AgentMarkReadParams>(
-    ({ readMark, unreadFrom }) =>
-      (row) =>
-        unreadFrom === undefined
+    ({ readMark, unreadFrom, thread }) =>
+      (row) => {
+        if (thread !== undefined) return {};
+
+        return unreadFrom === undefined
           ? markedAs(readMark, row, kernel.now())
-          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true },
-    ({ agentId, readMark, unreadFrom }, key) =>
-      asked(client.markRead(agentId, readMark, key, unreadFrom?.messageId)),
+          : { readThrough: unreadThroughOf(unreadFrom.sentAt), markedUnread: true };
+      },
+    ({ agentId, readMark, unreadFrom, thread }, key) => {
+      const sent = asked(
+        client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }),
+      );
+
+      if (thread === undefined) return sent;
+
+      const press =
+        unreadFrom === undefined
+          ? { agentId, thread, readMark }
+          : { agentId, thread, readMark, unreadFrom };
+
+      return Effect.andThen(
+        managerThreads.markingThread(press),
+        Effect.tap(sent, (answer) => ("failure" in answer ? managerThreads.redrawn : Effect.void)),
+      );
+    },
   );
+
+  /**
+   * The reader's reminder on one thread of a Manager's chat set or cleared,
+   * which draws nothing on the agent's row, whose mark is the whole chat's,
+   * and is drawn on the thread's own row of the account's Manager threads
+   * as it is sent, put back by reading them again where the service refuses
+   * it; kept on the transaction the service names.
+   */
+  const remindedThread: WriteDeclaration<
+    AgentRow,
+    FieldChange<AgentRow>,
+    AgentRemindThreadParams,
+    AgentRemindThreadView
+  > = {
+    kind: listKinds.agent,
+    keys: () => [],
+    change: () => () => ({}),
+    send: ({ agentId, thread, until, messageId }, { key }) =>
+      Effect.andThen(
+        managerThreads.remindingThread({ agentId, thread, until, messageId }),
+        Effect.map(
+          Effect.tap(
+            asked(
+              client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key),
+            ),
+            (answered) => ("thread" in answered ? Effect.void : managerThreads.redrawn),
+          ),
+          (answered) =>
+            "thread" in answered
+              ? { answer: answered, txid: answered.txid }
+              : { refused: answered },
+        ),
+      ),
+  };
 
   /**
    * A Start, on a task or from another agent, which draws no row, since
@@ -1387,7 +1538,7 @@ function composed(
     AgentStartParams,
     AgentAgentAnswer
   > = {
-    kind: AGENT,
+    kind: listKinds.agent,
     keys: () => [],
     change: () => () => ({}),
     send: ({ taskId, ...request }) =>
@@ -1582,8 +1733,15 @@ function composed(
     /** An item's reminder set for an instant, or canceled, drawn at once; whether it is read stands as it was. */
     const reminded = inboxWrite<AgentInboxRemindParams, AgentInboxReadStateView>(
       ({ itemId }) => [itemId],
-      ({ itemId, until }) => ({ kind: INBOX_CHANGE.REMINDED, itemId, until }),
-      ({ itemId, until }, key) => asked(client.remindInboxItem(itemId, until, key)),
+      ({ itemId, until, messageId, dueAt }) => ({
+        kind: INBOX_CHANGE.REMINDED,
+        itemId,
+        until,
+        messageId: until === null ? undefined : messageId,
+        dueAt: until === null ? dueAt : undefined,
+      }),
+      ({ itemId, until, messageId, dueAt }, key) =>
+        asked(client.remindInboxItem(itemId, reminderBody(until, messageId, dueAt), key)),
       {
         name: INBOX_QUEUED_WRITE.REMIND,
         input: agentInboxRemindParamsSchema,
@@ -1700,11 +1858,14 @@ function composed(
     // Note that a send answers as the service does, while the line stands drawn on its way until its row lands.
     AGENTS_MESSAGE: declaredWrite(dependencies.pool, sent, {
       read: (read) =>
-        Effect.map(Clock.currentTimeMillis, (sentAt) => ({
-          ...read,
-          sentAt,
-          sentBy: dependencies.accountId(),
-        })),
+        Effect.tap(
+          Effect.map(Clock.currentTimeMillis, (sentAt) => ({
+            ...read,
+            sentAt,
+            sentBy: dependencies.accountId(),
+          })),
+          queues.messageAsked,
+        ),
     }),
     // Note that a message to a Manager's chat stands drawn on the chat on its way, until its row lands there.
     AGENTS_CHAT_SEND: managerChats.sending(declaredWrite(dependencies.pool, chatSent)),
@@ -1740,11 +1901,11 @@ function composed(
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
     AGENTS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
+    AGENTS_REMIND_THREAD: declaredWrite(dependencies.pool, remindedThread),
     // Note that a repository added draws nothing on the agent's row, which lists no repositories, so it is asked and answered alone.
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
     AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
-    AGENTS_MOVE: ({ agentId, runsOn }) => asked(client.move(agentId, runsOn)),
     AGENTS_BOOT: ({ agentId }) => asked(client.boot(agentId)),
     AGENTS_WARM: ({ agentId, chat, holder }) =>
       asked(
@@ -1806,31 +1967,20 @@ function composed(
         client.agentPicture(agentId, pictureId, callId, playable),
         (picture) => ("base64" in picture ? picture : undefined),
       ),
-    // Note that the picture is asked behind the gate as every read is, but carried by the platform's download, which writes its bytes to the file named rather than handing them here; nothing is kept, since the file is the copy.
-    AGENTS_PICTURE_FILE: ({
-      agentId,
-      pictureId,
-      callId,
-      playable = PLAYABLE_VIDEO_TYPE.WEBM,
-      path,
-    }) => {
-      const download = dependencies.fileDownload;
-
-      if (download === undefined) return Effect.succeed(UNANSWERED_PICTURE_FILE);
-
-      // Note that the download is provided inside the gate's ask, since the ask provides the host's own client and the nearer one is the one a request takes.
-      return asked(
-        Effect.provideService(
-          client.agentPictureFile(agentId, pictureId, callId, playable),
-          HttpClient.HttpClient,
-          download.into(path),
-        ),
-      );
-    },
     // A Manager's chat is held for a window while its page shows it.
     AGENTS_MANAGER_CHAT_FOLLOW: {
       hold: ({ agentId }) => managerChats.hold(agentId),
       retry: ({ agentId }) => managerChats.retry(agentId),
+    },
+    // The Manager chat threads the account is in are held for the windows while the Inbox shows them, under the account signed in.
+    AGENTS_MANAGER_THREADS_FOLLOW: {
+      hold: () => managerThreadsHold.hold,
+      retry: () =>
+        Effect.suspend(() => {
+          const userId = dependencies.accountId();
+
+          return userId === undefined ? Effect.void : managerThreads.retry(userId);
+        }),
     },
     // An agent's origin is held for a window while its page shows it.
     AGENTS_ORIGIN_FOLLOW: {
@@ -1893,10 +2043,10 @@ function composed(
         const tell = (answer: AgentAccountInboxAnswerView) =>
           Effect.sync(() => kernel.emit(GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED, carried(answer)));
 
-        // Note that the tasks an answer names are read into the list where it holds them not, so the Inbox lists and counts their items.
-        const told = (answer: AccountInboxAnswer) =>
+        // Note that the tasks an answer names are read into the list where it holds them not, those it carried the rows of drawn from them, so the Inbox lists and counts their items.
+        const told = (answer: AccountInboxAnswer, outside: TaskListLiveRows | undefined) =>
           Effect.andThen(
-            dependencies.inboxNamed?.(inboxTaskIds(answer)) ?? Effect.void,
+            dependencies.inboxNamed?.(inboxTaskIds(answer), outside) ?? Effect.void,
             tell(answer),
           );
 
@@ -1913,6 +2063,17 @@ function composed(
       }),
     [GATEWAY_METHOD.AGENTS_ACCOUNT_INBOX_UNFOLLOW]: () =>
       Effect.as(FiberHandle.clear(accountFollow), {}),
+    // Note that main's hold is one hold among the windows', taken under the account signed in and anew at each sign-in (`accountHeld`), so the Dock counts the threads with no window open.
+    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_HOLD]: () =>
+      Effect.as(
+        FiberHandle.run(
+          mainThreadsHold,
+          Effect.scoped(Effect.andThen(managerThreadsHold.hold, Effect.never)),
+        ),
+        {},
+      ),
+    [GATEWAY_METHOD.AGENTS_MANAGER_THREADS_UNHOLD]: () =>
+      Effect.as(FiberHandle.clear(mainThreadsHold), {}),
   };
 
   // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`).
@@ -1922,6 +2083,7 @@ function composed(
     yield* repositoryChapters.end;
     yield* origins.end;
     yield* managerChats.end;
+    yield* managerThreads.end;
     yield* FiberHandle.clear(accountFollow);
 
     for (const key of yield* RcMap.keys(transcripts)) yield* RcMap.invalidate(transcripts, key);
@@ -1940,15 +2102,22 @@ function composed(
     yield* repositoryParts.end;
   });
 
+  const openInbox = sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+
   // Note that the models are held anew under whoever signed in, in place of the hold before, rather than followed again under the account they were held for.
   const open = Effect.gen(function* () {
-    yield* sessionReads.open(LIVE_READ.INBOX_ITEMS, followItems);
+    yield* openInbox;
     yield* sessionReads.open(LIVE_READ.ACCOUNT_PREFERENCES, holdPreferences);
     yield* transcriptSlice.open;
     yield* holders.open;
     yield* repositoryChapters.open;
     yield* origins.open;
     yield* managerChats.open;
+    yield* managerThreadsHold.open;
+    // Note that the models last kept are laid before any window holds them, so a launch's first picker draws them while they are asked again.
+    const userId = dependencies.accountId();
+
+    if (userId !== undefined) yield* models.seed(userId);
     yield* modelsHold.open;
     yield* tools.open;
     yield* parts.open;
@@ -1961,11 +2130,17 @@ function composed(
     modelsMoved: models.wake(() => true),
     lifetime: Effect.void,
     open,
+    openInbox,
     reset,
+    // Note that the messages on their way to a Manager's chat are kept beside the refused agent messages, each under a shape the other never reads, so one table keeps both.
     refused: {
-      kept: queues.refusedKept,
-      moves: queues.refusedMoves,
-      restored: queues.refusedRestored,
+      kept: () => [...queues.refusedKept(), ...managerChats.keptSends()],
+      moves: Stream.merge(queues.refusedMoves, managerChats.sendsMoved),
+      restored: (account, kept) =>
+        Effect.andThen(
+          queues.refusedRestored(account, kept),
+          managerChats.sendsRestored(account, kept),
+        ),
       forgotten: queues.refusedForgotten,
     },
     queueable: [anyWrite(started), anyWrite(renamed), anyWrite(pinned), ...inboxWrites.queueable],

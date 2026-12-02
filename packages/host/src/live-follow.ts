@@ -1,5 +1,6 @@
 import { ServiceReach } from "@repo/features";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import type { SlicedLiveRows } from "@repo/features/live-read";
 import {
   LIVE_SIGNED_OUT,
   liveDigestOf,
@@ -242,6 +243,8 @@ export interface SyncStanding {
   readonly gone: readonly string[];
   readonly paged?: true;
   readonly carried?: ReadonlySet<string>;
+  /** Present where a running transaction held the settled id back as the answer was read; absent from a service before it said so. */
+  readonly heldBack?: true;
 }
 
 /** Where an answer stands by sync id; none for an answer of a read not followed by one, or asked whole without one. */
@@ -257,6 +260,7 @@ export function syncStandingOf<Part extends string>(
     past: answered.past,
     next: answered.next,
     gone: [...new Set(parts.flatMap((query) => query.gone ?? []))],
+    ...(answered.heldBack === true && { heldBack: true }),
   };
 }
 
@@ -611,7 +615,7 @@ function liveAnswers<Part extends string>(
       /** The page of a whole answer the last answer named, asked for next; kept through a failed poll, which asks for it again. */
       let page = pageOf(first);
       const foreground = yield* ForegroundClock;
-      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, a page was answered, or a stall was last asked around, in foreground time. */
+      /** When the sync id is taken as stalled unless it moves first: `SYNC_STALL` past when it last moved, a page was answered, an answer last said nothing held it back, a stall was last asked around, or a poll last failed, in foreground time. */
       let stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
       /** How many polls have failed in a row since the last answer. */
       let failures = 0;
@@ -637,6 +641,8 @@ function liveAnswers<Part extends string>(
           seen = undefined;
           // Note that one failure is not yet behind, because a poll a sleep or a backgrounded tab cut off fails once and its retry answers.
           failures += 1;
+          // Note that a failed poll arms the stall again, because it says nothing of the sync id, and a held poll fails only once its hold has run, past the stall, so its retry would otherwise ask whole.
+          stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
 
           if (failures > 1) dependencies.behind?.();
 
@@ -646,12 +652,13 @@ function liveAnswers<Part extends string>(
         failures = 0;
         seen = standing(read.queries) ?? seen;
         cursor = cursorOf(read) ?? cursor;
-        const next = syncStandingOf(read)?.next;
+        const stood = syncStandingOf(read);
         const paged = page !== undefined;
         page = pageOf(read);
 
-        if (next !== undefined && (next !== sync || paged)) {
-          sync = next;
+        // Note that an answer whose settled id nothing held back arms the stall again even where the id stood still, because then nothing was written, and the rows held are every row; and a page answered arms it too.
+        if (stood !== undefined && (stood.next !== sync || !stood.heldBack || paged)) {
+          sync = stood.next;
           stallAt = foregroundAfter(foreground.now(), SYNC_STALL);
         }
 
@@ -713,6 +720,19 @@ export function decodedLiveRows<Part extends string, Rows>(
   );
 }
 
+/** How an answer's rows are decoded: whole under `schema`, or a slice at a time where it is a read's sliced rows (`liveRowsInSlices`). */
+function rowsDecoder<Rows>(
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
+): (carried: Readonly<Record<string, readonly unknown[]>>) => Effect.Effect<Option.Option<Rows>> {
+  if ("decodeInSlices" in schema) {
+    return (carried) => Effect.map(schema.decodeInSlices(carried), Option.some);
+  }
+
+  const decode = Schema.decodeUnknownOption(schema);
+
+  return (carried) => Effect.sync(() => decode(carried));
+}
+
 /**
  * A read followed until it is gone, each answer's rows, every part's,
  * decoded under `schema` and handed to `take` the moment its poll answers,
@@ -741,10 +761,10 @@ export function followTakingRows<
     readonly pages?: PagedRows<Rows>;
   },
   first: Read,
-  schema: Schema.Decoder<Rows>,
+  schema: Schema.Decoder<Rows> | SlicedLiveRows<Rows>,
   take: (rows: Rows, standing: SyncStanding | undefined, read: Read) => Effect.Effect<void>,
 ): Effect.Effect<void, LiveBroken> {
-  const decode = Schema.decodeUnknownOption(schema);
+  const decode = rowsDecoder(schema);
   const parts = Object.keys(first.queries).filter((part): part is Part => part in first.queries);
   /** The pages of a whole answer read so far: every row key they carried, and the rows of those after the first, held for the last; none between whole answers in pages. */
   let paging: { readonly carried: Set<string>; held: Rows | undefined } | undefined;
@@ -801,10 +821,12 @@ export function followTakingRows<
 
     if (carried === undefined) return Effect.succeed(true);
 
-    return Option.match(decode(carried), {
-      onNone: () => Effect.succeed(false),
-      onSome: (rows) => Effect.as(handed(read, rows), true),
-    });
+    return Effect.flatMap(decode(carried), (decoded) =>
+      Option.match(decoded, {
+        onNone: () => Effect.succeed(false),
+        onSome: (rows) => Effect.as(handed(read, rows), true),
+      }),
+    );
   };
 
   return Effect.gen(function* () {
@@ -824,13 +846,16 @@ export function followTakingRows<
 }
 
 /**
- * How long a sync id may stand still before the next poll asks whole,
- * without it, once, and again each time as long passes still. Note that a
- * sync id is the cluster's settled id, which moves whenever any transaction
- * anywhere ends, and the devices' beats alone end one every 15 s, so an id
- * that stood still past a 25 s hold is a long transaction holding every
- * delta back, as a migration during a deploy does, or a database nothing
- * writes to, where a whole answer each 30 s costs nothing. The host cannot
+ * How long a sync id may stand still, held back by a running transaction,
+ * before the next poll asks whole, without it, once, and again each time as
+ * long passes still. Note that a sync id is the cluster's settled id, which
+ * moves whenever any transaction anywhere ends, so an id that stood still
+ * past a 25 s hold is either a long transaction holding every delta back, as
+ * a migration during a deploy does, or a database nothing wrote to. Only the
+ * first is a stall: each answer says whether a transaction held its id back
+ * (`heldBack`), and one that says not arms the stall again, because a quiet
+ * night's database standing still read every idle reader's lists whole each
+ * 30 s, about 500 whole reads a day on Dec 1, 2026. The host cannot
  * see the wakes behind a stalled id, since a delta held over one answers
  * empty and carries no txids. It is foreground time (`ForegroundClock`), so
  * an app back from the background, its id standing where it was left, asks

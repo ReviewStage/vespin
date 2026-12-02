@@ -73,6 +73,7 @@ import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
 import { MACHINES_READ } from "../machine-live.js";
 import { MANAGER_CHAT_READ } from "../manager-chat-live.js";
+import { MANAGER_THREADS_READ } from "../manager-threads-live.js";
 import { WORKSPACE_MEMORIES_READ } from "../memory-live.js";
 import {
   PULL_REQUEST_CHAPTERS_READ,
@@ -98,7 +99,6 @@ import {
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "../workspace-live.js";
-import { WORKSPACE_MACHINES_READ } from "../workspace-machine-live.js";
 
 export const liveContract = {
   [ACCOUNT_INBOX_READ.name]: liveProcedure(ACCOUNT_INBOX_READ),
@@ -112,6 +112,7 @@ export const liveContract = {
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
+  [MANAGER_THREADS_READ.name]: liveProcedure(MANAGER_THREADS_READ),
   [AGENT_FOLLOWERS_READ.name]: liveProcedure(AGENT_FOLLOWERS_READ),
   [TASK_BROWSER_TABS_READ.name]: liveProcedure(TASK_BROWSER_TABS_READ),
   [AGENT_BROWSER_TABS_READ.name]: liveProcedure(AGENT_BROWSER_TABS_READ),
@@ -134,7 +135,6 @@ export const liveContract = {
   [WORKSPACE_INVITATIONS_READ.name]: liveProcedure(WORKSPACE_INVITATIONS_READ),
   [HOSTS_READ.name]: liveProcedure(HOSTS_READ),
   [MACHINES_READ.name]: liveProcedure(MACHINES_READ),
-  [WORKSPACE_MACHINES_READ.name]: liveProcedure(WORKSPACE_MACHINES_READ),
   [MACHINE_ASKS_READ.name]: liveProcedure(MACHINE_ASKS_READ),
   [WORKSPACE_MEMORIES_READ.name]: liveProcedure(WORKSPACE_MEMORIES_READ),
   [INSTALLED_SKILLS_READ.name]: liveProcedure(INSTALLED_SKILLS_READ),

@@ -19,6 +19,7 @@ import {
   GITHUB_TRIGGER_EVENT,
   type GitHubSender,
   type GitHubTriggerEvent,
+  type IntegrationTriggerFilters,
   PULL_REQUEST_DEFAULT_MOMENTS,
   PULL_REQUEST_MOMENT,
   type PullRequestMoment,
@@ -30,7 +31,7 @@ import { GLYPH_STATE, GLYPH_STATE_WORDS, STOPPED_WORDS } from "./glyph-state.js"
 import { PRODUCT_NAME } from "./product-name.js";
 import { titlesNothing } from "./task-wire.js";
 import { clockText } from "./time-format.js";
-import { SENTRY_LEVEL, TRIGGER_CATALOG } from "./trigger-catalog.js";
+import { SENTRY_LEVEL, TRIGGER_CATALOG, triggerEventEntry } from "./trigger-catalog.js";
 import { andList, orList } from "./words.js";
 
 /**
@@ -87,6 +88,14 @@ const RUN_REASON_WORDS = {
   [AUTOMATION_RUN_REASON.AGENT_REPLACED]:
     "Started a fresh agent: the one its runs went to was gone or archived.",
 } as const satisfies Record<AutomationRunReason, string>;
+
+/** A Slack channel's id as Slack spells one: a public channel's `C`, a private one's `G`, then capitals and digits. */
+const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]+$/u;
+
+/** A Slack trigger's channel as its sentence names it: with its `#`, unless it is named by its id. */
+function channelWords(channel: string): string {
+  return channel.startsWith("#") || SLACK_CHANNEL_ID.test(channel) ? channel : `#${channel}`;
+}
 
 /** How a trigger kept to its repository's default branch says it, whatever the branch is called. */
 const DEFAULT_BRANCH_WORDS = "the default branch";
@@ -208,6 +217,26 @@ export const AUTOMATION_RUN_STANDING = {
 
 export type AutomationRunStanding =
   (typeof AUTOMATION_RUN_STANDING)[keyof typeof AUTOMATION_RUN_STANDING];
+
+/** The Automations page's two tabs, which the bar at its top moves between: the automations, and every run of them. */
+export const AUTOMATIONS_TAB = {
+  LIST: "list",
+  RUNS: "runs",
+} as const;
+
+export type AutomationsTab = (typeof AUTOMATIONS_TAB)[keyof typeof AUTOMATIONS_TAB];
+
+/** What each tab is called, in the bar's order. */
+export const AUTOMATIONS_TAB_WORDS = {
+  [AUTOMATIONS_TAB.LIST]: "Automations",
+  [AUTOMATIONS_TAB.RUNS]: "Runs",
+} as const satisfies Record<AutomationsTab, string>;
+
+/** What the tabs' bar, and the narrowing of the runs beside it, are heard as. */
+export const AUTOMATIONS_TABS_HEARD = {
+  TABS: "Show",
+  RUNS_SHOWN: "Runs shown",
+} as const;
 
 /** Which of a workspace's runs its Runs list shows: all of them, the ones whose agent still works, or the ones that failed. */
 export const RUNS_SHOWN = {
@@ -582,21 +611,26 @@ export function automationTriggerText(
       return "When its webhook is called";
     case AUTOMATION_TRIGGER.INTEGRATION: {
       const provider = TRIGGER_CATALOG[trigger.provider];
+      const filters: IntegrationTriggerFilters = trigger.filters ?? {};
       // Levels are said least severe first, whatever order they were picked in.
-      const picked = trigger.filters?.level ?? [];
+      const picked = filters.level ?? [];
       const levels = Object.values(SENTRY_LEVEL).filter((level) => picked.includes(level));
 
-      const projects = trigger.filters?.project ?? [];
-      const environments = trigger.filters?.environment ?? [];
+      const projects = filters.project ?? [];
+      const environments = filters.environment ?? [];
+      const channels = (filters.channel ?? []).map(channelWords);
 
       // Note that each filter is said as words after a comma, never set apart by a dot.
       const kept = [
         projects.length === 0 ? undefined : `for ${orList(projects)}`,
         environments.length === 0 ? undefined : `in ${orList(environments)}`,
         levels.length === 0 ? undefined : `at ${orList(levels)} level`,
+        channels.length === 0 ? undefined : `in ${orList(channels)}`,
       ].flatMap((part) => (part === undefined ? [] : [`, ${part}`]));
 
-      return `When ${provider.events[trigger.event].words} in ${provider.name}${kept.join("")}`;
+      const words = triggerEventEntry(trigger.provider, trigger.event)?.words ?? "an event comes";
+
+      return `When ${words} in ${provider.name}${kept.join("")}`;
     }
   }
 }

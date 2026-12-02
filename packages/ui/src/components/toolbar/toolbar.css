@@ -62,8 +62,10 @@
 
   /* Only the desktop's window is dragged by its bar, and what stands on the
      bar keeps its presses: the actions, a title that opens what it names,
-     a title holding the page's menu, a title being renamed, and the
-     buttons of a lead. */
+     a title holding the page's menu, a title being renamed, the buttons
+     of a lead, the detail, whose words may hang hints, which a drag
+     region would never open, and the tag, a capsule that may take a press
+     or hang a card. */
   [data-ui-profile="desktop"] .ui-toolbar {
     -webkit-app-region: drag;
   }
@@ -71,7 +73,9 @@
   [data-ui-profile="desktop"] .ui-toolbar-actions,
   [data-ui-profile="desktop"] .ui-toolbar-title-press,
   [data-ui-profile="desktop"] .ui-toolbar-title-menu,
-  [data-ui-profile="desktop"] .ui-toolbar-title-edit {
+  [data-ui-profile="desktop"] .ui-toolbar-title-edit,
+  [data-ui-profile="desktop"] .ui-toolbar-detail,
+  [data-ui-profile="desktop"] .ui-toolbar-tag {
     -webkit-app-region: no-drag;
   }
 
@@ -90,16 +94,25 @@
 
   /* A tag stands on the title's last baseline, as a devtool's Beta label
      does: the last, because a title led by crumbs ends in its own name. A
-     detail stands there too, and the title beside it may be cut short once
-     the detail has given way. */
+     detail stands on the row's middle instead, as the actions across from it
+     do, so its smaller words line up with theirs and with the sidebar's head
+     rather than sinking to the larger title's baseline; the title beside it
+     may be cut short once the detail has given way. */
   .ui-toolbar-heading:has(> :is(.ui-toolbar-tag, .ui-toolbar-detail)) {
     display: flex;
     align-items: last baseline;
     gap: var(--ui-space-8);
   }
 
-  .ui-toolbar-heading:has(> .ui-toolbar-detail)
-    > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {
+  .ui-toolbar-heading > .ui-toolbar-detail {
+    align-self: center;
+  }
+
+  /* The title beside a detail or a tag is cut short before either is: a
+     detail once it has given way, a tag, a capsule that may take a press,
+     never, so it is never cut to a focusable nothing. */
+  .ui-toolbar-heading:has(> :is(.ui-toolbar-tag, .ui-toolbar-detail))
+  > :is(.ui-toolbar-title, .ui-toolbar-title-menu > .ui-toolbar-title) {
     min-width: 0;
   }
 
@@ -165,6 +178,13 @@
     > [data-replay-mask]
     > :is(.ui-toolbar-pick-up, .ui-breadcrumbs) {
     max-width: 100%;
+  }
+
+  /* Note that a title stands its lead pad out past the heading's edge
+     (`-ml-ui-6 pl-ui-6`), so it is held to the heading's width and that pad,
+     or a heading as wide as its words (`TOOLBAR_CORNERS.FIT`) cuts them. */
+  .ui-toolbar[data-look="phone"] > .ui-toolbar-heading > .ui-toolbar-title {
+    max-width: calc(100% + var(--ui-space-6));
   }
 
   .ui-toolbar[data-look="phone"]

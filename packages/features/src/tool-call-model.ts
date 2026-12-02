@@ -1016,6 +1016,62 @@ function openedPullRequestView(
   };
 }
 
+/** The cloud setup's calls, each by its kind. */
+type SetupCallKind =
+  | typeof CALL_KIND.READ_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_SANDBOX_SETUP
+  | typeof CALL_KIND.EDIT_RUN_ACTION;
+
+/** What a refused cloud setup call's line says in place of its verb, since it read or saved nothing. */
+const SETUP_CALL_REFUSED = {
+  [CALL_KIND.READ_SANDBOX_SETUP]: "Couldn't read the cloud setup",
+  [CALL_KIND.EDIT_SANDBOX_SETUP]: "Didn't save the cloud setup script",
+  [CALL_KIND.EDIT_RUN_ACTION]: "Didn't change the run actions",
+} as const satisfies Record<SetupCallKind, string>;
+
+/** The status a cloud setup call answers with when it read or saved nothing. */
+const SETUP_CALL_REJECTED = "rejected";
+
+/** A cloud setup call's row: what it read or saved, its answer as its JSON; a refused one says it did nothing, its answer drawn as the text of its reason. */
+function setupCallView(
+  kind: SetupCallKind,
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+): ToolCallView {
+  const reason =
+    stringAt(output, "status") === SETUP_CALL_REJECTED ? stringAt(output, "reason") : undefined;
+
+  return {
+    kind,
+    subject: "",
+    ...(reason === undefined
+      ? undefined
+      : { description: SETUP_CALL_REFUSED[kind], refused: true }),
+    input: input === undefined ? textBlock("") : jsonBlock(input),
+    output: answerOrReason(output, reason),
+  };
+}
+
+/** What a refused How I checked this section's line says in place of its verb. */
+const EVIDENCE_REFUSED = "Could not write How I checked this on";
+
+/** A `post_pull_request_evidence` call's row: the pull request it wrote on by its number; a refusal folds open its reason. */
+function pullRequestEvidenceView(
+  input: WireValue | undefined,
+  output: WireValue | undefined,
+): ToolCallView {
+  const number = isRecord(input) && isWireNumber(input.number) ? input.number : undefined;
+  const reason = stringAt(output, "reason");
+
+  return {
+    kind: CALL_KIND.PULL_REQUEST_EVIDENCE,
+    subject: number === undefined ? "" : `#${number}`,
+    ...(reason === undefined ? undefined : { description: EVIDENCE_REFUSED, refused: true }),
+    input: input === undefined ? textBlock("") : jsonBlock(input),
+    output: answerOrReason(output, reason),
+  };
+}
+
 /** What a refused Slack message's line says in place of its verb, since it sent nothing. */
 const SLACK_MESSAGE_REFUSED = "Didn't send on Slack:";
 
@@ -1606,6 +1662,12 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.LIST_PORTS]: ({ input, output }) =>
     namedCall(CALL_KIND.LIST_PORTS, input, output, undefined),
   [AGENT_TOOL.SHARE_PORT]: ({ input, output }) => sharePortView(input, output),
+  [AGENT_TOOL.READ_SANDBOX_SETUP]: ({ input, output }) =>
+    setupCallView(CALL_KIND.READ_SANDBOX_SETUP, input, output),
+  [AGENT_TOOL.EDIT_SANDBOX_SETUP]: ({ input, output }) =>
+    setupCallView(CALL_KIND.EDIT_SANDBOX_SETUP, input, output),
+  [AGENT_TOOL.EDIT_RUN_ACTION]: ({ input, output }) =>
+    setupCallView(CALL_KIND.EDIT_RUN_ACTION, input, output),
   [AGENT_TOOL.BASH]: ({ input, output }) => {
     const command = stringAt(input, "command") ?? "";
     const description = commandDescription(stringAt(input, "description"));
@@ -1660,6 +1722,8 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.LIST_THREADS]: READ_INBOX_CALL,
   [AGENT_TOOL.READ_THREAD]: READ_INBOX_CALL,
   [AGENT_TOOL.OPEN_PULL_REQUEST]: ({ input, output }) => openedPullRequestView(input, output),
+  [AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE]: ({ input, output }) =>
+    pullRequestEvidenceView(input, output),
   [AGENT_TOOL.LOAD_SKILL]: ({ input, output }) => {
     const skillName = loadedSkill(input);
 
@@ -1992,9 +2056,15 @@ function readThread(call: TargetedCall): ToolTarget {
   return { kind: TOOL_TARGET.INBOX, key, item };
 }
 
-/** The agent a call names in its input, as a read of or a message to one does. */
+/**
+ * The agent a call names, as a read of or a message to one does: the id its
+ * answer gives, else the one its input does. Note that the answer's id comes
+ * first, because an input may name the agent by its id's first characters
+ * alone, which opens no tab.
+ */
 function namedAgent(call: TargetedCall): ToolTarget | undefined {
-  const agent = stringAt(call.input, "agentId");
+  const answer = isRecord(call.output) ? call.output.agent : undefined;
+  const agent = stringAt(answer, "id") ?? stringAt(call.input, "agentId");
 
   if (agent === undefined || onAnotherTask(call)) return undefined;
 
@@ -2075,7 +2145,7 @@ function shownPage(call: TargetedCall): ToolTarget | undefined {
 export function shownPageVersion(
   call: TargetedCall,
 ): { readonly page: string; readonly version: number } | undefined {
-  if (call.tool !== AGENT_TOOL.SHOW_PAGE || call.output === undefined || refused(call.output)) {
+  if (call.tool !== AGENT_TOOL.SHOW_PAGE || call.output === undefined || callRefused(call.output)) {
     return undefined;
   }
 
@@ -2139,6 +2209,7 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
   [RETIRED_TOOL.RESOLVE_THREAD, namedDescription],
   [RETIRED_TOOL.REOPEN_THREAD, namedDescription],
   [AGENT_TOOL.OPEN_PULL_REQUEST, openedPullRequest],
+  [AGENT_TOOL.POST_PULL_REQUEST_EVIDENCE, openedPullRequest],
   [AGENT_TOOL.POST_THREAD, namedThread],
   [RETIRED_TOOL.POST_THREAD, namedThread],
   [RETIRED_TOOL.POST_TO_INBOX, namedThread],
@@ -2161,7 +2232,7 @@ const TOOL_TARGETS: ReadonlyMap<string, (call: TargetedCall) => ToolTarget | und
  * of its own the renderer cannot reach, and no answer that did what was
  * asked carries one.
  */
-function refused(output: WireValue | undefined): boolean {
+export function callRefused(output: WireValue | undefined): boolean {
   return stringAt(output, "reason") !== undefined;
 }
 
@@ -2172,7 +2243,7 @@ function refused(output: WireValue | undefined): boolean {
  * does one its tool refused, whose body is where the refusal is read.
  */
 export function toolTarget(call: TargetedCall): ToolTarget | undefined {
-  if (call.output === undefined || refused(call.output)) return undefined;
+  if (call.output === undefined || callRefused(call.output)) return undefined;
 
   return TOOL_TARGETS.get(call.tool)?.(call);
 }

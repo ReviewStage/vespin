@@ -15,6 +15,7 @@
 
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type SendingMessage } from "@repo/features/agent-view";
+import { AUTOMATION_SCOPE, type AutomationWorkspaceRun } from "@repo/features/automation-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
@@ -50,7 +51,9 @@ import {
   agentChangeOf,
   automationSwitchOf,
   chosenTasksView,
+  dueThreadReminders,
   FIXTURE_RECORDING_ID,
+  fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
   type InboxSentReplies,
@@ -64,6 +67,8 @@ import {
   inboxSentReply,
   inboxTasksView,
   type KeptQueues,
+  type KeptViewChoices,
+  landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
   NEW_MEMORY_ID,
@@ -75,14 +80,21 @@ import {
   queueAfter,
   queuedAppState,
   type SavedMemoryWords,
+  STREAMED_AGENT_CHANGE,
+  STREAMED_AGENT_ID,
   savedMemoriesAppState,
+  streamedTurnAppState,
+  type ThreadReminders,
   type ThreadResolves,
+  threadRemindersAppState,
   threadResolveOf,
+  viewChoicesAppState,
+  viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
 import { sentLineId } from "@repo/wire/host-ids";
-import { Predicate } from "effect";
+import { Predicate, Struct } from "effect";
 
 /** The one workspace a fixture run's account is in. */
 const FIXTURE_WORKSPACE_IDS: readonly string[] = [FIXTURE_IDS.WORKSPACE];
@@ -99,8 +111,7 @@ type KeptReadMarks = ReadonlyMap<string, KeptReadMark>;
 /** A task with a kept read mark laid on it: the very task where it stands so already. */
 function markedTask<Task extends ReadMarked>(task: Task, kept: KeptReadMark): Task {
   const marked = markedAs(kept.mark, task, kept.at);
-  // SAFETY: the keys of a mark are the fields of `ReadMarked` it sets.
-  const keys = Object.keys(marked) as (keyof ReadMarked)[];
+  const keys = Struct.keys(marked);
 
   return keys.every((key) => task[key] === marked[key]) ? task : { ...task, ...marked };
 }
@@ -161,6 +172,12 @@ const REMINDERS = new WeakMap<object, InboxReminders>();
 /** No reminder set yet. */
 const NO_REMINDERS: InboxReminders = new Map();
 
+/** The reminders each run set on the fixture's Manager chat threads, by the store the run stages, each map replaced whole as one is set; a run under `-dueReminder true` starts with the staged thread's come due (`dueThreadReminders`). */
+const THREAD_REMINDERS = new WeakMap<object, ThreadReminders>();
+
+/** No thread's reminder set yet. */
+const NO_THREAD_REMINDERS: ThreadReminders = new Map();
+
 /** The Inbox read marks each fixture run made, by its store. */
 const INBOX_READ_MARKS = new WeakMap<object, InboxReadMarks>();
 
@@ -184,6 +201,32 @@ const SETUP_OWED = new WeakSet<object>();
 
 /** The runs whose account stands with its Inbox turned off, as `-inboxOff true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
 const INBOX_OFF = new WeakSet<object>();
+
+/** The runs whose account stands with the Inbox feed experiment on, as `-inboxFeed true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const INBOX_FEED_ON = new WeakSet<object>();
+
+/** The runs that list more automations than a screen holds, as `-longLists true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const LONG_LISTS = new WeakSet<object>();
+
+/** The automations a long list adds after the fixture's own, by id and name, each a copy of its first enabled workspace automation. */
+const LONG_LIST_AUTOMATIONS = [
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d01", name: "Triage new issues" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d02", name: "Tidy stale branches" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d03", name: "Bump dependencies" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d04", name: "Sweep flaky tests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d05", name: "Summarize support tickets" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d06", name: "Label pull requests" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d07", name: "Audit access keys" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d08", name: "Close answered questions" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d09", name: "Review open drafts" },
+  { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4d10", name: "Post the release notes" },
+] as const;
+
+/** How many threads each run landed on its feed while it stood, as `-landThreads true` asks, by the store each stages. */
+const LANDED_THREADS = new WeakMap<object, number>();
+
+/** The runs whose account holds the ChatGPT plan the usage-limit agent runs on, with its reset credits, as `-resetCredits true` asks, by the store each stages, since a stage after a press is asked with none of the launch's own. */
+const RESET_CREDITS = new WeakSet<object>();
 
 /** Where an account owed setup stands until it moves: its first step, set up for itself. */
 const SETUP_START = setupPlaceStored({ audience: SETUP_AUDIENCE.ME, at: 0 });
@@ -218,6 +261,12 @@ const QUEUES = new WeakMap<object, KeptQueues>();
 /** No queue changed yet. */
 const NO_QUEUES: KeptQueues = new Map();
 
+/** The view choices each run's account kept, by the store the run stages, each list replaced whole as one is kept. */
+const VIEW_CHOICES = new WeakMap<object, KeptViewChoices>();
+
+/** No view choice kept: the account's read, answered with none. */
+const NO_VIEW_CHOICES: KeptViewChoices = [];
+
 /** The read marks each run's screens set on the fixture's tasks, by the store the run stages. */
 const READ_MARKS = new WeakMap<object, KeptReadMarks>();
 
@@ -229,8 +278,7 @@ type StorePatch = Parameters<AppStateStore["update"]>[0];
 
 /** The slices of the document as staged that differ from the document as held, which is what the store is handed. */
 function stagedPatch(held: AppStateSnapshot, staged: AppStateSnapshot): StorePatch {
-  // SAFETY: the keys of a snapshot are its slices beside the window's facts and the version, which are the store's own to keep and are left out here.
-  const names = Object.keys(staged) as (keyof AppStateSnapshot)[];
+  const names = Struct.keys(staged);
 
   // SAFETY: each entry carries a slice's own name with the staged value of that slice.
   return Object.fromEntries(
@@ -275,6 +323,41 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
 }
 
+/** The fixture workspace's automations with a long list's after them, where the run asks it, so the Automations tab scrolls far enough to collapse its large title (`maestro/large-titles.yaml`). */
+function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
+  const automations = held[LIVE_READ.AUTOMATIONS];
+  const listed = automations?.[FIXTURE_IDS.WORKSPACE];
+  const rows = listed?.rows;
+  const model = rows?.find((row) => row.enabled && row.scope === AUTOMATION_SCOPE.WORKSPACE);
+
+  if (!longLists || rows === undefined || model === undefined) return held;
+  const added = LONG_LIST_AUTOMATIONS.map(({ id, name }) => ({ ...model, id, name }));
+
+  return {
+    ...held,
+    [LIVE_READ.AUTOMATIONS]: {
+      ...automations,
+      [FIXTURE_IDS.WORKSPACE]: { ...listed, rows: [...rows, ...added] },
+    },
+  };
+}
+
+/** The account's settings with the Inbox feed experiment on, where the run asks it, so the Inbox stands as the feed (`maestro/inbox-feed.yaml`). */
+function withInboxFeed(held: AppStateSnapshot, inboxFeed: boolean): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!inboxFeed || settings === undefined || settings.experiments[EXPERIMENT.INBOX_FEED] === true)
+    return held;
+
+  return {
+    ...held,
+    settings: {
+      ...settings,
+      experiments: { ...settings.experiments, [EXPERIMENT.INBOX_FEED]: true },
+    },
+  };
+}
+
 function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateSnapshot["network"] {
   if (!updateNeeded || held.network.updateNeeded === true) return held.network;
 
@@ -282,17 +365,23 @@ function stagedNetwork(held: AppStateSnapshot, updateNeeded: boolean): AppStateS
 }
 
 /**
- * The account's saved keys as the fixture holds them: read, with none saved,
- * so Talk in a new agent's sheet answers a press as an account with no
- * OpenAI key does; the slice held where no account is signed in.
+ * The account's saved keys as the fixture holds them: read, with no key
+ * saved, so Talk in a new agent's sheet answers a press as an account with
+ * no OpenAI key does, and no plan but, where `resetCredits`, the ChatGPT
+ * plan the usage-limit agent runs on, so its pause offers Use reset; the
+ * slice held where no account is signed in.
  */
-function stagedKeys(held: AppStateSnapshot): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
+function stagedKeys(
+  held: AppStateSnapshot,
+  resetCredits: boolean,
+): AppStateSnapshot[typeof LIVE_READ.PROVIDER_KEYS] {
   const accountId = signedInAccountId(held.account);
   const keys = held[LIVE_READ.PROVIDER_KEYS];
 
   if (accountId === undefined || keys[accountId]?.rows !== undefined) return keys;
+  const subscriptions = resetCredits ? [fixtureResetPlan(Date.now())] : [];
 
-  return { ...keys, [accountId]: { rows: { keys: [], subscriptions: [] } } };
+  return { ...keys, [accountId]: { rows: { keys: [], subscriptions } } };
 }
 
 /** The messages to an agent the run sent, by the agent, in the order sent: on their way where the run took them, and left unanswered where `-refuseWrites` refused them, kept as the host keeps a refused line. */
@@ -345,6 +434,14 @@ function keepChatSend(
 
   KEPT_CHAT.set(state, new Map(held).set(sent.agentId, [...rows, row]));
   stageFixture(state);
+}
+
+/** Lays the document again once the run took a reaction to a Manager chat's message, which the fixture keeps for the run (`@repo/host/fixture-inbox`), so the chat stands with it as its next read would carry it; nothing for any other act. */
+function keepChatReaction(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind === ACT_KIND.AGENTS_CHAT_REACT) stageFixture(state);
 }
 
 /** The document with each message the run sent a Manager's chat standing as the newest of its rows, as the chat's next read carries it. */
@@ -435,6 +532,39 @@ function keepSend(
   return true;
 }
 
+/** How many changes each run's streamed turn has made, by the store the run stages (`-streamTurn`). */
+const STREAMED_CHANGES = new WeakMap<object, number>();
+
+/**
+ * Starts the release Manager's turn streaming once its page first follows
+ * its transcript, where the launch asks it (`-streamTurn <ms>`, `every`): the
+ * Manager held at work and its turn moved one change every that many
+ * milliseconds, each laid over the document as the host lays a delta, for
+ * the rest of the run (`scripts/working-manager.sh`); nothing for any other
+ * act, or once it streams.
+ */
+function streamTurn(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+  every: number | undefined,
+): void {
+  if (every === undefined || act.kind !== ACT_KIND.AGENTS_TRANSCRIPT || STREAMED_CHANGES.has(state))
+    return;
+  const read = act.payload;
+
+  if (!("agentId" in read) || read.agentId !== STREAMED_AGENT_ID) return;
+  STREAMED_CHANGES.set(state, 0);
+  const held = CHOICES.get(state) ?? NO_CHOICES;
+  // Note that the status is laid over what the run already chose of the Manager, as `keepChoice` lays a change, so its model or face stands.
+  const change = { ...held.get(STREAMED_AGENT_ID), ...STREAMED_AGENT_CHANGE };
+  CHOICES.set(state, new Map(held).set(STREAMED_AGENT_ID, change));
+
+  setInterval(() => {
+    STREAMED_CHANGES.set(state, (STREAMED_CHANGES.get(state) ?? 0) + 1);
+    stageFixture(state);
+  }, every);
+}
+
 /**
  * Lays the fixture profile's data over the host's document; nothing in a
  * live run. Where `updateNeeded`, as `-updateNeeded true` asks, the network
@@ -443,7 +573,15 @@ function keepSend(
  * Where `machineAsk`, as `-machineAsk true` asks, the run holds an ask of
  * Ada's MacBook for an agent's command from then on (`maestro/machine-ask.yaml`).
  * Where `inboxOff`, as `-inboxOff true` asks, the account reads its Inbox
- * turned off until the run turns it on (`maestro/inbox-off.yaml`).
+ * turned off until the run turns it on (`maestro/inbox-off.yaml`). Where
+ * `resetCredits`, as `-resetCredits true` asks, the account holds the
+ * ChatGPT plan the usage-limit agent runs on (`maestro/agent-usage-limit.yaml`).
+ * Where `inboxFeed`, as `-inboxFeed true` asks, the account has the Inbox
+ * feed experiment on (`maestro/inbox-feed.yaml`). Where `dueReminder`, as
+ * `-dueReminder true` asks, the staged Manager thread's reminder stands come
+ * due on the account's question in it (`maestro/message-reminder.yaml`).
+ * Where `longLists`, as `-longLists true` asks, the workspace lists more
+ * automations than a screen holds (`maestro/large-titles.yaml`).
  */
 export function stageFixture(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
@@ -451,12 +589,25 @@ export function stageFixture(
   machineAsk = false,
   setupOwed = false,
   inboxOff = false,
+  resetCredits = false,
+  inboxFeed = false,
+  dueReminder = false,
+  longLists = false,
 ): void {
+  if (dueReminder && !THREAD_REMINDERS.has(state))
+    THREAD_REMINDERS.set(state, dueThreadReminders());
+
   if (machineAsk) MACHINE_ASKED.add(state);
 
   if (setupOwed) SETUP_OWED.add(state);
 
   if (inboxOff) INBOX_OFF.add(state);
+
+  if (resetCredits) RESET_CREDITS.add(state);
+
+  if (inboxFeed) INBOX_FEED_ON.add(state);
+
+  if (longLists) LONG_LISTS.add(state);
 
   const snapshot = state.snapshot();
 
@@ -489,12 +640,26 @@ export function stageFixture(
     MEMORY_WORDS.get(state) ?? NO_MEMORY_WORDS,
   );
 
-  const sendsKept = chatSentAppState(
-    sendsAppState(saved, KEPT_SENDS.get(state) ?? NO_KEPT_SENDS),
-    KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+  const sendsKept = threadRemindersAppState(
+    landedThreadsAppState(
+      chatSentAppState(
+        sendsAppState(
+          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+        ),
+        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+      ),
+      LANDED_THREADS.get(state) ?? 0,
+    ),
+    THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
 
-  const switched = inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES);
+  const landedRows = LANDED_ROWS.get(state) ?? NO_LANDED_ROWS;
+
+  const switched = landedRunsAppState(
+    inboxAutomationsAppState(sendsKept, SWITCHES.get(state) ?? NO_SWITCHES),
+    landedRows,
+  );
 
   const reminded = MACHINE_ASKED.has(state)
     ? machineAskAppState(switched, ANSWERED_ASKS.get(state) ?? NO_ANSWERED_ASKS)
@@ -507,14 +672,190 @@ export function stageFixture(
     READ_MARKS.get(state) ?? NO_READ_MARKS,
   );
 
+  const chosen = viewChoicesAppState(reminded, VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES);
+
   const staged = {
-    ...withInboxOff(withSetupOwed(reminded, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+    ...withLongLists(
+      withInboxFeed(
+        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+        INBOX_FEED_ON.has(state),
+      ),
+      LONG_LISTS.has(state),
+    ),
     tasks: listed.tasks,
     network: stagedNetwork(held, updateNeeded),
-    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox),
+    [LIVE_READ.PROVIDER_KEYS]: stagedKeys(inbox, RESET_CREDITS.has(state)),
   };
 
-  state.update(stagedPatch(held, staged), listed.lists);
+  const lists = landedTasksList(listed.lists, landedRows);
+  // Note that the tasks landed stand in the lists the next staging starts from, as staged ones, so it lays nothing over them again.
+  stagedLists.add(lists);
+  state.update(stagedPatch(held, staged), lists);
+}
+
+/**
+ * Lands one more thread on the run's feed and stages the document again, as
+ * the service's next read carries a thread posted while the reader reads
+ * (`-landThreads true`, `maestro/inbox-feed.yaml`).
+ */
+export function landThread(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  LANDED_THREADS.set(state, (LANDED_THREADS.get(state) ?? 0) + 1);
+  stageFixture(state);
+}
+
+/** When each row a run landed at the top of its Tasks list and its workspace's runs landed, first to last, as `-landRows true` asks, by the store each stages. */
+const LANDED_ROWS = new WeakMap<object, readonly number[]>();
+
+/** No row landed. */
+const NO_LANDED_ROWS: readonly number[] = [];
+
+/** The workspace's runs with the rows landed laid over them, by the runs they were laid over, so a staging that lands nothing new hands the very rows again and the document settles. */
+const LANDED_RUNS = new WeakMap<
+  object,
+  { readonly landed: readonly number[]; readonly rows: readonly AutomationWorkspaceRun[] }
+>();
+
+/** The id of the `n`th row a run landed of a kind, the task's or the run's, in the fixture's own range. */
+function landedRowId(kind: number, n: number): string {
+  return `1a4d5e6f-7a8b-4c9d-8${String(kind)}00-${n.toString(16).padStart(12, "0")}`;
+}
+
+/** What the kind of a landed task's id says. */
+const LANDED_TASK = 1;
+
+/** What the kind of a landed run's id says. */
+const LANDED_RUN = 2;
+
+/**
+ * The task list with `count` tasks landed at its top, each a copy of its
+ * most active task with no parent, as active as the moment it landed, so
+ * the Tasks list draws it first in that task's group; the very list where
+ * none landed. Tasks landed before stand once, as their staging keeps them.
+ */
+function landedTasksList(lists: TaskListParts, landedAt: readonly number[]): TaskListParts {
+  const count = landedAt.length;
+
+  if (count === 0) return lists;
+  const ids = Array.from({ length: count }, (_, n) => landedRowId(LANDED_TASK, count - 1 - n));
+
+  // Note that a list already headed by every task landed, in order, is handed back as it is, so a staging that lands nothing new settles.
+  if (ids.every((id, at) => lists.tasks[at]?.id === id)) return lists;
+  const landedIds = new Set(ids);
+  const kept = lists.tasks.filter((task) => !landedIds.has(task.id));
+
+  const base = kept
+    .filter((task) => task.parentTaskId === undefined)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt)[0];
+
+  if (base === undefined) return lists;
+  const { pinnedAt: _pinnedAt, pinPosition: _pinPosition, number: _number, ...copied } = base;
+
+  const landed = ids.map((id, n) => {
+    const at = landedAt[count - 1 - n] ?? base.updatedAt;
+
+    return {
+      ...copied,
+      id,
+      name: `Landed task ${String(count - n)}`,
+      createdAt: at,
+      updatedAt: at,
+    };
+  });
+
+  return { ...lists, tasks: [...landed, ...kept] };
+}
+
+/** The document with the runs landed at `landedAt` at the top of the fixture workspace's runs, each a copy of its newest, fired as it landed; the very document where none landed, and the very rows where none landed since. */
+function landedRunsAppState(
+  state: AppStateSnapshot,
+  landedAt: readonly number[],
+): AppStateSnapshot {
+  const held = state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS];
+  const runs = held[FIXTURE_IDS.WORKSPACE]?.rows;
+  const newest = runs?.[0];
+  const count = landedAt.length;
+
+  if (count === 0 || runs === undefined || newest === undefined) return state;
+  const kept = LANDED_RUNS.get(runs);
+
+  const rows =
+    kept?.landed === landedAt
+      ? kept.rows
+      : [
+          ...landedAt
+            .map((at, n) => ({ ...newest, id: landedRowId(LANDED_RUN, n), firedAt: at }))
+            .toReversed(),
+          ...runs,
+        ];
+
+  LANDED_RUNS.set(runs, { landed: landedAt, rows });
+
+  return {
+    ...state,
+    [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: { ...held, [FIXTURE_IDS.WORKSPACE]: { rows } },
+  };
+}
+
+/**
+ * Lands one more row at the top of the run's Tasks list and of its
+ * workspace's runs, and stages the document again, as the service's next
+ * read carries a task worked on and a run fired while the reader reads
+ * further down (`-landRows true`, `maestro/lists-new-above.yaml`).
+ */
+export function landRows(state: Pick<AppStateStore, "snapshot" | "taskList" | "update">): void {
+  LANDED_ROWS.set(state, [...(LANDED_ROWS.get(state) ?? NO_LANDED_ROWS), Date.now()]);
+  stageFixture(state);
+}
+
+/** What a Manager says, in turn, as a run lands its messages in its chat (`-landManagerChat true`). */
+const LANDED_CHAT_WORDS = [
+  "**Checks:** all green on the release branch.",
+  "**Notarized:** the DMG passed Apple's check.",
+  "**Published:** the update manifest is live.",
+] as const;
+
+/**
+ * Lands one more message of each Manager whose chat the run holds, written
+ * by the Manager as the newest of its rows, and stages the document again,
+ * as the service's next read carries a message the Manager sent while the
+ * reader reads (`-landManagerChat true`, `maestro/manager-chat-new-below.yaml`).
+ */
+export function landManagerMessage(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+): void {
+  const chats = state.snapshot()[LIVE_READ.MANAGER_CHAT];
+  const held = KEPT_CHAT.get(state) ?? NO_KEPT_CHAT;
+  const kept = new Map(held);
+
+  for (const [agentId, chat] of Object.entries(chats)) {
+    const said = chat?.rows?.messages.find(
+      (message) => message.authorKind === MANAGER_CHAT_AUTHOR.AGENT,
+    );
+
+    if (said === undefined) continue;
+    const rows = kept.get(agentId) ?? [];
+    const at = rows.length;
+
+    kept.set(agentId, [
+      ...rows,
+      {
+        ...said,
+        id: `fixture-landed-${String(at)}`,
+        clientKey: `fixture-landed-${String(at)}`,
+        seq: SENT_CHAT_SEQ + at,
+        text: LANDED_CHAT_WORDS[at % LANDED_CHAT_WORDS.length] ?? "",
+        attachments: [],
+        threadRoot: null,
+        turnId: null,
+        lineId: null,
+        createdAt: Date.now(),
+        editedAt: null,
+      },
+    ]);
+  }
+
+  KEPT_CHAT.set(state, kept);
+  stageFixture(state);
 }
 
 /**
@@ -607,6 +948,18 @@ function keepReminder(
   stageFixture(state);
 }
 
+/** Keeps a reminder the fixture took on a Manager chat thread, set on one of its messages or the whole thread, or cleared, and lays it over the threads read at once, as the host draws one; nothing for any other act. */
+function keepThreadReminder(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): void {
+  if (act.kind !== ACT_KIND.AGENTS_REMIND_THREAD) return;
+  const { thread, until, messageId } = act.payload;
+  const held = THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS;
+  THREAD_REMINDERS.set(state, new Map(held).set(thread, { until, messageId }));
+  stageFixture(state);
+}
+
 /**
  * Keeps a read mark the fixture took, Mark as read or unread or the read an
  * open sends, and lays it over the document at once, as the host draws one;
@@ -623,6 +976,25 @@ function keepReadMark(
   const { taskId, readMark } = act.payload;
   const kept: KeptReadMark = { mark: readMark, at: Date.now() };
   READ_MARKS.set(state, new Map(READ_MARKS.get(state) ?? NO_READ_MARKS).set(taskId, kept));
+  stageFixture(state);
+
+  return true;
+}
+
+/**
+ * Keeps a view choice the fixture took, kept or forgotten, and lays the
+ * account's choices over the document at once, as the host draws a live
+ * one; nothing for any other act. Note that the fixture answers the write
+ * itself, since a run with no service never reads the account's choices,
+ * so the host's own drawing of it never reached the document and the
+ * Inbox's scope never moved.
+ */
+function keepViewChoice(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): boolean {
+  if (act.kind !== ACT_KIND.VIEW_CHOICE_WRITE) return false;
+  VIEW_CHOICES.set(state, viewChoicesKept(VIEW_CHOICES.get(state) ?? NO_VIEW_CHOICES, act.payload));
   stageFixture(state);
 
   return true;
@@ -747,6 +1119,15 @@ function olderRead(
   return answer;
 }
 
+/** Stages the document again once the run answered a page of the account's older Inbox items, or a place's search of them, which the staged Inbox then holds past its feed (`inboxAppState`), as the panel's run stages its own again (`tasks-fixture-loader.ts`); nothing for any other act. */
+function keepInboxPastFeed(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  kind: PortActKind,
+): void {
+  if (kind === ACT_KIND.AGENTS_INBOX_OLDER_PAGE || kind === ACT_KIND.AGENTS_INBOX_SEARCH)
+    stageFixture(state);
+}
+
 /** What GitHub says of a pull request change the fixture refuses, as it words a merge it will not make. */
 const PULL_REQUEST_REFUSED_WORDS = "Pull Request is not mergeable";
 
@@ -853,7 +1234,9 @@ function memberAt<Member>(
  * window's side, and every other act sent to the host. The invitations
  * agent's older page is read as the service would read it, though its first
  * read is not heard back, so a flow sees Try again, and the next lays the
- * page before the transcript's first message. Note that a thread's read
+ * page before the transcript's first message. A page of the account's
+ * older Inbox items stages the document again, so the Inbox's All lists it
+ * past the feed. Note that a thread's read
  * mark and a task's each move their row's dot (`keepInboxReadMark`,
  * `keepReadMark`), and a change to one of the
  * fixture's pull requests moves it on the document of `state`, as GitHub
@@ -865,9 +1248,13 @@ function memberAt<Member>(
  * and a change to its queue moves the queue there, a Stop pausing it, so a
  * flow may move a queued message and Resume, and a description comment
  * thread started, replied to, resolved, or reopened stands so on its task's
- * comments there (`keepCommentThread`).
+ * comments there (`keepCommentThread`), and a view choice kept or forgotten,
+ * such as the Inbox's scope, stands so on the account's choices there
+ * (`keepViewChoice`).
  * Where `refusesWrites`, the writes `REFUSED_WRITES` names are refused
  * before anything else answers them, so a flow sees the failure notice.
+ * Where `streamEvery` is given, the release Manager's turn streams a change
+ * every that many milliseconds once its page follows it (`streamTurn`).
  */
 export function fixtureActs(
   acts: ActPortClient,
@@ -875,6 +1262,7 @@ export function fixtureActs(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   refusesWrites = false,
   mediaOrigin?: string,
+  streamEvery?: number | undefined,
 ): ActPortClient {
   return new Proxy(acts, {
     get(target, kind) {
@@ -902,11 +1290,14 @@ export function fixtureActs(
         const startRefused = refusesWrites ? startRefusedOnce(state, act) : undefined;
 
         if (startRefused !== undefined) return Promise.resolve(startRefused);
+        streamTurn(state, act, streamEvery);
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
+
+        if (keepViewChoice(state, act)) return Promise.resolve({});
 
         const remote = remoteRecording(mediaOrigin, act);
 
@@ -921,6 +1312,7 @@ export function fixtureActs(
         if (staged === undefined) return sent.call(target, payload, ...rest);
         keepMove(state, act);
         keepReminder(state, act);
+        keepThreadReminder(state, act);
         keepInboxReadMark(state, act);
         keepChoice(state, act);
         keepQueue(state, act);
@@ -929,10 +1321,12 @@ export function fixtureActs(
         keepMachineAnswer(state, act);
         keepSentReply(state, act, staged.answer);
         keepCommentThread(state, act.kind, staged.answer);
+        keepInboxPastFeed(state, act.kind);
         // Note that a message the run took stands in its agent's transcript on its way, as a sent line does until its row lands, since nothing the run stages moves.
         keepSend(state, act, false);
         // Note that a message the run took for a Manager's chat lands as its row at once, a reply in its thread's, as the chat's next read carries it.
         keepChatSend(state, act);
+        keepChatReaction(state, act);
 
         return Promise.resolve(staged.answer);
       };

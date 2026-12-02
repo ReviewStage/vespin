@@ -23,13 +23,17 @@ import { type SettingsView, settingsViewNamed } from "@repo/settings/settings-vi
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { useAdminView } from "./admin/admin-route.js";
 import type { AdminView } from "./admin/routing.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { useAutomationsPlace } from "./automations-route.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type InboxRoute, useInboxRoute } from "./inbox-route.js";
 import { automationsQuery } from "./live-reads.js";
 import { placeParamsOf } from "./places/place-params.js";
 import { type PersonLanding, useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
+// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, routedPlaceOf, useWindowPlace } from "./places/routed-places.js";
 import { useRouteAccess } from "./route-gates.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./tasks/automations-place.js";
@@ -214,8 +218,6 @@ export interface RoutedViews {
   readonly automations: AutomationsPlace | undefined;
   /** The name of the automation whose page stands, once its workspace's automations are read; none on any other page. */
   readonly automationName: string | undefined;
-  /** Whether the Merge queue page stands. */
-  readonly mergeQueue: boolean;
   /** Whether the Inbox stands, the item chosen in it as its address names it, of whichever workspace (`listedInboxChoice`), and the task its list is narrowed to. */
   readonly inbox: Pick<InboxRoute, "open" | "chosen" | "narrowed">;
   /** The Admin view standing, none while Admin does not stand. */
@@ -231,7 +233,6 @@ export function useRoutedViews(): RoutedViews {
   const automations = useAutomationsPlace();
   const here = useWindowPlace();
   const access = useRouteAccess();
-  const mergeQueue = here.place === ROUTED_PLACE.MERGE_QUEUE;
   const inbox = useInboxRoute();
   const admin = useAdminView();
   const { place } = automations;
@@ -253,7 +254,6 @@ export function useRoutedViews(): RoutedViews {
     person: { userId, name, workspace },
     automations: automations.open ? place : undefined,
     automationName: editing === undefined ? undefined : automationName,
-    mergeQueue,
     inbox: { open: inbox.open, chosen: inbox.chosen, narrowed: inbox.narrowed },
     admin: here.place === ROUTED_PLACE.ADMIN ? admin : undefined,
     settings:

@@ -23,12 +23,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import { WINDOW_READ } from "@repo/host/read-window";
-import { eq } from "@tanstack/react-db";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useHostActs, useTaskListCollections, useTaskListRow } from "../host/host-provider.js";
-import { useWindow } from "../host/use-window.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useTaskRow, useTaskWindowRead } from "./task-windows.js";
 
 /** The key a number's find is held under, by the account, the workspace and the number. */
 const TASK_BY_NUMBER_QUERY = "task-by-number";
@@ -85,12 +85,10 @@ function selectAccountId(state: AppStateSnapshot): string | undefined {
  * three times over in the commit its push waited on.
  */
 export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskNamed[] {
-  const { tasks } = useTaskListCollections();
-
   const number =
     named === undefined ? undefined : taskNumberOf({ kind: LINK_DESTINATION.TASK, taskId: named });
 
-  const byId = useTaskListRow(tasks, number === undefined ? named : undefined);
+  const byId = useTaskRow(number === undefined ? named : undefined);
   const byIdId = byId?.id;
   const byIdWorkspace = byId?.workspaceId;
 
@@ -102,19 +100,20 @@ export function useHeldTasksNamed(named: string | undefined): readonly HeldTaskN
     [byIdId, byIdWorkspace],
   );
 
-  const read = useWindow((q) =>
-    number === undefined
-      ? undefined
-      : q
-          .from({ task: tasks })
-          .where(({ task }) => eq(task.number, number))
-          .orderBy(({ task }) => task.createdAt, "desc")
-          .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" })
-          .select(({ task }) => ({ id: task.id, workspaceId: task.workspaceId })),
+  const read = useTaskWindowRead(
+    number === undefined ? undefined : { kind: TASK_WINDOW.NUMBERS, numbers: [number] },
   );
 
   // Note that only a settled read names a number's tasks, since one rebuilt for another number holds the last number's rows until it answers, and a route must never open one of those.
-  const data = read.status === WINDOW_READ.ROWS && read.settled ? read.rows : NONE_NAMED;
+  const settled = read.status === WINDOW_READ.ROWS && read.settled ? read.rows : undefined;
+
+  const data = useMemo(
+    () =>
+      settled === undefined
+        ? NONE_NAMED
+        : settled.map((task) => ({ id: task.id, workspaceId: task.workspaceId })),
+    [settled],
+  );
 
   return number === undefined ? heldById : data;
 }

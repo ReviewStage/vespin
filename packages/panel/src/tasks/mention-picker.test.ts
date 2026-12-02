@@ -16,8 +16,7 @@ import { TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
 import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { EXPERIMENT } from "@repo/settings";
-import { experimentsOn } from "@repo/settings/testing";
+import { NO_EXPERIMENTS } from "@repo/settings";
 import { holdExits } from "@repo/ui/testing/held-exits";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -80,7 +79,7 @@ function mounted(chosen: MentionNode[] = []) {
     act(() =>
       root?.render(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           createElement(Activity, { mode, children: createElement(Picker) }),
         ),
       ),
@@ -158,7 +157,7 @@ test("an @ list closed with Escape stays drawn, inert, with its rows while it fa
 });
 
 test("a row read late above the highlighted one moves it down, and Enter still writes the row that was highlighted", async () => {
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  handState(NO_EXPERIMENTS, {
     tasks: {
       ...IDLE_TASKS_VIEW,
       workspaces: [workspace("workspace-acme", "Acme", "acme")],
@@ -235,9 +234,7 @@ async function mountedOnDescription(chosen: MentionNode[]) {
   const page = document.createElement("div");
   document.body.append(page);
   root = createRoot(page);
-  act(() =>
-    root?.render(withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), createElement(Picker))),
-  );
+  act(() => root?.render(withExperiments(NO_EXPERIMENTS, createElement(Picker))));
   await act(async () => {
     for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
   });
@@ -285,7 +282,7 @@ const task = (id: string, workspaceId: string, number: number, name: string) => 
 });
 
 test("on a plan, a task's key typed whole leads the @ list with that task, its key beside it, a pick written as its mention; the plan's own key leads with the plan, and another workspace's tasks are not offered", async () => {
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  handState(NO_EXPERIMENTS, {
     tasks: {
       ...IDLE_TASKS_VIEW,
       workspaces: [
@@ -352,7 +349,7 @@ test("on a plan, a Done task the window lists not is asked of the service as the
     tasks,
   });
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS), { tasks: view(listed) });
+  handState(NO_EXPERIMENTS, { tasks: view(listed) });
   const reads = handHostReads({});
   const { picker, page } = await mountedOnDescription([]);
 
@@ -479,7 +476,7 @@ test("on a plan, the workspace's Inbox threads are found by their title, the pla
   act(() =>
     boxRoot.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(MentionNodeChip, {
           mention: picked,
           doors: {

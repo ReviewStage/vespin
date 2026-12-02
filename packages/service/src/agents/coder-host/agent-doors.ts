@@ -66,6 +66,12 @@ import {
   type PullRequestToolResult,
   pullRequestRejected,
 } from "./pull-request.js";
+import {
+  EVIDENCE_WORDS,
+  type EvidenceToolResult,
+  evidenceRejected,
+  postPullRequestEvidence,
+} from "./pull-request-evidence.js";
 import type { SummaryModelOf } from "./replay-summary.js";
 import { runShowMedia, type ShowMediaChat } from "./show-media.js";
 
@@ -230,7 +236,6 @@ const pdfElsewhere: PdfWrite = () =>
 export function runAgentLookAtPicture(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
-  descriptionsOn: boolean,
   sandbox: InboxSandboxDoor,
 ): Effect.Effect<PictureLookResult, never, DatabaseServices> {
   return Effect.gen(function* () {
@@ -243,9 +248,6 @@ export function runAgentLookAtPicture(
     const taskId = lookedTaskOf(input);
 
     if (taskId === undefined) return pictureNotLooked(PICTURE_LOOK_REFUSAL.UNREADABLE);
-
-    // A description's picture is none an agent is told of where its workspace has Task descriptions off.
-    if (!descriptionsOn) return pictureNotLooked(PICTURE_LOOK_REFUSAL.ELSEWHERE);
 
     // The address names its task by id, so the only miss is a task out of the agent's workspace.
     const task = yield* agentTaskOf(admitted, found.success, taskId, {
@@ -289,17 +291,35 @@ export function runAgentOpenPullRequest(
   );
 }
 
+/** Writes the How I checked this section of the agent's pull request (`pull-request-evidence.ts`), with the pictures it showed. */
+export function runAgentPostPullRequestEvidence(
+  admitted: AdmittedConversation,
+  input: UnparsedWireValue,
+): Effect.Effect<EvidenceToolResult, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
+  return Effect.gen(function* () {
+    const found = yield* agentOfConversation(admitted);
+
+    if (Result.isFailure(found)) return evidenceRejected(found.failure);
+
+    // Note that the catalog refuses the call of an agent with no repository at its `REPOSITORY` gate (`../tool-catalog/gates.ts`), so this only narrows the row it read since.
+    if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
+
+    return yield* postPullRequestEvidence(admitted.target, found.success, input);
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE))),
+  );
+}
+
 /**
  * Runs one call of a comment tool (`tasks/comment-tools.ts`) on the description of
  * the task it names, or one of its pages, in the agent's workspace, as the
- * member whose turn it is, written under the agent; the description's threads only
- * where the agent's standing has Task descriptions open, as its workspace has them (`../tool-catalog/gates.ts`).
+ * member whose turn it is, written under the agent.
  */
 export function runAgentComment(
   admitted: AdmittedConversation,
   name: CommentToolName,
   input: UnparsedWireValue,
-  descriptionsOn: boolean,
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentOfConversation(admitted);
@@ -324,8 +344,7 @@ export function runAgentComment(
       agentId,
     } as const;
 
-    // A page's threads stand whatever the workspace's Task descriptions; the description's are left out while it is off.
-    return yield* runCommentTool(name, { taskId: task.success, writer, descriptionsOn }, input);
+    return yield* runCommentTool(name, { taskId: task.success, writer }, input);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(commentToolRejected(COMMENT_TOOL_REFUSAL.UNAVAILABLE))),

@@ -1,4 +1,4 @@
-// skill.tsx -- one installed skill's page under Settings' Skills, as the panel's Open shows it: its SKILL.md's frontmatter keys, then its body as Markdown, and the files beside it, read once as the page opens.
+// skill.tsx -- one installed skill's page under Settings' Skills, as the panel's Open shows it: its SKILL.md's frontmatter keys, then its body as Markdown, and the files beside it, read each time the page comes into view, with Edit in the bar where the reader may change it.
 
 import type { InstalledSkillContent } from "@repo/features/installed-skill-route-wire";
 import { formatBytes } from "@repo/features/number-format";
@@ -6,11 +6,12 @@ import { readSkillFile, SKILL_KEY } from "@repo/features/skill-file";
 import { fencedSkillFile, SKILLS_LINE } from "@repo/features/skills-settings-words";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen } from "@repo/ui-native";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { EmptyState, GLYPH, MarkdownPage, SCREEN_GROUND, Screen, useColors } from "@repo/ui-native";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { useHostActs } from "../../../host/host-provider.js";
 import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
+import { EDITABLE, SETTINGS_ROUTE } from "../../../settings-button.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
@@ -79,45 +80,71 @@ const READING_UNNAMED = readingWords("the skill");
 const NO_BAR_TITLE = "";
 
 export default function SkillScreen() {
-  const { skill = "", name = "" } = useLocalSearchParams<{ skill: string; name: string }>();
+  const {
+    skill = "",
+    name = "",
+    editable,
+  } = useLocalSearchParams<{ skill: string; name: string; editable?: string }>();
+
+  const colors = useColors();
+  const router = useRouter();
   const acts = useHostActs();
   const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
   const [read, setRead] = useState<SkillRead>({ kind: SKILL_READ.READING });
   const [round, setRound] = useState(0);
 
-  // Note that a skill's files change only by a new install, so the page reads them once as it opens, and again only on Try again.
-  useEffect(() => {
-    let held = true;
-    acts[ACT_KIND.INSTALLED_SKILLS_READ]({ skillId: skill })
-      .then((answer) => {
-        if (held)
-          setRead(
-            "failure" in answer
-              ? { kind: SKILL_READ.FAILED }
-              : { kind: SKILL_READ.READ, content: answer },
-          );
-      })
-      .catch((cause: unknown) => {
-        console.error("The skill was not read.", cause);
+  // Note that the page reads the skill each time it comes into view, so one saved from its Edit draws as saved on the way back, and again on Try again.
+  useFocusEffect(
+    useCallback(() => {
+      let held = true;
+      acts[ACT_KIND.INSTALLED_SKILLS_READ]({ skillId: skill })
+        .then((answer) => {
+          if (held)
+            setRead(
+              "failure" in answer
+                ? { kind: SKILL_READ.FAILED }
+                : { kind: SKILL_READ.READ, content: answer },
+            );
+        })
+        .catch((cause: unknown) => {
+          console.error("The skill was not read.", cause);
 
-        if (held) setRead({ kind: SKILL_READ.FAILED });
-      });
+          if (held) setRead({ kind: SKILL_READ.FAILED });
+        });
 
-    return () => {
-      held = false;
-    };
-  }, [acts, skill, round]);
+      return () => {
+        held = false;
+      };
+    }, [acts, skill, round]),
+  );
+
+  // Note that the page is headed by the name its file says, so a skill renamed from Edit is headed by its new one.
+  const shownName =
+    read.kind === SKILL_READ.READ
+      ? readSkillFile(read.content.skillFile)?.keys.get(SKILL_KEY.NAME)?.trim() || name
+      : name;
 
   return (
     <>
       <Stack.Screen options={{ title: NO_BAR_TITLE }} />
+      {editable === EDITABLE ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            tintColor={colors.TEXT}
+            onPress={() => router.push({ pathname: SETTINGS_ROUTE.SKILL_EDIT, params: { skill } })}
+          >
+            {SKILLS_LINE.EDIT}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       <Screen ground={SCREEN_GROUND.GROUPED}>
         {read.kind === SKILL_READ.READ ? (
-          <MarkdownPage title={name} words={skillWords(read.content)} onOpenLink={openLink} />
+          <MarkdownPage title={shownName} words={skillWords(read.content)} onOpenLink={openLink} />
         ) : read.kind === SKILL_READ.FAILED ? (
           <EmptyState
             title={SKILLS_LINE.VIEW_FAILED}
             symbol={GLYPH.FAILED}
+            readFailed
             retry={() => {
               setRead({ kind: SKILL_READ.READING });
               setRound((each) => each + 1);

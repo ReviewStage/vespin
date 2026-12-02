@@ -9,6 +9,10 @@ import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { listAgentBrowserTabs } from "@repo/database/models/agent-browser-tabs";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { DESCRIPTION_ATTACHMENT_KEEP } from "@repo/database/models/description-attachments";
+import {
+  readManagerChatPage,
+  writeManagerChatMessage,
+} from "@repo/database/models/manager-chat-messages";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -18,7 +22,8 @@ import {
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { conversations, turns } from "@repo/database/schemas/storage";
+import { inboxItem } from "@repo/database/schemas/inbox";
+import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import {
@@ -31,6 +36,7 @@ import { AGENT_KIND, AGENT_MACHINE, AGENT_PAYER, type AgentKind } from "@repo/fe
 import { BROWSER_AGENT_ACTION } from "@repo/features/browser-agent-actions";
 import { descriptionAttachmentAddress } from "@repo/features/description-attachment-link";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PICTURE_MEDIA_TYPE, PICTURE_TYPE, type Picture } from "@repo/features/picture-wire";
@@ -45,7 +51,7 @@ import {
   type WireBoundaryInput,
 } from "@repo/wire";
 import { webmBytes } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { Base64 } from "effect/encoding";
 import { type HttpClient, HttpRouter } from "effect/http";
@@ -91,6 +97,7 @@ import {
   runAgentEditDescription,
   runAgentLookAtPicture,
   runAgentOpenPullRequest,
+  runAgentPostPullRequestEvidence,
   runAgentShowMedia,
   runAgentShowPage,
 } from "../coder-host/agent-doors.js";
@@ -156,7 +163,6 @@ const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogApiHost: undefined,
   posthogProjectApiKey: undefined,
   posthogIngestHost: undefined,
-  posthogDistinctIdKey: undefined,
   cronSecret: undefined,
   githubWebhookSecret: undefined,
   providerKeyEncryptionKeys: undefined,
@@ -492,10 +498,6 @@ const slackBotConnected = (agent: { readonly userId: string; readonly organizati
     });
   });
 
-/** Turns Task descriptions on for the workspace an agent's starter starts its tasks in, whose agents are offered the description's tools only then. */
-const descriptionsOn = (userId: string) =>
-  experimentInTestWorkspace(userId, EXPERIMENT.DESCRIPTIONS);
-
 /** The Slack tools, offered only where the agent's workspace connected the Slack bot. */
 const SLACK_TOOLS = [
   "list_slack_channels",
@@ -546,6 +548,7 @@ const SERVED_TOOLS = [
   "inbox_read_thread",
   "inbox_withdraw_ask",
   "open_pull_request",
+  "post_pull_request_evidence",
   "edit_description",
   "look_at_picture",
   "show_media",
@@ -559,6 +562,9 @@ const SERVED_TOOLS = [
   "browser",
   "list_ports",
   "share_port",
+  "read_sandbox_setup",
+  "edit_sandbox_setup",
+  "edit_run_action",
 ] as const;
 
 type ServedTool = (typeof SERVED_TOOLS)[number];
@@ -573,7 +579,7 @@ type DirectCall = (
 const commentTool =
   (name: CommentToolName): DirectCall =>
   (admitted, input) =>
-    runAgentComment(admitted, name, input, true);
+    runAgentComment(admitted, name, input);
 
 /**
  * Each tool's own door, called directly as the catalog calls it: the server's answer to
@@ -586,7 +592,14 @@ const DOOR_OF: Readonly<
   Record<
     Exclude<
       ServedTool,
-      "run_on_mac" | "browser" | "list_ports" | "share_port" | (typeof AGENT_TOOLS)[number]
+      | "run_on_mac"
+      | "browser"
+      | "list_ports"
+      | "share_port"
+      | "read_sandbox_setup"
+      | "edit_sandbox_setup"
+      | "edit_run_action"
+      | (typeof AGENT_TOOLS)[number]
     >,
     DirectCall
   >
@@ -599,8 +612,9 @@ const DOOR_OF: Readonly<
   inbox_withdraw_ask: (admitted, input) =>
     runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
   open_pull_request: (admitted, input) => runAgentOpenPullRequest(admitted, input),
+  post_pull_request_evidence: (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
   edit_description: (admitted, input) => runAgentEditDescription(admitted, input, 0, NO_SANDBOX),
-  look_at_picture: (admitted, input) => runAgentLookAtPicture(admitted, input, true, NO_SANDBOX),
+  look_at_picture: (admitted, input) => runAgentLookAtPicture(admitted, input, NO_SANDBOX),
   show_media: (admitted, input) => runAgentShowMedia(admitted, input, NO_SANDBOX),
   show_page: (admitted, input) => runAgentShowPage(admitted, input, NO_SANDBOX),
   read_comments: commentTool("read_comments"),
@@ -626,6 +640,18 @@ const HARNESS_TOOLS = [
   "web_search",
   "read_web_page",
 ] as const;
+
+/** A repository's setup script as the cloud setup tools answer it. */
+interface Setup {
+  readonly repository: string;
+  readonly script: string;
+}
+
+/** A repository's run actions as the cloud setup tools answer them. */
+interface RunActions {
+  readonly repository: string;
+  readonly actions: readonly { readonly command: string }[];
+}
 
 /** A tool's result as the server answers it, its first block's JSON. */
 function firstJson<Called extends object>(called: Called) {
@@ -804,12 +830,10 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
         yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.REPLY_BUTTONS);
-        yield* descriptionsOn(agent.userId);
         yield* slackBotConnected(agent);
         const client = yield* connected(fetch, agent.bearer);
 
@@ -825,8 +849,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
           agent: Option.none(),
           open: new Set<ToolGate>([TOOL_GATE.SLACK]),
           experiments: {
-            descriptionsOn: true,
-            memoryOn: true,
             replyButtonsOn: true,
             computerUseOn: true,
             inboxOn: true,
@@ -844,7 +866,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list names no task description or memory in any tool's words or input where the agent's workspace has every experiment off",
+    "tools/list names no suggestion in any tool's words or input where the agent's workspace has every experiment off",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -860,12 +882,18 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
   it.effect.each([
     {
-      why: "in no repository, the checkout's",
+      why: "in no repository, the checkout's and the cloud setup's",
       agent: agentInNoRepositoryWithBearer,
-      withheld: ["open_pull_request"],
+      withheld: [
+        "open_pull_request",
+        "post_pull_request_evidence",
+        "read_sandbox_setup",
+        "edit_sandbox_setup",
+        "edit_run_action",
+      ],
     },
     {
-      why: "on a device, the browser and the sandbox's ports",
+      why: "on a device, the browser, the sandbox's ports, and the cloud setup",
       agent: Effect.gen(function* () {
         const agent = yield* agentWithBearer;
         yield* Database.use((db) =>
@@ -877,7 +905,14 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
         return agent;
       }),
-      withheld: ["browser", "list_ports", "share_port"],
+      withheld: [
+        "browser",
+        "list_ports",
+        "share_port",
+        "read_sandbox_setup",
+        "edit_sandbox_setup",
+        "edit_run_action",
+      ],
     },
     {
       why: "whose starter turned the Inbox off, the threads it posts",
@@ -934,7 +969,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       withheld: ["show_page", "browser"],
     },
   ])(
-    "tools/list leaves out what the catalog's gates offer no agent $why, the memory, the description's, the reply buttons', and the computer tools where its starter has Memory, Task descriptions, Reply buttons, and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
+    "tools/list leaves out what the catalog's gates offer no agent $why, the reply buttons' and the computer tools where its starter has Reply buttons and Computer use off, and the Slack tools, named in no tool's words, where its workspace has not connected the Slack bot",
     ({ agent: made, withheld }) =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -944,17 +979,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const listed = yield* Effect.promise(() => client.listTools());
         yield* Effect.promise(() => client.close());
 
-        const left = [
-          ...withheld,
-          "save_memory",
-          "search_memory",
-          "list_memories",
-          "forget_memory",
-          "edit_description",
-          "add_suggestion",
-          "computer",
-          ...SLACK_TOOLS,
-        ];
+        const left = [...withheld, "add_suggestion", "computer", ...SLACK_TOOLS];
 
         assert.deepEqual(
           listed.tools.map((tool) => tool.name).sort(),
@@ -965,6 +990,77 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             SLACK_TOOLS.some((slack) => tool.description?.includes(slack)),
           ),
           [],
+        );
+      }),
+  );
+
+  it.effect(
+    "edit_sandbox_setup and edit_run_action save the agent's own repository's setup script and run action for a starter who manages its workspace, and refuse one who is only a member",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        const client = yield* connected(fetch, agent.bearer);
+
+        const save = (script: string) =>
+          Effect.promise(() =>
+            client.callTool({ name: "edit_sandbox_setup", arguments: { target: "setup", script } }),
+          );
+
+        const saved = yield* save("pnpm install");
+
+        const addAction = (label: string) =>
+          Effect.promise(() =>
+            client.callTool({
+              name: "edit_run_action",
+              arguments: { edit: { operation: "add", label, command: "pnpm dev" } },
+            }),
+          );
+
+        const added = yield* addAction("Dev server");
+
+        yield* Database.use((db) =>
+          db
+            .update(member)
+            .set({ role: "member" })
+            .where(
+              and(eq(member.organizationId, agent.organizationId), eq(member.userId, agent.userId)),
+            ),
+        );
+
+        const refused = yield* save("rm -rf node_modules");
+
+        const actionRefused = yield* addAction("Another");
+
+        const read = yield* Effect.promise(() =>
+          client.callTool({ name: "read_sandbox_setup", arguments: {} }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.deepEqual(
+          firstJson(saved).setups.map((each: Setup) => ({
+            repository: each.repository,
+            script: each.script,
+          })),
+          [{ repository: "acme/relay", script: "pnpm install" }],
+        );
+        assert.deepEqual(
+          firstJson(added).runActions.map((list: RunActions) => ({
+            repository: list.repository,
+            commands: list.actions.map((action) => action.command),
+          })),
+          [{ repository: "acme/relay", commands: ["pnpm dev"] }],
+        );
+        assert.deepEqual([refused.isError, actionRefused.isError], [true, true]);
+        assert.match(firstJson(refused).reason, /neither/u);
+        assert.match(firstJson(actionRefused).reason, /neither/u);
+        assert.deepEqual(
+          [
+            firstJson(read).setups.map((each: Setup) => each.script),
+            firstJson(read).runActions.map((list: RunActions) => list.actions.length),
+          ],
+          [["pnpm install"], [1]],
         );
       }),
   );
@@ -1009,7 +1105,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "tools/list words a Manager's inbox_post for a decision or a to-do alone, and a Manager with no Inbox is told of no Inbox thread by chat_send",
+    "tools/list offers a Manager inbox_post in words pointing it at chat_send's ask, which its chat_send words, and a Manager with no Inbox is told of no ask by chat_send",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -1021,23 +1117,235 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             .where(eq(agentTable.id, agent.agentId)),
         );
 
-        const described = (name: string) =>
-          Effect.gen(function* () {
-            const client = yield* connected(fetch, agent.bearer);
-            const listed = yield* Effect.promise(() => client.listTools());
-            yield* Effect.promise(() => client.close());
+        const listedTools = Effect.gen(function* () {
+          const client = yield* connected(fetch, agent.bearer);
+          const listed = yield* Effect.promise(() => client.listTools());
+          yield* Effect.promise(() => client.close());
 
-            return listed.tools.find((tool) => tool.name === name)?.description ?? "";
-          });
+          return listed.tools;
+        });
 
-        const posting = yield* described("inbox_post");
-        assert.ok(posting.includes("Use this whenever you need a person to decide"), posting);
-        assert.ok(!posting.includes("whenever you need something"), posting);
+        const asking = yield* listedTools;
+        // Note that a session begun before chat_send took an ask still calls inbox_post, which its harness passes on only while it is listed.
+        const posting = asking.find((tool) => tool.name === "inbox_post")?.description ?? "";
+        assert.ok(posting.includes("use it instead"), posting);
+        const sending = asking.find((tool) => tool.name === "chat_send")?.description ?? "";
+        assert.ok(sending.includes("add an ask to that message"), sending);
 
         yield* writeAccountPreferences(agent.userId, { inbox: false });
-        const sending = yield* described("chat_send");
-        // Note that a chat's own threads are told of all the same, never an Inbox thread.
-        assert.ok(sending.length > 0 && !sending.includes("Inbox thread"), sending);
+        const unasked = (yield* listedTools).find((tool) => tool.name === "chat_send");
+        // Note that a chat's own threads are told of all the same, never an ask or an Inbox thread; "ask" as a word, since a task's picture is told of too.
+        const words = unasked?.description ?? "";
+        assert.ok(words.length > 0 && !/\bask/u.test(words) && !words.includes("Inbox"), words);
+      }),
+  );
+
+  it.effect(
+    "a Manager's inbox_post lands as chat_send with its ask does, one chat message and one Inbox thread keyed by its id and none under its own key, the same call made again posting nothing more, a post whose key names a message of the chat is a reply in its thread, and one whose key names a thread it posted before goes on that thread",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        // A thread the Manager posted before it asked in its chat, under a key of its own.
+        yield* postToInbox(
+          { ...agent, taskId: null },
+          {
+            key: "hang-watch",
+            to: `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId: agent.userId }, { workspace: "acme", repository: null })})`,
+            title: "Watching the text-measure hang",
+            body: "No new events since Friday.",
+          },
+          NO_SANDBOX,
+        );
+        const client = yield* connected(fetch, agent.bearer);
+
+        const posted = (input: Readonly<Record<string, WireBoundaryInput>>) =>
+          Effect.promise(() => client.callTool({ name: "inbox_post", arguments: input }));
+
+        const asking = {
+          key: "invite-base",
+          title: "Invite page base",
+          body: "Which base should the invite page ship from?",
+          ask: {
+            type: "decide",
+            options: [{ label: "main" }, { label: "release" }],
+            recommended: "main",
+          },
+        };
+
+        const first = yield* posted(asking);
+        const asked = firstJson(first);
+        const again = firstJson(yield* posted(asking));
+        const messageId = String(asked.message_id);
+
+        const reply = firstJson(
+          yield* posted({ key: messageId, body: "Going with main unless you say otherwise." }),
+        );
+
+        const followed = firstJson(
+          yield* posted({
+            key: "hang-watch",
+            body: "It came back: two events today.",
+            ask: { type: "decide", options: [{ label: "Patch it" }, { label: "Wait" }] },
+          }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(first.isError, false, JSON.stringify(asked));
+        assert.deepEqual(again, asked);
+        assert.deepEqual(
+          [asked.ask?.key, reply.status, reply.thread_ts],
+          [messageId, "accepted", messageId],
+        );
+
+        const chat = yield* readManagerChatPage(agent.userId, agent.agentId, { limit: 10 });
+        assert.deepEqual(
+          chat.map((message) => [message.text, message.threadRoot]),
+          [
+            ["Going with main unless you say otherwise.", messageId],
+            ["Which base should the invite page ship from?", null],
+          ],
+        );
+
+        const threads = yield* Database.use((db) =>
+          db
+            .select({ key: inboxItem.key, title: inboxItem.title })
+            .from(inboxItem)
+            .where(eq(inboxItem.agentId, agent.agentId)),
+        );
+
+        assert.deepEqual(
+          [...threads].sort((one, other) => one.key.localeCompare(other.key)),
+          [
+            { key: messageId, title: "Invite page base" },
+            { key: "hang-watch", title: "Watching the text-measure hang" },
+          ],
+        );
+        // Note that the clock stands still, so both messages share a time and are compared as a set.
+        assert.deepEqual(
+          followed.thread?.thread?.map((line: { text: string }) => line.text).sort(),
+          ["It came back: two events today.", "No new events since Friday."],
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager's inbox_post under a fresh key lands in the thread of the person's reply its turn took, past a reply elsewhere still waiting on the turn",
+    () =>
+      Effect.gen(function* () {
+        const fetch = yield* standing;
+        const agent = yield* agentWithBearer;
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, taskId: null })
+            .where(eq(agentTable.id, agent.agentId)),
+        );
+
+        const [turn] = yield* Database.use((db) =>
+          db
+            .insert(turns)
+            .values({
+              userId: agent.userId,
+              conversationId: agent.conversationId,
+              origin: TURN_ORIGIN.TYPED,
+              status: TURN_STATUS.RUNNING,
+            })
+            .returning({ id: turns.id }),
+        );
+
+        const turnId = turn?.id ?? null;
+
+        /** A message of the chat; a person's stands on a line of the conversation, given to the turn where `taken`. */
+        const said = (
+          id: string,
+          text: string,
+          rest: { inReplyTo: string | null; person: boolean; taken?: boolean },
+        ) =>
+          Effect.gen(function* () {
+            const [line] = rest.person
+              ? yield* Database.use((db) =>
+                  db
+                    .insert(messages)
+                    .values({
+                      userId: agent.userId,
+                      conversationId: agent.conversationId,
+                      seq: Number.parseInt(id, 16),
+                      clientId: randomUUID(),
+                      role: "user",
+                      parts: [{ type: "text", text }],
+                      placedAt: new Date(),
+                      turnId: rest.taken === true ? turnId : null,
+                      awaitsTurnId: rest.taken === true ? null : turnId,
+                    })
+                    .returning({ id: messages.id }),
+                )
+              : [];
+
+            return yield* writeManagerChatMessage(agent.userId, {
+              agentId: agent.agentId,
+              id,
+              clientKey: randomUUID(),
+              authorKind: rest.person ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+              authorUserId: rest.person ? agent.userId : null,
+              authorName: rest.person ? "Test User" : "Manager",
+              text,
+              attachments: [],
+              inReplyTo: rest.inReplyTo,
+              broadcast: false,
+              // Note that a person's message names the turn its line awaited when sent, taken or not.
+              turnId: rest.person ? turnId : null,
+              lineId: line?.id ?? null,
+              now: new Date(),
+            });
+          });
+
+        // Two of the Manager's updates; a reply in the first's thread the running turn took, and one in the second's still waiting.
+        yield* said("aaaa0001", "The invite page is up for review.", {
+          inReplyTo: null,
+          person: false,
+        });
+        yield* said("aaaa0002", "The release notes are drafted.", {
+          inReplyTo: null,
+          person: false,
+        });
+        yield* said("aaaa0003", "Which base should it ship from?", {
+          inReplyTo: "aaaa0001",
+          person: true,
+          taken: true,
+        });
+        yield* said("aaaa0004", "Add the pricing change too.", {
+          inReplyTo: "aaaa0002",
+          person: true,
+        });
+
+        const client = yield* connected(fetch, agent.bearer);
+
+        const posted = firstJson(
+          yield* Effect.promise(() =>
+            client.callTool({
+              name: "inbox_post",
+              arguments: {
+                key: "invite-base",
+                title: "Invite page base",
+                body: "Main or release?",
+                ask: { type: "decide", options: [{ label: "main" }, { label: "release" }] },
+              },
+            }),
+          ),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(posted.thread_ts, "aaaa0001", JSON.stringify(posted));
       }),
   );
 
@@ -1047,7 +1355,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentInSandbox;
-        yield* descriptionsOn(agent.userId);
 
         const runTurn = Database.use((db) =>
           db.insert(turns).values({
@@ -1188,11 +1495,9 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
         // Every gate stands open, so each call reaches its door.
-        yield* experimentInTestWorkspace(agent.userId, EXPERIMENT.MEMORY);
         yield* writeAccountPreferences(agent.userId, {
           experiments: { [EXPERIMENT.COMPUTER_USE]: true },
         });
-        yield* descriptionsOn(agent.userId);
         const admitted = Option.getOrThrow(yield* admitRunnerBearer(agent.bearer));
         const seams = yield* workspaceMcpDoorSeams.pipe(Effect.provide(yield* doorServices));
         const client = yield* connected(fetch, agent.bearer);
@@ -1253,7 +1558,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
         const client = yield* connected(fetch, agent.bearer);
 
         const listed = yield* Effect.promise(() => client.listTools());
@@ -1305,7 +1609,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
         const kept = yield* keepDescriptionFileBytes(agent.userId, agent.taskId, PICTURE);
 
         if (kept.status !== DESCRIPTION_ATTACHMENT_KEEP.KEPT)
@@ -1338,7 +1641,6 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
       Effect.gen(function* () {
         const fetch = yield* standing;
         const agent = yield* agentWithBearer;
-        yield* descriptionsOn(agent.userId);
 
         const video: Picture = {
           contentType: PICTURE_MEDIA_TYPE.WEBM,

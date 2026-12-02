@@ -29,7 +29,6 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   DESCRIPTION_ACTOR,
   TASK_TREE_ENTRY,
-  type Task,
   type TaskPullRequestLine,
   type TaskSummary,
 } from "@repo/features/task-wire";
@@ -38,7 +37,7 @@ import type { TasksTreeAnswer } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppHostRead, AppInboxItems } from "@repo/host/app-state";
-import { EXPERIMENT, HOST_CAPABILITY, type HostCapability } from "@repo/settings";
+import { EXPERIMENT, HOST_CAPABILITY, type HostCapability, NO_EXPERIMENTS } from "@repo/settings";
 import { SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import { APP_COMMAND, type AppCommand } from "@repo/settings/shortcuts";
 import { experimentsOn, settingsView } from "@repo/settings/testing";
@@ -80,7 +79,6 @@ import {
   writeExperiments,
 } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { drawnSidebar, sidebarProps } from "../testing/desktop-sidebar.js";
 import { DOCUMENT_TASK } from "../testing/document-task.js";
 import { keyPressed, reportEventTiming } from "../testing/event-timing.js";
 import { restOn } from "../testing/hint-rest.js";
@@ -237,7 +235,7 @@ function paletteOverTask(): (
 ) => void {
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const tasks = tasksControl({
     region: { kind: TASK_REGION.READY, task: DOCUMENT_TASK },
@@ -379,16 +377,18 @@ function press(listed: string): void {
   act(() => row.click());
 }
 
-/** The Settings pages by their names, in the order the palette lists them with no experiment on: Account's own page is Account, and the Workspace page, whose head names the listed workspace, is Workspace here. */
+/** The Settings pages by their names, in the order the palette lists them: Account's own page is Account, and the Workspace page, whose head names the listed workspace, is Workspace here. */
 const SETTINGS_PAGES = [
   "Account",
   "Preferences",
   "Workspace",
   "Cloud environment",
+  "Memory",
   "Agents",
   "Machines",
   "Integrations",
   "Vespin MCP & CLI",
+  "Skills",
   "Appearance",
   "This Mac",
   "About",
@@ -401,29 +401,6 @@ test("the Settings filter lists every Settings page by its name, ahead of the se
   chooseFilter("Settings");
 
   assert.deepEqual(rows().slice(0, SETTINGS_PAGES.length), SETTINGS_PAGES);
-});
-
-test("the Settings filter lists Memory after Cloud environment only while the listed workspace has the Memory experiment on", async () => {
-  const acme = { id: "workspace-acme", name: "Acme", role: WORKSPACE_ROLE.OWNER, github: null };
-  handState(experimentsOn(EXPERIMENT.MEMORY));
-  await paletteUnderState(tasksControl({ workspaces: [acme], workspace: acme }));
-  chooseFilter("Settings");
-
-  assert.deepEqual(rows().slice(0, 5), [
-    "Account",
-    "Preferences",
-    "Workspace",
-    "Cloud environment",
-    "Memory",
-  ]);
-
-  for (const root of roots.splice(0)) act(() => root.unmount());
-  document.body.innerHTML = "";
-
-  handState({});
-  await paletteUnderState(tasksControl({ workspaces: [acme], workspace: acme }));
-  chooseFilter("Settings");
-  assert.ok(!rows().includes("Memory"), "Memory off lists no Memory page");
 });
 
 test("on a platform without Mac commands, the Settings filter lists no This Mac page, and finds none of its rows", () => {
@@ -593,7 +570,7 @@ test("with the field empty, ← and → step through the filters, wrapping at th
   assert.equal(key(RIGHT), false, "the step is the palette's, not the caret's");
   assert.equal(chosenFilter(), "Tasks");
   key(RIGHT);
-  assert.equal(chosenFilter(), "Inbox", "with no task open, This task is stepped past");
+  assert.equal(chosenFilter(), "Agents", "with no task open, This task is stepped past");
   key(LEFT);
   key(LEFT);
   assert.equal(chosenFilter(), "All");
@@ -637,7 +614,7 @@ test("⌘[ and ⌘] step through the filters, wrapping at the ends, whether or n
   assert.equal(chosenFilter(), "Tasks");
   type("invite");
   key(FORWARD);
-  assert.equal(chosenFilter(), "Inbox");
+  assert.equal(chosenFilter(), "Agents");
   assert.equal(key(BACK), false, "the window's Back is held off");
   key(BACK);
   key(BACK);
@@ -698,8 +675,10 @@ test("a filter chosen, and ⌘K run again, choose the first row wherever the arr
   assert.equal(chosenRowAt(), 0, "the first row is chosen again");
 });
 
-test("in a row too narrow for every filter, the filter a key chooses is scrolled into view along the row alone", () => {
+test("in a row too narrow for every filter, the filter a key chooses is scrolled into view along the row alone", async () => {
   openPalette();
+  // Note that the field takes focus once the card is no longer hidden, a beat after the palette opens.
+  await vi.waitFor(() => assert.ok(document.activeElement === field(), "the field takes focus"));
   const bar = document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Filter"]');
   assert.ok(bar);
   // Note that the test lays the row out itself, a hundred pixels wide with each filter fifty, because jsdom lays nothing out.
@@ -711,13 +690,13 @@ test("in a row too narrow for every filter, the filter a key chooses is scrolled
   key(FORWARD);
   assert.equal(bar.scrollLeft, 0, "Tasks already stands in view");
   key(FORWARD);
-  assert.equal(chosenFilter(), "Inbox");
+  assert.equal(chosenFilter(), "Agents");
   assert.equal(bar.scrollLeft, 50);
   key(BACK);
   key(BACK);
   key(BACK);
   assert.equal(chosenFilter(), "Settings");
-  assert.equal(bar.scrollLeft, 300);
+  assert.equal(bar.scrollLeft, 350);
   key(FORWARD);
   assert.equal(chosenFilter(), "All");
   assert.equal(bar.scrollLeft, 0);
@@ -911,17 +890,48 @@ test("a phone's Recent keeps an agent's tab only while its task's page stands, n
   assert.ok(!rows().includes(RECENT_AGENT_ROW), "Home stands, so the agent's tab was not opened");
 });
 
-test("a phone's Recent lists a Manager opened only while its workspace's Managers are on", () => {
+test("⌘K's Agents lists the workspace's Managers first, then its agents beside their tasks, and one chosen opens where it lives", async () => {
   const manager: ListedAgent = {
     ...RECENT_AGENT,
     id: "manager-1",
     taskId: null,
     kind: AGENT_KIND.MANAGER,
     title: "Relay Manager",
+    // Note that the agent moved after the Manager, so only its tier puts the Manager first.
+    createdAt: 0,
   };
 
-  openPhoneSearch("user-ada", manager.id, { listedAgents: [RECENT_AGENT, manager] });
-  assert.ok(!rows().includes("Relay Manager"), "the Managers are off for the workspace");
+  const opened: string[] = [];
+  const shown: [string, string][] = [];
+  openPalette(
+    tasksControl({
+      me: "user-ada",
+      workspaces: [RECENT_WORKSPACE],
+      workspace: RECENT_WORKSPACE,
+      tasks: [RECENT_TASK],
+      listedAgents: [RECENT_AGENT, manager],
+      agentView: { agentId: undefined, onOpen: (agentId) => opened.push(agentId) },
+      onShowAgent: (taskId, agentId) => shown.push([taskId, agentId]),
+    }),
+  );
+  chooseFilter("Agents");
+  await settle();
+  assert.deepEqual(rows(), ["Relay Manager", RECENT_AGENT_ROW]);
+
+  press("Relay Manager");
+  await settle();
+  assert.deepEqual(opened, [manager.id], "the Manager opens its own page");
+
+  act(() => {
+    assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
+  });
+  type("relay");
+  assert.deepEqual(rows(), ["Relay Manager"], "under All, the Manager typed is found");
+
+  type("invoice");
+  press(RECENT_AGENT_ROW);
+  await settle();
+  assert.deepEqual(shown, [[RECENT_TASK.id, RECENT_AGENT.id]], "the agent opens on its task's tab");
 });
 
 test("a phone's Recent is the account's: another account signed in on the window lists none of it", () => {
@@ -1157,7 +1167,7 @@ test("an agent's card in ⌘K names the automation that started it, the listed w
     act(() =>
       root.render(
         withExperiments(
-          experimentsOn(EXPERIMENT.DESCRIPTIONS),
+          NO_EXPERIMENTS,
           windowRouter().provide(
             overEveryTask(tasks, createElement(ListedAutomations, { tasks, children: palette })),
           ),
@@ -1397,8 +1407,8 @@ async function paletteOverPanel(inbox: { chosen: InboxChoice | undefined } | und
     ),
   });
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     tasks,
     () =>
@@ -2074,8 +2084,8 @@ test("a task's command wears the same chord in ⌘K as in the open task's Plan t
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   roots.push(root);
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
+  writeExperiments(NO_EXPERIMENTS);
   act(() =>
     root.render(
       withQueryClient(
@@ -2125,7 +2135,7 @@ test("an agent tab's right-click words and keys Close and Show terminal as ⌘K 
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         windowRouter().provide(createElement(DesktopTasks, { looks: NO_LOOKS, tasks })),
       ),
     ),
@@ -2363,7 +2373,7 @@ test("People lists the listed workspace's members as every people menu does, the
 
   membersAnswer(members);
   const opened: string[] = [];
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
 
   const sent = openPalette(
     tasksControl({
@@ -2442,7 +2452,7 @@ test("under All, a query nothing else matches says the repository's files are st
   handState({}, { [LIVE_READ.AUTOMATIONS]: { [ACME.id]: { rows: [] } } });
   fakeActPort({});
   handMembers(() => ({ rows: { members: [] } }));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     { ...tasks, workspace: ACME },
     () =>
@@ -2506,7 +2516,7 @@ test("Files says a failed read with a Retry that reads the repository's files ag
   handState({}, { [LIVE_READ.AUTOMATIONS]: { [ACME.id]: { rows: [] } } });
   fakeActPort({});
   handMembers(() => ({ rows: { members: [] } }));
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(
     { ...tasks, workspace: ACME },
     () =>
@@ -2564,7 +2574,7 @@ test("People says the members are being read until they answer, and a refused re
       return Promise.resolve();
     },
   });
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  writeExperiments(NO_EXPERIMENTS);
   openPalette(tasksControl({ me: "user-dean", workspace: ACME }), undefined, undefined, undefined);
   chooseFilter("People");
   await settle();
@@ -2593,12 +2603,15 @@ test("People says the members are being read until they answer, and a refused re
   await vi.waitFor(() => assert.deepEqual(rows(), ["Charles Pan · charles@example.com"]));
 });
 
-test("Tasks says the account's tasks are being read before the list first answers", () => {
+test("Tasks, and Agents, which the task list carries, say the account's tasks are being read before the list first answers", () => {
   membersAnswer([]);
   openPalette(tasksControl({ workspace: ACME, listRead: false }));
-  chooseFilter("Tasks");
-  assert.equal(emptyLine(), "Reading your tasks");
-  assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+
+  for (const filter of ["Tasks", "Agents"]) {
+    chooseFilter(filter);
+    assert.equal(emptyLine(), "Reading your tasks", filter);
+    assert.doesNotMatch(document.body.textContent ?? "", /No results match/u);
+  }
 });
 
 test("Tasks says a refused list with a Retry that reads it again", () => {
@@ -2624,101 +2637,6 @@ test("Tasks says a refused list with a Retry that reads it again", () => {
   assert.deepEqual(retried, [1]);
 });
 
-/** Draws the task on screen pinned or not, as main draws a pin it was asked; `PinnableTask` sets it as it stands. */
-let drawPin: (pinned: boolean) => void = () => undefined;
-
-/** The task on screen, listed in the sidebar beside the palette, its pin landing where the row menu's would. */
-function PinnableTask(): React.JSX.Element {
-  const [listed, setListed] = useState<Task>(DOCUMENT_TASK);
-  drawPin = (pinned) => setListed(pinned ? { ...DOCUMENT_TASK, pinnedAt: 5 } : DOCUMENT_TASK);
-
-  const tasks = tasksControl({
-    tasks: [listed],
-    region: { kind: TASK_REGION.READY, task: listed },
-    activeTaskId: listed.id,
-  });
-
-  return createElement(
-    Fragment,
-    null,
-    createElement(Looker, { looked: listed }),
-    drawnSidebar(sidebarProps(tasks)),
-    createElement(WindowPalette, {
-      available: true,
-      tab: PANEL_TAB.TASKS,
-      onTabChange: () => undefined,
-      tasks: tasks,
-      settings: {
-        rows: {
-          settings: settingsView(),
-          accountDrawn: true,
-          capabilities: DESKTOP_CAPABILITIES,
-        },
-        capabilities: DESKTOP_CAPABILITIES,
-        onViewChange: () => undefined,
-      },
-    }),
-  );
-}
-
-/** The names the sidebar's Pinned section lists, none while it stands nowhere. */
-function pinnedNames(): (string | null)[] {
-  const section = document.querySelector('nav[aria-label="Pinned"]');
-
-  return [...(section?.querySelectorAll(".ui-list-row-title") ?? [])].map(
-    (name) => name.firstChild?.textContent ?? null,
-  );
-}
-
-/** The rows ⌘K lists for "pin", the palette opened afresh. */
-function pinRows(): string[] {
-  act(() => {
-    assert.ok(runAppCommand(APP_COMMAND.COMMAND_PALETTE), "⌘K is offered");
-  });
-  type("pin");
-
-  return rows().filter((row) => /^(Pin|Unpin) task$/u.test(row));
-}
-
-test("with a task open, ⌘K offers Pin task, which pins it under Pinned and turns to Unpin task", async () => {
-  // A pin leaves on the act port, and main draws it.
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [ACT_KIND.TASKS_PIN]: ({ taskId, pinned }) => {
-      assert.equal(taskId, DOCUMENT_TASK.id);
-      drawPin(pinned);
-
-      return Promise.resolve(true);
-    },
-  });
-  // The sidebar asks whether motion is reduced, which jsdom cannot answer.
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }),
-  });
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
-  roots.push(root);
-  act(() =>
-    root.render(
-      withExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), createElement(PinnableTask)),
-    ),
-  );
-
-  assert.deepEqual(pinRows(), ["Pin task"]);
-  press("Pin task");
-  await act(async () => undefined);
-  assert.deepEqual(pinnedNames(), [DOCUMENT_TASK.name]);
-  assert.deepEqual(pinRows(), ["Unpin task"]);
-  press("Unpin task");
-  await act(async () => undefined);
-  assert.deepEqual(pinnedNames(), []);
-  assert.deepEqual(pinRows(), ["Pin task"]);
-});
-
 /** The palette over the task given, on the test's Query client holding the window's state as handed, under a window's router standing at `at`, `/app` unless said, an Inbox item there standing where `held` says, whose path it answers. */
 async function paletteUnderState(
   tasks: TasksControl,
@@ -2733,7 +2651,7 @@ async function paletteUnderState(
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         router.provide(
           createElement(
             Fragment,
@@ -2877,13 +2795,13 @@ test("with a task on screen, ⌘K offers its Version history, Cancel task, and C
     onChangeRepository: (taskId) => ran.push(`repository:${taskId}`),
   });
 
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(root);
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(
           Fragment,
           null,
@@ -2951,7 +2869,7 @@ function paletteBesideTask(room: ShellRoom): HTMLElement {
   act(() =>
     root.render(
       withExperiments(
-        experimentsOn(EXPERIMENT.DESCRIPTIONS),
+        NO_EXPERIMENTS,
         createElement(
           ShellRoomContext.Provider,
           { value: room },
@@ -3041,7 +2959,7 @@ test("⌘K's \"This task\" offers the task's Inbox while an item waits on it and
   });
 
   await paletteUnderState(tasks);
-  writeExperiments(experimentsOn(EXPERIMENT.DESCRIPTIONS), {
+  writeExperiments(NO_EXPERIMENTS, {
     inbox: {
       ...stateWith({}, {}).inbox,
       waiting: [{ taskId: DOCUMENT_TASK.id, items: [waiting("first"), waiting("second")] }],
@@ -3060,7 +2978,7 @@ test("with no task open, ⌘K draws no This task filter, which would list nothin
 
   assert.deepEqual(
     filterOptions().map((option) => option.textContent),
-    ["All", "Tasks", "Inbox", "People", "Automations", "Files", "Commands", "Settings"],
+    ["All", "Tasks", "Agents", "Inbox", "People", "Automations", "Files", "Commands", "Settings"],
   );
 });
 
@@ -3450,7 +3368,7 @@ test("a key pressed in the search field is timed under ⌘K's own keystroke span
 
 test("with a task open and nothing typed, ⌘K lists the task's commands first, then Go to, then the window's own", async () => {
   // The bridge is handed first, since each tree's subscription reads the bridge standing as it mounts.
-  handState(experimentsOn(EXPERIMENT.DESCRIPTIONS));
+  handState(NO_EXPERIMENTS);
   const places = createRoot(document.body.appendChild(document.createElement("div")));
   roots.push(places);
   act(() => places.render(withQueryClient(createElement(OffersPlaces))));
@@ -3464,12 +3382,7 @@ test("with a task open and nothing typed, ⌘K lists the task's commands first, 
 
   const listed = rows();
 
-  const task = [
-    `Copy link to task · ${DOCUMENT_TASK.name}`,
-    "Mark as unread",
-    "Pin task",
-    "Version history",
-  ];
+  const task = [`Copy link to task · ${DOCUMENT_TASK.name}`, "Mark as unread", "Version history"];
 
   assert.deepEqual(listed.slice(0, task.length), task);
   const goTo = listed.findIndex((row) => row.startsWith("Go to "));

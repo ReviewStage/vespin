@@ -29,10 +29,18 @@ private struct MenuIconData: Decodable {
   let size: Double?
   let emoji: String?
   let corner: Double?
+  let disc: Disc?
 
   struct UnderGlyph: Decodable {
     let asset: String
     let opacity: Double
+  }
+
+  /// The disc an emoji stands on, in the light theme's fill and the dark's, as a Manager's emoji face stands on its color, and the hairline it stands inside in the light, where it has one.
+  struct Disc: Decodable {
+    let light: String
+    let dark: String
+    let edge: String?
   }
 }
 
@@ -152,17 +160,48 @@ private func photoIcon(_ icon: MenuIconData) -> UIImage? {
   return round.withRenderingMode(.alwaysOriginal)
 }
 
-/// An emoji in a system menu, drawn into a square at its size and kept as it is, as `@expo/ui`'s patched image draws one (`emojiContent`), so a menu keeps its colors and lines its words up with its glyphs' items.
-private func emojiIcon(_ icon: MenuIconData) -> UIImage? {
-  guard let side = icon.size, side > 0, let emoji = icon.emoji, !emoji.isEmpty else { return nil }
+/// How much of a disc's side the emoji on it fills, as a Manager's emoji face is drawn (`manager-face-look.ts`'s `MANAGER_FACE_EMOJI_SCALE`), and how much of a bare emoji's square it fills, since its line stands taller than its face.
+private let discEmojiScale = 0.62
+private let bareEmojiScale = 0.8
+
+/// How thick a disc's hairline stands, in points, as a Manager's emoji face draws it (`manager-face-look.ts`'s `MANAGER_FACE_EDGE_WIDTH`).
+private let discEdgeWidth = 0.5
+
+/// An emoji drawn into a square of `side`, centered, on a disc of `fill` where one is given, inside a hairline of `edge` where one is given.
+private func emojiSquare(_ emoji: String, side: Double, fill: UIColor?, edge: UIColor? = nil) -> UIImage {
   let size = CGSize(width: side, height: side)
-  // Note that the emoji is set a little under the square's side, since its line stands taller than its face.
-  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * 0.8)])
+  let scale = fill == nil ? bareEmojiScale : discEmojiScale
+  let words = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: side * scale)])
   let face = words.size()
   let drawn = UIGraphicsImageRenderer(size: size).image { _ in
+    if let fill {
+      fill.setFill()
+      UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+    }
+    if let edge {
+      // Note that the hairline stands inside the disc's edge, as a stroked border does, so it is never cut by the square.
+      let ring = UIBezierPath(ovalIn: CGRect(origin: .zero, size: size).insetBy(dx: discEdgeWidth / 2, dy: discEdgeWidth / 2))
+      ring.lineWidth = discEdgeWidth
+      edge.setStroke()
+      ring.stroke()
+    }
     words.draw(at: CGPoint(x: (side - face.width) / 2, y: (side - face.height) / 2))
   }
   return drawn.withRenderingMode(.alwaysOriginal)
+}
+
+/// An emoji in a system menu, drawn into a square at its size and kept as it is, as `@expo/ui`'s patched image draws one (`emojiContent`), so a menu keeps its colors and lines its words up with its glyphs' items; on its disc where it has one, as a Manager's emoji face stands on its color. Note that a disc's light and dark fills are kept as one image's two appearances, so the menu draws the one its theme asks for.
+private func emojiIcon(_ icon: MenuIconData) -> UIImage? {
+  guard let side = icon.size, side > 0, let emoji = icon.emoji, !emoji.isEmpty else { return nil }
+  guard let disc = icon.disc else {
+    return emojiSquare(emoji, side: side, fill: nil)
+  }
+  let light = UITraitCollection(userInterfaceStyle: .light)
+  let dark = UITraitCollection(userInterfaceStyle: .dark)
+  let appearances = UIImageAsset()
+  appearances.register(emojiSquare(emoji, side: side, fill: UIColor(vespinHex: disc.light), edge: disc.edge.map { UIColor(vespinHex: $0) }), with: light)
+  appearances.register(emojiSquare(emoji, side: side, fill: UIColor(vespinHex: disc.dark)), with: dark)
+  return appearances.image(with: UITraitCollection.current)
 }
 
 /// A catalog mark, such as a model's harness, fit in a square of its size, as `@expo/ui`'s patched image draws one (`assetSize`), a template mark such as Cursor's cube staying a template so it takes the menu's ink; the mark as the catalog keeps it where it has no size.
@@ -256,12 +295,15 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
   }
 }
 
-/// A row's menu items, read from its tree as the menu opens: each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
+/// A row's menu items, read from its tree as the menu opens, which marks the menu built for `menu:shown` (`InputWatch.menuBuilt`): each group after a divider but the first, under the menu's title where it has one, as Messages heads a held message's menu by its time.
 private struct RowMenuItems: View {
   let json: String
   let press: PressPlace
+  /// Whether opening these items counts as a row's menu shown (`menu:shown`), which a section header's menu, opened by a tap, never does.
+  var timesMenu = false
 
   var body: some View {
+    let _ = timesMenu ? InputWatch.menuBuilt() : ()
     let tree = readTree(json, as: RowMenuData.self)
     if let title = tree?.title {
       Section(title) { groupItems(tree?.groups ?? []) }
@@ -285,6 +327,7 @@ private struct RowMenuPreview: View {
   let json: String
 
   var body: some View {
+    let _ = InputWatch.menuBuilt()
     if let tree = readTree(json, as: RowMenuData.self)?.preview {
       PreviewCard(tree: tree)
     }
@@ -345,13 +388,13 @@ internal struct RowMenuModifier: ViewModifier, Record {
     let press: PressPlace = { place in dispatcher?([Self.name: ["path": place]]) }
     if previewed {
       content.contextMenu {
-        RowMenuItems(json: json, press: press)
+        RowMenuItems(json: json, press: press, timesMenu: true)
       } preview: {
         RowMenuPreview(json: json)
       }
     } else {
       content.contextMenu {
-        RowMenuItems(json: json, press: press)
+        RowMenuItems(json: json, press: press, timesMenu: true)
       }
     }
   }
@@ -559,6 +602,7 @@ private struct PreviewNodeData: Decodable {
   let letterSize: Double?
   let letterInk: String?
   let picture: String?
+  let edge: String?
 
   struct WorkingDot: Decodable {
     let restsOn: Int
@@ -744,6 +788,11 @@ private struct PreviewFace: View {
     ZStack {
       RoundedRectangle(cornerRadius: CGFloat(node.corner ?? 0))
         .foregroundStyle(Color(vespinHex: node.hue ?? ""))
+      // Note that a ground given an edge, such as an emoji face's in the light, stands inside its hairline, as `ManagerFace` draws it.
+      if let edge = node.edge {
+        RoundedRectangle(cornerRadius: CGFloat(node.corner ?? 0))
+          .strokeBorder(Color(vespinHex: edge), lineWidth: 0.5)
+      }
       Text(node.letter ?? "")
         .font(.system(size: CGFloat(node.letterSize ?? 0), weight: .semibold, design: .rounded))
         .foregroundStyle(Color(vespinHex: node.letterInk ?? ""))
@@ -751,25 +800,11 @@ private struct PreviewFace: View {
   }
 }
 
-/// The working mark, as `WorkingMark` drew it: two pixels chasing round a 3×3 grid on a 200 ms beat, each tailed by a fainter one, over the faint track; held on its resting frame where the reader reduces motion.
+/// The working mark, as `WorkingMark` draws it: two pixels standing mid-chase round a 3×3 grid, each tailed by a fainter one, over the faint track, still, as the panel's is.
 private struct PreviewWorkingMark: View {
   let node: PreviewNodeData
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  /// How long a step of the beat lasts: the panel's 200 ms (`working-beat.ts`).
-  private static let beat: TimeInterval = 0.2
 
   var body: some View {
-    if reduceMotion {
-      grid(beat: 0)
-    } else {
-      TimelineView(.periodic(from: .now, by: Self.beat)) { context in
-        grid(beat: Int(context.date.timeIntervalSinceReferenceDate / Self.beat))
-      }
-    }
-  }
-
-  private func grid(beat: Int) -> some View {
     let side = CGFloat(node.side ?? 0)
     let track = node.track ?? []
     let opacity = node.opacity
@@ -778,7 +813,7 @@ private struct PreviewWorkingMark: View {
         square(index, shade: opacity?.track ?? 0)
       }
       ForEach(Array((node.dots ?? []).enumerated()), id: \.offset) { _, dot in
-        square(dot.restsOn + beat, shade: dot.tail ? opacity?.tail ?? 0 : opacity?.lead ?? 0)
+        square(dot.restsOn, shade: dot.tail ? opacity?.tail ?? 0 : opacity?.lead ?? 0)
       }
     }
     .frame(width: side, height: side, alignment: .topLeading)

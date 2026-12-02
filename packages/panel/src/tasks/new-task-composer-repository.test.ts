@@ -15,7 +15,13 @@ import {
   holdRepositoryLists,
   type RepositoriesRead,
 } from "../testing/app-state.js";
-import { editorBundleLanded, installEditorLayout, pressInComposer } from "../testing/composer.js";
+import {
+  composerWords,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { restOn } from "../testing/hint-rest.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -30,7 +36,9 @@ import { NewTaskComposer } from "./new-task-composer.js";
  * not started on before the picker's read lands. The first pick replaces
  * the repository the card chose, one checked after it travels beside the
  * task's with the agent the card starts, and unchecking the task's own makes
- * the next pick the task's; a sub-task's card holds its parent's first. Synthetic throughout.
+ * the next pick the task's; a sub-task's card holds its parent's first. A
+ * card closed with words in it opens again on the repository it was set to.
+ * Synthetic throughout.
  */
 
 const ACME: Workspace = {
@@ -142,7 +150,10 @@ async function mount(
     await settle();
   };
 
-  return { container, starts, redraw, comeForward };
+  /** Closes the card, as the dialog closing does. */
+  const close = () => act(() => root.unmount());
+
+  return { container, starts, redraw, comeForward, close };
 }
 
 /** The chip's menu's row naming `name`, where it lists one. */
@@ -246,6 +257,54 @@ test("a preset a read does not list is let go, so a later read listing it does n
 
   assert.equal(reads, 2);
   assert.equal(chip.textContent?.includes("octo/tools"), false, chip.textContent ?? "");
+});
+
+test("a card closed with words in it opens again on the repository it was set to", async () => {
+  const listing = (): Promise<RepositoriesRead> =>
+    Promise.resolve({
+      repositories: {
+        installed: true,
+        repositories: ["tools", "site"].map((name) => ({
+          owner: "octo",
+          name,
+          fullName: `octo/${name}`,
+          defaultBranch: "main",
+          private: true,
+          updatedAt: 1,
+          access: GITHUB_ACCESS.TOKEN,
+        })),
+        installationUrl: "https://github.com/apps/luke/installations/new",
+      },
+    });
+
+  const first = await mount(listing);
+
+  const chip = await vi.waitFor(
+    () =>
+      first.container.querySelector<HTMLButtonElement>(".ui-chip") ??
+      assert.fail("the card draws the repository chip"),
+  );
+
+  await vi.waitFor(() => assert.equal(chip.textContent?.includes("octo/tools"), true));
+  act(() => chip.click());
+  await settle();
+  act(() => row("site").click());
+  await settle();
+  act(() => typeInComposer(first.container, "Fix the invite email"));
+  await settle();
+  first.close();
+
+  const again = await mount(listing);
+
+  await vi.waitFor(() => {
+    const reopened =
+      again.container.querySelector<HTMLButtonElement>(".ui-chip") ??
+      assert.fail("the card draws the repository chip");
+
+    assert.equal(reopened.textContent?.includes("octo/site"), true, reopened.textContent ?? "");
+  });
+
+  assert.equal(composerWords(again.container), "Fix the invite email");
 });
 
 type Scope = { id: string | undefined };

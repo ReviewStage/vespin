@@ -1,4 +1,12 @@
-import { type PointerEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  type PointerEvent,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { HoverCard, HoverCardContent } from "../../shadcn/hover-card.js";
 import { Tooltip, TooltipContent } from "../../shadcn/tooltip.js";
 import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.js";
@@ -37,6 +45,19 @@ import { INLINE_REF_FIT, InlineRefFitScope } from "../inline-ref/inline-ref-fit.
 
 /** What a card holds that a press chooses. */
 const CARD_CHOICE = "button, a[href]";
+
+/** What a card hands what it holds to say one of its choices was chosen; none outside a card. */
+const CardChoiceContext = createContext<(() => void) | undefined>(undefined);
+
+/**
+ * What tells the card around a control that the control was chosen, as a
+ * press on one of its buttons or links tells it; none outside a card. Note
+ * that a control whose press goes no further than itself, as a chip in
+ * words does, says so here, since the card never hears its press.
+ */
+export function useCardChoice(): (() => void) | undefined {
+  return useContext(CardChoiceContext);
+}
 
 /** How a hint keeps inside the window: turning to the other side where its own ends, and pushed along it where it runs past an edge. */
 const HINT_COLLISION = { side: "flip", align: "shift", fallbackAxisSide: "none" } as const;
@@ -186,7 +207,9 @@ export function TooltipCard({
         }}
       >
         {/* Note that a card hung from a chip in running words is drawn under that chip, so it says its own rows' fit rather than taking the words'. */}
-        <InlineRefFitScope fit={INLINE_REF_FIT.LINE}>{children}</InlineRefFitScope>
+        <CardChoiceContext.Provider value={onChoice}>
+          <InlineRefFitScope fit={INLINE_REF_FIT.LINE}>{children}</InlineRefFitScope>
+        </CardChoiceContext.Provider>
       </HoverCardContent>
     </HoverCard>
   );

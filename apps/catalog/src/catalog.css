@@ -256,6 +256,32 @@ body {
   position: relative;
 }
 
+/* A feed's frame the "N new" pill floats over, holding a scroller short
+   enough that its cards scroll. */
+.catalog-new-above-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  height: 384px;
+}
+
+.catalog-new-above-frame-short {
+  height: 64px;
+}
+
+.catalog-new-above-scroller {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.catalog-new-above-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-12);
+}
+
 .catalog-popover-stage {
   max-width: 760px;
   padding-top: 120px;
@@ -1243,9 +1269,4 @@ body {
 
 .catalog-transcript-fold .ui-disclosure-summary:hover {
   color: var(--ui-color-text);
-}
-
-/* A note's pin over the pick notes example's surface, at the corner of the box it is on. */
-.catalog-pick-pin {
-  position: absolute;
 }

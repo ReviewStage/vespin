@@ -2,6 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
+import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsView } from "@repo/settings/settings-views";
 import {
@@ -105,7 +106,7 @@ type SectionDeclaration = HeadSection | RowsSection | PageSection;
 const CLOUD_WORDS = "cloud sandbox";
 
 /** The words Experimental's group for everyone in a workspace is named by, before the workspace's own name. */
-const EXPERIMENTS_WORKSPACE_LABEL = "For everyone in ";
+const EXPERIMENTS_WORKSPACE_LABEL = EXPERIMENTAL_WORDS.WORKSPACE_TITLE;
 
 /** Whether the workspace Settings shows is drawn on, as every workspace page's sections need. */
 function workspaceShown(input: SettingsSearchInput): boolean {
@@ -145,7 +146,7 @@ export const SECTION = {
   HOSTS: SETTINGS_SEARCH_ROW.HOSTS,
   MCP_CLIENTS: SETTINGS_SEARCH_ROW.MCP_CLIENTS,
   CLI_SIGN_IN: SETTINGS_SEARCH_ROW.CLI_SIGN_IN,
-  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its Add skill. */
+  /** Skills' first group, the workspace's or, in the account's first workspace, the reader's own, whose heading holds its New skill. */
   SKILLS_FIRST: SETTINGS_SEARCH_ROW.ADD_SKILL,
   /** Skills' group of the reader's own, under the workspace's in a workspace of several members. */
   SKILLS_PERSONAL: SETTINGS_SEARCH_ROW.SKILLS_PERSONAL,
@@ -334,8 +335,8 @@ const SETTINGS_SECTIONS = {
       workspace.personal === true
         ? { text: SKILLS_LINE.PERSONAL }
         : { text: workspaceGroupTitle(workspace), maskedFrom: 0 },
-    label: SKILLS_LINE.ADD_SKILL,
-    words: "skills skill install import github repository SKILL.md instructions agents",
+    label: SKILLS_LINE.NEW_SKILL,
+    words: "skills skill new create edit paste github SKILL.md instructions agents",
     drawn: workspaceShown,
   },
   [SECTION.SKILLS_PERSONAL]: {
@@ -362,7 +363,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.EXPERIMENTS_ACCOUNT]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.EXPERIMENTAL,
-    head: "Just for you",
+    head: EXPERIMENTAL_WORDS.ACCOUNT_TITLE,
     words: "personal only me mine account experiments",
     drawn: accountDrawn,
   },

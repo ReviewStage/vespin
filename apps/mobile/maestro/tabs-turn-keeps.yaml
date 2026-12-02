@@ -20,7 +20,7 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - runFlow:
     file: subflows/tab.yaml
@@ -30,9 +30,14 @@ onFlowComplete:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- scrollUntilVisible:
-    element: "Build teammate invitations"
-    direction: DOWN
+# Note that the task's agent row stands under its description and comments,
+# so the page is drawn down by counted swipes (`scroll-in.yaml`) rather than
+# `scrollUntilVisible` alone, whose 20 s ran out on a loaded runner with the
+# row still below the comments (run 46794681362, iPhone dark).
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Build teammate invitations"
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
     visible: "Send a follow-up"

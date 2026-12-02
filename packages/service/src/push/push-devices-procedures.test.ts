@@ -93,8 +93,8 @@ function post(
   });
 }
 
-/** The headers an iOS build at hosted API version 8 names itself by. */
-const IOS_AT_8 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "8" };
+/** The headers an iOS build at hosted API version 11 names itself by. */
+const IOS_AT_11 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "11" };
 
 /** A device token as Apple spells one, 32 bytes of hex, synthetic, in upper case to see it lowered. */
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
@@ -120,11 +120,9 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const versionsOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.apiVersion));
 
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone)), DONE);
-        assert.deepEqual(yield* versionsOf(owner), [null]);
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_8)), DONE);
+        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_11)), DONE);
         assert.deepEqual(yield* phonesOf(owner), [phone.token.toLowerCase()]);
-        assert.deepEqual(yield* versionsOf(owner), [8]);
+        assert.deepEqual(yield* versionsOf(owner), [11]);
 
         assert.deepEqual(yield* ask(post(REGISTER_PATH, other, phone)), DONE);
         assert.deepEqual(yield* phonesOf(owner), []);

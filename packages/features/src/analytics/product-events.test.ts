@@ -5,6 +5,7 @@ import {
   PRODUCT_EVENT_PROPERTY,
   PRODUCT_EXPERIMENT,
   PRODUCT_EXPERIMENT_SCOPE,
+  PRODUCT_HEADING_FROM,
   PRODUCT_LOAD_WINDOW,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
@@ -19,6 +20,7 @@ import {
   productDrawnMilliseconds,
   productEventBuildFromWire,
   productEventFromWire,
+  productLagMilliseconds,
   productLaunchSeconds,
   productLoadCount,
   productLoadMilliseconds,
@@ -184,16 +186,22 @@ test("a launch travels its time to the first rows on a rung, never as the raw ti
   );
 });
 
-test("a launch may add when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
+test("a launch may add how long it took from its process's start, when its bundle evaluated, its account was read, its local copy opened, its host was composed and stood, its screens first drew, its kept collections opened, its kept Inbox was told and its rows first read, its Inbox's catch-up was sent and answered, its Inbox was first grouped, the app first came active, and how many documents it took, which rows it first showed, its build number and what it waited from, each read strictly", () => {
   const phases = {
     [PRODUCT_EVENT_PROPERTY.LAUNCH_SECONDS]: 8,
     [PRODUCT_EVENT_PROPERTY.STANDING_SECONDS]: 5,
+    [PRODUCT_EVENT_PROPERTY.PROCESS_SECONDS]: 13,
     [PRODUCT_EVENT_PROPERTY.EVALUATED_SECONDS]: 0,
     [PRODUCT_EVENT_PROPERTY.ACCOUNT_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.LOCAL_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 3,
     [PRODUCT_EVENT_PROPERTY.INBOX_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 0.4,
+    [PRODUCT_EVENT_PROPERTY.KEPT_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_ROWS_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 3,
+    [PRODUCT_EVENT_PROPERTY.INBOX_ANSWERED_SECONDS]: 5,
     [PRODUCT_EVENT_PROPERTY.ACTIVE_SECONDS]: 13,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
@@ -233,6 +241,10 @@ test("a launch with no Inbox 10 s in travels the phases it reached and where eac
     [PRODUCT_EVENT_PROPERTY.WORKSPACES_READ]: "answered",
     [PRODUCT_EVENT_PROPERTY.STARTED_SECONDS]: 1,
     [PRODUCT_EVENT_PROPERTY.SCREENS_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.KEPT_TOLD_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.INBOX_SENT_SECONDS]: 2,
+    [PRODUCT_EVENT_PROPERTY.GATE_TASKS_SECONDS]: 1,
+    [PRODUCT_EVENT_PROPERTY.GATE_WORKSPACES_SECONDS]: 2,
     [PRODUCT_EVENT_PROPERTY.DELIVERIES]: 5,
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "79",
   };
@@ -382,6 +394,49 @@ test("a reply's wait to stand in its thread travels on a rung, with what it carr
   );
 });
 
+test("a stretch of keys travels its lag on rungs, never the raw time or what was typed", () => {
+  // Note that a lag nobody feels, one a frame late, and one held behind a catch-up each land on rungs of their own.
+  assert.equal(productLagMilliseconds(3), 0);
+  assert.equal(productLagMilliseconds(37), 33);
+  assert.equal(productLagMilliseconds(640), 600);
+  assert.equal(productLagMilliseconds(42_000), 10_000);
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+        words: "ship it",
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 33,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+        [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "108",
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.KEY_LAG,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.KEYS]: 10,
+        [PRODUCT_EVENT_PROPERTY.LAG_MS]: 37,
+        [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: 150,
+      },
+    }),
+    undefined,
+  );
+});
+
 test("a page's open travels its waits on rungs with its kind and order, never which page or the raw time", () => {
   // Note that an instant open, one that drags, and a first open that stalls each land on rungs of their own.
   assert.equal(productOpenMilliseconds(340), 300);
@@ -401,6 +456,9 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "76",
         [PRODUCT_EVENT_PROPERTY.BUSY_MS]: 400,
         [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: PRODUCT_PAGE_DATA.HELD,
+        [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: PRODUCT_PAGE_DATA.READ,
+        [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: 30,
+        [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: 100,
         [PRODUCT_EVENT_PROPERTY.TAP_MS]: 1500,
         [PRODUCT_EVENT_PROPERTY.PRESSES]: 1,
         threadId: "4b1c6f0e-2f0a-4c1e-9d1a-0c2b9e1f7a3d",
@@ -417,6 +475,9 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "76",
         [PRODUCT_EVENT_PROPERTY.BUSY_MS]: 400,
         [PRODUCT_EVENT_PROPERTY.PAGE_DATA]: PRODUCT_PAGE_DATA.HELD,
+        [PRODUCT_EVENT_PROPERTY.TRANSCRIPT]: PRODUCT_PAGE_DATA.READ,
+        [PRODUCT_EVENT_PROPERTY.CHAT_MESSAGES]: 30,
+        [PRODUCT_EVENT_PROPERTY.TRANSCRIPT_MESSAGES]: 100,
         [PRODUCT_EVENT_PROPERTY.TAP_MS]: 1500,
         [PRODUCT_EVENT_PROPERTY.PRESSES]: 1,
       },
@@ -432,6 +493,36 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.STAND_MS]: 800,
         [PRODUCT_EVENT_PROPERTY.OPEN_ORDER]: PRODUCT_OPEN_ORDER.LATER,
       },
+    }),
+    undefined,
+  );
+  // A pull request's page travels each part's first draw on the same rungs, and where its heading came from, never which pull request.
+  assert.deepEqual(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+        number: 128,
+      },
+    }),
+    {
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: {
+        [PRODUCT_EVENT_PROPERTY.HEADING_FROM]: PRODUCT_HEADING_FROM.ROW,
+        [PRODUCT_EVENT_PROPERTY.PULL_REQUEST_MS]: 4000,
+        [PRODUCT_EVENT_PROPERTY.CONVERSATION_MS]: 2500,
+      },
+    },
+  );
+  assert.equal(
+    productEventFromWire({
+      name: PRODUCT_EVENT.PULL_REQUEST_DRAWN,
+      at: AT,
+      properties: { [PRODUCT_EVENT_PROPERTY.CHECKS_MS]: 3000 },
     }),
     undefined,
   );
@@ -485,7 +576,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
       },
     },
   );
-  // A picture drawn travels its wait on the same rungs, where it came from, its kind, and its size on a rung, never which picture.
+  // A picture drawn travels its wait on the same rungs, the part of it its source took, where it came from, its kind, and its size on a rung, never which picture.
   assert.deepEqual(
     productEventFromWire({
       name: PRODUCT_EVENT.PICTURE_SHOWN,
@@ -495,6 +586,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
         pictureId: "9a0d2c1e-6f3b-4e8a-b2d4-1c7e5f9a3b6d",
       },
     }),
@@ -506,6 +598,7 @@ test("a page's open travels its waits on rungs with its kind and order, never wh
         [PRODUCT_EVENT_PROPERTY.PICTURE_FROM]: PRODUCT_PICTURE_FROM.READ,
         [PRODUCT_EVENT_PROPERTY.PICTURE_KIND]: PRODUCT_PICTURE_KIND.AGENT,
         [PRODUCT_EVENT_PROPERTY.PICTURE_BYTES]: PRODUCT_PICTURE_BYTES.UNDER_3M,
+        [PRODUCT_EVENT_PROPERTY.SOURCE_MS]: 300,
       },
     },
   );

@@ -1,5 +1,5 @@
 /**
- * installed-skills.ts -- the skills members install into the app, as the one operation each door runs: list the ones a workspace offers the account, read one, preview a paste, install from it, bring one in from a Mac, and remove one.
+ * installed-skills.ts -- the skills members install into the app, as the one operation each door runs: list the ones a workspace offers the account, read one, draft a paste into the form, create one from it, change one, preview a paste, install from it, bring one in from a Mac, and remove one.
  *
  * The hosted procedures (`installed-skills-procedures.ts`) and the member
  * MCP tools (`../member-mcp/tools.ts`) are doors over these: each resolves
@@ -35,12 +35,15 @@ import {
   listInstalledSkills,
   readInstalledSkill,
   removeInstalledSkill,
+  updateInstalledSkill,
   type WrittenSkill,
 } from "@repo/database/models/installed-skill-store";
 import type { TaskStoreFailure } from "@repo/database/models/task-store";
 import { listWorkspaces, personalWorkspaceOf } from "@repo/database/models/workspace-store";
 import type {
   InstalledSkillContent,
+  InstalledSkillCreateRequest,
+  InstalledSkillDraftRequest,
   InstalledSkillImportRequest,
   InstalledSkillSummary,
 } from "@repo/features/installed-skill-route-wire";
@@ -48,6 +51,8 @@ import {
   INSTALLED_SKILL_SCOPE,
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
+import type { SkillForm } from "@repo/features/skill-form";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
@@ -65,10 +70,11 @@ import {
   pathUuid,
 } from "../http/http-effect.js";
 import { madeFromMac } from "./skill-import.js";
-import { parseSkillPaste } from "./skill-paste.js";
 import {
+  draftOfPaste,
   type InstallAsked,
   type MadeSkill,
+  madeFromForm,
   madeFromPaste,
   previewOfPaste,
 } from "./skill-paste-install.js";
@@ -329,6 +335,49 @@ export const importSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
   const made = yield* madeFromMac(asked);
 
   return yield* installMade(userId, workspace, asked.scope, [made]);
+});
+
+/** What a paste fills Create skill's form with, read as a preview reads it; nothing is written. */
+export const draftSkillPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  asked: InstalledSkillDraftRequest,
+) {
+  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+
+  return yield* draftOfPaste(userId, workspace.id, parseSkillPaste(asked.text), asked.skill);
+});
+
+/** The skill a form makes, created in the scope asked. */
+export const createSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  asked: InstalledSkillCreateRequest,
+) {
+  const workspace = yield* memberWorkspace(userId, asked.workspaceId);
+  yield* checkedScope(workspace, asked.scope);
+  const made = yield* madeFromForm(asked.form);
+  const { skills, txid } = yield* installMade(userId, workspace, asked.scope, [made]);
+  const [skill] = skills;
+
+  // Note that one skill made is one written, which an install refuses otherwise.
+  if (skill === undefined) return yield* Effect.die(new Error("A skill created wrote none"));
+
+  return { skill, ...(txid === undefined ? undefined : { txid }) };
+});
+
+/** A skill the account manages written over from a form, its `SKILL.md` alone kept. */
+export const updateSkill = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  id: string,
+  form: SkillForm,
+) {
+  const uuid = yield* pathUuid(id);
+  const made = yield* madeFromForm(form);
+  const written = yield* storeWrite(updateInstalledSkill(userId, uuid, made), made.name);
+
+  if (Option.isNone(written)) return yield* refusedWrite(userId, uuid);
+  yield* skillChanged(userId, SERVER_SKILL_ACTION.UPDATE);
+
+  return { skill: summaryOf(written.value, true), txid: written.value.txid };
 });
 
 /** One skill removed with its files. */

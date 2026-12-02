@@ -1,7 +1,6 @@
 import {
   type CommandPrefix,
   HTTP_METHOD,
-  HTTP_STATUS,
   literalsReadingUnknown,
   type UnparsedWireValue,
   unparsedWire,
@@ -54,9 +53,9 @@ import {
   type AgentModelsAnswer,
   type AgentPageAnswerView,
   type AgentPartView,
-  type AgentPictureFileView,
   type AgentPullRequestAnswerView,
   type AgentQueueAnswerView,
+  type AgentRemindThreadView,
   type AgentRunActionAnswerView,
   type AgentRunActionStopAnswerView,
   type AgentTurnChangesAnswerView,
@@ -73,6 +72,11 @@ import {
   type DevicePresenceAnswerView,
   type DictationTranscribeAnswerView,
   type DictationTranscribeParams,
+  type GeminiPlanCodeParams,
+  type GeminiPlanLoginParams,
+  type GeminiPlanPollAnswerView,
+  type GeminiPlanStartAnswerView,
+  type GeminiPlanStartParams,
   type GitHubTokenAnswerView,
   type GitHubTokenSaveParams,
   type HostDoneAnswerView,
@@ -81,6 +85,7 @@ import {
   type LiveActivityEndedParams,
   type LiveActivityTokenAnswerView,
   type LiveActivityTokenParams,
+  type MacAppIconAnswerView,
   type MachineAllowedAppsAnswerView,
   type MachineAskAnsweredView,
   type MachineChangeParams,
@@ -135,7 +140,6 @@ import {
   type AgentPinRequest,
   type AgentQueueChange,
   type AgentRenameRequest,
-  type AgentRunsOnRequest,
   type AgentServersRequest,
   type AgentStartRequest,
   agentChatSendRequestSchema,
@@ -185,8 +189,10 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
+  type InboxRemindRequest,
   type InboxStartRequest,
   type InboxTakeBackRequest,
   inboxAcknowledgeRequestSchema,
@@ -219,6 +225,9 @@ import {
 } from "./models-wire.js";
 import {
   chatGptDeviceLoginRequestSchema,
+  geminiPlanLoginCodeRequestSchema,
+  geminiPlanLoginRequestSchema,
+  geminiPlanLoginStartRequestSchema,
   type ModelApiProvider,
   PROVIDER_KEY_QUERY,
   planUsageRefreshRequestSchema,
@@ -394,21 +403,6 @@ function playableHeaders(playable: PlayableVideoType): Record<string, string> | 
   return playable === PLAYABLE_VIDEO_TYPE.MP4 ? { accept: MP4_TYPE } : undefined;
 }
 
-/**
- * A served file written to a file of the device by the client that carried
- * it, as the type it was served as, a type this build does not know as a
- * file of any other kind (`inboxFileTypeSchema`). Note that the bytes are never read here; the
- * client wrote them where it was told and answers the status and headers
- * alone.
- */
-function writtenFileOf(response: Response): AgentPictureFileView {
-  const contentType = Result.getOrUndefined(
-    readEither(inboxFileTypeSchema)(unparsedWire(response.headers.get("content-type"))),
-  );
-
-  return contentType === undefined ? UNANSWERED : { contentType };
-}
-
 /** A served file's bytes in base64 under its type: a picture, a recording, or a file an inbox answer carried or a queued message holds, one of a type this build does not know as a file of any other kind. */
 function readInboxFile(response: Response): Effect.Effect<AgentInboxAttachmentView> {
   return Effect.map(imageBodyOf(response, inboxFileTypeSchema), imageAnswerOf);
@@ -524,6 +518,11 @@ export class HostedAgentClient {
   /** The apps the account's own machines always allow agents to use, each machine's by its name. */
   machineAllowedApps(): Effect.Effect<MachineAllowedAppsAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.hosts.allowedApps, undefined);
+  }
+
+  /** One app's icon as one of the account's own Macs drew it, by its bundle id, asked of one of them where the service keeps none fresh. */
+  macAppIcon(app: string): Effect.Effect<MacAppIconAnswerView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.hosts.appIcon, { app });
   }
 
   /** A declared live read sealed for following, or polled where `poll` asks (`askLiveRead`). */
@@ -762,6 +761,55 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.account.cancelChatGptDeviceLogin, admitted);
+  }
+
+  /** A Google AI plan's login through `agy`'s own login begun in a sandbox of the account's: the login to wait on. */
+  startGeminiPlanLogin(
+    params: GeminiPlanStartParams,
+  ): Effect.Effect<GeminiPlanStartAnswerView, never, HttpClient.HttpClient> {
+    // Note that a start that replaces the first sends no body, as every client before the plans' shared list did.
+    if (params === undefined || Object.keys(params).length === 0) {
+      return hostedCall(this.#hosted.account.startGeminiPlanLogin, undefined);
+    }
+
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginStartRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.startGeminiPlanLogin, admitted);
+  }
+
+  /** How a Google AI plan's login stands, the address to sign in at while it waits for the code, and the keys once it connected; a login id the service would refuse by shape never travels. */
+  pollGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.pollGeminiPlanLogin, admitted);
+  }
+
+  /** The code Google showed handed to the login's `agy`, answering how the login then stands; a code the service would refuse by shape never travels. */
+  sendGeminiPlanLoginCode(
+    params: GeminiPlanCodeParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginCodeRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.sendGeminiPlanLoginCode, admitted);
+  }
+
+  /** A Google AI plan's login withdrawn with its sandbox, answering how it then stands; a login id the service would refuse by shape never travels. */
+  cancelGeminiPlanLogin(
+    params: GeminiPlanLoginParams,
+  ): Effect.Effect<GeminiPlanPollAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(geminiPlanLoginRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.account.cancelGeminiPlanLogin, admitted);
   }
 
   /**
@@ -1441,14 +1489,21 @@ export class HostedAgentClient {
     );
   }
 
-  /** Moves the account's own read mark of a Manager's chat, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
+  /** Moves the account's own read mark of a Manager's chat, or of its one thread `thread` names by its root message's id where it names one, back to just before the message `unreadFrom` names where it names one, under the idempotency key given where one is, answering the agent as it then stands. */
   markRead(
     agentId: string,
     readMark: ReadMark,
     key?: string,
-    unreadFrom?: string,
+    {
+      unreadFrom,
+      thread,
+    }: { readonly unreadFrom?: string | undefined; readonly thread?: string | undefined } = {},
   ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    const body = unreadFrom === undefined ? { readMark } : { readMark, unreadFrom };
+    const body = {
+      readMark,
+      ...(unreadFrom === undefined ? undefined : { unreadFrom }),
+      ...(thread === undefined ? undefined : { thread }),
+    };
 
     return Effect.map(
       hostedCall(
@@ -1457,6 +1512,23 @@ export class HostedAgentClient {
         { as: AGENT_NOT_FOUND_RENAMES, ...keyed(key) },
       ),
       rowWritten,
+    );
+  }
+
+  /** The account's own reminder on one thread of a Manager's chat set as `reminder` says, for `until`, in epoch milliseconds, on its message `messageId` or on the thread as a whole, or cleared where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: the thread and when it comes due; not found where the account reaches no such thread, or the thread no such message. */
+  remindThread(
+    agentId: string,
+    thread: string,
+    reminder: InboxRemindRequest,
+    key?: string,
+  ): Effect.Effect<AgentRemindThreadView, never, HttpClient.HttpClient> {
+    return Effect.map(
+      hostedCall(
+        this.#hosted.agents.remindThread,
+        { params: { id: agentId, thread }, body: reminder },
+        inboxWrite(HOSTED_DEADLINE.USUAL, key),
+      ),
+      writtenAlreadyKept,
     );
   }
 
@@ -1533,21 +1605,6 @@ export class HostedAgentClient {
     actionId: string,
   ): Effect.Effect<AgentRunActionStopAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.stopRunAction, { id: agentId, action: actionId });
-  }
-
-  /** Moves one agent to another place in the same agent, answering it as it then stands. */
-  move(
-    agentId: string,
-    runsOn: AgentRunsOnRequest,
-  ): Effect.Effect<AgentAgentAnswer, never, HttpClient.HttpClient> {
-    return Effect.map(
-      hostedCall(
-        this.#hosted.agents.move,
-        { params: { id: agentId }, body: { runsOn } },
-        { as: AGENT_NOT_FOUND_RENAMES },
-      ),
-      unansweredBare,
-    );
   }
 
   /** Starts one agent's harness on a fresh session in the same agent, answering it as it then stands. */
@@ -1662,39 +1719,6 @@ export class HostedAgentClient {
       params: { id: agentId },
       body: { machineId },
     });
-  }
-
-  /**
-   * One picture a tool answered an agent, as `agentPicture` reads it, but
-   * carried by a client that writes the body to a file of the device
-   * rather than reading it, as the iOS app's native download does: the type
-   * it was served as; not found where the service said the status of one,
-   * whose body is in the file, not here; unanswered for anything else.
-   * Note that the 401's one renewal and retry are the call's own, as for
-   * every other request, so the credential is read and renewed in one place.
-   */
-  agentPictureFile(
-    agentId: string,
-    pictureId: string,
-    callId?: string,
-    playable: PlayableVideoType = PLAYABLE_VIDEO_TYPE.WEBM,
-  ): Effect.Effect<AgentPictureFileView, never, HttpClient.HttpClient> {
-    return Effect.map(
-      this.#call.send({
-        method: HTTP_METHOD.GET,
-        path: agentPicturePath(agentId, pictureId, callId),
-        headers: playableHeaders(playable),
-      }),
-      (answer): AgentPictureFileView => {
-        if (!callAnswered(answer)) return unansweredCall(answer);
-
-        if (answer.response.status === HTTP_STATUS.NOT_FOUND) {
-          return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
-        }
-
-        return answer.response.ok ? writtenFileOf(answer.response) : UNANSWERED;
-      },
-    );
   }
 
   /**
@@ -1931,16 +1955,16 @@ export class HostedAgentClient {
     );
   }
 
-  /** One item's reminder set for the account for `until`, in epoch milliseconds, or canceled where `until` is null, whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches. */
+  /** One item's reminder set for the account as `reminder` says, for `until`, in epoch milliseconds, on the message of its thread `messageId` or on the item as a whole, or canceled where `until` is null (the one that came due at `dueAt` alone, where it is named), whether it is read standing as it was, under the idempotency key given where one is: its id and its read state; not found where the item is not one the account reaches, or its thread holds no such message. */
   remindInboxItem(
     itemId: string,
-    until: number | null,
+    reminder: InboxItemRemindRequest,
     key?: string,
   ): Effect.Effect<AgentInboxReadStateView, never, HttpClient.HttpClient> {
     return Effect.map(
       hostedCall(
         this.#hosted.inbox.remindItem,
-        { params: { id: itemId }, body: { until } },
+        { params: { id: itemId }, body: reminder },
         inboxWrite(HOSTED_DEADLINE.USUAL, key),
       ),
       writtenAlreadyKept,

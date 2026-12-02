@@ -23,9 +23,9 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { agentPagesProcedures } from "../agents/agent-pages-procedures.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { hostedFetch } from "../orpc/handler.js";
 import type { WebServices } from "../runtime.js";
 import { taskFilesProcedures } from "../tasks/task-files-procedures.js";
+import { hostedFetchAsClient } from "../testing/hosted-client.js";
 import { PAGE_LINK_ROUTE, PageLinks, type PageSandbox } from "./page-links.js";
 import { pageSandboxApp } from "./page-sandbox-app.js";
 
@@ -121,7 +121,7 @@ const standing = (sandbox: PageSandbox | undefined) =>
         Option.fromNullishOr(incoming.headers.get("authorization")?.replace("Bearer ", "")),
       );
 
-    const procedures = hostedFetch({
+    const procedures = hostedFetchAsClient({
       agentPages: agentPagesProcedures({ resolveUserId }),
       taskFiles: taskFilesProcedures({ resolveUserId }),
     });

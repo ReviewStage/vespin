@@ -5,6 +5,7 @@ import {
   waitingInOthers,
   workspaceSharedWords,
   workspaceSwitcherLine,
+  workspaceTileWords,
 } from "./workspace-tile.js";
 
 it("reads an identity's hue off its id alone, so a rename keeps it, and its letter is the first character a reader sees", () => {
@@ -50,4 +51,12 @@ it("counts what waits in each other workspace, never the chosen one, and marks t
     workspaceSwitcherLine(undefined, 2),
     workspaceSwitcherLine(undefined, 0),
   ]).toEqual(["5 members · 3 waiting", "5 members", "2 waiting", undefined]);
+});
+
+it("a workspace's tile is heard by its name, who shares it, and how many threads wait there where any do", () => {
+  expect([
+    workspaceTileWords("Relay", "5 members", 2),
+    workspaceTileWords("Relay", "5 members", 0),
+    workspaceTileWords("Relay", undefined, 1),
+  ]).toEqual(["Relay, 5 members, 2 waiting", "Relay, 5 members", "Relay, 1 waiting"]);
 });

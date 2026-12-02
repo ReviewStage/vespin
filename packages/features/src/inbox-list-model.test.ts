@@ -6,6 +6,7 @@ import {
   agentInboxGroups,
   agentThreadsLine,
   INBOX_MEDIA,
+  inboxKeptSearchWordsOf,
   inboxThreadEventsShown,
   inboxThreadMessages,
   inboxWaitingAt,
@@ -47,7 +48,7 @@ function address(attachmentId: string): string {
 }
 
 describe("inboxThreadMessages", () => {
-  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file", () => {
+  it("plays a recording or a sound clip its words name where they name it, and draws after them only what they leave unnamed, a clip as a clip and a PDF as a file, each picture at the size its row carries", () => {
     const item: InboxItem = {
       id: ITEM,
       agentId: "agent-1",
@@ -63,9 +64,21 @@ describe("inboxThreadMessages", () => {
           author: INBOX_MESSAGE_AUTHOR.AGENT,
           text: `The page:\n\n![The page](${address(STILL)})\n\nThe flow:\n\n![The flow](${address(CLIP)})\n\n![The export](${address(MOVIE)})\n\n![The chime](${address(CHIME)})`,
           files: [
-            { attachmentId: STILL, name: "page.png", mediaType: "image/png" },
+            {
+              attachmentId: STILL,
+              name: "page.png",
+              mediaType: "image/png",
+              width: 1170,
+              height: 2532,
+            },
             { attachmentId: CLIP, name: "flow.webm", mediaType: "video/webm" },
-            { attachmentId: SHOT, name: "after.png", mediaType: "image/png" },
+            {
+              attachmentId: SHOT,
+              name: "after.png",
+              mediaType: "image/png",
+              width: 800,
+              height: 600,
+            },
             { attachmentId: MOVIE, name: "export.mp4", mediaType: "video/mp4" },
             { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
             { attachmentId: CHIME, name: "chime.mp3", mediaType: "audio/mpeg" },
@@ -81,15 +94,22 @@ describe("inboxThreadMessages", () => {
     const [message] = inboxThreadMessages(item, "Agent", undefined);
 
     expect(message?.drawn).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL },
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: STILL, width: 1170, height: 2532 },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: CLIP },
       { kind: INBOX_MEDIA.VIDEO, attachmentId: MOVIE },
       { kind: INBOX_MEDIA.AUDIO, attachmentId: CHIME },
     ]);
-    expect(message?.media.map(({ kind, attachmentId }) => ({ kind, attachmentId }))).toEqual([
-      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT },
-      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM },
-      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF },
+    expect(
+      message?.media.map(({ kind, attachmentId, width, height }) => ({
+        kind,
+        attachmentId,
+        width,
+        height,
+      })),
+    ).toStrictEqual([
+      { kind: INBOX_MEDIA.PICTURE, attachmentId: SHOT, width: 800, height: 600 },
+      { kind: INBOX_MEDIA.AUDIO, attachmentId: ALARM, width: undefined, height: undefined },
+      { kind: INBOX_MEDIA.FILE, attachmentId: PLAN_PDF, width: undefined, height: undefined },
     ]);
   });
 
@@ -119,6 +139,91 @@ describe("inboxThreadMessages", () => {
     const [message] = inboxThreadMessages(item, "Agent", undefined);
 
     expect(message?.words).toBe("The plan is in plan.pdf.");
+  });
+
+  it("keeps a member's marker naming one of their pictures in the words, drawn there as its chip, marks a picture they never named at the start of the words, and says any other marker as its file's name", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: "Like [Picture 1], see [File: plan.pdf].",
+          files: [
+            { attachmentId: STILL, name: "Picture 1", mediaType: "image/png", width: 4, height: 3 },
+            { attachmentId: SHOT, name: "Picture 2", mediaType: "image/png" },
+            { attachmentId: PLAN_PDF, name: "plan.pdf", mediaType: "application/pdf" },
+          ],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words).toBe("[Picture 2] Like [Picture 1], see plan.pdf.");
+    expect([...(message?.named.entries() ?? [])]).toEqual([
+      [
+        "Picture 1",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: STILL,
+          name: "Picture 1",
+          mediaType: "image/png",
+          width: 4,
+          height: 3,
+        },
+      ],
+      [
+        "Picture 2",
+        {
+          kind: INBOX_MEDIA.PICTURE,
+          attachmentId: SHOT,
+          name: "Picture 2",
+          mediaType: "image/png",
+        },
+      ],
+    ]);
+    expect(message?.media.map(({ attachmentId }) => attachmentId)).toEqual([PLAN_PDF]);
+  });
+
+  it("marks no picture a member's words already draw by its address, which stands there alone", () => {
+    const item: InboxItem = {
+      id: ITEM,
+      agentId: "agent-1",
+      key: "plan",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "The plan",
+      needsReply: false,
+      status: INBOX_STATUS.OPEN,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          text: `This one: ![The page](${address(STILL)})`,
+          files: [{ attachmentId: STILL, name: "image.png", mediaType: "image/png" }],
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const [message] = inboxThreadMessages(item, "Agent", undefined);
+
+    expect(message?.words.startsWith("This one:")).toBe(true);
+    expect(message?.named.size).toBe(0);
+    expect(message?.drawn.map(({ attachmentId }) => attachmentId)).toEqual([STILL]);
   });
 
   it("keeps the values an answer filled, in the order it sent them, a yes or no as its word, so a settled thread still says what was answered", () => {
@@ -313,7 +418,6 @@ describe("inboxWaitingAt", () => {
       createdAt: 1,
       updatedAt: 1,
       repository: null,
-      openedAt: 1,
     };
 
     const manager = {
@@ -371,5 +475,41 @@ describe("inboxWaitingAt", () => {
 
     expect(due.waiting.get("acme")?.total).toBe(1);
     expect(due.nextReminderDue).toBeUndefined();
+  });
+});
+
+describe("inboxKeptSearchWordsOf", () => {
+  it("reads an item past the feed by its whole thread's words, and a kept row by its title and its kept messages' words", () => {
+    const found: InboxItem = {
+      id: "found",
+      agentId: "agent-1",
+      key: "found",
+      revision: 1,
+      version: INBOX_WIRE_VERSION,
+      title: "Quarter close",
+      needsReply: false,
+      status: INBOX_STATUS.CLOSED,
+      thread: [
+        {
+          id: "message-1",
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "The ledger rounds to even.",
+          createdAt: 1_000,
+        },
+      ],
+      postedAt: 1_000,
+      updatedAt: 1_000,
+    };
+
+    const wordsOf = inboxKeptSearchWordsOf(new Map([["kept", ["the invoice rounds up"]]]), (id) =>
+      id === found.id ? found : undefined,
+    );
+
+    // A search only the found thread's message answers still finds it, though the phone keeps none of its messages.
+    expect(wordsOf(inboxRowOf(found))).toEqual(["Quarter close", "The ledger rounds to even."]);
+    expect(wordsOf(posted("kept", "agent-1", INBOX_STATUS.CLOSED, 1, 1))).toEqual([
+      "kept",
+      "the invoice rounds up",
+    ]);
   });
 });

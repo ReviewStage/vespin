@@ -76,6 +76,7 @@ import {
   setTaskParent,
   type TaskAssigneeNotMember,
   type TaskIdTaken,
+  type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace, isWorkspaceMember } from "@repo/database/models/workspace-store";
@@ -110,7 +111,7 @@ import {
   pathUuid,
   type UserIdResolver,
 } from "../http/http-effect.js";
-import { logStoreFailure } from "../http/store-failure.js";
+import { logStoreFailure, logStoreFailureAmong } from "../http/store-failure.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import {
   DESCRIPTION_SAVE_REFUSAL,
@@ -207,7 +208,10 @@ const agentMadeOn = (userId: string, taskId: string, idempotencyKey: string) =>
     if (Option.isNone(made) || made.value.taskId !== taskId) return Option.none();
 
     return Option.some(yield* summaryOf(userId, made.value));
-  }).pipe(Effect.orElseSucceed(() => Option.none()));
+  }).pipe(
+    Effect.tapError(logStoreFailureAmong),
+    Effect.orElseSucceed(() => Option.none()),
+  );
 
 /**
  * The task as it stands once an agent started on it, which moved it into
@@ -362,18 +366,22 @@ function relationRefused(
   );
 }
 
-/** A make's refusal answered by name: a repository refused as its reach answered it, an assignee who is no member as invalid, an id another plan holds as not found, and a parent or a relation as `relationRefused` answers it. */
+/** A make's refusal answered by name: a repository refused as its reach answered it, an assignee who is no member and a Manager the store does not admit as invalid, an id another plan holds as not found, and a parent or a relation as `relationRefused` answers it. */
 function createRefused(
   failure:
     | HostedRefusal
     | TaskAssigneeNotMember
+    | TaskManagerRefused
     | TaskIdTaken
     | TaskCreateRelationRefused
     | StoreFailure,
 ): Effect.Effect<never, HostedRefusal> {
   if (!("_tag" in failure)) return Effect.fail(failure);
 
-  if (Predicate.isTagged(failure, "TaskAssigneeNotMember"))
+  if (
+    Predicate.isTagged(failure, "TaskAssigneeNotMember") ||
+    Predicate.isTagged(failure, "TaskManagerRefused")
+  )
     return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
 
   if (Predicate.isTagged(failure, "TaskIdTaken")) return Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
@@ -479,6 +487,9 @@ export function tasksProcedures(seams: TasksProcedureSeams) {
           ...(input.status === undefined ? undefined : { status: input.status }),
           ...(input.priority === undefined ? undefined : { priority: input.priority }),
           ...(input.assigneeId === undefined ? undefined : { assigneeId: input.assigneeId }),
+          ...(input.managerAgentId === undefined
+            ? undefined
+            : { managerAgentId: input.managerAgentId }),
           ...(input.parentTaskId === undefined ? undefined : { parentTaskId: input.parentTaskId }),
           relations: startRelationsOf(input),
         },

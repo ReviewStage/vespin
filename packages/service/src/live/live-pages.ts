@@ -27,37 +27,26 @@
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { presentedClient } from "@repo/features/client-identity";
 import { ORDER } from "@repo/features/live-read";
 import { and, asc, desc, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_REFUSAL, type HostedRefusal } from "../http/http-effect.js";
 
 /**
- * The first hosted API version no build that took a first page for the
- * whole answer sends. Note that no version gates pages any more, since a
- * version another change took (#11100) once sent them to builds that never
- * followed them; a reader asks for pages itself (`LIVE_FIRST_PAGE`).
+ * The settled id the service stood at once the builds answered a whole
+ * answer in pages before any followed them (#10886) were answered whole
+ * again (#11234). A sync id below it may have come with a first page taken
+ * for the whole answer, whatever version the build sends now, since one that
+ * took a page and was updated since keeps the rows and the sync id it kept
+ * them at; every answer since names one at or past it, so a reader past one
+ * below it is answered whole once, and past ids after. A reference, so a
+ * test whose database stands far below it reads past its own ids.
  */
-const FIRST_PAGE_TAKEN_BEFORE_API_VERSION = 12;
-
-/**
- * The first hosted API version answered a whole answer in pages before any
- * build followed them (#10886): its builds and those up to
- * `FIRST_PAGE_TAKEN_BEFORE_API_VERSION` took the first page for the whole
- * answer.
- */
-const FIRST_PAGE_TAKEN_API_VERSION = 10;
-
-/**
- * The settled id the service stood at once those builds were answered
- * whole again (#11234). A sync id below it may have come with a first page
- * taken for the whole answer; every answer since names one at or past it,
- * so such a build is answered whole once, and past ids after.
- */
-const FIRST_PAGES_HEALED_AT = 44_749_068;
+export const FirstPagesHealedAt = Context.Reference<number>("@repo/service/FirstPagesHealedAt", {
+  defaultValue: () => 44_749_068,
+});
 
 /** Which way the parents stand by one of their columns. */
 type PageOrder = (typeof ORDER)[keyof typeof ORDER];
@@ -105,23 +94,6 @@ type PageParentOrder = readonly (readonly [PgColumn, PageOrder])[];
 interface PageParents {
   readonly keys: readonly string[];
   readonly next: Option.Option<string>;
-}
-
-/**
- * Whether the build asking may hold a read's first page for its whole
- * answer, past `past`: a build at a version answered pages it never
- * followed, reading past a sync id from before those pages stopped, which
- * is answered whole once so the parents past that page come back to it.
- */
-export function mayHoldFirstPage(request: Request, past: number): boolean {
-  const client = presentedClient(request.headers);
-
-  return (
-    client !== undefined &&
-    client.apiVersion >= FIRST_PAGE_TAKEN_API_VERSION &&
-    client.apiVersion < FIRST_PAGE_TAKEN_BEFORE_API_VERSION &&
-    past < FIRST_PAGES_HEALED_AT
-  );
 }
 
 /** The page a reader names, read; refused as invalid where it does not read as one. */

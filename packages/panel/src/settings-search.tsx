@@ -23,6 +23,7 @@ import {
   SETTINGS_SEARCH_ROW,
 } from "@repo/settings/settings-anchors";
 import {
+  experimentPages,
   SETTINGS_PAGE_LIST,
   SETTINGS_SECTION,
   SETTINGS_VIEW,
@@ -76,7 +77,7 @@ import { coarsePointerNow } from "./coarse-pointer.js";
 import { drawnVisibly, focusSeek } from "./focus-seek.js";
 import { focusSearchField, Highlighted } from "./search-field.js";
 import { settingsPageOf } from "./settings/pages.js";
-import { experimentPages, settingsPageShown } from "./settings/settings-rows.js";
+import { settingsPageShown } from "./settings/settings-rows.js";
 import { settingsSectionEntries } from "./settings/settings-sections.js";
 
 /**
@@ -140,6 +141,8 @@ export type SettingsSearchInput = SettingsRowsInput & {
   workspace?: Workspace | undefined;
   /** Whether the Billing page stands: billing is on and the reader manages the workspace shown. */
   billing?: boolean | undefined;
+  /** Whether Agents draws Gemini's key row: any workspace the account is in has Gemini on. */
+  geminiKey?: boolean | undefined;
 };
 
 /**
@@ -360,6 +363,15 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
           label: "Cursor",
           page: SETTINGS_VIEW.AGENTS,
           haystack: ["Cursor", "cursor api key byok own key billing provider credential"],
+        }
+      : undefined,
+    // Gemini's row, its API keys alone, only where a workspace of the account's has Gemini on, as its card stands only there.
+    input.accountDrawn && input.geminiKey === true
+      ? {
+          id: SETTINGS_SEARCH_ROW.API_KEY_GOOGLE,
+          label: "Gemini",
+          page: SETTINGS_VIEW.AGENTS,
+          haystack: ["Gemini", "gemini google api key byok own key ai studio provider credential"],
         }
       : undefined,
     // The Workspace page's rows beside its sections, as it draws them for the

@@ -43,13 +43,14 @@ import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
-import { taskSync } from "@repo/database/sync/tables";
+import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
   DEVICE_LAYOUT,
   getTestDB,
   joinWorkspace,
   mutableFunctionsOf,
   openedPullRequest,
+  openManagerAgent,
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
@@ -110,7 +111,6 @@ import { agentSandboxName } from "../../agents/agent-sandbox-open.js";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
 import { continuedByOf, standingsOf } from "../../agents/coder-host/stop.js";
 import { withTaskAgents } from "../../agents/task-agents.js";
-import { TASKLESS_LIVE } from "../../agents/taskless-reads.js";
 import { TURN_FAILURE } from "../../core.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import {
@@ -241,14 +241,10 @@ const lineOf = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-/** The rows the live statements deliver to the account, decoded as the desktop decodes them, for a build that reads agents on no task or, by default, one that does not. */
-const liveRowsOf = (
-  userId: string,
-  liveSince = EVERY_TASK,
-  taskless: (typeof TASKLESS_LIVE)[keyof typeof TASKLESS_LIVE] = TASKLESS_LIVE.LEFT_OUT,
-) =>
+/** The rows the live statements deliver to the account, decoded as the desktop decodes them. */
+const liveRowsOf = (userId: string, liveSince = EVERY_TASK) =>
   Effect.gen(function* () {
-    const statements = Option.getOrThrow(tasksRead.statements({ userId, liveSince, taskless }));
+    const statements = Option.getOrThrow(tasksRead.statements({ userId, liveSince }));
 
     return yield* Schema.decodeUnknownEffect(TASK_LIST_READ.rows)({
       tasks: yield* runLive(statements.tasks),
@@ -360,7 +356,13 @@ const summaryOf = ({
   repository: _repository,
   settledAt: _settledAt,
   ...agent
-}: ListedAgent) => agent;
+}: ListedAgent) => {
+  // Note that the list carries a coder's read mark beside its summary, which the held list leaves out (`listedAgentOf`).
+  if (agent.kind === AGENT_KIND.MANAGER) return agent;
+  const { readThrough: _readThrough, markedUnread: _markedUnread, ...summary } = agent;
+
+  return summary;
+};
 
 /** The statuses of a plan's agents as the desktop reads them from the live rows at `now`, the archived left out, those at work first. */
 const liveStatusesOf = (userId: string, taskId: string, now: number) =>
@@ -639,7 +641,6 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         tasksRead.statements({
           userId: "user-immutable",
           liveSince: LIVE_SINCE,
-          taskless: TASKLESS_LIVE.CARRIED,
         }),
       );
 
@@ -1029,57 +1030,54 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
       }),
   );
 
-  it.effect(
-    "a Manager on no task reads as a Manager with its face and sandbox for a build that reads one, and stays off an older build's list",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const workspaceId = yield* openWorkspace(owner);
+  it.effect("a Manager on no task reads as a Manager with its face and sandbox", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const workspaceId = yield* openWorkspace(owner);
 
-        const { agent } = Option.getOrThrow(
-          yield* createAgent(owner, {
-            taskId: null,
-            workspaceId,
-            idempotencyKey: randomUUID(),
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            repository: null,
-            descriptionSnapshot: null,
-            prompt: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-            kind: AGENT_KIND.MANAGER,
-          }),
-        );
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: null,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
+        }),
+      );
 
-        yield* claimRuntimeSession(
-          { userId: owner, conversationId: agent.conversationId },
-          "session-1",
-          new Date(NOW),
-        );
-        yield* recordAgentSandboxBooting(agent.id, agentSandboxName("session-1"), new Date(NOW));
+      yield* claimRuntimeSession(
+        { userId: owner, conversationId: agent.conversationId },
+        "session-1",
+        new Date(NOW),
+      );
+      yield* recordAgentSandboxBooting(agent.id, agentSandboxName("session-1"), new Date(NOW));
 
-        const carried = yield* liveRowsOf(owner, EVERY_TASK, TASKLESS_LIVE.CARRIED);
+      const carried = yield* liveRowsOf(owner);
 
-        assert.deepEqual(
-          taskAgentsOfLiveRows(carried, NOW).map((each) => [
-            each.id,
-            each.taskId,
-            each.kind,
-            each.face,
-            each.sandbox,
-          ]),
+      assert.deepEqual(
+        taskAgentsOfLiveRows(carried, NOW).map((each) => [
+          each.id,
+          each.taskId,
+          each.kind,
+          each.face,
+          each.sandbox,
+        ]),
+        [
           [
-            [
-              agent.id,
-              null,
-              AGENT_KIND.MANAGER,
-              agent.face,
-              { state: SANDBOX_STATE.BOOTING, stateAt: NOW, runsUntil: null },
-            ],
+            agent.id,
+            null,
+            AGENT_KIND.MANAGER,
+            agent.face,
+            { state: SANDBOX_STATE.BOOTING, stateAt: NOW, runsUntil: null },
           ],
-        );
-        assert.deepEqual((yield* liveRowsOf(owner)).agents, []);
-      }),
+        ],
+      );
+    }),
   );
 
   it.effect(
@@ -1112,7 +1110,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* markAgentRead(owner, agent.id, new Date(looked));
 
         const marksOf = (userId: string) =>
-          Effect.map(liveRowsOf(userId, EVERY_TASK, TASKLESS_LIVE.CARRIED), (rows) =>
+          Effect.map(liveRowsOf(userId), (rows) =>
             taskAgentsOfLiveRows(rows, NOW).map((each) => [each.readThrough, each.saidAt]),
           );
 
@@ -1155,7 +1153,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* markAgentRead(owner, agent.id, new Date(line + 120_000));
 
         const unreadFor = (userId: string) =>
-          Effect.map(liveRowsOf(userId, EVERY_TASK, TASKLESS_LIVE.CARRIED), (rows) =>
+          Effect.map(liveRowsOf(userId), (rows) =>
             taskAgentsOfLiveRows(rows, NOW).map(managerChatUnread),
           );
 
@@ -1515,10 +1513,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.ok(delta !== undefined, "the list answers deltas");
 
         const statements = Option.getOrThrow(
-          delta.statements(
-            { userId: teammate, liveSince: EVERY_TASK, taskless: TASKLESS_LIVE.LEFT_OUT },
-            moved,
-          ),
+          delta.statements({ userId: teammate, liveSince: EVERY_TASK }, moved),
         );
 
         const rows = yield* Schema.decodeUnknownEffect(
@@ -1540,6 +1535,73 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           ].toSorted((a, b) => a.id.localeCompare(b.id)),
           "the child and both its parents are sent, each counted anew",
         );
+      }),
+  );
+
+  it.effect(
+    "name a task's Manager as the held list does, to no teammate who does not see it, and send its tasks again past a sync id once the Manager is renamed",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const managed = yield* startTask(owner, { name: "Release notes" });
+        yield* joinWorkspace(managed.workspaceId, teammate);
+        yield* startTask(owner, { name: "Billing export" });
+        const manager = yield* openManagerAgent(owner, managed.workspaceId);
+        yield* updateTask(owner, managed.id, { managerAgentId: manager.id });
+
+        const managerOf = (list: {
+          readonly tasks: readonly Pick<TaskSummary, "id" | "manager">[];
+        }) => list.tasks.find(({ id }) => id === managed.id)?.manager;
+
+        assert.deepEqual(managerOf(yield* liveListOf(owner, NOW)), {
+          agentId: manager.id,
+          name: manager.model,
+          face: manager.face,
+        });
+        assert.deepEqual(
+          managerOf(yield* liveListOf(owner, NOW)),
+          managerOf(yield* heldListOf(owner, NOW)),
+        );
+
+        yield* renameAgentCommitted(owner, manager.id, "Release Manager");
+
+        const moved: SyncMoved = {
+          keys: (table) => (table === agentSync ? [manager.id] : []),
+          topics: () => [],
+        };
+
+        const { delta } = tasksRead;
+        assert.ok(delta !== undefined, "the list answers deltas");
+
+        const statements = Option.getOrThrow(
+          delta.statements({ userId: owner, liveSince: EVERY_TASK }, moved),
+        );
+
+        const rows = yield* Schema.decodeUnknownEffect(
+          Schema.Array(TASK_LIST_READ.parts.tasks.row),
+        )(yield* runLive(statements.tasks));
+
+        assert.deepEqual(
+          rows.map(({ id, managerName }) => ({ id, managerName })),
+          [{ id: managed.id, managerName: "Release Manager" }],
+          "the task under the renamed Manager is sent again, and no other",
+        );
+
+        // A Manager on its owner's own token is seen by its owner alone, so a teammate's row names none of it.
+        const db = yield* Database;
+        yield* db
+          .update(agentTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(agentTable.id, manager.id));
+
+        const teammates = yield* liveRowsOf(teammate);
+        const row = teammates.tasks.find(({ id }) => id === managed.id);
+        assert.deepEqual(
+          [row?.managerAgentId, row?.managerName, row?.managerFace],
+          [null, null, null],
+        );
+        assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
       }),
   );
 

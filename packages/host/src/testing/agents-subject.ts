@@ -63,6 +63,7 @@ import {
   type TranscriptNowAnswer,
 } from "@repo/features/live-wire";
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
+import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import type { MemorySummary } from "@repo/features/memory-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
@@ -84,17 +85,22 @@ import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Duration, Effect, Exit, Predicate, Scope } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
+  type AppManagerThreads,
   type AppTranscript,
   type AppTranscripts,
   OWN_TRANSCRIPT,
 } from "../app-state.js";
 import { type AccountAsksClient, composeAccountAsks } from "../compose-account-asks.js";
-import { type AgentClient, composeAgents, type PullRequestClient } from "../compose-agents.js";
-import type { FileDownloadSeam } from "../effect/seams.js";
+import {
+  type AgentClient,
+  composeAgents,
+  type KeptModels,
+  type PullRequestClient,
+} from "../compose-agents.js";
+import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
 import type { InboxKeeping } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
@@ -307,6 +313,8 @@ function fakeService() {
       ["messages"],
     ),
     managerChatOlder: polledLive(["messages"]),
+    // The Manager chat threads the account is in: their newest page, followed.
+    managerThreads: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     // Note that the account stored no preferences and keeps no clip until a test sets a row, as a new account has none.
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
@@ -327,6 +335,8 @@ function fakeService() {
 
   /** The models the account is offered, as the service answers them; the one Claude model from the start. */
   let offeredModels: readonly CatalogModel[] = MODELS;
+  /** What each read of the models waits on before the service answers it. */
+  let modelsGate: Effect.Effect<void> = Effect.void;
   /** The account's provider keys, as the service answers them; the one Claude key from the start. */
   let keptKeys: readonly ProviderKeySummary[] = [KEPT];
   // Each page read at once, in turn; the last stands once the others are read.
@@ -506,27 +516,36 @@ function fakeService() {
       const settled = (answer: ItemsAnswer) =>
         itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
 
+      // Note that a stalled id is one a long transaction holds back, as its answers say.
+      const stalled = () => itemsStalledAt !== undefined;
+
       // Note that a read past an id the fake never answered, as one kept on disk by an earlier launch, is answered whole, as the service answers a reader too far behind.
       if (sync === "" || !itemsBySync.at.has(sync)) {
         const whole = live.items.first();
 
         return Effect.succeed(
-          "failure" in whole ? whole : bySyncId(whole, undefined, settled(whole), itemsBySync),
+          "failure" in whole
+            ? whole
+            : bySyncId(whole, undefined, settled(whole), itemsBySync, stalled()),
         );
       }
 
       return Effect.map(live.items.poll(sync), (answer) =>
-        "failure" in answer ? answer : bySyncId(answer, sync, settled(answer), itemsBySync),
+        "failure" in answer
+          ? answer
+          : bySyncId(answer, sync, settled(answer), itemsBySync, stalled()),
       );
     });
 
   const client: AgentClient & AccountAsksClient = {
     models: () =>
-      Effect.sync(() => {
-        asked.push("models");
-
-        return { models: offeredModels };
-      }),
+      Effect.andThen(
+        Effect.sync(() => void asked.push("models")),
+        Effect.andThen(
+          modelsGate,
+          Effect.sync(() => ({ models: offeredModels })),
+        ),
+      ),
     writeDefault: (choice) =>
       Effect.sync(() => {
         asked.push(`default:${choice.model}:${choice.effort}`);
@@ -583,6 +602,10 @@ function fakeService() {
             if (poll === undefined) asked.push(`manager-chat-live:${params.id}`);
 
             return answered(live.managerChat);
+          case MANAGER_THREADS_READ.name:
+            if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
+
+            return answered(live.managerThreads);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -641,6 +664,7 @@ function fakeService() {
     removeMachine: () => Effect.succeed({ failure: "unanswered" }),
     answerMachineAsk: () => Effect.succeed({ failure: "unanswered" }),
     machineAllowedApps: () => Effect.succeed({ machines: [] }),
+    macAppIcon: () => Effect.succeed({}),
     readHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     approveHostPairing: () => Effect.succeed({ failure: "unanswered" }),
     denyHostPairing: () => Effect.succeed({ failure: "unanswered" }),
@@ -828,12 +852,6 @@ function fakeService() {
 
         return { agent: AGENT };
       }),
-    move: (agentId) =>
-      Effect.sync(() => {
-        asked.push(`move:${agentId}`);
-
-        return { agent: AGENT };
-      }),
     warm: () => Effect.succeed({ warm: true as const }),
     runAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     stopRunAction: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
@@ -868,6 +886,14 @@ function fakeService() {
         asked.push(`markRead:${agentId}:${readMark}`);
 
         return { agent: AGENT };
+      }),
+    remindThread: (agentId, thread, { until, messageId }) =>
+      Effect.sync(() => {
+        asked.push(
+          `remindThread:${agentId}:${thread}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
+
+        return { thread, remindAt: until };
       }),
     agent: (agentId) =>
       Effect.sync(() => {
@@ -936,6 +962,10 @@ function fakeService() {
     startChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     pollChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     cancelChatGptDeviceLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    startGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    pollGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    sendGeminiPlanLoginCode: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    cancelGeminiPlanLogin: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     readGitHubToken: () =>
       Effect.sync(() => {
         asked.push("token");
@@ -1022,19 +1052,6 @@ function fakeService() {
 
         return { contentType: INBOX_IMAGE_TYPE.PNG, base64: "iVBORw0KGgo=" };
       }),
-    // Note that the picture is carried by whatever client the read is handed, as the real one is, so a case sees which client carried it.
-    agentPictureFile: (agentId, pictureId, callId) =>
-      Effect.sync(() => asked.push(`picture-file:${agentId}:${pictureId}:${callId ?? ""}`)).pipe(
-        Effect.andThen(
-          HttpClient.get(`https://vespin.dev/api/agents/${agentId}/pictures/${pictureId}`),
-        ),
-        Effect.map((response) =>
-          response.headers["content-type"] === INBOX_IMAGE_TYPE.PNG
-            ? { contentType: INBOX_IMAGE_TYPE.PNG }
-            : { failure: AGENT_CALL_FAILURE.UNANSWERED },
-        ),
-        Effect.orElseSucceed(() => ({ failure: AGENT_CALL_FAILURE.UNANSWERED })),
-      ),
     agentPart: (agentId, messageId, index, callId) =>
       Effect.sync(() => {
         asked.push(`part:${agentId}:${messageId}:${index}:${callId ?? ""}`);
@@ -1067,9 +1084,11 @@ function fakeService() {
 
         return { id: itemId, unread: true, ...committedIn };
       }),
-    remindInboxItem: (itemId, until) =>
+    remindInboxItem: (itemId, { until, messageId }) =>
       Effect.sync(() => {
-        asked.push(`inbox-remind:${itemId}:${until ?? "none"}`);
+        asked.push(
+          `inbox-remind:${itemId}:${until ?? "none"}${messageId === undefined ? "" : `:${messageId}`}`,
+        );
 
         if (writesUnanswered) {
           return {
@@ -1320,6 +1339,10 @@ function fakeService() {
     answerPresence: (next: DevicePresenceAnswerView) => {
       presence = Effect.succeed(next);
     },
+    /** What each read of the models waits on before the service answers it, from now on. */
+    holdModels: (gate: Effect.Effect<void>) => {
+      modelsGate = gate;
+    },
     /** The account's provider keys and the models it is offered as the service answers them from now on. */
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
@@ -1416,6 +1439,7 @@ function bySyncId(
   past: string | undefined,
   next: string,
   items: ItemsBySync,
+  heldBack: boolean,
 ): ItemsAnswer {
   for (const row of answer.queries.items.rows ?? []) {
     const id = itemIdOf(row);
@@ -1458,7 +1482,7 @@ function bySyncId(
   const part = (query: SealedLiveQueryWire, rows: readonly unknown[]): SealedLiveQueryWire => ({
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
-    sync: past === undefined ? { next } : { past, next },
+    sync: { ...(past === undefined ? undefined : { past }), next, ...(heldBack && { heldBack }) },
     ...(past === undefined ? undefined : { gone }),
   });
 
@@ -1572,11 +1596,13 @@ export function subject(
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
-    fileDownload?: FileDownloadSeam;
     inboxKeeping?: InboxKeeping;
     keptWords?: KeptWords;
+    keptModels?: KeptModels;
     /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
+    /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
+    stalls?: LoopStallsSeam;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1601,10 +1627,11 @@ export function subject(
     const coldDrawn: TaskListLiveRows[] = [];
     const readableOutside = options.readableOutside ?? (() => true);
 
-    const composer = yield* composeAgents({
+    const composing = composeAgents({
       kernel,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
+      ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
       recordProductEvent: () => undefined,
       account,
       accountId,
@@ -1622,7 +1649,6 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
-      ...(options.fileDownload === undefined ? undefined : { fileDownload: options.fileDownload }),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1632,6 +1658,10 @@ export function subject(
           : undefined,
       pool,
     }).pipe(Effect.provide(noNetwork));
+
+    const composer = yield* options.stalls === undefined
+      ? composing
+      : Effect.provideService(composing, PlatformLoopStalls, options.stalls);
 
     // Note that the account's asks are composed beside the agents as the host composes them (`compose-host.ts`).
     const accountAsks = yield* composeAccountAsks({
@@ -1709,6 +1739,7 @@ export function subject(
       answerPresence: service.answerPresence,
       holdCommandAdds: service.holdCommandAdds,
       answerKeys: service.answerKeys,
+      holdModels: service.holdModels,
       markKeys: service.markKeys,
       answerMarks: service.answerMarks,
       failPresence: service.failPresence,
@@ -1782,6 +1813,10 @@ export function subject(
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
+      /** Every telling of the Manager chat threads the host holds for the windows, whole, in order. */
+      managerThreads: () =>
+        // SAFETY: the held threads are the host's own, told as built.
+        toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
       /** The account gate opening, as the host opens it. */
       open: Effect.andThen(composer.open, accountAsks.open),
       /** The account gate closing, as the host closes it. */

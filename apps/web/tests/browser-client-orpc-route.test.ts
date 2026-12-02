@@ -5,13 +5,14 @@ import { openGitHubConnectIntent } from "@repo/database/models/github-connection
 import { invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { browserClient, browserRefusal } from "@repo/features/contract/browser-client";
+import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { browserClientNamed, browserRefusal } from "@repo/features/contract/browser-client";
 import { GITHUB_CONNECT_CLAIM } from "@repo/features/github-connection-wire";
 import { INVITATION_OFFER_REFUSAL } from "@repo/features/workspace-invitation-wire";
 import { workspaceInvitationsProcedures } from "@repo/service/accounts/workspace-invitations-procedures";
 import { githubProcedures } from "@repo/service/github/github-procedures";
-import { hostedFetch } from "@repo/service/orpc/handler";
 import type { WebServices } from "@repo/service/runtime";
+import { hostedFetchAsClient } from "@repo/service/testing/hosted-client";
 import { type Context, Effect, Option } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -22,7 +23,8 @@ import { afterEach, vi } from "vitest";
  * account it was made for, another account, or one the service never made;
  * an invitation's offer, and one the service does not hold; and a session
  * the route refuses, read as its status and slug. Each request leaves as
- * the pages' own did: on the page's cookies, and a body as JSON.
+ * the pages' own did: on the page's cookies, naming the page's build, and a
+ * body as JSON.
  *
  * Synthetic accounts throughout.
  */
@@ -32,13 +34,16 @@ const ADA = "user-ada";
 const GRACE = "user-grace";
 const INVITED = "ada@example.com";
 
+/** The page's own client, naming a build of the test's own. */
+const browserClient = browserClientNamed({ platform: CLIENT_PLATFORM.WEB, version: "test-build" });
+
 /** The deployment's session cookie the page's browser holds, which a request sent on the page's cookies carries. */
 const PAGE_COOKIE = "better-auth.session_token=page";
 
 /** A Better Auth call this test never makes, refused if it were. */
 const unmade = () => Effect.die(new Error("this test makes no Better Auth call"));
 
-/** What a request carried as it left the client: its method, path, cookies, content type, and body. */
+/** What a request carried as it left the client: its method, path, cookies, content type, the build it named, and body. */
 interface Sent {
   readonly line: string;
   readonly body: string | undefined;
@@ -57,7 +62,7 @@ const serve = (session: string | null, sent: Sent[] = []) =>
         Option.fromNullishOr(request.headers.get("cookie") === PAGE_COOKIE ? session : null),
       );
 
-    const route = hostedFetch({
+    const route = hostedFetchAsClient({
       github: githubProcedures({
         resolveUserId: () => Effect.succeed(Option.none()),
         resolveSessionUserId,
@@ -75,11 +80,11 @@ const serve = (session: string | null, sent: Sent[] = []) =>
       const url = new URL(String(input), ORIGIN);
       // Note that a body the client sends is only ever the JSON text it serialized.
       const body = init?.body === undefined || init.body === null ? undefined : String(init.body);
+      const headers = new Headers(init?.headers);
       sent.push({
-        line: `${init?.method} ${url.pathname}${url.search} ${init?.credentials} ${new Headers(init?.headers).get("content-type")}`,
+        line: `${init?.method} ${url.pathname}${url.search} ${init?.credentials} ${headers.get("content-type")} ${headers.get(CLIENT_HEADER.CLIENT)}`,
         body,
       });
-      const headers = new Headers(init?.headers);
 
       if (init?.credentials === "include") headers.set("cookie", PAGE_COOKIE);
 
@@ -165,7 +170,7 @@ it.layer(getTestDB())("the browser client over the oRPC routes", (it) => {
       });
 
       assert.deepEqual(sent[0], {
-        line: "POST /api/github/connect/claim include application/json",
+        line: "POST /api/github/connect/claim include application/json web/test-build",
         body: JSON.stringify({ intent }),
       });
     }),
@@ -204,7 +209,7 @@ it.layer(getTestDB())("the browser client over the oRPC routes", (it) => {
           { answer: { refused: INVITATION_OFFER_REFUSAL.SPENT } },
         );
         assert.deepEqual(sent[0], {
-          line: "GET /api/workspaces/invitations/offer?id=invitation-1 include null",
+          line: "GET /api/workspaces/invitations/offer?id=invitation-1 include null web/test-build",
           body: undefined,
         });
       }),

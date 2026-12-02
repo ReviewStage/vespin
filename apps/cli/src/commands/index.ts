@@ -15,6 +15,7 @@ import { automationCommand } from "./automation.js";
 import { commentCommand } from "./comment.js";
 import { descriptionCommand } from "./description.js";
 import { envCommand } from "./env.js";
+import { feedbackCommand } from "./feedback.js";
 import { githubCommand } from "./github.js";
 import { inboxCommand } from "./inbox.js";
 import { integrationsCommand } from "./integrations.js";
@@ -61,6 +62,7 @@ export const COMMANDS = [
   preferencesCommand,
   keysCommand,
   mcpCommand,
+  feedbackCommand,
   apiCommand,
   updateCommand,
   versionCommand,

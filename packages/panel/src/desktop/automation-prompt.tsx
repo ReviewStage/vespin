@@ -3,10 +3,9 @@ import { AUTOMATION_EDITOR_WORDS } from "@repo/features/automation-editor-words"
 import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
 import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import type { Workspace } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
 import { cssCustomProperties } from "@repo/ui";
 import { eq, useLiveQuery } from "@tanstack/react-db";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appPlatform } from "../app-platform.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
@@ -22,7 +21,6 @@ import type { SkillSource } from "../tasks/skill-picker.js";
 import type { SkillWithFile } from "../tasks/skill-ref.js";
 import { TaskMentions, useTasklessMentions } from "../tasks/task-mentions.js";
 import { useOpenTask } from "../tasks/use-open-link.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
 
 /**
  * automation-prompt.tsx -- an automation's prompt, written in the composer's own field, as New task's words are.
@@ -153,15 +151,12 @@ export function AutomationPrompt({
     onOpenTask,
   );
 
-  // A `/` offers the repository's skills, none while the Skills experiment is off.
+  // A `/` offers the repository's skills.
   const queryClient = useQueryClient();
-
-  const skillsOn =
-    useQuery({ ...appStateQuery, select: selectExperiment(EXPERIMENT.SKILLS) }).data === true;
 
   const skills = useMemo(
     () =>
-      workspaceId === undefined || !skillsOn
+      workspaceId === undefined
         ? undefined
         : keptSkills(() =>
             queryClient.fetchQuery(
@@ -170,7 +165,7 @@ export function AutomationPrompt({
               ),
             ),
           ),
-    [queryClient, workspaceId, repository, skillsOn],
+    [queryClient, workspaceId, repository],
   );
 
   // A skill's chip opens its `SKILL.md` on GitHub, as New task's does.

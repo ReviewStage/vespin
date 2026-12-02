@@ -1,7 +1,12 @@
-import { literalsReadingUnknown } from "@repo/wire";
+import {
+  itemKind,
+  literalsReadingUnknown,
+  optionalReadingUnknown,
+  readingUnknownAs,
+} from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { AGENT_PERMISSION_MODE, agentPendingApprovalSchema } from "./agent-approval-wire.js";
-import { WIRE_BOOT_PHASES } from "./agent-boot.js";
+import { BOOT_PHASE, WIRE_BOOT_PHASES } from "./agent-boot.js";
 import { agentSandboxSchema } from "./agent-sandbox-wire.js";
 import {
   agentStatusOf,
@@ -108,6 +113,14 @@ const taskLiveRowSchema = EffectSchema.Struct({
   ownerName: EffectSchema.NullOr(EffectSchema.String),
   assigneeId: EffectSchema.NullOr(EffectSchema.String),
   assigneeName: EffectSchema.NullOr(EffectSchema.String),
+  /**
+   * The Manager the task is under, its name, its title or else its model's
+   * id, and its face; null for a task under none and once the Manager's row
+   * is gone, and absent from a service before tasks had Managers.
+   */
+  managerAgentId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  managerFace: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
   /** The reader's read mark (`read-mark.ts`); absent from a service before read marks were kept. */
@@ -165,7 +178,7 @@ const taskLiveRowSchema = EffectSchema.Struct({
 
 /** Who archived an agent as its row holds it. */
 const archiveLiveSchema = EffectSchema.Struct({
-  by: agentArchiverSchema,
+  by: itemKind(agentArchiverSchema),
   userId: EffectSchema.String,
   agentId: EffectSchema.optionalKey(EffectSchema.String),
   agentName: EffectSchema.optionalKey(EffectSchema.String),
@@ -203,7 +216,8 @@ const agentLiveRowSchema = EffectSchema.Struct({
   runId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runAutomationId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   archivedAt: EffectSchema.NullOr(countedNumber),
-  archivedBy: EffectSchema.NullOr(archiveLiveSchema),
+  /** Who archived the agent; an archiver this build does not know reads as null, an archive whose banner names no one. */
+  archivedBy: readingUnknownAs(EffectSchema.NullOr(archiveLiveSchema), null),
   archiverName: EffectSchema.NullOr(EffectSchema.String),
   disabledServers: EffectSchema.NullOr(EffectSchema.Array(EffectSchema.String)),
   published: EffectSchema.NullOr(agentPullRequestSchema),
@@ -211,11 +225,11 @@ const agentLiveRowSchema = EffectSchema.Struct({
   pullRequests: EffectSchema.optionalKey(EffectSchema.Array(agentPullRequestSchema)),
   /** The agent this one continues or forks, as its summary's `from` says it. */
   startedFrom: EffectSchema.NullOr(agentSummarySchema.fields.from.schema),
-  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried. */
-  source: EffectSchema.optionalKey(EffectSchema.NullOr(agentSourceSchema)),
+  /** What outside the app the agent was started from, as its summary's `source` says it; absent from a statement before it was carried, and where it is a source this build does not know. */
+  source: optionalReadingUnknown(EffectSchema.NullOr(agentSourceSchema)),
   pinnedAt: EffectSchema.NullOr(countedNumber),
   pinPosition: EffectSchema.NullOr(EffectSchema.String),
-  /** The reader's read mark (`read-mark.ts`): their look at a Manager's chat, else its start; absent from a service before read marks were kept. */
+  /** The reader's read mark (`read-mark.ts`): their look at the agent (a Manager's chat, or a coder marked read), else its start; absent from a service before read marks were kept. */
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   /** When a Manager last sent its chat a message (`send_to_user`); null before its first and for a coder, and absent from a statement before it was carried. */
@@ -264,8 +278,10 @@ const agentLiveRowSchema = EffectSchema.Struct({
   sandboxState: EffectSchema.optionalKey(EffectSchema.NullOr(agentSandboxSchema.fields.state)),
   sandboxStateAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   sandboxRunsUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. */
-  bootPhase: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literals(WIRE_BOOT_PHASES))),
+  /** Where the agent's first launch stands while its boot record does (`agent-boot.ts`), which its status reads before its first turn; null for every other agent, and absent from a statement before it was carried. A phase this build does not know reads as starting, a boot still under way. */
+  bootPhase: EffectSchema.optionalKey(
+    EffectSchema.NullOr(literalsReadingUnknown(WIRE_BOOT_PHASES, BOOT_PHASE.STARTING)),
+  ),
   /** Whether that first launch waits on its workspace's drive being built, its phase said as starting meanwhile; null for every other agent, and absent from a statement before it was carried. */
   building: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Literal(true))),
 });
@@ -308,10 +324,7 @@ export function standsLive(
  * none of; beside them, the workspaces holding any task it reaches. It holds
  * the live tasks alone (`standsLive`), as of the instant the service binds
  * (`liveSince`), and their agents. Every agent on no task the account sees
- * stands beside them, unarchived or archived since `liveSince`, carried only
- * to a build that reads a null `taskId` (`HOSTED_API_VERSION` 6 on), which
- * the service binds as `taskless` from the headers the build names itself
- * in. Past a sync id it answers what moved alone (`LIVE_MODE.DELTA`).
+ * stands beside them, unarchived or archived since `liveSince`. Past a sync id it answers what moved alone (`LIVE_MODE.DELTA`).
  * The service answers `unavailable` where its deployment's Realtime is
  * misconfigured.
  */
@@ -321,7 +334,6 @@ export const TASK_LIST_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     liveSince: LIVE_PARAM.SERVED,
-    taskless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.DELTA,
   parts: {
@@ -802,6 +814,15 @@ function originOf(row: TaskLiveRow): Origin {
   };
 }
 
+/** The Manager the task is under as its row names it; none for a task under none, once its row is gone, and from a service before tasks had Managers. */
+function managerOf(row: TaskLiveRow): Pick<TaskSummary, "manager"> | undefined {
+  const { managerAgentId, managerName, managerFace } = row;
+
+  if (managerAgentId == null || managerName == null || managerFace == null) return undefined;
+
+  return { manager: { agentId: managerAgentId, name: managerName, face: managerFace } };
+}
+
 /** The task's followers as its row names them, each the assignee where the row's assignee is them; none from a service that does not answer them. */
 function followersOf(row: TaskLiveRow): Pick<TaskSummary, "followers"> | undefined {
   const ids = row.followerIds;
@@ -837,7 +858,6 @@ export function taskSummaryOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     repository: row.repository,
-    openedAt: row.createdAt,
     ...(row.ownerId === NO_TASK_OWNER ? undefined : { ownerId: row.ownerId }),
     ...(row.ownerId === NO_TASK_OWNER || row.ownerName === null
       ? undefined
@@ -857,6 +877,7 @@ export function taskSummaryOf(
     ...(row.assigneeId === null || row.assigneeName === null
       ? undefined
       : { assignee: { userId: row.assigneeId, name: row.assigneeName } }),
+    ...managerOf(row),
     ...(row.parentTaskId === undefined || row.parentTaskId === null
       ? undefined
       : { parentTaskId: row.parentTaskId }),
@@ -1024,6 +1045,9 @@ export function listedAgentOf(
 
   return {
     ...agentSummaryOf(row, pastGrace, continuedBy),
+    // Note that the list carries a coder's read mark too, which its summary leaves out, since the Inbox feed reads an agent that failed by it (`inbox-feed-model.ts`).
+    ...(row.readThrough === undefined ? undefined : { readThrough: row.readThrough }),
+    ...(row.markedUnread === true ? { markedUnread: true as const } : undefined),
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),

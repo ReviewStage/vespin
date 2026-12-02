@@ -1,3 +1,4 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { PRODUCT_NAME } from "./product-name.js";
 import { countedNumber } from "./service-wire.js";
@@ -65,7 +66,8 @@ const githubTokenSummarySchema = EffectSchema.Struct({
   login: EffectSchema.String,
   /** The token's prefix and its last four characters, as `ghp_…abcd`. */
   hint: EffectSchema.String,
-  status: EffectSchema.Literals(Object.values(GITHUB_TOKEN_STATUS)),
+  /** A status this build does not know reads as verified, which alarms nobody; the service still holds the token to its own. */
+  status: literalsReadingUnknown(Object.values(GITHUB_TOKEN_STATUS), GITHUB_TOKEN_STATUS.VERIFIED),
   /** When the status was last set, in epoch milliseconds. */
   statusAt: countedNumber,
   /** When this token was saved, in epoch milliseconds; a replaced token is added anew. */
@@ -79,7 +81,10 @@ export type GitHubTokenSummary = typeof githubTokenSummarySchema.Type;
 /** The member's token (GET, DELETE, and every PUT's answer), null where none is kept, with why a save kept nothing where it did. */
 export const githubTokenAnswerSchema = EffectSchema.Struct({
   token: EffectSchema.NullOr(githubTokenSummarySchema),
-  rejected: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(GITHUB_TOKEN_REJECTION))),
+  /** A rejection this build does not know reads as GitHub refusing the token. */
+  rejected: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(GITHUB_TOKEN_REJECTION), GITHUB_TOKEN_REJECTION.INVALID),
+  ),
 });
 
 export type GitHubTokenAnswer = typeof githubTokenAnswerSchema.Type;

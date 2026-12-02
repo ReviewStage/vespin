@@ -387,16 +387,59 @@ export function ShownPictures({
 }
 
 /**
- * Pictures kept with their size drawn as a shown set, as a `show_media`
- * call draws what it showed (`ShownPictures`), from the pictures themselves
- * rather than a call: a Manager's set as its chat's row names it.
+ * Pictures and videos kept with their size, as a message of a thread draws
+ * its files over its words, the Inbox's thread's alike (`inbox-message.tsx`):
+ * a video or a sound clip played where it stands, its own block at the
+ * transcript's player size (`PictureBlock`), then the pictures as thumbnails
+ * of one height (`PictureSet`'s `thumbnails`), one viewer over them all at
+ * full size, which a picture's press and a player's Expand open alike. A
+ * Manager's, as its chat's row names them.
  */
-export function KeptShownSet({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
+export function KeptPictureRow({ shown }: { shown: readonly ShownPicture[] }): ReactNode {
   const door = useContext(AgentPicturesContext);
 
   if (door === undefined || shown.length === 0) return null;
 
-  return <ShownSet door={door} shown={shown} />;
+  return <KeptRow door={door} shown={shown} />;
+}
+
+/** The pictures, videos, and sound clips of `KeptPictureRow`, read through the door, one viewer over them all. */
+function KeptRow({
+  door,
+  shown,
+}: {
+  door: AgentPictureDoor;
+  shown: readonly ShownPicture[];
+}): ReactNode {
+  const { open, viewer } = useViewer(door);
+  const played = shown.filter(isShownPlayed);
+  const tiles = shown.filter((each) => !isShownPlayed(each));
+
+  const kept = [...played, ...tiles].flatMap((each) =>
+    each.picture === undefined
+      ? []
+      : [{ picture: each.picture, words: each.caption === "" ? each.name : each.caption }],
+  );
+
+  const openAt = (id: string) => open(kept, id);
+
+  // Note that a picture's place among the message's is its identity: a message never reorders its files.
+  return (
+    <>
+      {played.map((each, index) => (
+        <ShownOne key={index} door={door} shown={each} onOpen={() => openAt(each.picture.id)} />
+      ))}
+      {tiles.length === 0 ? null : (
+        <PictureSet label={SHOWN_LABEL} count={tiles.length} thumbnails>
+          {tiles.slice(0, PICTURE_SET_SHOWN).map((each, index) => (
+            <ShownTile key={index} door={door} shown={each} onOpen={openAt} />
+          ))}
+        </PictureSet>
+      )}
+      <UnseenPictures door={door} pictures={tiles.map((each) => each.picture)} />
+      {viewer}
+    </>
+  );
 }
 
 /** Whether a shown file was kept as a video or a sound clip, played where it stands rather than drawn in a set. */
@@ -717,7 +760,8 @@ export function WordFilesOf({
   sending?: boolean;
   children: ReactNode;
 }): ReactNode {
-  const shown = useWordFiles(useKeptChips(files), words, sending);
+  // Note that a picture its words draw opens with Add to description where the row's would, as the transcript is drawn on a task's page.
+  const shown = useWordFiles(useKeptChips(files), words, sending, useAddToDescription());
 
   if (shown.named === undefined) return children;
 

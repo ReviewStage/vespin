@@ -1,7 +1,10 @@
 // tab-stack.tsx -- a tab's native stack: a large title in the ink on its root and inline ones on its pages, round glass back buttons, its items in the brand's copper, its bar clear over the brand's ground.
 
-import { BAR_TITLE, useBarScheme, useColors } from "@repo/ui-native";
+import { BAR_TITLE, type BarAction, glyphSymbol, useBarScheme, useColors } from "@repo/ui-native";
 import { Stack } from "expo-router";
+import { useFeedPagesLead } from "./place-standing.js";
+import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
+import { threadRouteBar } from "./screens/inbox-screens.js";
 
 /**
  * How many screens pushed over a screen in its own tab's stack let it rest
@@ -31,6 +34,21 @@ const TAB_ROOT = {
 
 const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 
+/** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
+function leadingItem(act: BarAction, tint: string) {
+  const item = {
+    type: "button" as const,
+    label: act.label,
+    accessibilityLabel: act.label,
+    tintColor: tint,
+    onPress: act.onPress,
+  };
+
+  if (act.symbol === undefined) return item;
+
+  return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
+}
+
 /**
  * Every tab's stack: the system's own headers with no ground of their own
  * and no rule under them, and the back button the system's round glass
@@ -56,10 +74,22 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
  * a split view mounting under the header's frame on iPadOS 26 kept its height
  * as a gap above both columns: Tasks', mounted on its first visit with its
  * rows already read, where the Inbox's mounts behind the launch's wait.
+ *
+ * A pushed page whose bar is drawn from what the stack already holds is
+ * declared here too, as its screen module builds it, so its bar stands
+ * from the push's first frame: an agent's or a Manager's (`agentRouteBar`)
+ * and an Inbox thread's (`threadRouteBar`), each page filling in what it
+ * reads after it mounts. Note that a page's own `Stack.Screen` and
+ * `Stack.Toolbar` land a commit after the push mounts, and
+ * react-native-screens applies a bar that moves mid-push only as the slide
+ * ends, so a Manager's chat slid in under the Tasks list's bar items, and a
+ * thread under the Inbox's, and each swapped to its own as it stood.
  */
 export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
+  const agentBarReads = useAgentRouteBarReads();
+  const feedLead = useFeedPagesLead();
 
   return (
     <Stack
@@ -77,7 +107,16 @@ export function TabStack() {
           headerLargeTitleShadowVisible: false,
         }),
         ...(SPLIT_ROOTS.has(route.name) && { headerShown: false }),
+        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
+        ...(feedLead !== undefined &&
+          !TAB_ROOTS.has(route.name) && {
+            headerBackVisible: true,
+            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
+          }),
       })}
-    />
+    >
+      {agentRouteBar(agentBarReads)}
+      {threadRouteBar()}
+    </Stack>
   );
 }

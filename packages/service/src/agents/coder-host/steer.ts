@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { settleEndedSessionTurn } from "@repo/database/models/abandoned-turns";
-import { QUEUE_OUTCOME, queueWhileBooting } from "@repo/database/models/agent-queue-store";
+import {
+  QUEUE_OUTCOME,
+  type QueueOutcome,
+  queueSentLine,
+  queueWhileBooting,
+} from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -188,6 +193,10 @@ export interface SteerLine {
 export interface SteerChat {
   readonly id: string;
   readonly threadRoot: string | null;
+  /** The message's words where they are not the line's: a reply on an ask's Inbox thread keeps the member's words, without the lead that names the ask to the agent. */
+  readonly text?: string | undefined;
+  /** The Inbox message whose words it carries, which a reader drawing that thread beside the chat skips. */
+  readonly inboxMessageId?: string | undefined;
 }
 
 /** Another coding agent as the row of a line it sends keeps it: by its name, id, and model. */
@@ -409,7 +418,9 @@ const admittedRuntime = /* @__PURE__ */ Effect.fnUntraced(function* (
     harness: runtime,
   });
 
-  if (!writesToAgent(userId, agent, payer)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  if (!(yield* hostedStoreOrUnavailable(writesToAgent(userId, agent, routing.value)))) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
 
   const missing =
     harnessOf(runtime) === undefined
@@ -527,29 +538,54 @@ const heldWhileBooting = Effect.fnUntraced(function* (
   line: SteerLine,
 ) {
   const queued = yield* hostedStoreOrUnavailable(
-    queueWhileBooting(agent.id, userId, {
-      id: randomUUID(),
-      sendKey: line.clientKey,
-      text: line.text,
-      attachments: line.attachments,
-      line: {
-        sender: line.sender,
-        ...(line.metadata === undefined ? undefined : { metadata: line.metadata }),
-        ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
-        ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
-        ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
-        ...(line.chat === undefined ? undefined : { chat: line.chat }),
-      },
-    }),
+    queueWhileBooting(agent.id, userId, queuedLineOf(line)),
   );
 
   if (Option.isNone(queued)) return undefined;
 
-  if (queued.value === QUEUE_OUTCOME.FULL)
-    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-
-  return { outcome: STEER_OUTCOME.QUEUED } satisfies SteerWritten;
+  return yield* queuedAnswer(queued.value);
 });
+
+/**
+ * The line queued instead of sent where a switch of the agent to another
+ * provider's harness waits on its turn under way (`switch.ts`), so the
+ * harness it switches to takes it once that turn ends, as the queue hands it
+ * on, and the harness it leaves never hears it; answered as queued.
+ */
+const heldBehindSwitch = Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  line: SteerLine,
+) {
+  return yield* queuedAnswer(
+    yield* hostedStoreOrUnavailable(queueSentLine(agent.id, userId, queuedLineOf(line))),
+  );
+});
+
+/** A line as the queue keeps it until it goes: its words, files, key, and what carried it, its sender among them. */
+function queuedLineOf(line: SteerLine) {
+  return {
+    id: randomUUID(),
+    sendKey: line.clientKey,
+    text: line.text,
+    attachments: line.attachments,
+    line: {
+      sender: line.sender,
+      ...(line.metadata === undefined ? undefined : { metadata: line.metadata }),
+      ...(line.serverWords === undefined ? undefined : { serverWords: line.serverWords }),
+      ...(line.mentionWords === undefined ? undefined : { mentionWords: line.mentionWords }),
+      ...(line.adopts === undefined ? undefined : { adopts: line.adopts }),
+      ...(line.chat === undefined ? undefined : { chat: line.chat }),
+    },
+  };
+}
+
+/** A line the queue took, answered as queued; refused where the queue was full. */
+function queuedAnswer(outcome: QueueOutcome) {
+  return outcome === QUEUE_OUTCOME.FULL
+    ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+    : Effect.succeed({ outcome: STEER_OUTCOME.QUEUED } satisfies SteerWritten);
+}
 
 /** Hands the line to an agent of the account's workspace, as above; every refusal is the hosted vocabulary's, which the route answers as it is. */
 export const steerAgent = (
@@ -620,7 +656,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     { concurrency: "unbounded" },
   );
 
-  const runtime = yield* admittedRuntime(userId, agent, yield* Effect.fromResult(read.routing));
+  const routing = yield* Effect.fromResult(read.routing);
+  const runtime = yield* admittedRuntime(userId, agent, routing);
 
   // Note that a harness that keeps no goal, as Cursor's, is refused a `/goal` line rather than handed it as words, so the member is told no goal runs.
   if (!runsGoal(runtime) && leadingCommand(line.text)?.name === SLASH_COMMAND.GOAL) {
@@ -642,6 +679,14 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
     const queued = yield* heldWhileBooting(userId, agent, steered);
 
     if (queued !== undefined) return queued;
+
+    // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
+    // send to an agent never switched reads nothing more; the words wait for the harness it switches to.
+    const pending = Option.getOrUndefined(routing)?.pendingSwitch ?? null;
+
+    if (pending !== null && (yield* Effect.fromResult(read.running)) !== undefined) {
+      return yield* heldBehindSwitch(userId, agent, steered);
+    }
   }
 
   // The lines the agent's failed turn never took go ahead of the words, whoever sends them, because a line that
@@ -687,13 +732,7 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const mentioned =
     experiments === undefined
       ? undefined
-      : mentionedContext(
-          pointed,
-          task,
-          reads,
-          experiments.descriptionsOn,
-          experiments.computerUseOn,
-        );
+      : mentionedContext(pointed, task, reads, experiments.computerUseOn);
 
   const running = yield* Effect.fromResult(read.running);
   const label = yield* Effect.fromResult(read.label);
@@ -709,6 +748,8 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
           agentId: agent.id,
           userId: author.userId,
           authorName: author.name,
+          text: line.chat.text,
+          inboxMessageId: line.chat.inboxMessageId,
         };
 
   const heading = headingOf(

@@ -22,7 +22,10 @@
  *   read the document holds into that read's query with `setQueryData`
  *   (`useLiveReadSubscription`), as the docs' guide to data pushed over a
  *   socket does, so a surface mounted after they landed draws them in its
- *   first frame, and the query is never stale (`staleTime: Infinity`) and
+ *   first frame. It is laid over what the query holds by the document's own
+ *   structural sharing (`shareAppState`), so the query holds the document's
+ *   rows themselves and a push that left the read alone passes it by
+ *   identity. The query is never stale (`staleTime: Infinity`) and
  *   never read again, not even a failed one as another reader mounts
  *   (`retryOnMount: false`). A read the host could not answer before it ever had
  *   is the query's error (`LiveReadFailed`); one that holds rows keeps them
@@ -94,6 +97,7 @@ import {
   READ_KEY_DEPTH,
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
+import { shareAppState } from "@repo/host/app-state-reads";
 import {
   type Query,
   type QueryClient,
@@ -275,6 +279,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
     askAct(ACT_KIND.TASKS_HISTORY_FOLLOW, { taskId: String(taskId) }),
   [LIVE_READ.MANAGER_CHAT]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW, { agentId: String(agentId) }),
+  [LIVE_READ.MANAGER_THREADS]: () => askAct(ACT_KIND.AGENTS_MANAGER_THREADS_FOLLOW),
   [LIVE_READ.INSTALLED_SKILLS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.INSTALLED_SKILLS_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.INTEGRATIONS]: () => askAct(ACT_KIND.INTEGRATIONS_FOLLOW),
@@ -373,6 +378,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.TRANSCRIPT,
   LIVE_READ.HISTORY,
   LIVE_READ.MANAGER_CHAT,
+  LIVE_READ.MANAGER_THREADS,
   LIVE_READ.INSTALLED_SKILLS,
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
@@ -537,6 +543,7 @@ function liveReadQuery<Read extends LiveReadName>(
       ),
     enabled: ids !== undefined,
     staleTime: Infinity,
+    structuralSharing: shareAppState,
     retry: false,
     // Note that a failed read is not read again as another reader mounts, because that read goes pending for every reader, and only the host says a read failed no more (`writeLiveReads`).
     retryOnMount: false,
@@ -731,6 +738,10 @@ export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
 
+/** The Manager chat threads the account is in, across every Manager it reaches, their newest page, by the account. */
+export const managerThreadsQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.MANAGER_THREADS, accountIds(accountId));
+
 /** The outside MCP clients the account allowed, by the account. */
 export const mcpClientsQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.MCP_CLIENTS, accountIds(accountId));
@@ -884,7 +895,9 @@ function writeLiveReads(client: QueryClient): void {
       const rows = (held as AppHostRead<AppHostReads[typeof read]>).rows;
       const queryKey = [read, ...idsOf(read, ids)];
 
+      // Note that the query is built with the document's sharing where no reader built it first, because Query's own answers a copy for rows that moved, and a query holding a copy never again holds the document's rows, so every push after walked the whole read again, whatever it moved.
       if (rows !== undefined && rows !== client.getQueryData(queryKey)) {
+        client.getQueryCache().build(client, { queryKey, structuralSharing: shareAppState });
         client.setQueryData(queryKey, rows);
       }
     }

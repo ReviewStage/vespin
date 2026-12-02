@@ -18,7 +18,7 @@
     "check:affected": "./scripts/check.sh --affected",
     "db:generate": "pnpm --filter @repo/database db:generate",
     "format": "biome format --write .",
-    "knip": "knip --no-config-hints",
+    "knip": "node scripts/knip.mjs",
     "lint": "biome lint . && pnpm oxlint && node tools/oxlint/vespin/press-guard-check.ts && node tools/oxlint/vespin/style-guard.ts",
     "lint:fix": "biome check --write .",
     "oxlint": "./scripts/oxlint.sh",
@@ -35,15 +35,16 @@
     "*.{js,jsx,mjs,ts,tsx,json,md,css}": "biome check --write --no-errors-on-unmatched"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.8",
+    "@biomejs/biome": "2.5.15",
     "@oxlint/plugins": "1.95.0",
     "effect": "catalog:",
     "husky": "9.1.7",
     "knip": "6.48.0",
-    "lint-staged": "17.6.2",
+    "lint-staged": "17.6.3",
     "oxlint": "1.95.0",
     "tsx": "catalog:",
     "turbo": "2.11.13",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "2.9.1"
   }
 }
