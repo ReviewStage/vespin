@@ -58,6 +58,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
+import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
 import { NewRule, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { ChipMarkView } from "./chip-mark.js";
@@ -117,13 +118,16 @@ import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
-import { type BrandColors, useColors } from "./tokens/colors.js";
+import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, PRESS_SIZE, RADIUS, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
+  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
+  type CallGroupPlace,
   type CallStanding,
   type CardLead,
   type ChatInboxReply,
@@ -182,6 +186,9 @@ const CALL_STANDING_HEARD = {
   [CALL_STANDING.FAILED]: "Failed",
   [CALL_STANDING.DONE]: "Done",
 } as const satisfies Record<CallStanding, string>;
+
+/** What a call that ended with no outcome known is heard as, in Done's place, as its line wears no check (`endStanding`). */
+const ENDED_HEARD = "Ended";
 
 /** What a call held for the reader's answer is heard as, in its standing's place. */
 const HELD_HEARD = "Waiting for your answer";
@@ -323,6 +330,8 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: 6 },
   older: { alignItems: "center", gap: SPACE.TIGHT * 2, paddingVertical: SPACE.ROW },
+  // Note that the approval card's presses stand `SPACE.CARD` in from its sides and, with this, from its top and bottom, as its calls' card stands its lines.
+  heldCard: { paddingHorizontal: SPACE.CARD, paddingVertical: SPACE.TIGHT },
 });
 
 /** How far the list stands from its newest row's end, in points. */
@@ -373,7 +382,7 @@ function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void 
   }, [newest, hasRows]);
 }
 
-type InsetResult = { readonly paddingLeft: number };
+type InsetResult = { readonly paddingLeft: number; readonly paddingRight?: number };
 
 /** The step a row stands in by, for the folds that hold it. */
 function inset(depth: number): InsetResult {
@@ -392,13 +401,42 @@ function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
     : 0;
 }
 
-/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column. */
+/** How many steps further in than its card a row stands, for the folds inside the card that hold it; none outside a card. */
+function stepsInCard(item: TranscriptItem): number {
+  return item.group === undefined ? 0 : item.depth - item.group.depth;
+}
+
+/** How far a step's card stands in from the column's edge, where a row at the card's own depth would stand: by the steps the card is held in, a Manager's chat's work from its messages' words column, as a fold of its stands. */
+function cardInset(item: TranscriptItem, drawing: RowDrawing): number {
+  const depth = item.group?.depth ?? item.depth;
+
+  // Note that a Manager's chat's own rows stand past the seat, in line with its words, as its folds and pictures stand.
+  if (drawing.channel !== undefined && depth === 0) return SPACE.EDGE + MESSAGE_SEAT;
+
+  return inset(depth).paddingLeft + chatWorkShift(item, drawing);
+}
+
+/** How wide a step's card stands, inside its hairlines (`cardInset`). */
+function cardWidth(item: TranscriptItem, drawing: RowDrawing): number {
+  return drawing.column - cardInset(item, drawing) - SPACE.EDGE - CALL_GROUP_EDGE * 2;
+}
+
+/** How far a row stands in: by the steps it is held in, a Manager's chat's work from its messages' words column; or, in a step's card, from the card's hairline by the card's inside and the steps it is held in past the card's own. */
 function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
+  if (item.group !== undefined)
+    return {
+      paddingLeft: SPACE.CARD + stepsInCard(item) * DEPTH_INSET,
+      paddingRight: SPACE.CARD,
+    };
+
   return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
 }
 
 /** How wide a row's own content stands, inside its sides and wherever it stands in (`rowInset`). */
 function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
+  if (item.group !== undefined)
+    return cardWidth(item, drawing) - SPACE.CARD * 2 - stepsInCard(item) * DEPTH_INSET;
+
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
@@ -762,26 +800,49 @@ function TranscriptWorkingMark() {
   );
 }
 
-/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and nothing once it ended well; heard in its row's value rather than apart. */
-function StandingMark({
-  running,
-  failed,
-}: {
-  readonly running: boolean;
-  readonly failed: boolean;
-}) {
+/** The glyph and tone a call that ended stands at its line's end: the failed mark in danger, or round 4's check in the complete tone once it ended well (screen 3). */
+const ENDED_MARK = {
+  [CALL_STANDING.FAILED]: { glyph: GLYPH.FAILED, tone: STATUS_TONE.DANGER },
+  [CALL_STANDING.DONE]: { glyph: GLYPH.CHECK, tone: STATUS_TONE.COMPLETE },
+} as const satisfies Record<
+  Exclude<CallStanding, typeof CALL_STANDING.RUNNING>,
+  { readonly glyph: Glyph; readonly tone: StatusTone }
+>;
+
+/** Where a call's line says it stands at its end: where it stands, but nothing once it ended with no outcome known, as one stopped or cut off by the plan's limit (`checked`), so only a call that ended well wears the check. */
+function endStanding(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): CallStanding | undefined {
+  return item.standing === CALL_STANDING.DONE && !item.checked ? undefined : item.standing;
+}
+
+/** Where a call stands, as VoiceOver hears it, saying what its line's end mark says: Done only for one that ended well. */
+function standingHeard(item: {
+  readonly standing: CallStanding;
+  readonly checked: boolean;
+}): string {
+  const standing = endStanding(item);
+
+  return standing === undefined ? ENDED_HEARD : CALL_STANDING_HEARD[standing];
+}
+
+/** Where a call or a group stands, at its line's end: the working mark while it runs, the failed mark once it failed, and the check once it ended well; nothing where `standing` says none, as a fold that finished or a call held for the reader's answer; heard in its row's value rather than apart. */
+function StandingMark({ standing }: { readonly standing: CallStanding | undefined }) {
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
 
-  if (running) return <TranscriptWorkingMark />;
+  if (standing === undefined) return null;
 
-  if (!failed) return null;
+  if (standing === CALL_STANDING.RUNNING) return <TranscriptWorkingMark />;
+
+  const ended = ENDED_MARK[standing];
 
   return (
     <SymbolView
-      name={glyphSymbol(GLYPH.FAILED)}
+      name={glyphSymbol(ended.glyph)}
       size={size}
-      tintColor={colors.DANGER}
+      tintColor={toneColor(colors, ended.tone)}
       accessibilityElementsHidden
     />
   );
@@ -882,15 +943,16 @@ const SENT_NOTE = "Note";
 function SentQuotes({
   sent,
   drawing,
-  depth,
+  row,
 }: {
   readonly sent: SentWords;
   readonly drawing: RowDrawing;
-  readonly depth: number;
+  /** How wide its call's row stands (`rowWidthOf`). */
+  readonly row: number;
 }) {
   const colors = useColors();
   // Note that the quote's chips are held to the width inside the body's step, its rule, and its padding.
-  const width = rowWidth(drawing.column, depth) - BODY_STEP - QUOTE_INSET;
+  const width = row - BODY_STEP - QUOTE_INSET;
 
   return (
     <>
@@ -972,7 +1034,7 @@ function CallRow({
   const subject = line.subject === undefined || line.subject === "" ? undefined : line.subject;
   // Note that the integration's mark is hidden from VoiceOver, so its name is heard in the mark's place.
   const mark = item.provider === undefined ? undefined : INTEGRATION_NAME[item.provider];
-  const standing = held?.waiting === true ? HELD_HEARD : CALL_STANDING_HEARD[item.standing];
+  const standing = held?.waiting === true ? HELD_HEARD : standingHeard(item);
 
   return (
     <View style={[styles.row, rowInset(item, drawing)]}>
@@ -1064,12 +1126,9 @@ function CallRow({
           </Text>
         )}
         {/* Note that a call held for an answer is not working, so its line says so under it rather than turning. */}
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING && held?.waiting !== true}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={held?.waiting === true ? undefined : endStanding(item)} />
       </Press>
-      {held === undefined ? null : (
+      {held === undefined || heldApart(item, held) ? null : (
         <View style={styles.body}>
           {/* Note that the presses are SwiftUI's, hosted in the row at the height they draw. */}
           <InlineHost matchContents={{ vertical: true }}>
@@ -1080,7 +1139,7 @@ function CallRow({
       {item.open && opensWhole === undefined ? (
         <View style={styles.body}>
           {item.sent === undefined ? null : (
-            <SentQuotes sent={item.sent} drawing={drawing} depth={item.depth} />
+            <SentQuotes sent={item.sent} drawing={drawing} row={rowWidthOf(item, drawing)} />
           )}
           {item.body.map((block) => (
             <BodyBlock key={block.title} title={block.title} text={block.text} colors={colors} />
@@ -1174,19 +1233,20 @@ function TodoLine({
  */
 function TodosRow({
   item,
-  onToggle,
+  drawing,
 }: {
   readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.TODOS }>;
-  readonly onToggle: (item: TranscriptItem) => void;
+  readonly drawing: RowDrawing;
 }) {
+  const { onToggle } = drawing;
   const colors = useColors();
   const large = useAccessibilitySize();
   const lines = large ? undefined : 1;
   const words = CALL_WORDS[CALL_KIND.TODOS];
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => onToggle(item)}
         accessibilityRole="button"
@@ -1214,10 +1274,7 @@ function TodosRow({
             {item.summary}
           </Text>
         </View>
-        <StandingMark
-          running={item.standing === CALL_STANDING.RUNNING}
-          failed={item.standing === CALL_STANDING.FAILED}
-        />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.open ? (
         <View style={[styles.body, styles.todos]}>
@@ -1645,7 +1702,7 @@ function FoldRow({
         >
           {item.summary}
         </Text>
-        <StandingMark running={item.running} failed={false} />
+        <StandingMark standing={item.running ? CALL_STANDING.RUNNING : undefined} />
       </Press>
     </View>
   );
@@ -1661,18 +1718,19 @@ function FoldRow({
  */
 function ThoughtRow({
   item,
-  onToggle,
+  drawing,
 }: {
   readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.THOUGHT }>;
-  readonly onToggle: (item: TranscriptItem) => void;
+  readonly drawing: RowDrawing;
 }) {
+  const { onToggle } = drawing;
   const colors = useColors();
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const large = useAccessibilitySize();
   const reading = item.cut !== undefined;
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => onToggle(item)}
         accessibilityRole="button"
@@ -2055,10 +2113,10 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
   const running = item.standing === CALL_STANDING.RUNNING;
   const { onOpenWorker, onToggle } = drawing;
   const opens = onOpenWorker !== undefined && !item.native;
-  const standing = CALL_STANDING_HEARD[item.standing];
+  const standing = standingHeard(item);
 
   return (
-    <View style={[styles.row, inset(item.depth)]}>
+    <View style={[styles.row, rowInset(item, drawing)]}>
       <Press
         onPress={() => (opens ? onOpenWorker(item) : onToggle(item))}
         accessibilityRole="button"
@@ -2102,7 +2160,7 @@ function WorkerRow({ item, drawing }: { readonly item: WorkerItem; readonly draw
           </Text>
         )}
         {running && item.startedAt !== undefined ? <WorkerTime startedAt={item.startedAt} /> : null}
-        <StandingMark running={running} failed={item.standing === CALL_STANDING.FAILED} />
+        <StandingMark standing={endStanding(item)} />
       </Press>
       {item.failure === undefined ? null : (
         <View style={[styles.body, styles.failure]}>
@@ -2322,17 +2380,15 @@ function TurnWriter({
   );
 }
 
-/**
- * One of the transcript's rows, as its kind draws it. Note that it is drawn
- * again only as its item or the list's drawing moves, because a working
- * agent's transcript moves several times a second, and every row on screen
- * drawn again for each move held the JS thread behind the reader's keys.
- */
-const TranscriptRow = memo(function TranscriptRow({
+/** One of the transcript's rows, as its kind draws it. */
+function RowBody({
   item,
+  held,
   drawing,
 }: {
   readonly item: TranscriptItem;
+  /** The answer the agent holds the call it draws for, where it draws a call held for one. */
+  readonly held: HeldCall | undefined;
   readonly drawing: RowDrawing;
 }) {
   const colors = useColors();
@@ -2340,20 +2396,6 @@ const TranscriptRow = memo(function TranscriptRow({
   const pageMark = useScaledSize(MARK_SIZE.WRITER);
   const pageChevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const copyWords = useCopyWords();
-
-  // Note that an agent's own rows stand past the seat of the head its turn opened under, which stands over its first, as a flat message's words stand past its writer's face.
-  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
-    return (
-      <View>
-        {item.opensTurn === undefined ? null : (
-          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
-        )}
-        <View style={styles.seated}>
-          <TranscriptRow item={item} drawing={drawing.seated} />
-        </View>
-      </View>
-    );
-  }
 
   switch (item.kind) {
     case TRANSCRIPT_ITEM.SAID: {
@@ -2444,12 +2486,12 @@ const TranscriptRow = memo(function TranscriptRow({
         </View>
       );
     case TRANSCRIPT_ITEM.THOUGHT:
-      return <ThoughtRow item={item} onToggle={drawing.onToggle} />;
+      return <ThoughtRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.CALL:
       return (
         <CallRow
           item={item}
-          held={drawing.heldCall?.(item.callId)}
+          held={held}
           drawing={drawing}
           onToggle={drawing.onToggle}
           onOpenThread={drawing.onOpenThread}
@@ -2459,24 +2501,14 @@ const TranscriptRow = memo(function TranscriptRow({
     case TRANSCRIPT_ITEM.WORKER:
       return <WorkerRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.TODOS:
-      return <TodosRow item={item} onToggle={drawing.onToggle} />;
+      return <TodosRow item={item} drawing={drawing} />;
     case TRANSCRIPT_ITEM.FOLD:
-      // Note that a fold in a Manager's chat stands past the seat, in line with its words, as its pictures stand.
-      return (
-        <FoldRow
-          item={item}
-          onToggle={drawing.onToggle}
-          inset={
-            drawing.channel === undefined || item.depth > 0
-              ? rowInset(item, drawing)
-              : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT }
-          }
-        />
-      );
+      // Note that a fold stands in its step's card, which stands where its depth stands it (`cardInset`).
+      return <FoldRow item={item} onToggle={drawing.onToggle} inset={rowInset(item, drawing)} />;
     case TRANSCRIPT_ITEM.MEDIA: {
       // Note that what a Manager shows in its chat stands past its face, in line with its bubbles.
       const mediaInset =
-        drawing.channel === undefined || item.depth > 0
+        drawing.channel === undefined || item.depth > 0 || item.group !== undefined
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.EDGE + MESSAGE_SEAT };
 
@@ -2620,6 +2652,80 @@ const TranscriptRow = memo(function TranscriptRow({
       throw new Error(`A transcript item of no kind the list draws: ${JSON.stringify(unknown)}`);
     }
   }
+}
+
+/** The places in a step's card that close it, after which a card of its own may stand. */
+const CLOSES_CARD: ReadonlySet<CallGroupPlace> = new Set([
+  CALL_GROUP_PLACE.LAST,
+  CALL_GROUP_PLACE.ALONE,
+]);
+
+/**
+ * Whether a call's answer stands in a card of its own after its step's card,
+ * as round 4's approval card stands (screen 3): a call held for the reader's
+ * answer whose step's card closes on it, as the model closes it on a call
+ * waiting (`inCallGroups`); else its answer stands under its line inside the
+ * card. Note that the card's place decides, not the answer's waiting alone,
+ * because an answer on its way still waits here after the service took the
+ * call off the waiting list, and an approval card between two slices of one
+ * card would split it.
+ */
+function heldApart(item: TranscriptItem, held: HeldCall): boolean {
+  return held.waiting && item.group !== undefined && CLOSES_CARD.has(item.group.place);
+}
+
+/**
+ * A row of the transcript, past its turn's seat where it stands under its
+ * writer, then in its slice of its step's card where one holds it
+ * (`CallGroup`), the card standing where a row at its depth stands, and a
+ * call held for the reader's answer standing it in a card of its own after
+ * it. Note that it is drawn again only as its item or the list's drawing
+ * moves, because a working agent's transcript moves several times a second,
+ * and every row on screen drawn again for each move held the JS thread
+ * behind the reader's keys.
+ */
+const TranscriptRow = memo(function TranscriptRow({
+  item,
+  drawing,
+}: {
+  readonly item: TranscriptItem;
+  readonly drawing: RowDrawing;
+}) {
+  // Note that an agent's own rows, its step's cards among them, stand past the seat of the head its turn opened under, which stands over its first, as a flat message's words stand past its writer's face.
+  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
+    return (
+      <View>
+        {item.opensTurn === undefined ? null : (
+          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
+        )}
+        <View style={styles.seated}>
+          <TranscriptRow item={item} drawing={drawing.seated} />
+        </View>
+      </View>
+    );
+  }
+
+  const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
+
+  if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
+
+  return (
+    <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.EDGE }}>
+      <CallGroup place={item.group.place}>
+        <RowBody item={item} held={held} drawing={drawing} />
+      </CallGroup>
+      {held === undefined || !heldApart(item, held) ? null : (
+        <CallGroup place={CALL_GROUP_PLACE.ALONE}>
+          <View style={styles.heldCard}>
+            {/* Note that the presses are SwiftUI's, hosted in the card at the height they draw. */}
+            <InlineHost matchContents={{ vertical: true }}>
+              <HeldCallBody held={held} />
+            </InlineHost>
+          </View>
+        </CallGroup>
+      )}
+    </View>
+  );
 });
 
 /** The pages older than the oldest row held, as the list reads them: whether one is being read, whether the last read failed, and the read. */
