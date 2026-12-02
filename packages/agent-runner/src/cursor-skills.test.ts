@@ -1,7 +1,3 @@
-/**
- * cursor-skills.test.ts -- the member's installed skills linked into a Cursor agent's checkout, kept out of git in a clone and a worktree alike, with the repository's own skill of a name winning and our links to skills since uninstalled taken out.
- */
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -10,7 +6,6 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { it } from "vitest";
 import { linkInstalledSkills } from "./cursor-skills.js";
 
-/** A git command run in the checkout, its output trimmed. */
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -27,7 +22,6 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-/** A skill's folder at `folder`, its `SKILL.md` saying whose it is. */
 function skill(folder: string, words: string): void {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "SKILL.md"), words);
@@ -62,7 +56,6 @@ it("links each installed skill into .agents/skills, excluded in git once across 
   );
 });
 
-/** The lines of the exclude file at `file` that name a path. */
 function excludedPaths(file: string): string[] {
   return readFileSync(file, "utf8")
     .split("\n")
@@ -95,7 +88,6 @@ it("takes out our link to a skill the member uninstalled, and its excluded line,
   skill(join(installed, "skills/deploy"), "the member's deploy");
   skill(join(installed, "skills/review"), "the member's review");
   linkInstalledSkills(checkout, installed);
-  // A link to a skill of the same name somewhere else is not one we made.
   skill(join(root, "elsewhere/lint"), "someone's lint");
   symlinkSync(join(root, "elsewhere/lint"), join(checkout, ".agents/skills/lint"), "dir");
   rmSync(join(installed, "skills/deploy"), { recursive: true });
