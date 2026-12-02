@@ -61,7 +61,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -91,6 +91,7 @@ import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-reque
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import type { RepositoryPullRequestPartParams } from "@repo/features/pull-request-view";
 import { markedAs, unreadThroughOf } from "@repo/features/read-mark";
+import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { PLAYABLE_VIDEO_TYPE } from "@repo/features/video-signature";
@@ -987,22 +988,6 @@ function keptAgentOf({ origin: _origin, ...agent }: AgentPage): AgentPage {
   return agent;
 }
 
-/** What failed beneath an agent's own read the service answered not found, with the facts it carried where it carried any. */
-function agentGone(cause: FailureFacts | undefined): FailureFacts {
-  return {
-    ...cause,
-    _tag: FAILURE_FACT.HOSTED_REFUSED,
-    refusal: AGENT_CALL_FAILURE.NOT_FOUND,
-  };
-}
-
-/** Whether what failed beneath an agent's own read is the service no longer finding it (`agentGone`). */
-function isAgentGone(cause: FailureFacts): boolean {
-  return (
-    cause._tag === FAILURE_FACT.HOSTED_REFUSED && cause.refusal === AGENT_CALL_FAILURE.NOT_FOUND
-  );
-}
-
 /**
  * Lays a model choice the service took on the agent's own read where a
  * window holds it, so a page of an agent the list doesn't hold, which no
@@ -1097,7 +1082,7 @@ function fetchedReads(
         Effect.flatMap(asked(client.agent(agentId)), (answer) =>
           "failure" in answer
             ? answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
-              ? Effect.fail(agentGone(answer.cause))
+              ? Effect.fail(agentGoneFacts(answer.cause))
               : unfetched(answer.cause)
             : Effect.succeed(Option.some(answer.agent)),
         ),
