@@ -32,6 +32,7 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/stack-bar-menu.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/thread-page.tsx",
@@ -173,6 +174,7 @@
         "apps/mobile/src/app/(app)/(tabs)/(inbox)/",
         "apps/mobile/src/app/(app)/(tabs)/(inbox,tasks,search,automations)/inbox/",
         "apps/mobile/src/screens/inbox-",
+        "apps/mobile/src/stack-bar-menu.tsx",
         "apps/mobile/src/thread-panel.tsx",
         "packages/ui-native/src/thread-page.tsx",
         "packages/ui-native/src/thread-group-model.ts",

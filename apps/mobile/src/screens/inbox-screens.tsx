@@ -212,6 +212,7 @@ import {
   useSplitPicked,
   useSplitSelection,
 } from "../split-route.js";
+import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -1013,7 +1014,10 @@ type ThreadBarItems = {
  * stands dimmed rather than gone, so the other one never moves under the
  * thumb, as Mail's do. Note that a glyph here is named as a symbol, as ⋯'s
  * is, because a top bar loads an `xcasset` as a React Native image, which
- * drew our Lucide symbol sets as empty glass.
+ * drew our Lucide symbol sets as empty glass. Note that ⋯ is the bar's own
+ * menu (`stackBarMenu`) rather than SwiftUI's hosted in it, because the
+ * folded iPhone Duo stands a pushed page's bar as a rail that drops a hosted
+ * view, so the thread's Remind me, Resolve and read mark stood nowhere.
  */
 function threadBar({ previous, next, menu }: ThreadBarItems) {
   return (
@@ -1034,9 +1038,7 @@ function threadBar({ previous, next, menu }: ThreadBarItems) {
       >
         {STEP_WORDS.NEXT}
       </Stack.Toolbar.Button>
-      <Stack.Toolbar.View>
-        <StackBarMenu menu={menu} />
-      </Stack.Toolbar.View>
+      {stackBarMenu(menu)}
     </Stack.Toolbar>
   );
 }
@@ -1304,7 +1306,7 @@ function ThreadDetail({
 
   const path = task === undefined ? [holderName(holder)] : [task.name, agentName];
 
-  // Note that a compact window's ⋯ is SwiftUI's own menu, as a split view's bar stands it, headed by the thread's path over its task and agent, then the thread's acts and menus.
+  // Note that a compact window's ⋯ is the stack bar's own menu (`threadBar`), headed by the thread's path over its task and agent, then the thread's acts and menus, as a split view's bar stands them.
   const compactMenu: BarMenu = {
     label: menu.label,
     symbol: menu.symbol,
