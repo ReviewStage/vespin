@@ -119,6 +119,18 @@
       "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
     },
     {
+      "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sidebar",
+        "setup",
+        "share-page",
+        "sign-in"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/tab-stack.tsx",
         "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
