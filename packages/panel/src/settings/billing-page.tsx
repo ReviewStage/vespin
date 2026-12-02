@@ -147,13 +147,18 @@ function StatusSection({
   // Note that a status whose refresh failed may still say setup is missing after Checkout saved the card, so the press reads it again first and opens the Stripe page the fresh status calls for; a read that fails again is the press's refusal.
   let setupSent = false;
 
+  // Note that the read is fetched on the pressed workspace's own key, never through the page's observer, which may have moved to another workspace by the time it answers; and a read already out on that key (a focus refetch, the setup poll) is canceled first, since it may have left before the card was recorded.
+  const readNow = async () => {
+    const query = billingStatusQuery(workspaceId);
+    await queryClient.cancelQueries({ queryKey: query.queryKey, exact: true });
+
+    return queryClient.fetchQuery({ ...query, staleTime: 0 });
+  };
+
   const press = () =>
     void opening
       .run(async () => {
-        // Note that the read is fetched on the pressed workspace's own key, never through the page's observer, which may have moved to another workspace by the time it answers.
-        const current = stale
-          ? await queryClient.fetchQuery({ ...billingStatusQuery(workspaceId), staleTime: 0 })
-          : status;
+        const current = stale ? await readNow() : status;
 
         setupSent = !current.setUp;
         await (current.setUp ? sendPortal({ workspaceId }) : sendSetup({ workspaceId }));
