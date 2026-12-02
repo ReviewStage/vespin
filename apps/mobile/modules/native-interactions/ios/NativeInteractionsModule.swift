@@ -956,6 +956,15 @@ private struct HoldsPlaceProbe: UIViewRepresentable {
 /// The iOS whose `List` the hold was proven on, a collection view under the probe's closest ancestor; on any other the list scrolls as the system has it.
 private let provenMajorVersion = 27
 
+/// A list's cell, let go of as the list lets go of it.
+private struct HeldCell {
+  weak var value: UICollectionViewCell?
+
+  init(_ value: UICollectionViewCell) {
+    self.value = value
+  }
+}
+
 private final class HoldsPlaceView: UIView {
   /// The collection view watched, and what watches its offset and its content's size.
   private weak var list: UICollectionView?
@@ -963,9 +972,10 @@ private final class HoldsPlaceView: UIView {
   /// The topmost row on the screen, and how far below the visible top its top stood when last seen.
   private weak var anchor: UICollectionViewCell?
   private var anchorTop: CGFloat = 0
-  /// Where that row stood among the list's rows, and how many rows the list held, when it was kept.
+  /// Where that row stood among the list's rows, how many rows the list held, and where each other row on the screen stood, by its cell, when it was kept.
   private var anchorPath: IndexPath?
   private var anchorCount = 0
+  private var others: [(cell: HeldCell, path: IndexPath)] = []
   /// Whether the offset is being moved here, so the move isn't read as the reader's scroll.
   private var moving = false
 
@@ -1030,6 +1040,10 @@ private final class HoldsPlaceView: UIView {
     anchorTop = (top?.frame.minY ?? 0) - list.contentOffset.y
     anchorPath = top.flatMap { list.indexPath(for: $0) }
     anchorCount = rowCount(of: list)
+    others = list.visibleCells.compactMap { cell in
+      guard cell !== top, let path = list.indexPath(for: cell) else { return nil }
+      return (HeldCell(cell), path)
+    }
   }
 
   /// How many rows the list holds, across its sections.
@@ -1039,14 +1053,22 @@ private final class HoldsPlaceView: UIView {
 
   /// Where the kept row stands now among the list's rows.
   ///
-  /// Note that while no row landed or left, the row is found where it stood,
-  /// since SwiftUI hands a row's cell to another row as it draws a row anew,
-  /// such as a feed card whose box stands an `@`'s list: the cell then
+  /// Note that SwiftUI hands a row's cell to another row as it draws a row
+  /// anew, such as a feed card whose box stands an `@`'s list: the cell then
   /// named a row thousands of points away, and the list jumped there with
-  /// the keyboard up (STAG-8895). Only where rows landed or left is the row
-  /// followed by its cell, which moves with it in that update.
+  /// the keyboard up (STAG-8895). Rows landing, leaving or moving above
+  /// carry every cell on the screen to a new place together, while a cell
+  /// handed to another row moves alone. So where most of the other cells
+  /// kept their places, the row is found where it stood; where they moved,
+  /// or with none to tell by and the count of rows changed, it is followed
+  /// by its cell, which moves with it.
   private func anchorPlace(in list: UICollectionView) -> IndexPath? {
-    if rowCount(of: list) != anchorCount { return anchor.flatMap { list.indexPath(for: $0) } }
+    let followed = anchor.flatMap { list.indexPath(for: $0) }
+    guard followed != anchorPath else { return followed }
+    let now = others.compactMap { other in other.cell.value.flatMap { list.indexPath(for: $0) }.map { ($0, other.path) } }
+    let stayed = now.filter { $0.0 == $0.1 }.count
+    let handed = now.isEmpty ? rowCount(of: list) == anchorCount : stayed * 2 > now.count
+    guard handed else { return followed }
     guard let path = anchorPath, path.section < list.numberOfSections,
       path.item < list.numberOfItems(inSection: path.section)
     else { return nil }
