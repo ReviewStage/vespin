@@ -119,7 +119,7 @@ enum SinceWords {
 
 // MARK: - A row's time
 
-/// A row's time in the place of the `Text` it stands on (`rowTime` in `interactions.ts`): "5m", heard as "5 minutes ago", said again at each minute's start by SwiftUI's own timeline and as the app comes back to the front, the text's own font, inks and figures around it.
+/// A row's time in the place of the `Text` it stands on (`rowTime` in `interactions.ts`): "5m", heard as "5 minutes ago", said again as each minute after its moment passes, by SwiftUI's own timeline, and as the app comes back to the front, the text's own font, inks and figures around it.
 ///
 /// Note that it draws its words in the text's place rather than over it,
 /// because its words' width moves as they do ("now", "12m"), and a row's
@@ -135,7 +135,36 @@ internal struct RowTimeModifier: ViewModifier, Record {
   }
 }
 
-/// A row's age, said again at each minute's start, as JavaScript's minute store moved it, and as the app comes back to the front.
+/// The moments a row's age moves on: now, then just past each whole minute after `at`, when "5m" becomes "6m".
+///
+/// Note that it counts from the row's own moment rather than the clock's
+/// minute, because an age turns at `at` plus whole minutes, and a draw at
+/// each minute's start would say it up to 59 seconds late. Each moment
+/// stands a quarter second past the turn, so a draw a hair early, or a
+/// millisecond lost to rounding, never says the minute before.
+private struct AgeSchedule: TimelineSchedule {
+  let at: Date
+
+  /// How far past an age's turn its draw stands.
+  private static let past: TimeInterval = 0.25
+
+  func entries(from start: Date, mode _: TimelineScheduleMode) -> AnyIterator<Date> {
+    let minute: TimeInterval = 60
+    let counted = (start.timeIntervalSince(at) / minute).rounded(.down)
+    var next = at.addingTimeInterval(counted * minute + minute + Self.past)
+    var first: Date? = start
+    return AnyIterator {
+      if let now = first {
+        first = nil
+        return now
+      }
+      defer { next = next.addingTimeInterval(minute) }
+      return next
+    }
+  }
+}
+
+/// A row's age, said again as each minute after its moment passes, and as the app comes back to the front.
 private struct RowTimeWords: View {
   let at: Int64
 
@@ -143,7 +172,7 @@ private struct RowTimeWords: View {
   @State private var woke = Date()
 
   var body: some View {
-    TimelineView(.everyMinute) { _ in
+    TimelineView(AgeSchedule(at: Date(timeIntervalSince1970: TimeInterval(at) / 1000))) { _ in
       let _ = woke
       let now = SinceWords.milliseconds(Date())
       Text(SinceWords.since(at, now: now))
