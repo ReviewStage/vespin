@@ -187,6 +187,7 @@ env:
           element:
             id: "feed-card-composer-field"
             below: "Merge it, the dialog looks right."
+            index: 0
           direction: DOWN
           timeout: 20000
           centerElement: true
@@ -203,9 +204,15 @@ env:
           duration: 1200
       - waitForAnimationToEnd:
           timeout: 5000
+# Note that the box is the highest one under the account's reply
+# (`index: 0`), since every card below stands a box of the same id under
+# it too, and Maestro, which reads the whole tree (`config.yaml`), took the
+# next card's, so the `@` was typed in the invitations ask's note (run
+# 46799256952).
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."
+    index: 0
 - inputText: "@gra"
 - extendedWaitUntil:
     visible: "Grace Hopper"
