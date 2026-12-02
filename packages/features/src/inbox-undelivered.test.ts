@@ -12,7 +12,6 @@ import {
   type InboxItem,
 } from "./inbox-wire.js";
 
-/** A thread holding the reader's message sent under `clientKey`, where one is given. */
 function itemHolding(id: string, clientKey?: string): InboxItem {
   return {
     id,
@@ -41,7 +40,6 @@ function itemHolding(id: string, clientKey?: string): InboxItem {
   };
 }
 
-/** A reply that did not go on `itemId` under `key`. */
 function line(key: string, itemId: string, startsThread?: true): UndeliveredReply {
   return {
     key,
