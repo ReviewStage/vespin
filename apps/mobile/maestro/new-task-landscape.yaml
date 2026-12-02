@@ -4,10 +4,14 @@
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 # Note that an iPad, whose floating tabs `FLOATING_TABS` names, stands taller
 # than a short window on its side, so the flow
-# runs nothing there.
+# runs nothing there; nor does a device that does not turn the app with it,
+# as `ROTATES` names: the folded iPhone Duo stood the app upright while
+# XCTest read the screen as turned, so New task, drawn past the upright
+# window's 466 pt, was never found (run 46859525145, light and dark).
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  ROTATES: ${ROTATES || 'true'}
 onFlowStart:
   - setOrientation: PORTRAIT
 onFlowComplete:
@@ -24,7 +28,7 @@ onFlowComplete:
     timeout: 30000
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && ROTATES == 'true'}
     commands:
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd:
