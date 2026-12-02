@@ -54,6 +54,10 @@ const NO_CHOICES: readonly ViewChoiceLiveRow[] = [];
 /** Every account's held view choices, as the document holds them. */
 const selectViewChoices = (state: AppStateSnapshot) => state[LIVE_READ.VIEW_CHOICES];
 
+/** Whether the document holds any account's choices as the device kept them, so a surface draws again as they turn live. */
+const selectAnyKept = (state: AppStateSnapshot): boolean =>
+  Object.values(selectViewChoices(state)).some((read) => read?.kept === true);
+
 /** Whether `accountId`'s choices the client holds are the ones the device kept from an earlier launch, not yet the service's answer. */
 function keptIn(client: QueryClient, accountId: string): boolean {
   const held = appStateIn(client);
@@ -75,9 +79,14 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const read = useQuery(viewChoicesQuery(workspaceId === undefined ? undefined : accountId));
   const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
+
   // Note that choices the device kept from an earlier launch are drawn at once but are not the account's answer: a change made over them waits for the service's, as one made before any read does, so a kept choice another device has since changed is never written back.
-  const held = useAppStateSlice(selectViewChoices);
-  const kept = accountId !== undefined && held?.[accountId]?.kept === true;
+  const client = useQueryClient();
+
+  const kept =
+    useAppStateSlice(selectAnyKept) === true &&
+    accountId !== undefined &&
+    keptIn(client, accountId);
 
   // Note that the value is decoded once for the rows read, so a record or a list stands as one object across draws until the rows move, and an effect over it runs only then.
   const value = useMemo(
