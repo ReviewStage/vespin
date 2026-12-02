@@ -52,6 +52,8 @@ interface MaintenanceSweeps {
   moveJournalImages: (now: number) => SweepRead<number>;
   /** Marks the agents' stored CLI transcripts from before the resume marks, a sweep's worth of sessions found and rows marked, answering how many it read (`@repo/database`'s `markSessionsForResume`). */
   markTranscriptsForResume: (now: number) => SweepRead<number>;
+  /** Makes a Chief of Staff for the members who have none, a sweep's worth, answering how many it made (`agents/chief-of-staff.ts`). */
+  makeChiefsOfStaff: (now: number) => SweepRead<number>;
 }
 
 /**
@@ -102,6 +104,8 @@ interface MaintenanceSweepAnswer {
   journalImages: Swept<number>;
   /** Stored CLI transcript sessions scanned, and rows from before the resume marks read and marked. */
   transcriptMarks: Swept<number>;
+  /** Members who had no Chief of Staff, made one. */
+  chiefsOfStaff: Swept<number>;
 }
 
 /** What a sweep that failed answers in its place: the failure is logged, and the other sweeps run on. */
@@ -155,6 +159,7 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
       "markTranscriptsForResume",
       sweeps.markTranscriptsForResume(now),
     ),
+    chiefsOfStaff: yield* isolated("makeChiefsOfStaff", sweeps.makeChiefsOfStaff(now)),
   };
 });
 

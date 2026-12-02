@@ -47,13 +47,13 @@ import {
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
+import { AGENT_ARCHIVER, MANAGER_ROLE } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { Data, Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
-import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { discardedOrLogged } from "./device-discard.js";
@@ -80,6 +80,11 @@ export interface AgentChanges {
   readonly permissionMode?: AgentPermissionMode | undefined;
   /** A Manager's face, as a member picked it; a coder wears none, so asking one of it finds no row. */
   readonly face?: ManagerFace | undefined;
+}
+
+/** Whether the agent is a member's Chief of Staff (`MANAGER_ROLE`), whose name is fixed and which is never archived; its face, model, and the rest change as any Manager's do. */
+export function isChiefOfStaff(agent: Pick<Agent, "managerRole">): boolean {
+  return agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF;
 }
 
 /** A change that found no row to write: the agent left the account's reach as it was changed, which takes every change back. */
@@ -178,7 +183,8 @@ export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
  * stamp, refused where none can be stopped yet (`stoppedForGood`); once the
  * archive stands its sandbox is left standing until it goes unused long
  * enough to be released (`session-sandboxes.ts`), and a local agent is let
- * go of on its device.
+ * go of on its device. A member's Chief of Staff is never archived, refused
+ * as invalid (`isChiefOfStaff`).
  * Nothing where the agent left the account's reach.
  */
 export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -189,6 +195,8 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   archived: boolean,
   archivedBy: StoredArchive,
 ) {
+  if (archived && isChiefOfStaff(agent)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
   if (archived) yield* stoppedForGood(writer, userId, agent);
 
   const written: Option.Option<AgentArchiveCommitted> = yield* hostedStoreOrUnavailable(

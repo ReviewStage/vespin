@@ -131,7 +131,7 @@ import {
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import { taskChangeAsked, taskChangeSettled, taskChangeWritten } from "../tasks/task-change.js";
 import { followerReadingsOf } from "../tasks/task-following.js";
-import { archivedAgent, changedAgent } from "./agent-change.js";
+import { archivedAgent, changedAgent, isChiefOfStaff } from "./agent-change.js";
 import { agentStarterName, startsFromAgent } from "./agent-reach.js";
 import { answerableAgents, answerableTaskIds, answerReachOf } from "./answer-reach.js";
 import { queueOnPage } from "./coder-host/agent-queue.js";
@@ -1244,6 +1244,8 @@ export const UPDATE_AGENT_REFUSAL = {
   UNAVAILABLE: "Not changed: the models could not be read just now. The call may be made again.",
   NOT_A_MANAGER:
     "Not changed: only a Manager wears a face, and that agent is a coding agent; leave face out.",
+  CHIEF_OF_STAFF_NAME:
+    "Not changed: a Chief of Staff's name is fixed; leave title out. Its face and model may change.",
   SWITCH_NOT_PERMITTED:
     "Not changed: only its starter and their agents can move that agent to another provider's model.",
   SWITCH_BUSY:
@@ -1265,6 +1267,7 @@ export const ARCHIVE_AGENT_REFUSAL = {
     `why it is archived as reason, a sentence of at most ${AGENT_BOUNDS.MAX_ARCHIVE_REASON_CHARS} ` +
     "characters, such as its pull request having merged.",
   UNREADABLE_UNARCHIVE: `Not brought back: name the agent by the id ${AGENT_TOOL.LIST_AGENTS} answered as agentId.`,
+  CHIEF_OF_STAFF: "Not archived: a member's Chief of Staff is never archived.",
   SELF: "Not archived: that id is your own, and an agent does not archive itself; say you are done, and the developer archives you.",
   NOT_READY:
     "Not archived: that agent's turn is still coming up, so there is no turn to stop yet; call " +
@@ -3501,6 +3504,10 @@ const archiveOrBringBack = (
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent, task } = found.value;
 
+      if (archived && isChiefOfStaff(agent)) {
+        return agentToolRejected(ARCHIVE_AGENT_REFUSAL.CHIEF_OF_STAFF);
+      }
+
       const written = yield* Effect.result(
         archivedAgent(
           deploymentSandboxDeletes,
@@ -3594,6 +3601,10 @@ export function runUpdateAgent(
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { task } = found.value;
+
+      if (title !== undefined && isChiefOfStaff(found.value.agent)) {
+        return agentToolRejected(UPDATE_AGENT_REFUSAL.CHIEF_OF_STAFF_NAME);
+      }
 
       // Note that only a Manager wears a face, so a coder asked for one is refused rather than not found.
       if (face !== undefined && found.value.agent.kind !== AGENT_KIND.MANAGER) {

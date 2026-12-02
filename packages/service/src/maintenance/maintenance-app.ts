@@ -7,6 +7,7 @@ import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
+import { chiefsOfStaffBackfilled } from "../agents/chief-of-staff.js";
 import { keepRunningSandboxesUp, reconcileAgents } from "../agents/coder-host/reconcile.js";
 import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
@@ -79,6 +80,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
         rowsPerSweep: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_SWEEP,
         rowsPerBatch: TRANSCRIPT_MARK_BACKFILL.ROWS_PER_BATCH,
       }),
+    makeChiefsOfStaff: () => chiefsOfStaffBackfilled(),
   });
 });
 

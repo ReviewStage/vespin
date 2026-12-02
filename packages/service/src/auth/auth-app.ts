@@ -8,6 +8,7 @@ import { readAccountPerson } from "../accounts/account-person.js";
 import { type DeletionServices, withDeletionServices } from "../accounts/deletion-hooks.js";
 import { inviteAcceptReported, signUpReported } from "../accounts/onboarding-events.js";
 import { WelcomeMail } from "../accounts/welcome-mail.js";
+import { chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
@@ -92,7 +93,8 @@ function bodylessAnswer(answer: Response): HttpServerResponse.HttpServerResponse
 /**
  * The personal workspace of the account a sign-up count names, made through
  * the plugin before the answer leaves, so a new account lands with a
- * workspace to start its first agent in. Note that a failure leaves the
+ * workspace to start its first agent in, and its Chief of Staff there
+ * (`chief-of-staff.ts`), which logs its own failure. Note that a failure leaves the
  * sign-up standing and is logged by its kind alone, because what the plugin
  * threw may quote what it was asked to write; the live `workspaces` read
  * ensures the workspace again the next time the account opens the app.
@@ -102,11 +104,26 @@ function workspaceOfSignUp(
   workspaces: WorkspaceSeams,
 ): Effect.Effect<void, never, DatabaseServices> {
   if (count.name !== SERVER_EVENT.ACCOUNT_SIGN_UP) return Effect.void;
+  const { userId } = count.actor;
 
   return catchAllButInterrupt(
-    Effect.asVoid(ensurePersonalWorkspace(count.actor.userId, workspaces)),
+    Effect.flatMap(ensurePersonalWorkspace(userId, workspaces), (made) =>
+      Option.isSome(made) ? chiefOfStaffEnsured({ userId, workspaceId: made.value }) : Effect.void,
+    ),
     (cause) => Effect.logWarning(`Workspace not made at sign-up: ${causeKind(cause)}`),
   );
+}
+
+/**
+ * The Chief of Staff of the account an accepted invitation names, in the
+ * workspace it joined (`chief-of-staff.ts`), made before the answer
+ * leaves; a failure is logged there and left to the sweep, the invitation
+ * standing either way.
+ */
+function chiefOfStaffOfJoin(count: AuthCount): Effect.Effect<void, never, DatabaseServices> {
+  if (count.name !== SERVER_EVENT.WORKSPACE_INVITE_ACCEPT) return Effect.void;
+
+  return chiefOfStaffEnsured(count.actor);
 }
 
 /**
@@ -161,7 +178,9 @@ function onboardingOfCount(count: AuthCount): Effect.Effect<void, never, Databas
  * OAuth callbacks are made of. A HEAD is the exception the helper above
  * covers, since there the record is all the web handler reads. An account
  * the request signed up has its personal workspace made before it is
- * answered (`workspaceOfSignUp`), and is sent the founder's welcome note
+ * answered (`workspaceOfSignUp`) with its Chief of Staff there, an account
+ * an accepted invitation names its Chief of Staff in the workspace it joined
+ * (`chiefOfStaffOfJoin`), and is sent the founder's welcome note
  * (`welcomeOfSignUp`); a sign-up and an accepted invitation are told to the
  * onboarding emails (`onboardingOfCount`).
  */
@@ -186,6 +205,7 @@ const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(functio
   yield* Effect.forEach(counts, (count) => workspaceOfSignUp(count, workspaces), {
     discard: true,
   });
+  yield* Effect.forEach(counts, chiefOfStaffOfJoin, { discard: true });
   yield* Effect.forEach(counts, welcomeOfSignUp, { discard: true });
   yield* Effect.forEach(counts, onboardingOfCount, { discard: true });
   yield* Effect.forEach(counts, recordAuthCount, { discard: true });

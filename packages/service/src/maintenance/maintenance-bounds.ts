@@ -106,3 +106,18 @@ export const TRANSCRIPT_MARK_BACKFILL = {
   /** How many rows one statement reads and marks. */
   ROWS_PER_BATCH: 2_000,
 } as const;
+
+/**
+ * The making of a Chief of Staff for every member who has none
+ * (`agents/chief-of-staff.ts`): the backfill of the members who stood
+ * before there were any, and any make a sign-up, an invitation, or a new
+ * workspace left undone. Note that each make writes two rows and opens no
+ * session, so a sweep's worth takes well under a second; once every member
+ * has one, the sweep's read finds none.
+ */
+export const CHIEF_OF_STAFF_BACKFILL = {
+  /** How many members one sweep makes a Chief of Staff for at most. */
+  MEMBERS_PER_SWEEP: 50,
+  /** How many are made at once. */
+  MADE_AT_ONCE: 4,
+} as const;
