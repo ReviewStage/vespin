@@ -296,11 +296,19 @@ switcher_hidden_flows() {
 # the app, so its failure says nothing of it, and a reboot is what clears the
 # switcher; a flow that failed on the app's own screen stands failed.
 rerun_switcher_hidden() {
-    local hidden failed flow named=()
+    local hidden failed count flow named=()
     hidden=$(switcher_hidden_flows "$2")
     [[ -n "$hidden" ]] || return 1
     failed=$(failed_flows "$2")
-    echo "==> the app switcher hid $(printf '%s' "$hidden" | grep -c .) flows; rebooting and running them again: $(printf '%s' "$hidden" | tr '\n' ' ')" >&2
+    count=$(printf '%s\n' "$hidden" | grep -c .)
+    echo "==> the app switcher hid $count flows; rebooting and running them again: $(printf '%s' "$hidden" | tr '\n' ' ')" >&2
+    # Note that each rerun is counted in the job's summary, by device and
+    # appearance, so a reader sees whether the switcher strands fewer flows
+    # run to run or more.
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        printf '%s, %s: the app switcher hid %s flows, run again after a reboot: %s\n\n' \
+            "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
+    fi
     xcrun simctl shutdown "$1"
     xcrun simctl bootstatus "$1" -b
     set_appearance "$1" "$3"
