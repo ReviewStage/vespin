@@ -1442,7 +1442,7 @@ function DescriptionDocument({
             <ErrorState
               failure={unreadShown(FAILURE_SURFACE.TASK_DOCUMENT_READ)}
               onRetry={retryDescription}
-              exit={close}
+              remedy={close}
             >
               {line}
             </ErrorState>

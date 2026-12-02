@@ -204,3 +204,22 @@ test("a transcript never read whose read failed offers Try again in the log's pl
     "Try again, in the log's place",
   );
 });
+
+test("a task neither listed nor ever read whose read failed offers Retry and Close task in its place", async () => {
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [] } });
+  const left: string[] = [];
+  const failed = opened({ read: false, listed: false });
+
+  const page = mount({
+    ...failed,
+    region: { kind: TASK_REGION.FAILED },
+    onLeaveTask: () => left.push(TASK.id),
+  });
+
+  await settle();
+
+  const buttons = [...page.container.querySelectorAll("button")];
+  assert.ok(buttons.some((button) => button.textContent === "Retry"));
+  act(() => buttons.find((button) => button.textContent === "Close task")?.click());
+  assert.deepEqual(left, [TASK.id], "Close task leaves the task");
+});
