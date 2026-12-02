@@ -56,6 +56,7 @@
         "flows": ["ipad-", "sidebar", "portrait-detail"],
         "paths": [
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
