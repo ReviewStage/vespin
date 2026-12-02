@@ -815,7 +815,7 @@ export function NewAgentScreen({
   const dictated = useDictation(prompt, setPrompt);
   const [runsOn, setRunsOn] = useState(CLOUD);
   const source = useShownAgent(fork?.agentId ?? "");
-  // Note that the task the page handed the sheet stands until the sheet's own read holds it (`handTask`), so its models and mentions read its workspace on the first frame.
+  // Note that the task the page handed the sheet stands until the sheet's own read holds it (`useHandTask`), so its models and mentions read its workspace on the first frame.
   const handedTask = useHandedTask(taskId);
   const taskWorkspace = (useTaskRow(taskId) ?? handedTask)?.workspaceId;
 
@@ -1375,7 +1375,7 @@ export function NewTaskScreen({
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const chosen = useChosenWorkspace(workspaces).chosen;
   const own = workspaces.find(({ id }) => id === draft?.workspaceId) ?? chosen;
-  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone, and the parent the page handed the sheet stands for it until then (`handTask`).
+  // Note that a sub-task starts in its parent's workspace by the id its row holds, read before the workspace list may be, and holds its start until that row is read; the row is read by its id alone, and the parent the page handed the sheet stands for it until then (`useHandTask`).
   const handedParent = useHandedTask(parent);
   const parentRow = useTaskRow(parent) ?? handedParent;
   const parentIn = parentRow?.workspaceId;

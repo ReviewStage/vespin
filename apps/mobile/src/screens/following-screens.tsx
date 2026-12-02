@@ -23,7 +23,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useSheetAtHalf } from "../sheet-stack.js";
-import { handTask, useHandedTask } from "../tasks/handed-task.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { type FollowerFace, type TaskFollowing, useTaskFollowing } from "../tasks/use-following.js";
 import { useAddFollowerDoor } from "./follower-screens.js";
 
@@ -41,9 +41,10 @@ function whoseMachines(face: FollowerFace): string {
   return face.you ? "your" : `${face.name}’s`;
 }
 
-/** Opens the Following sheet over a task, handing the sheet the task as the page draws it (`handTask`). */
+/** Opens the Following sheet over a task, handing the sheet the task as the page draws it (`useHandTask`). */
 function useOpenFollowing(): (task: TaskSummary) => void {
   const router = useRouter();
+  const handTask = useHandTask();
 
   return (task) => {
     handTask(task);

@@ -260,7 +260,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab } from "../tab-route.js";
-import { handTask } from "../tasks/handed-task.js";
+import { useHandTask } from "../tasks/handed-task.js";
 import {
   type SectionIconAsk,
   SectionIconAsking,
@@ -1909,9 +1909,10 @@ function taskActs(
   ];
 }
 
-/** Opens New agent on a task, as its Agents header's + does, handing the sheet the task as the page draws it (`handTask`). */
+/** Opens New agent on a task, as its Agents header's + does, handing the sheet the task as the page draws it (`useHandTask`). */
 function useNewAgent(): (task: TaskSummary) => void {
   const router = useRouter();
+  const handTask = useHandTask();
 
   return (task) => {
     handTask(task);
@@ -1942,9 +1943,10 @@ export function useTaskRowDoors(): TaskRowDoors {
   return { history, moveDoor };
 }
 
-/** Opens New task as a sub-task of the task, as the panel's New sub-task opens its card, handing the sheet the parent as the page draws it (`handTask`). */
+/** Opens New task as a sub-task of the task, as the panel's New sub-task opens its card, handing the sheet the parent as the page draws it (`useHandTask`). */
 function useNewSubTask(): (task: TaskSummary) => void {
   const router = useRouter();
+  const handTask = useHandTask();
 
   return (task) => {
     handTask(task);

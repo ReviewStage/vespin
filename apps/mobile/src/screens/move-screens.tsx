@@ -39,7 +39,7 @@ import { chooseOver, useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useSheetAtHalf } from "../sheet-stack.js";
-import { handTask, useHandedTask } from "../tasks/handed-task.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { selectPhotos, switcherWorkspace } from "../workspace-switcher.js";
@@ -61,6 +61,7 @@ const MOVE_ROUTE = "/move-task";
  */
 export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefined {
   const router = useRouter();
+  const handTask = useHandTask();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
 
   const { data: me } = useQuery({
@@ -76,7 +77,7 @@ export function useMoveTaskDoor(): (task: TaskSummary) => (() => void) | undefin
             router.push({ pathname: MOVE_ROUTE, params: { task: task.id } });
           }
         : undefined,
-    [router, workspaces, me],
+    [router, handTask, workspaces, me],
   );
 }
 

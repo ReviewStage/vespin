@@ -377,6 +377,20 @@ export function useTaskRow(taskId: string | undefined): TaskSummary | undefined 
   return stored ? windowRows(kept)[0] : copied;
 }
 
+/** Whether the list's read of the task `taskId` names has answered, with the task or without it; never while none is named. */
+export function useTaskRowAnswered(taskId: string | undefined): boolean {
+  const { stored } = useTaskListRowsSource();
+
+  const kept = useKeptTasks(
+    stored && taskId !== undefined
+      ? (plan) => planWindowWhere(plan, { kind: TASK_WINDOW.IDS, ids: [taskId] })
+      : undefined,
+  );
+
+  // Note that the client copy is read at once, so it has always answered.
+  return taskId !== undefined && (!stored || kept.status === WINDOW_READ.ROWS);
+}
+
 /**
  * The agent `agentId` names as the list draws it, with the agents started
  * from it, drawn again only as it moves; none where the list holds no such

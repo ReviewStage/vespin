@@ -16,7 +16,7 @@ import {
 } from "@repo/ui-native";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
-import { handTask, useHandedTask } from "../tasks/handed-task.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useFollowerOffer } from "../tasks/use-follower-offer.js";
 import { useTaskOverview } from "../tasks/use-tasks.js";
 
@@ -33,16 +33,17 @@ const WORDS = {
 /** The sheet's route, which a task's Followers sheet opens. */
 const ADD_FOLLOWER_ROUTE = "/add-follower";
 
-/** Opens Add a follower over a task, as its Followers sheet offers it, handing the sheet the task as it draws it (`handTask`). */
+/** Opens Add a follower over a task, as its Followers sheet offers it, handing the sheet the task as it draws it (`useHandTask`). */
 export function useAddFollowerDoor(): (task: TaskSummary) => void {
   const router = useRouter();
+  const handTask = useHandTask();
 
   return useCallback(
     (task) => {
       handTask(task);
       router.push({ pathname: ADD_FOLLOWER_ROUTE, params: { task: task.id } });
     },
-    [router],
+    [router, handTask],
   );
 }
 

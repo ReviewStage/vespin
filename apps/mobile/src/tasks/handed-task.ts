@@ -5,34 +5,70 @@
  * phone's kept rows that answers a few frames after the sheet mounts, so a
  * sheet that drew only what that read held said Task not found, or drew
  * nothing, until it did. The page that opens a sheet already draws the task,
- * so it hands its row over as it opens it (`handTask`), and the sheet draws
- * that row until its own read holds one, as Slack draws a channel from the
- * row the reader tapped. Note that the read's row always wins once it
- * stands, so a handed row is never drawn over newer rows. One row is held at
- * a time, the last handed, since one sheet opens at a time.
+ * so it hands its row over as it opens it (`useHandTask`), and the sheet
+ * draws that row only until the list's read of the task answers, as Slack
+ * draws a channel from the row the reader tapped. Note that the read's row
+ * always wins once it stands, and a read that answered without the task, one
+ * deleted since, lets the hand go, so a handed row is never drawn over the
+ * list's word. One row is held at a time, the last handed, since one sheet
+ * opens at a time, and only for the account that handed it, so a link
+ * opening a sheet after a switch never draws another account's task.
  */
 
+import { signedInAccountId } from "@repo/credentials/snapshot";
 import type { TaskSummary } from "@repo/features/task-wire";
-import { useState } from "react";
+import type { AppStateSnapshot } from "@repo/host/app-state";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { useTaskRowAnswered } from "./task-windows.js";
 
-/** The row the last door handed over, as it drew it then; none before any door handed one. */
-let handed: TaskSummary | undefined;
+/** The row the last door handed over, as it drew it then, and the account it drew it for. */
+interface Handed {
+  readonly accountId: string;
+  readonly task: TaskSummary;
+}
 
-/** Hands `task` as the page drew it to the sheet a door opens over it next. */
-export function handTask(task: TaskSummary): void {
-  handed = task;
+/** The last hand; none before any door handed a row. */
+let handed: Handed | undefined;
+
+/** The account signed in, which a hand is held for; none while signed out. */
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
+/** Hands a task as the page draws it to the sheet a door opens over it next, for the account signed in; nothing while none is. */
+export function useHandTask(): (task: TaskSummary) => void {
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+
+  return useCallback(
+    (task) => {
+      handed = accountId === undefined ? undefined : { accountId, task };
+    },
+    [accountId],
+  );
 }
 
 /**
  * The row handed for the task `taskId` names, as it stood when the sheet
- * opened; none where the door that opened the sheet handed none, or handed
- * another task's. Note that it is read once, as the sheet mounts, so a later
- * door's hand never moves a sheet already open.
+ * opened, while the list's read of it has not answered; none where the door
+ * handed none, handed another task, or handed it for another account than
+ * the one signed in, and none once the list's read answers. Note that the
+ * hand is taken once, as the sheet mounts, so a later door's hand never
+ * moves a sheet already open.
  */
 export function useHandedTask(taskId: string | undefined): TaskSummary | undefined {
+  const { data: accountId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const answered = useTaskRowAnswered(taskId);
+
   const [held] = useState(() =>
-    taskId !== undefined && handed?.id === taskId ? handed : undefined,
+    taskId !== undefined &&
+    handed !== undefined &&
+    handed.accountId === accountId &&
+    handed.task.id === taskId
+      ? handed.task
+      : undefined,
   );
 
-  return held;
+  return answered ? undefined : held;
 }

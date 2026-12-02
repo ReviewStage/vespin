@@ -37,7 +37,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
-import { handTask, useHandedTask } from "../tasks/handed-task.js";
+import { useHandedTask, useHandTask } from "../tasks/handed-task.js";
 import { useTaskRelationWrites } from "../tasks/use-relations.js";
 import { useTaskOverview, useWorkspaceTasksRead } from "../tasks/use-tasks.js";
 import { TaskMissing } from "./task-missing.js";
@@ -59,9 +59,10 @@ export const RELATION_KIND_SYMBOL = {
 /** Opens the Task relation sheet over a task, as the page draws it, on the kind of relation it makes. */
 export type OpenRelation = (task: TaskSummary, kind: TaskRelationKind) => void;
 
-/** The door to the Task relation sheet, as a task's menus and page open it, handing the sheet the task as the page draws it (`handTask`). */
+/** The door to the Task relation sheet, as a task's menus and page open it, handing the sheet the task as the page draws it (`useHandTask`). */
 export function useOpenRelation(): OpenRelation {
   const router = useRouter();
+  const handTask = useHandTask();
 
   return (task, kind) => {
     handTask(task);
@@ -144,6 +145,7 @@ export function TaskRelationScreen({
   readonly kind: TaskRelationKind;
 }) {
   const router = useRouter();
+  const handTask = useHandTask();
   const colors = useColors();
   const overview = useTaskOverview(taskId);
   // Note that the sheet draws the task its page handed it until its own read holds the task, so it never says Task not found of one the page under it draws.

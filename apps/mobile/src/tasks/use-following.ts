@@ -97,7 +97,7 @@ export function useFollowWrite(): (taskId: string, on: boolean) => void {
  * Who follows the listed task `taskId`, and the reader's Follow, Unfollow,
  * and machines switch on it; none where the list holds no followers for it.
  * Note that `handed`, the row the page that opened a sheet handed it
- * (`handTask`), stands until the list's own read holds the task, which
+ * (`useHandTask`), stands until the list's own read holds the task, which
  * always wins once it does.
  */
 export function useTaskFollowing(
