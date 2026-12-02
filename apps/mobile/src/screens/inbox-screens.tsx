@@ -194,7 +194,6 @@ import {
 } from "../inbox/use-inbox.js";
 import { useInboxFeed, useInboxFeedOn } from "../inbox/use-inbox-feed.js";
 import type { InboxOlderPages } from "../inbox/use-inbox-older-pages.js";
-import { threadRootOf, useManagerThreads } from "../inbox/use-manager-threads.js";
 import {
   pendingThreadFile,
   useThreadAnswer,
@@ -251,9 +250,6 @@ import {
 } from "./inbox-ask.js";
 import { clearDue, dueItemIds, InboxFeedList } from "./inbox-feed.js";
 import { useRemind } from "./inbox-remind.js";
-
-/** A Manager chat thread's route, on any tab's stack, by the Manager's id and the thread's root. */
-const MANAGER_THREAD_ROUTE = "/tasks/agent/[id]/thread/[root]";
 
 /** The Inbox's name, Activity, at its head and on its back button, as its tab and its sidebar place name it. */
 const INBOX_TITLE = "Activity";
@@ -2662,31 +2658,10 @@ export function InboxThreadScreen() {
   const { id } = params;
   const { listed, readerId, feed, retry } = useInboxThread(id);
   const steps = useThreadSteps(id);
-  const router = useRouter();
-  const onOwnTab = useOnOwnTab();
-  const chat = useChatAskPlace(listed?.item);
   const feedAlone = useInboxFeedOn() && APP_SIDEBAR;
-  const chatAgent = chat?.agentId;
-  const chatMessage = chat?.message;
-  const chatRoot = chat?.root;
-  const chatKnown = chat?.known === true;
 
-  // Note that the thread steps aside for its chat's thread in its place, so Back leads where the reader came from.
-  useEffect(() => {
-    if (chatAgent === undefined || chatMessage === undefined || !chatKnown) return;
-
-    // Note that a message the threads read holds no thread of, a root no one answered yet or an older reply, opens as the root itself, whose page finds the thread a reply stands in.
-    router.replace({
-      pathname: onOwnTab(MANAGER_THREAD_ROUTE),
-      params: { id: chatAgent, root: chatRoot ?? chatMessage, message: chatMessage },
-    });
-  }, [chatAgent, chatMessage, chatRoot, chatKnown]);
-
-  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in, as does every thread on an iPad while the feed stands alone in its page column (`InboxFeedPage`), which holds nothing to select it beside; a Manager's ask is handed nowhere, since it opens its chat's thread.
-  const handing =
-    params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone
-      ? undefined
-      : id;
+  // Note that a thread opened from an agent's own Inbox stays a page over it, since the tab's root holds no list of that agent's threads to select it in, as does every thread on an iPad while the feed stands alone in its page column (`InboxFeedPage`), which holds nothing to select it beside.
+  const handing = params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || feedAlone ? undefined : id;
 
   const handed = useHandToSplit(SPLIT_TAB.INBOX, handing) && handing !== undefined;
   useSurfaceOpen(handed ? undefined : PRODUCT_SURFACE.THREAD, id);
