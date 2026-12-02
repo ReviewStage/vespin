@@ -7,7 +7,7 @@ import type { ServiceReach } from "@repo/features";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { listenOnLoopbackOverNet, openTerminalSocketOverWs } from "@repo/features/node";
-import type { SecretCipher as SecretCipherSeam } from "@repo/host";
+import { GateWatch, type SecretCipher as SecretCipherSeam } from "@repo/host";
 import { serviceReachLayer } from "@repo/host/client";
 import {
   ALL_HOST_PLATFORM_CONCERNS,
@@ -40,6 +40,7 @@ import { computerUseHelperLayer } from "../native/computer-use";
 import { thisMacHostLayer } from "../native/this-mac-host";
 import type { DesktopConfig } from "./desktop-config";
 import { hostedConnection } from "./hosted-connection";
+import { watchLaunchGate } from "./launch-trace";
 import { mainLoopStalls } from "./main-loop-stalls";
 import { matchMirrorsInUtilityProcess } from "./mirror-matching";
 import { mainSentryTracer } from "./telemetry-service";
@@ -111,6 +112,8 @@ function hostSeamLayersFor(dependencies: HostSeamDependencies) {
     // The protocol's shutdown answers accepted at once; the quit that follows
     // is the one drain, which the entry's `before-quit` asks for.
     Layer.succeed(ShutdownSignal, { notify: () => config.quit() }),
+    // Each step of the account gate's opening is a step of the launch's trace.
+    Layer.succeed(GateWatch, watchLaunchGate),
   );
 }
 
