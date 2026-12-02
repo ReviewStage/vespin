@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a Manager the list holds draws from its row before the list says it is drawn, never read by its id; its Settings draws People on the workspace its row names while its own read fails, and its followers stand through a refused refresh; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
+ * desktop-agent-page.test.ts -- an agent on no task's own page: the line over its box counts the threads it posted that wait on the reader, read from the account's feed, and opens the Inbox on the oldest of them; a `/` in its box lists the skills of its own repository; ⌘F finds in its conversation; its box offers Talk; a Manager's Settings stands as a button beside its ⋯, which no longer lists it; a Manager the list holds draws from its row before the list says it is drawn, never read by its id; its Settings draws People on the workspace its row names while its own read fails, and its followers stand through a refused refresh unless the Manager is gone; a page its words link opens in the panel beside it; a Manager's Inbox tab lists its threads as the window's Inbox's view chooses, and with the Inbox feed on counts the cards it lists that need the reader; a Manager's page on a phone stands on its chat with its threads; and a Manager's page come back to stands on the tab and thread it was left on, or on its chat alone where that thread is gone, a link to a reply still landing in its thread, its chat scrolled where it was left, and its chat's box taking the caret over a thread that stood again; and its read the network cut off says so in place and opens no issue. Synthetic throughout.
  */
 
 import assert from "node:assert/strict";
@@ -463,29 +463,30 @@ test("a Manager's Settings draws People on the workspace its row names while the
   assert.ok(!settingsWords().includes("could not be read"), "and says nothing failed");
 });
 
-test("a Manager's followers read once stand through a later read refused", async () => {
-  let refused = false;
-  answerManagerReads(
-    () => new Promise(() => undefined),
-    () =>
-      Promise.resolve(
-        refused
-          ? { status: FAKE_ANSWER.DONE, value: { failure: AGENT_FOLLOWER_FAILURE.UNANSWERED } }
-          : FOLLOWERS,
-      ),
-  );
-  await managerPeople();
-  await settleQueries();
-  assert.ok(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), "People lists the followers");
+test.each([
+  { failure: AGENT_FOLLOWER_FAILURE.UNANSWERED, stand: true },
+  { failure: AGENT_FOLLOWER_FAILURE.NOT_FOUND, stand: false },
+])(
+  "a Manager's followers read once, then refused $failure, stand only while the Manager is not gone",
+  async ({ failure, stand }) => {
+    let refused = false;
+    answerManagerReads(
+      () => new Promise(() => undefined),
+      () => Promise.resolve(refused ? { status: FAKE_ANSWER.DONE, value: { failure } } : FOLLOWERS),
+    );
+    await managerPeople();
+    await settleQueries();
+    assert.ok(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), "People lists the followers");
 
-  refused = true;
-  chooseSettingsSection("General");
-  chooseSettingsSection("People");
-  await settleQueries();
+    refused = true;
+    chooseSettingsSection("General");
+    chooseSettingsSection("People");
+    await settleQueries();
 
-  assert.ok(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), "the followers still stand");
-  assert.ok(!settingsWords().includes(MANAGER_PEOPLE_WORDS.UNREAD), "and nothing says it failed");
-});
+    assert.equal(settingsWords().includes(MANAGER_PEOPLE_WORDS.ADD), stand, "the followers stand");
+    assert.equal(settingsWords().includes(MANAGER_PEOPLE_WORDS.UNREAD), !stand, "the read failed");
+  },
+);
 
 test("a Manager's ⋯ Change face opens its name's field with the face's picker in the bar's lead, whose colors end nothing, and a face picked there is changed with the focus back in the name", async () => {
   handInboxItems({ rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: {} } });
