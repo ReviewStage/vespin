@@ -184,6 +184,22 @@ simulator_rotates() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1`'s first boot finishes its data migration,
+# read from its device type as `simulator_rotates` reads it: `false` for the
+# iPhone Duo, whose first boot failed its migration in every lane, and again
+# after an erase, while its flows ran as on any other boot (7 of 7 lanes after
+# #12076, among them job 143650744751 of run 46930470117); else `true`.
+simulator_migrates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
@@ -223,8 +239,10 @@ MAESTRO_FLOW_SECONDS=2700
 # where its first boot's data migration failed. Note that `bootstatus` ends
 # on a failed migration as on a finished one, saying only "Data Migration
 # Failed", and the lane booted so went on with the system's first-run state
-# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527,
-# four of the iPhone Duo's six lanes); an erased device migrates afresh.
+# half set, a keyboard's tip sheet and odd layouts among it (run 46871980527);
+# an erased device migrates afresh. The iPhone Duo is the exception: its
+# migration fails however often it is erased, so its failed migration is its
+# normal state and it is never erased (`simulator_migrates`).
 # Each such erase is counted in the job's summary, as the reruns are. Note
 # that only a device this run created on GitHub Actions is erased (see
 # `simulator_udid`), since an erase wipes every app and its data: anywhere
@@ -234,6 +252,10 @@ boot_simulator() {
     said=$(xcrun simctl bootstatus "$1" -b 2>&1) || { printf '%s\n' "$said" >&2; return 1; }
     printf '%s\n' "$said" >&2
     grep -q 'Data Migration Failed' <<<"$said" || return 0
+    if [[ "$(simulator_migrates "$1")" != true ]]; then
+        echo "==> the data migration failed on $1, as it does on every iPhone Duo; going on" >&2
+        return 0
+    fi
     if [[ "${GITHUB_ACTIONS:-}" != true ]] || ! grep -qxF "$1" "$created_simulators"; then
         echo "warning: the first boot's data migration failed on $1; it is left as it is, since only a simulator this run created on GitHub Actions is erased; erase it yourself where its first-run state misbehaves" >&2
         return 0
