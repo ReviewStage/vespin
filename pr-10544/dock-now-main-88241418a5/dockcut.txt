@@ -1,0 +1,5 @@
+inbox-row #1: first change 792 ms, push start 1492 ms, settled 1942 ms after the stamp | open:drawn thread start 1750 (raw 1755) stand 2000 (raw 2181) busy 400 (raw 477)
+SUMMARY inbox-row push_start: median 1492, min 1492, max 1492 (n=1)
+SUMMARY inbox-row settled: median 1942, min 1942, max 1942 (n=1)
+SUMMARY inbox-row open:drawn rig_start_raw_ms: median 1755, min 1755, max 1755 (n=1)
+SUMMARY inbox-row open:drawn rig_stand_raw_ms: median 2181, min 2181, max 2181 (n=1)

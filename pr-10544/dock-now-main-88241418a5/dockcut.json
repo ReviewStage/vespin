@@ -1,0 +1,23 @@
+[
+ {
+  "path": "inbox-row",
+  "tap": 1,
+  "stamp_ms": 1796210792765,
+  "first_change_ms": 792,
+  "push_start_ms": 1492,
+  "settled_ms": 1942,
+  "open_drawn": [
+   {
+    "surface": "thread",
+    "open_order": "first",
+    "start_ms": 1750,
+    "stand_ms": 2000,
+    "busy_ms": 400,
+    "rig_start_raw_ms": 1755,
+    "rig_stand_raw_ms": 2181,
+    "rig_busy_raw_ms": 477,
+    "tap_ms": 0
+   }
+  ]
+ }
+]

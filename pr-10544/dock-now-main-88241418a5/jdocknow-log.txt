@@ -1,0 +1,10 @@
+-- jdocknow: main pinned to c74d9d495a: main's natives moved past Vmain-current (mainref.zsh, the Manager 05:07 UTC Nov 26)
+pinned to 88241418a5
+== bundle PJjdocknow base 88241418a5e
+  built 88241418a5e base app Vprof-main.app ()
+  install 0
+  typecheck mobile 0 ui-native 0 (Version 7.0.2; 0 clean, 1 errors, 2 did not run)
+  bundle patch opendrawn-only.patch applied (rig-only)
+  export 0 (simulator-bundle.sh)
+  signed 0
+dock (main 88241418a5): flow FAILED 1796210810601   Assert that ".*walked the invite flow.*" is visible... FAILED; open-drawn.json kept; SUMMARY inbox-row push_start: median 1492, min 1492, max 1492 (n=1) SUMMARY inbox-row settled: median 1942, min 1942, max 1942 (n=1) SUMMARY inbox-row open:drawn rig_start_raw_ms: median 1755, min 1755, max 1755 (n=1) SUMMARY inbox-row open:drawn rig_stand_raw_ms: median 2181, min 2181, max 2181 (n=1) 
