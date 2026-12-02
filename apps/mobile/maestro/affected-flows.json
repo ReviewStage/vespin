@@ -32,6 +32,7 @@
         "flows": ["duo-"],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/use-window-size-class.ts",
@@ -57,6 +58,7 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
           "packages/ui-native/src/use-window-size-class.ts",

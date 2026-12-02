@@ -65,6 +65,7 @@ import {
   FeedCard,
   FeedList,
   FeedNotice,
+  type FeedPlaceMark,
   FeedReplyPress,
   type FeedSwipes,
   feedCardBody,
@@ -630,6 +631,7 @@ function TaskThreadCard({
     >
       <FeedCard
         place={holderName(holder)}
+        mark={holderMark(holder)}
         onOpenPlace={openPlace}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
@@ -1114,6 +1116,7 @@ function ManagerThreadCard({
     >
       <FeedCard
         place={name}
+        mark={{ face: thread.managerFace ?? undefined }}
         onOpenPlace={() => router.push(onOwnTab(iosAgentRoute(agentId)))}
         unread={entry.unread}
         need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
@@ -1148,6 +1151,13 @@ function ManagerThreadCard({
   );
 }
 
+/** What leads a task thread's place on its card's band, as the panel's card leads it: its task's status ring, or, on no task, the agent that posted it, a Manager's face or a coder's harness. */
+function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
+  if ("task" in holder) return { status: holder.task.status };
+
+  return { face: holder.agent.face, harness: providerOf(holder.agent.model) };
+}
+
 /** An agent the reader started that failed, on its card: its task's name heading it, the failed mark and its name, a press opening it. */
 function AgentFailedCard({
   entry,
@@ -1166,6 +1176,11 @@ function AgentFailedCard({
   return (
     <FeedNotice
       place={task?.name ?? name}
+      mark={
+        task === undefined
+          ? { face: agent.face ?? undefined, harness: providerOf(agent.model) }
+          : { status: task.status }
+      }
       onOpenPlace={() =>
         task === undefined
           ? openAgent()
