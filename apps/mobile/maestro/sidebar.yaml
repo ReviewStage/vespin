@@ -1,4 +1,4 @@
-# sidebar.yaml -- an iPad's own sidebar as iPadOS's sidebar list stands it: the workspace's row, the places and the tasks' groups on the system's own row and header metrics, every title on one line in one column, the counts, +s and the system's fold chevrons each in one trailing column; a task picked standing on the sidebar's solid selection while the sidebar holds the focus, its status ring, words and counts in the selection's one ink, and on the system's soft gray once a tap in the page takes the focus, each in its own ink, a group folded by its head, the sidebar shown over an upright window, and the third accessibility text size (AX3). Nothing on an iPhone, which stands no sidebar.
+# sidebar.yaml -- an iPad's own sidebar as iPadOS's sidebar list stands it: the workspace's row, the places and the tasks' groups on the system's own row and header metrics, every title on one line in one column, the counts, +s and the system's fold chevrons each in one trailing column; a task picked standing on the sidebar's selection, its status ring, words and counts in the selection's one ink, a group folded by its head, the sidebar shown over an upright window, and the third accessibility text size (AX3). Nothing on an iPhone, which stands no sidebar.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -36,14 +36,6 @@ onFlowComplete:
       - assertVisible: "Created by .*"
       - waitForAnimationToEnd
       - takeScreenshot: sidebar-task-picked
-      # A tap in the page takes the keyboard focus there, so the picked task's row softens to the system's gray selection, its ring, words and counts back in their own inks, as Mail's mailbox does once its messages hold the focus; a tap on the row hands the focus back to the sidebar and the solid fill.
-      # Note that the tap lands on the task's Created by line, words that open nothing, so the page stays as it stood.
-      - tapOn: "Created by .*"
-      - waitForAnimationToEnd
-      - takeScreenshot: sidebar-page-focused
-      - tapOn: "Weekly digest email"
-      - waitForAnimationToEnd
-      - takeScreenshot: sidebar-refocused
       # Note that Pinned is pressed by its first match, the sidebar's head, since the sidebar is the split view's first column and stands first in the tree, whatever another column heads.
       - tapOn:
           text: "Pinned"

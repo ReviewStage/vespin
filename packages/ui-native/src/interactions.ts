@@ -1,4 +1,4 @@
-// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, an iPad's sidebar list giving up its keyboard focus as a touch lands in another column, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
+// interactions.ts -- the modifiers @expo/ui lacks, which the app's native module registers (`apps/mobile/modules/native-interactions`): the keyboard focus's ring left off a list's row, a mark inked as its row's selection is prominent or not, a bar's subtitle under its title, a list followed by the stack's large title, a list's rows set in from its sides, a list's least row height, a list's rows held still as rows land above them, a list's rows scrolled clear of a search field on the keyboard, a view dragged out as its link, pictures or a link dropped on a view, and a row's long press menu, swipes, and VoiceOver Actions and a section header's menu built from data.
 
 import {
   createModifier,
@@ -11,7 +11,6 @@ import { ROW_INSET } from "./tokens/space.js";
 /** The names the native module registers each modifier under, which its Swift names too. */
 const MODIFIER = {
   CELL_FOCUS_RING_OFF: "vespinCellFocusRingOff",
-  SIDEBAR_FOCUS: "vespinSidebarFocus",
   PROMINENT_INK: "vespinProminentInk",
   FILL_OFF_PROMINENCE: "vespinFillOffProminence",
   COLUMN_SUBTITLE: "vespinColumnSubtitle",
@@ -38,19 +37,6 @@ export type BarKind = (typeof BAR_KIND)[keyof typeof BAR_KIND];
 /** A list's row whose cell draws no keyboard focus ring, such as a row of a list that keeps a selection, which its own fill already shows; the views inside the row keep their own focus effects. */
 export function cellFocusRingOff(): ModifierConfig {
   return createModifier(MODIFIER.CELL_FOCUS_RING_OFF, {});
-}
-
-/**
- * An iPad's sidebar list that gives up its keyboard focus as a touch lands
- * in another column and takes it back as a touch lands on it, as Mail's
- * does, so the system's own selection stands solid in the tint while the
- * list holds the focus and soft on the system's gray once it doesn't. It
- * sets the list's own focus state only where iPadOS's focus system stands
- * (a keyboard or a pointer); without one the selection stands as the system
- * draws it.
- */
-export function sidebarFocus(): ModifierConfig {
-  return createModifier(MODIFIER.SIDEBAR_FOCUS, {});
 }
 
 /** A mark's own ink: a color, or the system's secondary style, as a sidebar row's time takes. */
