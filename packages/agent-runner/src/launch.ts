@@ -9,14 +9,40 @@
  * down is numbered after it.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Cause, Effect, Queue, Redacted } from "effect";
-import { Data } from "effect";
+import { Data, Option, Schema } from "effect";
 import type { EventSink } from "./events.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
-import { RUNNER_ENV, RUNNER_PLACE, type RunnerEnd, type TurnFilesSummary } from "./protocol.js";
+import {
+  GATEWAY_ENV,
+  RUNNER_ENV,
+  RUNNER_PLACE,
+  type RunnerEnd,
+  type TurnFilesSummary,
+} from "./protocol.js";
 import type { LaunchTrace } from "./trace.js";
+
+/** Claude Code's user settings under a home, whose `env` block plain Claude Code applies (https://code.claude.com/docs/en/settings). */
+const CLAUDE_USER_SETTINGS = [".claude", "settings.json"] as const;
+
+/**
+ * As much of Claude Code's user settings as a launch reads: the gateway
+ * variables of its `env` block (https://code.claude.com/docs/en/llm-gateway-connect),
+ * whatever else it holds.
+ */
+const UserGatewaySchema = Schema.Struct({
+  env: Schema.optional(
+    Schema.Struct({
+      [GATEWAY_ENV.ANTHROPIC_BASE_URL]: Schema.optional(Schema.String),
+      [GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN]: Schema.optional(Schema.String),
+      [GATEWAY_ENV.ANTHROPIC_CUSTOM_HEADERS]: Schema.optional(Schema.String),
+    }),
+  ),
+});
+
+const decodeUserGateway = Schema.decodeUnknownOption(Schema.fromJsonString(UserGatewaySchema));
 
 /** Whether the runner runs on a host its member added (`RUNNER_PLACE.HOST`), as the environment it was started with says. */
 export function runsOnHost(env: Readonly<Record<string, string | undefined>>): boolean {
@@ -46,6 +72,35 @@ export function harnessEnvOf(
   return Object.fromEntries(
     Object.entries(env).filter(([name]) => !ACCOUNT_CREDENTIALS.includes(name)),
   );
+}
+
+/**
+ * The environment a host's Claude Code launch runs with: the one given, with
+ * the gateway its user named in `~/.claude/settings.json`'s `env` block over
+ * it, since plain Claude Code applies that block over the shell's and the
+ * launch loads only the project's settings (`runner.ts`'s `queryOptions`).
+ * Note that only the gateway's variables are read, because the rest of the
+ * user's settings would steer the launch away from what the runner drives;
+ * and that the cloud's sandbox, and a host whose settings name none or
+ * cannot be read, keep the environment given.
+ */
+export function withUserGateway(env: Readonly<Record<string, string | undefined>>) {
+  const home = env.HOME;
+
+  if (!runsOnHost(env) || home === undefined || home === "") return env;
+  let text: string;
+
+  try {
+    text = readFileSync(join(home, ...CLAUDE_USER_SETTINGS), "utf8");
+  } catch {
+    return env;
+  }
+
+  const named = Option.getOrUndefined(decodeUserGateway(text))?.env ?? {};
+  // Note that an empty value names no gateway, as an unset one does.
+  const gateway = Object.entries(named).filter(([, value]) => value !== undefined && value !== "");
+
+  return { ...env, ...Object.fromEntries(gateway) };
 }
 
 /**

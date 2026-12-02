@@ -105,6 +105,20 @@ function portOf(url: URL): number {
 }
 
 /**
+ * The target a URL names: its host and port. Note that an IPv6 address
+ * loses the brackets `URL` keeps around it, such as a gateway's on
+ * `http://[::1]:8317`, because a TCP connect takes the address bare.
+ */
+function targetOfUrl(url: URL): ProbeTarget {
+  const host =
+    url.hostname.startsWith("[") && url.hostname.endsWith("]")
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
+
+  return { host, port: portOf(url) };
+}
+
+/**
  * Where the provider is reached: the host and port of its base URL, a
  * gateway's own port among them, or the name as given on 443 where it is no
  * URL or names no host.
@@ -113,7 +127,7 @@ export function providerTargetOf(urlOrHost: string): ProbeTarget {
   try {
     const url = new URL(urlOrHost);
 
-    if (url.hostname !== "") return { host: url.hostname, port: portOf(url) };
+    if (url.hostname !== "") return targetOfUrl(url);
   } catch {
     // Not a URL: a bare host name.
   }
@@ -141,7 +155,7 @@ export function probeTargetOf(
       // Note that a value with no scheme, such as `proxy.corp:3128`, parses with its name as the scheme and no host, so it is left to the harness as a value that is no URL is.
       if (url.hostname === "") continue;
 
-      return { host: url.hostname, port: portOf(url) };
+      return targetOfUrl(url);
     } catch {
       // A proxy that is no URL is left to the harness; the provider is probed directly.
     }

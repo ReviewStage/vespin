@@ -98,6 +98,13 @@ const LAYOUT = deviceAgentLayoutIn(
   AGENT_ID,
 );
 
+/** The LLM gateway the user's interactive shell holds, beside a variable that is none of it. */
+const SHELL_GATEWAY = {
+  ANTHROPIC_BASE_URL: "http://127.0.0.1:8317",
+  OPENAI_BASE_URL: "http://127.0.0.1:8317/v1",
+  OTHER: "not a gateway variable",
+};
+
 const SECRET_ENV = { APP_RUNNER_TOKEN: "runner-secret" };
 
 /** The runner's own start on the box, as the platform launches it. */
@@ -232,6 +239,13 @@ const followingDevice = (
           { exitCode: 0, after: Duration.seconds(1) };
 
     const spawner = scriptedSpawner((program, args) => {
+      // Note that the user's shell prints its own words ahead of the gateway, as an rc file may.
+      if (program === "/bin/bash" && args[1] === "-i")
+        return {
+          stdout: `welcome back\n--vespin-gateway--${JSON.stringify(SHELL_GATEWAY)}`,
+          exitCode: 0,
+        };
+
       if (program === "/bin/bash" && args[0] === "-l")
         return { stdout: "/usr/bin:/bin", exitCode: 0 };
 
@@ -459,6 +473,11 @@ it.effect(
         assert.equal(runner?.env?.HOME, HOME);
         assert.equal(runner?.env?.SSH_AUTH_SOCK, SSH_AGENT);
         assert.equal(runner?.env?.GH_CONFIG_DIR, undefined);
+        // Note that the runner alone is handed the LLM gateway its user's shell names, and nothing else the shell printed.
+        assert.equal(runner?.env?.ANTHROPIC_BASE_URL, SHELL_GATEWAY.ANTHROPIC_BASE_URL);
+        assert.equal(runner?.env?.OPENAI_BASE_URL, SHELL_GATEWAY.OPENAI_BASE_URL);
+        assert.equal(runner?.env?.OTHER, undefined);
+        assert.equal(spawned[identity]?.env?.ANTHROPIC_BASE_URL, undefined);
         assert.deepEqual(
           [...files.keys()].filter(
             (path) => !path.startsWith(`${HOME}/.vespin/`) && !path.startsWith(`${STATE_ROOT}/`),
