@@ -50,15 +50,16 @@ import {
   pullRequestMovedOfLive,
   type RepositoryPullRequestMovedLiveAnswer,
 } from "@repo/features/pull-request-moved-live";
-import type {
-  RepositoryOverviewChecksAnswerView,
-  RepositoryOverviewConversationAnswerView,
-  RepositoryOverviewPullRequestAnswerView,
-  RepositoryPullRequestAnswerView,
-  RepositoryPullRequestParams,
-  RepositoryPullRequestPartParams,
-  RepositoryPullRequestViewedAnswerView,
-  RepositoryReviewOptionsAnswerView,
+import {
+  REPOSITORY_PULL_REQUEST_CALL_FAILURE,
+  type RepositoryOverviewChecksAnswerView,
+  type RepositoryOverviewConversationAnswerView,
+  type RepositoryOverviewPullRequestAnswerView,
+  type RepositoryPullRequestAnswerView,
+  type RepositoryPullRequestParams,
+  type RepositoryPullRequestPartParams,
+  type RepositoryPullRequestViewedAnswerView,
+  type RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import type { ListedPullRequest } from "@repo/features/task-wire";
 import {
@@ -68,7 +69,7 @@ import {
   FiberMap,
   MutableHashMap,
   Option,
-  type Schema,
+  Schema,
   type Scope,
   Stream,
 } from "effect";
@@ -242,6 +243,30 @@ function keptOver<Answer extends object>(
   return held !== undefined && !("failure" in held) ? Option.none() : Option.some(answer);
 }
 
+/** The failures that say the reader may no longer read the pull request at all: no member of its workspace, or a repository the workspace no longer reaches. */
+const DENIED: ReadonlySet<unknown> = new Set([
+  REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND,
+  REPOSITORY_PULL_REQUEST_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
+]);
+
+/** Whether an answer is a refusal that the reader may no longer read the pull request (`DENIED`). */
+export function isDenied<Answer extends object>(answer: Answer): boolean {
+  return "failure" in answer && DENIED.has(answer.failure);
+}
+
+/**
+ * What a part held by its repository holds after an ask: as `keptOver`
+ * keeps it, but that a refusal saying the reader may no longer read the
+ * pull request takes the place of what it held, so nothing read before
+ * their access went stays drawn, or kept on the disk (`keptPart`).
+ */
+function deniedOrKeptOver<Answer extends object>(
+  answer: Answer,
+  held: Answer | undefined,
+): Option.Option<Answer> {
+  return isDenied(answer) ? Option.some(answer) : keptOver(answer, held);
+}
+
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
 const KEPT_PULL_REQUESTS = 20;
 
@@ -261,10 +286,23 @@ function isAnswered<View extends object>(view: View): view is Answered<View> {
   return !("failure" in view);
 }
 
+/** A refusal that the reader may no longer read the pull request, as it is kept in place of what was read before: its failure alone, never its facts. */
+const deniedSchema = Schema.Struct({
+  failure: Schema.Literals([
+    REPOSITORY_PULL_REQUEST_CALL_FAILURE.NOT_FOUND,
+    REPOSITORY_PULL_REQUEST_CALL_FAILURE.REPOSITORY_NOT_REACHABLE,
+  ]),
+});
+
+type Denied = typeof deniedSchema.Type;
+
 /**
  * One part of each pull request kept in `store` under `read`: its answer
- * as `keptOf` trims it, never a failure, which stands only for the session
- * it failed in, so a part that never answered is asked as before.
+ * as `keptOf` trims it, or, where the service said the reader may no longer
+ * read it, that refusal in its place, so what was kept before their access
+ * went is gone from the disk too; never another failure, which stands only
+ * for the session it failed in, so a part that never answered is asked as
+ * before.
  */
 function keptPart<View extends object>(
   store: HeldKeptStore,
@@ -272,19 +310,28 @@ function keptPart<View extends object>(
   schema: Schema.Codec<Answered<View>, unknown>,
   keptOf: (answer: Answered<View>) => Answered<View> = (answer) => answer,
 ): HeldKept<RepositoryPullRequestKey, View> {
-  const kept = keptHeld(store, {
-    read,
-    version: 1,
-    entries: KEPT_PULL_REQUESTS,
-    keyOf: keptKeyOf,
-    schema,
-    keptOf,
-    rowsOf: (answer: Answered<View>) => answer,
-  });
+  const kept = keptHeld<RepositoryPullRequestKey, Answered<View> | Denied, Answered<View> | Denied>(
+    store,
+    {
+      read,
+      version: 1,
+      entries: KEPT_PULL_REQUESTS,
+      keyOf: keptKeyOf,
+      schema: Schema.Union([schema, deniedSchema]),
+      keptOf: (answer) => ("failure" in answer ? answer : keptOf(answer)),
+      rowsOf: (answer) => answer,
+    },
+  );
 
   return {
-    loaded: kept.loaded,
-    keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
+    // SAFETY: a kept refusal is one of the view's own failures (`DENIED`), which its answer view spells.
+    loaded: (key) => kept.loaded(key) as Effect.Effect<View | undefined>,
+    keep: (key, rows) => {
+      if (isAnswered(rows)) return kept.keep(key, rows);
+
+      // SAFETY: `isDenied` said the failure is one of `DENIED`, which `deniedSchema` spells.
+      return isDenied(rows) ? kept.keep(key, { failure: (rows as Denied).failure }) : Effect.void;
+    },
   };
 }
 
@@ -500,7 +547,8 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.pullRequest(key), (answer) => keptOver(answer, held)),
+      fetch: (key, held) =>
+        Effect.map(ask.pullRequest(key), (answer) => deniedOrKeptOver(answer, held)),
       kept: kept?.pullRequest,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
     });
@@ -513,7 +561,7 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.checks(key), (answer) => keptOver(answer, held)),
+      fetch: (key, held) => Effect.map(ask.checks(key), (answer) => deniedOrKeptOver(answer, held)),
       kept: kept?.checks,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
@@ -526,7 +574,8 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.conversation(key), (answer) => keptOver(answer, held)),
+      fetch: (key, held) =>
+        Effect.map(ask.conversation(key), (answer) => deniedOrKeptOver(answer, held)),
       kept: kept?.conversation,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
     });
@@ -539,7 +588,8 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.published(key), (answer) => keptOver(answer, held)),
+      fetch: (key, held) =>
+        Effect.map(ask.published(key), (answer) => deniedOrKeptOver(answer, held)),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED],
     });
 
@@ -551,7 +601,8 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: (key, held) => Effect.map(ask.reviewOptions(key), (answer) => keptOver(answer, held)),
+      fetch: (key, held) =>
+        Effect.map(ask.reviewOptions(key), (answer) => deniedOrKeptOver(answer, held)),
       tell: tell[LIVE_READ.REPOSITORY_REVIEW_OPTIONS],
     });
 
