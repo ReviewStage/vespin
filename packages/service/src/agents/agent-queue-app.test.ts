@@ -933,6 +933,10 @@ it.layer(SUITE)("an agent's queue", (it) => {
         yield* joinWorkspace(stored.organizationId, other);
         yield* handedOn(held, chief);
         assert.equal(handedCount(agentSessions, "From billing"), 1);
+        // Note that a send of the delivered line again, as a retry past a lapsed claim makes, reads as the repeat it is though its sender left since.
+        yield* leaveWorkspace(stored.organizationId, other);
+        yield* handedOn(held, chief);
+        assert.equal(handedCount(agentSessions, "From billing"), 1);
       }),
   );
 

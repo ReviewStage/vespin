@@ -641,14 +641,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   // An agent on its starter's own GitHub token, or on its starter's Mac, takes words from its starter alone.
   if (!controlsAgent(userId, agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
-  // A line handed under a Chief of Staff's member is refused before it queues, replays a lost line, or writes, where its sender may not write to it; asked again under the dispatch claim (`refusalNow`).
-  if (
-    line.handedFor !== undefined &&
-    !(yield* hostedStoreOrUnavailable(handedSenderWrites(line.handedFor, agent)))
-  ) {
-    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-  }
-
   // The line is written in the agent's conversation, which is its starter's whichever member sends it.
   const target = { userId: agent.userId, conversationId: agent.conversationId };
   // A turn past its deadline is reaped first, so the words open a turn of their own rather than
@@ -686,6 +678,16 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   }
 
   if (yield* Effect.fromResult(read.repeated)) return { outcome: STEER_OUTCOME.REPEATED };
+
+  // A line handed under a Chief of Staff's member is refused before it queues, replays a lost line, or writes, where its sender may
+  // not write to it, though a repeat of one delivered reads as the repeat above; asked again under the dispatch claim (`refusalNow`).
+  if (
+    line.handedFor !== undefined &&
+    !(yield* hostedStoreOrUnavailable(handedSenderWrites(line.handedFor, agent)))
+  ) {
+    return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
+  }
+
   const held = yield* Effect.fromResult(read.task);
 
   if (Option.isNone(held)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
