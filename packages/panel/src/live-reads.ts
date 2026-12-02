@@ -37,7 +37,8 @@
  *   stream however many surfaces observe it. The subscription hears that
  *   from the query cache's `observerAdded`, `observerRemoved`, and
  *   `observerOptionsUpdated` events (`QueryCache.subscribe`), so a surface
- *   reads a live read with `useQuery(factory(ids))` and nothing beside it. A
+ *   reads a live read with `useHeld(factory(ids))`, which draws it from the
+ *   document as kept, live, or never read, and nothing beside it. A
  *   read the host holds for the session takes no follow (`LIVE_FOLLOWS`). A
  *   read whose follow needs more than its key's ids carries it on the
  *   query's `meta`, the docs' place for what a query carries beside its key,
@@ -98,15 +99,19 @@ import {
   WORKSPACE_OWN_MEMORIES,
 } from "@repo/host/app-state";
 import { shareAppState } from "@repo/host/app-state-reads";
+import { type HeldRead, heldRead } from "@repo/host/held-read";
 import {
+  hashKey,
   type Query,
   type QueryClient,
+  type QueryKey,
   type QueryMeta,
   queryOptions,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Effect, Predicate, Schema } from "effect";
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { askAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { streamFrom } from "./act-stream.js";
@@ -462,11 +467,11 @@ function isAppState(query: Query): boolean {
   return query.queryKey[0] === QUERY_ROOT.APP_STATE;
 }
 
-/** The live read `query` stands for and its ids, where it is one moved here and names every id its slice is keyed by. */
+/** The live read a query's `queryKey` stands for and its ids, where it is one moved here and names every id its slice is keyed by. */
 function liveReadOf(
-  query: Query,
+  queryKey: QueryKey,
 ): { readonly read: LiveReadName; readonly ids: readonly LiveReadId[] } | undefined {
-  const [name, ...ids] = query.queryKey;
+  const [name, ...ids] = queryKey;
 
   if (!Predicate.isString(name) || !MOVED.has(name)) return undefined;
   // SAFETY: `MOVED` holds live read names alone.
@@ -548,6 +553,45 @@ function liveReadQuery<Read extends LiveReadName>(
     // Note that a failed read is not read again as another reader mounts, because that read goes pending for every reader, and only the host says a read failed no more (`writeLiveReads`).
     retryOnMount: false,
   });
+}
+
+/** A live read's query, as its factory here answers it. */
+type LiveReadQuery<Read extends LiveReadName> = ReturnType<typeof liveReadQuery<Read>>;
+
+/**
+ * The live read `query` names, as a surface draws it (`@repo/host/held-read`):
+ * kept from a launch before or answered this session, wherever the document
+ * holds its rows, so the surface draws at once and the service's answer
+ * replaces it in place; otherwise never read, or never read and failed, the
+ * one standing a surface offers Try again on. Note that it holds the read as
+ * `useQuery(query)` does, its follow open while the surface is drawn, but
+ * draws from the document rather than from the query, so rows the host holds
+ * draw in the surface's first frame even where the query cache let the query
+ * go; and that the query itself draws the surface again for nothing
+ * (`notifyOnChangeProps`), since the document says all it draws. A query
+ * handed no ids, as a factory answers for a surface that names none, holds
+ * nothing and stands never read.
+ */
+export function useHeld<Read extends LiveReadName>(
+  query: LiveReadQuery<Read>,
+): HeldRead<AppHostReads[Read]> {
+  useQuery({ ...query, notifyOnChangeProps: [] });
+
+  const key = hashKey(query.queryKey);
+
+  const select = useCallback(
+    (document: AppStateSnapshot) => {
+      const live = query.enabled === false ? undefined : liveReadOf(query.queryKey);
+
+      // SAFETY: a key this module's factory built for `Read` names that read.
+      return live === undefined ? undefined : heldAt(document, live.read as Read, live.ids);
+    },
+    [key],
+  );
+
+  const { data } = useQuery({ ...appStateQuery, select });
+
+  return useMemo(() => heldRead(data), [data]);
 }
 
 /** The ids of a read keyed by the account signed in: the account, or none while nobody is. */
@@ -904,7 +948,7 @@ function writeLiveReads(client: QueryClient): void {
   }
 
   for (const query of client.getQueryCache().getAll()) {
-    const live = liveReadOf(query);
+    const live = liveReadOf(query.queryKey);
 
     if (live === undefined) continue;
     const held = heldAt(document, live.read, live.ids);
@@ -936,7 +980,7 @@ function useLiveReadSubscription(): void {
     };
 
     const hold = (query: Query): void => {
-      const live = liveReadOf(query);
+      const live = liveReadOf(query.queryKey);
       const follow = live === undefined ? undefined : LIVE_FOLLOWS[live.read];
 
       if (live === undefined || follow === undefined) return;
