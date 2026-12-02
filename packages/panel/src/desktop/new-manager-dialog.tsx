@@ -460,7 +460,10 @@ export function useNewManagerDialog({
         template,
         pick: fill,
         createOwn: () => fill(undefined),
-        changeTemplate: () => setStep(MANAGER_STEP.TEMPLATES),
+        // Note that the grid holds no act, so leaving the form while Create runs would drop the button whose landing closes the dialog.
+        changeTemplate: () => {
+          if (!form.settling) setStep(MANAGER_STEP.TEMPLATES);
+        },
       }}
       field={field}
       name={{
