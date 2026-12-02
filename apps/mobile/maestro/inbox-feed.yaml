@@ -85,14 +85,26 @@ env:
     element: "The Resend button lands today.*"
     direction: DOWN
     timeout: 20000
-# Note that the card's last option is scrolled to the middle of the screen,
-# since an option standing behind the floating tab bar reads as visible to
-# a scroll that stops on it, and the one under it stays off screen.
-- scrollUntilVisible:
-    element: "Hold for the audit log"
-    direction: DOWN
-    timeout: 15000
-    centerElement: true
+# Note that the card's last option is scrolled to the middle of a phone's
+# screen, since an option standing behind the floating tab bar reads as
+# visible to a scroll that stops on it, and the one under it stays off
+# screen. An iPad's column stands it in sight as it opens, and is never
+# centered, since Maestro's centering swipes at the window's middle, which
+# never moves the column.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Hold for the audit log"
+          direction: DOWN
+          timeout: 15000
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - assertVisible: "Hold for the audit log"
 - assertVisible: "Ship without it"
 - waitForAnimationToEnd:
     timeout: 5000
