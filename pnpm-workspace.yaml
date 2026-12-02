@@ -14,7 +14,7 @@ catalog:
   tsx: 4.23.15
   react: 19.2.8
   react-dom: 19.2.8
-  ws: 8.21.3
+  ws: 8.23.1
   ai: 7.0.187
   drizzle-orm: 1.0.0-rc.4
   drizzle-kit: 1.0.0-rc.4
@@ -478,6 +478,8 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
   # GHSA-3g3m-2fjr-6pw4, through the Sentry bundler plugins and Expo
   "glob@>=13.0.0 <13.0.7": 13.0.7
+  # GHSA-37g9-w4hg-h9qr, through `@effect/platform-node-shared`
+  "@effect/platform-node-shared>ws": 8.23.1
 
 # A dependency is keyed by its peers' names alone, not by the peers' own peer
 # graphs, so one `vitest` serves every workspace. Keyed in full, a peer's own
