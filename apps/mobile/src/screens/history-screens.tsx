@@ -309,7 +309,11 @@ function History({ taskId: id }: { readonly taskId: string }) {
                   ? readingWords("older versions")
                   : showMoreWords(earlier - 1)
               }
-              disabled={history.older === HISTORY_READ.READING}
+              // Note that Show more waits for the history's first answer while it is only what the phone kept, since that answer takes the kept page's place whole, older pages laid under it among it.
+              disabled={
+                history.older === HISTORY_READ.READING ||
+                history.read.standing === HELD_STANDING.KEPT
+              }
               onPress={history.readOlder}
             />
           )}

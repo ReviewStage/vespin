@@ -87,6 +87,9 @@ export function useTaskHistory(taskId: string): TaskHistory {
     const before = page?.earlier;
 
     if (before === undefined || older === HISTORY_READ.READING) return;
+
+    // Note that an older page read under a kept history would be dropped as the history's first answer takes its place whole.
+    if (read.standing === HELD_STANDING.KEPT) return;
     setOlder(HISTORY_READ.READING);
     acts[ACT_KIND.TASKS_REVISIONS]({ taskId, before }).then(
       (answer) => setOlder("failure" in answer ? HISTORY_READ.FAILED : HISTORY_READ.READY),
