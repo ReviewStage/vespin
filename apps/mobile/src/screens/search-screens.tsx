@@ -231,11 +231,28 @@ type SearchRootNavigation = NativeStackNavigationProp<Record<string, undefined>>
 /** Search's root's navigation on an iPad, kept by its page (`SearchPageScreen`), for a pick from the list column, which stands outside every route, to read its stack. */
 let searchRoot: SearchRootNavigation | null = null;
 
-/** A result picked while Search's detail goes back to its root, waiting for the pop to end: the latest pick's route and how to keep it picked. */
-type PendingPick = { readonly route: string; readonly kept: () => void };
+/** A result picked while Search's detail goes back to its root, waiting for the pop to end: the root it waits on, how to stop waiting, and the latest pick's route and how to keep it picked. */
+type PendingPick = {
+  readonly root: SearchRootNavigation;
+  readonly stop: () => void;
+  readonly route: string;
+  readonly kept: () => void;
+};
 
 /** The pick waiting on a pop, while one runs (`openBeside`). */
 let pendingPick: PendingPick | null = null;
+
+/**
+ * Lets go of a pick waiting on a root other than `root`, as when Search's
+ * stack was left mid-pop and stands anew, since the root it waited on, and
+ * its listener, went with the old stack and would never open it.
+ */
+function dropStalePick(root: SearchRootNavigation | null): void {
+  if (pendingPick === null || pendingPick.root === root) return;
+
+  pendingPick.stop();
+  pendingPick = null;
+}
 
 /**
  * Opens a result in Search's detail, replacing what stands there, as a pick
@@ -251,17 +268,16 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
   const root = searchRoot;
   const pages = (root?.getState().routes.length ?? 1) - 1;
 
+  dropStalePick(root);
   kept();
 
   if (pendingPick !== null) {
-    pendingPick = { route, kept };
+    pendingPick = { ...pendingPick, route, kept };
   } else if (root === null || pages === 0) {
     router.push(route);
   } else if (pages === 1) {
     router.replace(route);
   } else {
-    pendingPick = { route, kept };
-
     const stop = root.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
       stop();
@@ -274,6 +290,7 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
       latest.kept();
     });
 
+    pendingPick = { root, stop, route, kept };
     router.dismissTo(SEARCH_ROOT_ROUTE);
   }
 }
@@ -1098,6 +1115,7 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
 
   // Note that the root keeps its navigation for the list column's picks and never lets it go, because the stack rests a root covered by two pages (`COVERED_SCREENS_REST`), which runs its effects' cleanups while it still stands under them, and a pick from there pushed over the old pages rather than replacing them. A root stands as long as its stack does, and the next one to mount keeps its own.
   useEffect(() => {
+    dropStalePick(navigation);
     searchRoot = navigation;
   }, [navigation]);
 
