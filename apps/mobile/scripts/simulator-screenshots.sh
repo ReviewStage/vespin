@@ -185,7 +185,7 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 # middle of a flow, and Maestro then waits on it with no clock of its own: an
 # iPad's driver never answered the `isScreenStatic` after a tap, Maestro said
 # "Device became unreachable" seven minutes in and waited on, and the lane
-# stood 46 minutes until the job was cancelled (run 46822594837). A healthy
+# stood 46 minutes until the job was canceled (run 46822594837). A healthy
 # log goes no more than a minute or two quiet, its longest wait two minutes
 # (inbox.yaml's Quick Look), so five minutes' silence is a hang; and the
 # slowest flow that passed ran 20 minutes on a loaded runner (agent.yaml, run
