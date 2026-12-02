@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { test } from "vitest";
 import { dockedTodos, newestTodos, taskTodos } from "./agent-todos.js";
+import { CURSOR_TOOL } from "./agent-tools.js";
 import { AGENT_TODO_STATUS, type AgentTranscriptMessage } from "./agent-wire.js";
+import { TOOL_BLOCK } from "./tool-call-block.js";
+import { todosListView } from "./tool-call-model.js";
 
 const { PENDING, IN_PROGRESS, DONE } = AGENT_TODO_STATUS;
 
@@ -37,6 +40,40 @@ const created = (callId: string, id: string, subject: string) =>
 
 const updated = (callId: string, taskId: string, status: string) =>
   call(callId, "TaskUpdate", { taskId, status }, `Updated task #${taskId} status`);
+
+test("Cursor's cancelled item does not hide the latest list or count as completed work", () => {
+  const cursorWrite = (id: string, todos: readonly WireRecord[]) => ({
+    ...call(id, CURSOR_TOOL.UPDATE_TODOS, { todos }),
+    state: "output-available",
+    output: { todos, totalCount: todos.length },
+  });
+  const message = turn("turn", [
+    cursorWrite("older", [
+      { content: "Add tests", status: "inProgress" },
+      { content: "Capture an optional screenshot", status: "pending" },
+    ]),
+    cursorWrite("final", [
+      { content: "Add tests", status: "completed" },
+      { content: "Capture an optional screenshot", status: "cancelled" },
+    ]),
+  ]);
+
+  const standing = newestTodos([message], taskTodos([message]));
+  assert.deepEqual(standing, {
+    callId: "final",
+    todos: [
+      { content: "Add tests", status: DONE },
+      { content: "Capture an optional screenshot", status: "cancelled" },
+    ],
+  });
+  assert.equal(dockedTodos(standing, true), undefined);
+  const view = todosListView(standing.todos);
+  assert.equal(view.subject, "1 of 2 done");
+  assert.deepEqual(view.input, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "- [x] Add tests\n- Capture an optional screenshot (cancelled)",
+  });
+});
 
 test("creates and updates fold into one list in creation order, each call's list the one after it, across pages", () => {
   const first = turn("turn-1", [

@@ -318,10 +318,11 @@ export const GLYPH = {
   CARRY_ON: catalogLucide("StepForward"),
   MESSAGE: lucide(LUCIDE_SYMBOL.SEND),
   TODOS: lucide(LUCIDE_SYMBOL.LIST_CHECKS),
-  /** A to-do not yet taken up, in progress, and done, as the panel's checklist marks each (`TODO_LOOK`). */
+  /** The to-do marks as the panel's checklist draws them (`TODO_LOOK`). */
   TODO_PENDING: lucide(LUCIDE_SYMBOL.CIRCLE),
   TODO_IN_PROGRESS: catalogLucide("CircleDotDashed"),
   TODO_DONE: lucide(LUCIDE_SYMBOL.CIRCLE_CHECK),
+  TODO_CANCELLED: catalogLucide("CircleX"),
   LIST: lucide(LUCIDE_SYMBOL.LAYOUT_LIST),
   READ: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   MODELS: lucide(LUCIDE_SYMBOL.CPU),

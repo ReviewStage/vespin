@@ -118,6 +118,7 @@ import {
   CircleIcon,
   CirclePlusIcon,
   CircleStopIcon,
+  CircleXIcon,
   CornerDownRightIcon,
   CpuIcon,
   FilePenIcon,
@@ -1959,6 +1960,7 @@ const TODO_LOOK = {
   [AGENT_TODO_STATUS.PENDING]: { Icon: CircleIcon, label: "Pending" },
   [AGENT_TODO_STATUS.IN_PROGRESS]: { Icon: CircleDotDashedIcon, label: "In progress" },
   [AGENT_TODO_STATUS.DONE]: { Icon: CircleCheckIcon, label: "Done" },
+  [AGENT_TODO_STATUS.CANCELLED]: { Icon: CircleXIcon, label: "Cancelled" },
 } as const satisfies Record<AgentTodoStatus, { Icon: LucideIcon; label: string }>;
 
 export type TranscriptTodosProps = Omit<ComponentProps<typeof Tool>, "children"> &
@@ -2018,6 +2020,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
   const working = live && todo.status === AGENT_TODO_STATUS.IN_PROGRESS;
   const arrived = todo.status !== first;
   const done = todo.status === AGENT_TODO_STATUS.DONE;
+  const settled = done || todo.status === AGENT_TODO_STATUS.CANCELLED;
 
   return (
     <li className="todo-item flex items-start gap-icon-gap" data-todo-status={todo.status}>
@@ -2036,7 +2039,7 @@ function TodoItem({ todo, live }: { todo: AgentTodos["todos"][number]; live: boo
         )}
       </GlyphSlot>
       <span
-        className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${done ? " text-muted-foreground" : ""}`}
+        className={`min-w-0 wrap-anywhere transition-[color] duration-(--ui-duration-quick) ease-motion-exit${settled ? " text-muted-foreground" : ""}`}
       >
         {todo.content}
       </span>
@@ -2102,7 +2105,7 @@ export function TranscriptTodosDock({
   focus,
 }: {
   todos: AgentTodos["todos"];
-  /** The item the list is at; none once every item is done. */
+  /** The item the list is at; none when there is no work left. */
   focus: string | undefined;
 }): ReactNode {
   const { done, total } = todosCount(todos);

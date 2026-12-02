@@ -652,7 +652,7 @@ export function todosSummary(todos: AgentTodos["todos"]): string {
   return `${done} of ${total} done`;
 }
 
-/** The item a list is at: the one in progress, else the first still pending; nothing once every item is done. */
+/** The item a list is at: the one in progress, else the first still pending. */
 export function todoFocus(todos: AgentTodos["todos"]): string | undefined {
   const current =
     todos.find((todo) => todo.status === AGENT_TODO_STATUS.IN_PROGRESS) ??
@@ -661,7 +661,7 @@ export function todoFocus(todos: AgentTodos["todos"]): string | undefined {
   return current?.content;
 }
 
-/** One item of a list as words, where the list is copied or drawn as a call's input: a markdown checkbox, the item in progress saying so. */
+/** One item of a list as words, where the list is copied or drawn as a call's input. */
 function todoLine(todo: AgentTodos["todos"][number]): string {
   switch (todo.status) {
     case AGENT_TODO_STATUS.PENDING:
@@ -670,6 +670,8 @@ function todoLine(todo: AgentTodos["todos"][number]): string {
       return `- [ ] ${todo.content} (in progress)`;
     case AGENT_TODO_STATUS.DONE:
       return `- [x] ${todo.content}`;
+    case AGENT_TODO_STATUS.CANCELLED:
+      return `- ${todo.content} (cancelled)`;
   }
 }
 
