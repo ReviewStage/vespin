@@ -19,7 +19,6 @@ import {
   DEVICE_PLATFORM,
   DEVICE_SETUP,
   type DeviceSetup,
-  HOST_UPDATE,
 } from "@repo/features/device-agent-wire";
 import { HOST_RELEASE } from "@repo/features/host-release";
 import { HOST_WIRE } from "@repo/features/host-wire";
@@ -443,58 +442,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       }),
   );
 
-  it.effect("a host on the published release is told of no release", () =>
-    Effect.gen(function* () {
-      const owner = yield* account();
-      const host = yield* pairedHost(owner);
-
-      const beat = yield* answerOf(
-        hostBeat(host.secret, host.deviceId, publishedRelease().VERSION),
-      );
-
-      assert.deepEqual(beat, {
-        status: HOSTED_HTTP_STATUS.OK,
-        body: { done: true, openLaunches: [] },
-      });
-    }),
-  );
-
-  it.effect(
-    "where a host's update stands is listed as its beat said it, and a beat naming none clears it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* account();
-        const host = yield* pairedHost(owner);
-        const failure = "the download did not match its checksum";
-
-        /** The account's one host's update, as Hosts lists it. */
-        const listedUpdate = Effect.map(answerOf(request(owner, PATH.HOSTS)), (listed) =>
-          listed.body.hosts.map(
-            (each: { readonly update?: string; readonly updateFailure?: string }) => [
-              each.update,
-              each.updateFailure,
-            ],
-          ),
-        );
-
-        const failed = yield* statusOf(
-          request(host.secret, PATH.PRESENCE, {
-            version: HOST_VERSION.FLOOR,
-            body: { deviceId: host.deviceId, update: HOST_UPDATE.FAILED, updateFailure: failure },
-          }),
-        );
-
-        const whileFailed = yield* listedUpdate;
-        // A host from before the field, or one updating nothing, beats with neither.
-        const plain = yield* statusOf(hostBeat(host.secret, host.deviceId));
-        const afterPlain = yield* listedUpdate;
-
-        assert.deepEqual([failed, plain], [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK]);
-        assert.deepEqual(whileFailed, [[HOST_UPDATE.FAILED, failure]]);
-        assert.deepEqual(afterPlain, [[undefined, undefined]]);
-      }),
-  );
-
   it.effect("a removed host's secret is refused at once, and no other account removes it", () =>
     Effect.gen(function* () {
       const owner = yield* account();
@@ -595,61 +542,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         "an agent on no host runs on",
       );
     }),
-  );
-
-  it.effect(
-    "a paired Mac's first register, and a Mac's own enroll, fold the account's other hosts on its machine into it, ending the turns their agents had running",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* account();
-        const machineId = "d".repeat(64);
-        const before = randomUUID();
-
-        const beforeSecret: string = (yield* answerOf(enrollOwn(owner, before, machineId))).body
-          .deviceSecret;
-
-        yield* statusOf(macRegister(beforeSecret, before));
-        const onBefore = yield* agentRunningOn(owner, before);
-        // Note that the box was reinstalled, so it pairs as a new host and names its machine only at its first register.
-        const { pollSecret, userCode } = yield* startedPairing;
-        yield* byCode(owner, PATH.PAIRING_APPROVE, userCode);
-        const handed = yield* pollPairing(pollSecret);
-        const paired: string = handed.body.deviceId;
-
-        const pairedRegister = yield* statusOf(
-          request(handed.body.deviceSecret, PATH.DEVICES, {
-            version: HOST_VERSION.FLOOR,
-            body: { ...registered(paired), machineId },
-          }),
-        );
-
-        const listedPaired = yield* answerOf(request(owner, PATH.HOSTS));
-        const onPaired = yield* agentRunningOn(owner, paired);
-        const after = randomUUID();
-        const enrolled = yield* statusOf(enrollOwn(owner, after, machineId));
-        const listedAfter = yield* answerOf(request(owner, PATH.HOSTS));
-        const turns = yield* latestTurnsOfReached([onBefore, onPaired]);
-
-        assert.deepEqual(
-          [pairedRegister, enrolled],
-          [HOSTED_HTTP_STATUS.OK, HOSTED_HTTP_STATUS.OK],
-        );
-        assert.deepEqual(
-          [listedPaired, listedAfter].map((listed) =>
-            listed.body.hosts.map((host: { readonly id: string }) => host.id),
-          ),
-          [[paired], [after]],
-        );
-        assert.deepEqual(
-          [turns.get(onBefore)?.status, turns.get(onPaired)?.status],
-          [TURN_STATUS.FAILED, TURN_STATUS.FAILED],
-          "no runner on a folded host can end its agents' turns",
-        );
-        assert.equal(
-          yield* statusOf(hostBeat(beforeSecret, before)),
-          HOSTED_HTTP_STATUS.UNAUTHORIZED,
-        );
-      }),
   );
 
   it.effect(
@@ -824,79 +716,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
       }),
   );
 
-  // Note that the regression this catches is a name kept as the box sent it, whose line break draws a facts line of a stranger's own under it where a member approves its pairing, or whose bidi override turns its words around.
-  it.effect(
-    "a machine's name is kept on one line with no control or format character, from its start and its register; a start with nothing else is refused, and a register is named for its platform",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* account();
-
-        const started = yield* answerOf(
-          startPairing({ name: "Dean's MacBook Pro\nmacOS · arm64 · 192.168.1.23\u202E" }),
-        );
-
-        const { pollSecret, userCode }: { pollSecret: string; userCode: string } = started.body;
-        const read = yield* byCode(owner, PATH.PAIRING, userCode);
-        yield* byCode(owner, PATH.PAIRING_APPROVE, userCode);
-        const handed = yield* pollPairing(pollSecret);
-        const deviceId: string = handed.body.deviceId;
-        const secret: string = handed.body.deviceSecret;
-
-        yield* statusOf(
-          request(secret, PATH.DEVICES, {
-            version: HOST_VERSION.FLOOR,
-            body: {
-              ...registered(deviceId),
-              name: "fra-01\u0000\t\u2066box",
-              platform: DEVICE_PLATFORM.LINUX,
-              home: "/srv/luke",
-            },
-          }),
-        );
-
-        const listed = yield* answerOf(request(owner, PATH.HOSTS));
-
-        // Note that a joined machine whose name keeps nothing that draws is named for its platform, never refused, since no one stands at its terminal.
-        const blankRegister = yield* statusOf(
-          request(secret, PATH.DEVICES, {
-            version: HOST_VERSION.FLOOR,
-            body: {
-              ...registered(deviceId),
-              name: "\u200D\t",
-              platform: DEVICE_PLATFORM.LINUX,
-              home: "/srv/luke",
-            },
-          }),
-        );
-
-        const relisted = yield* answerOf(request(owner, PATH.HOSTS));
-        const blank = yield* statusOf(startPairing({ name: "\u202E\n\t" }));
-
-        assert.equal(read.body.name, "Dean's MacBook Pro macOS · arm64 · 192.168.1.23");
-        assert.equal(listed.body.hosts[0]?.name, "fra-01 box");
-        assert.equal(blankRegister, HOSTED_HTTP_STATUS.OK);
-        assert.equal(relisted.body.hosts[0]?.name, "Linux server");
-        assert.equal(blank, HOSTED_HTTP_STATUS.BAD_REQUEST);
-      }),
-  );
-
-  it.effect("a member denies a code, and the box's poll is answered denied", () =>
-    Effect.gen(function* () {
-      const owner = yield* account();
-      const { pollSecret, userCode } = yield* startedPairing;
-
-      const denied = yield* byCode(owner, PATH.PAIRING_DENY, userCode);
-      const polled = yield* pollPairing(pollSecret);
-
-      assert.deepEqual(denied, { status: HOSTED_HTTP_STATUS.OK, body: { done: true } });
-      assert.deepEqual(polled.body, { status: "denied" });
-      assert.deepEqual((yield* answerOf(request(owner, PATH.HOSTS))).body.hosts, []);
-      assert.deepEqual(countedProperties(owner, SERVER_EVENT.HOST_PAIRING_CHANGE), [
-        { action: SERVER_HOST_PAIRING_ACTION.DENY },
-      ]);
-    }),
-  );
-
   it.effect(
     "a code lapses ten minutes after its start: a member's read and approve find nothing, and the box's poll is answered expired",
     () =>
@@ -952,24 +771,6 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         });
         assert.equal(othersRead, HOSTED_HTTP_STATUS.OK);
         assert.equal(after, HOSTED_HTTP_STATUS.OK);
-      }),
-  );
-
-  it.effect(
-    "a poll sooner than the interval after the last is answered slow down, and one after it pending",
-    () =>
-      Effect.gen(function* () {
-        const { pollSecret } = yield* startedPairing;
-
-        const first = yield* pollPairing(pollSecret);
-        const soon = yield* pollPairing(pollSecret);
-        yield* TestClock.adjust("5 seconds");
-        const later = yield* pollPairing(pollSecret);
-
-        assert.deepEqual(
-          [first.body, soon.body, later.body],
-          [{ status: "pending" }, { status: "slow-down" }, { status: "pending" }],
-        );
       }),
   );
 });

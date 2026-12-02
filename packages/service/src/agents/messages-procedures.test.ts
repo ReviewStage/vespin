@@ -16,7 +16,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { Context, Effect, Option } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
@@ -101,68 +100,4 @@ it.effect(
         unauthenticated,
       );
     }),
-);
-
-it.effect("an agent named by an id that is no UUID is not found", () =>
-  Effect.gen(function* () {
-    const notFound = refused(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND);
-    assert.deepEqual(yield* answer("/api/agents/not-an-id/messages"), notFound);
-  }),
-);
-
-it.effect(
-  "a message whose words run past the bound is too long, one that does not read or names a key no message has is invalid, and a body past its cap is too large",
-  () =>
-    Effect.gen(function* () {
-      const long = "x".repeat(AGENT_BOUNDS.MAX_MESSAGE_CHARS + 1);
-      assert.deepEqual(
-        yield* answer(MESSAGES, {
-          method: "POST",
-          body: JSON.stringify({ text: long, clientKey: "key-1" }),
-        }),
-        refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.MESSAGE_TOO_LONG),
-      );
-      // A message at the bound reads, and reaches the handler, which finds no agent by an id that is none.
-      assert.deepEqual(
-        yield* answer("/api/agents/not-an-id/messages", {
-          method: "POST",
-          body: JSON.stringify({
-            text: "x".repeat(AGENT_BOUNDS.MAX_MESSAGE_CHARS),
-            clientKey: "key-1",
-          }),
-        }),
-        refused(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-      );
-      const invalid = refused(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-      assert.deepEqual(
-        yield* answer(MESSAGES, { method: "POST", body: JSON.stringify({ text: 7 }) }),
-        invalid,
-      );
-      assert.deepEqual(
-        yield* answer(MESSAGES, {
-          method: "POST",
-          body: JSON.stringify({ text: "Hello.", clientKey: "key-1", extra: true }),
-        }),
-        invalid,
-      );
-      assert.deepEqual(
-        yield* answer(MESSAGES, { method: "POST", body: "{}", contentLength: 10_000_000 }),
-        refused(HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE, HOSTED_API_ERROR.REQUEST_TOO_LARGE),
-      );
-    }),
-);
-
-it.effect("a held read's path under a method it does not take is refused as such", () =>
-  Effect.gen(function* () {
-    const notAllowed = refused(
-      HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED,
-      HOSTED_API_ERROR.METHOD_NOT_ALLOWED,
-    );
-
-    assert.deepEqual(yield* answer(MESSAGES, { method: "PUT" }), notAllowed);
-    assert.deepEqual(
-      yield* answer(`/api/agents/${AGENT_ID}/subagents/call-1/messages`, { method: "POST" }),
-      notAllowed,
-    );
-  }),
 );

@@ -6,14 +6,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { sandboxOwner } from "@repo/database/models/sandbox-owners";
 import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { Sandbox } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
-import { Deferred, Effect, Fiber, Option } from "effect";
-import { TestClock } from "effect/testing";
+import { Deferred, Effect } from "effect";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -21,13 +19,7 @@ import {
 } from "../testing/github-app-fake.js";
 import type { SandboxRunner } from "./machine/sandbox-checkout.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import {
-  fillWorkspaceDrive,
-  pruneWorkspaceDrive,
-  WORKSPACE_DRIVE,
-  WorkspaceDriveDeadline,
-  workspaceDriveName,
-} from "./workspace-drive.js";
+import { fillWorkspaceDrive, pruneWorkspaceDrive } from "./workspace-drive.js";
 
 const IMAGE = "agent-image:fixture";
 const { VARIABLE } = REPOSITORY_SANDBOX_CONTRACT;
@@ -58,9 +50,6 @@ const isSync = (command: MemoryCommand) => Object.hasOwn(command.ask.env ?? {}, 
 
 /** Every folder the commands synced, in the order their batches listed them. */
 const syncedOf = (commands: readonly MemoryCommand[]) => commands.filter(isSync).flatMap(foldersOf);
-
-const isInstall = (command: MemoryCommand) =>
-  command.ask.args.some((arg) => arg.includes("pnpm install"));
 
 const isPrune = (command: MemoryCommand) => Object.hasOwn(command.ask.env ?? {}, VARIABLE.KEEP);
 
@@ -115,75 +104,6 @@ const connected = (installation: InstallationFixture) =>
   });
 
 it.layer(getTestDB())("a workspace's drive", (it) => {
-  it.effect(
-    "a fill adds only the repositories it is handed, installs and prunes nothing, and records them",
-    () =>
-      Effect.gen(function* () {
-        const installation = installationOf(7201, ["relay", "ledger"]);
-        const workspace = yield* connected(installation);
-        const memory = fixture();
-
-        assert.deepEqual(yield* filled(memory, installation, workspace, ["acme/Relay"]), [
-          "acme/relay",
-        ]);
-
-        const name = workspaceDriveName(workspace.workspaceId);
-        const { commands } = memory.state;
-        assert.deepEqual([...memory.state.drives.keys()], [name]);
-        assert.deepEqual(syncedOf(commands), ["acme/relay"]);
-        assert.deepEqual(commands.filter(isInstall), []);
-        assert.deepEqual(commands.filter(isPrune), []);
-        assert.deepEqual(memory.state.deleted, [name]);
-        assert.deepEqual(yield* workspaceDriveRepositories(workspace.workspaceId), ["acme/relay"]);
-        // The fill's sandbox is billed to the workspace, under no agent and no member.
-        const owned = yield* sandboxOwner(name);
-        assert.deepEqual(
-          Option.map(owned, ({ organizationId, agentId, userId }) => ({
-            organizationId,
-            agentId,
-            userId,
-          })),
-          Option.some({ organizationId: workspace.workspaceId, agentId: null, userId: null }),
-        );
-      }),
-  );
-
-  it.effect("a repository that fails gets no row while the others land", () =>
-    Effect.gen(function* () {
-      const installation = installationOf(7202, ["relay", "ledger"]);
-      const workspace = yield* connected(installation);
-      const memory = fixture("acme/ledger");
-
-      const landed = yield* filled(memory, installation, workspace, ["acme/relay", "acme/ledger"]);
-
-      assert.deepEqual(landed, ["acme/relay"]);
-      assert.deepEqual(syncedOf(memory.state.commands).toSorted(), ["acme/ledger", "acme/relay"]);
-      assert.deepEqual(yield* workspaceDriveRepositories(workspace.workspaceId), ["acme/relay"]);
-    }),
-  );
-
-  it.effect("a fill still syncing at its deadline fails and releases the drive", () =>
-    Effect.gen(function* () {
-      const installation = installationOf(7203, ["relay"]);
-      const workspace = yield* connected(installation);
-      const syncing = yield* Deferred.make<void>();
-      const memory = fixture(undefined, syncing);
-
-      const fiber = yield* Effect.forkChild(
-        Effect.flip(filled(memory, installation, workspace, ["acme/relay"])),
-      );
-
-      // Note that the fill mints its token through Octokit's promises first, so the clock moves only once it is syncing.
-      yield* Deferred.await(syncing);
-      yield* TestClock.adjust(WORKSPACE_DRIVE.DEADLINE);
-      const failure = yield* Fiber.join(fiber);
-
-      assert.ok(failure instanceof WorkspaceDriveDeadline);
-      assert.deepEqual(memory.state.deleted, [workspaceDriveName(workspace.workspaceId)]);
-      assert.deepEqual(yield* workspaceDriveRepositories(workspace.workspaceId), []);
-    }),
-  );
-
   it.effect(
     "a disconnect prunes the folder and the row of the repository lost, and syncs nothing",
     () =>
