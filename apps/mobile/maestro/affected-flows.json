@@ -129,7 +129,7 @@
       "flows": []
     },
     {
-      "paths": ["apps/mobile/scripts/simulator-screenshots.sh"],
+      "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
       "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
     },
     {
@@ -569,6 +569,10 @@
         "apps/mobile/src/screens/setup-screens.tsx"
       ],
       "flows": ["setup"]
+    },
+    {
+      "paths": ["apps/mobile/src/app/+native-intent.tsx", "apps/mobile/src/open-link.ts"],
+      "flows": ["link-same-route", "inbox-off", "navigation"]
     },
     {
       "paths": [
