@@ -2002,6 +2002,16 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         // Note that the place opens on the machine the agent's row names, as `open` is routed.
         const kind = agent.machine ?? AGENT_MACHINE.VERCEL;
 
+        // Note that a harness whose sessions stand on its place's drive (`sessionsInPlace`) finds them
+        // in a sandbox opened anew on the drive its session's last one kept, as after a remake Vercel
+        // answered as gone in passing, so the session resumes as the line queued for it expects.
+        const driveKept =
+          harness.sessionsInPlace === true &&
+          kind === AGENT_MACHINE.VERCEL &&
+          (yield* (yield* Sandbox)
+            .ownDriveStands(agentSandboxName(sessionId))
+            .pipe(Effect.orElseSucceed(() => false)));
+
         const services = yield* Effect.context<
           DatabaseServices | HostedEnvironment | CheckoutServices
         >();
@@ -2033,7 +2043,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                     layout,
                     first,
                     credential,
-                    resumedSessionOf(agent, layout, true),
+                    resumedSessionOf(agent, layout, !driveKept),
                     queuedFirst,
                     repositoryToken,
                   ),
