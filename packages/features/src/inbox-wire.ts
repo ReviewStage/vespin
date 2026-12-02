@@ -104,8 +104,6 @@ export const INBOX_RESPONSE = {
   NONE: "none",
 } as const;
 
-type InboxResponseType = (typeof INBOX_RESPONSE)[keyof typeof INBOX_RESPONSE];
-
 export const INBOX_FIELD = {
   TEXT: "text",
   NUMBER: "number",
@@ -141,15 +139,6 @@ export const INBOX_REPLY = {
 } as const;
 
 export type InboxReplyKind = (typeof INBOX_REPLY)[keyof typeof INBOX_REPLY];
-
-const INBOX_REPLIES_OF = {
-  [INBOX_RESPONSE.CHOICE]: [INBOX_REPLY.CHOSE, INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.APPROVAL]: [INBOX_REPLY.APPROVED, INBOX_REPLY.DECLINED],
-  [INBOX_RESPONSE.TEXT]: [INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.TODO]: [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE],
-  [INBOX_RESPONSE.FORM]: [INBOX_REPLY.SUBMITTED],
-  [INBOX_RESPONSE.NONE]: [INBOX_REPLY.ACKNOWLEDGED],
-} as const satisfies Record<InboxResponseType, readonly InboxReplyKind[]>;
 
 export const INBOX_ASK = {
   DECIDE: "decide",
@@ -443,7 +432,7 @@ const inboxResponseSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.NONE) }),
 ]);
 
-export type InboxResponse = typeof inboxResponseSchema.Type;
+type InboxResponse = typeof inboxResponseSchema.Type;
 
 export type InboxChoice = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.CHOICE }>;
 
@@ -1214,28 +1203,6 @@ function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined 
   if (!saysAny(words, files)) {
     return "An answer in the developer's own words needs words or a file.";
   }
-
-  return undefined;
-}
-
-export function inboxReplyRefusal(
-  response: InboxResponse,
-  reply: InboxReply,
-  files: AnswerFiles = [],
-): string | undefined {
-  const takes: readonly InboxReplyKind[] = INBOX_REPLIES_OF[response.type];
-
-  if (!takes.includes(reply.reply)) return "The item does not take that answer.";
-
-  if (reply.reply === INBOX_REPLY.CHOSE && response.type === INBOX_RESPONSE.CHOICE) {
-    return choiceRefusal(response, reply.choices);
-  }
-
-  if (reply.reply === INBOX_REPLY.SUBMITTED && response.type === INBOX_RESPONSE.FORM) {
-    return formRefusal(response, reply.values, saysAny(reply.note ?? "", files));
-  }
-
-  if (reply.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(reply.note ?? "", files);
 
   return undefined;
 }

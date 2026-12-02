@@ -31,11 +31,6 @@ onto the `HttpServerResponse` beside it, because the platform writes such a
 record onto the answer's own `Headers` and a redirect's are immutable; a HEAD
 is the exception, where that record is all the web handler reads, and there
 the status and headers are carried and the body dropped.
-`apps/web/fixtures/auth-route/` records what the group answers for a sign-in, a
-provider redirect, an unknown endpoint, and a refused method, and
-`apps/web/tests/auth-app.test.ts` answers each twice — through
-the group and by calling the handler the way the route called it before — and
-compares the two.
 
 The organization plugin is served in the group with `ORGANIZATION_OPTIONS`
 (`src/auth/auth-policy.ts`): no workspace is deleted, and no signed-in user

@@ -12,7 +12,6 @@
       "!!**/pnpm-lock.yaml",
       "!!**/.agents",
       "!.claude/settings.json",
-      "!apps/web/fixtures",
       "!packages/agent-runner/src/codex-protocol",
       "!packages/brand/src/generated/file-type-icon-art.ts",
       "!packages/features/fixtures",

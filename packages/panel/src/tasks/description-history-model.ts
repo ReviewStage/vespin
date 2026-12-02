@@ -90,7 +90,7 @@ export function sectionName(heading: string): string {
   return heading === "" ? "Opening" : heading;
 }
 
-export const REVISION_SOURCE = {
+const REVISION_SOURCE = {
   AGENT: "agent",
 } as const;
 
