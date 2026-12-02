@@ -26,8 +26,11 @@ env:
             TAB: Search
       - tapOn: "Search Vespin"
       - inputText: "rounding"
+      # Note that the wait is for the task found, which every phone's window
+      # stands over the keyboard, where the agent found under it may stand
+      # under the keyboard, as on the folded iPhone Duo.
       - extendedWaitUntil:
-          visible: "Fix ledger rounding"
+          visible: "Ledger rounding"
           timeout: 10000
       # The keyboard stands, its space key the sign of it.
       - assertVisible: "space"

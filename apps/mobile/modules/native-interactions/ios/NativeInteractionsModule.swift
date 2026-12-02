@@ -50,6 +50,7 @@ public final class NativeInteractionsModule: Module {
       InputWatch.module = self
       InputWatch.start()
       SettledKeyboard.start()
+      EditingField.start()
       ViewModifierRegistry.register(ModifierName.cellFocusRingOff) { params, appContext, _ in
         return try CellFocusRingOffModifier(from: params, appContext: appContext)
       }
@@ -651,23 +652,22 @@ internal struct SideMarginsModifier: ViewModifier, Record {
 
 /// A list whose rows scroll clear of a search field floating on the keyboard, as the rows of Apple's own search tabs do: the field's room is added to the list's bottom content and indicator margins while it stands there.
 ///
-/// Note that iOS 26 stands a search tab's field, and a compact bar's
-/// integrated one, on its own glass over the keyboard, outside any safe area
-/// the hosting controller is told of, and a `Host`'s list inside a
-/// react-native-screens screen was seen inset for neither, its rows scrolling
-/// on under the keyboard. So the last rows of the results stood behind the field, and a
+/// Note that SwiftUI insets a hosted list for the keyboard alone, its last
+/// row scrolling up to the keyboard's top, while iOS 26 stands a search
+/// tab's field, and a compact bar's integrated one, on its own glass over the
+/// keyboard, outside any safe area the hosting controller is told of. So the last rows of the results stood behind the field, and a
 /// short list could not scroll them clear (STAG-7938). So the list carries a
 /// probe that, each time the keyboard settles or the list is laid out, finds
-/// its screen's search bar while its field takes the keyboard's words and, where it stands on the keyboard
-/// over the list's lower half, measures how much of the list the field and
-/// the keyboard cover past the bottom inset it already keeps; that room is
-/// the list's extra bottom margin, so every row scrolls up to the field's top
-/// edge. Nothing is measured by hand: the field's frame and
+/// the search field taking the keyboard's words and, where it stands on the keyboard
+/// over the list's lower half, measures how far it reaches above the
+/// keyboard's top; that room is the list's extra bottom margin, so every row
+/// scrolls up to the field's top edge, as the keyboard's own inset brings
+/// them to the keyboard's. Nothing is measured by hand: the field's frame and
 /// the keyboard's are UIKit's own, so the room follows any field height,
 /// text size, or keyboard. Note that iOS 26 publishes no guide for the
 /// floating field: the keyboard layout guide covers the keyboard alone, and
 /// the safe area leaves the field out, which is the bug itself, so its
-/// height is read from the search bar the screen's navigation item holds.
+/// height is read from the focused search field itself, as UIKit posts it.
 internal struct FloatingFieldRoomModifier: ViewModifier, Record {
   func body(content: Content) -> some View {
     content.modifier(FloatingFieldRoom())
@@ -698,7 +698,6 @@ private struct FloatingFieldRoomProbe: UIViewRepresentable {
     view.onRoom = { next in
       if abs(next - room) > 0.5 { room = next }
     }
-    view.applied = room
     view.measure()
   }
 }
@@ -710,10 +709,6 @@ private final class FloatingFieldRoomView: UIView {
   private var keyboard: CGRect?
   /// The room last told, so a layout that changes nothing tells nothing.
   private var told: CGFloat = 0
-  /// The room the list's margins hold now, as SwiftUI last handed the probe.
-  var applied: CGFloat = 0
-  /// The bottom inset the list keeps of its own, its safe area's and any the keyboard's, read while it holds no room of ours.
-  private var base: CGFloat = 0
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -761,47 +756,55 @@ private final class FloatingFieldRoomView: UIView {
     let next = fieldRoom()
     guard abs(next - told) > 0.5 else { return }
     told = next
+    // Note that each change of the room is logged, so a simulator run's log says what it measured.
+    NSLog("[Vespin] floatingFieldRoom room: %.1f", next)
     // Note that the room is told after this pass, since the probe is measured while SwiftUI lays the list out, and state changed then is dropped.
     DispatchQueue.main.async { [weak self] in self?.onRoom?(next) }
   }
 
   private func fieldRoom() -> CGFloat {
-    guard let window, let list = nearestScrollViews().first else { return 0 }
-    // Note that the list's own bottom inset is read only while it holds none of ours, so the room never counts itself.
-    if applied == 0, told == 0 { base = list.adjustedContentInset.bottom }
-    // Note that the field is the screen's own search controller's, taking the keyboard's words, so a composer docked on the keyboard, which already leaves its own room under the rows (`GlassDock`), never counts.
-    guard let keyboard, let bar = focusedSearchBar(), bar.window === window else { return 0 }
+    // Note that only a search field taking the keyboard's words counts, so a composer docked on the keyboard, which already leaves its own room under the rows (`GlassDock`), never does.
+    guard let window, let keyboard, let list = nearestScrollViews().first,
+      let field = EditingField.field as? UISearchTextField, field.isFirstResponder, field.window === window
+    else { return 0 }
     let screen = window.windowScene?.screen ?? window.screen
     let keyboardTop = window.convert(keyboard, from: screen.coordinateSpace).minY
     let listFrame = list.convert(list.bounds, to: nil)
-    let fieldFrame = bar.convert(bar.bounds, to: nil)
+    let fieldFrame = field.convert(field.bounds, to: nil)
     // Note that only a field standing on the keyboard over the list's lower half takes room, so a field over the list's top, such as an iPad column's, or one the keyboard covers, takes none.
     let onKeyboard = fieldFrame.maxY <= keyboardTop + 1 && fieldFrame.minY < keyboardTop
     let overFoot = fieldFrame.midY > listFrame.midY && fieldFrame.minY < listFrame.maxY
     guard onKeyboard, overFoot else { return 0 }
-    // Note that what the field and the keyboard cover is the list's height from the field's top down, less the inset the list already keeps there, so the room is right whether or not the hosting controller insets the list for the keyboard, which a `Host` inside a react-native-screens screen was seen not to (STAG-7938's run, Dec 2).
-    return max(0, listFrame.maxY - fieldFrame.minY - base)
+    // Note that the hosting controller already insets the list up to the keyboard's top, as the PR's simulator run showed its last row standing there, so the room is the field's reach above it.
+    return max(0, min(keyboardTop, listFrame.maxY) - fieldFrame.minY)
   }
+}
 
-  /// The search bar of the search controller the probe's screen stands, while its field takes the keyboard's words; none otherwise.
-  ///
-  /// Note that the screen is found up the responder chain, as the stack's
-  /// scroll edge finds it, past the `Host`'s hosting controller to the
-  /// first view controller whose navigation item holds a search
-  /// controller, as a react-native-screens screen does for the Stack's
-  /// search bar, a search tab's included, whose field iOS 26 floats on the
-  /// keyboard. Only a field holding the focus is the one standing there,
-  /// since a search tab's field at rest stands in the tab bar's place,
-  /// which the safe area already leaves room for.
-  private func focusedSearchBar() -> UISearchBar? {
-    var responder: UIResponder? = next
-    while let current = responder {
-      if let search = (current as? UIViewController)?.navigationItem.searchController {
-        return search.searchBar.searchTextField.isFirstResponder ? search.searchBar : nil
-      }
-      responder = current.next
+/// The text field that last began taking the keyboard's words, as UIKit posts it, kept from the module's start.
+///
+/// Note that the field is told by UIKit's own public notice
+/// (`textDidBeginEditingNotification`), never found by walking views,
+/// because iOS 26 floats a search tab's field in a bar of its own, a
+/// `UISearchTextField` the screen's search controller's bar does not hold
+/// where it stands (STAG-7938's run, Dec 2).
+enum EditingField {
+  /// The field, only read and written on the main queue, where its notices are handed.
+  nonisolated(unsafe) private(set) static weak var field: UITextField?
+
+  /// Whether the watch stands, so a module made again, as a reload makes it, never stands a second.
+  nonisolated(unsafe) private static var started = false
+
+  /// Keeps the field as one begins editing and lets it go as it ends, from now on.
+  static func start() {
+    guard !started else { return }
+    started = true
+    let center = NotificationCenter.default
+    center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { notice in
+      field = notice.object as? UITextField
     }
-    return nil
+    center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { notice in
+      if notice.object as? UITextField === field { field = nil }
+    }
   }
 }
 
