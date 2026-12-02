@@ -231,13 +231,21 @@ type SearchRootNavigation = NativeStackNavigationProp<Record<string, undefined>>
 /** Search's root's navigation on an iPad, kept by its page (`SearchPageScreen`), for a pick from the list column, which stands outside every route, to read its stack. */
 let searchRoot: SearchRootNavigation | null = null;
 
+/** A result picked while Search's detail goes back to its root, waiting for the pop to end: the latest pick's route and how to keep it picked. */
+type PendingPick = { readonly route: string; readonly kept: () => void };
+
+/** The pick waiting on a pop, while one runs (`openBeside`). */
+let pendingPick: PendingPick | null = null;
+
 /**
  * Opens a result in Search's detail, replacing what stands there, as a pick
  * in Mail's list replaces the message: pushed where nothing stands over the
  * root; put in the place of the one result standing, so no pop and push
  * cross; or, where pages stand over that result, pushed only once the root's
  * transition back in has ended, as `useSplitSelection` picks under a page,
- * since a push dispatched while the pop still drew raced it.
+ * since a push dispatched while the pop still drew raced it. Note that a
+ * pick made while that pop runs takes the waiting one's place rather than
+ * pushing at once, so the last result picked is the one that opens.
  */
 function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: () => void): void {
   const root = searchRoot;
@@ -245,17 +253,25 @@ function openBeside(router: ReturnType<typeof useRouter>, route: string, kept: (
 
   kept();
 
-  if (root === null || pages === 0) {
+  if (pendingPick !== null) {
+    pendingPick = { route, kept };
+  } else if (root === null || pages === 0) {
     router.push(route);
   } else if (pages === 1) {
     router.replace(route);
   } else {
+    pendingPick = { route, kept };
+
     const stop = root.addListener("transitionEnd", (event) => {
       if (event.data.closing) return;
       stop();
-      router.push(route);
+      const latest = pendingPick;
+      pendingPick = null;
+
+      if (latest === null) return;
+      router.push(latest.route);
       // Note that the pick is kept again, since the root coming back in front let it go (`SearchPageScreen`).
-      kept();
+      latest.kept();
     });
 
     router.dismissTo(SEARCH_ROOT_ROUTE);
