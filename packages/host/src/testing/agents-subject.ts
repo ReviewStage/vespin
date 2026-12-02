@@ -340,6 +340,8 @@ function fakeService() {
   let pagesNow: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[] = [];
   let pageGate: Effect.Effect<void> = Effect.void;
   let newestGate: Effect.Effect<void> = Effect.void;
+  /** What a write of the account's default waits on before the service answers it; nothing from the start. */
+  let defaultGate: Effect.Effect<void> = Effect.void;
 
   // The newest page, as the follow opens with it; none answers one with something on it.
   let newestPage:
@@ -496,11 +498,14 @@ function fakeService() {
         ),
       ),
     writeDefault: (choice) =>
-      Effect.sync(() => {
-        asked.push(`default:${choice.model}:${choice.effort}`);
+      Effect.andThen(
+        Effect.suspend(() => defaultGate),
+        Effect.sync(() => {
+          asked.push(`default:${choice.model}:${choice.effort}`);
 
-        return { choice };
-      }),
+          return { choice };
+        }),
+      ),
     writeChaptersProvider: (provider) =>
       Effect.sync(() => {
         asked.push(`chapters-provider:${provider}`);
@@ -1168,6 +1173,10 @@ function fakeService() {
       pageGate = gate;
     },
     /** What the newest page waits on before the service answers it; nothing from the start. */
+    /** What a write of the account's default waits on from now on before the service answers it. */
+    holdDefault: (gate: Effect.Effect<void>) => {
+      defaultGate = gate;
+    },
     holdNewest: (gate: Effect.Effect<void>) => {
       newestGate = gate;
     },
@@ -1693,6 +1702,7 @@ export function subject(
       pageNow: service.pageNow,
       holdPages: service.holdPages,
       holdNewest: service.holdNewest,
+      holdDefault: service.holdDefault,
       pageNewest: service.pageNewest,
       sendTxid: service.sendTxid,
       holdChanges: service.holdChanges,

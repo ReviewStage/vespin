@@ -29,6 +29,10 @@ import {
   signedInAccountId,
 } from "@repo/credentials/snapshot";
 import {
+  accountPreferencesOfLiveRows,
+  accountSoundsOfLiveRows,
+} from "@repo/features/account-preferences-live";
+import {
   AGENT_PERMISSION_MODE,
   type AgentPendingApproval,
   type AgentPermissionMode,
@@ -3656,6 +3660,13 @@ export function inboxAppState(
       },
     },
     [LIVE_READ.MODELS]: { [ADA.userId]: { rows: MODELS } },
+    // Note that the account stored no choices, so its default reads as the models' fallback, which is drawn only once the preferences are known (`selectAgentDefault`); where a run lays its own, they stand.
+    [LIVE_READ.ACCOUNT_PREFERENCES]: {
+      ...state[LIVE_READ.ACCOUNT_PREFERENCES],
+      [ADA.userId]: state[LIVE_READ.ACCOUNT_PREFERENCES][ADA.userId] ?? {
+        rows: accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])),
+      },
+    },
     [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },

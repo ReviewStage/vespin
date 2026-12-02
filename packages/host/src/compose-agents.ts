@@ -128,6 +128,7 @@ import {
   agentDefaultWritten,
   chaptersProviderWritten,
   heldAccountPreferences,
+  keptAccountPreferences,
 } from "./account-preferences-follow.js";
 import { type AgentQueues, agentQueues, type OutboxSends } from "./agent-queue-writes.js";
 import {
@@ -799,6 +800,7 @@ export function composeAgents(
       pool: dependencies.pool,
       tell: (held: AppAccountPreferences) =>
         dependencies.kernel.emit(GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED, carried(held)),
+      kept: dependencies.held === undefined ? undefined : keptAccountPreferences(dependencies.held),
     });
 
     // Note that the row is held for the session rather than by a window, so the read stands until the session's reads close.
