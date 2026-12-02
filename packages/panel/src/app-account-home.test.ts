@@ -47,7 +47,11 @@ function signedIn(account: { id: string; email: string; name: string }): ListedA
   return { ...snapshot, run: { ...snapshot.run, ...REQUIRED } };
 }
 
-const ADA = signedIn({ id: "account-ada", email: "ada@example.com", name: "Ada" });
+const ADA: ListedAppState = {
+  ...signedIn({ id: "account-ada", email: "ada@example.com", name: "Ada" }),
+  settings: appSettingsWire(settingsView({ setupFinished: true })),
+};
+
 const GRACE = signedIn({ id: "account-grace", email: "grace@example.com", name: "Grace" });
 
 /** A team's workspace Grace was invited into, which holds no task yet. */
@@ -253,6 +257,52 @@ test("an account a team invited stays in setup once it connects an agent, until 
     "Home stands under the team's workspace",
   );
   assert.ok(document.querySelector(".home-composer"), "Home's route draws Home");
+});
+
+/** Lin signed in new, with no agent and her own workspace alone, where her task list reads as `listStatus` says. */
+function linNew(listStatus: (typeof TASKS_READ)[keyof typeof TASKS_READ]): ListedAppState {
+  const lin = signedIn({ id: "account-lin", email: "lin@example.com", name: "Lin" });
+  const own: Workspace = { ...TEAM, id: "workspace-lin", name: "Lin", personal: true };
+
+  return {
+    ...lin,
+    tasks: { tasks: [], listStatus, workspaces: [own], workspacesStatus: TASKS_READ.READY },
+    [LIVE_READ.MODELS]: {
+      "account-lin": { rows: { models: [{ ...OPUS, credentialMissing: true }] } },
+    },
+  };
+}
+
+// Note that this case stands before the models case below, because after that one's Home the next window in this file draws nothing.
+test("a new account whose task list is still read waits on setup's ground, never glimpsing the app", async () => {
+  await writeHandedAppState();
+  const held = windowRouter();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root?.render(withQueryClient(held.drawn())));
+  await vi.waitFor(() => assert.ok(document.querySelector("aside.desktop-sidebar")));
+  await deliver({ ...ADA, account: { status: ACCOUNT_STATUS.SIGNED_OUT } }, 2);
+  await vi.waitFor(() => assert.equal(document.querySelector("aside.desktop-sidebar"), null));
+
+  // Note that the sidebar is watched for as the window draws, because a glimpse of it is the bug, gone again once the list lands.
+  let glimpsed = false;
+
+  const watch = new MutationObserver(() => {
+    glimpsed ||= document.querySelector("aside.desktop-sidebar") !== null;
+  });
+
+  watch.observe(document.body, { childList: true, subtree: true });
+  await deliver(linNew(TASKS_READ.READING), 3);
+
+  for (let round = 0; round < 6; round += 1) await turn();
+
+  watch.disconnect();
+
+  assert.equal(glimpsed, false, "the app's sidebar never stands");
+  assert.ok(document.querySelector(".desktop-onboarding"), "setup's ground stands");
+
+  await deliver(linNew(TASKS_READ.READY), 4);
+  await vi.waitFor(() => assert.ok(button("Just me")));
+  assert.equal(document.querySelector("aside.desktop-sidebar"), null, "setup stands alone");
 });
 
 test("a new account whose models fail is let in to Home, which asks them once", async () => {

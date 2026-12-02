@@ -181,6 +181,7 @@ import {
   confirmWrite,
   FOLLOW_BACKOFF,
   followTakingRows,
+  LIVE_RESTART,
   restarting,
   type TxWait,
 } from "./live-follow.js";
@@ -1782,9 +1783,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         ),
   );
 
-  const followList = Effect.suspend(() => {
+  const followList: Effect.Effect<void> = Effect.suspend(() => {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out and ends.
     const userId = dependencies.accountId();
+
+    // Note that a session restored before it names its id waits for its refresh to name one, rather than ending as signed out, because the same person gaining an id opens no gate to start the follow again.
+    if (userId === undefined && gate())
+      return Effect.andThen(Effect.sleep(LIVE_RESTART), followList);
 
     return followTaskList({
       from: () => listAt,

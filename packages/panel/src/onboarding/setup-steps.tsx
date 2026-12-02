@@ -137,7 +137,9 @@ export function useSetupGate(
 
   // Note that the models are the ones the host holds for the account, so nothing here asks for them.
   const { models, modelsFailed } = tasks.newTask;
-  const fresh = welcomed(tasks, useListsTask(undefined));
+  const listed = useListsTask(undefined);
+  // Note that a list still read leaves freshness unknown, so a new account waits on setup's ground rather than glimpsing the app; one whose read failed is let in.
+  const fresh = tasks.listRead ? welcomed(tasks, listed) : tasks.listFailed ? false : undefined;
 
   // Note that a read that failed is taken as an agent standing, so a hitch never stands setup before an account that has worked.
   const read =
