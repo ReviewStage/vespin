@@ -375,3 +375,4 @@ env:
 - assertVisible: "Verify the digest's sender domain"
 - assertNotVisible: "Invite limits"
 - takeScreenshot: inbox-search
+# PROBE (STAG-8821): touched so the probe run selects this flow.

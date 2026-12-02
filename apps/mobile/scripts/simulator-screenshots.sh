@@ -373,11 +373,35 @@ prune_device_logs() {
 # fails where either failed.
 # Note that the notification flow runs whatever the others did, so its
 # screenshots are kept even where another flow fails.
+# PROBE (STAG-8821, not for merge): the dark round stops the simulator's apsd,
+# whose reconnects to sandbox.push.apple.com loop on GitHub's VM, and each
+# round prints how long Quick Look's extension took to spawn.
+probe_stop_apsd() {
+    echo "probe: apsd before: $(xcrun simctl spawn "$1" launchctl list 2>&1 | grep -i apsd || echo none)"
+    xcrun simctl spawn "$1" launchctl disable system/com.apple.apsd 2>&1 | sed 's/^/probe: disable: /' || true
+    xcrun simctl spawn "$1" launchctl bootout system/com.apple.apsd 2>&1 | sed 's/^/probe: bootout: /' || true
+    xcrun simctl spawn "$1" killall -9 apsd 2>&1 | sed 's/^/probe: kill: /' || true
+    sleep 5
+    echo "probe: apsd after: $(xcrun simctl spawn "$1" launchctl list 2>&1 | grep -i apsd || echo none)"
+}
+
+probe_report() {
+    echo "probe: $3 round, since $2"
+    xcrun simctl spawn "$1" log show --start "$2" --style compact \
+        --predicate 'process == "runningboardd" AND eventMessage CONTAINS "quicklook.UIExtension" AND (eventMessage CONTAINS "Creating and launching job" OR eventMessage CONTAINS "Now tracking process")' 2>&1 |
+        cut -c1-200 | sed 's/^/probe: spawn: /'
+    echo "probe: apsd lines: $(xcrun simctl spawn "$1" log show --start "$2" --style compact --predicate 'process == "apsd"' 2>/dev/null | wc -l)"
+    echo "probe: certificate failures: $(xcrun simctl spawn "$1" log show --start "$2" --style compact --predicate 'process == "apsd" AND eventMessage CONTAINS "Could not get certificate"' 2>/dev/null | wc -l)"
+}
+
 run_flows() {
     rm -rf "$2"
     xcrun simctl terminate "$1" "$bundle_id" 2>/dev/null || true
-    local failed=0
+    local failed=0 probe_start
+    [[ "$3" == dark ]] && probe_stop_apsd "$1"
+    probe_start=$(date -u '+%Y-%m-%d %H:%M:%S')
     run_suite "$1" "$2" || rerun_switcher_hidden "$1" "$2" "$3" || failed=1
+    probe_report "$1" "$probe_start" "$3"
     if ((notification)); then
         run_notification_flow "$1" "$2/notification" || failed=1
     fi
