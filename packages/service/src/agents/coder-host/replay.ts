@@ -1529,7 +1529,7 @@ export const switchReplayOf = (
     // Note that a recap this launch has no room for leaves the steps it stood for free to come back, so they are fitted again from the newest.
     const held =
       cut > 0 && recapped.summary === undefined
-        ? heldOf(yield* fitReplay(steps, undefined, budget, none))
+        ? heldOf(yield* fitReplay(steps, own.carried, budget, none))
         : recapped;
 
     const left = steps.slice(0, steps.length - held.kept.length);
