@@ -13,7 +13,6 @@ import {
   Fiber,
   PubSub,
   Result,
-  Schedule,
   type Scope,
   Stream,
 } from "effect";
@@ -202,6 +201,13 @@ const ACCOUNT_STANDING = {
 } as const;
 
 type AccountStanding = (typeof ACCOUNT_STANDING)[keyof typeof ACCOUNT_STANDING];
+
+/** Whether a resend's failure leaves its grant still unanswered: a lost answer, or an `invalid_grant` that may be the first grant's rotation still being written (`#grant`). */
+function resendRetried(failure: AccountClientFailure): boolean {
+  return (
+    grantUnanswered(failure) || accountFailureAction(failure) === ACCOUNT_FAILURE_ACTION.SIGN_OUT
+  );
+}
 
 /**
  * A step of the sign-out whose failure is written down and never held against
@@ -637,19 +643,36 @@ export class AccountSessionManager {
    * next refused call would, it deletes every token of the account's chain.
    * So the same token goes again, with growing waits, until the service
    * answers it or the window closes, and the caller is left the last failure.
+   *
+   * Note that the window is read after each wait, just before the resend,
+   * since iOS may suspend the app mid-wait and fire it minutes late. Note too
+   * that a resend's `invalid_grant` is no verdict while the window stands:
+   * the service marks the spent token revoked before it saves the answer it
+   * replays, so a resend that lands while the first grant is still being
+   * written is refused, and the next one is answered.
    */
   #grant(refreshToken: string): Effect.Effect<AccountTokens, AccountClientFailure> {
     return Effect.gen({ self: this }, function* () {
       const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(GRANT_RESEND_WINDOW);
+      const send = this.#options.client.refresh(refreshToken);
+      let sent = yield* Effect.result(send);
+      let wait = GRANT_RESEND_FIRST_WAIT;
 
-      return yield* Effect.retry(this.#options.client.refresh(refreshToken), ($) =>
-        $(Schedule.exponential(GRANT_RESEND_FIRST_WAIT)).pipe(
-          Schedule.while(
-            ({ input, now, duration }) =>
-              grantUnanswered(input) && now + Duration.toMillis(duration) < deadline,
-          ),
-        ),
-      );
+      // The first send's refusal is the service's verdict; only a lost answer is sent again.
+      if (Result.isFailure(sent) && !grantUnanswered(sent.failure))
+        return yield* Effect.fromResult(sent);
+
+      while (Result.isFailure(sent)) {
+        yield* Effect.sleep(wait);
+
+        if ((yield* Clock.currentTimeMillis) >= deadline) break;
+        sent = yield* Effect.result(send);
+        wait = Duration.times(wait, 2);
+
+        if (Result.isFailure(sent) && !resendRetried(sent.failure)) break;
+      }
+
+      return yield* Effect.fromResult(sent);
     });
   }
 

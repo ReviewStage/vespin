@@ -386,6 +386,114 @@ it.effect(
     }),
 );
 
+/**
+ * The test's clock, but with every wait it runs overrunning by `away`, as when
+ * iOS suspends the app while a timer stands: the timer fires on its return,
+ * long after it was due.
+ */
+function suspendingClock(clock: Clock.Clock, away: Duration.Duration): Clock.Clock {
+  let offset = 0;
+  const millis = () => clock.currentTimeMillisUnsafe() + offset;
+  const nanos = () => BigInt(millis()) * 1_000_000n;
+
+  return {
+    currentTimeMillisUnsafe: millis,
+    currentTimeMillis: Effect.sync(millis),
+    currentTimeNanosUnsafe: nanos,
+    currentTimeNanos: Effect.sync(nanos),
+    monotonicTimeNanosUnsafe: nanos,
+    monotonicTimeNanos: Effect.sync(nanos),
+    sleep: (duration) =>
+      Effect.andThen(
+        clock.sleep(duration),
+        Effect.sync(() => {
+          offset += Duration.toMillis(away);
+        }),
+      ),
+  };
+}
+
+it.effect(
+  "a resend whose wait outlasted the service's minute, as when iOS suspends the app, is never sent, so the chain stands",
+  () =>
+    Effect.gen(function* () {
+      const clock = suspendingClock(yield* Clock.Clock, Duration.minutes(5));
+      const tokens = rotatingTokenEndpoint(() => clock.currentTimeMillisUnsafe());
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(tokens.endpoint, (request) =>
+          request.headers.get("authorization")?.startsWith("Bearer access-") === true
+            ? jsonResponse({ sub: STORED.id, email: STORED.email })
+            : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+
+      const renewing = yield* Effect.forkChild(
+        Effect.provideService(subject.instance.refresh(), Clock.Clock, clock),
+      );
+
+      yield* TestClock.adjust(Duration.seconds(5));
+      yield* Fiber.join(renewing);
+
+      assert.equal(tokens.service.wiped, false);
+    }),
+);
+
+it.effect(
+  "a resend refused while the first grant's rotation is still being written is sent again, so the account stays signed in on the rotated pair",
+  () =>
+    Effect.gen(function* () {
+      let grants = 0;
+
+      const subject = yield* manager({
+        stored: STORED,
+        client: refreshingClient(
+          () => {
+            grants += 1;
+
+            // The first grant outlives the client's deadline while the service rotates.
+            if (grants === 1) return Promise.reject(new TypeError("The request timed out"));
+
+            // Better Auth marks the spent token revoked before it saves the answer it replays.
+            if (grants === 2) {
+              return Promise.resolve(
+                jsonResponse(
+                  { error: "invalid_grant", error_description: "invalid refresh token" },
+                  400,
+                ),
+              );
+            }
+
+            return Promise.resolve(
+              jsonResponse({ access_token: "access-1", refresh_token: "refresh-1" }),
+            );
+          },
+          (request) =>
+            request.headers.get("authorization") === "Bearer access-1"
+              ? jsonResponse({ sub: STORED.id, email: STORED.email })
+              : jsonResponse({ error: "invalid_token" }, HTTP_STATUS.UNAUTHORIZED),
+        ),
+      });
+
+      subject.instance.initialize({ status: ACCOUNT_STATUS.SIGNED_IN, ...STORED });
+      const renewing = yield* Effect.forkChild(subject.instance.refresh());
+
+      // A second at a time, so each answer settles before the clock moves past its wait.
+      for (let second = 0; second < 10; second += 1) {
+        yield* Effect.promise(() => turns(10));
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* Fiber.join(renewing);
+
+      assert.equal(subject.stored()?.refreshToken, "refresh-1");
+      assert.equal(subject.instance.snapshot.status, ACCOUNT_STATUS.SIGNED_IN);
+    }),
+);
+
 it.effect("a refresh records the service's id for an account stored without one", () =>
   Effect.gen(function* () {
     const { id: _id, ...withoutId } = STORED;
