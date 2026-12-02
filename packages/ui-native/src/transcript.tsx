@@ -2914,6 +2914,17 @@ export function AgentTranscript({
         .join(" "),
     );
   };
+  const timeline = useRef<string[]>([]);
+  const snap = (why: string) => {
+    const at = list.current;
+    const fio = at?.getFirstItemOffset?.() ?? -1;
+    const win = at?.getWindowSize?.()?.height ?? -1;
+    const cch = at?.getChildContainerDimensions?.()?.height ?? -1;
+    const abs = at?.getAbsoluteLastScrollOffset?.() ?? -1;
+    const line = `${why} off${Math.round(Number(dbg.current.off ?? 0))} abs${Math.round(abs)} fio${Math.round(fio)} win${Math.round(win)} cch${Math.round(cch)} m${Math.round(Math.max(0, win - cch - fio))} cs${dbg.current.csize ?? "?"} a${anchored.current ? 1 : 0}`;
+    timeline.current = [...timeline.current.slice(-13), line];
+    note("tl", timeline.current.length);
+  };
   const ends = (why: string) =>
     note(`end_${why}`, (Number(dbg.current[`end_${why}`] ?? 0) || 0) + 1);
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
@@ -2970,6 +2981,9 @@ export function AgentTranscript({
   // Note that a row the reader opens lets the end go, so the call or fold they opened stays where they pressed it rather than scrolling away under the body it opens.
   const letGo = useCallback(() => {
     note("letgo", Number(dbg.current.letgo ?? 0) + 1);
+    snap("tap");
+    setTimeout(() => snap("t+300"), 300);
+    setTimeout(() => snap("t+1500"), 1500);
     anchored.current = false;
     setFollowsEnd(false);
   }, []);
@@ -3029,6 +3043,7 @@ export function AgentTranscript({
   // Note that every change of the content's size takes an anchored list back to its end, since FlashList's own autoscroll scrolls once as a row lands, before the row is measured, and skips a growth that follows a scroll within 100 ms: a row growing as its words stream, a picture drawn late, or a Not delivered mark would otherwise leave the end behind the composer.
   const onContentSize = useCallback((w: number, h: number) => {
     note("csize", Math.round(h));
+    snap("cs");
     note("anch", String(anchored.current));
     if (anchored.current) {
       ends("size");
@@ -3039,6 +3054,7 @@ export function AgentTranscript({
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
     note("drags", Number(dbg.current.drags ?? 0) + 1);
+    snap("drag");
     anchored.current = false;
     setFollowsEnd(true);
   }, []);
@@ -3070,6 +3086,7 @@ export function AgentTranscript({
     anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
     note("settled", `${Math.round(event.nativeEvent.contentOffset.y)}:${anchored.current}`);
     note("nsettle", Number(dbg.current.nsettle ?? 0) + 1);
+    snap("settle");
   }, []);
 
   // Note that a drag let go with speed carries on in its momentum, which settles it, so the anchor stays let go until then rather than taken where the finger left, and a room or a keyboard that changes meanwhile never pulls the list back under the reader.
@@ -3228,10 +3245,19 @@ export function AgentTranscript({
         />
       ) : null}
       <Text
-        accessibilityLabel={`DBG ${dbgText}`}
-        style={{ position: "absolute", top: 300, left: 0, fontSize: 2, opacity: 0.02 }}
+        accessibilityLabel={`DBG ${dbgText} || ${timeline.current.join(" | ")}`}
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 90,
+          left: 4,
+          right: 4,
+          fontSize: 9,
+          color: "red",
+          backgroundColor: "rgba(255,255,200,0.9)",
+        }}
       >
-        .
+        {`${dbgText}\n${timeline.current.join("\n")}`}
       </Text>
       {react === undefined ? null : (
         <IconPickerEmojiSheet
