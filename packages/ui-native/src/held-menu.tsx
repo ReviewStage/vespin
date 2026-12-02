@@ -561,13 +561,33 @@ export function useKeeping(): Keeping | undefined {
   return useContext(KeepingDoor);
 }
 
+/** The washes the rows around a message lay over its page, bottom first, such as a reminded message's tint; none outside one. */
+const WashDoor = createContext<readonly string[]>([]);
+
+/** Lays `color` over the page under every message under it, as a reminded message's row is tinted, so a held message lifts on the row's color rather than cutting the page's out of it. */
+export function MessageWashProvider({
+  color,
+  children,
+}: {
+  readonly color: string;
+  readonly children: ReactNode;
+}) {
+  const under = useContext(WashDoor);
+
+  return <WashDoor value={[...under, color]}>{children}</WashDoor>;
+}
+
 /**
- * What a held message lifts on: its page's own ground, so it shows nothing
- * at rest and, lifted, stands as one card over the dimmed page rather than
- * see-through over the words behind it.
+ * What a held message lifts on: its page's own ground, then any wash its
+ * row lays over it (`MessageWashProvider`), so it shows nothing at rest and,
+ * lifted, stands as one card over the dimmed page rather than see-through
+ * over the words behind it.
  */
-export function useMessageGround(): string {
-  return useColors().GROUND;
+export function useMessageGround(): readonly string[] {
+  const ground = useColors().GROUND;
+  const washes = useContext(WashDoor);
+
+  return [ground, ...washes];
 }
 
 /** A held thing's act as the long press menu takes it: red where it takes something away for good. */
@@ -598,7 +618,7 @@ export function HeldSwiftMenu({
   /** Groups the menu holds after the held thing's own acts, each set apart by a divider, such as a comment's Add reaction. */
   readonly groups?: readonly LongPressGroup[] | undefined;
   /** What it lifts on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for a thing that draws its own. */
-  readonly ground?: string | undefined;
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   return (
@@ -635,7 +655,7 @@ export function HeldMenu({
   /** The width the held views stand in where the caller knows it before they are laid out, as a transcript's row does, so they are bounded from their first frame; else the width the menu measures where it stands. */
   readonly width?: number | undefined;
   /** What the views lift on (`LongPressMenu`'s `ground`), such as a message's page (`useMessageGround`); none for views that draw their own, such as a picture. */
-  readonly ground?: string | undefined;
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   const [measured, setWidth] = useState<number | undefined>(undefined);

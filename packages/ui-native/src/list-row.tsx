@@ -674,8 +674,8 @@ export function LongPressMenu({
   readonly groups: readonly LongPressGroup[];
   /** What heads the menu, such as when a message was sent, as Messages heads a held message's menu by its time; none where it says nothing over its acts. */
   readonly title?: string | undefined;
-  /** The color the content stands on while lifted, the page's own so it shows nothing at rest; none for content that draws its own, such as a picture. */
-  readonly ground?: string | undefined;
+  /** The colors the content stands on while lifted, bottom first: the page's own, then any wash its row lays over it, so it shows nothing at rest; none for content that draws its own, such as a picture. */
+  readonly ground?: readonly string[] | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -689,9 +689,13 @@ export function LongPressMenu({
   return (
     <HStack
       modifiers={[
+        // Note that each layer is laid behind the ones before it, so the page's own stands at the bottom and a row's wash over it, as they stand at rest.
         ...(ground === undefined
           ? []
-          : [background(ground, card), SwiftModifiers.contentShape(card, "contextMenuPreview")]),
+          : [
+              ...[...ground].reverse().map((color) => background(color, card)),
+              SwiftModifiers.contentShape(card, "contextMenuPreview"),
+            ]),
         rowMenu(tree, false, (path) => menuPressAt(groups, path)?.()),
       ]}
     >
