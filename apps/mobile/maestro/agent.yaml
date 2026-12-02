@@ -461,9 +461,10 @@ env:
 - assertVisible: "Invite by email"
 # Pinned, Unpin stands in its place. Note that Pin and Archive stand in the
 # page's ⋯ in every window, and that an iPad's sidebar and list lead their
-# Pinned groups with a glyph heard as "Pin" too, so there the ⋯'s Pin is found
-# above its Archive, which only the ⋯ holds; a compact window's ⋯ holds one
-# "Pin" alone.
+# Pinned groups with a glyph heard as "Pin" too, which stands above the ⋯'s
+# Archive as well in landscape, so there the ⋯'s Pin is found between its
+# Rename and its Archive, which only the ⋯ holds; a compact window's ⋯ holds
+# one "Pin" alone.
 - tapOn: "More"
 - runFlow:
     when:
@@ -471,6 +472,7 @@ env:
     commands:
       - tapOn:
           text: "Pin"
+          below: "Rename"
           above: "Archive"
 - runFlow:
     when:
