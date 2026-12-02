@@ -113,6 +113,7 @@ import { Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
+import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import { CHOICE_MARK, type LongPressGroup } from "./row-menu-model.js";
 import type { SuggestionLook } from "./suggestion-look.js";
@@ -345,6 +346,11 @@ function fromEnd({
   contentInset,
 }: NativeScrollEvent): number {
   return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
+}
+
+/** What kind of row an item stands as, which a cell is reused within. */
+function itemType(item: TranscriptItem): TranscriptItem["kind"] {
+  return item.kind;
 }
 
 /** An item's key in the list: its place, written out whole, since the list keys each row by a string. */
@@ -1561,7 +1567,7 @@ function OriginBody({ body }: { readonly body: string }) {
   const colors = useColors();
   const chevron = useScaledSize(MARK_SIZE.GLYPH - 3);
   const column = useScaledSize(MARK_SIZE.GLYPH);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
 
   return (
     <View style={styles.originBody}>
@@ -1997,11 +2003,14 @@ function ShownMediaView({
 }) {
   // Note that a clip plays from a file alone, so one held any other way stands as one that could not be read; a recording plays from its address too, as a picture draws from it.
   const played = source == null || Predicate.isString(source) ? source : null;
+  // Note that what a player or a picture holds of its piece, where it stood in its playing or its size, is let go as its cell is handed another item.
+  const row = useRecycledRow();
 
   switch (shown.kind) {
     case SHOWN_MEDIA.VIDEO:
       return (
         <Video
+          key={row}
           source={source}
           label={shown.label}
           onOpenElsewhere={onOpenElsewhere}
@@ -2009,10 +2018,16 @@ function ShownMediaView({
         />
       );
     case SHOWN_MEDIA.AUDIO:
-      return <AudioClip source={played} label={shown.label} onRetry={onRetry} />;
+      return <AudioClip key={row} source={played} label={shown.label} onRetry={onRetry} />;
     case SHOWN_MEDIA.PICTURE:
       return (
-        <Picture source={source} alt={shown.label} caption={shown.caption} onRetry={onRetry} />
+        <Picture
+          key={row}
+          source={source}
+          alt={shown.label}
+          caption={shown.caption}
+          onRetry={onRetry}
+        />
       );
   }
 }
@@ -3214,17 +3229,20 @@ export function AgentTranscript({
   // The message a link brought into view, whose row is lit once.
   const [landed, setLanded] = useState<LandedRow | undefined>(undefined);
 
+  // Note that a cell FlashList hands another item as the list scrolls keeps its views, SwiftUI's hosts among them, as Slack's and UIKit's lists reuse a cell, and only what a row's pieces hold of the item they drew is let go (`RecycledRow`), so a row scrolled in costs its new item's words rather than every view anew.
   const renderItem = useCallback(
     ({ item }: { readonly item: TranscriptItem }) => (
-      <PictureSetProvider key={itemKey(item)}>
-        {landed !== undefined && itemKey(item) === landed.key ? (
-          <LandedWash key={landed.serial}>
+      <RecycledRow value={itemKey(item)}>
+        <PictureSetProvider>
+          {landed !== undefined && itemKey(item) === landed.key ? (
+            <LandedWash key={landed.serial}>
+              <TranscriptRow item={item} drawing={rowDrawing} />
+            </LandedWash>
+          ) : (
             <TranscriptRow item={item} drawing={rowDrawing} />
-          </LandedWash>
-        ) : (
-          <TranscriptRow item={item} drawing={rowDrawing} />
-        )}
-      </PictureSetProvider>
+          )}
+        </PictureSetProvider>
+      </RecycledRow>
     ),
     [rowDrawing, landed],
   );
@@ -3301,7 +3319,8 @@ export function AgentTranscript({
             ref={list}
             data={items}
             keyExtractor={itemKey}
-            // Note that each row is keyed by its item, so a cell FlashList recycles for another item mounts that item's row afresh rather than keeping the last one's state, such as a fold left open or a picture's measured size.
+            // Note that a cell is reused only for a row of its own kind, whose views it already holds.
+            getItemType={itemType}
             // Note that each row's pictures are one set its viewer swipes through, a message's or a showing's own, since rows scrolled away are drawn no longer.
             renderItem={renderItem}
             // Note that a row lit as it lands is drawn again, since FlashList draws a row again only as its data or this moves.

@@ -30,6 +30,7 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { NativeText as Text } from "./native-text.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
 import { useColors } from "./tokens/colors.js";
@@ -429,7 +430,8 @@ export function MessageMenu({
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  // Note that words being selected in a recycled row are let go as its cell is handed another item, so the next item's words never open selected.
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, link, more, () => setSelecting(true));
 
   if (selecting)
@@ -678,7 +680,8 @@ export function CopyWordsMenu({
   readonly width?: number | undefined;
   readonly children: ReactElement;
 }) {
-  const [selecting, setSelecting] = useState(false);
+  // Note that words being selected in a recycled row are let go as its cell is handed another item, so the next item's words never open selected.
+  const [selecting, setSelecting] = useRecycledRowState(false);
   const acts = useMessageActs(words, undefined, [], () => setSelecting(true));
 
   if (selecting)
