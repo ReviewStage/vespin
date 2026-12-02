@@ -368,53 +368,39 @@ function itemKey(item: TranscriptItem): string {
   return JSON.stringify(item.place satisfies TranscriptPlace);
 }
 
-/** The reader's own newest line, a line on its way among them: its message id, and the keys of the rows after it; none where they sent none. */
-function newestOwnLine(
-  items: readonly TranscriptItem[],
-): { readonly id: string; readonly after: readonly string[] } | undefined {
-  const at = items.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received);
-  const line = items[at];
-
-  return line === undefined
-    ? undefined
-    : { id: line.place.message, after: items.slice(at + 1).map(itemKey) };
+/** The reader's own newest line, a line on its way among them, by the id it is drawn under (its row's, which a line that reached a turn while it ran stands in); none where they sent none. */
+function newestOwnLine(items: readonly TranscriptItem[]): string | undefined {
+  return items.findLast((item) => item.kind === TRANSCRIPT_ITEM.SAID && !item.received)?.place.row;
 }
 
 /**
- * Tells `onSent` each time a line of the reader's own lands as the
- * transcript's newest, as a send of theirs does: never for the lines the
- * transcript opens on or reads in later, nor for an older line of theirs
- * becoming the newest again once a refused one is deleted. Note that a
- * line laid before a row the list already stood, as a gap's page lays one
- * the reader sent elsewhere, is one read in, never one sent, so the reader
- * stays in the history they scrolled to.
+ * Tells `onSent` each time a line the reader sent from this device lands as
+ * the transcript's newest, on its way (`sending`): never for the lines the
+ * transcript opens on or reads in later, a gap's or an older page's among
+ * them, wherever they land, nor for an older line of theirs becoming the
+ * newest again once a refused one is deleted.
  */
-function useOwnSend(items: readonly TranscriptItem[], onSent: () => void): void {
-  const newest = useMemo(() => newestOwnLine(items), [items]);
-  const keys = useMemo(() => items.map(itemKey), [items]);
-  const hasRows = items.length > 0;
-  // The reader's lines already seen, the rows the list stood when it last looked, and whether it stood any, so the lines it opens on never count as sent.
-  const seen = useRef(new Set(newest === undefined ? [] : [newest.id]));
-  const held = useRef(new Set(keys));
-  const stood = useRef(hasRows);
+function useOwnSend(
+  items: readonly TranscriptItem[],
+  sending: ReadonlySet<string> | undefined,
+  onSent: () => void,
+): void {
+  const newest = newestOwnLine(items);
+  const going = newest !== undefined && sending?.has(newest) === true;
+  // The reader's lines already seen, so the lines the list opens on never count as sent.
+  const seen = useRef(new Set(newest === undefined ? [] : [newest]));
   const told = useRef(onSent);
   useEffect(() => {
     told.current = onSent;
   }, [onSent]);
 
   useEffect(() => {
-    const sent =
-      newest !== undefined &&
-      stood.current &&
-      !seen.current.has(newest.id) &&
-      !newest.after.some((key) => held.current.has(key));
+    const sent = going && newest !== undefined && !seen.current.has(newest);
 
-    if (newest !== undefined) seen.current.add(newest.id);
-    held.current = new Set(keys);
-    stood.current = hasRows;
+    if (newest !== undefined) seen.current.add(newest);
 
     if (sent) told.current();
-  }, [newest, keys, hasRows]);
+  }, [newest, going]);
 }
 
 type InsetResult = { readonly paddingLeft: number; readonly paddingRight?: number };
@@ -2962,6 +2948,8 @@ type AgentTranscriptProps = Omit<RowDrawing, "column" | "onPickReaction" | "onHo
   readonly older?: OlderPages | undefined;
   /** The reads of the gaps among the rows (`TRANSCRIPT_ITEM.GAP`), each read as the reader scrolls to it; none where the log lays no gap. */
   readonly gaps?: GapReads | undefined;
+  /** The reader's lines on their way from this device, by the id each is drawn under, which alone bring the end into view as they land, as a send does; none where the reader sends nothing here. */
+  readonly sending?: ReadonlySet<string> | undefined;
   /** A row to scroll into view, such as the call a held approval waits on or the message a link names, each ask a serial of its own so the same row is shown again. */
   readonly reveal?: TranscriptReveal | undefined;
   /** Told the rows on screen each time they change, so a page reads only what it shows, such as a pull request card's state or a picture's bytes. */
@@ -3183,6 +3171,7 @@ export function AgentTranscript({
   empty,
   older,
   gaps,
+  sending,
   reveal,
   onRowsShown,
   ...drawing
@@ -3311,7 +3300,7 @@ export function AgentTranscript({
   const foot = Math.max(0, bottom - keyboard) + dock;
 
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
-  useOwnSend(items, () => {
+  useOwnSend(items, sending, () => {
     opened.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);

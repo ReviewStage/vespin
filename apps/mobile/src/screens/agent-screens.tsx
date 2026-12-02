@@ -1047,6 +1047,17 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatSending = chatPage?.sending;
 
+  // The reader's lines on their way from this phone, by the id each is drawn under, whose landing alone brings the end into view.
+  const ownSending = useMemo(
+    () =>
+      new Set(
+        chat
+          ? (chatSending ?? []).map((line) => line.clientKey)
+          : (sending ?? []).map((line) => line.id),
+      ),
+    [chat, chatSending, sending],
+  );
+
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
       if (chat) {
@@ -1425,6 +1436,7 @@ const AgentConversation = memo(function AgentConversation({
           }}
           older={older}
           gaps={chat ? chatGaps : transcriptGaps}
+          sending={ownSending}
           heldCall={approvals.heldCall}
           suggestion={suggestion}
           repository={agent?.repository}
