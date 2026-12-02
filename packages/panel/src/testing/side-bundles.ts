@@ -7,7 +7,6 @@ import {
   SideBundlesContext,
   sideBundles,
 } from "../bundle-loader.js";
-import type { TerminalModule } from "../terminal/contract.js";
 import { testQueryClientNow } from "./copy-feedback.js";
 import { landRead } from "./landed-reads.js";
 
@@ -41,67 +40,6 @@ export function landedBundles(
   return Effect.forEach(given, land, {
     discard: true,
   }).pipe(Effect.as(bundles));
-}
-
-/**
- * The bundles over the importers given, each of those read from its own
- * importer in this case however the file landed it, its landing taken out
- * of the test's client: for a case that wants a bundle unloaded, failing, or
- * a stand-in of its own, said where the case is written.
- */
-export function standInBundles(importers: Partial<SideBundleImporters>): SideBundles {
-  const bundles = sideBundles(importers);
-  const client = testQueryClientNow();
-  const given = Object.keys(importers).filter((key): key is keyof SideBundles => key in bundles);
-
-  for (const key of given) client.removeQueries({ queryKey: bundles[key].queryKey, exact: true });
-
-  return bundles;
-}
-
-/** The bundles as a window holds them before any has landed: each asked for, and none answering. */
-export function unlandedBundles(): SideBundles {
-  const unlanded = () => Promise.withResolvers<never>().promise;
-
-  return standInBundles({
-    descriptionEditor: unlanded,
-    fileTree: unlanded,
-    terminal: unlanded,
-    diagram: unlanded,
-    diffView: unlanded,
-    pdf: unlanded,
-  });
-}
-
-/** The size a terminal tab's screen is laid out at here, in cells. */
-const FITTED_SIZE = { cols: 80, rows: 24 } as const;
-
-/** The terminal bundle's own screen, said to be fitted at `FITTED_SIZE` the first time it is shown, as a window's layout would fit it. */
-function fittedTerminal(terminal: TerminalModule): TerminalModule {
-  return {
-    create: (props) => {
-      const screen = terminal.create(props);
-      let fitted = false;
-
-      return {
-        ...screen,
-        attach: (host) => {
-          screen.attach(host);
-
-          if (fitted) return;
-          fitted = true;
-          props.onResize(FITTED_SIZE);
-        },
-      };
-    },
-  };
-}
-
-/** The bundles a terminal tab draws over: the window's own, its terminal fitted as a window lays it out. */
-export function fittedTerminalBundles(): Effect.Effect<SideBundles, Error> {
-  return landedBundles({
-    terminal: () => import("../terminal/index.js").then((entry) => fittedTerminal(entry.terminal)),
-  });
 }
 
 /** The element drawn over the bundles given. */

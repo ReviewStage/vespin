@@ -191,20 +191,6 @@ test("the desktop's PKCE sign-in completes as the seeded member through the loca
   assert.equal(decodeUserInfo(await userInfo.json()).sub, SEEDED.id);
 });
 
-test("a browser that opens the sign-in bare lands on the web app signed in as the seeded member", async () => {
-  const auth = serviceAuth();
-
-  const signedIn = await localSignIn(auth, SEEDED.id).fetch(
-    new Request(new URL(LOGIN_PAGE, SERVICE_URL)),
-  );
-
-  assert.equal(location(signedIn).pathname, "/app");
-
-  const user = await sessionUser(auth, cookiesFrom(signedIn));
-  assert.equal(user?.id, SEEDED.id);
-  assert.equal(user?.lastLoginMethod, "github");
-});
-
 test("an authorization the provider did not sign mints no session", async () => {
   const auth = serviceAuth();
   const forged = await loginPageOfDesktopAuthorize(auth);

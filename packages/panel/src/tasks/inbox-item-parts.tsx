@@ -99,7 +99,7 @@ function itemSubject(
   return listed === undefined ? undefined : lineSubject(listed, models, readerId);
 }
 
-export function ItemMark({
+function ItemMark({
   agentId,
   models,
   readerId,
