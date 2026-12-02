@@ -15,9 +15,10 @@
 import React
 import ReactAppDependencyProvider
 import UIKit
-import VespinShareExtension
 
+// Note that Expo's generated module provider imports each module of the target as internal, so these are imported so too, since Swift refuses one module imported at two access levels.
 internal import Expo
+internal import VespinShareExtension
 
 /// How tall the sheet asks to stand on an iPad, in points: the places to tick over the composer, rather than a form sheet's default.
 private let padSheetHeight: CGFloat = 640
