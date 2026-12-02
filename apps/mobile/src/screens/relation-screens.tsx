@@ -125,7 +125,6 @@ export function TaskRelationScreen({
   const colors = useColors();
   const overview = useTaskOverview(taskId);
   const handed = useHandedTask(taskId);
-  // Note that a pick turns on the task's relations as the service holds them, so the tasks stand dimmed while what the phone shows is an earlier session's.
   const live = useTaskLive(taskId);
   const task = overview?.task ?? handed;
   const drawn = useWorkspaceTasksRead(task?.workspaceId);
@@ -229,7 +228,6 @@ export function TaskRelationScreen({
         {candidates.length === 0 && newSubTask === null && drawn.read && overview !== undefined ? (
           <EmptyState title={NO_TASKS_MATCH} symbol={GLYPH.NOT_FOUND} />
         ) : (
-          // Note that the list is drawn anew as the task's state turns live, so a row tapped while it stood dimmed holds no native selection past it.
           <RowList key={live ? "live" : "kept"} look={LIST_LOOK.PLAIN} onSelect={pick}>
             <ListSection>
               {newSubTask}
