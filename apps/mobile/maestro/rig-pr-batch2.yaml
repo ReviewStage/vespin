@@ -38,7 +38,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: batch2-1-viewed
-# 2. Pending review: Review wears its count; its menu adds Discard pending
+# 2. Pending review: Review names its count ("Review · 2"); its menu adds Discard pending
 # review…; Comment… sends with no words, saying the comments publish.
 - launchApp:
     clearState: true
@@ -53,7 +53,7 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: batch2-2-pending-page
-- tapOn: "Review.*"
+- tapOn: "Review · 2"
 - extendedWaitUntil:
     visible: "Discard pending review…"
     timeout: 15000

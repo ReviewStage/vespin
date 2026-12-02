@@ -655,8 +655,11 @@ function ReviewBar({
         </Stack.Toolbar.Button>
       ) : (
         <Stack.Toolbar.Menu accessibilityLabel={REVIEW_SUBMIT_WORDS.REVIEW}>
-          <Stack.Toolbar.Label>{REVIEW_SUBMIT_WORDS.REVIEW}</Stack.Toolbar.Label>
-          {pending === 0 ? null : <Stack.Toolbar.Badge>{String(pending)}</Stack.Toolbar.Badge>}
+          <Stack.Toolbar.Label>
+            {pending === 0
+              ? REVIEW_SUBMIT_WORDS.REVIEW
+              : `${REVIEW_SUBMIT_WORDS.REVIEW} · ${pending}`}
+          </Stack.Toolbar.Label>
           <Stack.Toolbar.MenuAction onPress={onApprove}>
             {REVIEW_EVENT_WORDS[REVIEW_EVENT.APPROVE]}
           </Stack.Toolbar.MenuAction>
