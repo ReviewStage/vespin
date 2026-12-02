@@ -93,7 +93,9 @@ env:
     commands:
       - tapOn:
           id: "BackButton"
-- assertVisible: ".*walked the invite flow.*"
+# Note that the thread stands as it was left, at the chip scrolled to; its
+# first message's line went above the window on that scroll, on an iPhone.
+- assertVisible: ".*reviewed the flow.*"
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

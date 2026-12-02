@@ -3,8 +3,15 @@ name: iOS simulators
 # The iOS app built and driven on the simulators, which only a Mac can do,
 # on every pull request into `main` that touches the app, its design system,
 # the brand assets and the pnpm patches its native build takes, or this
-# workflow, and by hand on any branch (`gh workflow run ios-simulators.yml
-# --ref <branch>`). A pull request stacked on another's branch is checked
+# workflow, every flow on every simulator each night on `main`, and by hand
+# on any branch (`gh workflow run ios-simulators.yml --ref <branch>`). A
+# draft is checked once it is marked ready for review, or once it carries
+# the `simulators` label, which a draft that is only ever looked at (a
+# mockup not to merge) takes to be checked. A pull request that closes or
+# merges stops its run, and a push by a review bot (any bot but Vespin's
+# own coding agents, whose pushes are the work) starts none, since each
+# held one of GitHub's five macOS runners for hours that nobody read. A
+# pull request stacked on another's branch is checked
 # once it targets `main`, as it does when the one beneath it merges, since
 # that is the change it merges as, and a stack's every push otherwise ran a
 # run of its own against GitHub's five macOS runners at once. A pull request
@@ -43,6 +50,11 @@ name: iOS simulators
 # which carries the iOS 27.1 runtime the Duo simulator needs; the Xcode
 # point release is pinned below.
 #
+# A push to `main` runs no flow: it builds and keeps the app for pull
+# requests, the `build` job alone. `main`'s flows are checked by the nightly
+# run at 10:00 UTC, every flow on every simulator, which is the one run of
+# every flow approved to take the runners, at an hour no one waits on them.
+#
 # A pull request whose native inputs match its base's skips the Xcode build:
 # the `build` job hashes them (`@expo/fingerprint`, with
 # `apps/mobile/fingerprint.config.js`), takes the simulator app its base
@@ -68,13 +80,31 @@ on:
   # whose title or description changed is, which the `shards` job skips.
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled]
     paths:
       - apps/mobile/**
       - packages/ui-native/**
       - packages/brand/**
       - patches/**
       - .github/workflows/ios-simulators.yml
+  # A pull request that closes or goes back to draft runs nothing: it only
+  # cancels its run (`concurrency` below). Note that these come from the
+  # base branch's side, because GitHub starts no `pull_request` run for a
+  # pull request in conflict with its base, so the close of one that fell
+  # into conflict while its run went on never reached the run. Note too
+  # that nothing here checks out or runs the pull request's code, which a
+  # `pull_request_target` run, holding the base's token, must never do.
+  pull_request_target:
+    branches: [main]
+    types: [closed, converted_to_draft]
+    paths:
+      - apps/mobile/**
+      - packages/ui-native/**
+      - packages/brand/**
+      - patches/**
+      - .github/workflows/ios-simulators.yml
+  schedule:
+    - cron: "0 10 * * *"
   workflow_dispatch:
     inputs:
       simulators:
@@ -94,11 +124,29 @@ permissions:
 # only the newest push waits behind the running one. Each event queues apart,
 # because a push sharing `main`'s group with a run dispatched there by hand
 # waited out that run's hours of flows, each newer push canceling the one
-# waiting, and kept no build all the while. Note too that an edit of a pull
-# request's title or description takes a group of its own, so the run it
-# starts, which runs nothing, never cancels the pull request's run.
+# waiting, and kept no build all the while. A pull request's event that runs
+# its check, or that closes it or makes it a draft again, takes the pull
+# request's group, so it cancels the run before it; every other one (an edit
+# of its title or description, another label, a draft's push, a review
+# bot's push) takes a group of its own, so the run it starts, which runs
+# nothing, never cancels the pull request's run. The pull request's group is
+# named `pull_request` and its merge ref from its number, whichever side its
+# event came from, since `github.ref` names the base branch on the base's
+# side. The condition that runs the check is the `shards` job's too, and the
+# two are kept the same.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request && 'pull_request' || github.event_name }}-${{
+      (!github.event.pull_request
+        || github.event.action == 'closed'
+        || (github.event.action == 'converted_to_draft' && !contains(github.event.pull_request.labels.*.name, 'simulators'))
+        || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
+          && !(github.event.sender.type == 'Bot' && github.event.sender.login != 'vespin-agent[bot]')
+          && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
+            || (github.event.action == 'edited' && github.event.changes.base)
+            || (github.event.action == 'labeled' && github.event.label.name == 'simulators' && github.event.pull_request.draft))))
+      && (github.event.pull_request && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref)
+      || github.run_id }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
@@ -107,9 +155,18 @@ env:
 jobs:
   shards:
     name: Shards to run
-    # A pull request's edit runs nothing unless it moved the pull request
-    # onto `main`.
-    if: ${{ github.event.action != 'edited' || github.event.changes.base }}
+    # A pull request's event runs nothing but where it runs the check, as
+    # `concurrency` above says: a push, an open, or a reopen of one ready for
+    # review or labeled `simulators`, one marked ready, a draft labeled
+    # `simulators`, or an edit that moved it onto `main`, never a review
+    # bot's, and never a close or a return to draft.
+    if: >-
+      ${{ !github.event.pull_request
+        || ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'simulators'))
+          && !(github.event.sender.type == 'Bot' && github.event.sender.login != 'vespin-agent[bot]')
+          && (contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
+            || (github.event.action == 'edited' && github.event.changes.base)
+            || (github.event.action == 'labeled' && github.event.label.name == 'simulators' && github.event.pull_request.draft))) }}
     runs-on: ubuntu-24.04
     outputs:
       list: ${{ steps.list.outputs.list }}

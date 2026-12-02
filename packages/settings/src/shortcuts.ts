@@ -522,11 +522,11 @@ export const APP_SHORTCUTS = {
   // Note that ⌘O opens the focused thing in its full place, as Mail and Finder open the selection: an agent beside the Inbox in its task, an Inbox item in its task or its agent's page.
   [APP_COMMAND.OPEN_IN_TASK]: { label: "Open in task", chord: { key: SHORTCUT_KEY.O } },
   [APP_COMMAND.PREVIOUS_TASK]: {
-    label: "Previous task",
+    label: "Previous agent",
     chord: { key: SHORTCUT_KEY.UP, option: true },
   },
   [APP_COMMAND.NEXT_TASK]: {
-    label: "Next task",
+    label: "Next agent",
     chord: { key: SHORTCUT_KEY.DOWN, option: true },
   },
   [APP_COMMAND.TOGGLE_SIDEBAR]: { label: "Toggle sidebar", chord: { key: SHORTCUT_KEY.B } },

@@ -46,12 +46,11 @@ type Transform = typeof TransformSchema.Type;
 /**
  * The routes that stay off the hosted oRPC router whose public paths carry a
  * segment: each rewrite reads the segment into the route's query, so a route
- * sees `?id=` as it was written to, and the auth catch-all's carries its
- * whole path in `route-path`, which the dispatcher restores, as the one oRPC
- * path that needs a function of its own, a pull request's chapters, does. Every other
- * route file is reached by an exact rule of its key; every path that is no
- * route file's goes to the oRPC route through the fallback, and the router
- * matches its own public paths.
+ * sees `?id=` as it was written to, or carries the whole path in
+ * `route-path` for the dispatcher to restore. Every other route file is
+ * reached by an exact rule of its key; every path that is no route file's
+ * goes to the oRPC route through the fallback, and the router matches its
+ * own public paths.
  */
 export interface SegmentRewrite {
   readonly src: string;

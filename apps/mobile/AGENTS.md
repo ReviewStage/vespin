@@ -83,7 +83,17 @@ Revyl or any other cloud device service, and never dispatch
   libraries among others), or the workflow, and by hand, never from an
   agent. A pull request stacked on another's branch runs none until it
   targets `main`, as it does once the one beneath it merges, and is checked
-  then. On
+  then. A draft runs none until it is marked ready for review, unless it
+  carries the `simulators` label (a mockup not to merge, which is only ever
+  looked at), which runs it on the label and each push after. A pull request
+  that closes, merges, or goes back to draft cancels its run, even one in
+  conflict with `main` (from the base's side, `pull_request_target`, which
+  runs no code of the pull request), and a push by
+  a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
+  coding agents' work) starts none. A push to `main` runs no flow: it builds
+  and keeps the app for pull requests (below), and every flow runs on all
+  three simulators each night at 10:00 UTC on `main` (`schedule`), the one
+  approved run of every flow, so a flow `main` broke shows there. On
   a pull request it runs only the flows the change affects, which
   `scripts/affected-flows.sh` reads from the changed paths: a changed flow
   runs itself, a changed subflow every flow that runs it, and any other path
@@ -430,8 +440,11 @@ A flow is written one way throughout:
   it is an iPad's, the unfolded iPhone Duo's, or a Split View pane, stands
   list and detail side by side in `NavigationSplitView`, and New task is
   the compose button leading the detail's bar, as Mail stands compose over
-  the message; a compact window ends each tab root's own bar with it, and
-  the tab bar holds no round + (the developer, Nov 24, 2026).
+  the message. On an iPad, which stands no tab bar, it leads the first
+  content column's bar instead, the list's (or Activity's feed's), whether
+  the sidebar stands or not (STAG-1359), and the page's only while no list
+  stands beside it. A compact window ends each tab root's own bar with it,
+  and the tab bar holds no round + (the developer, Nov 24, 2026).
   The tab bar is `sidebarAdaptable`, so a regular window stands iPadOS's
   own tab sidebar beside each tab's list and detail, as Apple's tab
   guidance has it, and the Tasks list draws Pinned, Following, and the

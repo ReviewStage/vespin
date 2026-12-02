@@ -45,6 +45,7 @@ import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { useColorScheme } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -74,6 +75,35 @@ export const BUTTON_LOOK = {
 } as const;
 
 export type ButtonLook = (typeof BUTTON_LOOK)[keyof typeof BUTTON_LOOK];
+
+/** How a press in a native stack's bar stands (expo-router's `Stack.Toolbar.Button` and `Stack.Toolbar.Menu`): the bar's own glass, or the system's prominent bar button filled in copper, for a page's one main act, such as a pull request's Review. */
+export const BAR_PRESS_LOOK = {
+  PLAIN: "plain",
+  PROMINENT: "prominent",
+} as const;
+
+export type BarPressLook = (typeof BAR_PRESS_LOOK)[keyof typeof BAR_PRESS_LOOK];
+
+/** The props a native stack bar's press takes for its look. */
+export type BarPress = {
+  readonly variant: BarPressLook;
+  readonly tintColor?: string;
+};
+
+/**
+ * A native stack bar's press in its look, spread onto the bar's button or
+ * menu. Note that a prominent one fills with the brand's selection fill,
+ * the accent in light and in dark the light theme's darker accent, rather
+ * than the dark accent itself, because the system draws its words white,
+ * which read on the dark accent at about 2:1, and expo-router 58.0.30 hands
+ * a bar menu no label color of ours (its menu view registers no
+ * `titleStyle`), as the sidebar's selection takes the same fill.
+ */
+export function barPress(look: BarPressLook, colors: BrandColors): BarPress {
+  return look === BAR_PRESS_LOOK.PROMINENT
+    ? { variant: look, tintColor: colors.SELECTION_FILL }
+    : { variant: look };
+}
 
 /** How big a button is drawn: a capsule inside a list row, a row's, or a screen's own act. */
 export const BUTTON_SIZE = {
@@ -334,7 +364,8 @@ export type ListScopes = {
 
 /**
  * A list's scopes as a row of the system's glass buttons, scrolling sideways
- * where they outrun the width, as Photos' search stands its scopes: the
+ * where they outrun the width and fading out at an end while more lies past
+ * it (`FadingScroll`), as Photos' search stands its scopes: the
  * chosen one filled in copper, as a picked option is, the rest clear glass
  * in the ink. Note that it is for a list whose scopes outrun a segmented
  * control's width, as a search's five do on an iPhone, where a segment cut
@@ -351,9 +382,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   }, [shown, chosen]);
 
   return (
-    <ScrollView
-      axes="horizontal"
-      showsIndicators={false}
+    <FadingScroll
       modifiers={[accessibilityLabel(label), scrollPosition(shown, { anchor: "center" })]}
     >
       <HStack
@@ -389,7 +418,7 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
           </SwiftUIButton>
         ))}
       </HStack>
-    </ScrollView>
+    </FadingScroll>
   );
 }
 

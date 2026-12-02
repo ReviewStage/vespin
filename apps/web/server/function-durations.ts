@@ -45,7 +45,7 @@ function routeKeyOf(path: string): string {
  * The deployed functions the routes are grouped into. Vercel's Node builder
  * detects, traces, and uploads each function separately and in series, at
  * several seconds apiece, so forty routes as forty functions were most of a
- * deploy; the routes now share one function per duration bound, because the
+ * deploy; the routes share one function per duration bound, because the
  * builder reads `maxDuration` from the function file and nothing narrower.
  * Grouping never moves a bound: a route joins a group whose duration is the
  * one it already had.
@@ -132,7 +132,7 @@ const GROUPS: readonly GroupDefinition[] = [
   },
 ];
 
-/** The WebSocket services, each a function of its own: the terminal relay, the sandbox tunnel, the Browser tab's live view, and the live reads' socket. */
+/** The WebSocket services, each a function of its own. */
 const STANDALONE_ROUTES: readonly string[] = [
   TERMINAL_RELAY.PATH,
   SANDBOX_TUNNEL.PATH,
@@ -142,15 +142,8 @@ const STANDALONE_ROUTES: readonly string[] = [
 
 /**
  * The queue consumers, each a function of its own, since a function the
- * queue invokes is reached by nothing else: the automation-runs consumer and
- * the agent-turns consumer, and the agent-wakeups consumer, each under the
- * Fluid default a Start's function runs under, the sandbox-releases
- * consumer, under its own short bound, the github-delivery-reads
- * consumer, under the Fluid default, the workspace-drive-builds consumer,
- * under the platform's longest, since a fill runs up to ten minutes, the
- * voice-calls consumer, under the platform's longest duration, which one
- * lease on a call runs to, and the sandbox-usage-checks and usage-sends
- * consumers, each under its own short bound.
+ * queue invokes is reached by nothing else. Each runs under the bound its
+ * topic's module declares beside its path, with the reason for it.
  */
 const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
   {
