@@ -478,6 +478,7 @@ export {
   personChoice,
   priorityChoice,
   repositoryChoice,
+  sectionChoice,
   statusChoice,
   taskChoice,
   taskLead,
@@ -586,6 +587,7 @@ export {
   type ChipMenuGroup,
   MENU_CHIP_LOOK,
   MenuChip,
+  START_LAYOUT,
   StartPage,
   ToolChip,
 } from "./start-page.js";

@@ -1,10 +1,11 @@
 import type { TaskCallResult } from "@repo/features";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type { TaskRecordLiveAnswer } from "@repo/features/task-record-live";
-import type { Task } from "@repo/features/task-wire";
+import { type Task, taskSchema } from "@repo/features/task-wire";
 import { type HeldTask, TASK_CALL_FAILURE, type TaskCallFailure } from "@repo/features/tasks-view";
-import { Effect, Equal, FiberMap, Option, Queue, Schedule, type Scope } from "effect";
+import { Effect, Equal, FiberMap, Option, Queue, Schedule, Schema, type Scope } from "effect";
 import { type AppHeldTasks, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -35,10 +36,39 @@ import { followTaskRecord } from "./task-record-follow.js";
  * stood, a rename's or a pin's, so it would put back the older name or pin.
  * And while the record has not yet carried an edit's transaction, no
  * delivery of it reads the description, so the edit stands until the record shows it.
+ *
+ * Each description a window opened is kept on disk too, the 40 opened last
+ * (`held-kept.ts`), so a launch draws a task's description at once from
+ * what the device last read of it, as Slack opens a channel from its local
+ * store. A kept copy is read once from the service as its window holds it,
+ * whatever its record says, since the copy may be older than any save the
+ * record carries, and its fields beside the description too.
  */
 
 /** A task the account no longer reaches, as its held description says it. */
 const DESCRIPTION_GONE: HeldTask = { gone: true };
+
+/** How many descriptions keep their last read across a launch, the oldest opened let go first. */
+const KEPT_DESCRIPTIONS = 40;
+
+/** A held description as it is kept across a launch: the task whole, or that the account no longer reaches it. */
+const heldTaskSchema = Schema.Union([
+  Schema.Struct({ task: taskSchema }),
+  Schema.Struct({ gone: Schema.Literal(true) }),
+]);
+
+/** Each task's description kept in `store` across a launch, whole, by the task. */
+function keptDescriptions(store: HeldKeptStore): HeldKept<string, HeldTask> {
+  return keptHeld(store, {
+    read: "taskDescription",
+    version: 1,
+    entries: KEPT_DESCRIPTIONS,
+    keyOf: (taskId: string) => taskId,
+    schema: heldTaskSchema,
+    keptOf: (held: HeldTask) => held,
+    rowsOf: (held): HeldTask => held,
+  });
+}
 
 /** Why a read of a description lands nothing: a write landed since it left, or the copy held answers a newer save. */
 const OVERTAKEN = "overtaken";
@@ -77,6 +107,8 @@ export interface HeldTaskReadsDependencies {
   /** `task` with what its row of the list reads laid over it, its name, status, and pin among it; the very task where the list holds no row of it. */
   readonly listed: (task: Task) => Task;
   readonly tell: (held: AppHeldTasks) => void;
+  /** Where the account keeps each description a window opened across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
 }
 
 export interface HeldTaskReads {
@@ -122,12 +154,12 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     return true;
   }
 
-  /** Whether `taskId`'s description is to be read: none is held, or the record delivered a save newer than the copy held, and no edit waits on the record. */
-  function wanted(taskId: string, entry: Followed): boolean {
+  /** Whether `taskId`'s description is to be read: none is held, or only the copy kept from an earlier launch, or the record delivered a save newer than the copy held, and no edit waits on the record. */
+  function wanted(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>): boolean {
     if (!gate() || entry.confirming > 0) return false;
     const rows = held.rowsOf(taskId);
 
-    if (rows === undefined) return true;
+    if (rows === undefined || answers.kept()) return true;
 
     if (!("task" in rows)) return false;
 
@@ -143,7 +175,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
    */
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
-      if (!wanted(taskId, entry)) return;
+      if (!wanted(taskId, entry, answers)) return;
       entry.started += 1;
       const read = entry.started;
       const opened = yield* dependencies.open(taskId);
@@ -155,13 +187,14 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
           return yield* Effect.fail(opened.failure);
         }
 
-        if (held.rowsOf(taskId) === undefined && laidNow(entry, read))
+        // Note that a copy kept from an earlier launch is the service's word on nothing, so a task gone since is gone.
+        if ((held.rowsOf(taskId) === undefined || answers.kept()) && laidNow(entry, read))
           answers.answered(DESCRIPTION_GONE);
 
         return;
       }
 
-      const standing = held.rowsOf(taskId);
+      const standing = answers.kept() ? undefined : held.rowsOf(taskId);
 
       const older =
         standing !== undefined &&
@@ -173,7 +206,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     });
 
     return Effect.ignore(
-      Effect.retry(once, { schedule: FOLLOW_BACKOFF, while: () => wanted(taskId, entry) }),
+      Effect.retry(once, { schedule: FOLLOW_BACKOFF, while: () => wanted(taskId, entry, answers) }),
     );
   }
 
@@ -296,6 +329,9 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     gate,
     follow: followDescription,
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? undefined : keptDescriptions(dependencies.held),
+    // Note that a task the account no longer reaches lets go of what the device kept of it, so it is never drawn again.
+    denied: (held) => "gone" in held,
   });
 
   /** The hold a start took on each task's description, one fiber standing until a window takes it over or the start is taken back. */

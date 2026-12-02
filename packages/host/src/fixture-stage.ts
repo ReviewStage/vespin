@@ -1,5 +1,5 @@
 /**
- * fixture-stage.ts -- what a fixture run's profiles stage on the host's side: the page the fixture's agent showed.
+ * fixture-stage.ts -- what a fixture run's profiles stage on the host's side: the pages the fixture's agents showed.
  *
  * A fixture run reads no service, so the page the page profile opens is
  * staged here, as the answer main's page frames read in place of the
@@ -15,6 +15,7 @@ import {
   type TasksPageAnswer,
   type TasksPageParams,
 } from "@repo/features/tasks-view";
+import { FIXTURE_FALLBACKS_PAGE } from "./fixture-fallbacks-agent.js";
 
 /** The fixture's workspace, its task, the task's coding agent, and the page that agent showed on it, by the ids every window names them by. */
 export const FIXTURE_IDS = {
@@ -67,9 +68,14 @@ export const FIXTURE_PAGE: PageVersion = funnelPage(2, "2026-10-07T16:51:00Z", [
   ["Expired", 9],
 ]);
 
-const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [FIXTURE_PAGE_FIRST, FIXTURE_PAGE];
+/** Every version of every page a fixture run's frames read: the funnel's, and the settings page the fallbacks agent showed. */
+const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
+  FIXTURE_PAGE_FIRST,
+  FIXTURE_PAGE,
+  FIXTURE_FALLBACKS_PAGE,
+];
 
-/** One version of the fixture's page as a page frame and its source read it, by its id and version; that the service did not answer for any other. */
+/** One version of a fixture page as a page frame and its source read it, by its id and version; that the service did not answer for any other. */
 export function fixturePage(page: TasksPageParams): TasksPageAnswer {
   const version = FIXTURE_PAGE_VERSIONS.find(
     (each) => each.id === page.pageId && each.version === page.version,
@@ -78,9 +84,9 @@ export function fixturePage(page: TasksPageParams): TasksPageAnswer {
   return version === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page: version };
 }
 
-/** The fixture's page at its newest version, as a link opens it, by its id; that the service did not answer for any other. */
+/** A fixture page at its newest version, as a link opens it, by its id; that the service did not answer for any other. */
 export function fixtureNewestPage(pageId: string): TasksPageAnswer {
-  return pageId === FIXTURE_PAGE.id
-    ? { page: FIXTURE_PAGE }
-    : { failure: TASK_CALL_FAILURE.UNANSWERED };
+  const newest = FIXTURE_PAGE_VERSIONS.filter(({ id }) => id === pageId).at(-1);
+
+  return newest === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { page: newest };
 }

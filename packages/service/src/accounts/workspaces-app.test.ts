@@ -9,6 +9,7 @@ import {
 import { createAgent } from "@repo/database/models/agent-store";
 import { createAutomation } from "@repo/database/models/automation-store";
 import { createWorkspaceInvitation } from "@repo/database/models/invitation-store";
+import { MEMORY_SCOPE, rememberMemory } from "@repo/database/models/memory-store";
 import { createTask, readTask, updateTask } from "@repo/database/models/task-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
@@ -18,7 +19,7 @@ import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { joinWorkspace, openAgentOnOwnTask } from "@repo/database/testing";
+import { joinWorkspace, openAgentOnOwnTask, openChiefOfStaff } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
@@ -1740,7 +1741,7 @@ it.effect(
 );
 
 it.effect(
-  "a delete asked only while the owner is alone takes a workspace nobody joined, and leaves one someone joined or one holding an agent",
+  "a delete asked only while the owner is alone takes a workspace nobody joined, its unused Chief of Staff with it, and leaves one someone joined or one holding an agent",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -1750,12 +1751,23 @@ it.effect(
         const alan = yield* openGithubAccount("Alan Turing");
         const joined = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
         const solo = yield* openTeam(plugin.api, grace, []);
+        // The Chief of Staff made with a workspace holds it no more than an empty one, while no turn was opened in it.
+        yield* openChiefOfStaff(grace, solo);
         const working = yield* openTeam(plugin.api, alan, []);
         yield* openAgentOnOwnTask(alan, working);
+        // One whose Chief of Staff holds a memory its owner kept in its Settings holds the workspace, though no turn was opened.
+        const linus = yield* openGithubAccount("Linus Torvalds");
+        const remembered = yield* openTeam(plugin.api, linus, []);
+        const rememberer = yield* openChiefOfStaff(linus, remembered);
+        yield* rememberMemory(remembered, linus, "Standups are on Mondays.", undefined, undefined, {
+          kind: MEMORY_SCOPE.MANAGER,
+          managerId: rememberer.id,
+        });
 
         const ofJoined = yield* deletingIfAlone(plugin, ada, joined);
         const ofWorking = yield* deletingIfAlone(plugin, alan, working);
         const ofSolo = yield* deletingIfAlone(plugin, grace, solo);
+        const ofRemembered = yield* deletingIfAlone(plugin, linus, remembered);
 
         const notPermitted = refusedAs(
           HOSTED_HTTP_STATUS.FORBIDDEN,
@@ -1766,6 +1778,7 @@ it.effect(
         assert.equal((yield* membersOf(joined)).length, 2);
         assert.deepEqual(ofWorking, notPermitted);
         assert.equal((yield* membersOf(working)).length, 1);
+        assert.deepEqual(ofRemembered, notPermitted);
         assert.deepEqual(ofSolo, { status: HOSTED_HTTP_STATUS.OK, body: { workspaceId: solo } });
         assert.deepEqual(yield* membersOf(solo), []);
       }).pipe(Effect.provide(plugin.database));

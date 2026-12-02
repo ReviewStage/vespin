@@ -49,6 +49,11 @@ private enum MenuNodeKind: String, Decodable {
   case act, choice, menu
 }
 
+/// How a menu node stands: the system's palette row, each item its icon alone side by side, rather than a menu of its own (`SUBMENU_LOOK`).
+private enum MenuLook: String, Decodable {
+  case quickRow
+}
+
 /// One node of a row's menu or swipes (`MenuNode`).
 private struct MenuNodeData: Decodable {
   let kind: MenuNodeKind
@@ -61,6 +66,7 @@ private struct MenuNodeData: Decodable {
   let on: Bool?
   let nodes: [MenuNodeData]?
   let heard: String?
+  let look: MenuLook?
 }
 
 /// A row's menu: what heads it, where anything does, its groups, set apart by dividers, and the preview it lifts, where it has one.
@@ -259,7 +265,7 @@ private func nodeLabel(_ node: MenuNodeData) -> some View {
   }
 }
 
-/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; or a menu of its nodes, in its tint. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
+/// One node as SwiftUI's own menu item: an act's button, red through the destructive role, otherwise in its tint, dimmed where it takes no press; a choice's toggle, which the system checks; a menu of its nodes, in its tint; or a quick row of them, the system's palette of icons side by side. Note that it returns `AnyView`, because a menu holds nodes of its own kind.
 private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> AnyView {
   switch node.kind {
   case .act:
@@ -279,6 +285,17 @@ private func menuNode(_ node: MenuNodeData, at place: [Int], press: @escaping Pr
       Toggle(isOn: Binding(get: { on }, set: { _ in press(place) })) {
         nodeLabel(node)
       }
+    )
+  case .menu where node.look == .quickRow:
+    // Note that the control group stands as a palette, each item's icon alone with its words kept for VoiceOver, because a control group's own style in a menu stood medium, each icon over its words (seen on the iOS 27.2 simulator), and `.controlSize(.small)` did not reach it.
+    let nodes = node.nodes ?? []
+    return AnyView(
+      ControlGroup {
+        ForEach(Array(nodes.enumerated()), id: \.offset) { index, inner in
+          menuNode(inner, at: place + [index], press: press)
+        }
+      }
+      .controlGroupStyle(.palette)
     )
   case .menu:
     let nodes = node.nodes ?? []
@@ -336,7 +353,7 @@ private struct RowMenuPreview: View {
 
 // MARK: - UIKit's menu
 
-/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; or a menu of its nodes. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
+/// One node as UIKit's own menu element, as `menuNode` stands it in SwiftUI's: an act, red where destructive and dimmed where it takes no press; a choice the system checks; a menu of its nodes; or a quick row of them, inline as a palette. Note that UIKit's menu takes no tint of an item's own, so each stands in the menu's ink.
 private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping PressPlace) -> UIMenuElement {
   let image = iconUIImage(node.icon)
   switch node.kind {
@@ -348,7 +365,9 @@ private func menuElement(_ node: MenuNodeData, at place: [Int], press: @escaping
     return action
   case .menu:
     let nodes = (node.nodes ?? []).enumerated().map { index, inner in menuElement(inner, at: place + [index], press: press) }
-    return UIMenu(title: node.label, image: image, children: nodes)
+    guard node.look == .quickRow else { return UIMenu(title: node.label, image: image, children: nodes) }
+    // Note that a quick row stands inline as a palette, each item its icon alone, as `menuNode`'s control group stands it.
+    return UIMenu(title: "", options: [.displayInline, .displayAsPalette], children: nodes)
   }
 }
 

@@ -39,6 +39,8 @@ export const SKILLS_LINE = {
   REMOVE: "Delete",
   FILES: "Files",
   VIEW_FAILED: "The skill could not be read.",
+  /** What Edit says of a skill the live list no longer holds, deleted or no longer the reader's. */
+  GONE: "This skill is no longer here.",
   NAME: "Name",
   NAME_HINT: "Lowercase words joined by hyphens, such as pr-style.",
   NEW_SKILL: "New skill",

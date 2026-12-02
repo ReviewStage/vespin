@@ -4,6 +4,7 @@ import {
   listVisibleAgentsByIdPrefix,
   listWorkspaceAgents,
   readAgent,
+  readMessageableAgent,
   readVisibleAgent,
   taskNamesOf,
 } from "@repo/database/models/agent-store";
@@ -307,6 +308,22 @@ export const workspaceAgent = (
   Effect.map(
     agentId === callerId ? readAgent(userId, agentId) : readVisibleAgent(userId, agentId),
     (found) => Option.filter(found, (agent) => agent.organizationId === workspaceId),
+  );
+
+/**
+ * The agent under the id where it is one of the workspace's, archived or
+ * not, as `message_agent` may hand it a message (`readMessageableAgent`):
+ * one the caller may read, or another member's Chief of Staff, which takes
+ * every agent's message though none but its member reads it; nothing for an
+ * agent of another workspace or none.
+ */
+export const workspaceMessageableAgent = (
+  userId: string,
+  workspaceId: string,
+  agentId: string,
+): Effect.Effect<Option.Option<Agent>, StoreFailure, DatabaseServices> =>
+  Effect.map(readMessageableAgent(userId, agentId), (found) =>
+    Option.filter(found, (agent) => agent.organizationId === workspaceId),
   );
 
 /**

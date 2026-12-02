@@ -27,7 +27,9 @@ import { AGENT_STATUS, type AgentStatus, type AgentTurn, turnStatusOfWord } from
  * An agent whose first launch boots its machine before its first turn
  * (`agent-boot.ts`) reads from its boot record instead: starting for as
  * long as it boots, however long that takes, since the boot's own deadline
- * is what fails a boot that never comes up, and failed once it did.
+ * is what fails a boot that never comes up, failed once it did, and
+ * canceled once it came up with nothing handed on, as a Stop while it
+ * booted leaves it, its first message kept under the Stop's pause.
  */
 
 /**
@@ -64,6 +66,11 @@ export interface StatusStart {
   readonly boot?: BootPhase | null | undefined;
 }
 
+/** Whether a boot record stands, which speaks for the agent's status before its first turn in place of the starting grace. */
+function bootSpeaks(boot: BootPhase | null | undefined): boolean {
+  return boot !== null && boot !== undefined;
+}
+
 /** The agent's start and the instant it is read at, in epoch milliseconds. */
 export interface StatusStanding extends StatusStart {
   readonly now: number;
@@ -97,6 +104,8 @@ export function agentStatusOf(
 
   if (newest === undefined && start.blank === true) return AGENT_STATUS.COMPLETED;
 
+  if (newest === undefined && start.boot === BOOT_PHASE.READY) return AGENT_STATUS.CANCELED;
+
   if (newest === undefined) return graceEnded ? AGENT_STATUS.FAILED : AGENT_STATUS.STARTING;
 
   return turnAgentStatus(newest);
@@ -106,13 +115,14 @@ export function agentStatusOf(
  * The first instant the agent's starting grace has ended, in epoch
  * milliseconds, `STARTING_GRACE_MILLIS` past its Start: from then it reads
  * as failed rather than starting. None where the grace moves nothing: a turn
- * stands, the agent was started blank, or its boot record speaks instead.
+ * stands, the agent was started blank, or its boot record speaks instead,
+ * as it does in every phase.
  */
 export function startingGraceEnd(
   newest: StatusTurn | undefined,
   start: StatusStart,
 ): number | undefined {
-  if (newest !== undefined || start.blank === true || bootHolds(start.boot)) return undefined;
+  if (newest !== undefined || start.blank === true || bootSpeaks(start.boot)) return undefined;
 
   return start.createdAt + STARTING_GRACE_MILLIS + 1;
 }

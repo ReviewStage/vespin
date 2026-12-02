@@ -695,7 +695,7 @@ export const AUTOMATION_LIST_QUERY = { TASK_ID: "taskId", WORKSPACE_ID: "workspa
  * status and title as its tab reads them, null where it started none or
  * the agent is gone. Instants are epoch milliseconds.
  */
-const automationRunSummarySchema = EffectSchema.Struct({
+export const automationRunSummarySchema = EffectSchema.Struct({
   id: wireUuidSchema,
   firing: automationFiringReadSchema,
   status: automationRunStatusReadSchema,
@@ -904,7 +904,7 @@ export const automationRunsAnswerSchema = EffectSchema.Struct({
 });
 
 /** One run of a workspace's runs: the run as an automation's history shows it, and the automation it is a run of. */
-const automationWorkspaceRunSchema = EffectSchema.Struct({
+export const automationWorkspaceRunSchema = EffectSchema.Struct({
   ...automationRunSummarySchema.fields,
   automation: EffectSchema.Struct({ id: wireUuidSchema, name: EffectSchema.String }),
 });

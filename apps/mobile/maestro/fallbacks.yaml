@@ -1,4 +1,4 @@
-# fallbacks.yaml -- what a build draws where it knows no better, each readable rather than blank: another agent's message of its head alone as its sender with no empty bubble, words that are only a link's definition as written, a set shown whose picture was not kept standing in its place, a call in a state this build does not know settled rather than spinning, a call given and answering nothing saying No output once opened, and a thread's ask of a type this build does not know saying to answer it in a newer Vespin.
+# fallbacks.yaml -- what a build draws where it knows no better, each readable rather than blank: another agent's message of its head alone as its sender with no empty bubble, words that are only a link's definition as written, a set shown whose picture was not kept standing in its place, a call in a state this build does not know settled rather than spinning, a call given and answering nothing saying No output once opened, a page shown by an agent no task's list holds opening on the task its own read names, and a thread's ask of a type this build does not know saying to answer it in a newer Vespin.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -73,6 +73,50 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: fallbacks-calls
+# The page the agent showed opens from its card, read on the task the
+# agent's own read names, since no task's list holds the agent. Launched
+# afresh, so the transcript stands at its newest, the card just above it.
+# Note that the wait is long, and the page is opened again once from the
+# card where its words never came, because the first web view a freshly
+# booted simulator opens launches WebKit's processes, which a stalled plug-in
+# daemon can leave blank for good (`agent.yaml`'s page).
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 3b9e6f12-7c4d-4a85-b1e0-9d2c8f4a6e17
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "The labels are tidy, and the export reads them in one place now."
+    timeout: 30000
+- retry:
+    maxRetries: 1
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Ledger settings, Page"
+          commands:
+            - tapOn:
+                id: "BackButton"
+                optional: true
+            - runFlow:
+                file: subflows/scroll-to.yaml
+                env:
+                  ELEMENT: "Ledger settings, Page"
+                  BELOW: "Tidy the ledger's labels"
+                  BESIDE: ${FLOATING_TABS}
+      - tapOn: "Ledger settings, Page"
+      - extendedWaitUntil:
+          visible: "Every label the export reads, now kept in one place\\."
+          timeout: 90000
+- extendedWaitUntil:
+    notVisible: "Loading"
+    timeout: 5000
+- takeScreenshot: fallbacks-unlisted-page
 # A thread whose open ask is of a type this build does not know says to
 # answer it in a newer Vespin, where the ask stood as nothing, and its box
 # still replies. Note that the thread is the Inbox's oldest, so it is

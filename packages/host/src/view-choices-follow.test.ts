@@ -8,6 +8,7 @@ import { entityPool } from "@repo/sync";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppViewChoices } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { LIVE_RESTART } from "./live-follow.js";
 import { polledLive } from "./testing/polled-live.js";
 import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
@@ -16,8 +17,10 @@ import { heldViewChoices, viewChoiceWritten } from "./view-choices-follow.js";
  * view-choices-follow.test.ts -- a view choice kept is drawn over the
  * account's held choices the moment it is asked, before the service
  * answers: over the choice standing in its place, and as a choice of its
- * own where none stood there; and a read that keeps failing the same way
- * moves the slice once, not at each restart. Synthetic ids throughout.
+ * own where none stood there; a read that keeps failing the same way
+ * moves the slice once, not at each restart; and the choices an earlier
+ * launch answered are drawn, kept, before the service answers. Synthetic
+ * ids throughout.
  */
 
 const ACCOUNT = "u-ada";
@@ -158,4 +161,94 @@ it.effect(
         });
       }),
     ),
+);
+
+it.effect(
+  "the choices the service last answered an earlier launch are drawn, kept, before it answers, never a write still out",
+  () =>
+    Effect.gen(function* () {
+      /** The account's local database over `disk`, as one launch leaves it for the next. */
+      const storeOver = (disk: Map<string, string>): HeldKeptStore => ({
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      });
+
+      const launch = (
+        seal: Parameters<typeof heldViewChoices>[0]["seal"],
+        disk: Map<string, string>,
+      ) =>
+        Effect.gen(function* () {
+          const pool = yield* entityPool();
+          const told: AppViewChoices[] = [];
+
+          const choices = yield* heldViewChoices({
+            seal,
+            accountId: () => ACCOUNT,
+            gate: () => true,
+            pool,
+            tell: (slice) => void told.push(slice),
+            held: storeOver(disk),
+          });
+
+          const hold = yield* Effect.forkChild(
+            Effect.scoped(Effect.andThen(choices.hold(ACCOUNT), Effect.never)),
+          );
+
+          yield* settled;
+
+          return { told, hold, pool };
+        });
+
+      const sorted = (value: string) => ({
+        choices: [{ id: STANDING, key: KEY, workspaceId: "w-one", value }],
+      });
+
+      const live = polledLive<"choices">(["choices"]);
+      live.set(sorted(MANAGER_SORT.NAME), ["41"]);
+      const disk = new Map<string, string>();
+
+      // The sort changes on another device while the tabs still hold the choices, one made here stalls unanswered, and the system ends the launch with no release, so what the device kept is what it kept by then.
+      const left = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* launch(
+            (_userId, poll, after) => (poll ? live.poll(after) : Effect.succeed(live.first())),
+            disk,
+          );
+
+          live.set(sorted(MANAGER_SORT.CREATED), ["42"]);
+          yield* settled;
+
+          const stalled = yield* Effect.forkChild(
+            first.pool.write(
+              viewChoiceWritten(() => Effect.never),
+              { id: STANDING, key: KEY, workspaceId: "w-one", value: MANAGER_SORT.RECENT_ACTIVITY },
+            ),
+          );
+
+          yield* settled;
+          // The answer standing is kept as its stretch of keeping ends, ten seconds on (`heldSlice`).
+          yield* TestClock.adjust("10 seconds");
+          yield* settled;
+          const kept = new Map(disk);
+          yield* Fiber.interrupt(stalled);
+          yield* Fiber.interrupt(first.hold);
+
+          return kept;
+        }),
+      );
+
+      // The next launch's service never answers, so what is drawn is what the device kept.
+      const next = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { told, hold } = yield* launch(() => Effect.never, left);
+          yield* Fiber.interrupt(hold);
+
+          return told;
+        }),
+      );
+
+      assert.deepEqual(valuesOf(next), [{ workspaceId: "w-one", value: MANAGER_SORT.CREATED }]);
+      assert.equal(next.at(-1)?.[ACCOUNT]?.kept, true);
+    }),
 );

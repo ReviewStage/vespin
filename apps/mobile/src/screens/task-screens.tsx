@@ -72,7 +72,7 @@ import {
   TASK_RELATION_ORDER,
   TASK_RELATION_VERBS,
 } from "@repo/features/task-relation-model";
-import type { TaskSection, TaskSectionIcon } from "@repo/features/task-section-wire";
+import type { TaskSection } from "@repo/features/task-section-wire";
 import {
   MOVE_TO_SECTION,
   NEW_SECTION,
@@ -125,6 +125,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import { managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AGENT_ROW_STATE,
@@ -140,8 +141,6 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
-  CHOICE_MARK,
-  type ChoiceMark,
   type ColumnBar,
   ConfirmAsk,
   DocumentField,
@@ -192,6 +191,7 @@ import {
   SECTION_LOOK,
   StackBarMenu,
   type StandingMenus,
+  sectionChoice,
   sectionEmoji,
   sectionGlyph,
   sectionGlyphColor,
@@ -277,6 +277,7 @@ import {
   threadsOnBlocks,
   useCommentSettle,
   useTaskComments,
+  useTaskCommentsRead,
   useTaskCommentsRetry,
   wordsMarkedOnBlocks,
 } from "../tasks/use-comments.js";
@@ -314,7 +315,6 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
-  useTasksRead,
   useTasksReadStatus,
   useTasksWorkspace,
   useTaskWrites,
@@ -336,6 +336,7 @@ import { useFollowingChip } from "./following-screens.js";
 import { HISTORY_ROUTE } from "./history-screens.js";
 import { useMoveTaskDoor } from "./move-screens.js";
 import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./relation-screens.js";
+import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
 /** The Tasks tab's name, at its head and on its back button. */
@@ -346,9 +347,6 @@ const TASK_NOT_FOUND = "Task not found";
 
 /** What the Tasks list says while the list is first read, as the panel's Tasks page does. */
 const READING_TASKS = readingWords(TERM.TASK.many);
-
-/** What VoiceOver hears a task's page as while the task a link names is read. */
-const READING_TASK = readingWords("the task");
 
 /** What the Tasks list says where the list could not be read, beside Try again, as the panel's Tasks page does. */
 const TASKS_UNREAD = readFailedWords(`your ${TERM.TASK.many}`);
@@ -410,6 +408,9 @@ const STATUS_ORDER: readonly TaskStatus[] = [
 
 /** What parts who created a task from when, on its page. */
 const LINE_PART = " · ";
+
+/** No comment threads held yet. */
+const NO_COMMENTS: readonly DescriptionCommentThread[] = [];
 
 /** No parent's sub-tasks stand open, as a section opens. */
 const NONE_OPEN: ReadonlySet<string> = new Set();
@@ -489,24 +490,6 @@ function settleSwipes(
 }
 
 /**
- * How a section leads its choice in Move to section's menu, as the panel's
- * menu leads each with its icon: its glyph, or its emoji as the item's
- * image, so every section's name lines up.
- */
-function sectionChoiceLead(
-  title: string,
-  icon: TaskSectionIcon | undefined,
-):
-  | { readonly label: string; readonly symbol: Glyph }
-  | { readonly label: string; readonly mark: ChoiceMark } {
-  const emoji = sectionEmoji(icon);
-
-  return emoji === undefined
-    ? { label: title, symbol: sectionGlyph(icon) }
-    : { label: title, mark: { kind: CHOICE_MARK.EMOJI, emoji } };
-}
-
-/**
  * A task's Move to section as a menu, as the panel's offers it: the member's
  * sections of its workspace, the one it stands in checked, a press putting it
  * on top of another, New section, which makes one with the task in it, and
@@ -536,14 +519,15 @@ function sectionSubmenu(task: TaskSummary, placing: TaskPlacing): RowSubmenu | u
   return {
     label: MOVE_TO_SECTION,
     symbol: GLYPH.MOVE,
-    choices: placing.sections.map((section) => ({
-      ...sectionChoiceLead(section.title, section.icon),
-      id: section.id,
-      on: section.id === standing,
-      onPress: () => {
-        if (section.id !== standing) placing.moveToSection(task.id, section.id);
-      },
-    })),
+    choices: placing.sections.map((section) =>
+      sectionChoice(section.title, section.icon, {
+        id: section.id,
+        on: section.id === standing,
+        onPress: () => {
+          if (section.id !== standing) placing.moveToSection(task.id, section.id);
+        },
+      }),
+    ),
     actions: [
       ...make,
       ...(standing === undefined
@@ -920,7 +904,7 @@ export function StatusQuestionAsk({ question }: { readonly question: StatusQuest
       title={question.words.title}
       message={question.words.body}
       act={question.words.verb}
-      destructive
+      destructive={question.destructive}
       presented={question.presented && question.asker === undefined}
       onAct={question.confirm}
       onDismiss={question.dismiss}
@@ -2308,8 +2292,8 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
       kind: TASK_RELATION_KIND.PARENT,
       ids: task.parentTaskId === undefined ? [] : [task.parentTaskId],
     },
-    { kind: TASK_RELATION_KIND.BLOCKED_BY, ids: document?.blockedBy ?? [] },
-    { kind: TASK_RELATION_KIND.BLOCKS, ids: document?.blocks ?? [] },
+    { kind: TASK_RELATION_KIND.BLOCKED_BY, ids: task.blockedBy ?? document?.blockedBy ?? [] },
+    { kind: TASK_RELATION_KIND.BLOCKS, ids: task.blocks ?? document?.blocks ?? [] },
   ] as const;
 
   const related = sides.reduce((sum, { ids }) => sum + ids.length, 0);
@@ -3215,7 +3199,8 @@ function OverviewPages({ overview }: { readonly overview: TaskOverview }) {
                 id: page.id,
                 task: task.id,
                 workspace: task.workspaceId,
-                version: String(page.version),
+                // Note that a page the phone kept from an earlier launch opens at its newest, which its read finds, since an agent may have shown a newer version since.
+                version: overview.pagesKept ? "" : String(page.version),
                 title: page.title,
               },
             })
@@ -3417,8 +3402,8 @@ function repliesWords(count: number): string | undefined {
  * words it is on, muted, as the panel's card at rest counts its replies and
  * the comments list stands its quote. A resolved one leads its last line
  * with the resolved glyph and mutes its words. A swipe from the trailing
- * edge resolves it, or reopens it once resolved, which a full swipe runs; a
- * press opens it.
+ * edge resolves it, or reopens it once resolved, which a full swipe runs,
+ * where it may be settled; a press opens it.
  */
 export function CommentRow({
   thread,
@@ -3432,7 +3417,8 @@ export function CommentRow({
   readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
-  readonly onSettle: (thread: DescriptionCommentThread) => void;
+  /** Resolves the thread, or reopens it; none while the threads are only what the phone kept, since whether one stands open is the service's to say. */
+  readonly onSettle: ((thread: DescriptionCommentThread) => void) | undefined;
 }) {
   const open = threadOpen(thread);
   const { first, preview, replies } = commentRowLines(thread);
@@ -3450,14 +3436,18 @@ export function CommentRow({
       done={!open}
       at={thread.updatedAt}
       now={now}
-      trailingActions={[
-        {
-          label: open ? RESOLVE : REOPEN,
-          symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
-          tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => onSettle(thread),
-        },
-      ]}
+      trailingActions={
+        onSettle === undefined
+          ? []
+          : [
+              {
+                label: open ? RESOLVE : REOPEN,
+                symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
+                tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
+                onPress: () => onSettle(thread),
+              },
+            ]
+      }
     />
   );
 }
@@ -3467,16 +3457,18 @@ export function CommentRow({
  * lists them: the open ones, each a thread's row its list opens, and, where
  * any are resolved, a last row that shows the resolved ones in their place
  * and back, as the panel's Show resolved comments does. Nothing while none
- * stands, and a row that reads them again where their read failed.
+ * stands, and a row that reads them again where their read never answered
+ * and failed, with none kept.
  */
 function OverviewComments({
   overview,
-  threads,
+  comments,
 }: {
   readonly overview: TaskOverview;
-  readonly threads: readonly DescriptionCommentThread[];
+  readonly comments: HeldRead<readonly DescriptionCommentThread[]>;
 }) {
   const taskId = overview.task.id;
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
@@ -3504,7 +3496,7 @@ function OverviewComments({
 
   const showingResolved = listed === resolved && resolved.length > 0;
 
-  if (retry !== undefined) {
+  if (comments.standing === HELD_STANDING.NEVER_FAILED) {
     return (
       <ListSection title={WORDS.COMMENTS}>
         <ReadFailedRow words={WORDS.COMMENTS_UNREAD} onRetry={retry} />
@@ -3523,7 +3515,7 @@ function OverviewComments({
             now={now}
             agents={agents}
             pictureOf={pictureOf}
-            onSettle={settle}
+            onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
           />
         )}
       </RowForEach>
@@ -3568,18 +3560,17 @@ function useDetailDescriptionDrawn(taskId: string | undefined): DescriptionDrawn
 }
 
 /**
- * How much a pushed task's page draws of its description: all of it from
- * the push's first frame where the phone held the description as the page
- * opened, so it slides in with the page; otherwise its reading row, until
- * the push ends, and all of it then. Note that nothing of it mounts while
- * the push slides, since a description's mount mid-slide dropped the push's
- * frames; the reading row stands from the first frame so the section is in
- * place before its words are.
+ * How much a pushed task's page draws of its description: all of it as
+ * soon as the phone holds it, kept from an earlier session or answered,
+ * so a description the phone kept slides in with the page rather than
+ * waiting for the push to end; its reading row until then, standing from
+ * the first frame so the section is in place before its words are. Note
+ * that a description landing mid-slide mounts its head alone there
+ * (`useDescriptionRead`), the rest following slice by slice, and the
+ * comments under it with it.
  */
 function usePushedDescriptionDrawn(held: boolean, stood: boolean): DescriptionDrawn {
-  const [heldAtOpen] = useState(held);
-
-  return heldAtOpen || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
+  return held || stood ? DESCRIPTION_DRAWN.WHOLE : DESCRIPTION_DRAWN.READING;
 }
 
 /** The Description section while its words are read, or wait for its page's push to end: its words' own row standing their placeholder lines, so the page drawn around it never holds a lone spinner. */
@@ -3589,15 +3580,6 @@ function DescriptionReading() {
       <WordsRowSkeleton heard={WORDS.DESCRIPTION_READING} />
     </ListSection>
   );
-}
-
-/**
- * A task's page while the task a link names is read, before anything of it
- * is known: the system's bare spinner where the page will stand, heard as
- * the read under way.
- */
-function TaskReading() {
-  return <EmptyState title={READING_TASK} symbol={GLYPH.TASK} loading />;
 }
 
 /**
@@ -3799,8 +3781,7 @@ function OverviewPage({
    * How much of its description and comments the page draws yet: a pushed
    * page's by its push (`usePushedDescriptionDrawn`), and a split view's
    * detail's one render after its head (`useDetailDescriptionDrawn`). Note
-   * that the sections above them are drawn with the push's first frame, so
-   * none mounts mid-slide.
+   * that the sections above them are drawn with the push's first frame.
    */
   readonly drawn: DescriptionDrawn;
 }) {
@@ -3812,7 +3793,8 @@ function OverviewPage({
   useNoteOpened({ kind: SEARCH_FOUND_KIND.TASKS, id: task.id, workspaceId: task.workspaceId });
   const described = drawn === DESCRIPTION_DRAWN.WHOLE;
 
-  const threads = useTaskComments(task.id);
+  const comments = useTaskCommentsRead(task.id);
+  const threads = heldValue(comments) ?? NO_COMMENTS;
   const editDoor = useEditDescriptionDoor();
 
   // Note that a tap on the words edits the description in place, as the desktop's and Notion's are edited, but for a description too long to lay out whole on each key, which a tap opens in the sheet; the door says whether it may be edited at all.
@@ -3866,7 +3848,7 @@ function OverviewPage({
           onPressBlock={inSheet}
         />
       )}
-      {described ? <OverviewComments overview={overview} threads={threads} /> : null}
+      {described ? <OverviewComments overview={overview} comments={comments} /> : null}
     </RowList>
   );
 }
@@ -4029,13 +4011,11 @@ function useTaskDetail(
   const newAgent = useNewAgent();
   const openRelation = useOpenRelation();
   const moveDoor = useMoveTaskDoor();
-  const found = useFoundTask(selected, undefined);
   const held = useTaskOverview(selected);
   const { setStatus, askDelete } = doors;
   const overview = held === undefined ? undefined : { ...held, setStatus };
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
-  const read = useTasksRead();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
@@ -4057,10 +4037,8 @@ function useTaskDetail(
       </InlineFoot>
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
-    ) : read && !found.seeking ? (
-      <EmptyState title={TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
     ) : (
-      <TaskReading />
+      <TaskMissing taskId={selected} notFound={TASK_NOT_FOUND} />
     );
 
   const acts = taskActs(overview?.task, { newAgent, newSubTask });
@@ -4321,7 +4299,6 @@ export function TaskScreen() {
   const { refreshTasks } = useInboxActs();
   const asking = useAgentRowAsk();
   const keeping = useKeeping();
-  const read = useTasksRead();
   const history = useHistoryDoor();
   const editDoor = useEditDescriptionDoor();
 
@@ -4400,10 +4377,8 @@ export function TaskScreen() {
               chrome={chrome}
               onHeadUnderBar={setHeadUnder}
             />
-          ) : read && !found.seeking ? (
-            <EmptyState title={TASK_NOT_FOUND} symbol={GLYPH.NOT_FOUND} />
           ) : (
-            <TaskReading />
+            <TaskMissing taskId={id} workspace={workspace} notFound={TASK_NOT_FOUND} />
           )}
         </Screen>
       </InlineDock>

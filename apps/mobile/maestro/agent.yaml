@@ -717,8 +717,8 @@ env:
       QUESTION: "Rewind conversation to this message.*"
 - assertVisible: "The digest should count pending invites separately from members."
 # Fork opens New agent as the panel's forked draft: headed by the agent and
-# the message's opening words, its Send lit with the box empty, which the
-# fixture answers with a new agent starting.
+# the message's opening words, Start in its bar lit with the field empty,
+# which the fixture answers with a new agent starting.
 - tapOn:
     text: "More"
     below: ".*71 of the 120 invites sent were accepted.*"
@@ -739,7 +739,7 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-fork
-- tapOn: "Send"
+- tapOn: "Start"
 - extendedWaitUntil:
     notVisible: "Fork of .*"
     timeout: 5000

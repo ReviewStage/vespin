@@ -32,6 +32,7 @@
  * it corrects is kept (`correctionScope`).
  */
 
+import { readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   type MemoryRecallTally,
   tallyMemoryRecalls,
@@ -154,15 +155,24 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
 /** A run long and mixed enough to be a generated secret rather than a word. */
 const OPAQUE_RUN = /[A-Za-z0-9+/=_-]{32,}/gu;
 
-/** The member's role in the workspace, where they are one. */
+/** The member's role in the workspace, where they are one and, where the scope names a Manager, may read that Manager. */
 function roleIn(
   userId: string,
   workspaceId: string,
+  scope: MemoryScope,
 ): WorkspaceStoreEffect<Option.Option<WorkspaceRole>> {
-  return Effect.map(
-    workspaceOf(userId, workspaceId),
-    Option.map((workspace) => workspace.role),
-  );
+  return Effect.gen(function* () {
+    const role = Option.map(yield* workspaceOf(userId, workspaceId), (workspace) => workspace.role);
+
+    if (Option.isNone(role) || scope.kind === MEMORY_SCOPE.WORKSPACE) return role;
+
+    // Note that a Manager's own memories reach only a member who may read that Manager, so a member's Chief of Staff's stay theirs.
+    const manager = yield* readVisibleAgent(userId, scope.managerId);
+
+    return Option.isSome(manager) && manager.value.organizationId === workspaceId
+      ? role
+      : Option.none();
+  });
 }
 
 /** The member whose words a memory holds, as the reader is told; nobody for an account that is gone. */
@@ -317,7 +327,7 @@ export function readWorkspaceMemories(
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId);
+    const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const stored = yield* listMemories(workspaceId, scope);
@@ -346,7 +356,7 @@ export function forgetWorkspaceMemory(
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId);
+    const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const manages = MANAGING_ROLES.has(role.value);
@@ -434,7 +444,7 @@ export function saveWorkspaceMemory(
   scope: MemoryKeepScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemorySaveAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId);
+    const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY_SAVE.NOT_MEMBER } as const;
 
@@ -483,7 +493,7 @@ export function searchWorkspaceMemories(
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemorySearchAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId);
+    const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
     const stored = yield* listMemories(workspaceId, scope);
@@ -525,7 +535,7 @@ export function matchWorkspaceMemories(
 
     if (asked.length === 0) return [];
 
-    if (Option.isNone(yield* roleIn(userId, workspaceId))) return [];
+    if (Option.isNone(yield* roleIn(userId, workspaceId, scope))) return [];
 
     return matchingMemories(
       yield* listMemories(workspaceId, scope),
@@ -550,7 +560,7 @@ export function listWorkspaceMemoriesSince(
   scope: MemoryScope = WORKSPACE_MEMORIES,
 ): WorkspaceStoreEffect<WorkspaceMemoryPageAnswer> {
   return Effect.gen(function* () {
-    const role = yield* roleIn(userId, workspaceId);
+    const role = yield* roleIn(userId, workspaceId, scope);
 
     if (Option.isNone(role)) return { kind: WORKSPACE_MEMORY.NOT_MEMBER } as const;
 

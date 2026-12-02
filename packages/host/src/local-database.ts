@@ -11,8 +11,9 @@
  * The tables are the sync engine's replica (`row`, `held`, `cursor`, as
  * `local-rows.ts` writes them), its
  * waiting writes (`outbox`), the agent messages the service refused
- * (`refused`), and `meta`, which holds one hash over every kept row shape
- * and their generation.
+ * (`refused`), the held reads' last answers (`held_read`, `held-kept.ts`),
+ * each kept under its own read's version rather than the hash, and `meta`,
+ * which holds one hash over every kept row shape and their generation.
  * A build whose hash differs clears the replica, which the service redraws
  * at once, and keeps the two queues, as Linear keeps one schema hash and
  * re-reads from the server.
@@ -107,6 +108,14 @@ CREATE TABLE IF NOT EXISTS refused (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   entry TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS held_read (
+  read TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  json TEXT NOT NULL,
+  PRIMARY KEY (read, key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL

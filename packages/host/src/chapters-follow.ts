@@ -5,12 +5,22 @@ import {
   pullRequestChaptersOfLive,
   sameGenerator,
 } from "@repo/features/pull-request-chapters-live";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
+import {
+  type PullRequestChaptersAnswer,
+  pullRequestChaptersAnswerSchema,
+} from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
-import type { RepositoryPullRequestKey } from "./pull-request-parts.js";
+import {
+  isDenied,
+  KEPT_PULL_REQUEST_READ,
+  keptKeyOf,
+  type PullRequestRefusals,
+  type RepositoryPullRequestKey,
+} from "./pull-request-parts.js";
 
 /**
  * chapters-follow.ts -- each pull request's chapters the windows hold, by its repository and number, followed over the service's held poll and told whole on their app-state slice.
@@ -24,7 +34,8 @@ import type { RepositoryPullRequestKey } from "./pull-request-parts.js";
  * answers whether the reader can generate chapters, and on what, beside the
  * rows on every answer, since it comes from the reader's own keys, which no
  * statement reads, so the follow draws it anew from each answer rather than
- * only the first.
+ * only the first. Their last answer is kept on the account's disk across
+ * a launch (`held-kept.ts`), so a tab opened after one draws them at once.
  */
 
 /** A read the service did not answer, as the client and the gate tell it. */
@@ -45,6 +56,26 @@ export interface ChaptersFollowDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>) => void;
+  /** The pull requests refused this session, and where their chapters are kept (`pullRequestRefusals`), shared with the parts; none refuses and keeps nothing. */
+  readonly refusals?: PullRequestRefusals | undefined;
+}
+
+/** How many pull requests' chapters are kept across a launch, those opened most recently. */
+const KEPT_CHAPTERS = 20;
+
+/** Each pull request's chapters kept in `store` across a launch, whole, by its workspace, repository, and number. */
+function keptChapters(
+  store: HeldKeptStore,
+): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
+  return keptHeld(store, {
+    read: KEPT_PULL_REQUEST_READ.CHAPTERS,
+    version: 1,
+    entries: KEPT_CHAPTERS,
+    keyOf: keptKeyOf,
+    schema: pullRequestChaptersAnswerSchema,
+    keptOf: (answer: PullRequestChaptersAnswer) => answer,
+    rowsOf: (answer): PullRequestChaptersAnswer => answer,
+  });
 }
 
 /**
@@ -71,23 +102,38 @@ function followChapters(
     if (rows === undefined || generator === undefined) return;
     const drawn = pullRequestChaptersOfLive(rows, key.number, generator);
 
-    if ("failure" in drawn) answers.unanswered();
+    // Note that chapters of a pull request refused this session stand as the refusal, whatever an answer still on its way says.
+    if (dependencies.refusals?.refused(key) === true) answers.refused();
+    else if ("failure" in drawn) answers.unanswered();
     else answers.answered(drawn);
   };
 
   return pushLive({
     seal: (poll, after) =>
       dependencies.gate() && userId !== undefined
-        ? Effect.map(dependencies.seal(key, poll, userId, after), (sealed) => {
-            if ("failure" in sealed) return pushedFailure(sealed, stands());
+        ? dependencies.seal(key, poll, userId, after).pipe(
+            // Note that a refusal saying the reader may no longer read the pull request lets go of every part of it the device kept, not only its chapters, whichever window asked.
+            Effect.tap((sealed) =>
+              dependencies.refusals !== undefined && "failure" in sealed && isDenied(sealed)
+                ? dependencies.refusals.refuse(key)
+                : Effect.void,
+            ),
+            Effect.map((sealed) => {
+              if ("failure" in sealed) {
+                // Note that such a refusal lets go of the chapters read before, on the screen and on the disk, at once.
+                if (isDenied(sealed)) answers.refused();
 
-            if (generator === undefined || !sameGenerator(sealed, generator)) {
-              generator = sealed;
-              draw();
-            }
+                return pushedFailure(sealed, stands());
+              }
 
-            return sealed;
-          })
+              if (generator === undefined || !sameGenerator(sealed, generator)) {
+                generator = sealed;
+                draw();
+              }
+
+              return sealed;
+            }),
+          )
         : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
     decode: (parts) => Option.some(parts.chapters),
     publish: (chapters) =>
@@ -111,11 +157,26 @@ function followChapters(
 export function heldRepositoryChapters(
   dependencies: ChaptersFollowDependencies,
 ): Effect.Effect<HeldSlice<RepositoryPullRequestKey>, never, Scope.Scope> {
-  return heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
-    empty: NO_KEYS_HELD,
-    path: (key) => [key.workspaceId, key.repository, String(key.number)],
-    gate: dependencies.gate,
-    follow: (key, answers) => followChapters(dependencies, key, answers),
-    tell: dependencies.tell,
-  });
+  return Effect.map(
+    heldSlice<typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS, RepositoryPullRequestKey>({
+      empty: NO_KEYS_HELD,
+      path: (key) => [key.workspaceId, key.repository, String(key.number)],
+      gate: dependencies.gate,
+      follow: (key, answers) => followChapters(dependencies, key, answers),
+      tell: dependencies.tell,
+      kept:
+        dependencies.refusals?.store === undefined
+          ? undefined
+          : keptChapters(dependencies.refusals.store),
+    }),
+    // Note that a Try again asks a pull request refused this session anew, as its parts' does.
+    (slice) => ({
+      ...slice,
+      retry: (key: RepositoryPullRequestKey) =>
+        Effect.andThen(
+          Effect.sync(() => dependencies.refusals?.asked(key)),
+          slice.retry(key),
+        ),
+    }),
+  );
 }

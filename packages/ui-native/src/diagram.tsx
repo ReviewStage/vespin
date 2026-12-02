@@ -13,6 +13,8 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -60,13 +62,13 @@ const styles = StyleSheet.create({
 });
 
 /** A fence drawn: its picture, as a PNG's `data:` address, and its own size in points. */
-interface DiagramPicture {
+export interface DiagramPicture {
   readonly source: string;
   readonly size: MediaSize;
 }
 
 /** A fence's drawing: its picture, `null` where Mermaid could not draw it, or none while it is drawn. */
-type Drawing = DiagramPicture | null | undefined;
+export type DiagramDrawing = DiagramPicture | null | undefined;
 
 /**
  * Each picture drawn, by the palette it was drawn in and then by its code,
@@ -275,7 +277,7 @@ export function DiagramRenderer({ children }: { readonly children: ReactNode }) 
 }
 
 /** A fence's drawing in the palette of the renderer around it, asked of that renderer once; none while it is drawn, and `null` where it could not be. */
-function useDiagram(code: string): Drawing {
+function useDiagram(code: string): DiagramDrawing {
   const asking = useContext(DiagramAskContext);
 
   const held = useSyncExternalStore(subscribe, () =>
@@ -288,6 +290,79 @@ function useDiagram(code: string): Drawing {
 
   // Note that words drawn with no renderer around them, which nothing asks, stand as their code.
   return asking === undefined ? null : held;
+}
+
+/** A reader's own fences' drawings, by code, in the palette they were drawn in. */
+interface HeldDrawings {
+  readonly palette: BrandColors | undefined;
+  readonly drawings: ReadonlyMap<string, DiagramPicture | null>;
+}
+
+/** No fence's drawing held yet. */
+const NOTHING_HELD: HeldDrawings = { palette: undefined, drawings: new Map() };
+
+/**
+ * Several fences' drawings in the palette of the renderer around them, each
+ * asked of that renderer once, as `useDiagram` asks one: what each fence's
+ * code is drawn as, read again as each picture lands. The reader takes its
+ * own fences' drawings as each lands, and holds them, so the app's bounded
+ * keep letting one go, as more fences than it keeps or another page's push
+ * it out, never asks it again; and a reader with no fence hears no landing
+ * at all. Note that words drawn with no renderer around them, which nothing
+ * asks, stand as their code.
+ */
+export function useDiagramPictures(codes: readonly string[]): (code: string) => DiagramDrawing {
+  const asking = useContext(DiagramAskContext);
+  const [held, setHeld] = useState(NOTHING_HELD);
+  // The drawings held as the listener last took them, which the asks read, so a fence held is never asked again.
+  const taken = useRef(NOTHING_HELD);
+
+  useEffect(() => {
+    if (asking === undefined || codes.length === 0) return;
+    const { palette } = asking;
+    const wanted = new Set(codes);
+
+    // Note that a picture is taken as it lands, while it is surely the newest kept, so no later landing lets it go first.
+    const take = () => {
+      const same = taken.current.palette === palette;
+      // Note that a fence taken out of the field lets its picture go, so the field holds only its own fences' drawings, never every one it has held.
+      const still = same ? [...taken.current.drawings].filter(([code]) => wanted.has(code)) : [];
+      const before = new Map(still);
+      const kept = drawn.get(palette);
+
+      const fresh = [...wanted].flatMap((code) => {
+        const drawing = kept?.get(code);
+
+        return drawing === undefined || before.get(code) === drawing
+          ? []
+          : [[code, drawing] as const];
+      });
+
+      if (same && fresh.length === 0 && still.length === taken.current.drawings.size) return;
+      taken.current = { palette, drawings: new Map([...before, ...fresh]) };
+      setHeld(taken.current);
+    };
+
+    // Note that the field listens before it asks, since an ask of a renderer already lost answers at once.
+    const unsubscribe = subscribe(take);
+    take();
+
+    for (const code of codes) {
+      if (!taken.current.drawings.has(code)) asking.ask(code);
+    }
+
+    return unsubscribe;
+  }, [asking, codes]);
+
+  return useMemo(() => {
+    const palette = asking?.palette;
+
+    return (code: string) => {
+      if (palette === undefined) return null;
+
+      return held.palette === palette ? held.drawings.get(code) : undefined;
+    };
+  }, [asking, held]);
 }
 
 /**

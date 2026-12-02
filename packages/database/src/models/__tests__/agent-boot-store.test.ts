@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { BOOT_BOUNDS, BOOT_FAILURE, BOOT_PHASE } from "@repo/features/agent-boot";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
@@ -19,6 +19,7 @@ import {
   endAgentBoot,
   failAgentBoot,
   lapsedAgentBoots,
+  pauseQueueForStop,
   rebootAgent,
 } from "../agent-boot-store.js";
 import {
@@ -119,6 +120,58 @@ it.layer(getTestDB())("an agent's first launch", (it) => {
         Option.some(BOOT_PHASE.READY),
       );
     }),
+  );
+
+  it.effect(
+    "settles ready, its first message kept under the Stop's pause, where a Stop came while it booted or handed off, and never lapses into a failure",
+    () =>
+      Effect.gen(function* () {
+        const booting = yield* openAccount;
+        const handingOff = yield* openAccount;
+        yield* beginAgentBoot(booting.agentId, AT, firstLine(booting.userId));
+        yield* beginAgentBoot(handingOff.agentId, AT, firstLine(handingOff.userId));
+        // One stopped while its machine boots, which comes up after; the other once it came up, before its first message went.
+        yield* pauseQueueForStop(booting.agentId, past(1_000));
+        yield* agentBootRunnerUp(booting.agentId, past(2_000), 1);
+        yield* agentBootRunnerUp(handingOff.agentId, past(1_000), 1);
+        yield* pauseQueueForStop(handingOff.agentId, past(2_000));
+
+        const lapsed = yield* lapsedAgentBoots(past(2 * BOOT_BOUNDS.DEADLINE_MS), 100);
+
+        for (const { agentId } of [booting, handingOff]) {
+          const queue = yield* agentQueueNow(agentId);
+
+          assert.deepEqual(
+            Option.map(yield* agentBootOf(agentId), (boot) => boot.phase),
+            Option.some(BOOT_PHASE.READY),
+          );
+          assert.equal(queue.paused?.because, QUEUE_PAUSE.STOPPED);
+          assert.deepEqual(
+            queue.messages.map((message) => message.text),
+            ["Invite by link."],
+          );
+          assert.ok(!lapsed.some((boot) => boot.agentId === agentId));
+        }
+      }),
+  );
+
+  it.effect(
+    "stands handing off where a Stop came once its first message was claimed to send, since the send still goes",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agentId } = yield* openAccount;
+        yield* beginAgentBoot(agentId, AT, firstLine(userId));
+        yield* agentBootRunnerUp(agentId, past(1_000), 1);
+        yield* claimQueueHead(agentId);
+
+        // Note that the Stop lands at the instant the claim was taken, which the test clock holds.
+        yield* pauseQueueForStop(agentId, yield* DateTime.nowAsDate);
+
+        assert.deepEqual(
+          Option.map(yield* agentBootOf(agentId), (boot) => boot.phase),
+          Option.some(BOOT_PHASE.HANDING_OFF),
+        );
+      }),
   );
 
   it.effect(

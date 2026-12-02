@@ -48,14 +48,18 @@ export function hearViewChoices(): ViewChoiceWriteParams[] {
 }
 
 /**
- * Keeps the account's view choices for the test, starting at `rows`, over
- * the document the test handed, or an idle one where it handed none: its
+ * Keeps the account's view choices for the test, starting at `rows`, as the
+ * device kept them from an earlier launch where `kept` says so, over the
+ * document the test handed, or an idle one where it handed none: its
  * account signed in, by its own id or one given here, and each write drawn
  * over the choices at once as the host draws one ahead. Answers the writes
  * heard, oldest first. Call it after the test hands its act port, before or
  * after the window draws.
  */
-export function keepViewChoices(rows: readonly ViewChoiceLiveRow[] = []): ViewChoiceWriteParams[] {
+export function keepViewChoices(
+  rows: readonly ViewChoiceLiveRow[] = [],
+  { kept = false }: { readonly kept?: boolean } = {},
+): ViewChoiceWriteParams[] {
   const patched = (snapshot: AppStateSnapshot): AppStateSnapshot => {
     const chooser = chooserOf(snapshot);
     const { account } = snapshot;
@@ -63,7 +67,7 @@ export function keepViewChoices(rows: readonly ViewChoiceLiveRow[] = []): ViewCh
     return {
       ...snapshot,
       account: account.status === ACCOUNT_STATUS.SIGNED_IN ? { ...account, id: chooser } : account,
-      [LIVE_READ.VIEW_CHOICES]: { [chooser]: { rows } },
+      [LIVE_READ.VIEW_CHOICES]: { [chooser]: kept ? { rows, kept: true } : { rows } },
     };
   };
 

@@ -47,6 +47,7 @@
           "apps/mobile/src/tasks/use-inline-description.ts",
           "packages/ui-native/src/glass-bar.tsx",
           "packages/ui-native/src/layout-margin.ts",
+          "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/transcript.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
@@ -64,8 +65,10 @@
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
+          "apps/mobile/maestro/subflows/slow-search.yaml",
           "apps/mobile/maestro/subflows/show-sidebar.yaml",
           "apps/mobile/maestro/subflows/tab.yaml",
+          "apps/mobile/maestro/thread-latest.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/modules/menu-commands/",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
@@ -86,6 +89,7 @@
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
+          "packages/ui-native/src/start-page.tsx",
           "packages/ui-native/src/thread-page.tsx",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts"
@@ -608,7 +612,14 @@
         "apps/mobile/modules/native-interactions/",
         "packages/ui-native/src/interactions.ts"
       ],
-      "flows": ["skeleton", "navigation", "transcript-open", "large-titles", "settings-memory"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "large-titles",
+        "settings-memory",
+        "inbox-feed"
+      ]
     },
     {
       "paths": [

@@ -65,7 +65,9 @@
  * On a host app-server runs on the machine's own login, the one `codex
  * login` keeps in `CODEX_HOME` (`~/.codex` by default), through Codex's own
  * provider, and the runner names no provider, token, or key of its own: the
- * launch is handed none of the account's (`harnessEnvOf`). A cloud launch
+ * launch is handed none of the account's (`harnessEnvOf`). Only a gateway
+ * the host user's shell names is set, as that provider's `openai_base_url`
+ * (`providerOverrides`). A cloud launch
  * whose environment holds `OPENAI_API_KEY` (one the account's OpenAI API key
  * pays for) asks no token: app-server reads the key from there, the
  * provider's documented `env_key`, and no command it runs inherits it; it is
@@ -217,6 +219,7 @@ import {
   type ContentBlock,
   codexErrorKind,
   connectionLostFailure,
+  GATEWAY_ENV,
   INPUT_LINE,
   INSTALLED_SKILLS,
   InputLineSchema,
@@ -554,7 +557,11 @@ const CODEX_AUTH = {
 } as const;
 
 type CodexAuth = (
-  | { readonly kind: typeof CODEX_AUTH.MACHINE_LOGIN }
+  | {
+      readonly kind: typeof CODEX_AUTH.MACHINE_LOGIN;
+      /** The gateway the host user's shell names for Codex's built-in OpenAI provider (`GATEWAY_ENV.OPENAI_BASE_URL`); none where it names none. */
+      readonly baseUrl?: string | undefined;
+    }
   | {
       readonly kind: typeof CODEX_AUTH.CHATGPT_TOKENS;
       /** Where the plan's tokens are asked for: the service's token route. */
@@ -570,9 +577,17 @@ type CodexAuth = (
  * Our provider for an API key, handed its key from `OPENAI_API_KEY` (the
  * documented `env_key`), and sending to OpenAI's API; none on host-supplied
  * tokens or the machine's own login, which Codex's own OpenAI provider
- * sends.
+ * sends. Note that on the machine's own login a gateway its user's shell
+ * names is set as Codex's documented `openai_base_url`
+ * (https://learn.chatgpt.com/docs/config-file/config-advanced), because the
+ * pinned release builds that provider's URL from its config alone, never
+ * from the environment.
  */
 function providerOverrides(auth: CodexAuth): (readonly [string, string])[] {
+  if (auth.kind === CODEX_AUTH.MACHINE_LOGIN) {
+    return auth.baseUrl === undefined ? [] : [["openai_base_url", toml(auth.baseUrl)]];
+  }
+
   if (auth.kind !== CODEX_AUTH.API_KEY) return [];
   const provider = `model_providers.${API_KEY_PROVIDER.ID}`;
 
@@ -594,9 +609,9 @@ function providerOverrides(auth: CodexAuth): (readonly [string, string])[] {
  * them, which Codex's own OpenAI provider sends there.
  */
 function providerOf(auth: CodexAuth): ProbeTarget {
-  return providerTargetOf(
-    auth.kind === CODEX_AUTH.MACHINE_LOGIN ? CHATGPT_BACKEND_BASE_URL : CHATGPT_PROVIDER.BASE_URL,
-  );
+  if (auth.kind !== CODEX_AUTH.MACHINE_LOGIN) return providerTargetOf(CHATGPT_PROVIDER.BASE_URL);
+
+  return providerTargetOf(auth.baseUrl ?? CHATGPT_BACKEND_BASE_URL);
 }
 
 /** What every launch turns on beside its provider: the fast tier, the Ultrafast one on an API key, and the catalog the launch wrote. */
@@ -2086,7 +2101,13 @@ const authOf = Effect.fn("agent-runner/codexAuthOf")(function* (
   context: LaunchContext<CodexConfig>,
 ) {
   if (runsOnHost(context.env)) {
-    return { kind: CODEX_AUTH.MACHINE_LOGIN, catalog: yield* catalogFile(planCatalog()) } as const;
+    const baseUrl = context.env[GATEWAY_ENV.OPENAI_BASE_URL];
+
+    return {
+      kind: CODEX_AUTH.MACHINE_LOGIN,
+      ...(baseUrl === undefined || baseUrl === "" ? undefined : { baseUrl }),
+      catalog: yield* catalogFile(planCatalog()),
+    } as const;
   }
 
   if (onApiKey(context)) {
