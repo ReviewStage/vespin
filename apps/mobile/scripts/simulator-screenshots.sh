@@ -543,8 +543,11 @@ rerun_switcher_hidden() {
         printf '%s, %s: the app switcher hid %s flows, run again after a reboot: %s\n\n' \
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
-    xcrun simctl shutdown "$1"
-    boot_simulator "$1"
+    # Note that each step of the reboot is checked, because this runs under
+    # `||`, where a failed command does not stop the script, as the rerun
+    # after a hang checks its own.
+    xcrun simctl shutdown "$1" || return 1
+    boot_simulator "$1" || return 1
     # Note that the app is installed before the warm-up, since an erase in
     # the reboot takes it, and the warm-up's push needs it there.
     xcrun simctl install "$1" "$app" || return 1
