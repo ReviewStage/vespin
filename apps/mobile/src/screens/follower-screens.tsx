@@ -60,14 +60,16 @@ export function AddFollowerScreen({ taskId }: { readonly taskId: string }) {
   const colors = useColors();
   // Note that the sheet draws the task the Following sheet handed it until its own read holds the task, so it never says Task not found of one it was opened over.
   const handed = useHandedTask(taskId);
-  const task = useTaskOverview(taskId)?.task ?? handed;
+  const read = useTaskOverview(taskId)?.task;
+  const task = read ?? handed;
   const offer = useFollowerOffer(task);
   // Note that a second tap can land before the sheet has gone, so a press is read off a ref.
   const sent = useRef(false);
 
   // Note that the add is a declared write, drawn on the task at once, so the sheet closes as it goes, and a refusal is said by the app's failure notice with its Try again.
+  // Note that an add turns on who already follows as drawn, so it waits while only the handed row stands, until the sheet's own read holds the task.
   const add = (userId: string) => {
-    if (sent.current) return;
+    if (read === undefined || sent.current) return;
     sent.current = true;
     void offer.add(userId);
     router.back();

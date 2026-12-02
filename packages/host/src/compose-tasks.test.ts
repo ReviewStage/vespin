@@ -5,6 +5,7 @@ import {
   CALL_FAULT,
   type GitHubRepositoryIssueAnswer,
   type GitHubRepositoryPullRequestAnswer,
+  HOSTED_API_ERROR,
 } from "@repo/features";
 import { BROWSER_TABS_PLACE } from "@repo/features/agent-browser-tab-wire";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
@@ -55,12 +56,13 @@ import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { AppDescriptionComments } from "./app-state.js";
+import type { AppDescriptionComments, AppState } from "./app-state.js";
 import type { TasksClient } from "./compose-tasks.js";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "./fixture-stage.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { localPlatform, localStore, NO_REFUSED } from "./testing/local-store.js";
 import { polledLive } from "./testing/polled-live.js";
 import { agentListRow } from "./testing/task-list-rows.js";
 import {
@@ -2475,6 +2477,86 @@ it.effect("behind a closed account gate a link's standing reaches no service", (
 
     assert.equal(standingsOf(events), undefined);
   }),
+);
+
+it.effect(
+  "a workspace's repositories read before a relaunch are drawn from the account's local database as a window holds them after, marked kept, and go once the service refuses the workspace",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-tasks-local-");
+
+      const reachable = {
+        installed: true,
+        repositories: [
+          {
+            owner: "acme",
+            name: "relay",
+            fullName: "acme/relay",
+            defaultBranch: "main",
+            private: true,
+            updatedAt: 0,
+          },
+        ],
+        installationUrl: "https://github.com/apps/vespin",
+      };
+
+      const launch = (answer: FakeService["repositoriesAnswer"]) =>
+        Effect.gen(function* () {
+          const service = fakeService([]);
+          service.memberships = [PERSONAL, ACME];
+          service.repositoriesAnswer = answer;
+          const store = yield* localStore(stateRoot);
+          const harness = yield* subject(service, { held: store.local.held });
+          yield* store.local.open("user-dana", NO_REFUSED);
+          yield* harness.follow("TASKS_REPOSITORIES_FOLLOW", { workspaceId: ACME.id });
+          yield* harness.settled;
+
+          // SAFETY: the host tells its own slices whole, as built.
+          const lists = () =>
+            harness.pushed
+              .filter(([kind]) => kind === LIVE_READ.REPOSITORY_LISTS)
+              .map(([, held]) => (held as AppState[typeof LIVE_READ.REPOSITORY_LISTS])[ACME.id]);
+
+          return { harness, store, lists };
+        });
+
+      // The first launch reads the list, and keeps it once its stretch ends.
+      const first = yield* launch({ ok: true, answer: reachable });
+      yield* TestClock.adjust("10 seconds");
+      yield* first.harness.settled;
+      yield* first.store.quit;
+
+      // The next draws it kept while the service is not answered.
+      const second = yield* launch({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED });
+      const kept = second.lists().find((read) => read?.rows !== undefined);
+      assert.deepEqual(
+        kept?.rows?.repositories.map(({ fullName }) => fullName),
+        ["acme/relay"],
+      );
+      assert.equal(kept?.kept, true);
+      assert.ok(
+        second.lists().at(-1)?.rows !== undefined,
+        "a kept list stands through a failed read",
+      );
+      yield* second.store.quit;
+
+      // The service refuses the workspace for good: what the device kept of it goes.
+      const refusal = { _tag: FAILURE_FACT.HOSTED_REFUSED, refusal: HOSTED_API_ERROR.NOT_FOUND };
+      const third = yield* launch({
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        cause: refusal,
+      });
+      assert.equal(third.lists().at(-1)?.rows, undefined);
+      yield* third.store.quit;
+
+      const fourth = yield* launch({ ok: false, failure: TASK_CALL_FAILURE.UNANSWERED });
+      assert.ok(
+        fourth.lists().every((read) => read?.rows === undefined),
+        "nothing kept is drawn after the refusal",
+      );
+      yield* fourth.store.quit;
+    }).pipe(Effect.provide(localPlatform)),
 );
 
 it.effect(

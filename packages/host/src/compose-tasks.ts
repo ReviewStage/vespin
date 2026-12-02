@@ -1,8 +1,9 @@
-import type {
-  FollowersWritten,
-  HostedTaskClient,
-  TaskCallResult,
-  TaskWritten,
+import {
+  type FollowersWritten,
+  HOSTED_API_ERROR,
+  type HostedTaskClient,
+  type TaskCallResult,
+  type TaskWritten,
 } from "@repo/features";
 import {
   type AgentBrowserTab,
@@ -973,6 +974,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           listed.ok ? Effect.succeed(Option.some(listed.answer)) : unfetched(listed.cause),
       ),
     kept: dependencies.held === undefined ? undefined : keptRepositoryLists(dependencies.held),
+    // Note that a workspace the service no longer shows the account, left or deleted, is refused for good, so what the device kept of its repositories goes.
+    refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_REPOSITORIES_FOLLOW),
   });
 

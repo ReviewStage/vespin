@@ -225,10 +225,11 @@ export function TaskRelationScreen({
   const candidates = candidatesFor(subject, drawn.tasks, kind, workspaceName, search);
   const byId = new Map(candidates.map((each) => [each.task.id, each]));
 
+  // Note that a relation turns on the task's own relations as drawn, so a pick waits while only the handed row stands, until the sheet's own read holds the task.
   const pick = (id: string) => {
     const picked = byId.get(id);
 
-    if (picked === undefined || picked.why !== undefined) return;
+    if (overview === undefined || picked === undefined || picked.why !== undefined) return;
     writes.relate(subject.id, kind, id);
     closeSheet();
   };

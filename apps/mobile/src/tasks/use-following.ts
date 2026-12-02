@@ -105,7 +105,10 @@ export function useTaskFollowing(
   const acts = useHostActs();
   const write = useWrite();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const task = useTaskRow(taskId) ?? handed;
+  const row = useTaskRow(taskId);
+  const task = row ?? handed;
+  // Note that a follow, an unfollow, and the switch each turn on who follows as drawn, so they wait while only the handed row stands, until the list's own read holds the task.
+  const settled = row !== undefined;
   const listed = task?.followers;
   const assignee = task?.assignee;
 
@@ -144,10 +147,20 @@ export function useTaskFollowing(
       followers,
       reader: drawn.reader,
       chipWords: drawn.chipWords,
-      follow: () => void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), saying),
-      unfollow: () => void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), saying),
-      setMachines: (machines) =>
-        void write(() => acts[ACT_KIND.TASKS_SET_FOLLOWER_MACHINES]({ taskId, machines }), saying),
+      follow: () => {
+        if (settled) void write(() => acts[ACT_KIND.TASKS_FOLLOW]({ taskId }), saying);
+      },
+      unfollow: () => {
+        if (settled) void write(() => acts[ACT_KIND.TASKS_UNFOLLOW]({ taskId }), saying);
+      },
+      setMachines: (machines) => {
+        if (settled) {
+          void write(
+            () => acts[ACT_KIND.TASKS_SET_FOLLOWER_MACHINES]({ taskId, machines }),
+            saying,
+          );
+        }
+      },
     };
-  }, [task, listed, assignee, readerId, facesOf, acts, write, taskId]);
+  }, [task, settled, listed, assignee, readerId, facesOf, acts, write, taskId]);
 }

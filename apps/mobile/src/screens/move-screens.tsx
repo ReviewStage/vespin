@@ -116,8 +116,11 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
   const sent = useRef(false);
 
   // Note that the move is a declared write, drawn in the workspace it goes to at once, so the phone follows the task there and the sheet closes as it goes, as the panel's list follows it. A refusal is said by the app's failure notice with Try again, and the phone goes back to the workspace the task stands in.
+  // Note that a move turns on the workspace and repository the task stands in, so it waits while only the handed row stands, until the sheet's own read holds the task.
+  const settled = overview !== undefined;
+
   const move = () => {
-    if (task === undefined || chosen === undefined || sent.current) return;
+    if (!settled || task === undefined || chosen === undefined || sent.current) return;
     sent.current = true;
     choose(chosen.id);
     router.back();
@@ -159,7 +162,7 @@ export function MoveTaskScreen({ taskId }: { readonly taskId: string }) {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button disabled={chosen === undefined} onPress={move}>
+        <Stack.Toolbar.Button disabled={!settled || chosen === undefined} onPress={move}>
           {moveVerb(chosen)}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
