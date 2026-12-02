@@ -1,4 +1,4 @@
-# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, none left on the Tasks list, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
+# managers.yaml -- the workspace's Managers in the DMs tab: the unread one first, then the pinned ones in pin order, then the rest, none left on the Tasks list, a Manager's row unread, its long press preview, pinned and unpinned by its leading swipe as a task's row is, New Manager's sheet from the list's ⋯, its press opening its chat (its messages to the account alone, its other words left out, an ask waiting on the account as its own card under its message, a message's reactions under it and any emoji given from its long press), its face changed in the full-screen face picker from its row's Change face…, its page's ⋯, and its Settings, a character, an emoji, and a Lucide glyph each in the swatch's color, its Settings from the chat's ⋯ and the page listing its repositories, its Overview pushed from the chat's bar (its counts, the agents it started, and their pull request), and Search finding it.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -150,6 +150,11 @@ env:
     timeout: 15000
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertNotVisible: "Reading the invitations task before I answer."
+# Under the message that carries its ask on the audit log line, which waits
+# on the account, stands the ask's own card, answered in place: its title
+# and its options, a press on one sending it (round 4's chat).
+- assertVisible: "Ship invites without the audit log line\\?"
+- assertVisible: "Ship without it"
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat
 # Under its first answer stand the reactions it was given, a chip to each,

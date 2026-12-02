@@ -994,9 +994,9 @@ const AgentConversation = memo(function AgentConversation({
     [agent?.repository, openLink],
   );
 
-  // Note that the chat stands an ask waiting on another member held under its message, and draws no answer, which its thread's page lays in, though each thread's summary counts and faces it.
+  // Note that the page answers an ask waiting on the reader in place, under the chat's message or in the place of the call that posted it, and holds one waiting on another member under its message; a chat thread's page lays its answers in, though each thread's summary counts and faces it.
   const askDrawing = useChatAskDrawing({
-    agentId: chat ? id : undefined,
+    agentId: id,
     thread: undefined,
     readerId,
     managerName: chatFaces?.managerName ?? "",
@@ -1046,6 +1046,7 @@ const AgentConversation = memo(function AgentConversation({
             wholePart: whole.read,
             placeAddress,
             waitingCalls,
+            askingThreads: askDrawing.askingThreads,
             sending: chatPage.sending,
             managerName: chatFaces?.managerName,
             readerName: chatFaces?.readerName,
@@ -1071,6 +1072,7 @@ const AgentConversation = memo(function AgentConversation({
       whole.read,
       placeAddress,
       waitingCalls,
+      askDrawing.askingThreads,
       shown,
       chatFaces,
       chatMark.newAfter,
@@ -1122,6 +1124,7 @@ const AgentConversation = memo(function AgentConversation({
             brief: fromStart ? shown?.brief : undefined,
             placeAddress,
             waitingCalls,
+            askingThreads: askDrawing.askingThreads,
             workers,
             delegations,
             calls,
@@ -1130,6 +1133,7 @@ const AgentConversation = memo(function AgentConversation({
     [
       chat,
       waitingCalls,
+      askDrawing.askingThreads,
       messages,
       sending,
       writing,
@@ -1644,6 +1648,7 @@ const AgentConversation = memo(function AgentConversation({
           onOpenChatThread={chat ? openChatThread : undefined}
           onReact={chat ? reacting.react : undefined}
           chatAsk={chat ? askDrawing.chatAsk : undefined}
+          threadAsk={askDrawing.threadAsk}
           // Note that a Manager's chat opens no worker, its rows folding open on the task and the answer, as the panel's chat does.
           onOpenWorker={chat ? undefined : openWorker}
           onOpenThread={openThread}
