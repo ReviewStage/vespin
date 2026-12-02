@@ -142,6 +142,7 @@
     "./workspace-tools-wire": "./src/workspace-tools-wire.js",
     "./agent-continue-model": "./src/agent-continue-model.js",
     "./agent-end-line": "./src/agent-end-line.js",
+    "./shown-agent-read": "./src/shown-agent-read.js",
     "./agent-failure-words": "./src/agent-failure-words.js",
     "./carry-on-words": "./src/carry-on-words.js",
     "./chapters-model-choice": "./src/chapters-model-choice.js",
