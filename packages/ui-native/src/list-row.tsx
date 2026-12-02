@@ -660,10 +660,12 @@ export function longPressTree(
  * SwiftUI or React Native views are held through `HeldSwiftMenu` and
  * `HeldMenu`. The content alone where it offers nothing. With `ground`, the
  * content stands on it, rounded, and lifts as that one rounded card, as
- * Messages lifts a bubble and Slack a message's row. Note that the system
- * lifts the content as it draws, and that content of no ground of its own,
- * such as a message's words, lifted see-through: shrunk and moved beside the
- * menu, the page behind it read through its words.
+ * Messages lifts a bubble and Slack a message's row, capped to half the
+ * window's height so a long message lifts its first lines with the menu
+ * beside them rather than under its glass (`rowMenu`'s `card`). Note that the
+ * system lifts the content as it draws, and that content of no ground of its
+ * own, such as a message's words, lifted see-through: shrunk and moved beside
+ * the menu, the page behind it read through its words.
  */
 export function LongPressMenu({
   groups,
@@ -692,11 +694,13 @@ export function LongPressMenu({
         // Note that each layer is laid behind the ones before it, so the page's own stands at the bottom and a row's wash over it, as they stand at rest.
         ...(ground === undefined
           ? []
-          : [
-              ...[...ground].reverse().map((color) => background(color, card)),
-              SwiftModifiers.contentShape(card, "contextMenuPreview"),
-            ]),
-        rowMenu(tree, false, (path) => menuPressAt(groups, path)?.()),
+          : [...ground].reverse().map((color) => background(color, card))),
+        rowMenu(
+          tree,
+          false,
+          (path) => menuPressAt(groups, path)?.(),
+          ground === undefined ? 0 : RADIUS.CARD,
+        ),
       ]}
     >
       {children}
