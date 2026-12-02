@@ -50,8 +50,10 @@ import {
   useContext,
   useEffect,
 } from "react";
+import { useWindowDimensions } from "react-native";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
+import { type ColumnWidth, listColumnWidth } from "./column-width-model.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
@@ -79,6 +81,18 @@ export const BAR_ITEM_MENU = [menuStyle("button"), buttonStyle("plain"), menuInd
  * room, as iPadOS 26 lets a person resize a split view's columns.
  */
 const LIST_COLUMN_WIDTH = { min: 280, ideal: 320, max: 480 } as const;
+
+/**
+ * A split view's list column's widths at the reader's text size in the
+ * window as it stands (`listColumnWidth`): `base` up to the accessibility
+ * sizes, and past them wide enough that its heads and rows wrap between
+ * words, as the window turns and the reader's size changes.
+ */
+export function useListColumnWidth(base: ColumnWidth): ColumnWidth {
+  const { width, fontScale } = useWindowDimensions();
+
+  return listColumnWidth(base, fontScale, width);
+}
 
 /** What parts a thread's path, as the panel's crumbs part a task from its agent. */
 export const PATH_PART = " › ";
@@ -527,6 +541,7 @@ function Column({
 }) {
   const colors = useColors();
   const text = useSearchWords(bar.search);
+  const listWidth = useListColumnWidth(LIST_COLUMN_WIDTH);
   // Note that the list ends in a hairline beside the detail, as Mail's message list does, because both columns paint one ground and the system's sidebar column draws no edge of its own; a column of UIKit's split view stands its own edge.
   const ruled = sidebar && !system;
 
@@ -536,8 +551,8 @@ function Column({
         // Note that the column paints its ground itself, filling it under its bar too, because the shots showed `containerBackground` leaving a dark column at the system's black beside the list's ground, where Mail paints its columns one ground.
         frame({ maxWidth: Number.POSITIVE_INFINITY, maxHeight: Number.POSITIVE_INFINITY }),
         background(colors.GROUND),
-        // Note that the list column is drawn at its own width, which a person drags its divider within, rather than the system's fixed one.
-        ...(ruled ? [navigationSplitViewColumnWidth(LIST_COLUMN_WIDTH)] : []),
+        // Note that the list column is drawn at its own width, which a person drags its divider within, rather than the system's fixed one, and widens past the accessibility sizes so its words wrap whole.
+        ...(ruled ? [navigationSplitViewColumnWidth(listWidth)] : []),
         // Note that the list stands its title large under its bar, collapsing into it as the list scrolls, as Mail's list column does, rather than leading the bar (`inlineLarge`), because its 320 pt bar also holds the switcher, ⋯ and the sidebar button, and a leading title folds them into an overflow. A column with no title, such as a page under its path, keeps its bar inline, because iPadOS 26 otherwise holds an empty large-title band under it.
         ...(bar.title !== undefined
           ? [navigationTitle(bar.title), toolbarTitleDisplayMode(sidebar ? "large" : "inlineLarge")]
@@ -674,12 +689,20 @@ export function SplitView({
 export const ShowSidebarContext = createContext<BarAction | undefined>(undefined);
 
 /**
+ * New task's compose, for an iPad's list column's bar to lead with, as the
+ * first content column's bar holds it in a regular window wherever the
+ * sidebar stands; none anywhere no system split view stands.
+ */
+export const ListComposeContext = createContext<BarAction | undefined>(undefined);
+
+/**
  * A tab's list as the middle column of the system's own split view on an
  * iPad (UISplitViewController's supplementary column, between the sidebar
  * and the picked row's page), as Mail stands a mailbox's messages between
  * its mailboxes and the message: its rows under its bar, its title large,
  * its search, ⋯ and acts as a split view's list column holds them, led by
- * Show Sidebar while the sidebar is folded (`ShowSidebarContext`). It is
+ * Show Sidebar while the sidebar is folded (`ShowSidebarContext`) and New
+ * task's compose (`ListComposeContext`). It is
  * one SwiftUI host of its own, its bar its own navigation stack's, the
  * column's one bar, level with the sidebar's and the page's.
  */
@@ -692,15 +715,19 @@ export function ListColumn({
 }) {
   const colors = useColors();
   const showSidebar = useContext(ShowSidebarContext);
+  const compose = useContext(ListComposeContext);
+  const own = bar.lead ?? [];
 
-  // Note that Show Sidebar leads the bar where the system's button would, before the list's own leading acts, such as Select mode's Select all, as the system's stands through Select mode in the bar it would hold.
-  const led =
-    showSidebar === undefined ? bar : { ...bar, lead: [showSidebar, ...(bar.lead ?? [])] };
+  // Note that Show Sidebar leads the bar where the system's button would, then New task's compose, which the list's own leading acts, such as Select mode's Select all, take the place of, while Show Sidebar stands through Select mode as the system's would.
+  const lead = [
+    ...(showSidebar === undefined ? [] : [showSidebar]),
+    ...(own.length > 0 || compose === undefined ? own : [compose]),
+  ];
 
   return (
     <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
       <NavigationStack>
-        <Column view={view} bar={led} sidebar system />
+        <Column view={view} bar={{ ...bar, lead }} sidebar system />
       </NavigationStack>
     </Host>
   );

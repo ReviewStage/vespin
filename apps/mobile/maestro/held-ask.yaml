@@ -7,7 +7,8 @@ appId: dev.vespin.ios
 # Launched on the host's Inbox fixture, as `answer.yaml` is, so no server is
 # reached. The rounding task's "Where the invoice's tax rounds" holds a decide
 # its agent withdrew, and "How a refund's cents round" one a newer message
-# replaced (`@repo/host/fixture-inbox`).
+# replaced (`@repo/host/fixture-inbox`), the rule under each first message
+# counting the replies after it.
 - launchApp:
     clearState: true
     arguments:
@@ -42,5 +43,6 @@ appId: dev.vespin.ios
     timeout: 5000
 - assertVisible: "Down"
 - assertVisible: "Nearest cent"
+- assertVisible: "1 reply"
 - waitForAnimationToEnd
 - takeScreenshot: held-replaced

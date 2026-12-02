@@ -3,6 +3,8 @@
 import { iosRouteHidesTabs } from "@repo/features/ios-app-links";
 import {
   BAR_TITLE,
+  type BarAction,
+  glyphSymbol,
   useBarScheme,
   useColors,
   useWindowSizeClass,
@@ -10,6 +12,7 @@ import {
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import { useInboxChoosingOn } from "./inbox/inbox-choosing.js";
+import { useFeedPagesLead } from "./place-standing.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
 import { threadRouteBar } from "./screens/inbox-screens.js";
 
@@ -54,6 +57,21 @@ function hidesTabs(routeName: string, choosing: boolean): boolean {
   if (routeName === SPLIT_ROOT.INBOX) return choosing;
 
   return iosRouteHidesTabs(`/${routeName.replace(INDEX_SEGMENT, "")}`);
+}
+
+/** An act as a header's own leading item, its glyph heard by its words, in the bar's ink. */
+function leadingItem(act: BarAction, tint: string) {
+  const item = {
+    type: "button" as const,
+    label: act.label,
+    accessibilityLabel: act.label,
+    tintColor: tint,
+    onPress: act.onPress,
+  };
+
+  if (act.symbol === undefined) return item;
+
+  return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
 /**
@@ -115,6 +133,7 @@ export function TabStack() {
   const agentBarReads = useAgentRouteBarReads();
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
   const choosing = useInboxChoosingOn();
+  const feedLead = useFeedPagesLead();
 
   return (
     <Stack
@@ -135,6 +154,12 @@ export function TabStack() {
         ...(compact &&
           hidesTabs(route.name, choosing) && {
             unstable_nativeProps: { hidesBottomBarWhenPushed: true },
+          }),
+        // Note that a page pushed over the iPad's Activity feed leads with Show Sidebar beside its back button while the sidebar is folded, as UIKit stands its own button beside a pushed page's Back, since the list column holding it elsewhere stands at no width; a page's own leading items replace it.
+        ...(feedLead !== undefined &&
+          !TAB_ROOTS.has(route.name) && {
+            headerBackVisible: true,
+            unstable_headerLeftItems: () => [leadingItem(feedLead, colors.TEXT)],
           }),
       })}
     >

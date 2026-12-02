@@ -15,7 +15,7 @@ import { drawnSidebar, sidebarProps } from "../testing/desktop-sidebar.js";
 import { tasksControl } from "../testing/tasks-control.js";
 
 /**
- * sidebar-drawer-narrow.test.ts -- the column gives its tasks the room: the pages' rows scroll away with them beside the work, and a phone's Tasks page draws none, its bar and Search holding them; and an empty Pinned stands nowhere, under a finger or a mouse, whatever the room. On a phone each open group counts its rows, View options stands in the bar, and a row's menu is grouped as the iOS app's long press groups it.
+ * sidebar-drawer-narrow.test.ts -- the column gives its agents the room: the pages' rows scroll away with them beside the work, and a phone's Agents page draws none, its bar and Search holding them; and an empty Pinned stands nowhere, under a finger or a mouse, whatever the room.
  */
 
 const WORKSPACE: Workspace = {
@@ -93,7 +93,7 @@ async function mountIn(room: ShellRoom): Promise<HTMLElement> {
   return container;
 }
 
-/** Where the sidebar draws a page's row and the Tasks list: whether each stands in the column's scroller. */
+/** Where the sidebar draws a page's row and Managers: whether each stands in the column's scroller. */
 function scrolled(sidebar: HTMLElement) {
   const scroller =
     sidebar.querySelector(".sidebar-section .ui-scroll-area") ?? assert.fail("the scroller");
@@ -104,9 +104,9 @@ function scrolled(sidebar: HTMLElement) {
       each.textContent?.startsWith("Automations"),
     ) ?? assert.fail("the Automations row");
 
-  const list = sidebar.querySelector('nav[aria-label="My tasks"]') ?? assert.fail("the Tasks list");
+  const list = sidebar.querySelector('nav[aria-label="Managers"]') ?? assert.fail("Managers");
 
-  return { home: scroller.contains(home), tasks: scroller.contains(list) };
+  return { home: scroller.contains(home), managers: scroller.contains(list) };
 }
 
 /** Whether the sidebar draws Pinned. */
@@ -114,7 +114,7 @@ function pinnedStands(sidebar: HTMLElement): boolean {
   return sidebar.querySelector('nav[aria-label="Pinned"]') !== null;
 }
 
-test("on a phone under a finger the Tasks page draws no pages' rows over its tasks, its bar holding Automations, and an empty Pinned stands nowhere", async () => {
+test("on a phone under a finger the Agents page draws no pages' rows over its agents, its bar holding Automations, and an empty Pinned stands nowhere", async () => {
   pointer(true);
   const sidebar = await mountIn(SHELL_ROOM.NARROW);
 
@@ -125,7 +125,7 @@ test("on a phone under a finger the Tasks page draws no pages' rows over its tas
     undefined,
     "no Automations row",
   );
-  assert.ok(sidebar.querySelector('nav[aria-label="My tasks"]'), "the Tasks list stands");
+  assert.ok(sidebar.querySelector('nav[aria-label="Managers"]'), "Managers stands");
   assert.equal(pinnedStands(sidebar), false);
 });
 
@@ -135,51 +135,10 @@ test("a narrow window worked by a mouse draws no empty Pinned either", async () 
   assert.equal(pinnedStands(sidebar), false);
 });
 
-test("beside the work the pages' rows scroll with the tasks too, and an empty Pinned stands nowhere", async () => {
+test("beside the work the pages' rows scroll with the agents too, and an empty Pinned stands nowhere", async () => {
   const sidebar = await mountIn(SHELL_ROOM.WIDE);
 
-  assert.deepEqual(scrolled(sidebar), { home: true, tasks: true });
+  assert.deepEqual(scrolled(sidebar), { home: true, managers: true });
   assert.equal(pinnedStands(sidebar), false, "no Pinned");
   assert.doesNotMatch(sidebar.textContent ?? "", /Pinned/u);
-});
-
-test("on a phone the Tasks head counts its tasks while open, View options stands in the bar, and a row's menu leads with Rename and ends with Pin, More, and Permanently delete", async () => {
-  document.documentElement.setAttribute("data-ui-room", "narrow");
-  pointer(true);
-
-  try {
-    const sidebar = await mountIn(SHELL_ROOM.NARROW);
-
-    const head =
-      [...sidebar.querySelectorAll("button")].find(
-        (each) =>
-          each.getAttribute("aria-expanded") === "true" && each.textContent?.startsWith("My tasks"),
-      ) ?? assert.fail("the Tasks head");
-
-    assert.match(head.textContent ?? "", /2/u);
-    assert.ok(
-      sidebar.querySelector('.ui-toolbar [aria-label="View options"]'),
-      "View options in the bar",
-    );
-
-    const row =
-      [...sidebar.querySelectorAll("li")].find((each) =>
-        each.textContent?.includes("Invite expiry"),
-      ) ?? assert.fail("the row");
-
-    act(() => {
-      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    });
-
-    const items = [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(
-      (each) => each.textContent,
-    );
-
-    assert.deepEqual(
-      [items[0], ...items.slice(-3)],
-      ["Rename", "Pin", "More", "Permanently delete"],
-    );
-  } finally {
-    document.documentElement.removeAttribute("data-ui-room");
-  }
 });

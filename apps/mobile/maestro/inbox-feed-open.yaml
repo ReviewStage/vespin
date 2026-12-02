@@ -1,0 +1,57 @@
+# inbox-feed-open.yaml -- a thread opened over the Inbox feed stands pushed over it in the feed's own column, under a back button, on an iPad as on an iPhone, with no column of its own beside the feed; and Back comes back to the feed.
+#
+# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
+# which `scripts/simulator-screenshots.sh` names per device and appearance.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# Launched on the host's Inbox fixture with `-inboxFeed true`, as
+# `inbox-feed.yaml` launches it, so no server is reached.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxFeed: "true"
+- extendedWaitUntil:
+    visible: "Release manager"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-open-feed
+# Note that an iPad is turned upright first, because in landscape XCTest
+# names the system's ask before a custom scheme opens in the upright
+# screen's points, so a tap on its Open lands beside it (`inbox-off.yaml`).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - setOrientation: PORTRAIT
+      - waitForAnimationToEnd
+# The invitations agent's thread, opened by its link as a card's press opens
+# it: pushed over the feed under a back button, which an iPad's feed of old
+# handed to a split view's page beside the list instead.
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: "vespin://inbox/81e2a425-6d9f-4ab7-92df-000000000001"
+# Note that the push is waited for by its back button, because the feed's
+# first card already shows this thread's words.
+- extendedWaitUntil:
+    visible:
+      id: "BackButton"
+    timeout: 15000
+- assertVisible: ".*withdrawing one deletes it.*"
+- assertNotVisible: "Needs you.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-open-thread
+# Back comes back to the feed, its lists under the title again.
+- tapOn:
+    id: "BackButton"
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Needs you.*"
+- assertNotVisible:
+    id: "BackButton"
+- takeScreenshot: inbox-feed-open-back

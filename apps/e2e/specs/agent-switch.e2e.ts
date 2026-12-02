@@ -2,6 +2,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/signed-in.js";
+import { openFromTasksPage } from "../support/tasks-page.js";
 
 const TASK_NAME = "Switch between agents";
 
@@ -65,10 +66,7 @@ test("a transcript opened from another agent's tab opens on its newest line", as
   expect(signedIn.taskId).toBeDefined();
 
   await page.goto("/app");
-  await page
-    .getByRole("navigation", { name: "My tasks" })
-    .getByRole("button", { name: new RegExp(`^${TASK_NAME}\\b`) })
-    .click();
+  await openFromTasksPage(page, TASK_NAME);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(TASK_NAME);
 
   await startAgent(page, LONG_TURN.SHORTER.CUE);

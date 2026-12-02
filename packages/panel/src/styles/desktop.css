@@ -2442,6 +2442,27 @@ body,
   --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
 }
 
+/* While the panel stands beside the column, its hairline runs up through the
+   title's row, so the row's words end a column's inset short of that line,
+   its toggles standing over the panel past it. The panel is drawn as wide as
+   it was dragged (`TaskTopbarRow` carries that width) but no wider than the
+   task's grid leaves it beside the conversation's least (above), so the row
+   reads the same bound; the row is as wide as the grid, so `100%` here is
+   the grid's width. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room][data-side-panel]
+  > .desktop-main
+  .task-topbar[data-panel-beside="true"] {
+  --ui-toolbar-end-at: calc(
+    min(
+      var(--task-panel-beside),
+      100% -
+      max(0px, min(var(--document-reserve), calc(100% - 280px)))
+    ) +
+    var(--column-inset)
+  );
+}
+
 /* The foot's boxes: on the composer's edges, a block's gap apart and from
    the panel's foot. */
 :where(:root):not([data-ui-room="narrow"])
@@ -2530,11 +2551,61 @@ body,
   align-self: center;
 }
 
+/* A row of tabs under the title (a task's agents, a Manager's views) is
+   parted from it by a hairline, so the head reads title, line, tabs, line. A
+   page with no such row draws none under its title, the frame's edge over it
+   being the one line at its top. A task's title row says it stands over the
+   agents' row (`TaskTopbarRow`'s `tabbed`); a Manager's views draw the line
+   along their own top, so a page with no views draws none. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .task-topbar[data-tabbed="true"]
+  > .ui-toolbar {
+  box-shadow: inset 0 -1px 0 var(--ui-color-border);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-pane-bar {
+  box-shadow: inset 0 1px 0 var(--ui-color-border);
+}
+
 /* A Manager's views stand under that hairline as a task's agents do: a
    tight gap under it and over their own, which is their bar's border, so it
    stands on the line a task's sheet starts on. */
 :where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .agent-page {
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+/* The page's columns read across as one head, as a chat app's split view
+   does: the side panel beside it stands its rows on the views' row and the
+   thread's under it, so each hairline runs on through the columns. The line
+   naming a tab's task, under the strip, is as tall as the views' row, and
+   the tab's bar under it as tall as the thread's head (`PaneBar`), which is
+   that same height. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel {
+  --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  > .desktop-task
+  > .agent-page
+  ~ .side-panel
+  > .ui-tab-notice {
+  box-sizing: border-box;
+  min-height: var(--ui-pane-bar-height);
+  padding-block: 0;
 }
 
 /* A Manager's head is one block on one hairline, its views' bar's. */
@@ -2612,8 +2683,21 @@ body,
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
+/* The agents' row ends a column's inset short of the panel's hairline, as
+   the panel's tabs start a column's inset past it, rather than short of the
+   toggles the row once held at its end, which stand on the title's row now. */
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .task-tabs {
+  --ui-toolbar-end-at: var(--column-inset);
+}
+
 /* Note that the hairline down its start is drawn over its tab, as its own
-   box, because a tab paints its ground over the sheet's. */
+   box, because a tab paints its ground over the sheet's. It runs the sheet's
+   whole height, up through the title's row over the panel, which stands
+   outside the panel's box, so it starts that row's height above the box. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
@@ -2621,7 +2705,7 @@ body,
   > .side-panel::after {
   position: absolute;
   z-index: 1;
-  top: var(--frame-head-tabs-height);
+  top: calc(-1 * var(--frame-row-height));
   bottom: 0;
   left: 0;
   width: 1px;

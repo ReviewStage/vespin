@@ -7,7 +7,6 @@ import { routeFromHttpRouter } from "../../route-effect.js";
  * `/install.sh` onto (`function-rewrites.ts`), so its command names the
  * origin it was fetched from. The script's text is `install/install.sh`,
  * inlined into the function's bundle (`function-bundles.ts`); the logic lives
- * in `packages/service/src/agents/host-install-script-app.ts`, and this file
- * only hands the group to the route adaptor.
+ * in `packages/service/src/agents/host-install-script-app.ts`.
  */
 export default routeFromHttpRouter(hostInstallScriptApp(template));

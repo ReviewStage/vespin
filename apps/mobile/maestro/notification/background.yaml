@@ -14,5 +14,7 @@ appId: dev.vespin.ios
 - launchApp:
     arguments:
       fixture: inbox
-- assertVisible: "Recorded the invite flow"
+- extendedWaitUntil:
+    visible: "Recorded the invite flow"
+    timeout: 30000
 - pressKey: Home

@@ -175,8 +175,8 @@ export function useNamedTasks(
  * Whom a page reads tasks about: a member, whose tasks are those assigned to
  * or created by them, the creator read as `creatorIdOf` reads it, the owner
  * where the service names none, or a coding agent, a Manager say, whose tasks are
- * those it made; either way also the tasks `taskIds` names, those the
- * agents it lists work on.
+ * those it made and those under it as their Manager; either way also the
+ * tasks `taskIds` names, those the agents it lists work on.
  */
 export type TasksAbout =
   | { readonly userId: string; readonly taskIds: readonly string[] }
@@ -215,7 +215,11 @@ export function useTasksAbout(
     const about =
       userId === undefined
         ? held.where(({ task }) =>
-            or(inArray(task.id, [...taskIds]), eq(task.origin?.agentId, agentId)),
+            or(
+              inArray(task.id, [...taskIds]),
+              eq(task.origin?.agentId, agentId),
+              eq(task.manager?.agentId, agentId),
+            ),
           )
         : held.where(({ task }) =>
             or(
@@ -633,10 +637,7 @@ export interface TaskListRows {
 }
 
 /** What a reader by id reads of an agent: its task and what it is named by (`agentName`), which a step of its turn never moves. */
-export type NamedAgentRow = Pick<
-  ListedAgent,
-  "id" | "taskId" | "title" | "model" | "automationName"
->;
+type NamedAgentRow = Pick<ListedAgent, "id" | "taskId" | "title" | "model" | "automationName">;
 
 /** What a reader by id reads of an agent's row; none for no row. */
 function namedAgentOf(row: ListedAgent | undefined): NamedAgentRow | undefined {

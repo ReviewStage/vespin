@@ -3,6 +3,8 @@
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 # Note that Send is pressed only once it stands lit, so words the field
 # kept without telling the app fail at the press's step rather than later.
@@ -27,7 +29,8 @@ appId: dev.vespin.ios
 # tagged; a pick lights Send, which sends it with the note typed, and the
 # thread reads it answered at once: the options gone from the box and
 # standing at the head of the reply under "You", the pick checked and taking
-# no press, as the panel's answered card.
+# no press, as the panel's answered card, and the rule under the ask's
+# message counting that one reply.
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -45,6 +48,7 @@ appId: dev.vespin.ios
 - assertVisible: "Both, Recommended.*"
 - assertVisible: "The member who sent it"
 - assertNotVisible: "Add a note"
+- assertVisible: "1 reply"
 - waitForAnimationToEnd
 - takeScreenshot: answer-decide-sent
 
@@ -208,6 +212,27 @@ appId: dev.vespin.ios
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd
 - takeScreenshot: answer-do
+# Note that on a phone the box's head is drawn up at its middle until Mark
+# done stands above the composer's field, because on the folded Duo the
+# steps fill the head and Mark done stood at its foot under the field, where
+# Maestro counts it as shown and its tap pressed the field instead (#11718's
+# run 46789404860, light and dark).
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: "Mark done"
+              above:
+                id: "composer-field"
+          commands:
+            - swipe:
+                start: "50%, 78%"
+                end: "50%, 62%"
+                duration: 1000
 - tapOn: "Mark done"
 - assertVisible:
     text: "Mark done"

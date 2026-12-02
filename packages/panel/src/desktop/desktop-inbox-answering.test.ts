@@ -2101,6 +2101,11 @@ test("a teammate's open ask says on its marker that it waits on them, rather tha
   const pane = await mountThread(threadItem([askingMessage(EXPIRY_ASK)], { startedBy: TEAMMATE }));
   assert.deepEqual(subjectParts(pane), ["How long should invites last?"]);
   assert.equal(askMarker(pane), "Waiting on Charles Pan");
+  assert.equal(
+    pane.querySelector("[data-inbox-marker] [data-actor-ref]")?.getAttribute("data-kind"),
+    "person",
+    "the marker names them by their chip",
+  );
   act(() => openOptions(pane)[0]?.click());
   assert.equal(footWords(pane), "", "the box says nothing of what is sent");
 });

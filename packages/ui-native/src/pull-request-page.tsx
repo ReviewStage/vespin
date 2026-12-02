@@ -404,7 +404,7 @@ function HeadReviewers({ reviewers }: { readonly reviewers: readonly HeadReviewe
  * opened it and
  * when, by their face, and its reviewers' faces, each wearing where they
  * stand, as the panel's people line draws them, then its labels filled with their colors, scrolling
- * sideways where they run past the row, then where they may be changed
+ * sideways where they run past the row, one to a line past the accessibility sizes, then where they may be changed
  * "+ Reviewer" and "+ Label", each a menu, as the panel's pickers, then its branches on a line of
  * their own, the one it merges into first, and the lines it adds and
  * removes after them, as the panel's header counts them, then GitHub's sentence of
@@ -441,6 +441,10 @@ export function PullRequestHead({
       {BRANCH_ARROW}
     </Text>
   );
+
+  const labelChips = labels.map((label) => (
+    <LabelChip key={label.name} name={label.name} color={label.color} />
+  ));
 
   const pickerChips = pickers.map((picker) => (
     <FieldChip key={picker.label} label={picker.label} symbol={GLYPH.ADD} menu={picker.menu} />
@@ -521,13 +525,14 @@ export function PullRequestHead({
           <HeadReviewers reviewers={reviewers} />
         </HStack>
       )}
-      {labels.length === 0 ? null : (
+      {/* Note that past the accessibility sizes the labels stand one to a line, as the chips over them do, where a row scrolling sideways stood its second label cut at the page's edge. */}
+      {labels.length === 0 ? null : large ? (
+        <VStack alignment="leading" spacing={SPACE.TIGHT}>
+          {labelChips}
+        </VStack>
+      ) : (
         <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE.TIGHT}>
-            {labels.map((label) => (
-              <LabelChip key={label.name} name={label.name} color={label.color} />
-            ))}
-          </HStack>
+          <HStack spacing={SPACE.TIGHT}>{labelChips}</HStack>
         </ScrollView>
       )}
       {/* Note that the pickers stand together on a line of their own under who opened it and its labels, a plus before each word, as the panel's header stands "+ Reviewer" and "+ Label" after what they edit. */}

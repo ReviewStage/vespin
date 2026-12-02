@@ -1,6 +1,7 @@
 // inbox-answer.e2e.ts -- a member answers the agent's ask from the Inbox and the agent's next turn hears it.
 
 import { expect, test } from "../support/held-turn.js";
+import { openFromTasksPage } from "../support/tasks-page.js";
 
 const TASK_NAME = "Pick a color";
 
@@ -33,10 +34,7 @@ test("a member answers the agent's ask from the Inbox and the agent goes on", as
   expect(signedIn.taskId).toBeDefined();
 
   await page.goto("/app");
-  await page
-    .getByRole("navigation", { name: "My tasks" })
-    .getByRole("button", { name: new RegExp(`^${TASK_NAME}\\b`) })
-    .click();
+  await openFromTasksPage(page, TASK_NAME);
 
   const start = page.getByRole("region", { name: "New agent" });
   await start

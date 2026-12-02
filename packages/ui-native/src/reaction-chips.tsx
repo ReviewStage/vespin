@@ -3,17 +3,14 @@
 import { StyleSheet, Text, View } from "react-native";
 import { Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
-import { PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, MESSAGE_FOOT, PRESS_SIZE } from "./tokens/space.js";
 import { ROLE_SIZE } from "./tokens/type.js";
-
-/** A capsule's own height at the default text size, in points: a footnote line and its insets, its press reaching the least a target stands as past it. */
-const CHIP_HEIGHT = 28;
 
 /** How much of the accent a lit capsule's fill washes with, as two hex digits of alpha: a tenth, as `@repo/ui`'s `CHIP_LOOK.REACTION` washes it. */
 const LIT_WASH = "1a";
 
 /** The room a press reaches past a capsule above and below it, so a finger finds a target `PRESS_SIZE` tall. */
-const PRESS_REACH = (PRESS_SIZE - CHIP_HEIGHT) / 2;
+const PRESS_REACH = (PRESS_SIZE - MESSAGE_FOOT.CHIP_HEIGHT) / 2;
 
 /** What the row is heard as, as the panel's reaction row is named. */
 const REACTIONS_WORDS = "Reactions";
@@ -22,20 +19,20 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: SPACE.TIGHT + 2,
-    paddingTop: SPACE.TIGHT + 2,
+    gap: MESSAGE_FOOT.GAP,
+    paddingTop: MESSAGE_FOOT.GAP,
   },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: SPACE.TIGHT,
-    minHeight: CHIP_HEIGHT,
-    paddingHorizontal: SPACE.ROW - 2,
-    borderRadius: CHIP_HEIGHT / 2,
+    gap: GLYPH_GAP.COMPACT,
+    minHeight: MESSAGE_FOOT.CHIP_HEIGHT,
+    paddingHorizontal: MESSAGE_FOOT.CHIP_INSET,
+    borderRadius: MESSAGE_FOOT.CHIP_HEIGHT / 2,
     borderWidth: StyleSheet.hairlineWidth,
   },
   emoji: { fontSize: ROLE_SIZE.ROW_LINE },
-  count: { fontSize: ROLE_SIZE.TIME, fontVariant: ["tabular-nums"], fontWeight: "500" },
+  count: { fontSize: ROLE_SIZE.ROW_LINE, fontVariant: ["tabular-nums"], fontWeight: "600" },
 });
 
 /** One reaction as its capsule draws it: what tells it apart, its emoji, how many gave it, what it is heard as, and whether the reader gave it. */
@@ -50,10 +47,11 @@ export interface ReactionChipLook {
 /**
  * A message's reactions as the panel's `ReactionRow` stands them under its
  * words, each capsule `@repo/ui`'s `ReactionChip` in its reaction look
- * (`CHIP_LOOK.REACTION`): one to each kind, in the order given, its emoji
- * then its count, on the chip's fill inside a hairline with its count
- * muted, or lit, its edge and count in the accent over a soft tint of it,
- * where the reader gave it. Each is one button, heard as who gave it
+ * (`CHIP_LOOK.REACTION`), at round 4's sizes (`MESSAGE_FOOT`): one to each
+ * kind, in the order given, its emoji then its count in the subheadline
+ * style, on the chip's fill inside a hairline with its count in the ink, or
+ * lit, its edge and count in the accent over a soft tint of it, where the
+ * reader gave it. Each is one button, heard as who gave it
  * (`chatReactionWords`) and as selected where the reader did; a press hands
  * its key on, which gives the reader's own or takes it back, and a long
  * press hands it to `onHold`, which says who gave it, as the panel's card
@@ -97,10 +95,7 @@ export function ReactionChips({
             {reaction.emoji}
           </Text>
           <Text
-            style={[
-              styles.count,
-              { color: reaction.reacted ? colors.ACCENT_TEXT : colors.TEXT_MUTED },
-            ]}
+            style={[styles.count, { color: reaction.reacted ? colors.ACCENT_TEXT : colors.TEXT }]}
             accessible={false}
           >
             {reaction.count}

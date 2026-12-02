@@ -17,7 +17,8 @@
  * in (`AgentListRow`), and the pull requests they opened, each in a task
  * row's anatomy, opening in its Pull
  * request tab. The second lists its open tasks and those done this week,
- * each the Tasks page's own row (`RecentTasks`). A section with nothing to
+ * the tasks under it as their Manager among those it made and its agents
+ * work on, each the Tasks page's own row (`RecentTasks`). A section with nothing to
  * list stands nowhere, and a list longer than its cap shows its first rows
  * and the rest on a press (`ShowMoreRow`).
  */
@@ -447,7 +448,7 @@ export function ManagerOverview({
   const liveAgents = useAgentsStartedBy(tasks.agentsCarried, { agentId: manager.id });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
-  // The tasks its agents work on and those it made, of the listed workspace, as the sidebar lists them.
+  // The tasks under it, those its agents work on, and those it made, of the listed workspace, as the sidebar lists them.
   const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
     agentId: manager.id,
     taskIds: workedOn,
