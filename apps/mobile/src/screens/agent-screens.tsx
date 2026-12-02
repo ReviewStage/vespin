@@ -1047,7 +1047,6 @@ const AgentConversation = memo(function AgentConversation({
 
   const chatSending = chatPage?.sending;
 
-  // The reader's lines on their way from this phone, by the id each is drawn under, whose landing alone brings the end into view.
   const ownSending = useMemo(
     () =>
       new Set(

@@ -215,7 +215,6 @@ function seamLayers(options: MobileHostOptions) {
       ? Layer.empty
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     Layer.succeed(PlatformScreensInProcess, true),
-    // The transcript and the Manager's chat draw their gaps where they stand (`AgentTranscript`'s `gaps`).
     Layer.succeed(DrawsGaps, true),
   );
 }

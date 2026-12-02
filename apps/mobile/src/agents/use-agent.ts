@@ -940,13 +940,11 @@ function useOlderReads<Before extends string | number>(
   };
 }
 
-/** How each gap's read stands, by where it is read below, for the agent whose transcript or chat they are; none read yet. */
 interface GapAsks {
   readonly agentId: string;
   readonly asked: ReadonlyMap<GapCursor, GapAsked>;
 }
 
-/** How a gap's read stands once asked: out, refused, or answered, after which the gap is read again only once its cursor moves or Try again asks. */
 const GAP_ASKED = {
   READING: "reading",
   FAILED: "failed",
@@ -955,14 +953,6 @@ const GAP_ASKED = {
 
 type GapAsked = (typeof GAP_ASKED)[keyof typeof GAP_ASKED];
 
-/**
- * The reads of a log's gaps (`AppTranscript.gaps`, `AppManagerChat.gaps`),
- * each by where its next page is read below, through the same read as an
- * older page, which the host lays inside the gap it names (`withGapPage`).
- * Note that a gap is read once for each cursor it stands at, since the
- * host moves its cursor as a page lands inside it, and again only on Try
- * again where a read was refused.
- */
 function useGapReads(
   agentId: string,
   ask: (before: GapCursor) => Promise<AgentTranscriptOlderAnswer>,
@@ -1021,7 +1011,6 @@ function useGapReads(
   );
 }
 
-/** The reads of an agent's transcript's gaps, or a worker's under the call that started it. */
 export function useTranscriptGaps(agentId: string, callId?: string): GapReads {
   const acts = useHostActs();
 
@@ -1037,7 +1026,6 @@ export function useTranscriptGaps(agentId: string, callId?: string): GapReads {
   return useGapReads(agentId, ask, "Earlier messages of the transcript");
 }
 
-/** The reads of a Manager's chat's gaps, each read before the oldest message held over it. */
 export function useChatGaps(agentId: string): GapReads {
   const acts = useHostActs();
 

@@ -411,7 +411,6 @@ export function ManagerThread({
 
   const sending = chatPage?.sending;
 
-  // The reader's replies on their way from this phone, by the key each is drawn under, whose landing alone brings the end into view.
   const ownSending = useMemo(
     () => new Set((sending ?? []).map((line) => line.clientKey)),
     [sending],
