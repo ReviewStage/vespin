@@ -11,35 +11,6 @@ import { GAP, Inline, Stack } from "../layout/layout.js";
 import { TEXT_FONT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { TextField } from "../text-field/text-field.js";
 
-/**
- * approval-actions.tsx -- the answers to a tool call an agent holds for a member: Allow, Always allow, and Deny, under the call's row.
- *
- * A held call is drawn as the call's own row, open while it waits so what
- * it would do stands above these, and says it waits; these are the presses
- * that answer it, the window's own buttons as an ask to run a command
- * draws them (`CommandAsk`), wrapping onto a second line where the column
- * is narrow. Allow, in the accent, lets this call through; Always allow,
- * outlined, lets every call like it through while the agent's runner runs,
- * or, where the owner names the command it keeps (`command`), every command
- * starting with those words for every agent of the member's, the command
- * drawn monospace in the press or on a muted line under the presses as
- * `commandPlace` chooses; Deny, outlined as Always allow is, so the presses
- * read as one set however they wrap, opens one field in their place for the
- * words that tell the agent why, optional and held to the bound its owner
- * names, with Deny to send it and Cancel to close it again, Enter denying
- * and Escape canceling. An owner that writes to its agent in a box of its own draws
- * that field itself (`note`), so the words to the agent are written as
- * every other message to it is; a plain text field stands where it does
- * not. They ask nothing of their place, so a dock over a composer can draw
- * them as well.
- *
- * While an answer is out (`answering`) its press stands busy and the
- * others take nothing, and a failure to send it says why under them
- * (`error`), the answers offered again. Once the call is answered its owner
- * draws them no longer: the row itself says how it came out.
- */
-
-/** The answers the presses give, which the one out names while its answer is. */
 export const APPROVAL_ACTION = {
   ALLOW: "allow",
   ALLOW_FOR_AGENT: "allow_for_agent",
@@ -48,7 +19,6 @@ export const APPROVAL_ACTION = {
 
 export type ApprovalAction = (typeof APPROVAL_ACTION)[keyof typeof APPROVAL_ACTION];
 
-/** What the denial's field and its presses say, wherever its field is drawn. */
 export const DENY_NOTE_WORDS = {
   DENY: APPROVAL_PRESS_WORDS.DENY,
   DENYING: APPROVAL_PRESS_WORDS.DENYING,
@@ -57,7 +27,6 @@ export const DENY_NOTE_WORDS = {
   PLACEHOLDER: DENY_WHY_WORDS.PLACEHOLDER,
 } as const;
 
-/** Where Always allow names the command it keeps: in its press, or on a muted line under the presses. */
 export const APPROVAL_COMMAND_PLACE = {
   IN_PRESS: "in-press",
   UNDER: "under",
@@ -66,7 +35,6 @@ export const APPROVAL_COMMAND_PLACE = {
 export type ApprovalCommandPlace =
   (typeof APPROVAL_COMMAND_PLACE)[keyof typeof APPROVAL_COMMAND_PLACE];
 
-/** The presses' words. */
 const WORDS = {
   ALLOW: APPROVAL_PRESS_WORDS.ALLOW,
   ALLOW_FOR_AGENT: APPROVAL_PRESS_WORDS.ALLOW_FOR_AGENT,
@@ -74,19 +42,13 @@ const WORDS = {
   ...DENY_NOTE_WORDS,
 } as const;
 
-/** What the denial's field is handed, by `ApprovalActions` or by an owner drawing its own (`note`). */
 export interface DenyNoteDoors {
-  /** Whether the denial is on its way, which holds the field and its presses. */
   readonly busy: boolean;
-  /** The most characters the words take; no bound where none is named. */
   readonly maxLength: number | undefined;
-  /** Denies the call, with the words where some were written. */
   readonly onDeny: (message: string | undefined) => void;
-  /** Closes the field, the answers offered again. */
   readonly onCancel: () => void;
 }
 
-/** A command's words in the monospace face, at the size of the words around it. */
 function CommandWords({
   variant,
   children,
@@ -101,7 +63,6 @@ function CommandWords({
   );
 }
 
-/** The denial's field, with Deny and Cancel after it. */
 function DenyNote({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
   const [words, setWords] = useState("");
 
@@ -152,19 +113,12 @@ export function ApprovalActions({
   commandPlace = APPROVAL_COMMAND_PLACE.IN_PRESS,
   onAnswer,
 }: {
-  /** The answer that is out, whose press stands busy while the others take nothing; none while none is. */
   answering?: ApprovalAction | undefined;
-  /** Why the last answer did not go, said under the presses; none while nothing went wrong. */
   error?: ShownError | undefined;
-  /** The most characters a denial's words take, which its field stops at; no bound where none is named. */
   noteMaxLength?: number | undefined;
-  /** Draws the denial's field the owner writes to its agent in; a plain text field where none is given. */
   note?: ((doors: DenyNoteDoors) => ReactNode) | undefined;
-  /** The command Always allow keeps for every agent of the member's, as it reads (`pnpm test *`); none where it lasts for the agent's session alone. */
   command?: string | undefined;
-  /** Where the command is named: in Always allow's press, or on a muted line under the presses. */
   commandPlace?: ApprovalCommandPlace | undefined;
-  /** Answers the call, a denial with its words where it has some. */
   onAnswer: (action: ApprovalAction, message?: string) => void;
 }): React.JSX.Element {
   const [denying, setDenying] = useState(false);

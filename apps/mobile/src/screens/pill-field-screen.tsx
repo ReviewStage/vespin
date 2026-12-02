@@ -1,5 +1,3 @@
-// pill-field-screen.tsx -- the pill field's scratch page: the field laid in with a mention of every kind and a picture's and a file's marker, the acts that put a pill in, and the Markdown it writes, so a flow shoots the field and its value side by side; and under them a description edited as rich text with the Markdown it saves.
-
 import { nextPictureName } from "@repo/features/file-marker";
 import { filePill, mentionPill } from "@repo/features/pill-words";
 import {
@@ -20,13 +18,10 @@ import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useOpenLink } from "../open-link.js";
 
-/** The repository the page's mentions read GitHub pages against. */
 const REPOSITORY = "ReviewStage/vespin";
 
-/** The person a press of Mention puts in, as an `@` pick does. */
 const PICKED = { name: "Ada Lovelace", target: "https://vespin.dev/stage/person/u-ada" } as const;
 
-/** The words the page opens on: a mention of every kind the panel writes, a picture's marker, and a file's. */
 const LAID_IN = [
   "Ask [@Dean Stratakos](https://vespin.dev/stage/person/u-dean) and",
   "[@Fix the refresh](https://vespin.dev/stage/agent/a-refresh) about [@iOS app](https://vespin.dev/stage/task/t-ios),",
@@ -36,7 +31,6 @@ const LAID_IN = [
   "[@Nov 20, 2026](mention://date/2026-11-20). See [Picture 1] and [File: spec.pdf].",
 ].join(" ");
 
-/** The description the rich field opens on: each block it draws with no syntax, and a table and a diagram it stands as cards. */
 const DESCRIPTION = [
   "# Teammate invitations",
   "",
@@ -70,7 +64,6 @@ const DESCRIPTION = [
   "",
 ].join("\n");
 
-/** What the page's acts say. */
 const WORDS = {
   PLACEHOLDER: "Message",
   MENTION: "Mention Ada",
@@ -98,10 +91,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
 });
 
-/** The shortest fence Markdown reads, which a longer run of backticks in the words would close early. */
 const FENCE_LEAST = 3;
 
-/** The value as a fenced block, so the page shows the very Markdown the field writes, its fence longer than any run of backticks in it. */
 function fenced(value: string): string {
   const longest = Math.max(0, ...(value.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(FENCE_LEAST, longest + 1));
@@ -109,13 +100,6 @@ function fenced(value: string): string {
   return [fence, value, fence].join("\n");
 }
 
-/**
- * The pill field on its own, laid in with every pill it draws: the field,
- * Mention (which puts Ada in place of the `@` word the caret stands in, or at
- * the caret, as a pick from the `@` offer does), Attach (a picture's marker at
- * the caret, as a picture attached from the composer's + will), Clear, and
- * under them the Markdown the field writes.
- */
 export function PillFieldScreen() {
   const colors = useColors();
   const openLink = useOpenLink();
@@ -137,10 +121,8 @@ export function PillFieldScreen() {
     <ScrollView
       style={{ backgroundColor: colors.GROUND }}
       contentContainerStyle={styles.page}
-      // Note that the page starts under the stack's bar, as UIKit insets a scroller under a translucent bar, since React Native's scroller insets nothing by default and the field stood under the bar.
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
-      // Note that a drag lowers the keyboard, as a sheet's page does, so a field the keyboard stood over can be reached again without another field keeping it.
       keyboardDismissMode="on-drag"
     >
       <View style={[styles.field, { borderColor: colors.CHIP_EDGE }]}>

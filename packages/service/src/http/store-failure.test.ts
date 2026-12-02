@@ -1,7 +1,3 @@
-/**
- * store-failure.test.ts -- a failure among others is written down only where it is the store's.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
@@ -10,7 +6,6 @@ import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { HOSTED_REFUSAL } from "./http-effect.js";
 import { logStoreFailureAmong } from "./store-failure.js";
 
-/** Every line logged while the effect runs. */
 function logging(logged: string[]) {
   return Effect.provide(
     Logger.layer([

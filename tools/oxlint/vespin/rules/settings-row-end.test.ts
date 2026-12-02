@@ -27,14 +27,12 @@ function panel(code: string): { code: string; filename: string } {
 
 tester.run("settings-row-end", settingsRowEndRule, {
   valid: [
-    // A row's glyphs in its end, beside the controls that may drop.
     panel(
       "function A() { return <SettingsRow label={L} end={() => <MoreButton thing={T} />}>{() => <Button>Connect</Button>}</SettingsRow>; }",
     ),
     panel(
       "function A() { return <MenuRow thing={T} actions={[]} row={{ label: L, control: <Button>Copy link</Button>, end: <SettingsRowActSlot /> }} />; }",
     ),
-    // A test draws what it checks.
     {
       code: "function A() { return <SettingsRow label={L}>{() => <IconButton label={L} />}</SettingsRow>; }",
       filename: TEST_FILE,
