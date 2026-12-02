@@ -4,12 +4,6 @@ import { test } from "vitest";
 import { editsInPlace } from "./agent-rewind-model.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 
-/**
- * agent-rewind-model.test.ts -- which of a person's lines offer Edit by what
- * they are, as the panel's tab and the iOS app's agent page both read it.
- */
-
-/** A line of the member's, its words its id, carrying the metadata given. */
 function line(
   words: string,
   metadata?: AgentTranscriptMessage["metadata"],
