@@ -85,6 +85,7 @@
           "apps/mobile/src/stack-column-bar.tsx",
           "apps/mobile/src/surface-open.ts",
           "apps/mobile/src/tab-",
+          "packages/host/src/fixture-stage.ts",
           "packages/ui-native/src/dock-chips.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
@@ -98,6 +99,10 @@
     ]
   },
   "areas": [
+    {
+      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
+      "flows": ["agent", "page-comment"]
+    },
     {
       "paths": [
         "*.md",
