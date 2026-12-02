@@ -161,6 +161,22 @@ simulator_has_island() {
         ' "$1"
 }
 
+# Prints whether the simulator `$1` turns the app with the device, read from
+# its device type as `simulator_has_island` reads it: `false` for the iPhone
+# Duo, whose folded window stood the app upright on its side while XCTest
+# read the screen as turned, so a flow found nothing past the upright
+# window's 466 pt (new-task-landscape, run 46859525145); else `true`.
+simulator_rotates() {
+    xcrun simctl list devices --json |
+        node -e '
+          const udid = process.argv[1];
+          const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+          const found = Object.values(devices).flat().find((device) => device.udid === udid);
+          const type = found?.deviceTypeIdentifier ?? "";
+          process.stdout.write(String(!/Duo/.test(type)));
+        ' "$1"
+}
+
 # The simulator under test is shut down however the run ends, a failed boot
 # or install included, so no simulator is left running on a shared Mac.
 udid=""
@@ -264,6 +280,7 @@ run_maestro() {
         --config "$APP_DIRECTORY/maestro/config.yaml" \
         --env "FLOATING_TABS=$floating_tabs" \
         --env "DYNAMIC_ISLAND=$dynamic_island" \
+        --env "ROTATES=$rotates" \
         --test-output-dir "$2" \
         --debug-output "$2/debug" \
         --flatten-debug-output \
@@ -338,6 +355,7 @@ run_suite() {
             ${config[@]+"${config[@]}"} \
             --env "FLOATING_TABS=$floating_tabs" \
             --env "DYNAMIC_ISLAND=$dynamic_island" \
+            --env "ROTATES=$rotates" \
             --test-output-dir "$2" \
             --debug-output "$2/debug" \
             --flatten-debug-output \
@@ -656,6 +674,9 @@ for name in "$@"; do
     # A Live Activity's island presentations draw only on an iPhone with a
     # Dynamic Island (`maestro/live-activity.yaml`).
     dynamic_island=$(simulator_has_island "$udid")
+    # Whether the app turns with the device, which the folded Duo's does not
+    # (`maestro/new-task-landscape.yaml`).
+    rotates=$(simulator_rotates "$udid")
     device_output="$output/$slug"
     mkdir -p "$device_output"
     echo "==> $name ($udid)"
