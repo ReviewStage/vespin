@@ -222,7 +222,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -4115,18 +4115,6 @@ function useViewMenu(read: ReadListing): BarMenu {
   );
 }
 
-/** Whether the calling screen has stood in front, from the first time it does on. */
-function useShownOnce(): boolean {
-  const focused = useIsFocused();
-  const [shown, setShown] = useState(focused);
-
-  useEffect(() => {
-    if (focused) setShown(true);
-  }, [focused]);
-
-  return shown || focused;
-}
-
 /** The list screens' state, held by the tab's root screen above its two layouts. */
 type TasksScreenState = ReturnType<typeof useTasksScreen>;
 
@@ -4145,14 +4133,12 @@ function TasksStackList({
   const switcher = useWorkspaceSwitcher();
   const compose = useComposeAction();
   const tasksTitle = useTasksTitle();
-  const largeTitle = useShownOnce();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
 
-  // Note that the large title stands only once Home was first shown, because Home is the first tab, whose bar the tab bar lays out at launch, before Home stands in front or is named, and iOS left that large title blank for good (large-titles, runs 46872240177 and 46927654981); turned on in front, it is laid out anew with its words, as the Inbox's stands again after Select mode.
   return (
     <>
-      <Stack.Screen options={{ title: tasksTitle, headerLargeTitleEnabled: largeTitle }}>
+      <Stack.Screen options={{ title: tasksTitle }}>
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}

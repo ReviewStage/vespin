@@ -19,6 +19,37 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
+      # TEMPORARY, dropped before merge (#11724): a recording of the launch
+      # onto Activity, the first switch to Home, then away to Activity and
+      # back, read frame by frame for whether Home's large title stands from
+      # its first frame or comes in blank, inline, or late. It asserts
+      # nothing, so it records whatever stands.
+      - startRecording: home-large-title
+      - launchApp:
+          clearState: true
+          arguments:
+            fixture: inbox
+            longLists: "true"
+      - extendedWaitUntil:
+          visible:
+            id: "home-tab"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Recorded the invite flow"
+          timeout: 30000
+      - tapOn:
+          id: "home-tab"
+      - extendedWaitUntil:
+          visible: "Automations"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "activity-tab"
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "home-tab"
+      - waitForAnimationToEnd
+      - stopRecording
       # Launched on the host's Inbox fixture, as `inbox.yaml` is, so the
       # list holds the fixture's threads and no server is reached, with
       # automations enough to scroll.
