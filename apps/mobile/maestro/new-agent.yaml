@@ -51,7 +51,10 @@ appId: dev.vespin.ios
 # then the catalog, each model once under its harness, by the panel's name
 # for it ("Sonnet 5.5"); a pick keeps the effort it lists nearest the one
 # shown. Done closes the sheet; a regular window presents it as a popover
-# from the capsule, with no Done, which a tap off it closes.
+# from the capsule, with no Done, which a tap off it closes. Note that the
+# sheet's rows stand in the accessibility tree only because New agent is
+# pushed as an agent's page is: presented full screen, its container stayed
+# accessibility-modal under the sheet, which hid the sheet, Effort and all.
 - tapOn: "Opus 5.5.*"
 - assertVisible: "Effort"
 - assertVisible: ".*Sonnet 5.5"
