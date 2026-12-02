@@ -5,12 +5,16 @@ import {
   pullRequestChaptersOfLive,
   sameGenerator,
 } from "@repo/features/pull-request-chapters-live";
-import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
+import {
+  type PullRequestChaptersAnswer,
+  pullRequestChaptersAnswerSchema,
+} from "@repo/features/pull-request-chapters-wire";
 import { Effect, Option, type Scope } from "effect";
 import { type AppRepositoryPullRequestHeld, NO_KEYS_HELD } from "./app-state.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
-import type { RepositoryPullRequestKey } from "./pull-request-parts.js";
+import { keptKeyOf, type RepositoryPullRequestKey } from "./pull-request-parts.js";
 
 /**
  * chapters-follow.ts -- each pull request's chapters the windows hold, by its repository and number, followed over the service's held poll and told whole on their app-state slice.
@@ -24,7 +28,8 @@ import type { RepositoryPullRequestKey } from "./pull-request-parts.js";
  * answers whether the reader can generate chapters, and on what, beside the
  * rows on every answer, since it comes from the reader's own keys, which no
  * statement reads, so the follow draws it anew from each answer rather than
- * only the first.
+ * only the first. Their last answer is kept on the account's disk across
+ * a launch (`held-kept.ts`), so a tab opened after one draws them at once.
  */
 
 /** A read the service did not answer, as the client and the gate tell it. */
@@ -45,6 +50,26 @@ export interface ChaptersFollowDependencies {
   /** Whether the account gate stands open, so a follow may read. */
   readonly gate: () => boolean;
   readonly tell: (held: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>) => void;
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`); none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+}
+
+/** How many pull requests' chapters are kept across a launch, those opened most recently. */
+const KEPT_CHAPTERS = 20;
+
+/** Each pull request's chapters kept in `store` across a launch, whole, by its workspace, repository, and number. */
+function keptChapters(
+  store: HeldKeptStore,
+): HeldKept<RepositoryPullRequestKey, PullRequestChaptersAnswer> {
+  return keptHeld(store, {
+    read: "pullRequestChapters",
+    version: 1,
+    entries: KEPT_CHAPTERS,
+    keyOf: keptKeyOf,
+    schema: pullRequestChaptersAnswerSchema,
+    keptOf: (answer: PullRequestChaptersAnswer) => answer,
+    rowsOf: (answer): PullRequestChaptersAnswer => answer,
+  });
 }
 
 /**
@@ -117,5 +142,6 @@ export function heldRepositoryChapters(
     gate: dependencies.gate,
     follow: (key, answers) => followChapters(dependencies, key, answers),
     tell: dependencies.tell,
+    kept: dependencies.held === undefined ? undefined : keptChapters(dependencies.held),
   });
 }

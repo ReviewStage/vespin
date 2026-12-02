@@ -70,3 +70,22 @@ export function heldRead<Rows>(read: AppHostRead<Rows> | undefined): HeldRead<Ro
 export function heldValue<Value>(read: HeldRead<Value>): Value | undefined {
   return "value" in read ? read.value : undefined;
 }
+
+/** A held read of an answer view (`answerView`): the answer it holds, or why it holds none. */
+export type HeldAnswer<View> = HeldRead<Exclude<View, { readonly failure: unknown }>>;
+
+/**
+ * What a held read of an answer view stands as to a screen: its answer, kept
+ * or live, wherever it holds one; never read, failed, where the read holds
+ * the service's failure in its place. Note that a fetch lays a failure only
+ * where no answer stood before it (`keptOver`), so a failure held is a read
+ * that never answered, the one state a screen offers Try again on.
+ */
+export function heldAnswer<View extends object>(read: HeldRead<View>): HeldAnswer<View> {
+  if (!("value" in read)) return read;
+
+  if ("failure" in read.value) return NEVER_FAILED;
+
+  // SAFETY: an answer view is its answer or a failure, and the failure was ruled out above.
+  return read as HeldAnswer<View>;
+}

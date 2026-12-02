@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import type { AppHostRead } from "./app-state.js";
-import { HELD_STANDING, heldRead } from "./held-read.js";
+import { HELD_STANDING, heldAnswer, heldRead } from "./held-read.js";
 
 const KEPT_ROWS = ["kept"];
 const LIVE_ROWS = ["live"];
@@ -33,5 +33,28 @@ it.each<{
     assert.equal(held.standing, standing);
     assert.deepEqual("value" in held ? held.value : undefined, value);
     assert.deepEqual("cause" in held ? held.cause : undefined, cause);
+  },
+);
+
+/** An answer view as a fetch holds it: the answer, or the service's failure in its place. */
+type View = { readonly title: string } | { readonly failure: string };
+
+const ANSWER = { title: "Send the invite once" };
+
+it.each<{
+  readonly read: AppHostRead<View>;
+  readonly standing: string;
+  readonly value?: View;
+}>([
+  { read: { rows: { failure: "unanswered" } }, standing: HELD_STANDING.NEVER_FAILED },
+  { read: { rows: ANSWER, kept: true }, standing: HELD_STANDING.KEPT, value: ANSWER },
+  { read: { failed: true }, standing: HELD_STANDING.NEVER_FAILED },
+])(
+  "a held answer $read stands as $standing, a failure held in its place as never answered",
+  ({ read, standing, value }) => {
+    const held = heldAnswer(heldRead(read));
+
+    assert.equal(held.standing, standing);
+    assert.deepEqual("value" in held ? held.value : undefined, value);
   },
 );

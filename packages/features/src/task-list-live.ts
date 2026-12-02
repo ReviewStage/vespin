@@ -642,7 +642,7 @@ function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */
-function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
+export function pullRequestsOfRow(row: AgentLiveRow): readonly AgentPullRequest[] {
   if (row.pullRequests !== undefined) return row.pullRequests;
 
   return row.published === null ? [] : [row.published];

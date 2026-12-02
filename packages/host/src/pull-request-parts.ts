@@ -26,7 +26,10 @@
  * together as that moves; its viewed marks as the head GitHub names moves
  * too; and its pickers' options on focus and Try again alone. A follow the
  * service refused for good, a workspace the reader is no member of, stops,
- * and its parts are asked again on focus and Try again alone.
+ * and its parts are asked again on focus and Try again alone. The pull
+ * request, its checks, and its conversation keep their last answer on the
+ * account's disk across a launch (`keptParts`, `held-kept.ts`), so a tab
+ * opened after one draws them at once while they are asked again.
  */
 
 import {
@@ -34,7 +37,13 @@ import {
   PULL_REQUEST_PART,
   type PullRequestPart,
 } from "@repo/features/agent-view";
-import type { AgentPullRequest, ListedAgent } from "@repo/features/agent-wire";
+import {
+  type AgentPullRequest,
+  agentOverviewChecksAnswerSchema,
+  agentOverviewConversationAnswerSchema,
+  agentOverviewPullRequestAnswerSchema,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   type PullRequestMoved,
@@ -52,9 +61,25 @@ import type {
   RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import type { ListedPullRequest } from "@repo/features/task-wire";
-import { Data, Effect, Equal, FiberMap, MutableHashMap, Option, type Scope, Stream } from "effect";
+import {
+  Data,
+  Effect,
+  Equal,
+  FiberMap,
+  MutableHashMap,
+  Option,
+  type Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import { type AppHeldById, type AppRepositoryPullRequestParts, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldFetch, heldFetch } from "./held-fetch.js";
+import {
+  HELD_KEPT_CHARACTERS_EACH,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+} from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 import type { WindowFocus } from "./window-focus.js";
@@ -165,6 +190,8 @@ export interface RepositoryPullRequestPartsDependencies {
     /** The account signed in, which every seal names; none while nobody is. */
     readonly accountId: () => string | undefined;
   };
+  /** Where the account keeps its held reads' last answers across a launch (`LocalCopy.held`); none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
   /** How each part's slice is told, whole, each time any of its keys moves. */
   readonly tell: {
     readonly [Slice in keyof AppRepositoryPullRequestParts]: (
@@ -213,6 +240,111 @@ function keptOver<Answer extends object>(
   if (!("failure" in answer)) return Option.some(answer);
 
   return held !== undefined && !("failure" in held) ? Option.none() : Option.some(answer);
+}
+
+/** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
+const KEPT_PULL_REQUESTS = 20;
+
+/** The room a kept conversation's entries may fill, short of a kept answer's, for what stands beside them. */
+const KEPT_ENTRIES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 16 * 1024;
+
+/** An answer view's answer, the failure ruled out. */
+type Answered<View> = Exclude<View, { readonly failure: unknown }>;
+
+/** Where a pull request's kept read stands in the store (`held-kept.ts`): its workspace, repository, and number, as one JSON key. */
+export function keptKeyOf(key: RepositoryPullRequestKey): string {
+  return JSON.stringify([key.workspaceId, key.repository, key.number]);
+}
+
+/** Whether `view` holds an answer rather than a failure. */
+function isAnswered<View extends object>(view: View): view is Answered<View> {
+  return !("failure" in view);
+}
+
+/**
+ * One part of each pull request kept in `store` under `read`: its answer
+ * as `keptOf` trims it, never a failure, which stands only for the session
+ * it failed in, so a part that never answered is asked as before.
+ */
+function keptPart<View extends object>(
+  store: HeldKeptStore,
+  read: string,
+  schema: Schema.Codec<Answered<View>, unknown>,
+  keptOf: (answer: Answered<View>) => Answered<View> = (answer) => answer,
+): HeldKept<RepositoryPullRequestKey, View> {
+  const kept = keptHeld(store, {
+    read,
+    version: 1,
+    entries: KEPT_PULL_REQUESTS,
+    keyOf: keptKeyOf,
+    schema,
+    keptOf,
+    rowsOf: (answer: Answered<View>) => answer,
+  });
+
+  return {
+    loaded: kept.loaded,
+    keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
+  };
+}
+
+/**
+ * What a conversation keeps across a launch: its newest entries that fit a
+ * kept answer's room, those left out counted among the earlier ones left on
+ * GitHub, as the service counts those past its own bound. Note that each
+ * entry is measured alone, from the newest back, as a transcript's messages
+ * are.
+ */
+function keptConversation<Answer extends typeof agentOverviewConversationAnswerSchema.Type>(
+  answer: Answer,
+): Answer {
+  const { pullRequest } = answer;
+
+  if (pullRequest === null) return answer;
+  const { conversation } = pullRequest;
+  let room = KEPT_ENTRIES_CHARACTERS;
+  let from = conversation.length;
+
+  while (from > 0) {
+    const size = JSON.stringify(conversation[from - 1]).length;
+
+    if (size > room) break;
+    room -= size;
+    from -= 1;
+  }
+
+  if (from === 0) return answer;
+
+  return {
+    ...answer,
+    pullRequest: {
+      ...pullRequest,
+      conversation: conversation.slice(from),
+      earlier: pullRequest.earlier + from,
+    },
+  };
+}
+
+/** The parts a Pull request tab draws first kept in `store` across a launch: the pull request, its checks, and its conversation. */
+function keptParts(store: HeldKeptStore) {
+  return {
+    pullRequest: keptPart<RepositoryOverviewPullRequestAnswerView>(
+      store,
+      "pullRequest",
+      agentOverviewPullRequestAnswerSchema,
+    ),
+    checks: keptPart<RepositoryOverviewChecksAnswerView>(
+      store,
+      "pullRequestChecks",
+      agentOverviewChecksAnswerSchema,
+    ),
+    conversation: keptPart<RepositoryOverviewConversationAnswerView>(
+      store,
+      "pullRequestConversation",
+      agentOverviewConversationAnswerSchema,
+      keptConversation,
+    ),
+  };
 }
 
 /** Whether the list says a pull request moved: its state, checks, merge queue, or head. */
@@ -358,6 +490,7 @@ export function repositoryPullRequestParts(
 ): Effect.Effect<PullRequestParts<RepositoryPullRequestPartParams>, never, Scope.Scope> {
   return Effect.gen(function* () {
     const { gate, focus, ask, tell } = dependencies;
+    const kept = dependencies.held === undefined ? undefined : keptParts(dependencies.held);
 
     const pullRequest = yield* heldFetch<
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
@@ -368,6 +501,7 @@ export function repositoryPullRequestParts(
       gate,
       focus,
       fetch: (key, held) => Effect.map(ask.pullRequest(key), (answer) => keptOver(answer, held)),
+      kept: kept?.pullRequest,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
     });
 
@@ -380,6 +514,7 @@ export function repositoryPullRequestParts(
       gate,
       focus,
       fetch: (key, held) => Effect.map(ask.checks(key), (answer) => keptOver(answer, held)),
+      kept: kept?.checks,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
 
@@ -392,6 +527,7 @@ export function repositoryPullRequestParts(
       gate,
       focus,
       fetch: (key, held) => Effect.map(ask.conversation(key), (answer) => keptOver(answer, held)),
+      kept: kept?.conversation,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
     });
 
