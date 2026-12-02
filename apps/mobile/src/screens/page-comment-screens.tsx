@@ -279,7 +279,7 @@ export function PageThreadsScreen() {
                 now={now}
                 agents={agents}
                 pictureOf={pictureOf}
-                onSettle={settle}
+                onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
               />
             )}
           </RowForEach>

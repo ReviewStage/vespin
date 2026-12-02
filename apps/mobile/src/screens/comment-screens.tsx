@@ -633,6 +633,8 @@ function CommentThread({
           <Stack.Toolbar.Button
             icon={glyphSymbol(threadOpen(thread) ? GLYPH.CHECK : GLYPH.RESTORE)}
             accessibilityLabel={threadOpen(thread) ? WORDS.RESOLVE : WORDS.REOPEN}
+            // Note that Resolve and Reopen wait while the thread is only what the phone kept, since whether it stands open is the service's to say; a reply never waits.
+            disabled={comments.standing === HELD_STANDING.KEPT}
             onPress={() => settle(thread)}
           >
             {threadOpen(thread) ? WORDS.RESOLVE : WORDS.REOPEN}

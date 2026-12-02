@@ -567,8 +567,6 @@ export interface HeldBudget {
 export interface HeldRows<Key, Rows> {
   /** The rows `key` holds on the slice now; none where its read has not answered, or nobody holds it. */
   readonly rowsOf: (key: Key) => Rows | undefined;
-  /** Whether `key`'s rows are still the answer kept from an earlier launch (`heldSlice`'s `kept`), which no answer of the service has replaced yet. */
-  readonly keptOf: (key: Key) => boolean;
   /**
    * Lays `rows` at `key` as an answer of its read would be, as a write's
    * answer is drawn before its read carries it. Note that a key nobody holds
@@ -834,7 +832,6 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
       held: reads.held,
       retry: (key) => Effect.andThen(Effect.sync(answers(key).retried), reads.reopen(key)),
       rowsOf: (key) => answers(key).rows(),
-      keptOf: (key) => readOf(key)?.kept === true,
       // Note that rows laid apart from a follow move what a key let go comes to, so it is measured anew, and that rows laid over a kept answer, such as a send drawn on it, are still the kept answer until the service's replaces it.
       lay: (key, rows) => {
         MutableHashMap.remove(sizes, key);

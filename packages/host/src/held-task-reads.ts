@@ -155,11 +155,11 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
   }
 
   /** Whether `taskId`'s description is to be read: none is held, or only the copy kept from an earlier launch, or the record delivered a save newer than the copy held, and no edit waits on the record. */
-  function wanted(taskId: string, entry: Followed): boolean {
+  function wanted(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>): boolean {
     if (!gate() || entry.confirming > 0) return false;
     const rows = held.rowsOf(taskId);
 
-    if (rows === undefined || held.keptOf(taskId)) return true;
+    if (rows === undefined || answers.kept()) return true;
 
     if (!("task" in rows)) return false;
 
@@ -175,7 +175,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
    */
   function readWhereSaved(taskId: string, entry: Followed, answers: HeldAnswers<HeldTask>) {
     const once = Effect.gen(function* () {
-      if (!wanted(taskId, entry)) return;
+      if (!wanted(taskId, entry, answers)) return;
       entry.started += 1;
       const read = entry.started;
       const opened = yield* dependencies.open(taskId);
@@ -188,13 +188,13 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
         }
 
         // Note that a copy kept from an earlier launch is the service's word on nothing, so a task gone since is gone.
-        if ((held.rowsOf(taskId) === undefined || held.keptOf(taskId)) && laidNow(entry, read))
+        if ((held.rowsOf(taskId) === undefined || answers.kept()) && laidNow(entry, read))
           answers.answered(DESCRIPTION_GONE);
 
         return;
       }
 
-      const standing = held.keptOf(taskId) ? undefined : held.rowsOf(taskId);
+      const standing = answers.kept() ? undefined : held.rowsOf(taskId);
 
       const older =
         standing !== undefined &&
@@ -206,7 +206,7 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     });
 
     return Effect.ignore(
-      Effect.retry(once, { schedule: FOLLOW_BACKOFF, while: () => wanted(taskId, entry) }),
+      Effect.retry(once, { schedule: FOLLOW_BACKOFF, while: () => wanted(taskId, entry, answers) }),
     );
   }
 
@@ -330,6 +330,8 @@ export const heldTaskReads = /* @__PURE__ */ Effect.fn("host/heldTaskReads")(fun
     follow: followDescription,
     tell: dependencies.tell,
     kept: dependencies.held === undefined ? undefined : keptDescriptions(dependencies.held),
+    // Note that a task the account no longer reaches lets go of what the device kept of it, so it is never drawn again.
+    denied: (held) => "gone" in held,
   });
 
   /** The hold a start took on each task's description, one fiber standing until a window takes it over or the start is taken back. */

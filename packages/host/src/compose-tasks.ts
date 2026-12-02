@@ -691,9 +691,6 @@ function withNewestPage(
 const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
 
-/** The history of a task the account no longer reaches: no versions. */
-const NO_REVISIONS: DescriptionRevisionsAnswer = { revisions: [] };
-
 /** How many tasks keep their history's newest page, and their pages' list, across a launch, the oldest opened let go first. */
 const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40 } as const;
 
@@ -1117,9 +1114,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const attempt = Effect.gen(function* () {
       const first = yield* seal(false);
 
-      // Note that a task the account no longer reaches has no versions to draw or restore, whatever its history held, kept from an earlier launch among it.
+      // Note that a task the account no longer reaches has no versions to draw or restore, so its history lets go of what it held, the device's kept copy among it.
       if ("failure" in first && first.failure === TASK_CALL_FAILURE.NOT_FOUND) {
-        answers.answered(NO_REVISIONS);
+        answers.refused();
 
         return false;
       }
@@ -1145,7 +1142,13 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         TASK_HISTORY_READ.rows,
         (rows) =>
           Effect.sync(() =>
-            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows))),
+            // Note that the first page over a history kept from an earlier launch takes its place whole, since only the service's pages say where the next older one stands.
+            answers.answered(
+              withNewestPage(
+                answers.kept() ? undefined : answers.rows(),
+                revisionsOfLiveRows(rows),
+              ),
+            ),
           ),
       ).pipe(Effect.ignore);
 
@@ -1241,19 +1244,32 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const decodePages = Schema.decodeUnknownOption(TASK_PAGES_READ.rows);
 
-  /** Follows the pages of `owner`'s task live until let go, each change told through `answers`. */
+  /** Follows the pages of `owner`'s task live until let go, each change told through `answers`; a task the account no longer reaches lets go of what the device kept of them. */
   function followPages(owner: PageOwnerKey, answers: HeldAnswers<readonly PageLine[]>) {
     // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
     const userId = dependencies.accountId();
+    /** Whether the service last refused the pages for good, a task the account no longer reaches. */
+    let refused = false;
 
     return pushLive({
       seal: (poll, after) =>
         gate() && userId !== undefined
-          ? sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after)
+          ? Effect.map(
+              sealedLive(TASK_PAGES_READ, { id: owner.id, userId }, poll, after),
+              (sealed) => {
+                refused = "failure" in sealed && sealed.failure === TASK_CALL_FAILURE.NOT_FOUND;
+
+                return sealed;
+              },
+            )
           : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true }),
       decode: (rows) => Option.map(decodePages(rows), pagesOfLiveRows),
       publish: (pages) =>
-        Effect.sync(() => (pages === undefined ? answers.unanswered() : answers.answered(pages))),
+        Effect.sync(() => {
+          if (pages !== undefined) return answers.answered(pages);
+
+          return refused ? answers.refused() : answers.unanswered();
+        }),
     });
   }
 

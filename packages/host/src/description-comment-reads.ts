@@ -4,7 +4,11 @@ import {
   descriptionCommentThreadSchema,
 } from "@repo/features/description-comment-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { COMMENT_SUBJECT, type TasksCommentsFollow } from "@repo/features/tasks-view";
+import {
+  COMMENT_SUBJECT,
+  TASK_CALL_FAILURE,
+  type TasksCommentsFollow,
+} from "@repo/features/tasks-view";
 import { type EntityPool, fieldKind, type HeldRows } from "@repo/sync";
 import { Data, Effect, MutableHashMap, Option, Schema } from "effect";
 import { type AppDescriptionComments, NO_DESCRIPTION_COMMENTS } from "./app-state.js";
@@ -155,6 +159,7 @@ function keptThreads(
 
       return threads === undefined ? Effect.void : kindOf(subject).keep(subject, threads);
     },
+    forget: (subject) => kindOf(subject).forget(subject),
   };
 }
 
@@ -216,8 +221,10 @@ export function descriptionCommentReads(dependencies: DescriptionCommentReadsDep
         const attempt = Effect.gen(function* () {
           const first = yield* seal(false);
 
+          // Note that a subject the account no longer reaches lets go of what the device kept of its threads, so they are never drawn again.
           if ("failure" in first) {
-            answers.unanswered();
+            if (first.failure === TASK_CALL_FAILURE.NOT_FOUND) answers.refused();
+            else answers.unanswered();
 
             return first.gone !== true;
           }

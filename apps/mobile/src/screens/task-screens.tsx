@@ -3405,8 +3405,8 @@ function repliesWords(count: number): string | undefined {
  * words it is on, muted, as the panel's card at rest counts its replies and
  * the comments list stands its quote. A resolved one leads its last line
  * with the resolved glyph and mutes its words. A swipe from the trailing
- * edge resolves it, or reopens it once resolved, which a full swipe runs; a
- * press opens it.
+ * edge resolves it, or reopens it once resolved, which a full swipe runs,
+ * where it may be settled; a press opens it.
  */
 export function CommentRow({
   thread,
@@ -3420,7 +3420,8 @@ export function CommentRow({
   readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
-  readonly onSettle: (thread: DescriptionCommentThread) => void;
+  /** Resolves the thread, or reopens it; none while the threads are only what the phone kept, since whether one stands open is the service's to say. */
+  readonly onSettle: ((thread: DescriptionCommentThread) => void) | undefined;
 }) {
   const open = threadOpen(thread);
   const { first, preview, replies } = commentRowLines(thread);
@@ -3438,14 +3439,18 @@ export function CommentRow({
       done={!open}
       at={thread.updatedAt}
       now={now}
-      trailingActions={[
-        {
-          label: open ? RESOLVE : REOPEN,
-          symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
-          tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => onSettle(thread),
-        },
-      ]}
+      trailingActions={
+        onSettle === undefined
+          ? []
+          : [
+              {
+                label: open ? RESOLVE : REOPEN,
+                symbol: open ? GLYPH.RESOLVED : GLYPH.RESTORE,
+                tone: open ? ROW_ACTION_TONE.DONE : ROW_ACTION_TONE.NEUTRAL,
+                onPress: () => onSettle(thread),
+              },
+            ]
+      }
     />
   );
 }
@@ -3513,7 +3518,7 @@ function OverviewComments({
             now={now}
             agents={agents}
             pictureOf={pictureOf}
-            onSettle={settle}
+            onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}
           />
         )}
       </RowForEach>

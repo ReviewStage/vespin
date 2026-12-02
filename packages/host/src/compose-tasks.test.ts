@@ -1359,6 +1359,47 @@ it.effect(
 );
 
 it.effect(
+  "a kept description the service answers not found lets go of what the device kept, so the next launch draws nothing of it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectoryScoped("tasks-held-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const opened = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
+
+      /** One launch over the same local database, the description held until its read settles: what it drew before any read of it answered, and after. */
+      const launch = Effect.gen(function* () {
+        const quit = yield* Scope.make();
+        const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(quit));
+        const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
+        yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
+        const answered = yield* Deferred.make<void>();
+        const { open } = service;
+        service.open = (taskId) => Effect.andThen(Deferred.await(answered), open(taskId));
+        yield* harness.holdDescription(INVITES).pipe(Scope.provide(quit));
+        yield* harness.settled;
+        const before = harness.held(INVITES);
+        service.open = open;
+        yield* Deferred.succeed(answered, undefined);
+        yield* harness.settled;
+        const after = harness.held(INVITES);
+        yield* Scope.close(quit, Exit.void);
+
+        return { before, after };
+      });
+
+      // The first launch reads the description, and keeps it as its hold lets go.
+      yield* launch;
+      service.tasks = [];
+      const refused = yield* launch;
+      assert.equal(refused.before?.kept, true, "the second launch drew what the first kept");
+      assert.deepEqual(refused.after, { rows: { gone: true } });
+
+      const after = yield* launch;
+      assert.equal(after.before, undefined, "nothing is kept of a task gone");
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "an open is not queued behind the read of a task switched past, whose answer lands on that task's description alone",
   () =>
     Effect.gen(function* () {
@@ -3397,7 +3438,7 @@ it.effect(
     }),
 );
 
-it.effect("the history of a task the account no longer reaches holds no versions", () =>
+it.effect("the history of a task the account no longer reaches lets go of its versions", () =>
   Effect.gen(function* () {
     const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
     const history = polledLive<"revisions", typeof NOT_FOUND_LIVE>(["revisions"]);
@@ -3409,7 +3450,7 @@ it.effect("the history of a task the account no longer reaches holds no versions
 
     assert.deepEqual(
       pushed.findLast(([kind]) => kind === LIVE_READ.HISTORY),
-      [LIVE_READ.HISTORY, { [INVITES]: { rows: { revisions: [] } } }],
+      [LIVE_READ.HISTORY, { [INVITES]: { failed: true } }],
     );
   }),
 );

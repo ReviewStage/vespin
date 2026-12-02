@@ -235,7 +235,8 @@ function History({ taskId: id }: { readonly taskId: string }) {
               onPress: () => openInSafari(link),
             },
           ],
-      current
+      // Note that Restore waits while the versions are only what the phone kept, since which one is current is the service's to say.
+      current || history.read.standing === HELD_STANDING.KEPT
         ? []
         : [
             {
@@ -422,8 +423,8 @@ function Version({
   const version = useTaskVersion(taskId, seq);
   const [restoring, setRestoring] = useState(false);
   // The version that stands now, as the history beneath this screen follows it, else as the list stood when it was left.
-  const standingNow = useNewestVersion(taskId) ?? newest;
-  const current = standingNow === seq;
+  const standing = useNewestVersion(taskId);
+  const current = (standing.seq ?? newest) === seq;
   const answer = version.data;
   const read = answer === undefined || "failure" in answer ? undefined : answer.revision;
 
@@ -484,14 +485,14 @@ function Version({
   return (
     <>
       <Stack.Screen options={{ title: name }} />
-      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing; it restores by the version's number alone, so it stands from the first frame, before the version's words are read. */}
+      {/* Note that Restore says what it does in words, as Pages' does, and stands dimmed on the description as it stands, heard as already current, as the panel keeps it, rather than vanishing; it restores by the version's number alone, so it stands before the version's words are read, but it waits while the history is only what the phone kept, since which version is current is the service's to say. */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           tintColor={colors.TEXT}
           accessibilityLabel={
             current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : VERSION_HISTORY_WORDS.RESTORE
           }
-          disabled={current || restoring}
+          disabled={current || restoring || standing.kept}
           onPress={restore}
         >
           {RESTORE_BAR}

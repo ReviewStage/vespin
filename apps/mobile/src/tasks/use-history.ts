@@ -16,7 +16,7 @@ import type { DescriptionRevisionsAnswer } from "@repo/features/task-wire";
 import type { TasksRevisionAnswer } from "@repo/features/tasks-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectTaskHistory } from "@repo/host/app-state-reads";
-import { type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -52,18 +52,19 @@ function retryLost(cause: unknown): void {
   console.error("Reading the version history again did not go.", cause);
 }
 
-/** The number of the version that stands now, as the history the list follows holds it; none while it is unread. */
-export function useNewestVersion(taskId: string): number | undefined {
-  const { data: newest } = useQuery({
-    ...appStateQuery,
-    select: useMemo(
-      () => (state: Parameters<ReturnType<typeof selectTaskHistory>>[0]) =>
-        selectTaskHistory(taskId)(state)?.rows?.revisions[0]?.seq,
-      [taskId],
-    ),
-  });
+/** The version that stands now, as the history the list follows holds it. */
+export interface NewestVersion {
+  /** Its number; none while the history is unread. */
+  readonly seq: number | undefined;
+  /** Whether that is only what the phone kept from an earlier launch, before the service answered. */
+  readonly kept: boolean;
+}
 
-  return newest;
+/** The version that stands now, as the history the list follows holds it (`NewestVersion`). */
+export function useNewestVersion(taskId: string): NewestVersion {
+  const read = useHeld(useMemo(() => selectTaskHistory(taskId), [taskId]));
+
+  return { seq: heldValue(read)?.revisions[0]?.seq, kept: read.standing === HELD_STANDING.KEPT };
 }
 
 /** One task's version history, followed while the screen that calls it stands. */
