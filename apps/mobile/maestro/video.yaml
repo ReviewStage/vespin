@@ -21,6 +21,11 @@ env:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       mediaOrigin: ${MEDIA_ORIGIN}
+# The page is known by its last row, the working line, as `pull-request.yaml`
+# knows this agent's page, waited for half a minute, as every launch is.
+- extendedWaitUntil:
+    visible: "Waiting on you · 1 approval"
+    timeout: 30000
 # The page opens at its newest row, so the recording stands above it. Note
 # that the page is drawn down in slow steps until the player itself, named by
 # its caption and its length once it can play, stands clear under the bar

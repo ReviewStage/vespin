@@ -22,20 +22,18 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 # The feed opens on Needs you, its lists the system's segmented control under
-# the title, Needs you and Unread each with its count; an iPad's narrow list
-# column stands them as the menu picker, its button naming Needs you alone.
+# the title, Needs you and Unread each with its count, on an iPad as on an
+# iPhone, since an iPad's feed stands alone in its page column beside the
+# sidebar, with no list column between them.
 - assertVisible: "Needs you.*"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - assertVisible: "Unread.*"
+- assertVisible: "Unread.*"
 - takeScreenshot: inbox-feed
 # Each card is a row of the feed's list, so a short swipe from its trailing
 # edge reveals Resolve, and one from its leading edge Mark as read or unread,
 # as the Inbox's rows reveal theirs; a swipe back puts each away. Note that
 # the swipes stop short of a full one, which would run the act, and stand on
-# a phone's one column alone, an iPad's list column standing elsewhere. The
+# a phone alone, since an iPad's sidebar stands over the window's leading
+# edge, where the leading swipe begins. The
 # trailing swipe starts a fifth of the window in from its edge, as the
 # Inbox's does, since the iPhone Duo stands its tabs as a rail along it.
 - runFlow:
@@ -99,59 +97,34 @@ env:
 - takeScreenshot: inbox-feed-ask
 # The release Manager's thread: the message the account answered, their
 # question, New, and the Manager's answer after it, which the account has
-# not read. A phone's list is drawn down in slow swipes until the answer
-# shows, entering at the screen's foot, and then back until the thread's
-# first message shows above it. Note that the swipes are slow and each moves
-# about half the screen, because `scrollUntilVisible`'s swipes fling the list
-# more than a screen over these tall cards: one found the answer whole at
-# the foot, and its centering swipe then threw it past the top, while
-# another found it half under the foot and its next swipe did the same, and
-# both scrolls then ran on down the feed until their minute and a half was
-# out (run 46791092507, light and dark). A slow swipe carries the list
-# little past its own length, less than the screen, so the answer can't be
-# passed between two reads, and the count waits however long the screen
-# takes to read.
+# not read. The feed is drawn down in slow swipes until the answer shows,
+# entering at the screen's foot, and then back until the thread's first
+# message shows above it, on an iPad as on a phone, since an iPad's feed
+# stands alone in its page column across the window's middle. Note that the
+# swipes are slow and each moves about half the screen, because
+# `scrollUntilVisible`'s swipes fling the list more than a screen over these
+# tall cards: one found the answer whole at the foot, and its centering swipe
+# then threw it past the top, while another found it half under the foot and
+# its next swipe did the same, and both scrolls then ran on down the feed
+# until their minute and a half was out (run 46791092507, light and dark). A
+# slow swipe carries the list little past its own length, less than the
+# screen, so the answer can't be passed between two reads, and the count
+# waits however long the screen takes to read.
 # Note too that the thread stands pages down the feed, under the task
-# threads active since its asks; and that an iPad's
-# feed is the narrow column beside the page it opens, where Maestro's scroll,
-# which swipes at the window's middle, never moved it, so there the column
-# itself is drawn up in slow steps until the message shows, then once more.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
+# threads active since its asks.
+- repeat:
+    times: 30
+    while:
+      notVisible: "#128, Invite a teammate by email.*"
     commands:
-      - repeat:
-          times: 30
-          while:
-            notVisible: "#128, Invite a teammate by email.*"
-          commands:
-            - swipe:
-                start: "50%, 80%"
-                end: "50%, 25%"
-                duration: 2000
-      - scrollUntilVisible:
-          element: "On it. The invitations agent has its pull request open.*"
-          direction: UP
-          timeout: 20000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - repeat:
-          times: 40
-          while:
-            notVisible: "#128, Invite a teammate by email.*"
-          commands:
-            - swipe:
-                start: "15%, 75%"
-                end: "15%, 45%"
-                duration: 1200
-            - waitForAnimationToEnd:
-                timeout: 5000
       - swipe:
-          start: "15%, 75%"
-          end: "15%, 50%"
-          duration: 1200
+          start: "50%, 80%"
+          end: "50%, 25%"
+          duration: 2000
+- scrollUntilVisible:
+    element: "On it. The invitations agent has its pull request open.*"
+    direction: UP
+    timeout: 20000
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "New"
 - waitForAnimationToEnd:
@@ -165,20 +138,16 @@ env:
 # app's one mention source (`MentionSourceProvider`), as every composer's
 # `@` does, and a press stands the picked person as their pill in the words,
 # the reply carrying their `/person/` link.
-# Note that the box stands under the account's own reply, which a phone
-# scrolls to the middle of the screen, since the thread's first message
-# above it may stand out of sight by then.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element:
-            id: "feed-card-composer-field"
-            below: "Merge it, the dialog looks right."
-          direction: DOWN
-          timeout: 20000
-          centerElement: true
+# Note that the box stands under the account's own reply, which the feed
+# scrolls to the middle of the screen, on an iPad as on a phone, since the
+# thread's first message above it may stand out of sight by then.
+- scrollUntilVisible:
+    element:
+      id: "feed-card-composer-field"
+      below: "Merge it, the dialog looks right."
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge it, the dialog looks right."
@@ -216,29 +185,12 @@ env:
     env:
       LIST: "All"
 # Note that the reader is scrolled down first, since "↑ N new" stands only
-# over a reader scrolled down. An iPad's column stands the card in sight as
-# it opens, near its foot, and is never centered, since Maestro's centering
-# swipes at the window's middle, so there the column itself is drawn up a
-# quarter of the window, which leaves the card in sight.
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - scrollUntilVisible:
-          element: "The Resend button lands today.*"
-          direction: DOWN
-          timeout: 20000
-          centerElement: true
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - swipe:
-          start: "15%, 70%"
-          end: "15%, 45%"
-          duration: 1200
-      - waitForAnimationToEnd:
-          timeout: 5000
+# over a reader scrolled down.
+- scrollUntilVisible:
+    element: "The Resend button lands today.*"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
 - extendedWaitUntil:
     visible: "\\d+ new"
     timeout: 30000

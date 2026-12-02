@@ -57,6 +57,9 @@ const PLAYED_PREFIX = "played";
 /** What a `data:` address of a recording or a clip opens with, which the system's player cannot read. */
 const PLAYED_DATA = /^data:((?:video|audio)\/[^;,]+);base64,/u;
 
+/** Why a source the host answered stands failed where its renewal left the refused header as it stood. */
+const UNRENEWED = PICTURE_SOURCE_FAILURE.UNRENEWED;
+
 /** A source the loader could not read even under a renewed header, which stands failed until Try again. */
 const UNREAD: PictureSourceView = { failure: PICTURE_SOURCE_FAILURE.UNOFFERED };
 
@@ -336,10 +339,21 @@ export function useOwnersPictures(
           pictureId,
           peek: () => peekOf(client, sourceQuery(acts, accountId, scope, pictureId).queryKey),
         }),
+        // Note that a picture whose renewal left the refused header standing is asked for renewed again, since the header it would read now is the one the service refused.
         retry: (pictureId) => {
-          void client.resetQueries({
-            queryKey: sourceQuery(acts, accountId, scope, pictureId).queryKey,
-          });
+          const query = sourceQuery(acts, accountId, scope, pictureId);
+          const view = client.getQueryData<PictureSourceView>(query.queryKey);
+
+          if (view !== undefined && "failure" in view && view.failure === UNRENEWED) {
+            void client.fetchQuery({
+              ...sourceQuery(acts, accountId, scope, pictureId, true),
+              staleTime: 0,
+            });
+
+            return;
+          }
+
+          void client.resetQueries({ queryKey: query.queryKey });
         },
       };
     },
