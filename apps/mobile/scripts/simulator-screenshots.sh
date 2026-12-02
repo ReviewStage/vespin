@@ -176,20 +176,42 @@ APPEARANCES=(light dark)
 # minute, so this script runs as few `maestro test`s as it can.
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=360000
 
-# Boots the simulator `$1`, shuts it down, boots it again, and hands it the
-# app. Note that the first boot is thrown away, because a simulator's first
-# boot on a runner spends minutes "Waiting on Data Migration", and the
-# SpringBoard it starts then may never serve UserNotifications: the app's
-# launch-time read of its notification settings reached SpringBoard's
-# `usernotificationservice` and was never answered, so no notification ask
-# drew and no prompt rose (run 46801614081's sign-in, light and dark), while
-# every lane whose SpringBoard had restarted reached the prompt (run
-# 46763338728). The second boot migrates nothing and starts a SpringBoard
-# that answers.
+# Prints the pid of the booted simulator `$1`'s SpringBoard, or nothing
+# where none runs or launchd cannot be read.
+springboard_pid() {
+    { xcrun simctl spawn "$1" launchctl list 2>/dev/null || true; } |
+        awk '$3 == "com.apple.SpringBoard" && $1 ~ /^[0-9]+$/ { print $1 }'
+}
+
+# Boots the simulator `$1`, waits until it is ready, and restarts its
+# SpringBoard. Note that the SpringBoard a boot starts, the first boot's and
+# a reboot's alike, may never serve UserNotifications: the app's launch-time
+# read of its notification settings reached SpringBoard's
+# `usernotificationservice` and was never answered, SpringBoard logging no
+# `UserNotificationsServer` line at all, so no notification ask drew and no
+# prompt rose (run 46801614081's first boot, and run 46809766587's light
+# lane after a reboot). A SpringBoard restarted once the simulator is up
+# answers, as the one applesimutils restarts in the notification flow did
+# for every lane after it. So it is stopped here as applesimutils stops it,
+# launchd starts it again, and this waits up to a minute for the new one.
+boot_simulator() {
+    local old new tries=0
+    xcrun simctl bootstatus "$1" -b
+    old=$(springboard_pid "$1")
+    xcrun simctl spawn "$1" launchctl stop com.apple.SpringBoard
+    while new=$(springboard_pid "$1"); [[ -z "$new" || "$new" == "$old" ]]; do
+        if ((++tries > 30)); then
+            echo "warning: SpringBoard did not come back within a minute of its restart" >&2
+            return 0
+        fi
+        sleep 2
+    done
+    echo "==> SpringBoard restarted: pid $old, now $new"
+}
+
+# Boots the simulator `$1` and hands it the app.
 prepare_simulator() {
-    xcrun simctl bootstatus "$1" -b
-    xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     xcrun simctl install "$1" "$app"
 }
 
@@ -325,7 +347,7 @@ rerun_switcher_hidden() {
             "$name" "$3" "$count" "$(printf '%s' "$hidden" | tr '\n' ' ')" >>"$GITHUB_STEP_SUMMARY"
     fi
     xcrun simctl shutdown "$1"
-    xcrun simctl bootstatus "$1" -b
+    boot_simulator "$1"
     set_appearance "$1" "$3"
     while IFS= read -r flow; do
         named+=("$flow")
