@@ -1,3 +1,4 @@
+import { MANAGER_WORDS } from "@repo/features/task-standing-words";
 import { TASK_STATUS, TASK_STATUS_ORDER, type TaskStatus } from "@repo/features/task-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { type MenuRow, TaskStatusMark } from "@repo/ui";
@@ -8,7 +9,7 @@ import type { StandingWrites } from "../tasks/use-standing-writes.js";
 import type { MenuAction, MenuSubmenu } from "./action-menu.js";
 
 /**
- * standing-submenus.tsx -- Status, Priority, and Assignee as a row menu's submenus, listing what the plan's chips list.
+ * standing-submenus.tsx -- Status, Priority, Assignee, and Manager as a row menu's submenus, listing what the plan's chips list.
  *
  * A row draws no chips, so its menu stands for them, as Linear's right-click
  * does: each submenu lists the chip's own rows (`task-standing.tsx`), in its
@@ -24,6 +25,7 @@ export const STANDING_WORDS = {
   STATUS: "Status",
   PRIORITY: "Priority",
   ASSIGNEE: "Assignee",
+  MANAGER: MANAGER_WORDS,
 } as const;
 
 /**
