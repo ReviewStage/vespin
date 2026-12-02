@@ -277,6 +277,7 @@ import {
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
+  launchFirewallSources,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
@@ -1261,10 +1262,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             delivered.swaps.size === 0
               ? Effect.succeed(undefined)
               : repositoryToken === undefined
-                ? agentFirewallSources(target, agent)
+                ? launchFirewallSources(target, agent)
                 : Effect.flatMap(repositoryToken, (read) =>
                     read === undefined
-                      ? agentFirewallSources(target, agent)
+                      ? launchFirewallSources(target, agent)
                       : Effect.succeed({ github: repositoryCredentialOf(read) }),
                   ),
             workspaceEnvironmentOf(agent, kind),

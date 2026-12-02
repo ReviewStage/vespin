@@ -5219,7 +5219,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a Manager in no repository launches where GitHub refuses its workspace's token, with no token standing",
+    "a Manager in no repository launches where GitHub refuses its workspace's token, and a renewal GitHub refuses writes nothing over what stands",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -5236,8 +5236,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "What's open?"));
 
-        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(api.commands.length, 1, "its runner started");
+        const policiesBefore = api.policies.length;
+
+        const sent = yield* sessions.send(opened.sessionId, message(agent, "And now?"));
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        assert.equal(api.policies.length, policiesBefore, "the refused renewal set nothing");
       }),
   );
 
