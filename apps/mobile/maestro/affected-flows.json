@@ -71,6 +71,7 @@
         "paths": [
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
@@ -621,7 +622,8 @@
         "navigation",
         "transcript-open",
         "share-page",
-        "parent-row-menu"
+        "parent-row-menu",
+        "description-blank"
       ]
     },
     {
