@@ -289,6 +289,13 @@ const TOKEN_LIFE = {
 /** GitHub's answer to a mint naming a repository its installation was not given (https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app). */
 const MINT_UNREACHED_STATUS = 422;
 
+/**
+ * The most repositories one installation token may name, as GitHub caps a
+ * mint's `repositories`
+ * (https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app).
+ */
+const TOKEN_REPOSITORIES_MAX = 500;
+
 /** The mint as GitHub takes it: the repositories by name, none for every one, and the permissions the token is cut to. */
 interface InstallationTokenRequest {
   readonly repositories?: readonly string[];
@@ -807,8 +814,9 @@ export interface GitHubAppService {
    * Never a member's own token, so a repository added on one is not
    * reached; where a member unchecked one of that installation's
    * repositories in the workspace, the token is cut to the rest, read from
-   * its listing, and none where nothing is left; none where the workspace
-   * has no running installation.
+   * its listing, the most recently updated 500 of them where more stand,
+   * since GitHub names no more in one token, and none where nothing is left;
+   * none where the workspace has no running installation.
    */
   readonly workspaceWriteToken: (organizationId: string) => Effect.Effect<
     Option.Option<{
@@ -2415,13 +2423,22 @@ function githubAppServiceOver(
               on.accountLogin === undefined || sameName(name.split("/")[0] ?? "", on.accountLogin),
           );
 
-          const repositories = narrowed
-            ? (yield* repositoriesOf(on)).flatMap((one) =>
-                unchecked.has(one.fullName.toLowerCase()) ? [] : [one.name],
-              )
+          const checked = narrowed
+            ? (yield* repositoriesOf(on))
+                .filter((one) => !unchecked.has(one.fullName.toLowerCase()))
+                .toSorted((left, right) => right.updatedAt - left.updatedAt)
             : undefined;
 
-          if (repositories !== undefined && repositories.length === 0) return Option.none();
+          if (checked !== undefined && checked.length === 0) return Option.none();
+
+          // Note that GitHub mints a token for at most `TOKEN_REPOSITORIES_MAX` named repositories, so past it the most recently updated are named.
+          if (checked !== undefined && checked.length > TOKEN_REPOSITORIES_MAX) {
+            yield* Effect.logWarning(
+              `a workspace token names ${TOKEN_REPOSITORIES_MAX} of ${checked.length} checked repositories`,
+            );
+          }
+
+          const repositories = checked?.slice(0, TOKEN_REPOSITORIES_MAX).map((one) => one.name);
 
           const bearer = yield* mint(
             on.id,

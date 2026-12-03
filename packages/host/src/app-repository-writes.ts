@@ -103,21 +103,34 @@ export interface AppRepositoryWrites {
   readonly letGo: Effect.Effect<void>;
 }
 
-/** The list as `set` leaves it: the App's repository it names marked as asked, and the list itself where nothing moved. */
+/**
+ * The list as `set` leaves it: the App's repository it names moved from
+ * `repositories` to `unchecked` for an uncheck, or back for a check, its
+ * mark flipped, each list most recently updated first; the list itself where
+ * nothing moved. A repository that `repositories` holds on a token stays
+ * there, as the service lists it.
+ */
 function listedAfter(set: AppRepositorySet): RepositoryListChange["listed"] {
-  const marked = (each: GitHubRepository): GitHubRepository =>
-    each.access === GITHUB_ACCESS.APP &&
-    sameRepository(each.fullName, set.repository) &&
-    (each.checked ?? true) !== set.checked
-      ? { ...each, checked: set.checked }
-      : each;
+  const named = (each: GitHubRepository) =>
+    each.access === GITHUB_ACCESS.APP && sameRepository(each.fullName, set.repository);
+
+  const byRecent = (left: GitHubRepository, right: GitHubRepository) =>
+    right.updatedAt - left.updatedAt;
 
   return (listing) => {
-    const repositories = listing.repositories.map(marked);
+    const unchecked = listing.unchecked ?? [];
+    const from = set.checked ? unchecked : listing.repositories;
+    const moved = from.filter(named);
 
-    return repositories.every((each, at) => each === listing.repositories[at])
-      ? listing
-      : { ...listing, repositories };
+    if (moved.length === 0) return listing;
+    const marked = moved.map((each) => ({ ...each, checked: set.checked }));
+    const kept = from.filter((each) => !named(each));
+    const to = set.checked ? listing.repositories : unchecked;
+    const arrived = [...to, ...marked].sort(byRecent);
+
+    return set.checked
+      ? { ...listing, repositories: arrived, unchecked: kept }
+      : { ...listing, repositories: kept, unchecked: arrived };
   };
 }
 
