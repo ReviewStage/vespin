@@ -213,7 +213,9 @@ function useOlderRuns(
       { automationId, workspaceId },
       {
         onSuccess: (answer) => {
-          if (!("more" in answer) || !answer.more) setStoppedAt(oldest);
+          // Note that a page the host could not read answers as a result, not a rejection, and is a failure to retry, never the history's start.
+          if ("failure" in answer) setFailedAt(oldest);
+          else if (!answer.more) setStoppedAt(oldest);
         },
         onError: () => setFailedAt(oldest),
       },

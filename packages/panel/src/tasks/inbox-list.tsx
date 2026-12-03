@@ -1033,7 +1033,8 @@ export function InboxListNote({
     );
   }
 
-  if (onRetryOlder !== undefined) {
+  // Note that an active search says its own state first, since it is a read of its own and the pages' failure says nothing of what it finds.
+  if (onRetryOlder !== undefined && searched === undefined) {
     return (
       <ReplayUnmask>
         <ErrorState

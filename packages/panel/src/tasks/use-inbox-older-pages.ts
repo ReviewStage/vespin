@@ -81,6 +81,6 @@ export function useInboxOlderPages(
       reading,
       onRetry: retryable && failed ? paging.retry : undefined,
     }),
-    [paging, reading, failed],
+    [paging, reading, failed, retryable],
   );
 }

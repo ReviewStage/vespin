@@ -1312,8 +1312,46 @@ export function useMentionPicker({
   const shut = trigger !== undefined && closed !== undefined && closed.start === trigger.start;
   const open = source !== undefined && trigger !== undefined && !shut;
 
+  // The skills are asked for as each `@` word opens the list, as the `/` list asks for them; a read
+  // that answered is kept, and one that failed is asked again by the next word.
+  const askSkills = skills?.ask;
+  const askedAt = open ? trigger.start : undefined;
+  useEffect(() => {
+    if (askedAt !== undefined) askSkills?.();
+  }, [askedAt, askSkills]);
+
+  // The description's words are asked for as the list first opens, where the place reads them only then (`askText`), as a feed card's box does.
+  const askText = source?.askText;
+  useEffect(() => {
+    if (askedAt !== undefined) askText?.();
+  }, [askedAt, askText]);
+
+  // The tasks offered are the workspace's the words stand in: the one that names it, else the plan's, else the one its slug names.
+  const collections = useTaskListCollections();
+  const workspaces = useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES;
+
+  // Note that the words' own task is read for the three facts the list takes of it, so a turn of its agents, which moves its row, leaves the list as it was.
+  const ownTaskId = taskId ?? undefined;
+
+  const ownWorkspaceId = useTaskListRowAs(
+    collections.tasks,
+    ownTaskId,
+    (task) => task?.workspaceId,
+  );
+
+  const planNumber = useTaskListRowAs(collections.tasks, ownTaskId, (task) => task?.number);
+  const followers = useTaskListRowAs(collections.tasks, ownTaskId, (task) => task?.followers);
+
+  const tasksWorkspaceId =
+    workspaceId ??
+    ownWorkspaceId ??
+    (source === undefined ? undefined : workspaceOfSlug(workspaces, source.workspace))?.id;
+
+  const tasksWorkspace = workspaces.find((each) => each.id === tasksWorkspaceId);
+
   // The repository's paths are read the first time the list opens on the task, and again once its repository changes or Retry asks; a failed read is read again by the next word that opens the list. Where Instant surfaces is on in the workspace they are the held read the host keeps (`repositoryPathsQuery`), drawn at once from a copy kept earlier, as ⌘K's files are, rather than a read this list makes alone.
-  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  // Note that a task's own workspace is asked, as a source may name none (`workspaceId`).
+  const instant = useWorkspaceExperiment(tasksWorkspaceId, EXPERIMENT.INSTANT_SURFACES);
 
   const paths = useQuery({
     ...repositoryPathsQueryOptions({ taskId, workspaceId, repository }),
@@ -1360,43 +1398,6 @@ export function useMentionPicker({
     if (!instant) void paths.refetch();
     else if (heldPlace !== undefined) retryHeldPaths.mutate(heldPlace);
   };
-
-  // The skills are asked for as each `@` word opens the list, as the `/` list asks for them; a read
-  // that answered is kept, and one that failed is asked again by the next word.
-  const askSkills = skills?.ask;
-  const askedAt = open ? trigger.start : undefined;
-  useEffect(() => {
-    if (askedAt !== undefined) askSkills?.();
-  }, [askedAt, askSkills]);
-
-  // The description's words are asked for as the list first opens, where the place reads them only then (`askText`), as a feed card's box does.
-  const askText = source?.askText;
-  useEffect(() => {
-    if (askedAt !== undefined) askText?.();
-  }, [askedAt, askText]);
-
-  // The tasks offered are the workspace's the words stand in: the one that names it, else the plan's, else the one its slug names.
-  const collections = useTaskListCollections();
-  const workspaces = useAppStateSlice(selectWorkspaces) ?? NO_WORKSPACES;
-
-  // Note that the words' own task is read for the three facts the list takes of it, so a turn of its agents, which moves its row, leaves the list as it was.
-  const ownTaskId = taskId ?? undefined;
-
-  const ownWorkspaceId = useTaskListRowAs(
-    collections.tasks,
-    ownTaskId,
-    (task) => task?.workspaceId,
-  );
-
-  const planNumber = useTaskListRowAs(collections.tasks, ownTaskId, (task) => task?.number);
-  const followers = useTaskListRowAs(collections.tasks, ownTaskId, (task) => task?.followers);
-
-  const tasksWorkspaceId =
-    workspaceId ??
-    ownWorkspaceId ??
-    (source === undefined ? undefined : workspaceOfSlug(workspaces, source.workspace))?.id;
-
-  const tasksWorkspace = workspaces.find((each) => each.id === tasksWorkspaceId);
 
   // The workspace's tasks, newest started first as the list holds them, read only while the list stands open, and only what their rows name them by, so a turn of a task's agents leaves the list as it was.
   const { data: workspaceTasks } = useLiveQuery((q) =>
