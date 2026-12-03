@@ -79,7 +79,8 @@ published.
 ### Agents on your Mac keep going at their usage limit
 
 When your Mac's own login hits its usage limit, an agent running there now
-moves on to the subscriptions and API keys in Settings instead of stopping.
+moves on to your Claude subscription or an API key in Settings instead of
+stopping.
 
 [#12586](https://github.com/ReviewStage/vespin/pull/12586),
 [#12590](https://github.com/ReviewStage/vespin/pull/12590)
