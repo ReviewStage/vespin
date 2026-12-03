@@ -110,6 +110,39 @@ it.effect(
 );
 
 it.effect(
+  "at a relaunch the kept tasks draw before their agents, and the list is said drawn only once its agents are",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-kept-agents-");
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      const agent = agentListRow(INVITES, 20);
+      const launched = launchedOver(directory, "agents-key");
+
+      const quit = yield* Scope.make();
+      const before = yield* Scope.provide(quit)(launched);
+      const first = yield* Scope.provide(quit)(subject(service, { pool: before.pool }));
+      yield* first.call("TASKS_REFRESH", undefined);
+      yield* first.listed([agent]);
+      yield* Scope.close(quit, Exit.void);
+
+      const { pool } = yield* launched;
+      const relaunched = yield* subject(service, { pool });
+      yield* relaunched.settled;
+
+      const said = relaunched.told.filter((view) => view.listed === true);
+      assert.ok(said.length > 0, "the kept list is said drawn");
+
+      for (const view of said) {
+        assert.deepEqual(
+          view.taskAgents?.map((each) => each.id),
+          [agent.id],
+          "a list said drawn carries its kept agent",
+        );
+      }
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
   "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept",
   () =>
     Effect.gen(function* () {
