@@ -1154,6 +1154,7 @@
   --container-auth-card: 430px; /* off-scale: the OAuth pages' card */
   --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
   --spacing-auth-ring: 56px; /* off-scale: the artwork's ring */
+  --spacing-auth-mark: 52px; /* off-scale: the sign-in card's mark, the artwork's size */
   /* The page's block inset while a way out stands at its top: past the way out, and never less than the page's own. */
   --spacing-auth-exit-clearance: max(
     var(--ui-page-inset),

@@ -225,6 +225,7 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_AGENT_FOLLOWERS: "/api/live/agent-followers",
   /** One page of a Manager's chat under `?id=`, its newest messages or with `&before=` those older than a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline; or `not-found`. `manager-chat-live.ts` declares the answer. */
   LIVE_MANAGER_CHAT: "/api/live/manager-chat",
+  LIVE_MANAGER_CHAT_THREAD: "/api/live/manager-chat-thread",
   /** One page of the Manager chat threads the reader is in, across every Manager they reach, the latest active first, or with `?before=` those last active before a `seq`, sealed for following over Neon Realtime (GET), or with `?poll=true` their rows inline. `manager-threads-live.ts` declares the answer. */
   LIVE_MANAGER_THREADS: "/api/live/manager-threads",
   /** One agent's transcript under `?id=`, or one of its workers' under `&call=`, sealed for following over Neon Realtime (GET): what its pages are read from, or `not-found` or `unavailable`. */

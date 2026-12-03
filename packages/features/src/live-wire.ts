@@ -114,6 +114,10 @@ export const LIVE_READ = {
   AGENT_ORIGINS: "agentOrigins",
   /** A Manager's followers by the Manager, held while its Settings draws them under Instant surfaces. */
   AGENT_FOLLOWERS: "agentFollowers",
+  /** A member's machines by their workspace and them, held while their person page draws them under Instant surfaces. */
+  PERSON_MACHINES: "personMachines",
+  /** A person's counts and the first page of their tasks by their workspace and them, held while their page draws them under Instant surfaces. */
+  PERSON_PAGE: "personPage",
   INBOX_ITEMS: "inboxItems",
   INBOX_OLDER: "inboxOlder",
   INBOX_THREAD: "inboxThread",

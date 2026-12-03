@@ -278,12 +278,15 @@ export function dropLink(onDrop: (url: string) => void): ModifierConfig {
  * `previewTree`, where `previewed`), only as a long press opens it, so a row holds no view of
  * an item or a preview nobody opened. A press hands on the place of the item
  * pressed (`menuPressAt`). Note that it stands on the row's content inside
- * its frame, so the menu lifts the row's words as the system's own does.
+ * its frame, so the menu lifts the row's words as the system's own does;
+ * with `card`, its corners, the content lifts as a rounded card capped to
+ * the room beside the menu (`LiftedCardShape` in `RowMenu.swift`).
  */
 export function rowMenu(
   menu: string,
   previewed: boolean,
   onPress: (path: readonly number[]) => void,
+  card = 0,
 ): ModifierConfig {
   return createModifierWithEventListener(
     MODIFIER.ROW_MENU,
@@ -291,7 +294,7 @@ export function rowMenu(
       decodePressedPlace,
       Option.map(({ path }) => onPress(path)),
     ),
-    { menu, previewed },
+    { menu, previewed, card },
   );
 }
 

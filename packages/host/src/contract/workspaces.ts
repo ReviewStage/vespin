@@ -331,6 +331,12 @@ export const WORKSPACE_ACTS = declaredActs({
   }),
 });
 
+/** A member's machines as their person page holds them: the workspace, whose Instant surfaces gates keeping them, and the member. */
+const personMachinesFollowSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.NonEmptyString,
+  userId: EffectSchema.NonEmptyString,
+});
+
 export const WORKSPACE_FOLLOWS = liveFollows({
   WORKSPACE_MEMBERS_FOLLOW: liveFollow({
     slice: LIVE_READ.WORKSPACE_MEMBERS,
@@ -407,6 +413,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_SANDBOX_SIZE_RETRY",
       refusal: "Could not read that workspace's sandbox size again on this system.",
+    },
+  }),
+  WORKSPACE_PERSON_MACHINES_FOLLOW: liveFollow({
+    slice: LIVE_READ.PERSON_MACHINES,
+    hold: HOLD.WINDOW,
+    key: personMachinesFollowSchema,
+    refusal: "Could not follow that member's machines on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_PERSON_MACHINES_RETRY",
+      refusal: "Could not read that member's machines again on this system.",
     },
   }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({

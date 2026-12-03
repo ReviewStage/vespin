@@ -26,7 +26,7 @@ import {
   desktopSessionReturnUrl,
 } from "@repo/features/desktop-session-wire";
 import { LANDING_TONE } from "@repo/features/landing-outcome";
-import { AuthMark, AuthPage, SIGN_IN_UNFINISHED, SocialSignInChoices } from "@repo/ui";
+import { AuthMark, AuthPage, SIGN_IN_UNFINISHED, SocialSignInCard } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { createAuthClient } from "better-auth/react";
 import { Schema } from "effect";
@@ -111,8 +111,9 @@ async function handOff(query: DesktopSessionPageQuery | undefined): Promise<View
  * The page opens on the app's mark, badged as failed once the hand-off ended
  * short of the Mac: the title says where the hand-off stands, the description
  * what to do about it, the body holds the providers when a sign-in comes
- * first, and the Open link goes back where it ended. A sign-in that cannot start
- * is said in the page's alert region rather than under the choices.
+ * first, and the Open link goes back where it ended. A sign-in that comes
+ * first is `@repo/ui`'s one sign-in card, the one every entry draws, and one
+ * that cannot start is said in its alert region rather than under the choices.
  */
 function DesktopSession(): React.JSX.Element {
   const started = useRef(false);
@@ -128,22 +129,30 @@ function DesktopSession(): React.JSX.Element {
     handing.mutate(desktopSessionPageQuery(window.location.search));
   }, [handing.mutate]);
 
+  if (view.kind === VIEW.SIGN_IN) {
+    return (
+      <SocialSignInCard
+        title={view.title}
+        description={view.body}
+        error={
+          signInChoices.failed
+            ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
+            : undefined
+        }
+        lastUsed={signInChoices.lastUsed}
+        pending={signInChoices.pending}
+        onPress={signInChoices.begin}
+      />
+    );
+  }
+
   return (
     <AuthPage
       mark={<AuthMark tone={view.kind === VIEW.SAID ? LANDING_TONE.DANGER : undefined} />}
       title={view.kind === VIEW.WORKING ? "Finishing sign-in…" : view.title}
       description={view.kind === VIEW.WORKING ? undefined : view.body}
-      error={
-        view.kind === VIEW.SIGN_IN && signInChoices.failed
-          ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER }
-          : undefined
-      }
       action={view.kind === VIEW.SAID ? openAppFromMac() : undefined}
-    >
-      {view.kind === VIEW.SIGN_IN ? (
-        <SocialSignInChoices pending={signInChoices.pending} onPress={signInChoices.begin} />
-      ) : null}
-    </AuthPage>
+    />
   );
 }
 
