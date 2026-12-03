@@ -40,7 +40,7 @@ interface HeldKeptName {
  * was off, the account's workspaces first drawn at a launch among them,
  * heard from the subscription taken in the caller's scope.
  */
-export type TurnedOn = Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+type TurnedOn = Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
 
 /** Where the account keeps its held reads' last answers: the local database where the platform has one, nowhere otherwise. */
 export interface HeldKeptStore {
