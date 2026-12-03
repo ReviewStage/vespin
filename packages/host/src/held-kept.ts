@@ -389,5 +389,6 @@ export function keptNested<Key, Rows>(
         [inner]: rows,
       })),
     forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
+    ...turningOf(byOuter),
   };
 }
