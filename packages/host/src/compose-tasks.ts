@@ -2931,7 +2931,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       anyWrite(renamed),
       anyWrite(stood),
       anyWrite(pinned),
-      anyWrite(markedRead),
       anyWrite(sidebarWritten.pinned),
       anyWrite(sidebarWritten.sectionsWritten),
     ],

@@ -91,7 +91,7 @@ it.effect(
 );
 
 it.effect(
-  "a read mark the service did not answer is sent once more under its key after a relaunch, leaving nothing kept",
+  "a read mark the service did not answer is let go at a relaunch, never sent late, and leaves nothing kept",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-queue-");
@@ -119,7 +119,11 @@ it.effect(
 
       const { waiting: kept } = yield* launched;
 
-      assert.deepEqual(service.markKeys, ["read-key", "read-key"]);
+      assert.deepEqual(
+        service.markKeys,
+        ["read-key"],
+        "a late mark would read through what landed since",
+      );
       assert.deepEqual(kept, []);
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
