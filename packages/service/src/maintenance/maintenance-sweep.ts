@@ -26,9 +26,6 @@ interface MaintenanceSweeps {
   pruneMachineAsks: (now: number) => SweepRead<number>;
   releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
   purgeAttachmentBlobs: (now: number) => SweepRead<number>;
-  moveAttachmentsToBlob: (now: number) => SweepRead<number>;
-  moveJournalImages: (now: number) => SweepRead<number>;
-  markTranscriptsForResume: (now: number) => SweepRead<number>;
 }
 
 interface SweepMonitor {
@@ -54,9 +51,6 @@ interface MaintenanceSweepAnswer {
   machineAsks: Swept<number>;
   sandboxReleases: Swept<SandboxReleaseSweep>;
   attachmentBlobs: Swept<number>;
-  attachmentsMoved: Swept<number>;
-  journalImages: Swept<number>;
-  transcriptMarks: Swept<number>;
 }
 
 const SWEEP_FAILED = { failed: true } as const;
@@ -94,12 +88,6 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     machineAsks: yield* isolated("pruneMachineAsks", sweeps.pruneMachineAsks(now)),
     sandboxReleases: yield* isolated("releaseSandboxes", sweeps.releaseSandboxes(now)),
     attachmentBlobs: yield* isolated("purgeAttachmentBlobs", sweeps.purgeAttachmentBlobs(now)),
-    attachmentsMoved: yield* isolated("moveAttachmentsToBlob", sweeps.moveAttachmentsToBlob(now)),
-    journalImages: yield* isolated("moveJournalImages", sweeps.moveJournalImages(now)),
-    transcriptMarks: yield* isolated(
-      "markTranscriptsForResume",
-      sweeps.markTranscriptsForResume(now),
-    ),
   };
 });
 
