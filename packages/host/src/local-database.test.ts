@@ -134,47 +134,68 @@ it.effect(
 );
 
 it.effect(
-  "keeps no new waiting write behind a gate while it is shut, and lets one it kept go whether or not it is open",
+  "keeps no new waiting write or refused message behind a gate while it is shut, and lets one it kept go whether or not it is open",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         const backend = yield* sqliteBackend(yield* temporaryDirectoryScoped());
-        const refused = { kept: () => [], moves: Stream.empty, restored: () => Effect.void };
         const asked = { name: "tasks.rename", key: "key-1", input: { taskId: "t1" } };
         const later = { ...asked, key: "key-2" };
+        const failed = { agentId: "agent-1", text: "Ship it" };
+        const failedAgain = { agentId: "agent-1", text: "Ship it now" };
         let open = false;
 
-        /** The account's store opened for one launch, answering the waiting writes it lays back, and its outbox. */
-        const launched = Effect.gen(function* () {
-          const local = yield* localCopy(backend, () => open);
-          const waiting = yield* local.open(ACCOUNT, refused);
-          const outbox = local.store.outbox;
+        /** The account's store opened for one launch, holding `refusedNow` as the refused messages: the waiting writes and refused messages it lays back, and its outbox. */
+        const launched = (refusedNow: readonly unknown[]) =>
+          Effect.gen(function* () {
+            const local = yield* localCopy(backend, () => open);
+            let laidBack: readonly unknown[] = [];
 
-          if (outbox === undefined) return yield* Effect.die("the store keeps no outbox");
+            const waiting = yield* local.open(ACCOUNT, {
+              kept: () => refusedNow,
+              moves: Stream.empty,
+              restored: (_account, kept) =>
+                Effect.sync(() => {
+                  laidBack = kept;
+                }),
+            });
 
-          return { waiting, outbox };
-        });
+            const outbox = local.store.outbox;
+
+            if (outbox === undefined) return yield* Effect.die("the store keeps no outbox");
+
+            return { waiting, laidBack, outbox };
+          });
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { outbox } = yield* launched;
+            const { outbox } = yield* launched([]);
             yield* outbox.added(asked);
             open = true;
             yield* outbox.added(later);
           }),
         );
 
+        // Kept while open: one refused message.
+        yield* Effect.scoped(launched([failed]));
         open = false;
 
+        // Shut: a second refused message is held in memory alone, and the kept write stands down.
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { waiting, outbox } = yield* launched;
+            const { waiting, laidBack, outbox } = yield* launched([failed, failedAgain]);
             assert.deepEqual(waiting, [later]);
+            assert.deepEqual(laidBack, [failed]);
             yield* outbox.removed(later);
           }),
         );
 
-        assert.deepEqual((yield* Effect.scoped(launched)).waiting, []);
+        // Shut: the message refused while shut was never kept, and the one kept before is let go.
+        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [failed]);
+
+        const last = yield* Effect.scoped(launched([]));
+        assert.deepEqual(last.waiting, []);
+        assert.deepEqual(last.laidBack, []);
       }),
     ).pipe(Effect.provide(platform)),
 );

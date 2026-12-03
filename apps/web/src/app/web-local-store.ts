@@ -26,7 +26,12 @@
  * so it stands down without being written twice. It is a database of its
  * own for the reasons the held reads' is, opened only by the writer, at
  * version 1, beside the first and only while it stands, and deleted with it.
- * An entry kept in another shape is dropped as it is read back, never sent.
+ * An entry kept in another shape is dropped as it is read back, never sent,
+ * and so is one kept more than a week before, well inside the 30 days the
+ * service remembers a key it took. The queues keep the generation of the
+ * rows' store they were kept beside, a random id it is made with, and are
+ * let go where it moved, so a previous session's writes are never laid
+ * back even where a build that keeps none made the rows' store again.
  *
  * One tab of an account writes: the one that holds the account's Web Lock,
  * asked for once as the store opens and held until it closes. A tab that
@@ -99,7 +104,26 @@ const QUEUES_DATABASE_VERSION = 1;
 const QUEUE_STORE = {
   OUTBOX: "outbox",
   REFUSED: "refused",
+  META: "meta",
 } as const;
+
+/** The stores a queues' generation check spans. */
+const QUEUE_STORES = [QUEUE_STORE.OUTBOX, QUEUE_STORE.REFUSED, QUEUE_STORE.META];
+
+/**
+ * The `meta` key of the rows' store's generation, a random id it is made
+ * with, which the queues' store keeps under the same key as the generation
+ * its writes were kept beside.
+ */
+const GENERATION_KEY = "generation";
+
+/**
+ * How long a kept waiting write is laid back for: well inside the 30 days
+ * the service remembers a key it took (`WRITE_RECEIPT_KEPT_MS`), so a write
+ * it took before its page closed is answered as written already and never
+ * written again once its key is forgotten. One kept longer is let go unsent.
+ */
+const OUTBOX_LAID_BACK_FOR_MS = 7 * 24 * 60 * 60_000;
 
 /** The index on `outbox` by each write's idempotency key, unique as SQLite's `idempotency_key` is. */
 const OUTBOX_KEY_INDEX = "key";
@@ -191,11 +215,12 @@ interface MetaRecord {
   readonly value: string;
 }
 
-/** An `outbox` record: a waiting write by its declaration's name and its idempotency key, its input's kept form as JSON; the store numbers it (`seq`) in the order it was first kept. */
+/** An `outbox` record: a waiting write by its declaration's name and its idempotency key, its input's kept form as JSON, and when it was kept; the store numbers it (`seq`) in the order it was first kept. */
 interface OutboxRecord {
   readonly name: string;
   readonly key: string;
   readonly input: string;
+  readonly at: number;
 }
 
 /** A `refused` record: a refused agent message as JSON; the store numbers it (`seq`) in the order it was first kept. */
@@ -315,7 +340,10 @@ function upgraded(database: IDBDatabase): void {
   held.createIndex(HELD_INDEX.ROW, ["kind", "key"]);
   held.createIndex(HELD_INDEX.ORDER, ["read", "workspace", "position"]);
   database.createObjectStore(STORE.CURSOR, { keyPath: ["read", "workspace"] });
-  database.createObjectStore(STORE.META, { keyPath: "key" });
+  const meta = database.createObjectStore(STORE.META, { keyPath: "key" });
+  // Note that the generation is written in the transaction that makes the store, so no tab ever opens it without one but where a build that keeps none made it.
+  const generation: MetaRecord = { key: GENERATION_KEY, value: crypto.randomUUID() };
+  meta.put(generation);
 }
 
 /** Creates the store and indexes of a held reads' database made new. */
@@ -336,6 +364,7 @@ function queuesUpgraded(database: IDBDatabase): void {
 
   outbox.createIndex(OUTBOX_KEY_INDEX, "key", { unique: true });
   database.createObjectStore(QUEUE_STORE.REFUSED, { keyPath: "seq", autoIncrement: true });
+  database.createObjectStore(QUEUE_STORE.META, { keyPath: "key" });
 }
 
 /** Opens `name` at `version`, creating it as `upgrade` makes it where it stands not. */
@@ -505,6 +534,46 @@ function hashKept(database: IDBDatabase, hash: string): Promise<void> {
 
     for (const store of ANSWER_STORES) transaction.objectStore(store).clear();
     const record: MetaRecord = { key: META_KEY.SCHEMA_HASH, value: hash };
+    meta.put(record);
+  });
+}
+
+/** A `meta` record as a generation check reads it; one kept in another shape is none. */
+const decodeMeta = Schema.decodeUnknownOption(
+  Schema.Struct({ key: Schema.String, value: Schema.String }),
+);
+
+/** The rows' store's generation, kept new in one transaction where a build that keeps none made the store without one. */
+function generationKept(database: IDBDatabase): Promise<string> {
+  return inTransaction(database, [STORE.META], "readwrite", async (transaction) => {
+    const meta = transaction.objectStore(STORE.META);
+    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+
+    if (Option.isSome(stored)) return stored.value.value;
+    const record: MetaRecord = { key: GENERATION_KEY, value: crypto.randomUUID() };
+    meta.put(record);
+
+    return record.value;
+  });
+}
+
+/**
+ * Clears the queues where they were kept beside a generation of the rows'
+ * store other than `generation`, and keeps `generation`, in one
+ * transaction. Note that a rows' store made again, by a sign-out of a build
+ * that deletes it alone and the next sign-in, is a new generation, so the
+ * last session's writes are let go here even where the tab that made it
+ * again has not yet deleted the queues' store, or never will.
+ */
+function queuesGenerationKept(database: IDBDatabase, generation: string): Promise<void> {
+  return inTransaction(database, QUEUE_STORES, "readwrite", async (transaction) => {
+    const meta = transaction.objectStore(QUEUE_STORE.META);
+    const stored = decodeMeta(await requested(meta.get(GENERATION_KEY)));
+
+    if (Option.isSome(stored) && stored.value.value === generation) return;
+    transaction.objectStore(QUEUE_STORE.OUTBOX).clear();
+    transaction.objectStore(QUEUE_STORE.REFUSED).clear();
+    const record: MetaRecord = { key: GENERATION_KEY, value: generation };
     meta.put(record);
   });
 }
@@ -722,6 +791,7 @@ const decodeOutbox = Schema.decodeUnknownOption(
     name: Schema.String,
     key: Schema.String,
     input: Schema.fromJsonString(Schema.Unknown),
+    at: Schema.Number,
   }),
 );
 
@@ -747,12 +817,13 @@ async function recordsOf(
 }
 
 /** Keeps `entry` behind every waiting write kept, unless one is kept under its key already, which keeps its first place as SQLite's `INSERT OR IGNORE` does, since the pool sends its waiting writes in the order first asked. */
-async function outboxAdded(database: IDBDatabase, entry: QueuedEntry): Promise<void> {
+async function outboxAdded(database: IDBDatabase, entry: QueuedEntry, at: number): Promise<void> {
   // Note that the JSON is made before the transaction opens, because an input JSON cannot hold throws here and should leave nothing written.
   const record: OutboxRecord = {
     name: entry.name,
     key: entry.key,
     input: JSON.stringify(entry.input),
+    at,
   };
 
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
@@ -773,21 +844,21 @@ function outboxRemoved(database: IDBDatabase, key: string): Promise<void> {
   });
 }
 
-/** Every waiting write kept, oldest kept first, in one transaction that lets go of each kept in a shape this build does not read, so none is ever sent as something it is not. */
-function outboxRestored(database: IDBDatabase): Promise<readonly QueuedEntry[]> {
+/** Every waiting write kept since `since`, oldest kept first, in one transaction that lets go of each kept before it, and of each kept in a shape this build does not read, so none is ever sent as something it is not or once the service has forgotten its key. */
+function outboxRestored(database: IDBDatabase, since: number): Promise<readonly QueuedEntry[]> {
   return inTransaction(database, [QUEUE_STORE.OUTBOX], "readwrite", async (transaction) => {
     const outbox = transaction.objectStore(QUEUE_STORE.OUTBOX);
 
-    return (await recordsOf(outbox)).flatMap(({ seq, record }) =>
-      Option.match(decodeOutbox(record), {
-        onNone: () => {
-          outbox.delete(seq);
+    return (await recordsOf(outbox)).flatMap(({ seq, record }) => {
+      const entry = Option.filter(decodeOutbox(record), ({ at }) => at >= since);
 
-          return [];
-        },
-        onSome: (entry) => [entry],
-      }),
-    );
+      if (Option.isNone(entry)) outbox.delete(seq);
+
+      return Option.match(entry, {
+        onNone: () => [],
+        onSome: ({ name, key, input }) => [{ name, key, input }],
+      });
+    });
   });
 }
 
@@ -866,9 +937,14 @@ function tabQueues(standing: Standing, rows: Standing): LocalQueues {
 
   return {
     outbox: {
-      added: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry)),
+      added: (entry) =>
+        Effect.flatMap(Clock.currentTimeMillis, (at) =>
+          written(LOCAL_QUEUE.OUTBOX, () => outboxAdded(database, entry, at)),
+        ),
       removed: (entry) => written(LOCAL_QUEUE.OUTBOX, () => outboxRemoved(database, entry.key)),
-      restored: read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database)),
+      restored: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        read(LOCAL_QUEUE.OUTBOX, () => outboxRestored(database, now - OUTBOX_LAID_BACK_FOR_MS)),
+      ),
     },
     refused: {
       keep: (entries) => written(LOCAL_QUEUE.REFUSED, () => refusedWritten(database, entries)),
@@ -1070,12 +1146,21 @@ export function webLocalStore({
               ),
             );
 
-        // Note that only the tab that writes opens the queues and lays back what they hold, because they hold its writes alone; one that will not open leaves its writes in memory, as they were before the tab kept any, and none opens once the rows' store was deleted under this tab.
+        // Note that only the tab that writes opens the queues and lays back what they hold, because they hold its writes alone; one that will not open leaves its writes in memory, as they were before the tab kept any, none opens once the rows' store was deleted under this tab, and what they hold is let go where they were kept beside another generation of it.
         const queues =
           !standing.writes || !standing.open
             ? undefined
-            : yield* openedFor(databases, queuesName, QUEUES_DATABASE_VERSION, queuesUpgraded).pipe(
-                Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+            : yield* Effect.tryPromise(() => generationKept(database)).pipe(
+                Effect.flatMap((generation) =>
+                  openedFor(databases, queuesName, QUEUES_DATABASE_VERSION, queuesUpgraded).pipe(
+                    Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+                    Effect.tap((queuesStanding) =>
+                      Effect.tryPromise(() =>
+                        queuesGenerationKept(queuesStanding.database, generation),
+                      ),
+                    ),
+                  ),
+                ),
                 Effect.map((queuesStanding) => tabQueues(queuesStanding, standing)),
                 Effect.catch((failure) =>
                   Effect.as(

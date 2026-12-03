@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import type { LocalQueues } from "@repo/host/effect";
 import type { KeptAnswer, KeptLoad, QueuedEntry } from "@repo/sync";
 import { Effect, Exit, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
@@ -208,6 +209,18 @@ it.effect(
       const again = yield* tabOpened(on);
       assert.equal(yield* again.held.loaded(chat), undefined);
       assert.deepEqual(yield* restored(again), []);
+      yield* (yield* queuesOf(again)).outbox.added(RENAME);
+      yield* again.close;
+
+      // An older build's tab signs out, and the tab that makes the rows' store again never deletes the queues beside it, as an older build's would not.
+      yield* deleted(on, "vespin.local:user-dana");
+      const deleteDatabase = on.databases.deleteDatabase.bind(on.databases);
+
+      vi.spyOn(on.databases, "deleteDatabase").mockImplementation((name) =>
+        deleteDatabase(name.endsWith(":queues") ? "vespin.elsewhere" : name),
+      );
+
+      assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
     }),
 );
 
@@ -241,6 +254,13 @@ it.effect(
       yield* laidBack.outbox.removed(RENAME);
       yield* reloaded.close;
       yield* reader.close;
+      const later = yield* tabOpened(on);
+      assert.deepEqual(yield* restored(later), []);
+
+      // A write kept more than a week before its page opens again is let go unsent, while the service still remembers its key.
+      yield* (yield* queuesOf(later)).outbox.added(RENAME);
+      yield* later.close;
+      yield* TestClock.adjust("8 days");
       assert.deepEqual(yield* restored(yield* tabOpened(on)), []);
     }),
 );

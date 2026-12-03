@@ -173,18 +173,18 @@ function reported(
 
 /**
  * `queues` keeping nothing new while `on` says not, as a browser tab's are
- * while Instant surfaces runs as an experiment: a write that may wait is
- * then held in memory alone, as it was before the tab kept any, and the
- * refused messages are kept as they move only where the store still holds
- * some it kept while on, so none it holds goes stale and one that holds none
- * keeps none. Note that a write standing down leaves the store whether or
- * not it is on, so one kept while it was on is never laid back once it is
- * gone, and that what an open lays back is read before any workspace is
- * drawn, so it is what was kept while it was on.
+ * while Instant surfaces runs as an experiment: a write that may wait, and a
+ * message the service refused, are then held in memory alone, as they were
+ * before the tab kept any. Note that a write standing down, and a refused
+ * message let go, leave the store whether or not it is on, so one kept
+ * while it was on is never laid back once it is gone, and that what an open
+ * lays back is read before any workspace is drawn, so it is what was kept
+ * while it was on. A refused message is told by its JSON, which reads back
+ * as it was kept, since its writer encodes it by one schema.
  */
 function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): LocalQueues {
-  /** Whether the refused messages' store holds any, as it was last read or kept. */
-  let refusedStored = false;
+  /** The refused messages the store holds, by their JSON, as they were last read or kept. */
+  let refusedStored = new Set<string>();
 
   return {
     outbox: {
@@ -195,14 +195,17 @@ function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): Lo
     refused: {
       keep: (entries) =>
         Effect.suspend(() => {
-          if (!on() && !refusedStored) return Effect.void;
-          refusedStored = entries.length > 0;
+          const kept = on()
+            ? entries
+            : entries.filter((entry) => refusedStored.has(JSON.stringify(entry)));
 
-          return refused.keep(entries);
+          refusedStored = new Set(kept.map((entry) => JSON.stringify(entry)));
+
+          return refused.keep(kept);
         }),
       kept: Effect.tap(refused.kept, (entries) =>
         Effect.sync(() => {
-          refusedStored = entries.length > 0;
+          refusedStored = new Set(entries.map((entry) => JSON.stringify(entry)));
         }),
       ),
     },
