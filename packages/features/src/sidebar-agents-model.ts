@@ -1,12 +1,20 @@
 /**
- * sidebar-agents-model.ts -- the sidebar's agents grouped under their Manager: which agents stand while they are open, each under the Manager it works under, and the rest under Other agents.
+ * sidebar-agents-model.ts -- the sidebar's agents grouped under their Manager: which of the reader's own agents stand while they are open, each under the Manager it works under, and the rest under Other agents.
  *
  * The sidebar lists agents, not tasks. An agent works under the Manager
  * `managerOfAgent` names, its task's, else the one that started it, and
  * stands nested under that Manager's row wherever the row is drawn. One whose
  * Manager is none, or one the reader cannot see (another member's Chief of
- * Staff, an archived Manager), stands under Other agents at the end. Every
- * member sees every agent the live list carries, whoever started it.
+ * Staff, an archived Manager), stands under Other agents at the end.
+ *
+ * A member's sidebar lists only their own agents (`agentIsReaders`): one
+ * whose task is assigned to them, or, where its task has no assignee or it
+ * has no task, one they started. Note that an agent a Manager starts is
+ * started as the member who asked for it, so it is that member's, never the
+ * Manager owner's. Everyone else's agents stand in no group, under a shared
+ * Manager, a Chief of Staff, or Other agents alike, and are reached from
+ * their task, search, and the Inbox; a reader not known, as for a fixture,
+ * reads every agent as theirs.
  *
  * An agent stands only while it is open (`agentStandsOpen`): at work, waiting
  * on someone, unread, with a pull request open or a draft, or shown. One that
@@ -30,8 +38,18 @@ import { isManager } from "./workspace-managers-model.js";
 export type GroupedAgent = ManagedAgent &
   Pick<
     AgentSummary,
-    "id" | "kind" | "status" | "archivedAt" | "pendingApprovals" | "createdAt" | "runStartedAt"
+    | "id"
+    | "kind"
+    | "status"
+    | "archivedAt"
+    | "pendingApprovals"
+    | "createdAt"
+    | "runStartedAt"
+    | "startedBy"
   > & { readonly settledAt?: number };
+
+/** What of a task the grouping reads: the Manager it is under, and whose it is. */
+export type GroupedTask = Pick<TaskSummary, "manager" | "assignee">;
 
 /** What else holds a finished agent in the sidebar, as the reader's window knows it. */
 export interface AgentHolds {
@@ -62,6 +80,18 @@ function newestMovedFirst(a: GroupedAgent, b: GroupedAgent): number {
   return agentLastMovedAt(b) - agentLastMovedAt(a) || a.id.localeCompare(b.id);
 }
 
+/** Whether `agent` is the reader's: its task's assignee, else its starter, is `readerId`; every agent is while the reader is not known. */
+function agentIsReaders(
+  agent: GroupedAgent,
+  taskById: ReadonlyMap<string, GroupedTask>,
+  readerId: string | undefined,
+): boolean {
+  if (readerId === undefined) return true;
+  const assignee = agent.taskId === null ? undefined : taskById.get(agent.taskId)?.assignee;
+
+  return (assignee ?? agent.startedBy)?.userId === readerId;
+}
+
 /** Whether `agent` stands in the sidebar's groups: unarchived, and at work, waiting, unread, with a pull request open, or shown. */
 function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
   if (agent.archivedAt !== undefined) return false;
@@ -77,24 +107,27 @@ function agentStandsOpen(agent: GroupedAgent, holds: AgentHolds): boolean {
 }
 
 /**
- * The agents of `agents` that stand open, each under the Manager it works
- * under where `managerIds` names that Manager one the reader sees, else under
- * Other agents; newest moved first in each. A Manager, and an agent `apart`
- * names (pinned, or in a section), is in no group.
+ * The agents of `agents` that are the reader's and stand open, each under
+ * the Manager it works under where `managerIds` names that Manager one the
+ * reader sees, else under Other agents; newest moved first in each. A
+ * Manager, and an agent `apart` names (pinned, or in a section), is in no
+ * group.
  */
 export function sidebarAgentGroups<Agent extends GroupedAgent>(input: {
   readonly agents: readonly Agent[];
   readonly managerIds: ReadonlySet<string>;
-  readonly taskById: ReadonlyMap<string, Pick<TaskSummary, "manager">>;
+  readonly taskById: ReadonlyMap<string, GroupedTask>;
+  readonly readerId: string | undefined;
   readonly holds: AgentHolds;
   readonly apart: ReadonlySet<string>;
 }): SidebarAgentGroups<Agent> {
-  const { managerIds, taskById, holds, apart } = input;
+  const { managerIds, taskById, readerId, holds, apart } = input;
   const byManager = new Map<string, Agent[]>();
   const other: Agent[] = [];
 
   for (const agent of input.agents) {
-    if (isManager(agent) || apart.has(agent.id) || !agentStandsOpen(agent, holds)) continue;
+    if (isManager(agent) || apart.has(agent.id)) continue;
+    if (!agentIsReaders(agent, taskById, readerId) || !agentStandsOpen(agent, holds)) continue;
     const managerId = managerOfAgent(agent, taskById, managerIds);
 
     if (managerId === undefined || !managerIds.has(managerId)) {
