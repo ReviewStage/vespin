@@ -1,4 +1,4 @@
-import type { ClaudeCodeMessage } from "@repo/agent-runner/protocol";
+import { type ClaudeCodeMessage, MCP_TOOL_NAME } from "@repo/agent-runner/protocol";
 import {
   CLAUDE_CODE_TOOL,
   claudeCodeWorkspaceTool,
@@ -292,8 +292,7 @@ const RATE_LIMITED = "rate_limit" satisfies NonNullable<
   Extract<ClaudeCodeMessage, { type: "assistant" }>["error"]
 >;
 
-const MCP_TOOL_PREFIX = "mcp__";
-const MCP_SERVER_SEPARATOR = "__";
+const { LEAD: MCP_TOOL_PREFIX, SEPARATOR: MCP_SERVER_SEPARATOR } = MCP_TOOL_NAME;
 
 type StoredClaudeCodeCallResult = { readonly name: string; readonly input: UnparsedWireValue };
 

@@ -52,8 +52,62 @@ export const INSTALLED_SKILLS = {
   PLUGIN: "workspace",
 } as const;
 
+/** The name our workspace MCP server is registered under, whatever the harness. */
+export const MCP_SERVER = "team";
+
+/** How Claude Code and Cursor name a tool of an MCP server: `mcp__<server>__<tool>`. */
+export const MCP_TOOL_NAME = { LEAD: "mcp__", SEPARATOR: "__" } as const;
+
+/** The permission rule that covers every tool of one MCP server: `mcp__<server>`. */
+export function mcpServerRule(server: string): string {
+  return `${MCP_TOOL_NAME.LEAD}${server}`;
+}
+
+/** What every tool name of one MCP server starts with: `mcp__<server>__`. */
+export function mcpToolPrefix(server: string): string {
+  return `${mcpServerRule(server)}${MCP_TOOL_NAME.SEPARATOR}`;
+}
+
+export function mcpToolName(server: string, tool: string): string {
+  return `${mcpToolPrefix(server)}${tool}`;
+}
+
+export const CLAUDE_CODE_TOOL = {
+  BASH: "Bash",
+  READ: "Read",
+  EDIT: "Edit",
+  WRITE: "Write",
+  NOTEBOOK_EDIT: "NotebookEdit",
+  GLOB: "Glob",
+  GREP: "Grep",
+  WEB_FETCH: "WebFetch",
+  WEB_SEARCH: "WebSearch",
+  TODO_WRITE: "TodoWrite",
+  TASK_CREATE: "TaskCreate",
+  TASK_UPDATE: "TaskUpdate",
+  TASK_LIST: "TaskList",
+  TASK_GET: "TaskGet",
+  TASK_STOP: "TaskStop",
+  AGENT: "Agent",
+  SEND_MESSAGE: "SendMessage",
+  SKILL: "Skill",
+  MONITOR: "Monitor",
+  SCHEDULE_WAKEUP: "ScheduleWakeup",
+} as const;
+
+export const CLAUDE_CODE_UNRECORDED_TOOL = {
+  TOOL_SEARCH: "ToolSearch",
+} as const;
+
 export const CLAUDE_CODE_TOOLS = {
-  ADDED: ["Glob", "Grep", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"],
+  ADDED: [
+    CLAUDE_CODE_TOOL.GLOB,
+    CLAUDE_CODE_TOOL.GREP,
+    CLAUDE_CODE_TOOL.TASK_CREATE,
+    CLAUDE_CODE_TOOL.TASK_UPDATE,
+    CLAUDE_CODE_TOOL.TASK_LIST,
+    CLAUDE_CODE_TOOL.TASK_GET,
+  ],
   DENIED: [
     "ListAgents",
     "CronCreate",
@@ -62,7 +116,7 @@ export const CLAUDE_CODE_TOOLS = {
     "RemoteTrigger",
     "PushNotification",
     "AskUserQuestion",
-    "ScheduleWakeup",
+    CLAUDE_CODE_TOOL.SCHEDULE_WAKEUP,
   ],
 } as const;
 
@@ -77,17 +131,17 @@ export type PermissionMode = (typeof PERMISSION_MODE)[keyof typeof PERMISSION_MO
 const PermissionModeSchema = Schema.Literals(Object.values(PERMISSION_MODE));
 
 export const CLAUDE_CODE_UNASKED_TOOLS = [
-  "Read",
-  "Glob",
-  "Grep",
-  "WebFetch",
-  "WebSearch",
-  "Skill",
-  "ToolSearch",
-  "TaskCreate",
-  "TaskUpdate",
-  "TaskList",
-  "TaskGet",
+  CLAUDE_CODE_TOOL.READ,
+  CLAUDE_CODE_TOOL.GLOB,
+  CLAUDE_CODE_TOOL.GREP,
+  CLAUDE_CODE_TOOL.WEB_FETCH,
+  CLAUDE_CODE_TOOL.WEB_SEARCH,
+  CLAUDE_CODE_TOOL.SKILL,
+  CLAUDE_CODE_UNRECORDED_TOOL.TOOL_SEARCH,
+  CLAUDE_CODE_TOOL.TASK_CREATE,
+  CLAUDE_CODE_TOOL.TASK_UPDATE,
+  CLAUDE_CODE_TOOL.TASK_LIST,
+  CLAUDE_CODE_TOOL.TASK_GET,
 ] as const;
 
 const AllowedCommandsSchema = Schema.Array(Schema.Array(Schema.String));

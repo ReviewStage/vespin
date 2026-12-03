@@ -1,4 +1,4 @@
-import { CURSOR_MODEL_CALL } from "@repo/agent-runner/protocol";
+import { CURSOR_MODEL_CALL, MCP_TOOL_NAME } from "@repo/agent-runner/protocol";
 import {
   CURSOR_TOOL,
   claudeCodeWorkspaceTool,
@@ -48,8 +48,7 @@ const MCP_CALL = "mcp";
 
 const CUSTOM_TOOLS_SERVER = "custom-user-tools";
 
-const MCP_TOOL_PREFIX = "mcp__";
-const MCP_SERVER_SEPARATOR = "__";
+const { LEAD: MCP_TOOL_PREFIX, SEPARATOR: MCP_SERVER_SEPARATOR } = MCP_TOOL_NAME;
 
 const TASK_ANSWER_KEYS = [
   "agentId",
