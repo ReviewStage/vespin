@@ -911,6 +911,7 @@ export function stageFixture(
           ),
         }
       : emptied;
+
   stagedLists.add(lists);
   state.update(stagedPatch(held, staged), heldTasksList(state, lists, reading));
 }
