@@ -681,10 +681,41 @@ export function useHeld<Read extends LiveReadName>(
   return useMemo(() => heldRead(data), [data]);
 }
 
+/** The rows the host answered `read` at `ids`, past any copy kept from an earlier launch: at once where it holds them, else on the first write of the document that lays them; the kept copy where the host's ask failed, and failing where it failed with nothing to show. */
+function servedAnswer<Read extends LiveReadName>(
+  client: QueryClient,
+  read: Read,
+  ids: readonly LiveReadId[],
+): Promise<AppHostReads[Read]> {
+  return new Promise((resolve, reject) => {
+    let stop: (() => void) | undefined;
+    let answered = false;
+
+    const settle = (): void => {
+      const held = heldAt(client.getQueryData(appStateQuery.queryKey), read, ids);
+      const failed = held?.failed === true;
+
+      if (answered || held === undefined) return;
+
+      if (held.rows === undefined ? !failed : held.kept === true && !failed) return;
+      answered = true;
+      stop?.();
+
+      if (held.rows === undefined) reject(new LiveReadFailed(read, held.cause));
+      else resolve(held.rows);
+    };
+
+    settle();
+
+    if (!answered) stop = onDocumentWritten(client, settle);
+  });
+}
+
 /**
  * What a callback reads of a live read, as a file tree lists a folder the
  * moment it opens: the rows the document holds, at once where it holds
- * them, else once the host answers. The read is held while it is read, by
+ * them, else once the host answers, and never a copy kept from an earlier
+ * launch alone, which it waits past for the host's answer. The read is held while it is read, by
  * an observer of its query as `useHeld` holds one, so its follow opens, and
  * let go once it answers, the host keeping it among those let go lately,
  * so the next read of it answers at once while the host asks it again.
@@ -713,7 +744,14 @@ export async function readHeld<Read extends LiveReadName>(
       await retry?.(live.ids, query.meta);
     }
 
-    return await client.fetchQuery(query);
+    const answer = await client.fetchQuery(query);
+
+    if (live === undefined) return answer;
+
+    // Note that a copy kept from an earlier launch is drawn but never answered here, since a callback reads once and keeps what it read, as a tree's search indexes every path, so it waits for the host's own answer.
+    return heldAt(client.getQueryData(appStateQuery.queryKey), live.read, live.ids)?.kept === true
+      ? await servedAnswer(client, live.read, live.ids)
+      : answer;
   } finally {
     release();
   }
