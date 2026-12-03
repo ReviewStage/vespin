@@ -194,3 +194,38 @@ test(
   },
   GIT_DEADLINE,
 );
+
+test(
+  "a launch into an empty repository makes the agent's worktree on the branch named, unborn, its first commit the branch's first",
+  async (t) => {
+    const scratch = await temporaryDirectory(t, "open-on-mac-empty-");
+    const origin = path.join(scratch, "origin");
+    mkdirSync(origin);
+    git(origin, ["init", "--quiet", "--initial-branch=trunk"]);
+    const shell = path.join(scratch, "login-shell");
+    writeFileSync(shell, '#!/bin/sh\nexec /bin/sh "$@"\n', { mode: 0o700 });
+    const own = path.join(scratch, "agents", "agent", "repository");
+
+    const made = runEnded(
+      scratch,
+      shell,
+      agentWorktreeScript({
+        repository: "acme/new",
+        clone: cloneFolder(path.join(scratch, "state"), "acme/new"),
+        worktree: own,
+        agentId: "agent",
+        branch: "main",
+        remote: origin,
+      }),
+    );
+
+    assert.equal(made.code, 0, made.printed);
+    assert.equal(git(own, ["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert.equal(git(own, ["status", "--porcelain"]), "");
+    writeFileSync(path.join(own, "README.md"), "first\n");
+    git(own, ["add", "--all"]);
+    git(own, ["commit", "--quiet", "-m", "first"]);
+    assert.equal(git(own, ["log", "--format=%s", "main"]), "first");
+  },
+  GIT_DEADLINE,
+);

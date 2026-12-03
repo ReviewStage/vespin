@@ -159,6 +159,7 @@ const followingDevice = (
     });
 
     const { files } = disk;
+    const worktreeBranches: (string | null)[] = [];
     let minted = 0;
     const signal = yield* Deferred.make<void>();
 
@@ -309,7 +310,11 @@ const followingDevice = (
         devicePlatform: DEVICE_PLATFORM.DARWIN,
         deviceArch: DEVICE_ARCH.ARM64,
         deviceCapabilities: [],
-        worktreeScript: () => "exit 0",
+        worktreeScript: ({ branch }) => {
+          worktreeBranches.push(branch);
+
+          return "exit 0";
+        },
         snapshotScript: () => "exit 0",
         repositoryReachedScript: () => REACH_CHECK,
         freshFile: () => Effect.void,
@@ -340,6 +345,7 @@ const followingDevice = (
       service,
       files,
       reported,
+      worktreeBranches,
     };
   });
 
@@ -400,6 +406,27 @@ it.effect(
         assert.equal(step?.env?.[CHECKOUT_IDENTITY_VARIABLE.EMAIL], undefined);
         assert.deepEqual(settled, [{ id: LINE_ID, exitCode: 1 }]);
         assert.equal(spawned.filter((each) => each.program === RUNNER).length, 0);
+      }),
+    ),
+);
+
+it.effect(
+  "a launch that names no start branch makes its worktree at the default branch its line names",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const payload = { ...LAUNCH.line.payload, defaultBranch: "trunk" };
+        const named = { ...LAUNCH, line: { ...LAUNCH.line, payload } };
+
+        const { settled, worktreeBranches } = yield* followingDevice(() => Effect.void, {
+          claim: () => Effect.succeed(named),
+        });
+
+        yield* until(() => worktreeBranches.length > 0);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* until(() => settled.length > 0);
+
+        assert.deepEqual(worktreeBranches, ["trunk"]);
       }),
     ),
 );

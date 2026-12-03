@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
-import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { GITHUB_FIXTURE_BOT, githubReaching, NO_GITHUB } from "../../testing/github-app-fake.js";
 import { openLocalAgent } from "../../testing/local-agent.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
@@ -107,6 +107,36 @@ it.layer(Layer.mergeAll(getTestDB(), Layer.succeed(HostedEnvironment, ENVIRONMEN
         assert.ok(Option.isNone(second), "a line is claimed once");
         assert.equal(after?.sealed, null, "the claim clears the row's copy");
       }),
+    );
+
+    it.effect(
+      "a launch in a repository carries who its commits are by and the default branch GitHub names, which the Mac makes a new checkout at",
+      () =>
+        Effect.gen(function* () {
+          const installation = relayInstallation(33);
+          const opened = yield* openLocalAgent({ installation, keepsIdentity: true });
+          const github = githubReaching([installation]);
+          const { handle } = yield* launched(opened).pipe(Effect.provide(github.layer));
+          const db = yield* Database;
+
+          const [row] = yield* db
+            .select({ payload: deviceAgentLine.payload })
+            .from(deviceAgentLine)
+            .where(eq(deviceAgentLine.id, handle.command));
+
+          const { defaultBranch, identity } = Object(row?.payload);
+
+          assert.deepEqual(
+            { defaultBranch, identity },
+            {
+              defaultBranch: "trunk",
+              identity: {
+                name: GITHUB_FIXTURE_BOT.login,
+                email: `${GITHUB_FIXTURE_BOT.id}+${GITHUB_FIXTURE_BOT.login}@users.noreply.github.com`,
+              },
+            },
+          );
+        }),
     );
 
     it.effect.each([

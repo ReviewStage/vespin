@@ -1,4 +1,5 @@
 import path from "node:path";
+import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import type { MirrorPlatformSeam } from "../effect/seams.js";
@@ -87,6 +88,14 @@ const SHARED_CLONE = [
 
 const UNMADE = ["unmade() {", '  rm -rf "$making"', "  git worktree prune", "}"];
 
+// Note that a worktree is made at a commit, so an empty repository's is made at one of the empty tree, which no ref keeps, and put on its branch unborn.
+const SEEDED = [
+  "seeded() {",
+  ...SNAPSHOT_IDENTITY,
+  '  git commit-tree "$(git hash-object -t tree /dev/null)" -m "An empty repository, before its first commit"',
+  "}",
+];
+
 export function repositoryReachedScript(input: {
   readonly repository: string;
   readonly remote?: string | undefined;
@@ -119,15 +128,26 @@ export function agentWorktreeScript(input: {
     `archive=${shellQuoted(archiveRef(input.agentId))}`,
     `https=${shellQuoted(input.remote ?? `https://github.com/${input.repository}.git`)}`,
     ...SHARED_CLONE,
+    CHECKOUT_BRANCH_FUNCTIONS,
+    ...SEEDED,
     "brought_in() {",
     "  cloned || return 1",
     '  cd "$clone" || return 1',
     "  restoring=",
+    "  unborn=",
     '  if head="$(git rev-parse --verify --quiet "$archive^1^{commit}")"; then',
     "    restoring=1",
     '  elif [ -n "$branch" ]; then',
-    '    git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch" || return 1',
-    '    head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}")" || return 1',
+    "    fetched=0",
+    '    branch_fetched "$branch" || fetched=$?',
+    `    if [ "$fetched" -eq ${CHECKOUT_BRANCH_EXIT.EMPTY} ]; then`,
+    "      unborn=1",
+    '      head="$(seeded)" || return 1',
+    '    elif [ "$fetched" -ne 0 ]; then',
+    "      return 1",
+    "    else",
+    '      head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch^{commit}")" || return 1',
+    "    fi",
     "  else",
     '    git fetch origin "+HEAD:refs/agent/default-head" || return 1',
     '    head="$(git rev-parse --verify --quiet "refs/agent/default-head^{commit}")" || return 1',
@@ -136,6 +156,9 @@ export function agentWorktreeScript(input: {
     '  making="$worktree.making"',
     '  rm -rf "$making" || return 1',
     '  git worktree add --quiet --force --force --detach "$making" "$head" || { unmade; return 1; }',
+    '  if [ -n "$unborn" ]; then',
+    '    git -C "$making" symbolic-ref HEAD "refs/heads/$branch" || { unmade; return 1; }',
+    "  fi",
     '  if [ -n "$restoring" ]; then',
     '    git -C "$making" restore --source="$archive" --worktree -- . || { unmade; return 1; }',
     "  fi",

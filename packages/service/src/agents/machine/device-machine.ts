@@ -61,7 +61,7 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { keyRingOf } from "../coder-host/agent-runtime-choice.js";
-import { type CheckoutServices, launchCommitIdentity } from "../coder-host/checkout.js";
+import { type CheckoutServices, launchCheckoutRead } from "../coder-host/checkout.js";
 import {
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
@@ -475,17 +475,17 @@ function deviceMachineOver(
           const agent = yield* stored(readAgent(pin.userId, pin.agentId));
 
           if (Option.isNone(agent) || !hasRepository(agent.value))
-            return { agent, identity: Exit.succeed(undefined) };
+            return { agent, checkout: Exit.succeed(undefined) };
           const target = { userId: pin.userId, conversationId: agent.value.conversationId };
           const keepsIdentity = yield* registered(pin, DEVICE_CAPABILITY.KEEPS_IDENTITY);
 
           return {
             agent,
-            identity: yield* Effect.exit(launchCommitIdentity(target, agent.value, keepsIdentity)),
+            checkout: yield* Effect.exit(launchCheckoutRead(target, agent.value, keepsIdentity)),
           };
         });
 
-        const [, ready, { agent, identity }, ring] = yield* Effect.all(
+        const [, ready, { agent, checkout }, ring] = yield* Effect.all(
           [launch.started ?? Effect.void, launch.ready, read, keyRing],
           { concurrency: "unbounded" },
         );
@@ -501,7 +501,7 @@ function deviceMachineOver(
         const id = randomUUID();
         const handle: RunnerHandle = { ...place, command: id };
         yield* Effect.gen(function* () {
-          const commitsBy = yield* identity;
+          const reads = yield* checkout;
           const layout = yield* layoutOf(pin.userId, pin.agentId, pin.deviceId);
           const { lines, mark } = yield* launch.firstLines(ready, handle);
 
@@ -517,7 +517,10 @@ function deviceMachineOver(
             startBranch: agent.value.startBranch,
             firstSequence: mark.firstSequence,
             ...(mark.fingerprint !== undefined && { fingerprint: mark.fingerprint }),
-            ...(commitsBy !== undefined && { identity: commitsBy }),
+            ...(reads !== undefined && {
+              identity: reads.identity,
+              defaultBranch: reads.defaultBranch,
+            }),
           };
 
           yield* queued(pin, {

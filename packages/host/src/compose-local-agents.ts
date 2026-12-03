@@ -615,7 +615,7 @@ export function composeLocalAgents(
               agentId,
               layout,
               repository,
-              payload.value.startBranch,
+              payload.value.startBranch ?? payload.value.defaultBranch ?? null,
               stepReported(agentScope, line.id, DEVICE_LAUNCH_STEP.FETCHING),
             );
 

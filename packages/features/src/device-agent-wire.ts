@@ -217,6 +217,8 @@ export const deviceAgentLaunchPayloadSchema = EffectSchema.Struct({
   checkoutPath: macPath,
   repository: EffectSchema.NullOr(EffectSchema.String),
   startBranch: EffectSchema.NullOr(EffectSchema.String),
+  /** The repository's default branch as GitHub named it, where the service read it, which a checkout with no start branch is made at. */
+  defaultBranch: EffectSchema.optionalKey(EffectSchema.String),
   firstSequence: EffectSchema.Int,
   fingerprint: EffectSchema.optionalKey(EffectSchema.String),
   identity: EffectSchema.optionalKey(checkoutIdentitySchema),

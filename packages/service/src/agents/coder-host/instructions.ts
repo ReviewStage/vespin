@@ -125,7 +125,7 @@ function machineLines(machine: CoderMachine, repository: boolean): string[] {
     "You run straight on the developer's own machine, with full access to it, so leave what is not yours alone.",
     ...(repository
       ? [
-          "Your checkout is a git worktree of the machine's one clone; if git says a branch is checked out in another worktree, work detached with `git switch --detach origin/<branch>` and push with `git push origin HEAD:<branch>`.",
+          "Your checkout is a git worktree of the machine's one clone, whose branches the machine's other agents share, so it starts detached (on an unborn branch where the repository is empty) and you cut your own branch to commit on; if git says a branch is checked out in another worktree, work detached with `git switch --detach origin/<branch>` and push with `git push origin HEAD:<branch>`.",
         ]
       : []),
   ];
@@ -387,7 +387,9 @@ export function coderInstructions(
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);
   const shell = harness === RUNNER_HARNESS.CLAUDE_CODE ? "Bash" : "your shell";
-  const branch = startBranch === null ? "" : ` on \`${startBranch}\``;
+  // Note that a local agent's worktree is detached at its branch's head, never on the branch (`machineLines`).
+  const at = machine.local ? "at the head of" : "on";
+  const branch = startBranch === null ? "" : ` ${at} \`${startBranch}\``;
 
   const read =
     brief === AGENT_BRIEF.DESCRIPTION ? "" : ` (read it first with \`${AGENT_TOOL.READ_TASK}\`)`;

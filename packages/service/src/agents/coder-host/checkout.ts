@@ -103,7 +103,7 @@ import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
  * machine, as the checkout opens, and never by the model, whose
  * instructions say so; when it is set is one rule, read and set as the
  * checkout is made and kept by the checkout for its life
- * (`launchCommitIdentity`), which each machine applies.
+ * (`launchCheckoutRead`), which each machine applies.
  *
  * The agent publishes through `git` and `gh` of its own, so what it
  * published is read off the checkout rather than guessed: the branch
@@ -689,6 +689,12 @@ export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPla
   };
 });
 
+/** What a launch reads of GitHub for a checkout its machine may make: who its commits are by, and the name of the repository's default branch, which a checkout with no start branch is made at. */
+export interface LaunchCheckoutRead {
+  readonly identity: CheckoutIdentity;
+  readonly defaultBranch: string;
+}
+
 /**
  * The one rule for when a checkout's commit identity is set, which every
  * machine applies and none decides for itself: it is read and set as the
@@ -699,45 +705,46 @@ export const agentCheckoutPlan = /* @__PURE__ */ Effect.fn("web/agentCheckoutPla
  * a relaunch sets it again only where it finds the checkout holding none
  * (`machine/sandbox-machine.ts`'s `ownCheckoutRestored`). A device's
  * checkout is made by its Mac at a launch the service cannot tell from a
- * later one, so each launch line carries the identity read here, read as a
+ * later one, so each launch line carries what is read here, read as a
  * cloud checkout's finish reads it (`agentCheckoutPlan`), and the Mac sets
- * it only where the agent's worktree holds none. Where GitHub could not be
- * read, a Mac that keeps its checkout's identity
- * (`DEVICE_CAPABILITY.KEEPS_IDENTITY`) is handed none, and refuses only a
+ * the identity only where the agent's worktree holds none. Where GitHub
+ * could not be read, a Mac that keeps its checkout's identity
+ * (`DEVICE_CAPABILITY.KEEPS_IDENTITY`) is handed nothing, and refuses only a
  * worktree that holds none; an older one sets what it is handed at every
  * launch, so its launch is refused with the read, as it always was.
  */
-export const launchCommitIdentity = /* @__PURE__ */ Effect.fn("web/launchCommitIdentity")(
-  function* (
-    target: ConversationTarget,
-    agent: WithRepository<Agent>,
-    keepsIdentity: boolean,
-  ): Effect.fn.Return<
-    CheckoutIdentity | undefined,
-    CheckoutRefused | StoreFailure,
-    CheckoutServices
-  > {
-    const read = Effect.flatMap(agentRepositoryToken(target, agent), (minted) =>
-      identityOn(target, agent, minted),
-    );
+export const launchCheckoutRead = /* @__PURE__ */ Effect.fn("web/launchCheckoutRead")(function* (
+  target: ConversationTarget,
+  agent: WithRepository<Agent>,
+  keepsIdentity: boolean,
+): Effect.fn.Return<
+  LaunchCheckoutRead | undefined,
+  CheckoutRefused | StoreFailure,
+  CheckoutServices
+> {
+  const read = Effect.flatMap(agentRepositoryToken(target, agent), (minted) =>
+    Effect.map(identityOn(target, agent, minted), (identity) => ({
+      identity,
+      defaultBranch: minted.defaultBranch,
+    })),
+  );
 
-    if (!keepsIdentity) return yield* read;
+  if (!keepsIdentity) return yield* read;
 
-    return yield* read.pipe(
-      Effect.catchIf(
-        (failure) =>
-          failure instanceof CheckoutRefused && failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE,
-        () =>
-          Effect.as(
-            Effect.logWarning(
-              `GitHub could not be read for conversation ${target.conversationId}'s commit identity; its Mac keeps its checkout's own`,
-            ),
-            undefined,
+  return yield* read.pipe(
+    Effect.catchIf(
+      (failure) =>
+        failure instanceof CheckoutRefused && failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE,
+      () =>
+        Effect.as(
+          Effect.logWarning(
+            `GitHub could not be read for conversation ${target.conversationId}'s commit identity; its Mac keeps its checkout's own`,
           ),
-      ),
-    );
-  },
-);
+          undefined,
+        ),
+    ),
+  );
+});
 
 /**
  * The agent's write token set at the firewall: by a checkout's finish, and

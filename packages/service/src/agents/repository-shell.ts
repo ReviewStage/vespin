@@ -1,3 +1,4 @@
+import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   CHECKOUT_IDENTITY_SCRIPT,
   type CheckoutIdentity,
@@ -51,60 +52,57 @@ export const GROUP_WRITES = "umask 0002";
 
 const SHARED_CLONE = "-c core.sharedRepository=group";
 
+/**
+ * The clone at the branch into `$partial`, single-branch, as one round
+ * trip; where that fails, a repository made afresh there with its origin
+ * set and put on the branch (`on_branch`), which checks an empty repository
+ * out on the branch unborn and refuses one whose branch is gone, with no
+ * clone of the rest of it.
+ */
+const CLONED_AT_BRANCH = [
+  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
+  '  rm -rf "$partial"',
+  '  git init --quiet --shared=group "$partial"',
+  `  git -C "$partial" remote add origin "$${SANDBOX_VARIABLE.URL}"`,
+  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { rm -rf "$partial"; exit 1; }`,
+  "fi",
+];
+
 const CHECKOUT_SCRIPT = [
   "set -e",
   GROUP_WRITES,
   LINK_SANDBOX_STATE_FOLDER,
+  CHECKOUT_BRANCH_FUNCTIONS,
   `if [ "$(cat ${SANDBOX_PATH.CHECKOUT_RECORD} 2>/dev/null)" != "$${SANDBOX_VARIABLE.REPOSITORY}" ]; then rm -rf repository; fi`,
   'partial="repository.$$"',
   'rm -rf "$partial"',
-  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
-  `  head="$(git ls-remote "$${SANDBOX_VARIABLE.URL}" HEAD)"`,
-  '  test -z "$head"',
-  '  rm -rf "$partial"',
-  `  git clone --quiet ${SHARED_CLONE} "$${SANDBOX_VARIABLE.URL}" "$partial"`,
-  `  git -C "$partial" symbolic-ref HEAD "refs/heads/$${SANDBOX_VARIABLE.BRANCH}"`,
-  "fi",
+  ...CLONED_AT_BRANCH,
   'if [ -d repository ]; then rm -rf "$partial"; else mv "$partial" repository; fi',
   `mkdir -p ${SANDBOX_STATE_FOLDER}`,
   `printf '%s' "$${SANDBOX_VARIABLE.REPOSITORY}" > ${SANDBOX_PATH.CHECKOUT_RECORD}`,
 ].join("\n");
 
-const EXTRA_CHECKOUT_SCRIPT = [
-  "set -e",
-  GROUP_WRITES,
-  `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
-  'if [ -d "$folder/.git" ]; then exit 0; fi',
+/** A clone into `$folder` where none stands there, made beside it and moved in whole. */
+const FOLDER_CLONED = [
   'partial="$folder.$$"',
   'rm -rf "$partial"',
-  `if ! git clone --quiet ${SHARED_CLONE} --single-branch --branch "$${SANDBOX_VARIABLE.BRANCH}" "$${SANDBOX_VARIABLE.URL}" "$partial"; then`,
-  `  head="$(git ls-remote "$${SANDBOX_VARIABLE.URL}" HEAD)"`,
-  '  test -z "$head"',
-  '  rm -rf "$partial"',
-  `  git clone --quiet ${SHARED_CLONE} "$${SANDBOX_VARIABLE.URL}" "$partial"`,
-  `  git -C "$partial" symbolic-ref HEAD "refs/heads/$${SANDBOX_VARIABLE.BRANCH}"`,
-  "fi",
+  ...CLONED_AT_BRANCH,
   'rm -rf "$folder"',
   'mv "$partial" "$folder"',
-].join("\n");
+];
 
 const WORKSPACE_SYNC_SCRIPT = [
   "set -e",
   GROUP_WRITES,
+  CHECKOUT_BRANCH_FUNCTIONS,
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
   'if [ -d "$folder/.git" ]; then',
   '  cd "$folder"',
-  `  if git fetch --quiet origin "$${SANDBOX_VARIABLE.BRANCH}"; then`,
-  `    git checkout --quiet -B "$${SANDBOX_VARIABLE.BRANCH}" FETCH_HEAD`,
-  "    exit 0",
-  "  fi",
-  "  if git rev-parse --quiet --verify HEAD >/dev/null; then exit 1; fi",
-  '  head="$(git ls-remote origin HEAD)"',
-  '  test -z "$head"',
+  `  on_branch "$${SANDBOX_VARIABLE.BRANCH}"`,
   "  exit 0",
   "fi",
   'mkdir -p "$(dirname "$folder")"',
-  ...EXTRA_CHECKOUT_SCRIPT.split("\n").slice(4),
+  ...FOLDER_CLONED,
 ].join("\n");
 
 const WORKSPACE_BATCH_SCRIPT = [
@@ -143,17 +141,8 @@ const WORKSPACE_CLAIM_SCRIPT = [
   LINK_SANDBOX_STATE_FOLDER,
   `folder="$${SANDBOX_VARIABLE.FOLDER}"`,
   `if [ -L "$folder" ] || [ ! -d "$folder/.git" ]; then exit ${NOT_HELD_EXIT}; fi`,
-  `branch="$${SANDBOX_VARIABLE.BRANCH}"`,
-  'refspec="+refs/heads/$branch:refs/remotes/origin/$branch"',
-  'if ! git -C "$folder" config --get-all remote.origin.fetch | grep -qxF "$refspec"; then git -C "$folder" remote set-branches --add origin "$branch"; fi',
-  'if git -C "$folder" fetch --quiet origin "$refspec"; then',
-  '  git -C "$folder" checkout --quiet -B "$branch" --track "origin/$branch"',
-  "else",
-  '  if git -C "$folder" rev-parse --quiet --verify HEAD >/dev/null; then exit 1; fi',
-  '  head="$(git -C "$folder" ls-remote origin HEAD)"',
-  '  test -z "$head"',
-  '  git -C "$folder" symbolic-ref HEAD "refs/heads/$branch"',
-  "fi",
+  CHECKOUT_BRANCH_FUNCTIONS,
+  `(cd "$folder" && on_branch "$${SANDBOX_VARIABLE.BRANCH}")`,
   "rm -rf repository",
   'mv "$folder" repository',
   `ln -s ${SANDBOX_PATH.CHECKOUT} "$folder"`,
