@@ -48,7 +48,7 @@ import type {
   AppTranscriptRead,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, turningOf } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -802,6 +802,7 @@ export function keptTranscripts(
         loggedOf(key).forget(key),
         key.callId === undefined ? kept.forget(key.agentId) : Effect.void,
       ),
+    ...turningOf(kept),
   };
 }
 

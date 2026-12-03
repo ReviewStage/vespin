@@ -1,4 +1,4 @@
-# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread.
+# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread; and, while the field holds the keyboard, the caret's block's ⋯ offering Comment on that block.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -16,7 +16,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - runFlow:
     file: subflows/open-row.yaml
     env:
@@ -129,7 +129,16 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+# Note that the sheet's comment is told from the page's Comments row behind
+# the sheet, which bears the same words, by being the last match, since the
+# sheet is drawn after the page: the bare words matched the page's row, and
+# the press landed on the sheet's picture over it, whose own menu opened (run
+# 46871980527, iPhone, both themes). Its place beside the sheet's Close tells
+# nothing, since the Duo's Close stands at the sheet's right and an iPad's
+# centered sheet leaves the page's row right of it (run 46965723820).
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"
@@ -141,7 +150,9 @@ env:
 - takeScreenshot: comment-editing
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
 - waitForAnimationToEnd
@@ -157,7 +168,9 @@ env:
 # draws as it draws this one.
 - tapOn: "Close"
 - waitForAnimationToEnd
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - tapOn: "Resolve"
 - waitForAnimationToEnd
 - assertNotVisible: "Should an owner be able to resend an expired invite from this page?"
@@ -240,4 +253,49 @@ env:
 - assertVisible: "Is this the right heading?"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-mark-opened
+- tapOn: "Close"
+- waitForAnimationToEnd
+# While the field holds the keyboard, the caret's block stands its ⋯ ("Block
+# actions") at its trailing edge, as Notion's block handle stands on the
+# block typed in; its menu offers Comment on the whole block, apart from the
+# edit menu's Comment on words selected, which opens a new thread on the
+# block with its words quoted. Note that the paragraph is pressed in its
+# middle, past its first line, where a field measured before it had its width
+# once put the caret a block on (STAG-9944), and is drawn into sight as the
+# word Comment above draws it, clear of an iPad's bar, before the tap.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Only an admin can add.*"
+          direction: UP
+          centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Only an admin can add.*"
+            DIRECTION: UP
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 40%"
+          end: "85%, 60%"
+          duration: 1200
+- tapOn: "Only an admin can add.*"
+- extendedWaitUntil:
+    visible: "Block actions"
+    timeout: 10000
+- tapOn: "Block actions"
+- assertVisible: "Comment"
+- waitForAnimationToEnd
+- takeScreenshot: description-block-actions
+- tapOn: "Comment"
+- assertVisible: "Add a comment"
+- assertVisible: "“Only an admin can add.*"
+- waitForAnimationToEnd
+- takeScreenshot: description-block-comment
 - tapOn: "Close"

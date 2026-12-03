@@ -130,6 +130,7 @@ import { FileTypeIcon } from "./file-type-icon.js";
 import type { TreeShown } from "./file-view.js";
 import { Section } from "./pull-request-section.js";
 import type { PullRequestSource } from "./pull-request-source.js";
+import { repeatKeys } from "./repeat-keys.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 const CHAPTERS_WORDS = {
@@ -371,6 +372,9 @@ function RiskChip({
 
 interface ChapterRow {
   readonly chapter: Chapter;
+  /** What keys the chapter's row and its page, and each of its key changes, from their own words and not their place. */
+  readonly key: string;
+  readonly changeKeys: readonly string[];
   readonly paths: readonly string[];
   readonly counts: {
     readonly additions: number;
@@ -479,7 +483,7 @@ function ChapterRail({
 
         return (
           <ListRow
-            key={index}
+            key={row.key}
             ink={LIST_ROW_INK.SIDEBAR}
             currentLook={LIST_ROW_CURRENT_LOOK.TINT}
             leading={<RiskMark risk={risk} />}
@@ -643,18 +647,20 @@ function ChaptersReading({
   const narrow = useFloatsOver(root, OVER_TOGGLE, BESIDE_TOGGLE);
   const hunks = useMemo(() => chapterHunks(files), [files]);
 
-  const rows = useMemo(
-    () =>
-      chapters.map(
-        (chapter): ChapterRow => ({
-          chapter,
-          paths: chapterPaths(chapter, files),
-          counts: chapterLineCounts(chapter, files),
-          threads: chapterThreadCount(chapter, threads.list, hunks),
-        }),
-      ),
-    [chapters, files, hunks, threads.list],
-  );
+  const rows = useMemo(() => {
+    const keys = repeatKeys(chapters, (chapter) => [chapter.kind, chapter.title]);
+
+    return chapters.map(
+      (chapter, at): ChapterRow => ({
+        chapter,
+        key: keys[at] ?? `${at}`,
+        changeKeys: repeatKeys(chapter.keyChanges, (change) => [change.content]),
+        paths: chapterPaths(chapter, files),
+        counts: chapterLineCounts(chapter, files),
+        threads: chapterThreadCount(chapter, threads.list, hunks),
+      }),
+    );
+  }, [chapters, files, hunks, threads.list]);
 
   const chapter = chapters[at];
   const row = rows[at];
@@ -857,7 +863,7 @@ function ChaptersReading({
                         <ul className="mt-item-gap flex list-none flex-col gap-section-gap p-0">
                           {chapter.keyChanges.map((change, index) => (
                             <KeyChangeItem
-                              key={index}
+                              key={row.changeKeys[index]}
                               change={change}
                               paths={row.paths}
                               onReveal={
@@ -893,7 +899,7 @@ function ChaptersReading({
             <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHAPTERS_WORDS.NO_FILES}</EmptyState>
           ) : (
             <AgentChangesTab
-              key={at}
+              key={row.key}
               source={source}
               shown={shown}
               repository={repository}

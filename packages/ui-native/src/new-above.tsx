@@ -22,7 +22,12 @@ import {
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
-import { movedUp } from "@repo/features/new-above-model";
+import {
+  type HeldRows,
+  type NewAboveCount,
+  NO_NEW_ABOVE,
+  newAboveCounted,
+} from "@repo/features/new-above-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
@@ -32,8 +37,8 @@ import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** Nothing counted. */
-const NONE: ReadonlySet<string> = new Set();
+/** No row rising, the same array every render. */
+const NO_KEYS: readonly string[] = [];
 
 /** What the pill says of `count` entries. */
 function newWords(count: number): string {
@@ -157,6 +162,8 @@ export interface ListNewAbove {
  * (`@repo/features/new-above-model`), read from every row it holds
  * (`keys`), so a fold opened lands none,
  * and only while the list draws it (`shown`), since a `List` says not which row the reader stands on, so
+ * a row counts too where it joined `rising` since, wherever the order stands
+ * it, such as a task coming into Home's Unread, whose leaving moves none; so
  * a row landing below them counts too, and the count lets go at the top, or
  * as what narrows the rows changes. Note that a `List` takes no
  * scroll of ours, so the way up draws the list anew (`drawn`), which stands
@@ -167,6 +174,7 @@ export function useListNewAbove(
   keys: readonly string[] | undefined,
   narrowing: ListNarrowing,
   shown: readonly string[] | undefined,
+  rising: readonly string[] = NO_KEYS,
 ): ListNewAbove {
   // Whether the reader stands further than `LIST_AWAY` past the list's top, and how many drags started, so the rows held as each starts are taken then, before its glide ends.
   const [place, setPlace] = useState<{
@@ -175,7 +183,7 @@ export function useListNewAbove(
   }>({ away: false, drags: 0 });
 
   const { away } = place;
-  const [counted, setCounted] = useState(NONE);
+  const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
   const before = useRef({ keys, narrowing });
 
@@ -201,24 +209,29 @@ export function useListNewAbove(
   );
 
   // The rows the list held as the reader left its top, and none while they stand there, which lets the count go.
-  const [seen, setSeen] = useState<ReadonlySet<string> | undefined>(undefined);
-  const latest = useRef({ keys, narrowing });
+  const [seen, setSeen] = useState<HeldRows | undefined>(undefined);
+  const latest = useRef({ keys, narrowing, rising });
 
   useEffect(() => {
-    latest.current = { keys, narrowing };
-  }, [keys, narrowing]);
+    latest.current = { keys, narrowing, rising };
+  }, [keys, narrowing, rising]);
+
+  const heldNow = (): HeldRows => ({
+    keys: new Set(latest.current.keys),
+    rising: new Set(latest.current.rising),
+  });
 
   // Note that the rows held are taken as each drag starts from the top rather than once its glide settles, so a row landing during the glide away counts.
   const { drags } = place;
-  const leaving = useRef<ReadonlySet<string> | undefined>(undefined);
+  const leaving = useRef<HeldRows | undefined>(undefined);
 
   useEffect(() => {
-    if (drags > 0 && !away) leaving.current = new Set(latest.current.keys);
+    if (drags > 0 && !away) leaving.current = heldNow();
   }, [drags, away]);
 
   useEffect(() => {
-    setSeen(away ? (leaving.current ?? new Set(latest.current.keys)) : undefined);
-    setCounted(NONE);
+    setSeen(away ? (leaving.current ?? heldNow()) : undefined);
+    setCount(NO_NEW_ABOVE);
   }, [away]);
 
   // Note that a change of what narrows the rows takes the rows it shows as held anew, so it counts none of them.
@@ -228,37 +241,25 @@ export function useListNewAbove(
 
     if (!sameNarrowing(was.narrowing, narrowing)) {
       // Note that the rows taken as a drag started are taken anew too, so a list still gliding as the search widens counts none of the rows it reveals.
-      leaving.current = new Set(keys);
-      setSeen((held) => (held === undefined ? held : new Set(keys)));
-      setCounted(NONE);
+      const anew = { keys: new Set(keys), rising: new Set(rising) };
+      leaving.current = anew;
+      setSeen((held) => (held === undefined ? held : anew));
+      setCount(NO_NEW_ABOVE);
 
       return;
     }
 
     if (seen === undefined || keys === undefined) return;
-    // Note that a row counts once it landed and stands drawn: a fold opened shows rows that landed nowhere, and a row landing under a fold counts once the fold opens.
-    const drawn = new Set(shown ?? keys);
-    const listed = new Set(keys.filter((key) => drawn.has(key)));
-    // Note that a row the list held counts too once it moved up past others, as a thread a reply lands on comes to its top again.
-    const moved = movedUp([...seen], keys);
-    const landed = keys.filter((key) => (!seen.has(key) || moved.has(key)) && drawn.has(key));
-
-    setCounted((count) => {
-      const kept = [...count].filter((key) => listed.has(key));
-      const added = landed.filter((key) => !count.has(key));
-
-      return added.length === 0 && kept.length === count.size
-        ? count
-        : new Set([...kept, ...added]);
-    });
-  }, [keys, narrowing, seen, shown]);
+    // Note that a row counts once it landed and stands drawn (`newAboveCounted`): a fold opened shows rows that landed nowhere, and a row landing under a fold counts once the fold opens.
+    setCount((was) => newAboveCounted({ was, held: seen, keys, shown, rising }));
+  }, [keys, narrowing, seen, shown, rising]);
 
   // Note that the way up stands the reader at the top at once, since the list drawn anew there may settle no phase to say so.
   const onShow = useCallback(() => {
-    setCounted(NONE);
+    setCount(NO_NEW_ABOVE);
     setPlace((was) => ({ ...was, away: false }));
     setDrawn((was) => was + 1);
   }, []);
 
-  return { scroll, count: counted.size, onShow, drawn };
+  return { scroll, count: count.counted.size, onShow, drawn };
 }

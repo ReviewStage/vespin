@@ -41,7 +41,7 @@ import {
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Option, PubSub, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
@@ -85,7 +85,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import { type ExperimentOn, heldKeptDrawnWhen } from "./held-kept.js";
+import { type ExperimentOn, heldKeptDrawnWhen, NO_TURNING } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -166,6 +166,7 @@ function keptModelsOf(settings: SettingsComposer): KeptModels {
       settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
     keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
     forget: () => Effect.void,
+    ...NO_TURNING,
   };
 }
 
@@ -380,7 +381,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           )
         : undefined;
 
-    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off.
+    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off until it turns on (`instantMovedOn`).
     let workspacesNow: () => TasksView["workspaces"] = () => [];
     const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
 
@@ -408,11 +409,35 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : undefined,
     );
 
+    // Note that a hold taken before the workspaces are drawn reads Instant surfaces as off, so a read whose kept copy is drawn behind it lays that copy again as it turns on in a workspace (`heldSlice`).
+    const instantTurned = yield* PubSub.unbounded<void>();
+    /** The workspaces Instant surfaces was on in as they were last drawn, which a sign-out empties. */
+    let instantWorkspaces: ReadonlySet<string> = new Set();
+
+    const instantMovedOn = Effect.suspend(() => {
+      const was = instantWorkspaces;
+      instantWorkspaces = new Set(
+        workspacesNow().flatMap((workspace) => (instant(workspace.id) ? [workspace.id] : [])),
+      );
+
+      return [...instantWorkspaces].some((workspaceId) => !was.has(workspaceId))
+        ? Effect.asVoid(PubSub.publish(instantTurned, undefined))
+        : Effect.void;
+    });
+
+    const keptHeldReads =
+      local === undefined
+        ? undefined
+        : {
+            ...local.held,
+            turnedOn: Effect.map(PubSub.subscribe(instantTurned), Stream.fromSubscription),
+          };
+
     // Note that a sign-out drops the tasks' view, so a held read loaded after it never draws behind the last account's workspaces.
     const held =
-      local !== undefined && backend?.heldDrawnBehindExperiment === true
-        ? heldKeptDrawnWhen(local.held, () => instant())
-        : local?.held;
+      keptHeldReads !== undefined && backend?.heldDrawnBehindExperiment === true
+        ? heldKeptDrawnWhen(keptHeldReads, () => instant())
+        : keptHeldReads;
 
     /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
     const instantIn = (workspaceId: string) =>
@@ -570,7 +595,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         githubMoved: integrations.githubMoved,
         modelsMoved: agents.modelsMoved,
-        workspacesDrawn: Effect.andThen(agents.instantMoved, tasks.instantMoved),
+        workspacesDrawn: Effect.all([agents.instantMoved, tasks.instantMoved, instantMovedOn], {
+          discard: true,
+        }),
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {
@@ -600,6 +627,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         repositoriesMoved: tasks.repositoriesMoved,
         held,
         instant,
+        member,
       }),
     );
 
@@ -626,6 +654,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         held,
         focus,
+        instant,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -843,6 +872,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     });
 
     const closeCapabilities = Effect.gen(function* () {
+      instantWorkspaces = new Set();
       yield* account.forgetAccess;
       yield* forgetEntities;
       yield* workspaces.reset;

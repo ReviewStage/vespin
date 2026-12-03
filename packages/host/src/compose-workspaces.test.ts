@@ -522,6 +522,96 @@ it.effect(
 );
 
 it.effect(
+  "under Instant surfaces a delete draws at once over the kept variables before the service answers, and a refused one is taken back",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      // Note that the read never answers, so only the copy kept at the last launch stands.
+      service.environmentGate = Effect.never;
+      const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
+      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
+
+      const held: HeldKeptStore = {
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      };
+
+      const { workspaces, act, pushed, settled } = yield* subject(service, {
+        held,
+        instant: () => true,
+      });
+
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      assert.deepEqual(variablesShown(pushed), [kept]);
+      const answered = yield* Deferred.make<void>();
+      service.variablesAnswered = Deferred.await(answered);
+      service.variableDeleted = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
+
+      const deleting = yield* Effect.forkChild(
+        act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "REGION" }),
+      );
+
+      yield* settled;
+      assert.deepEqual(variablesShown(pushed), []);
+      yield* Deferred.succeed(answered, undefined);
+      assert.deepEqual(yield* Fiber.join(deleting), { refused: WORKSPACE_NOT_PERMITTED_REFUSAL });
+      assert.deepEqual(variablesShown(pushed), [kept]);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a variable added and deleted over the kept variables stays deleted when the first answer, read between them, carries it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      const gate = yield* Deferred.make<void>();
+      service.environmentGate = Deferred.await(gate);
+      const kept = { name: "REGION", secret: false, createdAt: 1, updatedAt: 1 };
+      const disk = new Map([[`workspaceEnvironment/${ACME.id}`, JSON.stringify([kept])]]);
+
+      const held: HeldKeptStore = {
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      };
+
+      const { workspaces, act, pushed, settled } = yield* subject(service, {
+        held,
+        instant: () => true,
+      });
+
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      const added = { name: "API_TOKEN", secret: true, createdAt: 5, updatedAt: 5 };
+      service.variablesSaved = { ok: true, answer: { variables: [added] } };
+      service.variableDeleted = { ok: true, answer: { variables: [] } };
+
+      yield* act("WORKSPACE_ENVIRONMENT_SAVE", {
+        workspaceId: ACME.id,
+        secret: true,
+        variables: [{ name: "API_TOKEN", value: "typed" }],
+      });
+
+      yield* act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "API_TOKEN" });
+      // Note that the first answer was read after the save and before the delete.
+      service.live.environment.set({
+        variables: [REGION_ROW, { ...REGION_ROW, ...added, createdById: DANA.userId }],
+      });
+      yield* Deferred.succeed(gate, undefined);
+      yield* settled;
+
+      assert.deepEqual(
+        variablesShown(pushed)?.map(({ name }) => name),
+        ["REGION"],
+      );
+    }),
+);
+
+it.effect(
   "under Instant surfaces a teammate's replacement a read answered before a delete's own answer does not bring the deleted variable back",
   () =>
     Effect.gen(function* () {

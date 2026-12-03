@@ -17,6 +17,15 @@ import { VERSION_HISTORY_WORDS } from "@repo/features/description-history-words"
 import { COPY_DESCRIPTION, descriptionMarkdown } from "@repo/features/description-markdown";
 import type { DmRow } from "@repo/features/dms-list-model";
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
+import {
+  ADD_TASK,
+  AUTOMATIONS_ROW,
+  type HomeGroups,
+  homeGroups,
+  UNREAD_HEAD,
+  UNREAD_RUN,
+  type UnreadRun,
+} from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
 import {
   INBOX_LINE,
@@ -126,6 +135,7 @@ import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads"
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
@@ -141,6 +151,7 @@ import {
   buzz,
   type ColumnBar,
   ConfirmAsk,
+  type DocumentComments,
   DocumentField,
   EmptyState,
   type Face,
@@ -151,6 +162,7 @@ import {
   glyphSymbol,
   KIND_BADGE,
   LEAD_COLUMN,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LIST_LOOK,
   LinkRow,
@@ -227,6 +239,8 @@ import { useAgentPinned } from "../agents/agent-pins-drawn.js";
 import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/face-ask.js";
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
+import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
+import { AUTOMATIONS_ROUTE } from "../automations/automation-routes.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -244,7 +258,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
 import { TabColumns } from "../split-columns.js";
@@ -340,7 +354,17 @@ import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./rela
 import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-const TASKS_TITLE = "Tasks";
+const TASKS_TITLE = { HOME: "Home", TASKS: "Tasks" } as const;
+
+function useHomeStands(): boolean {
+  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
+
+  return compact && !APP_SIDEBAR;
+}
+
+function useTasksTitle(): string {
+  return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
+}
 
 const TASK_NOT_FOUND = "Task not found";
 
@@ -1075,10 +1099,6 @@ function movesIntoWords(name: string): string {
   return `“${name}” moves into it`;
 }
 
-function newTaskInWords(title: string): string {
-  return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
-}
-
 function askNewSection(
   placing: { readonly newSection: NonNullable<TaskPlacing["newSection"]> },
   task?: TaskSummary,
@@ -1216,24 +1236,31 @@ function useNewTaskInRepository(): (repository: string) => void {
   return (repository) => router.push({ pathname: "/start-task", params: { repository } });
 }
 
-function groupAdd(
+function groupAddTask(
   group: TaskTreeGroup,
   newTaskIn: (sectionId: string) => void,
   newTaskInRepository: (repository: string) => void,
+): (() => void) | undefined {
+  if (group.title === undefined) return undefined;
+
+  if (group.kind === TASK_TREE_GROUP.SECTION) return () => newTaskIn(group.key);
+
+  if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
+    return () => newTaskInRepository(group.key);
+  }
+
+  return undefined;
+}
+
+function newTaskInWords(title: string): string {
+  return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
+}
+
+function headerAdd(
+  group: TaskTreeGroup,
+  opens: () => void,
 ): ComponentProps<typeof ListSection>["add"] {
-  const { title } = group;
-
-  if (title === undefined) return undefined;
-
-  const opens =
-    group.kind === TASK_TREE_GROUP.SECTION
-      ? () => newTaskIn(group.key)
-      : group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY
-        ? () => newTaskInRepository(group.key)
-        : undefined;
-
-  if (opens === undefined) return undefined;
-  const label = newTaskInWords(title);
+  const label = newTaskInWords(group.title ?? "");
 
   return { label, acts: [{ label, symbol: GLYPH.ADD, onPress: opens }] };
 }
@@ -1278,6 +1305,82 @@ function MyTasksSection({
   );
 }
 
+function UnreadSection({
+  unread,
+  listing,
+  hold,
+}: {
+  readonly unread: readonly UnreadRun<ListedAgent>[];
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const asking = useAgentRowAsk();
+  const markManagerRead = useMarkManagerRead();
+
+  const markAllRead = () => {
+    for (const run of unread) {
+      if (run.kind === UNREAD_RUN.MANAGER) markManagerRead(run.agent.id);
+      else {
+        for (const { task } of run.rows) {
+          if (listing.lookOf(task).unread) listing.markRead(task.id, false);
+        }
+      }
+    }
+  };
+
+  const count = unread.reduce(
+    (sum, run) => sum + (run.kind === UNREAD_RUN.MANAGER ? 1 : run.rows.length),
+    0,
+  );
+
+  return (
+    <ListSection
+      title={UNREAD_HEAD}
+      glyph={GLYPH.UNREAD}
+      leadColumn={LEAD_COLUMN.TASK}
+      look={SECTION_LOOK.GROUP}
+      count={count}
+      foldable
+      folded={hold.unreadFolded}
+      onFold={hold.setUnreadFolded}
+      menu={[
+        [
+          {
+            label: MARK_ALL_READ,
+            symbol: GLYPH.MARK_READ,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: markAllRead,
+          },
+        ],
+      ]}
+    >
+      {unread.map((run, at) =>
+        run.kind === UNREAD_RUN.MANAGER ? (
+          <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
+        ) : (
+          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
+        ),
+      )}
+    </ListSection>
+  );
+}
+
+function AutomationsRowSection() {
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+
+  return (
+    <ListSection>
+      <LinkRow
+        symbol={GLYPH.AUTOMATION}
+        label={AUTOMATIONS_ROW}
+        look={LINK_ROW_LOOK.HOME}
+        onPress={() => router.push(onOwnTab(AUTOMATIONS_ROUTE))}
+      />
+    </ListSection>
+  );
+}
+
 function GroupSection({
   group,
   listing,
@@ -1292,6 +1395,8 @@ function GroupSection({
   const askIcon = useSectionIconAsk();
 
   const headed = group.title !== undefined;
+  const addTask = groupAddTask(group, newTaskIn, newTaskInRepository);
+  const home = useHomeStands();
 
   return (
     <ListSection
@@ -1310,9 +1415,10 @@ function GroupSection({
       folded={headed && hold.folded(group)}
       onFold={(shut) => hold.setFolded(group, shut)}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
-      add={groupAdd(group, newTaskIn, newTaskInRepository)}
+      add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      {!home || addTask === undefined ? null : <AddRow label={ADD_TASK} onPress={addTask} />}
     </ListSection>
   );
 }
@@ -1347,6 +1453,47 @@ function notRead(
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
 
+const NO_MANAGERS: readonly ListedAgent[] = [];
+
+function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGroups<ListedAgent> {
+  const home = useHomeStands();
+
+  return useMemo(
+    () => (home ? homeGroups({ tree, managers }) : { unread: [], tree, managers }),
+    [home, tree, managers],
+  );
+}
+
+function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
+  const open: boolean[] = [];
+
+  return rows.flatMap((row) => {
+    const shown = row.depth === 0 || open[row.depth - 1] === true;
+    open[row.depth] = shown && hold.opened.has(row.task.id);
+
+    return shown ? [row.task.id] : [];
+  });
+}
+
+function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
+  return home.unread.flatMap((run) =>
+    run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : shownRowIds(run.rows, hold),
+  );
+}
+
+function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
+  return home.unread.flatMap((run) =>
+    run.kind === UNREAD_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+  );
+}
+
+function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
+  return [
+    ...home.unread.flatMap((run) => (run.kind === UNREAD_RUN.MANAGER ? [run.agent.id] : [])),
+    ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
+  ];
+}
+
 function treeGroups(tree: TaskTree) {
   return [
     ...(tree.pinned === undefined ? [] : [tree.pinned]),
@@ -1356,22 +1503,16 @@ function treeGroups(tree: TaskTree) {
   ];
 }
 
-function shownTaskIds(tree: TaskTree, hold: TreeHold): readonly string[] {
+function shownTaskIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly string[] {
+  const { tree } = home;
   const underMyTasks = new Set([...tree.sections, ...tree.tasks]);
 
-  return treeGroups(tree)
+  const groups = treeGroups(tree)
     .filter((group) => !(group.title !== undefined && hold.folded(group)))
     .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
-    .flatMap((group) => {
-      const open: boolean[] = [];
+    .flatMap((group) => shownRowIds(group.rows, hold));
 
-      return group.rows.flatMap((row) => {
-        const shown = row.depth === 0 || open[row.depth - 1] === true;
-        open[row.depth] = shown && hold.opened.has(row.task.id);
-
-        return shown ? [row.task.id] : [];
-      });
-    });
+  return [...(hold.unreadFolded ? [] : unreadIds(home, hold)), ...groups];
 }
 
 function treeEmpty(tree: TaskTree): boolean {
@@ -1394,15 +1535,26 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const read = useWholeListRead() ? status : TASKS_READ.READING;
   const kept = useTasksListKept();
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
+  const home = useHomeGroups(tree, managers);
+
+  const open = (id: string) => {
+    if (managers.some((agent) => agent.id === id)) router.push(onOwnTab(iosAgentRoute(id)));
+    else onSelect(id);
+  };
+
   const found = listing.found;
 
   const newAbove = useMemo(
     () => ({
-      keys: treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
-      shown: shownTaskIds(tree, hold),
+      keys: newAboveKeys(home, tree),
+      rising: unreadTaskIds(home),
+      shown: shownTaskIds(home, hold),
       narrowing: [listing.workspace?.id],
     }),
-    [tree, hold, listing.workspace?.id],
+    [home, tree, hold, listing.workspace?.id],
   );
 
   if (search.trim() !== "") {
@@ -1432,17 +1584,27 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const unread = treeEmpty(tree) ? notRead(read, onRefresh, kept) : undefined;
 
-  if (unread !== undefined) return unread;
+  if (unread !== undefined && APP_SIDEBAR) return unread;
 
   return (
     <RowList
       look={look}
       selected={selected}
-      onSelect={onSelect}
+      onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
+      empty={unread}
     >
-      <TreeSections listing={listing} hold={hold} />
+      {unread === undefined ? (
+        <TreeSections listing={listing} hold={hold} home={home} />
+      ) : (
+        <PartedSections>
+          <AutomationsRowSection />
+          {home.unread.length === 0 ? null : (
+            <UnreadSection unread={home.unread} listing={listing} hold={hold} />
+          )}
+        </PartedSections>
+      )}
       {treeEmpty(tree) && read === TASKS_READ.READY ? (
         <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection>
       ) : null}
@@ -1453,11 +1615,13 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 function TreeSections({
   listing,
   hold,
+  home,
 }: {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
+  readonly home: HomeGroups<ListedAgent>;
 }) {
-  const { tree } = listing;
+  const { tree } = home;
 
   const underMyTasks = [...tree.sections, ...tree.tasks].reduce(
     (count, group) => count + group.rows.length,
@@ -1469,6 +1633,10 @@ function TreeSections({
 
   return (
     <PartedSections>
+      {APP_SIDEBAR ? null : <AutomationsRowSection />}
+      {home.unread.length === 0 ? null : (
+        <UnreadSection unread={home.unread} listing={listing} hold={hold} />
+      )}
       {tree.pinned === undefined ? null : (
         <GroupSection group={tree.pinned} listing={listing} hold={hold} />
       )}
@@ -3086,6 +3254,29 @@ function InlineDescriptionSection({
   );
 
   const media = useDescriptionPictures(inline.editing ? body : undefined, files);
+  const openCommentThread = useOpenCommentThread();
+  const threads = useTaskComments(task.id);
+
+  const comments = useMemo(
+    (): DocumentComments => ({
+      markdown: body,
+      sending: inline.sending,
+      threads: threads.filter(threadOpen).flatMap((thread) =>
+        thread.anchor === undefined
+          ? []
+          : [
+              {
+                at: thread.anchor.from,
+                onOpen: () => openCommentThread(task.id, thread.id),
+              },
+            ],
+      ),
+      heard: COMMENT_WORDS.heard,
+      onBlockComment: (place) => openNewComment(task.id, place),
+    }),
+    [body, inline.sending, threads, openCommentThread, openNewComment, task.id],
+  );
+
   const room = useDockRoom();
 
   if (inline.editing) {
@@ -3110,6 +3301,7 @@ function InlineDescriptionSection({
               keepClear={inline.mentions === undefined ? undefined : room}
               opensAt={inline.opensAt}
               media={media}
+              comments={comments}
               onBlur={inline.onBlur}
               onComment={(commented) => openNewComment(task.id, commented)}
               testID={DESCRIPTION_FIELD_ID}
@@ -3341,14 +3533,16 @@ function TasksStackList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const compose = useComposeAction();
+  const tasksTitle = useTasksTitle();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
 
   return (
     <>
-      <Stack.Screen options={{ title: TASKS_TITLE }}>
+      <Stack.Screen options={{ title: tasksTitle }}>
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -3360,6 +3554,7 @@ function TasksStackList({
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         {stackBarMenu(viewMenu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button
@@ -3502,7 +3697,7 @@ function tasksListColumn(
       />
     ),
     bar: {
-      title: TASKS_TITLE,
+      title: TASKS_TITLE.TASKS,
       menu: viewMenu,
       search: { placeholder: SEARCH_TASKS, text: search, onChange: setSearch },
     },
@@ -3530,7 +3725,9 @@ function TasksSplitScreen({
 
   return (
     <>
-      {APP_SIDEBAR ? null : <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE }} />}
+      {APP_SIDEBAR ? null : (
+        <Stack.Screen options={{ headerShown: false, title: TASKS_TITLE.TASKS }} />
+      )}
       <InlineSplitView
         build={build}
         {...first}
@@ -3563,9 +3760,10 @@ export function SidebarTasksProvider({ children }: { readonly children: ReactNod
   const [search, setSearch] = useState("");
   const screen = useTasksScreen({ search, setSearch });
   const hold = useTreeHold();
+  const home = useHomeGroups(screen.listing.tree, NO_MANAGERS);
   const shared = useMemo(() => ({ screen, hold }), [screen, hold]);
 
-  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} /> };
+  const tasks = { sections: <TreeSections listing={screen.listing} hold={hold} home={home} /> };
 
   return (
     <SharedTasksContext value={shared}>
@@ -3630,6 +3828,7 @@ function numberedIn(id: string, workspace: string | undefined): boolean {
 export function TaskScreen() {
   const { id, workspace } = useLocalSearchParams<{ id: string; workspace?: string }>();
   const router = useRouter();
+  const tasksTitle = useTasksTitle();
   const colors = useColors();
   const rail = useSideRail();
   const found = useFoundTask(id, workspace);
@@ -3684,7 +3883,7 @@ export function TaskScreen() {
     <>
       <Stack.Screen
         options={{
-          headerBackTitle: TASKS_TITLE,
+          headerBackTitle: tasksTitle,
           title:
             overview === undefined
               ? ""

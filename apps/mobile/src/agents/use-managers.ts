@@ -29,7 +29,7 @@ import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useAgentWindowRead } from "../tasks/task-windows.js";
 import { runsOnOf, startRefusalWords } from "../tasks/use-start.js";
-import { useWrite } from "../use-write.js";
+import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { useManagerSort } from "./manager-sort.js";
 
 const NO_MANAGERS: readonly ListedAgent[] = [];
@@ -66,6 +66,23 @@ export function useWorkspaceManagersRead(workspaceId: string | undefined): Works
   );
 
   return { managers, read: window.status !== WINDOW_READ.READING };
+}
+
+export function useMarkManagerRead(): (agentId: string) => void {
+  const acts = useHostActs();
+  const write = useWrite();
+
+  return useCallback(
+    (agentId) =>
+      void write(() => acts[ACT_KIND.AGENTS_MARK_READ]({ agentId, readMark: READ_MARK.READ }), {
+        refused: (answer) =>
+          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        retry: true,
+        subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
+      }),
+    [acts, write],
+  );
 }
 
 export interface ManagerChatMark {
@@ -153,6 +170,7 @@ export function useManagerChatLooks(
           refused: (answer) =>
             "failure" in answer ? messageFailureWords(answer.failure) : undefined,
           unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          subject: { kind: WRITE_SUBJECT.AGENT_READ, id: agentId },
         },
       ).then((went) => {
         if (went) return;

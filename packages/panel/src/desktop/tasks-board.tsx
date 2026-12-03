@@ -142,6 +142,7 @@ import {
   NewTaskInButton,
   quickAddInto,
 } from "./new-task-button.js";
+import { OlderTasksFailed } from "./older-tasks-failed.js";
 import { useTasksWaiting } from "./places-waiting.js";
 import { type QuickAddLine, QuickAddLines, useQuickAdd } from "./quick-add.js";
 import { groupCount } from "./sidebar-fold.js";
@@ -1184,6 +1185,9 @@ export function TasksBoard({
           ))}
         </div>
       </SelectionRegion>
+      {frame.onRetrySettled === undefined ? null : (
+        <OlderTasksFailed onRetry={frame.onRetrySettled} />
+      )}
       {/* Note that the bar floats over the columns' feet, taking no height from them, and stays across the page's width however far the board scrolls sideways. */}
       <div className="tasks-board-selection pointer-events-none sticky bottom-ui-16 left-0 z-4 h-0 w-[100cqw]">
         <div className="absolute inset-x-0 bottom-0 flex justify-center *:pointer-events-auto">

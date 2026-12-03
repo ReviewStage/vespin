@@ -1249,6 +1249,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
         keptTogether: instantSurfaces,
+        instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
       }),
     );
 
@@ -1416,9 +1417,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const coldWanted = new Set<string>();
 
+  /** Holds the reads again of tasks a launch before kept to a few at once, as windows restoring their tabs and chips hold many together. */
+  const keptReadsAtOnce = (yield* Semaphore.make(INBOX_READS_AT_ONCE)).withPermits(1);
+
   const readOutside = (id: string, pass?: ColdPass): Effect.Effect<void> =>
     Effect.suspend(() => {
-      const userId = dependencies.accountId();
       const { collections } = taskList;
       const held = pass === undefined ? coldPass?.rows.get(id) : undefined;
 
@@ -1430,6 +1433,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           ? drawCold(holding.collections, held, holding.mark)
           : Effect.void;
       }
+
+      // Note that a task a launch before kept is drawn at once as a window first holds it, and only then read again, so a kept task no window holds costs no read; it is read by its own id, held through an agent of it or not, so the answer settles the task and every agent of it.
+      return Effect.flatMap(collections.restore(id), (kept) =>
+        kept === undefined ? readFresh(id, pass, false) : readFresh(kept, pass, true),
+      );
+    });
+
+  /** Reads the task `id` names from the service, where the list holds it not or holds it only as a launch before kept it (`kept`), and draws it as a cold task. */
+  const readFresh = (id: string, pass: ColdPass | undefined, kept: boolean): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const userId = dependencies.accountId();
+      const { collections } = taskList;
 
       if (coldNone.has(id) || collections.holds(id)) return Effect.void;
 
@@ -1457,8 +1472,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
 
+        // Note that a read answering no row, as of a task deleted or one the reader can no longer reach, lets go of what a launch before kept of it.
         if (rows.value.tasks.length + rows.value.agents.length === 0) {
           coldNone.add(id);
+          yield* collections.coldGone([id]);
 
           return;
         }
@@ -1478,7 +1495,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       coldPending.add(id);
 
       const pending = Effect.ensuring(
-        read,
+        kept ? keptReadsAtOnce(read) : read,
         Effect.sync(() => {
           coldPending.delete(id);
           coldWanted.delete(id);
@@ -1551,6 +1568,14 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const inboxAsked = new Set<string>();
   const inboxReads = yield* FiberHandle.make<void>();
 
+  /** Waits on the cold read of `id` out now, where one is. */
+  const coldReadDone = (id: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const pending = yield* FiberMap.get(coldReads, id);
+
+      if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+    });
+
   const readForInbox = (id: string, pass: ColdPass): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (!coldPending.has(id) && !taskList.collections.holds(id) && !coldNone.has(id)) {
@@ -1558,9 +1583,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       }
 
       yield* readOutside(id, pass);
-      const pending = yield* FiberMap.get(coldReads, id);
-
-      if (Option.isSome(pending)) yield* Fiber.await(pending.value);
+      yield* coldReadDone(id);
     });
 
   const takenCarried = (id: string, pass: ColdPass): boolean => {
@@ -1736,6 +1759,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           });
 
           if (inboxWaiting) yield* FiberHandle.run(inboxReads, readInboxTasks);
+
           publish();
 
           // Note that a person's page held before the list stood read nothing, so it is read now.
@@ -2661,6 +2685,19 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return yield* pagesKept === undefined ? asked : pagesKept.read(read, undefined, asked);
     });
 
+  // Note that a kept-only read never asks the service, so where nothing is kept, or its workspace keeps no pages, it answers unanswered and the live read beside it draws the page.
+  const keptPageRead = (read: {
+    readonly taskId: string;
+    readonly pageId: string;
+  }): Effect.Effect<TasksPageAnswer> =>
+    Effect.gen(function* () {
+      if (!kernel.runMode.sendsNetwork || pagesKept === undefined || !gate()) {
+        return { failure: TASK_CALL_FAILURE.UNANSWERED };
+      }
+
+      return (yield* pagesKept.standing(read)) ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
+    });
+
   const taskActs: Omit<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct> = {
     TASKS_REFRESH: () =>
       Effect.gen(function* () {
@@ -2825,8 +2862,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         (answer): TasksPageSourceAnswer =>
           "page" in answer ? { lines: pageSourceLines(answer.page.html) } : answer,
       ),
-    TASKS_PAGE_HTML: ({ version, ...read }) =>
-      version === undefined ? newestPageRead(read) : pageRead({ ...read, version }),
+    TASKS_PAGE_HTML: ({ version, kept: keptOnly, ...read }) =>
+      keptOnly === true
+        ? keptPageRead(read)
+        : version === undefined
+          ? newestPageRead(read)
+          : pageRead({ ...read, version }),
     TASKS_PICTURE_READ: (read) =>
       gate()
         ? kept.answer(
@@ -3048,12 +3089,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     instantMoved: Effect.suspend(() => {
       const { collections } = taskList;
 
-      if (settledFor !== collections) return Effect.void;
+      // Note that the cold tasks a launch before kept of a workspace Instant surfaces is now off in, which no read has answered since, are let go as well.
+      const coldKept = collections.instantMoved;
 
-      return settledKeep.instantMoved(
-        (workspaceId) => dependencies.instant?.(workspaceId) === true,
-        (taskIds) =>
-          taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+      if (settledFor !== collections) return coldKept;
+
+      return Effect.andThen(
+        coldKept,
+        settledKeep.instantMoved(
+          (workspaceId) => dependencies.instant?.(workspaceId) === true,
+          (taskIds) =>
+            taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+        ),
       );
     }),
     workspaces: {

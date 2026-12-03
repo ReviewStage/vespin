@@ -1478,6 +1478,12 @@ export const nextPoll = Effect.andThen(
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
+/** The reads a pull request's parts are told under, which a test reads back as the windows hold them. */
+type PullRequestPartRead =
+  | typeof LIVE_READ.PULL_REQUEST_PUBLISHED
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION
+  | typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED;
+
 export function subject(
   options: {
     signedIn?: boolean;
@@ -1503,6 +1509,8 @@ export function subject(
     instantIn?: (workspaceId: string) => boolean;
     /** The pull requests' reads by repository and number; none answers. */
     pullRequests?: Partial<PullRequestClient>;
+    /** The agents' reads answered otherwise than the fake service answers them. */
+    agentClient?: Partial<AgentClient>;
     /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
     keptPullRequests?: HeldKeptStore;
     /** Whether Instant surfaces is on in any of the account's workspaces, which the account's Manager threads are held behind; off where none is said. */
@@ -1550,7 +1558,10 @@ export function subject(
       accountId,
       kept: yield* keptContent(KEPT_CONTENT_CHARACTERS),
       focus,
-      client: service.client,
+      client:
+        options.agentClient === undefined
+          ? service.client
+          : { ...service.client, ...options.agentClient },
       pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
       keptPullRequests: options.keptPullRequests,
       ports: {
@@ -1587,7 +1598,11 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
-      instant: () => options.instant === true,
+      instant: (workspaceId) =>
+        workspaceId === undefined || options.instantIn === undefined
+          ? options.instant === true
+          : options.instantIn(workspaceId),
+      member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1720,11 +1735,9 @@ export function subject(
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
-      pullRequestConversations: () =>
-        // SAFETY: the held conversations are the host's own, told as built.
-        toldLive(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).map(
-          (held) => held as AppState[typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
-        ),
+      pullRequestParts: <Read extends PullRequestPartRead>(read: Read) =>
+        // SAFETY: the held parts are the host's own, told as built.
+        toldLive(read).map((held) => held as AppState[Read]),
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),

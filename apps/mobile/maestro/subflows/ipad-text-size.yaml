@@ -17,7 +17,7 @@ env:
 - runFlow:
     file: tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - extendedWaitUntil:
     visible: "Weekly digest email"
     timeout: 30000
