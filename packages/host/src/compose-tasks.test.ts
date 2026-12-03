@@ -656,3 +656,78 @@ it.effect(
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),
 );
+
+/** A launch on `directory`'s account folder, its pool keeping rows on that disk, of the tasks `service` holds, its list read with the open tasks alone, and the names of the tasks it lists, in name order. */
+function coldLaunch(directory: string, service: FakeService, instant: boolean) {
+  return Effect.gen(function* () {
+    const quit = yield* Scope.make();
+    const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool, instant: () => instant }));
+    const every = service.tasks;
+    service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
+    yield* launch.call("TASKS_REFRESH", undefined);
+    yield* launch.listed();
+    service.tasks = every;
+
+    const names = () =>
+      launch
+        .last()
+        ?.tasks.map((each) => each.name)
+        .toSorted();
+
+    return { ...launch, names, quit: Scope.close(quit, Exit.void) };
+  });
+}
+
+it.effect(
+  "behind Instant surfaces, a settled task opened outside the list draws its name at once after a relaunch, before its read answers, and is let go once a read finds the reader can no longer reach it",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* coldLaunch(directory, service, true);
+      yield* before.call("TASKS_LOAD", { taskId: BILLING });
+      yield* before.settled;
+      assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
+      yield* before.quit;
+
+      service.taskRowsFail = true;
+      const after = yield* coldLaunch(directory, service, true);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Billing export", "Teammate invitations"]);
+
+      // Note that the reader lost the billing task since, so its read answers no row.
+      service.taskRowsFail = false;
+      service.tasks = [OPEN_TASK];
+      yield* after.call("TASKS_LOAD", { taskId: BILLING });
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
+
+      const again = yield* coldLaunch(directory, service, true);
+      yield* again.settled;
+      assert.deepEqual(again.names(), ["Teammate invitations"], "nothing of it is kept");
+      yield* again.quit;
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "with Instant surfaces off, a settled task opened outside the list is not kept, so a relaunch draws it only once its read answers",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+
+      const before = yield* coldLaunch(directory, service, false);
+      yield* before.call("TASKS_LOAD", { taskId: BILLING });
+      yield* before.settled;
+      yield* before.quit;
+
+      service.taskRowsFail = true;
+      const after = yield* coldLaunch(directory, service, false);
+      yield* after.settled;
+      assert.deepEqual(after.names(), ["Teammate invitations"]);
+      yield* after.quit;
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);

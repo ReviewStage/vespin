@@ -1249,6 +1249,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
         keptTogether: instantSurfaces,
+        instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
       }),
     );
 
@@ -1457,8 +1458,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
         if (Option.isNone(rows) || taskList.collections !== collections) return;
 
+        // Note that a read answering no row, as of a task deleted or one the reader can no longer reach, lets go of what a launch before kept of it.
         if (rows.value.tasks.length + rows.value.agents.length === 0) {
           coldNone.add(id);
+          yield* collections.coldGone([id]);
 
           return;
         }
@@ -3048,12 +3051,18 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     instantMoved: Effect.suspend(() => {
       const { collections } = taskList;
 
-      if (settledFor !== collections) return Effect.void;
+      // Note that the cold tasks a launch before kept of a workspace Instant surfaces is now off in, which no read has answered since, are let go as well.
+      const coldKept = collections.instantMoved;
 
-      return settledKeep.instantMoved(
-        (workspaceId) => dependencies.instant?.(workspaceId) === true,
-        (taskIds) =>
-          taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+      if (settledFor !== collections) return coldKept;
+
+      return Effect.andThen(
+        coldKept,
+        settledKeep.instantMoved(
+          (workspaceId) => dependencies.instant?.(workspaceId) === true,
+          (taskIds) =>
+            taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
+        ),
       );
     }),
     workspaces: {

@@ -58,6 +58,19 @@
  * the follow comes to answer, as one edited or reopened does, is the list's
  * again and no longer cold.
  *
+ * Behind Instant surfaces in a task's workspace, the cold tasks read most
+ * recently (`KEPT_COLD_TASKS`) are kept across a launch too, with their
+ * agents, in kept lists of their own (`KEPT_LIST.COLD_PLANS`,
+ * `KEPT_LIST.COLD_AGENTS`), so a pinned tab, a mention chip, or a task
+ * opened by link draws its name at once on the next launch. What a launch
+ * before kept is drawn as the list's own kept rows are, and stands
+ * unverified until a read of it answers: the list is said not to hold it
+ * (`holds`), so the window's next open reads it again, and its answer
+ * replaces it, or, where it reads no row, as of a task the reader can no
+ * longer reach, lets it go (`coldGone`). The list's own row always draws
+ * over a cold one, and a task the follow comes to answer is the follow's
+ * alone, kept or not.
+ *
  * The follow answers a task deleted and one that only left its set alike,
  * as gone, so a cold read that answers a task the follow let go while it
  * was out cannot say which it was. Such a task is read again
@@ -86,12 +99,10 @@ import {
   type Answered,
   type Confirmation,
   type EntityPool,
-  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
   KEPT_BY_SCOPE,
-  NOT_KEPT,
   type PoolRead,
   type RowKind,
   scopedCollection,
@@ -129,6 +140,9 @@ const STORED_AGE_EVERY_MILLIS = 60 * 60 * 1000;
 
 /** How many times a task the follow let go while a cold read of it was out is read again before it is left undrawn. */
 const RECHECKS = 3;
+
+/** How many cold tasks are kept across a launch, those read most recently first, each with its agents. */
+const KEPT_COLD_TASKS = 200;
 
 /** A plan as the pool holds it, by its id, in memory. */
 export const PLAN = fieldKind((row: PlanRow) => row.id);
@@ -225,6 +239,8 @@ export interface TaskListDependencies {
   readonly kinds?: TaskListKinds;
   /** Whether the rows the local database kept are drawn tasks and agents together, the list said drawn only once both are, as Instant surfaces draws them; tasks first, their agents filling behind, where none is named. */
   readonly keptTogether?: () => boolean;
+  /** Whether Instant surfaces is on in `workspaceId`, so its cold tasks are kept across a launch; none keeps none. */
+  readonly instantIn?: (workspaceId: string) => boolean;
 }
 
 /** The account's task list standing in the pool, for as long as its scope stands. */
@@ -251,7 +267,7 @@ export interface TaskListCollections {
   readonly stored: () => StoredTaskList | undefined;
   /** Ends once the tasks the local database kept are drawn, their agents still filling behind, which they are just after the list stands, or with them where they are drawn together (`keptTogether`); at once where it kept none. */
   readonly keptDrawn: Effect.Effect<void>;
-  /** Whether the list draws the task or the agent `id` names, from its follow or as a cold one. */
+  /** Whether the list draws the task or the agent `id` names, from its follow or as a cold one a read answered this launch, so a cold one only kept from a launch before is read again. */
   readonly holds: (id: string) => boolean;
   /** Marks a read outside the list as it is asked: where the follow's answers stand, and its own place among such reads. */
   readonly mark: () => ColdMark;
@@ -265,11 +281,14 @@ export interface TaskListCollections {
    */
   readonly cold: (rows: TaskListLiveRows, mark: ColdMark) => Effect.Effect<void>;
   /**
-   * Lets go of the cold tasks `taskIds` names, with their agents, as a page
-   * read again found them gone; each the follow holds is the follow's and
-   * stands, and none is drawn back by a read asked before.
+   * Lets go of the cold tasks `ids` names, with their agents, and of each
+   * cold agent it names, as a page read again found them gone or a read
+   * found none; each the follow holds is the follow's and stands, and none
+   * is drawn back by a read asked before.
    */
-  readonly coldGone: (taskIds: readonly string[]) => Effect.Effect<void>;
+  readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
+  /** Lets go of the cold tasks a launch before kept that no read has answered since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says. */
+  readonly instantMoved: Effect.Effect<void>;
 }
 
 /**
@@ -627,21 +646,57 @@ export function taskListCollections(
       ...owns,
     });
 
-    /** The tasks read outside the list and their agents, by id, which the list's follow does not hold. Note that they stand in memory always, never in a kind kept on disk, which holds the account's live list alone. */
-    let coldPlanKeys: readonly string[] = [];
-    let coldAgentKeys: readonly string[] = [];
+    /** The cold tasks the reads keep across a launch now (`keptColdNow`), by id. */
+    let keptCold: ReadonlySet<string> = new Set();
 
+    /** The tasks read outside the list and their agents, by id, which the list's follow does not hold, the most recently read first. Note that they stand in memory, never in a kind kept on disk, which holds the account's live list alone, and only the newest are kept beside it (`keptCold`). */
     const coldPlans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
-      kept: ephemeral(NOT_KEPT.PENDING),
+      kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
       confirmation,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
-      kept: ephemeral(NOT_KEPT.PENDING),
+      kept: {
+        ...KEPT_LIST.COLD_AGENTS,
+        keeps: (row) => row.taskId !== null && keptCold.has(row.taskId),
+      },
       redraw: agentsRedraw,
       confirmation,
     });
+
+    let coldPlanKeys: readonly string[] = coldPlans.synced().map((row) => row.id);
+    let coldAgentKeys: readonly string[] = coldAgents.synced().map((row) => row.id);
+    /** The cold tasks a launch before kept that no read has answered since, which stand kept whatever Instant surfaces says until it is drawn (`instantMoved`). */
+    const unverified = new Set(coldPlanKeys);
+    keptCold = new Set(unverified);
+
+    /** Whether Instant surfaces is on in the workspace of the cold task `id`, as `answered` names it, or its row where it does not. */
+    const instantFor = (id: string, answered?: ReadonlyMap<string, PlanRow>): boolean => {
+      const workspaceId = (answered?.get(id) ?? coldPlans.row(id))?.workspaceId;
+
+      return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
+    };
+
+    /** Takes the cold tasks as `coldPlanKeys` and `coldAgentKeys` now hold them, with `planRows` and `agentRows` answered, keeping the newest of them in workspaces Instant surfaces is on in, and those still unverified. */
+    const coldAnswered = (
+      planRows: readonly PlanRow[],
+      agentRows: readonly AgentRow[],
+    ): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const keep = new Set<string>();
+        const answered = new Map(planRows.map((row) => [row.id, row]));
+
+        for (const id of coldPlanKeys) {
+          if (keep.size === KEPT_COLD_TASKS) break;
+
+          if (unverified.has(id) || instantFor(id, answered)) keep.add(id);
+        }
+
+        keptCold = keep;
+        yield* coldPlans.answer(planRows, { held: coldPlanKeys });
+        yield* coldAgents.answer(agentRows, { held: coldAgentKeys });
+      });
 
     /** The cold keys the list's follow holds no more of, standing on the cold reads alone. */
     const settleCold = Effect.suspend(() => {
@@ -652,15 +707,12 @@ export function taskListCollections(
         return Effect.void;
       }
 
+      // Note that a task the follow now answers is the follow's alone, so its kept cold copy is never drawn over its row again.
+      for (const id of coldPlanKeys) if (plans.holds(id)) unverified.delete(id);
       coldPlanKeys = planKeys;
       coldAgentKeys = agentKeys;
 
-      return Effect.asVoid(
-        Effect.all([
-          coldPlans.answer([], { held: coldPlanKeys }),
-          coldAgents.answer([], { held: coldAgentKeys }),
-        ]),
-      );
+      return coldAnswered([], []);
     });
 
     const pastGrace = yield* scopedCollection(() =>
@@ -777,18 +829,23 @@ export function taskListCollections(
 
     // Note that the rows the local database held are the list's own as it stands, so its follow's next answer settles them as any it held.
     const shownAtStand = plans.rows().length + agents.rows().length > 0;
+    // Note that the cold tasks a launch before kept are drawn with the list's own, each the list holds drawn as the list's.
+    const coldAtStand = coldPlanKeys.length + coldAgentKeys.length > 0;
     const keptDrawn = yield* Deferred.make<void>();
     // Note that a list let go before its kept rows are drawn says them drawn, so nothing waiting on it waits for good.
     yield* Effect.addFinalizer(() => Deferred.succeed(keptDrawn, undefined));
 
-    if (!(plans.loaded || agents.loaded || shownAtStand))
+    if (!(plans.loaded || agents.loaded || shownAtStand || coldAtStand))
       yield* Deferred.succeed(keptDrawn, undefined);
     else {
       planKeys = new Set(plans.synced().map((row) => row.id));
       agentKeys = new Set(agents.synced().map((row) => row.id));
 
-      const planIds = () => plans.rows().map((row) => row.id);
-      const agentIds = () => agents.rows().map((row) => row.id);
+      const planIds = () => [...new Set([...plans.rows().map((row) => row.id), ...coldPlanKeys])];
+
+      const agentIds = () => [
+        ...new Set([...agents.rows().map((row) => row.id), ...coldAgentKeys]),
+      ];
 
       // Note that they are drawn after the list stands, a chunk at a time, rather than before, because drawing an account of thousands through the live queries held the host's start for seconds on a phone, and the first document waited on it. Each row is read as it stands when its chunk is drawn, so an answer landing between chunks is never drawn over.
       const together = Effect.gen(function* () {
@@ -887,13 +944,43 @@ export function taskListCollections(
         }
 
         const gone = new Set(omitted);
-        coldPlanKeys = [...new Set([...coldPlanKeys, ...tasksDrawn])];
-        coldAgentKeys = [...new Set([...coldAgentKeys, ...answered])].filter((id) => !gone.has(id));
-        yield* coldPlans.answer(planRows, { held: coldPlanKeys });
-        yield* coldAgents.answer(agentRows, { held: coldAgentKeys });
+
+        for (const id of tasksDrawn) unverified.delete(id);
+        // Note that the tasks read now stand first, so the newest read are those kept (`KEPT_COLD_TASKS`).
+        coldPlanKeys = [...new Set([...tasksDrawn, ...coldPlanKeys])];
+        coldAgentKeys = [...new Set([...answered, ...coldAgentKeys])].filter((id) => !gone.has(id));
+        yield* coldAnswered(planRows, agentRows);
         plansDrawn([...tasksDrawn]);
         agentsDrawn([...answered, ...omitted]);
         yield* redraw();
+      });
+
+    const coldGone = (ids: readonly string[]): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const named = new Set(ids);
+        const gone = new Set(ids.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
+
+        const agentsGone = coldAgentKeys.filter(
+          (id) =>
+            gone.has(coldAgents.row(id)?.taskId ?? "") || (named.has(id) && !agents.holds(id)),
+        );
+
+        if (gone.size + agentsGone.length === 0) return Effect.void;
+        const at = mark();
+
+        for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
+
+        for (const id of gone) unverified.delete(id);
+        const agentsLeft = new Set(agentsGone);
+        coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
+        coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
+
+        return Effect.gen(function* () {
+          yield* coldAnswered([], []);
+          plansDrawn([...gone]);
+          agentsDrawn(agentsGone);
+          yield* redraw();
+        });
       });
 
     return {
@@ -1047,33 +1134,14 @@ export function taskListCollections(
         return { kept: plansAt !== undefined && plansAt.at === agentsAt?.at ? plansAt : undefined };
       },
       holds: (id) =>
-        plans.holds(id) || agents.holds(id) || coldPlans.holds(id) || coldAgents.holds(id),
+        plans.holds(id) ||
+        agents.holds(id) ||
+        (coldPlans.holds(id) && !unverified.has(id)) ||
+        (coldAgents.holds(id) && !unverified.has(coldAgents.row(id)?.taskId ?? "")),
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
-      coldGone: (taskIds) =>
-        Effect.suspend(() => {
-          const gone = new Set(taskIds.filter((id) => !plans.holds(id) && coldPlans.holds(id)));
-
-          if (gone.size === 0) return Effect.void;
-          const at = mark();
-
-          const agentsGone = coldAgentKeys.filter((id) =>
-            gone.has(coldAgents.row(id)?.taskId ?? ""),
-          );
-
-          for (const id of [...gone, ...agentsGone]) coldDrawnBy.set(id, at.asked);
-          const agentsLeft = new Set(agentsGone);
-          coldPlanKeys = coldPlanKeys.filter((id) => !gone.has(id));
-          coldAgentKeys = coldAgentKeys.filter((id) => !agentsLeft.has(id));
-
-          return Effect.gen(function* () {
-            yield* coldPlans.answer([], { held: coldPlanKeys });
-            yield* coldAgents.answer([], { held: coldAgentKeys });
-            plansDrawn([...gone]);
-            agentsDrawn(agentsGone);
-            yield* redraw();
-          });
-        }),
+      coldGone,
+      instantMoved: Effect.suspend(() => coldGone([...unverified].filter((id) => !instantFor(id)))),
     };
   });
 }

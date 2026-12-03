@@ -88,10 +88,10 @@
  * A read may be kept (`PoolRead.kept`), where the pool has a store
  * (`PoolOptions.store`): each time it answers, the store is handed, in one
  * call, the synced rows of it that moved since its last answer, the keys it
- * holds, and its cursor (`KeptAnswer`), cut to its bound where it names one.
- * Past a whole answer, an unbounded read hands it only the keys whose row
- * or holding moved since (`unreported`), in work as large as the change
- * rather than the read. Only the service's rows reach the store, never a
+ * holds, and its cursor (`KeptAnswer`), cut to the rows it keeps and its
+ * bound where it names them. Past a whole answer, a read that names neither
+ * hands it only the keys whose row or holding moved since (`unreported`),
+ * in work as large as the change rather than the read. Only the service's rows reach the store, never a
  * write drawn over them, and a kept read's scope closing tells it nothing,
  * so quitting never empties it. As a kept read first stands, it answers
  * from what the store holds of it (`RowsStore.loaded`), before the service
@@ -239,6 +239,8 @@ export interface KeptRead<Row> {
   readonly name: string;
   readonly kind: string;
   readonly workspace?: string | undefined;
+  /** Keeps only the rows it passes, read as the read answers, before any bound cuts them; none keeps every row. */
+  readonly keeps?: (row: Row) => boolean;
   /** Keeps only the first rows, in the read's order, whose `size`s sum within `within`; none keeps every row. */
   readonly bound?: {
     readonly size: (row: Row) => number;
@@ -1195,9 +1197,10 @@ function loadedFrom<Row extends object, Change>(
   );
 }
 
-/** The first of `rows`, in order, whose sizes sum within the bound; every row where `kept` names none. */
-function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
-  const { bound } = kept;
+/** The first of `rows` `kept` keeps, in order, whose sizes sum within the bound; every row it keeps where it names none. */
+function cut<Row>(kept: KeptRead<Row>, all: readonly Row[]): readonly Row[] {
+  const { bound, keeps } = kept;
+  const rows = keeps === undefined ? all : all.filter(keeps);
 
   if (bound === undefined) return rows;
   let used = 0;
@@ -1216,8 +1219,9 @@ function cut<Row>(kept: KeptRead<Row>, rows: readonly Row[]): readonly Row[] {
  * is taken: the synced rows of its cut that moved since it last answered, the
  * keys the cut holds, and its cursor, which the read keeps whole even where
  * the cut leaves rows out, since the read alone knows whether it can follow
- * on past it from what was kept. An unbounded read past a whole answer
- * (`reportsWhole`) reads only its keys that moved since (`unreportedOf`).
+ * on past it from what was kept. An unbounded read that keeps every row,
+ * past a whole answer (`reportsWhole`), reads only its keys that moved since
+ * (`unreportedOf`).
  */
 function reported<Row extends object, Change>(
   rows: KindRows<Row, Change>,
@@ -1227,7 +1231,7 @@ function reported<Row extends object, Change>(
 ): KeptAnswer {
   const named = { read: kept.name, kind: kept.kind, workspace: kept.workspace, cursor };
 
-  if (kept.bound === undefined && !holding.reportsWhole) {
+  if (kept.bound === undefined && kept.keeps === undefined && !holding.reportsWhole) {
     return { ...named, ...unreportedOf(rows, holding) };
   }
 
