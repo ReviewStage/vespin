@@ -1454,6 +1454,8 @@ export function subject(
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
+    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1466,6 +1468,15 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
@@ -1522,6 +1533,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1563,6 +1575,8 @@ export function subject(
       call,
       focus,
       acts: { ...composer.acts, ...accountAsks.acts },
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,
