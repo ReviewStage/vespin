@@ -17,6 +17,8 @@ export interface QuickAddInto {
 /** What a quick add's lines draw and press. */
 export interface QuickAdd {
   readonly drafting: boolean;
+  readonly words: string;
+  readonly setWords: (words: string) => void;
   readonly pending: readonly QuickAddPending[];
   readonly note: string | undefined;
   readonly open: () => void;
@@ -40,6 +42,7 @@ export function useQuickAdd(
 ): QuickAdd {
   const acts = useHostActs();
   const [drafting, setDrafting] = useState(false);
+  const [words, setWords] = useState("");
   const [pending, setPending] = useState<readonly QuickAddPending[]>([]);
   const [note, setNote] = useState<string | undefined>(undefined);
   const ids = useRef(0);
@@ -82,13 +85,18 @@ export function useQuickAdd(
 
   return {
     drafting,
+    words,
+    setWords,
     pending,
     note,
     open: () => {
       setNote(undefined);
       setDrafting(true);
     },
-    close: () => setDrafting(false),
+    close: () => {
+      setWords("");
+      setDrafting(false);
+    },
     add,
   };
 }
@@ -97,12 +105,13 @@ export function useQuickAdd(
 const subTaskAsked = new Set<(taskId: string) => boolean>();
 
 /**
- * Opens the quick add of a task's sub-tasks where its page draws them,
+ * Opens the quick add of a task's sub-tasks where its newest page draws them,
  * as the bar's and the menu's New sub-task ask; answers whether a page
  * took it, so a caller with none drawn opens another way.
  */
 export function askSubTaskQuickAdd(taskId: string): boolean {
-  return [...subTaskAsked].map((hear) => hear(taskId)).includes(true);
+  // Note that only the newest page drawing the task's sub-tasks opens its line, the one in front, so a page left under it in a stack takes no keyboard.
+  return [...subTaskAsked].reverse().some((hear) => hear(taskId));
 }
 
 /** Hears New sub-task asked of `taskId` while the page drawing its sub-tasks stands. */

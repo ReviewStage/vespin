@@ -47,6 +47,8 @@ export interface QuickAddPending {
 }
 
 type TitleFieldProps = {
+  readonly words: string;
+  readonly onWords: (words: string) => void;
   readonly onAdd: (name: string) => void;
   readonly onClose: () => void;
   readonly maxLength: number;
@@ -54,16 +56,18 @@ type TitleFieldProps = {
 
 /**
  * The line's field: the system's one-line field, holding the keyboard as it
- * opens. Note that SwiftUI lowers the keyboard on Return, so each title added
- * is followed by a field of its own (`QuickAddRows` keys it by how many were
- * added), which takes the keyboard back as it opens, and the field that added
- * goes still holding its words, so the focus it lost is not taken as the line
- * let go.
+ * opens, its words kept by its holder so a group folded and opened again
+ * keeps them. Note that the field stays drawn across a Return, since a list
+ * that drops a row whose field holds focus has UIKit end the app
+ * (`releaseFields`): Return empties it and gives it the keyboard back,
+ * which SwiftUI lowers on submit, and the focus it lost meanwhile is not
+ * taken as the line let go.
  */
-function TitleField({ onAdd, onClose, maxLength }: TitleFieldProps) {
-  const text = useNativeState("");
-  const [words, setWords] = useState("");
+function TitleField({ words, onWords, onAdd, onClose, maxLength }: TitleFieldProps) {
+  const text = useNativeState(words);
   const field = useRef<TextFieldRef>(null);
+  const [added, setAdded] = useState(0);
+  const [refocusing, setRefocusing] = useState(false);
 
   // Note that a field that leaves the screen is forgotten, so a later close never lowers a handle no longer drawn.
   useEffect(() => {
@@ -74,17 +78,36 @@ function TitleField({ onAdd, onClose, maxLength }: TitleFieldProps) {
     };
   }, []);
 
+  // Note that the keyboard is given back once each title is added, and the line is let go as usual again once it holds it, or once asking failed.
+  useEffect(() => {
+    if (added === 0) return;
+    const drawn = field.current;
+
+    if (drawn === null) return;
+    void drawn.focus().finally(() => setRefocusing(false));
+  }, [added]);
+
   const submit = () => {
     const name = words.trim();
 
-    if (name === "") onClose();
-    else onAdd(name);
+    if (name === "") {
+      onClose();
+
+      return;
+    }
+
+    onAdd(name);
+    onWords("");
+    text.set("");
+    setRefocusing(true);
+    setAdded((was) => was + 1);
   };
 
   const onFocusChange = (holds: boolean) => {
     if (field.current !== null) noteFieldFocus(field.current, holds);
 
-    if (!holds && words.trim() === "") onClose();
+    if (holds) setRefocusing(false);
+    else if (!refocusing && words.trim() === "") onClose();
   };
 
   return (
@@ -94,7 +117,7 @@ function TitleField({ onAdd, onClose, maxLength }: TitleFieldProps) {
       placeholder={QUICK_ADD_WORDS.PLACEHOLDER}
       maxLength={maxLength}
       autoFocus
-      onTextChange={setWords}
+      onTextChange={onWords}
       onFocusChange={onFocusChange}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE }),
@@ -110,6 +133,9 @@ function TitleField({ onAdd, onClose, maxLength }: TitleFieldProps) {
 type QuickAddRowsProps = {
   /** Whether the title line stands, the keyboard on it. */
   readonly drafting: boolean;
+  /** The words typed on the line, kept by its holder so they outlast the line's field, as while its group is folded. */
+  readonly words: string;
+  readonly onWords: (words: string) => void;
   /** Called with the trimmed title on Return; the line stays, emptied, for the next. */
   readonly onAdd: (name: string) => void;
   /** Called once the line is let go with nothing typed, or Return is pressed on nothing. */
@@ -133,6 +159,8 @@ type QuickAddRowsProps = {
  */
 export function QuickAddRows({
   drafting,
+  words,
+  onWords,
   onAdd,
   onClose,
   pending,
@@ -155,13 +183,6 @@ export function QuickAddRows({
     system,
   });
 
-  const [added, setAdded] = useState(0);
-
-  const add = (name: string) => {
-    onAdd(name);
-    setAdded((was) => was + 1);
-  };
-
   const ring = <TaskStatusMark status={TASK_STATUS.TODO} size={head.mark} />;
 
   return (
@@ -169,7 +190,13 @@ export function QuickAddRows({
       {drafting ? (
         <HStack spacing={SPACE.ROW} alignment="center" modifiers={placement}>
           <HStack modifiers={[frame({ width: leadWidth })]}>{ring}</HStack>
-          <TitleField key={added} onAdd={add} onClose={onClose} maxLength={maxLength} />
+          <TitleField
+            words={words}
+            onWords={onWords}
+            onAdd={onAdd}
+            onClose={onClose}
+            maxLength={maxLength}
+          />
         </HStack>
       ) : null}
       {pending.map((each) => (

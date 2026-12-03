@@ -199,6 +199,7 @@ import {
   type RowQuestion,
   type RowSubmenu,
   type RowSwipe,
+  releaseFields,
   repositoryChoice,
   runsOnGlyph,
   Screen,
@@ -317,6 +318,7 @@ import {
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import {
   askSubTaskQuickAdd,
+  type QuickAdd,
   type QuickAddInto,
   useQuickAdd,
   useSubTaskQuickAddAsked,
@@ -1252,6 +1254,17 @@ function groupQuickAddInto(
 
 const NO_QUICK_ADD: QuickAddInto = { workspaceId: undefined };
 
+/** Folds a group holding a quick add's line once its field has let the keyboard go, since a list that drops a row whose field holds focus has UIKit end the app (`releaseFields`). */
+function foldAfterRelease(quick: QuickAdd, shut: boolean, fold: (shut: boolean) => void): void {
+  if (!shut || !quick.drafting) {
+    fold(shut);
+
+    return;
+  }
+
+  void releaseFields().then(() => fold(shut));
+}
+
 function newTaskInWords(title: string): string {
   return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
 }
@@ -1410,6 +1423,8 @@ function GroupSection({
   const lines = (
     <QuickAddRows
       drafting={quick.drafting}
+      words={quick.words}
+      onWords={quick.setWords}
       onAdd={quick.add}
       onClose={quick.close}
       pending={quick.pending}
@@ -1433,7 +1448,7 @@ function GroupSection({
       count={group.rows.length}
       foldable={headed && group.rows.length > 0}
       folded={folded}
-      onFold={(shut) => hold.setFolded(group, shut)}
+      onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
@@ -2225,7 +2240,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
         title={WORDS.SUB_TASKS}
         foldable={subTasks.length > 0}
         folded={subTasksFolded}
-        onFold={setSubTasksFolded}
+        onFold={(shut) => foldAfterRelease(quick, shut, setSubTasksFolded)}
         progress={
           finished.total === 0
             ? undefined
@@ -2258,6 +2273,8 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
         ))}
         <QuickAddRows
           drafting={quick.drafting}
+          words={quick.words}
+          onWords={quick.setWords}
           onAdd={quick.add}
           onClose={quick.close}
           pending={quick.pending}
