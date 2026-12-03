@@ -122,6 +122,9 @@ export const ORIGIN = "https://app.test";
 export const TASK_AGENTS = "/api/tasks/agents";
 export const AGENT_MESSAGES = "/api/agents/messages";
 
+/** Where a change to an agent's queue lands. */
+export const AGENT_QUEUE = "/api/agents/queue";
+
 /** A person's message to a Manager's chat, by the flattened key the router's public path is named by here. */
 export const AGENT_CHAT_MESSAGES = "/api/agents/chat-messages";
 const SUBAGENT_MESSAGES = "/api/agents/subagent-messages";
