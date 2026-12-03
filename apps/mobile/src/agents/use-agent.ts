@@ -777,7 +777,9 @@ export interface PageHtml {
  * it drew (`keeps`, Instant surfaces), a later version, or another read of
  * the same page, leaves the one standing drawn until its own lands, and one
  * that fails leaves it standing, so the page never gives way to a blank
- * read; else every new read starts from nothing, as it always did.
+ * read, and a read of the newest draws the version kept on the phone at
+ * once, the newest taking its place when it lands; else every new read
+ * starts from nothing, as it always did.
  */
 export function usePageHtml(
   taskId: string | undefined,
@@ -806,25 +808,43 @@ export function usePageHtml(
     standing.current = undefined;
 
     if (taskId === undefined || version === undefined) return;
+    // Whether the live read landed, after which the kept copy is never drawn over it, and whether the kept copy stands drawn, which a failed live read then leaves standing.
+    let landed = false;
+    let keptDrawn = kept;
+
+    const draw = (page: {
+      readonly html: string;
+      readonly title: string;
+      readonly version: number;
+    }) => {
+      standing.current = page.version;
+      drawnPage.current = pageId;
+      setRead({ html: page.html, title: page.title, version: page.version });
+    };
+
+    // Note that a newest read draws the version kept on the phone at once, where the page's task's workspace keeps one, and the newest takes its place at the reader's scroll when it lands.
+    if (keeps && !kept && version === PAGE_NEWEST) {
+      acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
+        if (!current || landed || !("page" in answer)) return;
+        keptDrawn = true;
+        draw(answer.page);
+      }, refused("The kept page"));
+    }
+
     const named = version === PAGE_NEWEST ? {} : { version };
     acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, ...named }).then(
       (answer) => {
         if (!current) return;
+        landed = true;
 
-        if ("page" in answer) {
-          standing.current = answer.page.version;
-          drawnPage.current = pageId;
-          setRead({
-            html: answer.page.html,
-            title: answer.page.title,
-            version: answer.page.version,
-          });
-        } else if (!kept) setRead({ failed: true });
+        if ("page" in answer) draw(answer.page);
+        else if (!keptDrawn) setRead({ failed: true });
       },
       (cause: unknown) => {
         refused("The page")(cause);
+        landed = true;
 
-        if (current && !kept) setRead({ failed: true });
+        if (current && !keptDrawn) setRead({ failed: true });
       },
     );
 
