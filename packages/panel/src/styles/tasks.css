@@ -920,6 +920,14 @@
   padding-block: var(--ui-list-inset) 0;
 }
 
+.chapters-skeleton-wait,
+.chapters-skeleton-wait > .ui-skeleton-region {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
 @container side-panel (width < 640px) {
   .chapters-skeleton .chapter-rail {
     display: none;

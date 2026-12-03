@@ -335,18 +335,14 @@ export function CodeLinesSkeleton({
 
 /**
  * A whole file's lines while its text is read (`label`), or while Pierre
- * draws text already in hand, which says `delay` so a kept file drawn at
- * once never flashes it.
+ * draws text already in hand. Note that it waits the settle delay either
+ * way, because a kept file loads from the device a moment after the tab
+ * opens, while its read still stands never answered, and Pierre most often
+ * draws at once: neither may flash it.
  */
-export function WholeFileSkeleton({
-  label,
-  delay = false,
-}: {
-  label: string;
-  delay?: boolean | undefined;
-}): React.JSX.Element {
+export function WholeFileSkeleton({ label }: { label: string }): React.JSX.Element {
   return (
-    <SkeletonRegion label={label} delay={delay}>
+    <SkeletonRegion label={label} delay>
       <CodeLinesSkeleton />
     </SkeletonRegion>
   );
@@ -488,7 +484,7 @@ export function WholeFile({
       <ScrollArea ref={host}>{null}</ScrollArea>
       {!drawn ? (
         <div className="absolute inset-0">
-          <WholeFileSkeleton label={readingWords("the file")} delay />
+          <WholeFileSkeleton label={readingWords("the file")} />
         </div>
       ) : null}
       {notes.map((note) => createPortal(note.content, elementFor(note.key), note.key))}

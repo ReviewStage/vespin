@@ -1624,7 +1624,9 @@ const CHANGES_SKELETON_FILES = [
  * Files changed while its files are read (`label`, none where a region
  * around it says it): the bar the files' view stands under where `bar`, as
  * `FileViewBar` draws it, over the files' cards, so the list lands where
- * the blocks stood.
+ * the blocks stood. Note that the cards wait the settle delay, because a
+ * kept copy of the files loads from the device a moment after the tab opens,
+ * while the read still stands never answered, and must not flash them.
  */
 export function ChangesSkeleton({
   label,
@@ -1638,7 +1640,13 @@ export function ChangesSkeleton({
   return (
     <Fill className="file-view">
       {bar ? <PaneBar /> : null}
-      {label === undefined ? files : <SkeletonRegion label={label}>{files}</SkeletonRegion>}
+      {label === undefined ? (
+        files
+      ) : (
+        <SkeletonRegion label={label} delay>
+          {files}
+        </SkeletonRegion>
+      )}
     </Fill>
   );
 }

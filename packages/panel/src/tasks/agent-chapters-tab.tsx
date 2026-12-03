@@ -271,38 +271,42 @@ const CHAPTER_SKELETON = { TITLE: "180px", BRIEF: ["94%", "88%", "52%"] } as con
  * rail's rows beside the chapter's bar, its brief, and its files, each in
  * the box the chapter draws it in, so the chapter lands where its blocks
  * stood. Note that the rail stands beside it only where the chapter's
- * would (`.chapters-skeleton`).
+ * would (`.chapters-skeleton`), and that the whole of it waits the settle
+ * delay, because a kept copy of the chapters loads from the device a moment
+ * after the tab opens, while the read still stands never answered.
  */
 function ChaptersSkeleton({ label }: { label: string }): React.JSX.Element {
   return (
-    <Fill className="chapters-view chapters-skeleton">
-      <ChaptersBody>
-        <ChapterRailFrame>
-          {CHAPTER_RAIL_SKELETON.map(({ title, line }) => (
-            <ListRow
-              key={title}
-              ink={LIST_ROW_INK.SIDEBAR}
-              leading={<Skeleton kind={SKELETON_KIND.CIRCLE} width={RISK_MARK_SKELETON} />}
-              title={<Skeleton width={title} />}
-              description={<Skeleton width={line} />}
-            />
-          ))}
-        </ChapterRailFrame>
-        <ChapterReading>
-          <PaneBar detail={<Skeleton width={CHAPTER_SKELETON.TITLE} />} />
-          <ChapterBriefFrame>
-            <SkeletonRegion label={label}>
-              <div className="chapter-brief-skeleton">
-                {CHAPTER_SKELETON.BRIEF.map((width) => (
-                  <Skeleton key={width} width={width} />
-                ))}
-              </div>
-            </SkeletonRegion>
-          </ChapterBriefFrame>
-          <ChangesSkeleton bar={false} />
-        </ChapterReading>
-      </ChaptersBody>
-    </Fill>
+    <div className="chapters-skeleton-wait">
+      <SkeletonRegion label={label} delay>
+        <Fill className="chapters-view chapters-skeleton">
+          <ChaptersBody>
+            <ChapterRailFrame>
+              {CHAPTER_RAIL_SKELETON.map(({ title, line }) => (
+                <ListRow
+                  key={title}
+                  ink={LIST_ROW_INK.SIDEBAR}
+                  leading={<Skeleton kind={SKELETON_KIND.CIRCLE} width={RISK_MARK_SKELETON} />}
+                  title={<Skeleton width={title} />}
+                  description={<Skeleton width={line} />}
+                />
+              ))}
+            </ChapterRailFrame>
+            <ChapterReading>
+              <PaneBar detail={<Skeleton width={CHAPTER_SKELETON.TITLE} />} />
+              <ChapterBriefFrame>
+                <div className="chapter-brief-skeleton">
+                  {CHAPTER_SKELETON.BRIEF.map((width) => (
+                    <Skeleton key={width} width={width} />
+                  ))}
+                </div>
+              </ChapterBriefFrame>
+              <ChangesSkeleton bar={false} />
+            </ChapterReading>
+          </ChaptersBody>
+        </Fill>
+      </SkeletonRegion>
+    </div>
   );
 }
 
