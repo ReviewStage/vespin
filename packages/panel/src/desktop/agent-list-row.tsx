@@ -237,11 +237,13 @@ export function AgentListRow({
       />
     );
 
+  // Note that the sidebar draws the pull request's mark alone, its number left to the card and the mark's words.
   const pullRequestChip =
     pullRequest === undefined ? null : (
       <ReplayMask>
         <PullRequestChip
           pullRequest={pullRequest}
+          numbered={look !== AGENT_ROW_LOOK.SIDEBAR}
           card={
             <PullRequestCard
               pullRequest={pullRequest}
