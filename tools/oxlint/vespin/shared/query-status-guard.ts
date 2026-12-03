@@ -42,8 +42,10 @@ export const QUERY_STATUS_EXCEPTIONS: Readonly<
   JSON.parse(readFileSync(path.join(PLUGIN_DIRECTORY, "query-status-exceptions.json"), "utf8")),
 );
 
+const LIVE_READS_PACKAGE = "@repo/panel/live-reads";
+
 export function isLiveReadsSource(source: string): boolean {
-  return source === "./live-reads.js" || source.endsWith("/live-reads.js");
+  return source === LIVE_READS_PACKAGE || source.endsWith("/live-reads.js");
 }
 
 export function watchesQueryStatus(file: string): boolean {

@@ -67,6 +67,10 @@ export const noQueryStatusGateRule = defineRule({
       QUERY_HOOKS.has(node.callee.name) &&
       isLiveArgument(node.arguments[0]);
 
+    // Note that a query's result read again by name is still that live query's result.
+    const isLiveResult = (node: ESTree.Node | null | undefined): boolean =>
+      isLiveQuery(node) || (node?.type === "Identifier" && results.has(node.name));
+
     return {
       before() {
         const file = repositoryPathOf(context.filename);
@@ -92,7 +96,7 @@ export const noQueryStatusGateRule = defineRule({
           return;
         }
 
-        if (!isLiveQuery(node.init)) return;
+        if (!isLiveResult(node.init)) return;
 
         if (node.id.type === "Identifier") {
           results.add(node.id.name);
@@ -116,9 +120,7 @@ export const noQueryStatusGateRule = defineRule({
         if (!STATUS_FIELDS.has(field)) return;
         const { object } = node;
 
-        if ((object.type === "Identifier" && results.has(object.name)) || isLiveQuery(object)) {
-          report(node, field);
-        }
+        if (isLiveResult(object)) report(node, field);
       },
       "Program:exit"(program) {
         if (excepted && found === 0) context.report({ node: program, messageId: "staleException" });
