@@ -14,7 +14,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertVisible: "Weekly digest email"
 - waitForAnimationToEnd
 # A row's long press menu holds Task relation in More, the four kinds under it.

@@ -1,4 +1,4 @@
-// index.tsx -- the Automations tab: the workspace's automations under the tab's large title, its bar led by the workspace switcher, as every tab's root is.
+// index.tsx -- the workspace's automations: an iPad's Automations place, under its large title, and on an iPhone a page Home's Automations row pushes on the tab's own stack.
 
 import { AutomationsScreen } from "../../../../../screens/automation-screens.js";
 

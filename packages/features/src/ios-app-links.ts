@@ -337,12 +337,15 @@ export function iosRouteStanding(
   return compact || !splitViewLists(route) ? standing : undefined;
 }
 
+const PUSHED_ROOTS: readonly IosTab[] = [IOS_TAB.AUTOMATIONS];
+
 export function iosRouteOnTab(route: string, standing: IosTab | undefined): string {
   const [first, second] = route.split(/[/?#]/u).filter((segment) => segment !== "");
   const own = tabNamed(first);
 
   if (own === undefined) return route;
-  const tab = second !== undefined && standing !== undefined ? standing : own;
+  const pushed = second !== undefined || PUSHED_ROOTS.includes(own);
+  const tab = pushed && standing !== undefined ? standing : own;
 
   return `/(${tab})${route}`;
 }

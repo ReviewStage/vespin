@@ -119,6 +119,8 @@ export const GLYPH = {
   SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
+  /** Home's Unread group, what has news for the reader. */
+  UNREAD: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
   ADMIN: lucide(LUCIDE_SYMBOL.SHIELD_USER),
   WORKSPACE: lucide(LUCIDE_SYMBOL.BUILDING_COMPLEX),

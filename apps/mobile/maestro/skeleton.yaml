@@ -78,9 +78,10 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- assertVisible: "Tasks"
-# The Tasks list stands New task's round over the tab bar too.
+      TAB: Home
+# Note that an iPad names Home Tasks, as the desktop's sidebar does.
+- assertVisible: "Home|Tasks"
+# Home stands New task's round over the tab bar too.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
