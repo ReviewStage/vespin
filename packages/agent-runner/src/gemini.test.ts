@@ -161,12 +161,17 @@ it.effect(
       assert.ok(!existsSync(process?.env.BASH_ENV ?? ""), "the launch removes its file as it ends");
       assert.equal(agy.installs[0]?.slice(0, 3).join(" "), "-n sh -c");
       assert.equal(process?.program, agyPath());
-      assert.deepEqual(process?.args, ["acp", "--disable-telemetry"]);
+      assert.deepEqual(process?.args, [
+        "acp",
+        "--disable-telemetry",
+        "--log-file",
+        join(env.HOME ?? "", ".gemini/antigravity-cli/vespin-acp.log"),
+      ]);
       assert.equal(process?.cwd, CONFIG.cwd);
       assert.equal(process?.env[RUNNER_ENV.GEMINI_API_KEY], GEMINI_KEY);
       assert.equal(process?.env[RUNNER_ENV.BEARER], undefined);
       assert.equal(process?.env[RUNNER_ENV.OPENAI_API_KEY], undefined);
-      assert.equal(process?.env.AGY_CLI_DISABLE_AUTO_UPDATE, "1");
+      assert.equal(process?.env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
 
       const settings = JSON.parse(
         readFileSync(join(env.HOME ?? "", ".gemini/antigravity-cli/settings.json"), "utf8"),
