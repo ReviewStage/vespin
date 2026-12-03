@@ -1,11 +1,19 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { workspaceMonthTotals } from "@repo/database/models/usage-charges";
+import {
+  workspaceMonthMemberTotals,
+  workspaceMonthTotals,
+} from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
-import type { BillingSessionAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import type {
+  BillingMemberUsageAnswer,
+  BillingSessionAnswer,
+  BillingStatusAnswer,
+} from "@repo/features/billing-wire";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { Clock, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { managedWorkspace } from "../accounts/workspace-access.js";
+import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { deploymentOrigin } from "../deployment-origin.js";
 import {
   HOSTED_REFUSAL,
@@ -59,6 +67,33 @@ export const billingStatus = Effect.fn("web/billingStatus")(function* (
     usage,
     includedMicroUsd: INCLUDED_USAGE_MICRO_USD,
     owedMicroUsd: billableMicroUsd(totalMicroUsd),
+  };
+});
+
+/**
+ * This month's usage by member, from the same ledger read as the status's
+ * total: an owner or admin reads every member's, the usage that was no
+ * member's among them, and any other member reads their own alone.
+ */
+export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* (
+  userId: string,
+  workspaceId: string,
+): Effect.fn.Return<
+  BillingMemberUsageAnswer,
+  HostedRefusal,
+  DatabaseServices | BillingEnvironment
+> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { live } = yield* BillingEnvironment;
+  const now = yield* Clock.currentTimeMillis;
+
+  const totals = yield* hostedStoreOrUnavailable(
+    workspaceMonthMemberTotals(workspace.id, new Date(now)),
+  );
+
+  return {
+    live,
+    members: managesWorkspace(workspace) ? totals : totals.filter((row) => row.userId === userId),
   };
 });
 

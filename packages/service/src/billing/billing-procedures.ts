@@ -1,6 +1,6 @@
 import type { UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
-import { billingPortal, billingSetup, billingStatus } from "./billing.js";
+import { billingMemberUsage, billingPortal, billingSetup, billingStatus } from "./billing.js";
 
 export interface BillingProcedureSeams {
   resolveUserId: UserIdResolver;
@@ -12,6 +12,10 @@ export function billingProcedures(seams: BillingProcedureSeams) {
   return {
     status: signedIn.status.effect(function* ({ input, context: { userId } }) {
       return yield* billingStatus(userId, input.workspaceId);
+    }),
+
+    members: signedIn.members.effect(function* ({ input, context: { userId } }) {
+      return yield* billingMemberUsage(userId, input.workspaceId);
     }),
 
     setup: signedIn.setup.effect(function* ({ input, context: { userId } }) {

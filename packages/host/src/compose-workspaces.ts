@@ -227,6 +227,7 @@ export interface WorkspacesClient {
     | "sandboxSize"
     | "putSandboxSize"
     | "billingStatus"
+    | "billingMembers"
     | "billingSetup"
     | "billingPortal"
     | "changeRole"
@@ -1865,13 +1866,18 @@ function workspaceBillingActs(
   reach: WorkspacesReach,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
-  "WORKSPACE_BILLING_STATUS" | "WORKSPACE_BILLING_SETUP" | "WORKSPACE_BILLING_PORTAL"
+  | "WORKSPACE_BILLING_STATUS"
+  | "WORKSPACE_BILLING_MEMBERS"
+  | "WORKSPACE_BILLING_SETUP"
+  | "WORKSPACE_BILLING_PORTAL"
 > {
   const { client } = reach.dependencies;
 
   return {
     WORKSPACE_BILLING_STATUS: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingStatus(workspaceId)),
+    WORKSPACE_BILLING_MEMBERS: ({ workspaceId }) =>
+      workspaceAsked(reach, client.workspaces.billingMembers(workspaceId)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>
