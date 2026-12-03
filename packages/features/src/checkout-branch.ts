@@ -21,15 +21,15 @@ const ALL_BRANCHES = "+refs/heads/*:refs/remotes/origin/*";
  * Two shell functions, run in a repository whose `origin` is the agent's.
  * `branch_fetched BRANCH` fetches origin's BRANCH into
  * `refs/remotes/origin/BRANCH` and answers 0; answers `EMPTY` where origin
- * holds no branch and the repository no commit; and 1 where the branch is
- * gone or origin was not reached. `on_branch BRANCH` puts HEAD on BRANCH as
- * origin holds it, tracking it, or on BRANCH unborn where `branch_fetched`
- * answers `EMPTY`, and answers 1 otherwise.
+ * holds no branch at all, whatever the repository holds of its own; and 1
+ * where the branch is gone or origin was not reached. `on_branch BRANCH`
+ * puts HEAD on BRANCH as origin holds it, tracking it, or on BRANCH unborn
+ * where `branch_fetched` answers `EMPTY` and the repository holds no commit,
+ * and answers 1 otherwise.
  */
 export const CHECKOUT_BRANCH_FUNCTIONS = [
   "branch_fetched() {",
   '  if git fetch --quiet origin "+refs/heads/$1:refs/remotes/origin/$1"; then return 0; fi',
-  "  if git rev-parse --quiet --verify HEAD >/dev/null; then return 1; fi",
   '  heads="$(git ls-remote --heads origin)" || return 1',
   `  if [ -z "$heads" ]; then return ${CHECKOUT_BRANCH_EXIT.EMPTY}; fi`,
   "  return 1",
@@ -37,7 +37,11 @@ export const CHECKOUT_BRANCH_FUNCTIONS = [
   "on_branch() {",
   "  fetched=0",
   '  branch_fetched "$1" || fetched=$?',
-  `  if [ "$fetched" -eq ${CHECKOUT_BRANCH_EXIT.EMPTY} ]; then git symbolic-ref HEAD "refs/heads/$1"; return; fi`,
+  `  if [ "$fetched" -eq ${CHECKOUT_BRANCH_EXIT.EMPTY} ]; then`,
+  "    if git rev-parse --quiet --verify HEAD >/dev/null; then return 1; fi",
+  '    git symbolic-ref HEAD "refs/heads/$1"',
+  "    return",
+  "  fi",
   '  if [ "$fetched" -ne 0 ]; then return 1; fi',
   `  if ! git config --get-all remote.origin.fetch | grep -qxF -e "+refs/heads/$1:refs/remotes/origin/$1" -e "${ALL_BRANCHES}"; then git remote set-branches --add origin "$1"; fi`,
   '  git checkout --quiet -B "$1" --track "origin/$1"',

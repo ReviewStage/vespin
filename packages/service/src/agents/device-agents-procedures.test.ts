@@ -515,7 +515,7 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
   );
 
   it.effect(
-    "a Mac still making an agent's worktree past a pickup keeps its queued turn awaited, through the worktree's bound and a pickup after it",
+    "a Mac still making an agent's worktree past a pickup keeps its queued turn awaited, through the worktree's bound and a pickup after it, and a repeated report renews nothing",
     () =>
       Effect.gen(function* () {
         const owner = yield* account();
@@ -555,11 +555,15 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
         const claimed = yield* onHost(PATH.LINE_CLAIM, { deviceId: host.deviceId, id: line.id });
         yield* TestClock.adjust(Duration.minutes(5));
 
-        const stepped = yield* onHost(PATH.LINE_STEP, {
+        const fetching = {
           deviceId: host.deviceId,
           id: line.id,
           step: DEVICE_LAUNCH_STEP.FETCHING,
-        });
+        };
+
+        const stepped = yield* onHost(PATH.LINE_STEP, fetching);
+        yield* TestClock.adjust(Duration.minutes(15));
+        const repeated = yield* onHost(PATH.LINE_STEP, fetching);
 
         const lapsedAt = (minutes: number) =>
           Effect.map(
@@ -572,7 +576,9 @@ it.layer(SERVICES)("a local agent's Mac", (it) => {
 
         assert.equal(claimed, HOSTED_HTTP_STATUS.OK);
         assert.equal(stepped, HOSTED_HTTP_STATUS.OK);
-        // A ten-minute pickup from its queueing, then fetching from 5 minutes on, with a 25-minute worktree and a pickup after it.
+        assert.equal(repeated, HOSTED_HTTP_STATUS.OK);
+        // A ten-minute pickup from its queueing, then fetching from 5 minutes on, with a 25-minute worktree and a pickup after it;
+        // the same step reported again at 20 minutes moves nothing.
         assert.equal(yield* lapsedAt(11), 0);
         assert.equal(yield* lapsedAt(39), 0);
         assert.equal(yield* lapsedAt(41), 1);

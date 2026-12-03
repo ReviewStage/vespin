@@ -195,37 +195,72 @@ test(
   GIT_DEADLINE,
 );
 
-test(
-  "a launch into an empty repository makes the agent's worktree on the branch named, unborn, its first commit the branch's first",
-  async (t) => {
-    const scratch = await temporaryDirectory(t, "open-on-mac-empty-");
-    const origin = path.join(scratch, "origin");
-    mkdirSync(origin);
-    git(origin, ["init", "--quiet", "--initial-branch=trunk"]);
-    const shell = path.join(scratch, "login-shell");
-    writeFileSync(shell, '#!/bin/sh\nexec /bin/sh "$@"\n', { mode: 0o700 });
-    const own = path.join(scratch, "agents", "agent", "repository");
+/** An origin holding no branch, its HEAD naming `initial`, and the launch of an agent's worktree of it at `main`. */
+async function emptyOrigin(t: Parameters<typeof temporaryDirectory>[0], initial: string) {
+  const scratch = await temporaryDirectory(t, "open-on-mac-empty-");
+  const origin = path.join(scratch, "origin");
+  mkdirSync(origin);
+  git(origin, ["init", "--quiet", `--initial-branch=${initial}`]);
+  const shell = path.join(scratch, "login-shell");
+  writeFileSync(shell, '#!/bin/sh\nexec /bin/sh "$@"\n', { mode: 0o700 });
+  const own = (agentId: string) => path.join(scratch, "agents", agentId, "repository");
 
-    const made = runEnded(
+  const launched = (agentId: string) =>
+    runEnded(
       scratch,
       shell,
       agentWorktreeScript({
         repository: "acme/new",
         clone: cloneFolder(path.join(scratch, "state"), "acme/new"),
-        worktree: own,
-        agentId: "agent",
+        worktree: own(agentId),
+        agentId,
         branch: "main",
         remote: origin,
       }),
     );
 
+  return { own, launched };
+}
+
+test(
+  "a launch into an empty repository makes the agent's worktree on the branch named, unborn, its first commit the branch's first",
+  async (t) => {
+    const { own, launched } = await emptyOrigin(t, "trunk");
+
+    const made = launched("agent");
+
     assert.equal(made.code, 0, made.printed);
-    assert.equal(git(own, ["symbolic-ref", "HEAD"]), "refs/heads/main");
-    assert.equal(git(own, ["status", "--porcelain"]), "");
-    writeFileSync(path.join(own, "README.md"), "first\n");
-    git(own, ["add", "--all"]);
-    git(own, ["commit", "--quiet", "-m", "first"]);
-    assert.equal(git(own, ["log", "--format=%s", "main"]), "first");
+    assert.equal(git(own("agent"), ["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert.equal(git(own("agent"), ["status", "--porcelain"]), "");
+    writeFileSync(path.join(own("agent"), "README.md"), "first\n");
+    git(own("agent"), ["add", "--all"]);
+    git(own("agent"), ["commit", "--quiet", "-m", "first"]);
+    assert.equal(git(own("agent"), ["log", "--format=%s", "main"]), "first");
   },
   GIT_DEADLINE,
+);
+
+test.for([
+  { initial: "main", clone: "names that branch" },
+  { initial: "trunk", clone: "names another, unborn" },
+])(
+  "a second agent on an empty repository, whose first committed on the branch unpushed, starts detached at that commit with a clean checkout, where the clone's HEAD $clone",
+  { timeout: GIT_DEADLINE },
+  async ({ initial }, t) => {
+    const { own, launched } = await emptyOrigin(t, initial);
+    launched("first");
+    writeFileSync(path.join(own("first"), "README.md"), "first\n");
+    git(own("first"), ["add", "--all"]);
+    git(own("first"), ["commit", "--quiet", "-m", "first"]);
+
+    const second = launched("second");
+
+    assert.equal(second.code, 0, second.printed);
+    assert.equal(
+      git(own("second"), ["rev-parse", "HEAD"]),
+      git(own("first"), ["rev-parse", "HEAD"]),
+    );
+    assert.throws(() => git(own("second"), ["symbolic-ref", "--quiet", "HEAD"]));
+    assert.equal(git(own("second"), ["status", "--porcelain"]), "");
+  },
 );

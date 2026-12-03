@@ -31,12 +31,21 @@ export const CHECKOUT_IDENTITY_EXIT = {
 
 const { NAME, EMAIL } = CHECKOUT_IDENTITY_VARIABLE;
 
-// Note that a linked worktree's own config needs the clone's `extensions.worktreeConfig`, which is set where it is one.
+/** How many times a launch tries to write the shared clone's config while another launch holds its lock, a second apart. */
+const CONFIG_LOCK_TRIES = 5;
+
+// Note that a linked worktree's own config needs the clone's `extensions.worktreeConfig`, written only where the clone
+// lacks it, since git takes no turn on a config's lock and another agent's launch on the same clone may hold it.
 const OWN_CONFIG = [
   'if [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then',
   "  own=--local",
   "else",
-  "  git config extensions.worktreeConfig true",
+  "  tries=0",
+  '  until [ "$(git config --bool --get extensions.worktreeConfig)" = true ] || git config extensions.worktreeConfig true; do',
+  "    tries=$((tries + 1))",
+  `    if [ "$tries" -ge ${CONFIG_LOCK_TRIES} ]; then exit 1; fi`,
+  "    sleep 1",
+  "  done",
   "  own=--worktree",
   "fi",
 ];
@@ -50,15 +59,15 @@ const SET_HANDED = [
 export const CHECKOUT_IDENTITY_SCRIPT = ["set -e", ...OWN_CONFIG, ...SET_HANDED].join("\n");
 
 /**
- * Keeps the identity the checkout's own config holds, and sets the one
- * handed only where it holds none: run at every launch over a checkout
- * that may stand from an earlier one. Exits `UNSET` where it holds none and
- * none was handed.
+ * Keeps the identity the checkout's own config holds, a name and an email
+ * both, and sets the one handed only where it holds no whole one: run at
+ * every launch over a checkout that may stand from an earlier one. Exits
+ * `UNSET` where it holds none and none was handed.
  */
 export const CHECKOUT_IDENTITY_KEPT_SCRIPT = [
   "set -e",
   ...OWN_CONFIG,
-  'if git config "$own" --get user.email >/dev/null; then exit 0; fi',
+  'if git config "$own" --get user.name >/dev/null && git config "$own" --get user.email >/dev/null; then exit 0; fi',
   `if [ -z "$${EMAIL}" ]; then exit ${CHECKOUT_IDENTITY_EXIT.UNSET}; fi`,
   ...SET_HANDED,
 ].join("\n");

@@ -375,17 +375,17 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         stepDeviceAgentLaunch(context.userId, input.deviceId, input.id, input.step),
       );
 
-      if (Option.isSome(stepped)) {
-        yield* afterResponse(
-          "a Mac's launch step's pickup",
-          pickupPushed(context.userId, stepped.value, input.step),
+      // Note that only a step that moved the launch on pushes its turn's pickup, and before the report is answered, so a late or repeated report renews nothing.
+      if (Option.isSome(stepped) && stepped.value.advanced) {
+        yield* hostedStoreOrUnavailable(
+          pickupPushed(context.userId, stepped.value.agentId, input.step),
         );
       }
 
       if (Option.isSome(stepped) && input.step === DEVICE_LAUNCH_STEP.STARTING) {
         yield* afterResponse(
           "a Mac's first launch up",
-          macRunnerStarted(context.userId, stepped.value),
+          macRunnerStarted(context.userId, stepped.value.agentId),
         );
       }
 

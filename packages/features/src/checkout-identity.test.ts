@@ -109,13 +109,32 @@ test(
 );
 
 test(
-  "a worktree that holds no identity, handed none, is refused, and nothing is set",
+  "a worktree that holds no whole identity, handed none, is refused, and nothing is set",
   async (t) => {
     const { worktree } = await sharedClone(t);
     const fresh = worktree("fresh");
+    const halfway = worktree("halfway");
+    assert.equal(ran(halfway, CHECKOUT_IDENTITY_KEPT_SCRIPT, ADA), 0);
+    git(halfway, ["config", "--worktree", "--unset", "user.name"]);
 
     assert.equal(ran(fresh, CHECKOUT_IDENTITY_KEPT_SCRIPT), CHECKOUT_IDENTITY_EXIT.UNSET);
+    assert.equal(ran(halfway, CHECKOUT_IDENTITY_KEPT_SCRIPT), CHECKOUT_IDENTITY_EXIT.UNSET);
     assert.throws(() => git(fresh, ["config", "--get", "user.email"]));
+  },
+  GIT_DEADLINE,
+);
+
+test(
+  "an agent's launch sets its identity while another launch on the same clone holds the clone's config lock",
+  async (t) => {
+    const { clone, worktree } = await sharedClone(t);
+    const first = worktree("first");
+    const second = worktree("second");
+    assert.equal(ran(first, CHECKOUT_IDENTITY_KEPT_SCRIPT, ADA), 0);
+    writeFileSync(path.join(clone, ".git", "config.lock"), "");
+
+    assert.equal(ran(second, CHECKOUT_IDENTITY_KEPT_SCRIPT, GRACE), 0);
+    assert.equal(authorOf(second), named(GRACE));
   },
   GIT_DEADLINE,
 );

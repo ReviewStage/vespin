@@ -88,7 +88,9 @@ const SHARED_CLONE = [
 
 const UNMADE = ["unmade() {", '  rm -rf "$making"', "  git worktree prune", "}"];
 
-// Note that a worktree is made at a commit, so an empty repository's is made at one of the empty tree, which no ref keeps, and put on its branch unborn.
+// Note that a worktree is made at a commit, so an empty repository's is made at one of the empty tree, which no ref keeps, and put on its branch unborn;
+// where an agent on this Mac already committed on that branch, unpushed, the branch is the clone's, so the worktree starts detached at its commit instead,
+// never on it with an index that stands that commit's files as deleted.
 const SEEDED = [
   "seeded() {",
   ...SNAPSHOT_IDENTITY,
@@ -141,8 +143,10 @@ export function agentWorktreeScript(input: {
     "    fetched=0",
     '    branch_fetched "$branch" || fetched=$?',
     `    if [ "$fetched" -eq ${CHECKOUT_BRANCH_EXIT.EMPTY} ]; then`,
-    "      unborn=1",
-    '      head="$(seeded)" || return 1',
+    '      if ! head="$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}")"; then',
+    "        unborn=1",
+    '        head="$(seeded)" || return 1',
+    "      fi",
     '    elif [ "$fetched" -ne 0 ]; then',
     "      return 1",
     "    else",
