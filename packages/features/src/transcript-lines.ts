@@ -34,6 +34,7 @@ import {
 import { GITHUB_PAGE, gitHubPageLink } from "./link-grammar.js";
 import { MESSAGE_BLOCK, messageText } from "./reply-quote.js";
 import { workingTime } from "./time-format.js";
+import { countWords, TERM } from "./words.js";
 
 /**
  * transcript-lines.ts -- the lines a coding agent's transcript carries beside its own turns, read out of what the service stored: an agent's, a thread's, a comment's, GitHub's and Slack's, a wakeup and a carry-on, and a worker's task.
@@ -470,7 +471,7 @@ function githubLinePage(line: GitHubLineMetadata): string {
 
 /** How many inline comments a card's head says it holds. */
 function commentsWords(count: number): string {
-  return count === 1 ? "1 comment" : `${count} comments`;
+  return countWords(count, TERM.COMMENT);
 }
 
 /**

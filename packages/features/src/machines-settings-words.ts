@@ -2,7 +2,7 @@ import { DEVICE_STANDING, type DeviceStanding } from "./agent-wire.js";
 import { DEVICE_SETUP, HOST_UPDATE } from "./device-agent-wire.js";
 import type { HostLine } from "./host-live.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { type Noun, noneYetWords } from "./words.js";
+import { countWords, type Noun, noneYetWords } from "./words.js";
 
 const MACHINE: Noun = { one: "machine", many: "machines" };
 
@@ -32,7 +32,8 @@ export const MACHINE_SETTINGS_WORDS = {
   ALLOWED_APPS: "Always-allowed apps",
   APPS_OFF: "Computer use off",
   APPS_ON: "Computer use on",
-  appsAllowed: (count: number) => `${count} ${count === 1 ? "app" : "apps"} always allowed`,
+  appsAllowed: (count: number) =>
+    `${countWords(count, { one: "app", many: "apps" })} always allowed`,
   CHANGE_FAILED: "Could not change this machine. Try again.",
   DEFAULT: "Commands run on",
   DEFAULT_DETAIL:

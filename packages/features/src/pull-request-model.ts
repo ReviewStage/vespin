@@ -31,7 +31,7 @@ import {
   type Reaction,
   type ReviewEvent,
 } from "./pull-request-write-wire.js";
-import { andList, IRREVERSIBLE_WORDS, readingWords } from "./words.js";
+import { andList, countWords, IRREVERSIBLE_WORDS, readingWords, TERM } from "./words.js";
 
 /**
  * pull-request-model.ts -- an agent's pull request as every client's Pull request surface reads it: where it stands in a word, what its merge control offers and says, how its checks went, and who reviewed it.
@@ -508,7 +508,7 @@ export const REACTION_FACES = {
 
 /** What a review thread says of the replies a read left on GitHub, which open there: "2 more replies on GitHub". */
 export function moreRepliesWords(count: number): string {
-  return `${count} more ${count === 1 ? "reply" : "replies"} on GitHub`;
+  return `${countWords(count, { one: "more reply", many: "more replies" })} on GitHub`;
 }
 
 /** The menu's name for giving a reaction, as GitHub's own smiley names it. */
@@ -609,7 +609,7 @@ export const REVIEW_SUBMIT_WORDS = {
 
 /** How many comments the member's pending review holds: "2 pending comments". */
 export function pendingCommentsWords(count: number): string {
-  return `${count} pending ${count === 1 ? "comment" : "comments"}`;
+  return countWords(count, { one: "pending comment", many: "pending comments" });
 }
 
 /** Where a review goes, and the pending comments submitting it publishes, where it holds any. */
@@ -678,7 +678,7 @@ export function unresolvedThreadCount(conversation: AgentOverviewConversation): 
 
 /** What a pull request's merge sentence says of its review threads still unresolved, which a branch's rules may hold the merge for: "2 unresolved conversations". */
 export function unresolvedWords(count: number): string {
-  return `${count} unresolved ${count === 1 ? "conversation" : "conversations"}`;
+  return countWords(count, { one: "unresolved conversation", many: "unresolved conversations" });
 }
 
 /* ----- A change's answer ----- */
@@ -740,12 +740,13 @@ export const PULL_REQUEST_READ_WORDS = {
   NO_CHECKS: "No checks have run on this pull request.",
   NO_CONVERSATION: "Nobody has commented yet.",
   /** How many comments a thread or a conversation holds. */
-  commentCount: (count: number) => `${count} ${count === 1 ? "comment" : "comments"}`,
+  commentCount: (count: number) => countWords(count, TERM.COMMENT),
   /** What the conversation says of the earlier entries a read left on GitHub, by how many. */
   earlierCount: (count: number) =>
-    `${count} earlier ${count === 1 ? "comment" : "comments"} on GitHub`,
+    `${countWords(count, { one: "earlier comment", many: "earlier comments" })} on GitHub`,
   /** What the conversation says of the earlier entries it reads as the reader scrolls to them, by how many. */
-  earlierToRead: (count: number) => `${count} earlier ${count === 1 ? "comment" : "comments"}`,
+  earlierToRead: (count: number) =>
+    countWords(count, { one: "earlier comment", many: "earlier comments" }),
   READING_EARLIER: "Reading earlier comments",
   EARLIER_FAILED: "The earlier comments could not be read.",
 } as const;

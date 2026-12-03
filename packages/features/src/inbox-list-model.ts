@@ -50,7 +50,7 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
-import { readingWords } from "./words.js";
+import { countWords, readingWords, TERM } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
@@ -316,7 +316,7 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
       if (next === undefined) return "Every step ticked · Mark done";
       const left = steps.length - done.size;
 
-      return `${left} ${left === 1 ? "step" : "steps"} left${PREVIEW_PART}${next}`;
+      return `${countWords(left, TERM.STEP)} left${PREVIEW_PART}${next}`;
     }
 
     case INBOX_ASK.ANSWER:
@@ -430,7 +430,7 @@ export interface InboxActivity {
 }
 
 function stepsLeft(steps: number): string {
-  return `${steps} ${steps === 1 ? "step" : "steps"} left`;
+  return `${countWords(steps, TERM.STEP)} left`;
 }
 
 function pressable(ask: InboxDecideAsk): boolean {
@@ -1034,7 +1034,7 @@ export function inboxWaitingKept(
 }
 
 export function threadsWords(count: number): string {
-  return count === 1 ? "1 thread" : `${count} threads`;
+  return countWords(count, TERM.THREAD);
 }
 
 export const AGENT_THREADS_WAITING_WORDS = "Inbox";
@@ -1693,7 +1693,7 @@ export const INBOX_SHOW_COUNT = {
 } as const satisfies Record<InboxShow, { readonly one: string; readonly many: string }>;
 
 export function needsYouWords(count: number): string {
-  return `${count} ${count === 1 ? NEEDS_YOU.COUNT.one : NEEDS_YOU.COUNT.many}`;
+  return countWords(count, NEEDS_YOU.COUNT);
 }
 
 export function threadsWaitingWords(waiting: number): string {

@@ -20,6 +20,7 @@ import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
 import { readsUnread } from "./read-mark.js";
+import { countWords } from "./words.js";
 
 export const FEED_ENTRY = {
   TASK_THREAD: "task-thread",
@@ -88,7 +89,7 @@ export function feedReminderMark(
 export function earlierRepliesWords(count: number | undefined): string {
   if (count === undefined) return "Earlier replies";
 
-  return count === 1 ? "1 earlier reply" : `${count} earlier replies`;
+  return countWords(count, { one: "earlier reply", many: "earlier replies" });
 }
 
 interface FeedStanding {

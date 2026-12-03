@@ -41,6 +41,11 @@ export const TERM = {
   CHANNEL: { one: "channel", many: "channels" },
   AUTOMATION: { one: "automation", many: "automations" },
   RUN: { one: "run", many: "runs" },
+  REPLY: { one: "reply", many: "replies" },
+  STEP: { one: "step", many: "steps" },
+  THREAD: { one: "thread", many: "threads" },
+  CHECK: { one: "check", many: "checks" },
+  TURN: { one: "turn", many: "turns" },
 } as const satisfies Record<string, Noun>;
 
 /** The glossary's verbs: the one label each act goes by. */
@@ -98,9 +103,13 @@ function nounFor(count: number, noun: Noun): string {
   return PLURAL.select(count) === "one" ? noun.one : noun.many;
 }
 
-/** A count and its noun: "1 result", "0 agents", "2 pull requests". */
-export function countWords(count: number, noun: Noun): string {
-  return `${count} ${nounFor(count, noun)}`;
+/** A count and its noun: "1 result", "0 agents", "2 pull requests"; with `grouped`, the count grouped by thousands: "1,234 results". */
+export function countWords(
+  count: number,
+  noun: Noun,
+  options: { readonly grouped?: boolean } = {},
+): string {
+  return `${options.grouped === true ? formatCount(count) : count} ${nounFor(count, noun)}`;
 }
 
 /** Names as a sentence joins them: "Linear", "Linear and Notion", "Linear, Notion, and Sentry". */
