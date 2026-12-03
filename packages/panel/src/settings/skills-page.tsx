@@ -11,7 +11,9 @@ import {
   type InstalledSkillScope,
 } from "@repo/features/installed-skill-wire";
 import { formatBytes } from "@repo/features/number-format";
+import { isPendingSkill, PENDING_SKILL_LINE } from "@repo/features/pending-skills-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import type { SkillForm } from "@repo/features/skill-form";
 import type { SkillOption } from "@repo/features/skill-mention";
 import {
   failureLine,
@@ -83,6 +85,7 @@ import { useDrawnThroughExit } from "../use-held-through-exit.js";
 import { useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
+import { useWithPendingSkills } from "./pending-skills.js";
 import { shownWorkspace } from "./settings-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import {
@@ -109,7 +112,10 @@ import type { WorkspaceSettingsControl } from "./workspace-page.js";
  * alone in its ⋯, which opens its `SKILL.md` and its files over the window.
  * Each group's heading holds its New skill, which opens the form creating
  * for that group's people, whose skill lands in the list as it answers,
- * its row lit once. The page draws the skills as the host holds them,
+ * its row lit once; under Instant surfaces the form goes as Create is
+ * pressed, and the skill stands as Saving…, its name and description alone,
+ * with nothing to open, until the skill the service made takes its slot
+ * (`pending-skills.ts`). The page draws the skills as the host holds them,
  * followed live on the service (`LIVE_READ.INSTALLED_SKILLS`), so one a
  * teammate installs or removes draws while the page is open, and the host
  * draws each removal the moment it is asked.
@@ -444,6 +450,32 @@ function SkillRowView({
   );
 }
 
+/** A skill still on its way: its name and description, Saving…, with no ⋯ and nothing to open, until the skill it becomes lands in its slot. */
+function PendingSkillRowView({ row }: { row: SkillRow }): React.JSX.Element {
+  const { skill } = row;
+
+  return (
+    <MenuRow
+      thing={skill.name}
+      actions={[]}
+      row={{
+        leading: (
+          <SettingsRowMark>
+            <SkillMark />
+          </SettingsRowMark>
+        ),
+        label: <ReplayMask>{skill.name}</ReplayMask>,
+        description: (
+          <>
+            <ReplayMask>{skill.description}</ReplayMask>
+            <SettingsRowStateLine block>{PENDING_SKILL_LINE}</SettingsRowStateLine>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
 /** The page over one workspace: its skills as the host holds them. */
 function ShownSkills({
   workspace,
@@ -456,6 +488,8 @@ function ShownSkills({
   const held = useQuery(installedSkillsQuery(workspace.id));
   const retry = useMutation(installedSkillsRetryMutation());
   const [adding, setAdding] = useState(false);
+  // Each opening of the form, which keys it, so one opened while the last still fades out starts afresh rather than on the last one's fields and scope.
+  const [opening, setOpening] = useState(0);
 
   // Note that whom the form creates for outlives its closing, so its fade shows the choice it was opened on.
   const [addingFor, setAddingFor] = useState<SkillFormSubject>({
@@ -467,12 +501,23 @@ function ShownSkills({
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
   const members = useQuery(workspaceMembersQuery(workspace.id)).data?.members;
 
-  const skills = held.data;
+  // Note that a skill created under Instant surfaces stands as Saving… among them until the list carries it.
+  const skills = useWithPendingSkills(readerId, workspace.id, held.data);
 
   // Note that a skill made lights its own row, once; the host draws it.
   const created = useCallback((made: InstalledSkillSummary) => {
     setLanded(new Set([made.id]));
   }, []);
+
+  // A create refused after its form went opens the form again, its fields as they were left.
+  const editAgain = useCallback(
+    ({ scope, form }: { readonly scope: InstalledSkillScope; readonly form: SkillForm }) => {
+      setAddingFor({ scope, left: form });
+      setOpening((was) => was + 1);
+      setAdding(true);
+    },
+    [],
+  );
 
   const groups = skills === undefined ? undefined : skillGroups(skills, readerId, members);
 
@@ -483,14 +528,18 @@ function ShownSkills({
     ) : shown.length === 0 ? (
       <SettingsLine>{none}</SettingsLine>
     ) : (
-      shown.map((row) => (
-        <SkillRowView
-          key={row.skill.id}
-          row={row}
-          workspace={workspace}
-          landed={landed.has(row.skill.id)}
-        />
-      ))
+      shown.map((row) =>
+        isPendingSkill(row.skill) ? (
+          <PendingSkillRowView key={row.skill.id} row={row} />
+        ) : (
+          <SkillRowView
+            key={row.skill.id}
+            row={row}
+            workspace={workspace}
+            landed={landed.has(row.skill.id)}
+          />
+        ),
+      )
     );
 
   // A group's New skill, on its heading, opening the form to create for that group's people.
@@ -500,6 +549,7 @@ function ShownSkills({
       icon={<PlusIcon />}
       onClick={() => {
         setAddingFor({ scope });
+        setOpening((was) => was + 1);
         setAdding(true);
       }}
     >
@@ -547,10 +597,13 @@ function ShownSkills({
       )}
       {added.drawn ? (
         <SkillFormDialog
+          key={opening}
           open={adding}
           workspace={workspace}
+          readerId={readerId}
           subject={addingFor}
           onWritten={created}
+          onEditAgain={editAgain}
           onClose={() => setAdding(false)}
           onExited={added.onExited}
         />

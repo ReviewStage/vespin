@@ -48,6 +48,10 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
     "/": "/*/person/*",
     comment: "A person's page in a workspace, or one of their machines on it.",
   },
+  {
+    "/": "/*/automation/*",
+    comment: "An automation, or one of its runs, which opens every run it made.",
+  },
   { "/": "/*/inbox", comment: "The Inbox." },
   { "/": "/*/inbox/*", comment: "A thread, or a task's threads, on the Inbox." },
 ];
@@ -70,6 +74,8 @@ const IOS_ROUTE = {
   PERSON: "/tasks/person",
   CHAT_THREAD: "thread",
   WORKER: "worker",
+  AUTOMATION: "/automations",
+  AUTOMATION_RUNS: "runs",
 } as const;
 
 type IosRoutedPlace = Extract<
@@ -83,7 +89,9 @@ type IosRoutedPlace = Extract<
       | typeof LINK_DESTINATION.PAGE
       | typeof LINK_DESTINATION.AGENT
       | typeof LINK_DESTINATION.MESSAGE
-      | typeof LINK_DESTINATION.PERSON;
+      | typeof LINK_DESTINATION.PERSON
+      | typeof LINK_DESTINATION.AUTOMATION
+      | typeof LINK_DESTINATION.AUTOMATION_RUN;
   }
 >;
 
@@ -144,6 +152,9 @@ export function iosAppRouteOf(place: LinkDestination, workspace?: string): strin
       return iosAgentMessageRoute(place.agentId, place.messageId);
     case LINK_DESTINATION.PERSON:
       return iosPersonRoute(place.userId);
+    case LINK_DESTINATION.AUTOMATION:
+    case LINK_DESTINATION.AUTOMATION_RUN:
+      return iosAutomationRoute(place, workspace);
     default:
       return undefined;
   }
@@ -157,6 +168,27 @@ export function iosHostConnectCode(address: string): string | undefined {
 
 function iosPersonRoute(userId: string): string {
   return `${IOS_ROUTE.PERSON}/${encodeURIComponent(userId)}`;
+}
+
+const IOS_AUTOMATION_WORKSPACE_PARAM = "workspace";
+
+function iosAutomationRoute(
+  place: Extract<
+    LinkDestination,
+    {
+      readonly kind: typeof LINK_DESTINATION.AUTOMATION | typeof LINK_DESTINATION.AUTOMATION_RUN;
+    }
+  >,
+  workspace: string | undefined,
+): string {
+  const own = `${IOS_ROUTE.AUTOMATION}/${encodeURIComponent(place.automationId)}`;
+
+  const route =
+    place.kind === LINK_DESTINATION.AUTOMATION_RUN ? `${own}/${IOS_ROUTE.AUTOMATION_RUNS}` : own;
+
+  return workspace === undefined
+    ? route
+    : `${route}?${new URLSearchParams({ [IOS_AUTOMATION_WORKSPACE_PARAM]: workspace })}`;
 }
 
 export function iosAgentRoute(agentId: string): string {

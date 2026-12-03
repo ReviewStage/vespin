@@ -1329,18 +1329,21 @@ export function AutomationEditorScreen() {
   const {
     automation: automationId,
     preset: presetParam,
+    workspace: workspaceParam,
     zone: pickedZone,
     agent: pickedAgent,
   } = useLocalSearchParams<{
     automation?: string;
     preset?: string;
+    workspace?: string;
     zone?: string;
     agent?: string;
   }>();
 
   const preset = Object.values(AUTOMATION_PRESET).find((each) => each === presetParam);
-  const workspace = useTasksWorkspace();
+  const chosen = useTasksWorkspace();
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const workspace = workspaces.find((each) => each.id === workspaceParam) ?? chosen;
   const read = useWorkspaceAutomations(automationId === undefined ? undefined : workspace?.id);
   const leave = useCloseSheet();
   const automation = read.rows?.find((each) => each.id === automationId);
@@ -1381,7 +1384,7 @@ export function AutomationEditorScreen() {
       preset={automationId === undefined ? preset : undefined}
       workspace={workspace}
       offersOwner={offersOwner}
-      editorParams={{ automation: automationId, preset: presetParam }}
+      editorParams={{ automation: automationId, preset: presetParam, workspace: workspaceParam }}
       picked={{ zone: pickedZone, agent: pickedAgent }}
     />
   );
@@ -1392,10 +1395,12 @@ export function TimeZoneScreen() {
     zone = "",
     automation,
     preset,
+    workspace,
   } = useLocalSearchParams<{
     zone?: string;
     automation?: string;
     preset?: string;
+    workspace?: string;
   }>();
 
   const router = useRouter();
@@ -1433,7 +1438,7 @@ export function TimeZoneScreen() {
                 options={found.map((each) => ({ id: each, label: zoneLabel(each) }))}
                 picked={zone}
                 onPick={(picked) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { zone: picked }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { zone: picked }))
                 }
               />
             </ListSection>
@@ -1522,7 +1527,7 @@ export function RunsAgentScreen() {
                 options={options}
                 picked={picked ?? FIRST_RUN_AGENT}
                 onPick={(id) =>
-                  router.dismissTo(pickedRoute({ automation, preset }, { agent: id }))
+                  router.dismissTo(pickedRoute({ automation, preset, workspace }, { agent: id }))
                 }
               />
             </ListSection>

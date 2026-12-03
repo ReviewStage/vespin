@@ -33,11 +33,8 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ASSIGNED_TO } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type Noun, readingWords, TERM } from "@repo/features/words";
-import {
-  WORKSPACE_ROLE,
-  type WorkspaceMachine,
-  workspaceOfSlug,
-} from "@repo/features/workspace-wire";
+import { managesWorkspace } from "@repo/features/workspace-role";
+import { type WorkspaceMachine, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppPersonPage } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -601,9 +598,7 @@ function PersonActions({
 
   // Only a member the members read lists has a row there to manage; someone who left has none.
   const manages =
-    member?.role !== undefined &&
-    workspace !== undefined &&
-    (workspace.role === WORKSPACE_ROLE.OWNER || workspace.role === WORKSPACE_ROLE.ADMIN);
+    member?.role !== undefined && workspace !== undefined && managesWorkspace(workspace);
 
   const email = member?.email;
   const slug = linkWorkspaceOf(tasks, standing);

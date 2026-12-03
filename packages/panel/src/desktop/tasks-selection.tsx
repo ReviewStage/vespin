@@ -19,6 +19,7 @@ import { useAppCommand } from "../app-commands.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
+import { useInstantWritesIn, useRefusalToast } from "../settings/instant-writes.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { type TaskListRows, useTaskListRows } from "../task-list-collections.js";
 import { useTasksDelete } from "../tasks/task-delete.js";
@@ -237,32 +238,45 @@ export function useTasksSelection(
 
   // Note that a refusal leaves only the tasks refused asked of, so Retry sends none already deleted.
   const deleting = useMutation(useTasksDelete());
+  // Note that under Instant surfaces the question goes as Delete is pressed, the tasks already drawn gone, and a refusal, the tasks back, is said in a toast.
+  const deleteAtOnce = useInstantWritesIn(doomed.map((taskId) => rows.task(taskId)?.workspaceId));
+  const deleteRefusalToast = useRefusalToast(FAILURE_SURFACE.TASK_DELETE);
 
-  const deletionAct = useConfirmAct(deleting, {
-    send: async () => {
-      const answers = await deleting.mutateAsync(doomed);
+  const firstRefused = (answers: readonly ActionResult[]): ActionResult =>
+    answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED;
 
-      const refused = doomed.filter(
-        (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
-      );
+  const deletionAct = useConfirmAct(
+    deleting,
+    {
+      send: async () => {
+        // Note that a delete drawn at once lets the selection go as it is pressed, so one the reader makes meanwhile stands.
+        if (deleteAtOnce) onClear();
+        const answers = await deleting.mutateAsync(doomed);
 
-      if (refused.length === 0) {
-        onClear();
+        if (deleteAtOnce) return firstRefused(answers);
 
-        return ACCEPTED;
-      }
+        const refused = doomed.filter(
+          (_, at) => answers[at]?.status !== ACTION_RESULT_STATUS.ACCEPTED,
+        );
 
-      setDoomed(refused);
-      // Note that the tasks refused are chosen again, since each left the selection as the host drew it gone, and the deleted stay out.
-      setChosen((held) => new Set([...[...held].filter((id) => !doomed.includes(id)), ...refused]));
+        if (refused.length === 0) {
+          onClear();
 
-      return heard(
-        answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED,
-      );
+          return ACCEPTED;
+        }
+
+        setDoomed(refused);
+        // Note that the tasks refused are chosen again, since each left the selection as the host drew it gone, and the deleted stay out.
+        setChosen(
+          (held) => new Set([...[...held].filter((id) => !doomed.includes(id)), ...refused]),
+        );
+
+        return heard(firstRefused(answers));
+      },
+      answered: firstRefused,
     },
-    answered: (answers) =>
-      answers.find((answer) => answer.status !== ACTION_RESULT_STATUS.ACCEPTED) ?? ACCEPTED,
-  });
+    { on: deleteAtOnce, answered: (sent) => sent ?? ACCEPTED, said: deleteRefusalToast },
+  );
 
   const deletion = useConfirmDialog(
     { subject: doomed.length > 0, surfaceOpen: tasks.shown },

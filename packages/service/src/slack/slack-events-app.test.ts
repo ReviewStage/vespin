@@ -15,6 +15,7 @@ import { readTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
@@ -614,6 +615,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           calls.filter((call) => call.method === "chat.postMessage"),
           [],
         );
+
+        const chat = yield* database
+          .select({ text: managerChatMessage.text, author: managerChatMessage.authorUserId })
+          .from(managerChatMessage)
+          .where(eq(managerChatMessage.agentId, manager.id));
+
+        // Teammates on the Manager's page read the member's own words in its chat, never the frame around them.
+        assert.deepEqual(chat, [{ text: "pricing: where do we stand?", author: owner }]);
 
         // The turn the member's Slack line opened, as the relay takes it, fails after a member wrote to the Manager in another thread, now its current one.
         const target = { userId: owner, conversationId: manager.conversationId };

@@ -4,6 +4,7 @@ import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import type { EmojiGroup } from "@repo/features/emoji-model";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
+import type { LinkStanding } from "@repo/features/link-standing-model";
 import {
   MANAGER_CHAT_REACTION,
   type ManagerChatReactionCount,
@@ -768,6 +769,7 @@ function ChannelSaid({
                   look={MARKDOWN_LOOK.CONVERSATION}
                   typed={!sender.manager}
                   repository={drawing.repository}
+                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   width={width}
                   wordPictures={item.wordPictures}
@@ -989,6 +991,7 @@ function SentQuotes({
           <Markdown
             words={sent.words}
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1000,6 +1003,7 @@ function SentQuotes({
           <Markdown
             words={sent.note}
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={width}
           />
@@ -1693,6 +1697,7 @@ function OpeningCard({
             words={item.drawn ?? item.words}
             typed
             repository={drawing.repository}
+            linkStanding={drawing.linkStanding}
             onOpenLink={drawing.onOpenLink}
             width={rowWidth(drawing.column) - (SPACE.EDGE - 4) * 2}
             wordPictures={item.wordPictures}
@@ -1858,6 +1863,8 @@ export interface TranscriptWriters {
 /** What drawing the list's rows needs beyond the rows. */
 interface RowDrawing {
   readonly repository: string | null | undefined;
+  /** What GitHub holds of the pull request or issue a chip in the words names, as the host read it, which its chip and its long press preview say; none while unread, or where the screen reads none. */
+  readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
   /** How wide the column the rows stand in is, inside the window's safe area and the reading width, known before any row is laid out. */
   readonly column: number;
   /** Opens a link or a chip a message names, by the address it was written as, where the app draws it or in Safari. */
@@ -2407,6 +2414,7 @@ function LineSaid({
                     look={MARKDOWN_LOOK.CONVERSATION}
                     typed
                     repository={drawing.repository}
+                    linkStanding={drawing.linkStanding}
                     onOpenLink={drawing.onOpenLink}
                     width={width}
                     wordPictures={item.wordPictures}
@@ -2553,6 +2561,7 @@ function RowBody({
                 <Markdown
                   words={item.words}
                   repository={drawing.repository}
+                  linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
                   suggestion={drawing.suggestion}
                   width={rowWidthOf(item, drawing)}

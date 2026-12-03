@@ -6,6 +6,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
@@ -45,7 +46,7 @@ import { TestClock } from "effect/testing";
 import { NativeAgentSessions, type NativeSessions } from "../agents/coder-host/runtime-sessions.js";
 import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agent-sessions.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
-import { GITHUB_PROVIDER_ID, GitHubApp } from "../github/github-app.js";
+import { GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
@@ -154,7 +155,7 @@ const githubRows = Database.use((db) =>
   db
     .select({ userId: account.userId, accountId: account.accountId })
     .from(account)
-    .where(eq(account.providerId, GITHUB_PROVIDER_ID)),
+    .where(eq(account.providerId, SOCIAL_PROVIDER.GITHUB)),
 );
 
 interface SessionSeams {

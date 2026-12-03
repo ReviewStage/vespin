@@ -495,6 +495,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     status: SCREEN_ONLY,
     members: SCREEN_ONLY,
     daily: SCREEN_ONLY,
+    breakdown: SCREEN_ONLY,
+    tokens: SCREEN_ONLY,
     setup: NEEDS_BROWSER,
     portal: NEEDS_BROWSER,
   },

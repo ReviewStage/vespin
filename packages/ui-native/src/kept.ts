@@ -25,3 +25,10 @@ export function useKept<T>(built: T, keep: (held: T, built: T) => T): T {
 export function keptMembers<T>(held: ReadonlySet<T>, built: ReadonlySet<T>): ReadonlySet<T> {
   return held.size === built.size && [...built].every((member) => held.has(member)) ? held : built;
 }
+
+/** The list last kept where `built` holds the same items in the same order, so a list rebuilt on each render from rows that moved elsewhere keeps its identity (`useKept`). */
+export function keptItems<T>(held: readonly T[], built: readonly T[]): readonly T[] {
+  return held.length === built.length && built.every((item, at) => held[at] === item)
+    ? held
+    : built;
+}
