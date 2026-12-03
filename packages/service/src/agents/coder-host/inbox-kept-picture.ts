@@ -1,6 +1,9 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { AttachmentBody } from "@repo/database/models/attachment-body";
-import { readShownAgentPicture } from "@repo/database/models/conversation-pictures";
+import {
+  readOwnConversationPicture,
+  readShownAgentPicture,
+} from "@repo/database/models/conversation-pictures";
 import { readWorkspaceDescriptionAttachment } from "@repo/database/models/description-attachments";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
@@ -40,7 +43,11 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
  * is refused in one sentence alike, so a refusal never says that a
  * picture stands where the poster cannot read it. A description's PDF is
  * refused by name, since a post draws a picture where its words name it
- * and a PDF is no picture. Note that a copy is held to no bound of its
+ * and a PDF is no picture. A Manager's chat message without an ask is the
+ * one exception (`readOwnPicture`): its copy is kept beside the Manager's
+ * own transcript, so any picture already kept there, its computer tool's
+ * window or its browser's screenshot among them, is copied, since that
+ * reaches no one its transcript does not. Note that a copy is held to no bound of its
  * own, because `show_media` and a description hold a picture, a
  * recording, and a clip to the bounds a thread's message holds them to.
  */
@@ -170,5 +177,37 @@ export function readKeptPicture(
       bytes: read.value.bytes,
       mp4Bytes: read.value.mp4Bytes,
     });
+  });
+}
+
+/**
+ * A picture already kept beside the poster's own transcript under the id
+ * its destination spells, whatever kept it, as a copy kept beside that same
+ * transcript reads it: for a Manager's chat message alone, whose copy
+ * stays on the terms its transcript keeps the picture on
+ * (`readOwnConversationPicture`). Nothing where the destination names no
+ * such picture, which is then read as any post reads it.
+ */
+export function readOwnPicture(
+  poster: { readonly conversationId: string },
+  destination: string,
+): Effect.Effect<InboxBodyPicture | undefined, StoreFailure | BlobStoreFailure, DatabaseServices> {
+  if (!isLowercaseUuid(destination)) return Effect.succeed(undefined);
+
+  return Effect.gen(function* () {
+    const found = yield* readOwnConversationPicture(poster.conversationId, destination);
+
+    if (Option.isNone(found)) return undefined;
+    const read = yield* keptBytesOf(found.value);
+
+    if (Option.isNone(read)) return undefined;
+
+    return {
+      path: destination,
+      name: destination,
+      contentType: found.value.contentType,
+      bytes: read.value.bytes,
+      mp4Bytes: read.value.mp4Bytes,
+    };
   });
 }

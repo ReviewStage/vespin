@@ -1,9 +1,11 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
   Chip,
   ChipName,
+  commandKeyshortcuts,
   GAP,
   IconButton,
   INLINE_REF_LOOK,
@@ -29,6 +31,7 @@ import {
   PencilIcon,
   ProgressCount,
   RowCount,
+  Shortcut,
   STATUS_TONE,
   Switch,
   TEXT_TONE,
@@ -449,6 +452,26 @@ function ListRows(): React.JSX.Element {
                 thing: "Inbox item",
                 groups: [[{ label: "Mark as unread", onSelect: ignore }]],
               }}
+            />
+          </List>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="list-row-shortcut"
+        title="A row a key opens from anywhere, its chord beside the ⋯ while it is pointed at or focused"
+      >
+        <div className="catalog-column">
+          <List label="Chief of Staff">
+            <ListRow
+              title="Chief of Staff"
+              meta="4d"
+              ink={LIST_ROW_INK.SIDEBAR}
+              shortcut={{
+                chord: <Shortcut chord={APP_SHORTCUTS[APP_COMMAND.HOME].chord} />,
+                keys: commandKeyshortcuts(APP_COMMAND.HOME),
+              }}
+              onPress={() => undefined}
+              menu={{ thing: "Agent", groups: [[{ label: "Mark as unread", onSelect: ignore }]] }}
             />
           </List>
         </div>

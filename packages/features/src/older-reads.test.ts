@@ -4,6 +4,7 @@ import {
   OLDER_READ,
   type OlderReadStanding,
   olderAnswerStanding,
+  olderAskedHere,
   olderReads,
 } from "./older-reads.js";
 
@@ -73,4 +74,21 @@ test("a transcript's page that landed stays out, one that did not frees the curs
   assert.equal(olderAnswerStanding({ landed: true }), OLDER_READ.READING);
   assert.equal(olderAnswerStanding({ landed: false }), undefined);
   assert.equal(olderAnswerStanding({ failure: "unanswered" }), OLDER_READ.FAILED);
+});
+
+test("a refused page offers Try again only while it is still the page the surface reads next, as a Manager thread's refused replies once a newer page passed them do not", () => {
+  const asked = { agentId: "manager", root: "m-12", before: 40 };
+  const refused = { pending: false, threw: false, answer: { failure: "unanswered" }, of: asked };
+
+  assert.equal(olderAskedHere(refused, asked), OLDER_READ.FAILED);
+  assert.equal(olderAskedHere(refused, { ...asked, before: 20 }), undefined);
+  assert.equal(olderAskedHere(refused, { ...asked, root: "m-13" }), undefined);
+  assert.equal(
+    olderAskedHere({ ...refused, answer: undefined, threw: true }, asked),
+    OLDER_READ.FAILED,
+  );
+  assert.equal(
+    olderAskedHere({ pending: true, threw: false, answer: undefined, of: asked }, asked),
+    OLDER_READ.READING,
+  );
 });

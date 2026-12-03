@@ -15,21 +15,9 @@ import {
   automationWorkspaceRunsQuery,
 } from "../live-reads.js";
 
-/**
- * use-automation-runs.ts -- one automation's runs as its page's panel draws them, held while the page stands, and its Run now; and a workspace's runs as the Runs tab draws them.
- *
- * The runs are a read the host holds while a page holds it and a while
- * after (`automationRunsQuery`, `automationWorkspaceRunsQuery`), so a run's agent moving on, and the run a Run now
- * made, reach it without a clock here or a read after the press. A read
- * that fails once it has answered keeps the runs it held, as the list
- * does, and only a failure with nothing held yet is said as one.
- */
-
-/** The runs as the panel draws them: read, failed, or not yet read. */
 export type RunsRead =
   | {
       readonly runs: readonly AutomationRunSummary[];
-      /** The runs a Run now still out is drawn as, by the press's key, which name no run the service holds, so nothing links to them. */
       readonly starting?: ReadonlySet<string>;
     }
   | { readonly failed: true }
@@ -41,7 +29,6 @@ const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
 
-/** A held read of runs as the panel draws them, none while it names nothing, with its Try again on the history `kind` names. */
 function useRunsRead<Run>(
   kind: AutomationFollow["kind"],
   id: string | undefined,
@@ -59,7 +46,6 @@ function useRunsRead<Run>(
     return failed ? RUNS_FAILED : undefined;
   }, [id, rows, failed]);
 
-  // Note that a Try again the port refuses settles as one that landed, since the read's own failure is what the panel draws.
   const reload = useCallback(
     (): Promise<void> =>
       id === undefined
@@ -74,13 +60,6 @@ function useRunsRead<Run>(
   return { read, reload };
 }
 
-/**
- * One automation's runs, none held before it exists, with its Run now.
- * The host draws a Run now at once as a queued run atop the runs under the
- * press's key, as it draws it on the automation's row, until the service
- * answers: the run it made then stands in its place, and a refusal takes it
- * back, its caller saying why.
- */
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
@@ -92,7 +71,6 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
 
   const heldRead = held.read;
 
-  // Note that a Run now's run, whoever pressed it, names no run the service holds until it answers, so the host marks it pending and it links nowhere.
   const read = useMemo((): RunsRead => {
     if (heldRead === undefined || !("runs" in heldRead)) return heldRead;
     const keys = new Set(heldRead.runs.filter((run) => run.pending === true).map((run) => run.id));
@@ -100,7 +78,6 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
     return keys.size === 0 ? heldRead : { runs: heldRead.runs, starting: keys };
   }, [heldRead]);
 
-  /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */
   const runNow = useCallback((): Promise<AutomationRunView> => {
     if (automationId === undefined) return Promise.resolve(UNANSWERED);
     const idempotencyKey = crypto.randomUUID();
@@ -123,22 +100,12 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
   };
 }
 
-/** The door to an automation's older runs: asks one page, none where it pages nothing, and where the last ask failed, that failure with its retry. */
 interface OlderRuns {
   readonly load: (() => void) | undefined;
   readonly failed: boolean;
   readonly retry: () => void;
 }
 
-/**
- * The door that reads an automation's runs older than those drawn, laid on
- * its held runs by the host (`automations.runsOlder`), one page out at a
- * time; none while `workspaceId` names none. Note that once the host says no older run
- * stands it stops at the oldest run drawn, so a foot left near asks nothing
- * more until another run is drawn oldest. A page the host could not read
- * stops it there too, and says so (`failed`) until a retry reads it again,
- * so a foot left near does not ask a failing page over and over.
- */
 function useOlderRuns(
   automationId: string | undefined,
   workspaceId: string | undefined,
@@ -148,7 +115,6 @@ function useOlderRuns(
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
   const [failedAt, setFailedAt] = useState<string | undefined>(undefined);
 
-  // Note that runs drawn while none is held, a Run now's alone, page nothing, as no page of the history stands under them.
   const stopped = oldest === undefined || oldest === stoppedAt;
   const failed = oldest !== undefined && oldest === failedAt;
   const paging = automationId !== undefined && workspaceId !== undefined && !stopped;
@@ -161,7 +127,6 @@ function useOlderRuns(
       { automationId, workspaceId },
       {
         onSuccess: (answer) => {
-          // Note that a page the host could not read answers as a result, not a rejection, and is a failure to retry, never the history's start.
           if ("failure" in answer) setFailedAt(oldest);
           else if (!answer.more) setStoppedAt(oldest);
         },
@@ -173,16 +138,11 @@ function useOlderRuns(
   return { load: paging && !failed ? ask : undefined, failed: paging && failed, retry: ask };
 }
 
-/** A workspace's runs as the Runs tab draws them: read, failed, or not yet read. */
 export type WorkspaceRunsRead =
   | { readonly runs: readonly AutomationWorkspaceRun[] }
   | { readonly failed: true }
   | undefined;
 
-/**
- * Every run of a workspace's automations the account reads, held while the
- * Runs tab stands, with Try again.
- */
 export function useWorkspaceRuns(workspaceId: string | undefined) {
   return useRunsRead(
     AUTOMATION_FOLLOW.WORKSPACE_RUNS,
@@ -191,25 +151,12 @@ export function useWorkspaceRuns(workspaceId: string | undefined) {
   );
 }
 
-/** The door that reads a workspace's runs older than those drawn, and where its last ask stands. */
 export interface OlderWorkspaceRuns {
-  /** Asks the next page; none where nothing older stands, the last ask failed, or one is out. */
   readonly load: (() => void) | undefined;
-  /** Whether the last ask, below the oldest run drawn, failed, so its Retry stands where the next page would. */
   readonly failed: boolean;
-  /** Asks the page that failed again, as Retry does. */
   readonly retry: () => void;
 }
 
-/**
- * The door that reads a workspace's runs older than those drawn, laid on its
- * held runs by the host (`automations.workspaceRunsOlder`), one page out at a
- * time, as an automation's own are
- * (`useOlderRuns`). Note that where the host says no older run stands, it
- * stops at the oldest run drawn, and where the page was not read, it says so
- * there with a Retry, so a foot left near asks nothing more until another
- * run is drawn oldest or the reader asks again.
- */
 export function useWorkspaceOlderRuns(
   workspaceId: string | undefined,
   read: WorkspaceRunsRead,
