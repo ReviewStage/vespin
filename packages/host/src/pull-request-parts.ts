@@ -660,6 +660,7 @@ export function keptAgentPublished(
     loaded: kept.loaded,
     keep: (key, rows) => (isAnswered(rows) ? kept.keep(key, rows) : Effect.void),
     forget: kept.forget,
+    ...turningOf(kept),
   };
 }
 
