@@ -32,15 +32,7 @@ import {
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import { declaredWrite, type EntityPool, type WriteDeclaration } from "@repo/sync";
-import {
-  Duration,
-  Effect,
-  FiberMap,
-  MutableHashMap,
-  MutableHashSet,
-  Option,
-  type Scope,
-} from "effect";
+import { Duration, Effect, FiberMap, MutableHashMap, Option, type Scope } from "effect";
 import { type AppSandboxSetups, type AppSandboxSizes, NO_KEYS_HELD } from "./app-state.js";
 import { besidePoolByKey } from "./fetch-beside.js";
 import { type HeldFetch, heldFetch, unfetched } from "./held-fetch.js";
@@ -137,29 +129,41 @@ const UNANSWERED_CALL = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED 
 /** How long a read the moved read said moved waits before it is asked again, where the ask its move made did not answer. */
 const OWED_AGAIN = Duration.seconds(5);
 
+/** The moves each workspace's read is owed an answer for: the latest the moved read said, by the workspace, gone once an ask begun after it answers. */
+type Owed = MutableHashMap.MutableHashMap<string, number>;
+
 /**
  * A fetched read of `call`, by the workspace: its answer, or none where the
  * service refused it. Note that a workspace in `owed`, whose read the moved
- * read said moved, stays owed until an ask answers, each ask that does not
- * asking again after `OWED_AGAIN` through `again`, since the moved read has
- * already moved past it and would not ask it again of its own.
+ * read said moved, stays owed until an ask begun since that move answers,
+ * since one begun before it may answer from before the save; each ask that
+ * leaves it owed and does not answer asks again after `OWED_AGAIN` through
+ * `again`, since the moved read has already moved past it and would not ask
+ * it again of its own.
  */
 function fetchedOf<Answer>(
   call: (workspaceId: string) => Effect.Effect<SandboxWritten<Answer>>,
-  owed: MutableHashSet.MutableHashSet<string>,
+  owed: Owed,
   again: (workspaceId: string) => Effect.Effect<void>,
 ): (workspaceId: string) => Effect.Effect<Option.Option<Answer>, FailureFacts> {
   return (workspaceId) =>
-    Effect.flatMap(call(workspaceId), (read) => {
-      if (read.ok) {
-        MutableHashSet.remove(owed, workspaceId);
+    Effect.suspend(() => {
+      const begun = Option.getOrUndefined(MutableHashMap.get(owed, workspaceId));
 
-        return Effect.succeed(Option.some(read.answer));
-      }
+      return Effect.flatMap(call(workspaceId), (read) => {
+        const standing = Option.getOrUndefined(MutableHashMap.get(owed, workspaceId));
 
-      const asked = MutableHashSet.has(owed, workspaceId) ? again(workspaceId) : Effect.void;
+        if (read.ok) {
+          if (standing !== undefined && standing === begun)
+            MutableHashMap.remove(owed, workspaceId);
 
-      return Effect.andThen(asked, unfetched(read.cause));
+          return Effect.succeed(Option.some(read.answer));
+        }
+
+        const asked = standing === undefined ? Effect.void : again(workspaceId);
+
+        return Effect.andThen(asked, unfetched(read.cause));
+      });
     });
 }
 
@@ -171,8 +175,10 @@ export function workspaceSandbox(
     const { pool, gate, accountId, calls } = dependencies;
     const scope = yield* Effect.scope;
     /** The workspaces each read is owed an answer for since the moved read said it moved (`fetchedOf`). */
-    const owedSetups = MutableHashSet.empty<string>();
-    const owedSizes = MutableHashSet.empty<string>();
+    const owedSetups: Owed = MutableHashMap.empty();
+    const owedSizes: Owed = MutableHashMap.empty();
+    /** How many moves the moved read has said, each owed its own answer. */
+    let moves = 0;
 
     // Note that each read is named once it is built, which its own fetch asks again through.
     let setupsBuilt: Pick<HeldFetch<string, unknown>, "wake"> | undefined;
@@ -229,13 +235,10 @@ export function workspaceSandbox(
     sizesBuilt = sizes;
 
     /** `read` asked again for the workspace `named` picks, owed an answer until one lands. */
-    const moved = <Rows>(
-      read: HeldFetch<string, Rows>,
-      owed: MutableHashSet.MutableHashSet<string>,
-      workspaceId: string,
-    ) =>
+    const moved = <Rows>(read: HeldFetch<string, Rows>, owed: Owed, workspaceId: string) =>
       Effect.suspend(() => {
-        MutableHashSet.add(owed, workspaceId);
+        moves += 1;
+        MutableHashMap.set(owed, workspaceId, moves);
 
         return read.wake((other) => other === workspaceId);
       });
@@ -355,8 +358,8 @@ export function workspaceSandbox(
           sizes.end,
           FiberMap.clear(follows),
           Effect.sync(() => {
-            MutableHashSet.clear(owedSetups);
-            MutableHashSet.clear(owedSizes);
+            MutableHashMap.clear(owedSetups);
+            MutableHashMap.clear(owedSizes);
           }),
         ],
         { discard: true },
