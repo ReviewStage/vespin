@@ -494,7 +494,9 @@ export function useTaskPullRequestsRow(taskId: string | undefined): TaskPullRequ
  * as their rows hold each whole, its files changed among it: each agent's
  * every one where the rows are kept on disk; else the one each agent's row
  * marks, then the task's list of the rest, which leaves archived agents'
- * out and holds no files, so a lookup finds the whole record first.
+ * out and holds no files, so a lookup finds the whole record first. Each
+ * is held to the task asked for, since a read moving to another task holds
+ * over the last task's rows until the new one answers.
  */
 export function useTaskAgentPullRequests(
   taskId: string | undefined,
@@ -510,13 +512,15 @@ export function useTaskAgentPullRequests(
       : undefined,
   );
 
-  return useMemo(
-    () =>
-      stored
-        ? agents.flatMap(pullRequestsOfRow)
-        : [...marked.map((each) => each.pullRequest), ...listed],
-    [stored, agents, marked, listed],
-  );
+  return useMemo(() => {
+    if (taskId === undefined) return NO_ROWS;
+
+    if (stored) return agents.filter((agent) => agent.taskId === taskId).flatMap(pullRequestsOfRow);
+
+    const own = marked.filter((each) => each.taskId === taskId).map((each) => each.pullRequest);
+
+    return [...own, ...listed];
+  }, [taskId, stored, agents, marked, listed]);
 }
 
 export function useAgentPullRequestRow(agentId: string | undefined): ListedPullRequest | undefined {

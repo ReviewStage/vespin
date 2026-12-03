@@ -502,8 +502,9 @@ function MentionChip({
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      {/* Note that a chip lifting its preview heads its menu with nothing, since the card over it names it whole. */}
+      {/* Note that a chip lifting its preview heads its menu with nothing, since the card over it names it whole; and that the menu stands anew as the chip's address changes, as streamed words can change it in place, so a held menu's acts and its preview's tap open the address it shows. */}
       <ContextMenu
+        key={chip.target.kind === LINK_TARGET.NONE ? undefined : chip.target.href}
         groups={menu}
         title={preview === undefined ? name : undefined}
         preview={preview}
