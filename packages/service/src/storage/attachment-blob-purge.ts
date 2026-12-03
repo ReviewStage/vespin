@@ -1,8 +1,16 @@
 import {
+  ATTACHMENT_BLOB_PURGE_NUDGE,
   dropAttachmentBlobTombstones,
+  oldestPurgeableTombstoneAt,
   readAttachmentBlobTombstones,
 } from "@repo/database/models/attachment-blob-tombstones";
-import { Array as Arr, Effect } from "effect";
+import { Array as Arr, Clock, Effect, Option } from "effect";
+import {
+  DUE_CHECK_ACTED,
+  DUE_CHECK_SETTLED,
+  type DueCheckHandler,
+  dueCheckMoved,
+} from "../due-checks/due-check-handler.js";
 import { ATTACHMENT_BLOB_PURGE } from "../maintenance/maintenance-bounds.js";
 import { BLOB_STORE_FAILURE, BlobStore, type BlobStoreFailure } from "./blob-store.js";
 
@@ -33,3 +41,27 @@ export const purgeAttachmentBlobs = /* @__PURE__ */ Effect.fn("storage/purgeAtta
     return purged;
   },
 );
+
+// Note that a full page may leave tombstones behind it, so the drain moves on at once rather than waiting out the safety net.
+const purgedOnNudge = (dueAt: number) =>
+  Effect.gen(function* () {
+    const purged = yield* purgeAttachmentBlobs();
+
+    if (purged >= ATTACHMENT_BLOB_PURGE.TOMBSTONES_PER_SWEEP) {
+      return dueCheckMoved(Math.max(yield* Clock.currentTimeMillis, dueAt + 1));
+    }
+
+    return purged === 0 ? DUE_CHECK_SETTLED : DUE_CHECK_ACTED;
+  });
+
+/** The purge a delete nudges (`deletingAttachments`), and what the reconcile finds waiting: the oldest tombstone past grace, if any. */
+export const attachmentBlobPurgeDueCheck: DueCheckHandler = {
+  handle: (_id, dueAt) => purgedOnNudge(dueAt),
+  overdue: (now, graceMs) =>
+    Effect.map(oldestPurgeableTombstoneAt(new Date(now - graceMs)), (oldest) =>
+      Option.match(oldest, {
+        onNone: () => [],
+        onSome: (at) => [{ id: ATTACHMENT_BLOB_PURGE_NUDGE.ID, dueAt: at.getTime() }],
+      }),
+    ),
+};
