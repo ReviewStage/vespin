@@ -1030,7 +1030,11 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
 });
 
 /** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */
-async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
+async function managerOn(
+  userId: string,
+  workspaceId: string,
+  device?: string,
+): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
       ...AGENT_CHOICE,
@@ -1042,6 +1046,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
       prompt: null,
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
       kind: AGENT_KIND.MANAGER,
+      ...(device === undefined ? undefined : { machine: AGENT_MACHINE.DEVICE, deviceId: device }),
     }),
   );
 
@@ -1053,7 +1058,7 @@ async function managerOn(userId: string, workspaceId: string): Promise<CallingAg
   return { ...target, sessionId: session };
 }
 
-test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
+test("start_agent from a Manager starts the agent as the member whose line opened its turn, starts it in the cloud rather than on the Manager's device when that member does not own it, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const asker = agents.teammates.userId;
@@ -1082,6 +1087,34 @@ test("start_agent from a Manager starts the agent as the member whose line opene
   const askers = await storedStart(asker, await start("call-asked"));
   assert.equal(askers.userId, asker);
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), asker);
+
+  // A Manager on the owner's Mac, asked by a teammate who does not own it, starts in the cloud and says so.
+  const studio = randomUUID();
+  await database.run(registerDevice(owner, { id: studio, name: "Studio", ...DEVICE_LAYOUT }));
+  const onStudio = await managerOn(owner, workspaceId, studio);
+  const callOnStudio = await peerCaller(hostOf(), onStudio, agentSessions.services);
+
+  const startOnStudio = (callId: string) =>
+    callOnStudio(
+      AGENT_TOOL.START_AGENT,
+      {
+        ...CHOSEN,
+        taskId: tasks.invitations,
+        branch: DEFAULT_BRANCH,
+        prompt: "Write the migration that adds the invitation's expiry.",
+      },
+      callId,
+    );
+
+  await database.run(openRunningTurn(onStudio, [{ member: asker }]));
+  const away = await startOnStudio("call-studio-asked");
+  assert.equal(away.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(away));
+  assert.ok(
+    isWireString(away.runsOn) && away.runsOn.startsWith("Started in the cloud, not on Studio"),
+  );
+  assert.ok(isRecord(away.agent) && isWireString(away.agent.id), JSON.stringify(away));
+  const inCloud = await storedStart(asker, away);
+  assert.deepEqual([inCloud.machine, inCloud.deviceId ?? null], [AGENT_MACHINE.VERCEL, null]);
 
   await database.run(openRunningTurn(manager, [{ member: keyless }]));
   assert.deepEqual(await start("call-keyless"), {

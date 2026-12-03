@@ -13,7 +13,7 @@ import {
   taskNamesOf,
 } from "@repo/database/models/agent-store";
 import { currentAutomationRun } from "@repo/database/models/automation-store";
-import { type Device, devicesSeenSince } from "@repo/database/models/device-store";
+import { type Device, devicesNamed, devicesSeenSince } from "@repo/database/models/device-store";
 import {
   listMessagesBefore,
   listMessagesFrom,
@@ -2288,6 +2288,20 @@ const runsOnOfStart = Effect.fnUntraced(function* (
   return Result.succeed(runsOn);
 });
 
+// Note that a device takes agents only from its owner (coder-host/start.ts), so a Manager asked by a
+// teammate must not carry its own device into a start made for that teammate. Answers the device's
+// name where the place a start inherited is one the asker does not own.
+const inheritedDeviceNotOwned = Effect.fnUntraced(function* (
+  asker: string,
+  place: typeof START_RUNS_ON.Type | undefined,
+): Effect.fn.Return<string | undefined, StoreFailure, DatabaseServices> {
+  if (place === undefined || !("deviceId" in place)) return undefined;
+
+  const device = (yield* devicesNamed([place.deviceId])).get(place.deviceId);
+
+  return device !== undefined && device.userId !== asker ? device.name : undefined;
+});
+
 const startAccountOf = (caller: AgentCaller, from: AgentStartFrom | undefined) =>
   Effect.gen(function* () {
     const calling = callerAgent(caller);
@@ -2419,7 +2433,13 @@ export function runStartAgent(
         return agentToolRejected(`Not started: ${forwardedImageRefusalWords(images.failure)}`);
       }
 
-      const runsOn = yield* runsOnOfStart(account, runsOnAsked);
+      const inherited = asked.success.runsOn === undefined && from === undefined;
+      const notOwned = inherited ? yield* inheritedDeviceNotOwned(account, runsOnAsked) : undefined;
+
+      const runsOn = yield* runsOnOfStart(
+        account,
+        notOwned === undefined ? runsOnAsked : { machine: AGENT_MACHINE.VERCEL },
+      );
 
       if (Result.isFailure(runsOn)) return agentToolRejected(runsOn.failure);
       const place: StartWhere = landing?.success.place ?? { taskId };
@@ -2475,6 +2495,14 @@ export function runStartAgent(
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
         agent: yield* startedReading(started.success.agent, yield* offeredModels, ownTask),
+        ...(notOwned === undefined
+          ? undefined
+          : {
+              runsOn:
+                `Started in the cloud, not on ${notOwned}: you run there, but it is a device of another member, ` +
+                `and only its owner can start agents on it. Name a device of the member who asked with runsOn ` +
+                `to run on theirs.`,
+            }),
         ...earlierContinuations(landing?.success.continuedBy, started.success.agent.id),
       };
     }),
