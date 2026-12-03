@@ -9,19 +9,23 @@ import {
   recordStripeCustomer,
 } from "@repo/database/models/workspace-billing";
 import { user } from "@repo/database/schemas/auth";
+import { turns } from "@repo/database/schemas/storage";
 import {
   getTestDB,
   joinWorkspace,
+  openAgentConversation,
   openAgentOnOwnTask,
   openWorkspace,
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
+import { modelCatalogOf } from "../providers/model-catalog.js";
 import {
   billingBreakdown,
   billingDailyUsage,
@@ -29,6 +33,7 @@ import {
   billingPortal,
   billingSetup,
   billingStatus,
+  billingTokens,
 } from "./billing.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 
@@ -345,6 +350,73 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
         assert.deepEqual(
           own.repositories.map((row) => [row.repository, row.amountMicroUsd]),
           [["acme/api", 250_000]],
+        );
+      }),
+  );
+
+  it.effect(
+    "answers a month's tokens with their list-price estimate, every member's to an owner and a member their own alone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        /** A settled turn on the model of 1,000 input and 100 output tokens, in a new agent of the member's. */
+        const ranTurn = Effect.fnUntraced(function* (userId: string, model: string) {
+          const conversationId = yield* openAgentConversation(userId, acme);
+          const at = new Date("2026-11-10T00:00:00Z");
+
+          yield* db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model,
+            usage: {
+              inputTokens: 1_000,
+              outputTokens: 100,
+              cachedInputTokens: 0,
+              reasoningTokens: 0,
+            },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+        });
+
+        yield* ranTurn(owner, "anthropic/priced");
+        yield* ranTurn(member, "anthropic/unpriced");
+
+        // $1 a thousand input tokens and $10 a thousand output tokens, so the owner's turn comes to $2.
+        const catalog = modelCatalogOf([
+          {
+            id: "anthropic/priced",
+            name: "Priced",
+            provider: "anthropic",
+            efforts: ["high"],
+            pricing: { inputUsd: 0.001, outputUsd: 0.01 },
+          },
+          { id: "anthropic/unpriced", name: "Unpriced", provider: "anthropic", efforts: ["high"] },
+        ]);
+
+        const all = yield* billingTokens(owner, acme, undefined).pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          new Map(all.rows.map((row) => [row.userId, [row.model, row.listPriceMicroUsd]])),
+          new Map([
+            [owner, ["anthropic/priced", 2_000_000]],
+            [member, ["anthropic/unpriced", null]],
+          ]),
+        );
+
+        const own = yield* billingTokens(member, acme, "2026-11").pipe(Effect.provide(catalog));
+
+        assert.deepEqual(
+          own.rows.map((row) => [row.userId, row.inputTokens, row.outputTokens, row.turns]),
+          [[member, 1_000, 100, 1]],
         );
       }),
   );

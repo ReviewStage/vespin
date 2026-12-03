@@ -151,6 +151,8 @@ export const SECTION = {
   BILLING_DAILY: SETTINGS_SEARCH_ROW.BILLING_DAILY,
   BILLING_REPOSITORIES: SETTINGS_SEARCH_ROW.BILLING_REPOSITORIES,
   BILLING_AGENTS: SETTINGS_SEARCH_ROW.BILLING_AGENTS,
+  BILLING_TOKENS: SETTINGS_SEARCH_ROW.BILLING_TOKENS,
+  BILLING_TOKEN_MEMBERS: SETTINGS_SEARCH_ROW.BILLING_TOKEN_MEMBERS,
   BILLING_OWN: SETTINGS_SEARCH_ROW.BILLING_OWN,
   BILLING_STATUS: SETTINGS_SEARCH_ROW.BILLING_STATUS,
   ENVIRONMENT_SANDBOX: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
@@ -265,6 +267,21 @@ const SETTINGS_SECTIONS = {
     head: "Top agents",
     words: "billing usage top agents most costly expensive agent cost spend sessions minutes",
     drawn: billingOn,
+  },
+  [SECTION.BILLING_TOKENS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Tokens by model",
+    words:
+      "billing tokens by model models input output cached turns list price estimate llm ai usage",
+    drawn: billingOn,
+  },
+  [SECTION.BILLING_TOKEN_MEMBERS]: {
+    found: SECTION_FOUND.HEAD,
+    page: SETTINGS_VIEW.BILLING,
+    head: "Tokens by member",
+    words: "billing tokens by member members people input output turns list price estimate usage",
+    drawn: billingShown,
   },
   [SECTION.BILLING_MEMBERS]: {
     found: SECTION_FOUND.HEAD,

@@ -109,6 +109,33 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
 
 export type BillingBreakdownAnswer = typeof billingBreakdownAnswerSchema.Type;
 
+/**
+ * A UTC month of the tokens the workspace's agents and their workers used,
+ * by member and model, as each settled turn recorded them: every member's
+ * to an owner or admin, the reader's own alone to any other member. Each
+ * row's `listPriceMicroUsd` is what its tokens come to at the model
+ * catalog's list prices, an estimate and never a charge, since tokens run
+ * on members' own plans and keys; null where the catalog names no price.
+ */
+export const billingTokensAnswerSchema = EffectSchema.Struct({
+  month: EffectSchema.String,
+  rows: EffectSchema.Array(
+    EffectSchema.Struct({
+      userId: EffectSchema.String,
+      model: EffectSchema.NullOr(EffectSchema.String),
+      turns: EffectSchema.Number,
+      inputTokens: EffectSchema.Number,
+      outputTokens: EffectSchema.Number,
+      cachedInputTokens: EffectSchema.Number,
+      cacheWriteTokens: EffectSchema.Number,
+      reasoningTokens: EffectSchema.Number,
+      listPriceMicroUsd: EffectSchema.NullOr(EffectSchema.Number),
+    }),
+  ),
+});
+
+export type BillingTokensAnswer = typeof billingTokensAnswerSchema.Type;
+
 export const billingSessionRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });

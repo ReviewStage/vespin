@@ -8,6 +8,10 @@ import {
   workspaceMonthTotals,
 } from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
+import {
+  type WorkspaceTokenTotal,
+  workspaceMonthTokenTotals,
+} from "@repo/database/models/workspace-token-usage";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import type {
   BillingBreakdownAnswer,
@@ -15,17 +19,21 @@ import type {
   BillingMemberUsageAnswer,
   BillingSessionAnswer,
   BillingStatusAnswer,
+  BillingTokensAnswer,
 } from "@repo/features/billing-wire";
+import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
+import { costOfTurns } from "../agents/coder-host/usage.js";
 import { deploymentOrigin } from "../deployment-origin.js";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { ModelCatalog, type OfferedModel } from "../providers/model-catalog.js";
 import { BillingEnvironment } from "./billing-environment.js";
 import { createPortalSession, createSetupCheckout, type StripeCallFailed } from "./stripe.js";
 
@@ -183,6 +191,98 @@ export const billingBreakdown = Effect.fn("web/billingBreakdown")(function* (
   );
 
   return { month: read, repositories, agents };
+});
+
+type TokenRow = BillingTokensAnswer["rows"][number];
+
+const MICRO_USD_PER_USD = 1_000_000;
+
+/**
+ * A member's tokens on a model at the catalog's list prices, in
+ * micro-dollars, and under the model its steps were billed at: a fast
+ * version's at its base model's where its fast steps were refused, as the
+ * agent's own total prices them (`../agents/coder-host/usage.ts`).
+ */
+function pricedTokenRow(row: WorkspaceTokenTotal, offered: readonly OfferedModel[]): TokenRow {
+  const usage = {
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    cachedInputTokens: row.cachedInputTokens,
+    reasoningTokens: row.reasoningTokens,
+    cacheWriteTokens: row.cacheWriteTokens,
+  };
+
+  const usd = costOfTurns([{ model: row.model, fastRefused: row.fastRefused, usage }], offered);
+
+  return {
+    userId: row.userId,
+    model: row.model !== null && row.fastRefused ? standardModelIdOf(row.model) : row.model,
+    turns: row.turns,
+    ...usage,
+    listPriceMicroUsd: usd === undefined ? null : Math.round(usd * MICRO_USD_PER_USD),
+  };
+}
+
+/** Rows of one member on one model summed, as a fast version's refused turns land on its base model beside its plain ones; a price only where every part has one. */
+function mergedTokenRows(rows: readonly TokenRow[]): readonly TokenRow[] {
+  const merged = new Map<string, Map<string | null, TokenRow>>();
+
+  for (const row of rows) {
+    const ofMember = merged.get(row.userId) ?? new Map<string | null, TokenRow>();
+    const held = ofMember.get(row.model);
+
+    ofMember.set(
+      row.model,
+      held === undefined
+        ? row
+        : {
+            ...row,
+            turns: held.turns + row.turns,
+            inputTokens: held.inputTokens + row.inputTokens,
+            outputTokens: held.outputTokens + row.outputTokens,
+            cachedInputTokens: held.cachedInputTokens + row.cachedInputTokens,
+            cacheWriteTokens: held.cacheWriteTokens + row.cacheWriteTokens,
+            reasoningTokens: held.reasoningTokens + row.reasoningTokens,
+            listPriceMicroUsd:
+              held.listPriceMicroUsd === null || row.listPriceMicroUsd === null
+                ? null
+                : held.listPriceMicroUsd + row.listPriceMicroUsd,
+          },
+    );
+    merged.set(row.userId, ofMember);
+  }
+
+  return [...merged.values()].flatMap((ofMember) => [...ofMember.values()]);
+}
+
+/**
+ * A UTC month's tokens by member and model, this month where none is named,
+ * from each settled turn's recorded usage: an owner or admin reads every
+ * member's, and any other member their own alone. Each row is priced at the
+ * model catalog's list prices as an estimate; a catalog that cannot be read
+ * leaves every row unpriced rather than failing the tokens.
+ */
+export const billingTokens = Effect.fn("web/billingTokens")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const read = month ?? utcMonthName(new Date(now));
+  const catalog = yield* ModelCatalog;
+
+  const totals = yield* hostedStoreOrUnavailable(
+    workspaceMonthTokenTotals(workspace.id, utcMonthStart(read), member),
+  );
+
+  const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
+
+  return {
+    month: read,
+    rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
+  };
 });
 
 export const billingSetup = Effect.fn("web/billingSetup")(function* (

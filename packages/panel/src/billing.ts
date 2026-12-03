@@ -104,6 +104,25 @@ export function billingBreakdownQuery(
   });
 }
 
+/** A UTC month of the workspace's tokens by member and model, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingTokensQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_TOKENS,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** A workspace's billing as a place reads it under Instant surfaces: whether the host holds it there, and what it holds. */
 interface HeldBilling {
   readonly instant: boolean;
