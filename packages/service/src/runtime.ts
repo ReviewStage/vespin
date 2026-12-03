@@ -20,6 +20,7 @@ import {
   usageQueuesFromEnvironment,
 } from "./billing/usage-queues.js";
 import { webSqlClient } from "./db/sql-client.js";
+import { dueCheckListener, dueChecksFromEnvironment } from "./due-checks/due-checks.js";
 import { hostedEnvironment } from "./environment.js";
 import { productAnalyticsFromEnvironment } from "./events/server-events.js";
 import { githubAppFromEnvironment } from "./github/github-app.js";
@@ -107,6 +108,8 @@ export const webServices = Layer.mergeAll(
   turnQueueFromEnvironment,
   sandboxReleasesFromEnvironment,
   agentWakeupsFromEnvironment,
+  dueChecksFromEnvironment,
+  dueCheckListener.pipe(Layer.provide(webSqlClient)),
   workspaceDriveBuildsFromEnvironment,
   managerDriveFillLayer,
   githubDeliveryReadsFromEnvironment,

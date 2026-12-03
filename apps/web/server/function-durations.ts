@@ -14,6 +14,7 @@ import {
   PULL_REQUEST_CHAPTERS_FUNCTION,
   PULL_REQUEST_CHAPTERS_ROUTE_PATHS,
 } from "@repo/service/chapters/chapters-function";
+import { DUE_CHECK } from "@repo/service/due-checks/due-check-bounds";
 import { GITHUB_DELIVERY_READ } from "@repo/service/github/github-delivery-read-bounds";
 import {
   MAINTENANCE_SWEEP,
@@ -117,6 +118,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(AGENT_WAKEUP.PATH)],
     dispatches: false,
     queueTopic: AGENT_WAKEUP.TOPIC,
+  },
+  {
+    file: routeKeyOf(DUE_CHECK.PATH),
+    maxDuration: DUE_CHECK.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(DUE_CHECK.PATH)],
+    dispatches: false,
+    queueTopic: DUE_CHECK.TOPIC,
   },
   {
     file: routeKeyOf(SANDBOX_RELEASE.PATH),
