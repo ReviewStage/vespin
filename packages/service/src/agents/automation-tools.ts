@@ -1171,6 +1171,7 @@ export function runRunAutomation(
       const found = yield* workspaceAutomation(userId, workspace.value, automationId);
 
       if (Option.isNone(found)) return agentToolRejected(AUTOMATION_TOOL_REFUSAL.NO_AUTOMATION);
+
       const ran = yield* runAutomationNowAs(
         userId,
         found.value,
