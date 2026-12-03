@@ -1783,6 +1783,22 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
+/**
+ * Where a feed with no card reaches the Manager threads older than those
+ * held, as its last card does in a feed with cards, so a feed whose threads
+ * all stand below the newest page of the account's, every workspace's,
+ * still reads down to them.
+ */
+function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear();
+  }, [near, onNear]);
+
+  return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
+}
+
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
@@ -2426,19 +2442,26 @@ function OpenedFeed({
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
             ) : cards.length === 0 ? (
-              readFailed ? null : list === FEED_LIST.NEEDS_YOU ? (
-                <CaughtUp unread={unread} onShow={showList} />
-              ) : (
-                <EmptyState
-                  icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
-                  action={
-                    list === FEED_LIST.UNREAD
-                      ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
-                      : undefined
-                  }
-                >
-                  {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-                </EmptyState>
+              readFailed ? null : (
+                <>
+                  {list === FEED_LIST.NEEDS_YOU ? (
+                    <CaughtUp unread={unread} onShow={showList} />
+                  ) : (
+                    <EmptyState
+                      icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                      action={
+                        list === FEED_LIST.UNREAD
+                          ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
+                          : undefined
+                      }
+                    >
+                      {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
+                    </EmptyState>
+                  )}
+                  {landed && olderThreads !== undefined ? (
+                    <OlderThreadsReach onNear={olderThreads} />
+                  ) : null}
+                </>
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>

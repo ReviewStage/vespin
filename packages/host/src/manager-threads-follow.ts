@@ -109,6 +109,8 @@ export type HeldManagerThreads = HeldSlice<string> &
     readonly older: (before: number) => Effect.Effect<AgentTranscriptOlderAnswer>;
     /** The read's next answer from now on, which carries a write the service has just taken, or `CARRY_WAIT` at most, so a write never stands for good on a read that never moves. */
     readonly carried: Effect.Effect<void>;
+    /** `change`, a write the service took, laid on the threads the account holds as the service answered them, so a thread below the newest page, which no newest page carries again, keeps it once the write stands down. */
+    readonly taken: (change: ThreadsChange) => Effect.Effect<void>;
   };
 
 /** A change to the account's page of threads, as a write draws it over each answer while it stands. */
@@ -427,6 +429,15 @@ export function heldManagerThreads(
       ),
     );
 
-    return { ...slice, markingThread, remindingThread, redrawn, older, carried };
+    const taken = (change: ThreadsChange) =>
+      Effect.sync(() => {
+        const userId = dependencies.accountId();
+
+        if (userId !== undefined) {
+          slice.paged(userId, (held) => (held === undefined ? undefined : change(held)));
+        }
+      });
+
+    return { ...slice, markingThread, remindingThread, redrawn, older, carried, taken };
   });
 }

@@ -110,9 +110,11 @@ import {
   ephemeral,
   type FieldChange,
   NOT_KEPT,
+  type Refused,
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
+  type Written,
 } from "@repo/sync";
 import {
   Clock,
@@ -1467,7 +1469,8 @@ function composed(
    * that asked it, keyed by its thread so two on one go in the order asked,
    * and standing past the service's answer until the read next answers
    * (`carried`), so a page read before the service took it never draws it
-   * away; one the service refused is taken back.
+   * away, laid on the threads held as the service takes it (`taken`); one
+   * the service refused is taken back.
    */
   const threadWrite = <Input extends { readonly thread?: string | undefined }, Answer>(
     change: (input: Input) => ThreadsChange,
@@ -1482,11 +1485,18 @@ function composed(
           kind: MANAGER_THREADS_KIND,
           keys: ({ thread }: Input) => (thread === undefined ? [] : [thread]),
           change,
+          // Note that a write the service took is laid on the threads held before it stands down, since a thread below the newest page is never carried again by the read.
           send: (input: Input, { key }) =>
-            Effect.map(send(input, key), (answer) =>
-              took(answer)
-                ? { answer, txid: undefined, carried: managerThreads.carried }
-                : { refused: answer },
+            Effect.flatMap(
+              send(input, key),
+              (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
+                took(answer)
+                  ? Effect.as(managerThreads.taken(change(input)), {
+                      answer,
+                      txid: undefined,
+                      carried: managerThreads.carried,
+                    })
+                  : Effect.succeed({ refused: answer }),
             ),
         },
         dependencies.accountId,

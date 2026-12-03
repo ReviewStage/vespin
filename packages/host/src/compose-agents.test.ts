@@ -1197,3 +1197,34 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "with Instant surfaces on, a mark the service took on a thread below the newest page stands once the read next answers without it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject({ instantSurfaces: true });
+      harness.live.managerThreads.set(threadsRows(threadsDown(151, 101)));
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      harness.live.managerThreadsOlder.set(threadsRows(threadsDown(101, 51)));
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
+
+      yield* harness.acts.AGENTS_MARK_READ({
+        agentId: AGENT_ID,
+        readMark: READ_MARK.READ,
+        thread: "root-60",
+      });
+
+      // The service's next newest page carries none of the older page, so it never says the thread was read.
+      harness.live.managerThreads.set(threadsRows(threadsDown(152, 102)));
+      yield* nextPoll;
+
+      const thread = harness
+        .managerThreads()
+        .at(-1)
+        ?.["user-dana"]?.rows?.threads.find((each) => each.rootId === "root-60");
+
+      assert.equal(thread?.unread, false);
+    }),
+);

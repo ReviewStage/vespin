@@ -2,13 +2,13 @@
  * use-feed-threads.ts -- the Manager chat threads the Inbox feed lists, kept to one workspace: what the feed draws its Manager threads' cards from and the sidebar's Inbox count counts them from, so the two read the same threads.
  */
 
-import type { ManagerThreadView } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_PAGE, type ManagerThreadView } from "@repo/features/manager-threads-live";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { actMutation } from "../act-mutations.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useManagerWorkspaces } from "../task-list-collections.js";
@@ -63,17 +63,31 @@ export function useFeedThreads(
   const instant = gatedIn === undefined ? instantAnywhere : instantHere;
 
   const page = instant ? heldValue(held) : read.data;
-  const every = page?.threads ?? NO_THREADS;
   const pending = instant ? held.standing === HELD_STANDING.NEVER : read.isPending;
   const before = instant ? page?.before : undefined;
 
-  const { mutate: readOlder, isPending: olderReading } = useMutation(
-    actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
-  );
+  // Note that the host holds the account's threads, every workspace's, and lays the older pages read in one feed under its newest page, so a feed Instant surfaces is off for draws the newest page alone, as it did before.
+  const every = useMemo(() => {
+    const held = page?.threads ?? NO_THREADS;
+
+    return instant ? held : held.slice(0, MANAGER_THREADS_PAGE);
+  }, [page, instant]);
+
+  // Note that each cursor is asked once, whatever its answer, so a page that failed is asked again only once the reader scrolls to it anew, and a callback that is the same until the cursor moves never asks it again as the read settles.
+  const asked = useRef<number | undefined>(undefined);
+
+  const { mutate: readOlder } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_MANAGER_THREADS_OLDER),
+    onSettled: (answer) => {
+      if (answer === undefined || "failure" in answer) asked.current = undefined;
+    },
+  });
 
   const readBefore = useCallback(() => {
-    if (before !== undefined && !olderReading) readOlder({ before });
-  }, [before, olderReading, readOlder]);
+    if (before === undefined || asked.current === before) return;
+    asked.current = before;
+    readOlder({ before });
+  }, [before, readOlder]);
 
   const threads = useMemo(
     () =>
