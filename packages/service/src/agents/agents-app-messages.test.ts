@@ -187,7 +187,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
   );
 
   it.effect(
-    "a teammate's session cookie reaches nothing of a member's Chief of Staff: a message, a chat message or a reply in its thread, and a queued message answer as nothing there and hand the harness nothing, while its member's own chat message goes",
+    "a teammate's session cookie reaches nothing of a member's Chief of Staff: a message, a chat message or a reply in its thread, and a queued message answer as nothing there and hand the harness nothing, while its member's own chat message goes, and the teammate's went before it was one",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -203,9 +203,6 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.id, agent.id));
 
-        yield* madeChiefOfStaffInPlace(agent.id);
-        const handed = agentSessions.sent.length;
-
         const chatAs = (userId: string, text: string, threadRoot?: string) =>
           ask(
             request(AGENT_CHAT_MESSAGES, userId, {
@@ -218,6 +215,16 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
               },
             }),
           );
+
+        // The teammate's chat message goes while the Manager is a shared one, so the refusals below are the Chief of Staff's alone.
+        readAnswer(
+          agentChatSendAnswerSchema,
+          HOSTED_HTTP_STATUS.ACCEPTED,
+          yield* chatAs(other, "Who owns the board update?"),
+        );
+
+        yield* madeChiefOfStaffInPlace(agent.id);
+        const handed = agentSessions.sent.length;
 
         const root = readAnswer(
           agentChatSendAnswerSchema,
