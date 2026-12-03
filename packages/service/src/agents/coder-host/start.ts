@@ -95,7 +95,11 @@ import {
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentSpansAnnotated } from "../../observability/sentry.js";
 import { CursorModelCatalog, withCursorModels } from "../../providers/cursor-models.js";
-import { geminiInAnyWorkspace, withGeminiModels } from "../../providers/gemini-models.js";
+import {
+  geminiChoiceTaken,
+  geminiInAnyWorkspace,
+  withGeminiModels,
+} from "../../providers/gemini-models.js";
 import {
   ModelCatalog,
   ModelChoiceRefused,
@@ -449,7 +453,7 @@ const acceptedChoiceRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   const read = yield* modelChoicesRead(userId, (stored) => runsOnCursor(named ?? stored));
   const { choices, keys, permissionMode, newAgentServersOff } = read;
   const { offered, defaultChoice } = choices;
-  const validated = validateModelChoice(offered, named ?? defaultChoice);
+  const validated = validateModelChoice(offered, geminiChoiceTaken(named ?? defaultChoice));
 
   if (Result.isSuccess(validated)) {
     return { choice: validated.success, keys, permissionMode, newAgentServersOff };

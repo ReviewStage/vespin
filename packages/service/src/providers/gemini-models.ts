@@ -89,6 +89,25 @@ export function geminiLaunchEffort(modelId: string, effort: string): string | un
   return wanted < 0 ? spec.fallbackEffort : (taken.at(-1) ?? spec.fallbackEffort);
 }
 
+/**
+ * A saved choice of one of Gemini's models at an effort it no longer takes
+ * (Carbon at `xhigh`), lowered to the level a launch would run it at, so
+ * start validation does not refuse what an automation or default saved
+ * before the picker dropped it. Any other choice is as it was.
+ */
+export function geminiChoiceTaken<
+  Choice extends { readonly model: string; readonly effort: string },
+>(choice: Choice): Choice {
+  const spec = GEMINI_MODEL_SPECS.find((candidate) => candidate.id === choice.model);
+  const taken: readonly string[] | undefined = spec?.efforts;
+
+  if (spec === undefined || taken?.includes(choice.effort)) return choice;
+
+  const effort = geminiLaunchEffort(choice.model.replace("google/", ""), choice.effort);
+
+  return effort === undefined ? choice : { ...choice, effort };
+}
+
 /** Whether the client asking reads Google as a provider: one that names a hosted API version from Gemini's on. */
 export function readsGemini(request: Request): boolean {
   const client = presentedClient(request.headers);
