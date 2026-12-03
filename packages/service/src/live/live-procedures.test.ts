@@ -32,6 +32,7 @@ import {
 import { queueMachineCommand } from "@repo/database/models/machine-command-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { rememberMemory } from "@repo/database/models/memory-store";
+import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimChapterGeneration } from "@repo/database/models/pull-request-chapters-store";
 import { keepRunsOnPick } from "@repo/database/models/runs-on-pick";
 import {
@@ -128,6 +129,10 @@ import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
+  WORKSPACE_ENVIRONMENT_READ,
+  workspaceVariablesOfLive,
+} from "@repo/features/workspace-environment-live";
+import {
   WORKSPACE_INTEGRATIONS_READ,
   workspaceIntegrationsOfLive,
 } from "@repo/features/workspace-integrations-live";
@@ -185,6 +190,7 @@ import {
   integrationConnectOf,
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
 import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -1872,6 +1878,79 @@ const askChapters = (options: {
 
     return { status: response.status, body };
   });
+
+it.layer(getTestDB())("a workspace's environment variables' live read", (it) => {
+  it.effect(
+    "a member is answered every variable of their workspace, a config's value beside them and never a secret's; an outsider is not found",
+    () =>
+      Effect.gen(function* () {
+        const [owner, teammate, outsider] = [yield* openUser, yield* openUser, yield* openUser];
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        yield* openWorkspace(outsider);
+        const ring = Result.getOrThrow(parseKeyRing(AGENT_KEY_RING));
+        const secretValue = `secret-${randomUUID()}`;
+
+        yield* saveWorkspaceVariables(ring, owner, {
+          workspaceId,
+          secret: true,
+          variables: [{ name: "API_TOKEN", value: secretValue }],
+        });
+
+        yield* saveWorkspaceVariables(ring, owner, {
+          workspaceId,
+          secret: false,
+          // Note that a config may be named as an object's own prototype key, which must still answer as its own.
+          variables: [
+            { name: "REGION", value: "us-east-1" },
+            { name: "__proto__", value: "proto-value" },
+          ],
+        });
+
+        // Note that the chapters' asker answers any live read under the fixture ring, which opens a config's value.
+        const read = (bearer: string) =>
+          askChapters({
+            bearer,
+            path: "/api/live/workspace-environment",
+            query: { workspaceId },
+            github: githubReaching([]),
+          });
+
+        const polled = yield* read(teammate);
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+        assert.ok(
+          !JSON.stringify(polled.body).includes(secretValue),
+          "no secret's value is answered",
+        );
+        const answer = Schema.decodeUnknownSync(WORKSPACE_ENVIRONMENT_READ.answer)(polled.body);
+
+        const rows = Schema.decodeUnknownSync(WORKSPACE_ENVIRONMENT_READ.rows)({
+          variables: answer.queries.variables.rows,
+        });
+
+        assert.deepEqual(
+          workspaceVariablesOfLive(rows.variables, answer.configs).map(
+            ({ name, secret, value, createdBy }) => ({
+              name,
+              secret,
+              value,
+              by: createdBy?.userId,
+            }),
+          ),
+          [
+            { name: "API_TOKEN", secret: true, value: undefined, by: owner },
+            { name: "REGION", secret: false, value: "us-east-1", by: owner },
+            { name: "__proto__", secret: false, value: "proto-value", by: owner },
+          ],
+        );
+
+        assert.deepEqual(yield* read(outsider), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+      }),
+  );
+});
 
 it.layer(getTestDB())("the account's integrations' live read", (it) => {
   it.effect(

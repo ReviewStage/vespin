@@ -93,6 +93,7 @@ import {
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "../task-pages-live.js";
 import { TASK_RECORD_READ } from "../task-record-live.js";
 import { VIEW_CHOICES_READ } from "../view-choice-live.js";
+import { WORKSPACE_ENVIRONMENT_READ } from "../workspace-environment-live.js";
 import { WORKSPACE_INTEGRATIONS_READ } from "../workspace-integrations-live.js";
 import {
   WORKSPACE_INVITATIONS_READ,
@@ -141,6 +142,7 @@ export const liveContract = {
   [INSTALLED_SKILLS_READ.name]: liveProcedure(INSTALLED_SKILLS_READ),
   [WORKSPACE_INTEGRATIONS_READ.name]: liveProcedure(WORKSPACE_INTEGRATIONS_READ),
   [WORKSPACE_SANDBOX_MOVED_READ.name]: liveProcedure(WORKSPACE_SANDBOX_MOVED_READ),
+  [WORKSPACE_ENVIRONMENT_READ.name]: liveProcedure(WORKSPACE_ENVIRONMENT_READ),
   [PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(PULL_REQUEST_CHAPTERS_READ),
   [REPOSITORY_PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(
     REPOSITORY_PULL_REQUEST_CHAPTERS_READ,

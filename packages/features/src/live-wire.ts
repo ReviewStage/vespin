@@ -162,6 +162,7 @@ export const LIVE_READ = {
   WORKSPACE_SANDBOX_SETUP: "workspaceSandboxSetup",
   /** A workspace's sandbox size as the host fetches it for the windows, under Instant surfaces. */
   WORKSPACE_SANDBOX_SIZE: "workspaceSandboxSize",
+  WORKSPACE_ENVIRONMENT: "workspaceEnvironment",
   SLACK_CHANNELS: "slackChannels",
   TOKEN_REPOSITORIES: "tokenRepositories",
   WORKSPACE_PHOTOS: "workspacePhotos",

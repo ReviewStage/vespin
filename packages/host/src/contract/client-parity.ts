@@ -130,6 +130,9 @@ const IOS = {
   ONE_SCREEN: byDesign("The app is one screen, with no panel to bring forward or preview"),
   PRESENCE: byDesign("The phone isn't a desk; presence comes from the desktop and the web only"),
   SETTINGS: byDesign("iOS's Settings opens this page on vespin.dev in Safari"),
+  ENVIRONMENT_FOLLOW: notYet(
+    "iOS's Cloud environment reads its variables as its page opens rather than following them",
+  ),
   AGENT_KEYS: notYet(
     "iOS's Agents page adds and removes plans and keys; renaming, ordering, a plan's default and its usage are the desktop's and the web's for now",
   ),
@@ -569,6 +572,8 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.WORKSPACE_MEMBERS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY]: panel(IOS.SETTINGS),
+  [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW]: panel(IOS.ENVIRONMENT_FOLLOW),
+  [PORT_ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY]: panel(IOS.ENVIRONMENT_FOLLOW),
   [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_FOLLOW]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_SLACK_CHANNELS_RETRY]: panel(IOS.SETTINGS),
   [PORT_ACT_KIND.WORKSPACE_INVITATIONS_FOLLOW]: EVERYWHERE,

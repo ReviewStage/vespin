@@ -327,6 +327,8 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.INTEGRATION_TOOLS]: ([name = ""]) => integrationToolsFollow(String(name)),
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: ([workspaceId = ""]) =>
     askAct(ACT_KIND.WORKSPACE_INTEGRATIONS_FOLLOW, { workspaceId: String(workspaceId) }),
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: ([workspaceId = ""]) =>
+    askAct(ACT_KIND.WORKSPACE_ENVIRONMENT_FOLLOW, { workspaceId: String(workspaceId) }),
   [LIVE_READ.WORKSPACE_TOOLS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_WORKSPACE_TOOLS_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.SHOWN_AGENTS]: ([agentId = ""]) =>
@@ -457,6 +459,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.INTEGRATIONS,
   LIVE_READ.INTEGRATION_TOOLS,
   LIVE_READ.WORKSPACE_INTEGRATIONS,
+  LIVE_READ.WORKSPACE_ENVIRONMENT,
   LIVE_READ.WORKSPACE_TOOLS,
   LIVE_READ.SHOWN_AGENTS,
   LIVE_READ.MCP_CLIENTS,
@@ -898,6 +901,10 @@ export const integrationToolsQuery = (name: string | undefined) =>
 export const workspaceIntegrationsQuery = (workspaceId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_INTEGRATIONS, oneId(workspaceId));
 
+/** A workspace's environment variables, by the workspace. */
+export const workspaceEnvironmentQuery = (workspaceId: string | undefined) =>
+  liveReadQuery(LIVE_READ.WORKSPACE_ENVIRONMENT, oneId(workspaceId));
+
 /** An agent's own tools, by the agent. */
 export const workspaceToolsQuery = (agentId: string | undefined) =>
   liveReadQuery(LIVE_READ.WORKSPACE_TOOLS, oneId(agentId));
@@ -1068,6 +1075,10 @@ export const integrationToolsRetryMutation = () => actMutation(ACT_KIND.INTEGRAT
 /** Try again on a workspace's own integrations. */
 export const workspaceIntegrationsRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_INTEGRATIONS_RETRY);
+
+/** Try again on a workspace's environment variables. */
+export const workspaceEnvironmentRetryMutation = () =>
+  actMutation(ACT_KIND.WORKSPACE_ENVIRONMENT_RETRY);
 
 /** Try again on the MCP clients, whose read names no account, since the host holds those of whoever is signed in. */
 export const mcpClientsRetryMutation = () => actMutation(ACT_KIND.MCP_CLIENTS_RETRY);

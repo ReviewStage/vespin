@@ -354,6 +354,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
       refusal: "Could not read that workspace's integrations again on this system.",
     },
   }),
+  WORKSPACE_ENVIRONMENT_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_ENVIRONMENT,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's environment on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_ENVIRONMENT_RETRY",
+      refusal: "Could not read that workspace's environment again on this system.",
+    },
+  }),
   WORKSPACE_SLACK_CHANNELS_FOLLOW: liveFollow({
     slice: LIVE_READ.SLACK_CHANNELS,
     hold: HOLD.WINDOW,

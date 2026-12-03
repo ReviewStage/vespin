@@ -75,6 +75,7 @@ import { taskRead } from "../schemas/task-read.js";
 import { agentSectionEntry, taskSection, taskSectionEntry } from "../schemas/task-section.js";
 import { threadRead } from "../schemas/thread-read.js";
 import { voiceCallTable } from "../schemas/voice-call.js";
+import { workspaceEnvironmentVariable } from "../schemas/workspace-environment-variable.js";
 import { workspaceExperiment } from "../schemas/workspace-experiment.js";
 import { workspaceFormerSlug } from "../schemas/workspace-former-slug.js";
 import {
@@ -921,6 +922,20 @@ export const installedSkillSync = defineSyncTable(installedSkill, {
 });
 
 /**
+ * A workspace's environment variable, on the workspace's environment topic,
+ * which only the open environment reads of the workspace are woken on. No
+ * column is ignored: a variable added, set again, made secret, or deleted
+ * moves the row Settings reads, and only a sealed value's columns move with
+ * nothing else beside them, which no view reads, so no write wakes a read
+ * for nothing worth sparing.
+ */
+export const workspaceEnvironmentVariableSync = defineSyncTable(workspaceEnvironmentVariable, {
+  topics: [
+    { kind: TOPIC.WORKSPACE_ENVIRONMENT, column: workspaceEnvironmentVariable.organizationId },
+  ],
+});
+
+/**
  * A transcript's message, on its conversation's topic alone. Note that no
  * column is ignored and no wider topic is taken, because a journal is
  * rewritten in place on every streamed step: each write transaction
@@ -1103,6 +1118,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   memorySync,
   memoryRecallSync,
   installedSkillSync,
+  workspaceEnvironmentVariableSync,
   integrationInstallationSync,
   slackInstallationSync,
   slackChannelRepositorySync,

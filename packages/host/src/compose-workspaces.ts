@@ -42,6 +42,11 @@ import {
   type TasksWorkspaceTokenRepositoriesAnswer,
   type TasksWorkspaceTokenRepositorySetParams,
 } from "@repo/features/tasks-view";
+import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
+import type {
+  WorkspaceEnvironmentAnswer,
+  WorkspaceVariablesSaveRequest,
+} from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
@@ -116,6 +121,10 @@ import { FOLLOW_BACKOFF, LIVE_GONE, LiveBroken } from "./live-follow.js";
 import type { RunMode } from "./run-mode.js";
 import { type TokenRepositoryWrites, tokenRepositoryWrites } from "./token-repository-writes.js";
 import type { WindowFocus } from "./window-focus.js";
+import {
+  type EnvironmentWritten,
+  workspaceEnvironmentReads,
+} from "./workspace-environment-follow.js";
 import {
   heldWorkspaceIntegrations,
   sentryDisconnect,
@@ -913,6 +922,7 @@ interface WorkspaceParts {
   readonly tokens: Effect.Success<ReturnType<typeof workspaceTokenRepositories>>;
   readonly integrated: Effect.Success<ReturnType<typeof workspaceIntegrations>>;
   readonly sandbox: Effect.Success<ReturnType<typeof workspaceSandboxPart>>;
+  readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
 }
 
 function workspaceWritten(
@@ -1389,8 +1399,51 @@ function workspaceAsked<Answer>(
   });
 }
 
+/** Each workspace's environment variables the windows hold, followed and kept behind Instant surfaces. */
+function workspaceEnvironment(reach: WorkspacesReach) {
+  const { dependencies, gate } = reach;
+  const { kernel, client } = dependencies;
+
+  return workspaceEnvironmentReads({
+    gate,
+    seal: (workspaceId) =>
+      workspaceSeal(reach, (userId, poll, after) =>
+        client.workspaces.liveRead(
+          WORKSPACE_ENVIRONMENT_READ,
+          { userId, workspaceId },
+          poll ? { after } : undefined,
+        ),
+      ),
+    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_ENVIRONMENT_FOLLOW),
+    pool: dependencies.pool,
+    held: dependencies.held,
+    instant: dependencies.instant,
+  });
+}
+
+/** A variables write's answer as the pool reads it: the variables as the service then held them, or the call's refusal. */
+function environmentWritten(
+  result: WorkspaceCallResult<WorkspaceEnvironmentAnswer>,
+): EnvironmentWritten<WorkspaceCallResult<WorkspaceEnvironmentAnswer>> {
+  return result.ok ? { answer: result, environment: result.answer } : { refused: result };
+}
+
+/** The window's answer of a variables write drawn at once: the variables as the service held them, or its refusal in the app's words. */
+function environmentAnswered(
+  result: WorkspaceCallResult<WorkspaceEnvironmentAnswer>,
+): Effect.Effect<WorkspaceEnvironmentAnswer, ActRefused> {
+  return result.ok ? Effect.succeed(result.answer) : workspaceRefused(result.failure, result.cause);
+}
+
+/**
+ * The environment's acts. Behind Instant surfaces in the workspace, a save
+ * and a delete are pool writes drawn over its followed variables at once
+ * and taken back on a refusal (`workspaceEnvironmentReads`); otherwise each
+ * waits on the service as it always did.
+ */
 function workspaceEnvironmentActs(
   reach: WorkspacesReach,
+  { environment }: WorkspaceParts,
 ): Pick<
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_ENVIRONMENT_LIST"
@@ -1398,7 +1451,43 @@ function workspaceEnvironmentActs(
   | "WORKSPACE_ENVIRONMENT_SAVE"
   | "WORKSPACE_ENVIRONMENT_DELETE"
 > {
-  const { client } = reach.dependencies;
+  const { dependencies, served, gate } = reach;
+  const { client } = dependencies;
+  const instant = (workspaceId: string) => dependencies.instant?.(workspaceId) === true;
+
+  const sent = (
+    call: Effect.Effect<
+      WorkspaceCallResult<WorkspaceEnvironmentAnswer>,
+      never,
+      HttpClient.HttpClient
+    >,
+  ) =>
+    gate()
+      ? Effect.map(served(call), environmentWritten)
+      : Effect.succeed(environmentWritten({ ok: false, failure: WORKSPACE_UNANSWERED.failure }));
+
+  // Note that who saves is read as it is asked, so the variables drawn at once name them as the service will.
+  const savedAtOnce = declaredWrite(
+    dependencies.pool,
+    environment.saved((request) => sent(client.workspaces.saveVariables(request))),
+    {
+      read: (request: WorkspaceVariablesSaveRequest) =>
+        Effect.sync(() => ({
+          ...request,
+          askedAt: dependencies.kernel.now(),
+          by: dependencies.member(),
+        })),
+      answered: environmentAnswered,
+    },
+  );
+
+  const deletedAtOnce = declaredWrite(
+    dependencies.pool,
+    environment.deleted(({ workspaceId, name }) =>
+      sent(client.workspaces.deleteVariable(workspaceId, name)),
+    ),
+    { answered: environmentAnswered },
+  );
 
   return {
     WORKSPACE_ENVIRONMENT_LIST: ({ workspaceId }) =>
@@ -1406,9 +1495,17 @@ function workspaceEnvironmentActs(
     WORKSPACE_ENVIRONMENT_PUT: ({ workspaceId, name, value }) =>
       workspaceAsked(reach, client.workspaces.putVariable(workspaceId, name, value)),
     WORKSPACE_ENVIRONMENT_SAVE: (request) =>
-      workspaceAsked(reach, client.workspaces.saveVariables(request)),
-    WORKSPACE_ENVIRONMENT_DELETE: ({ workspaceId, name }) =>
-      workspaceAsked(reach, client.workspaces.deleteVariable(workspaceId, name)),
+      Effect.suspend(() =>
+        instant(request.workspaceId)
+          ? savedAtOnce(request)
+          : workspaceAsked(reach, client.workspaces.saveVariables(request)),
+      ),
+    WORKSPACE_ENVIRONMENT_DELETE: (asked) =>
+      Effect.suspend(() =>
+        instant(asked.workspaceId)
+          ? deletedAtOnce(asked)
+          : workspaceAsked(reach, client.workspaces.deleteVariable(asked.workspaceId, asked.name)),
+      ),
   };
 }
 
@@ -1568,6 +1665,7 @@ function workspaceFollowActs({
   tokens,
   integrated,
   sandbox,
+  environment,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations, slackChannels } = integrated;
@@ -1585,6 +1683,10 @@ function workspaceFollowActs({
     WORKSPACE_INTEGRATIONS_FOLLOW: {
       hold: ({ workspaceId }) => integrations.hold(workspaceId),
       retry: ({ workspaceId }) => integrations.retry(workspaceId),
+    },
+    WORKSPACE_ENVIRONMENT_FOLLOW: {
+      hold: ({ workspaceId }) => environment.held.hold(workspaceId),
+      retry: ({ workspaceId }) => environment.held.retry(workspaceId),
     },
     WORKSPACE_SLACK_CHANNELS_FOLLOW: {
       hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
@@ -1623,8 +1725,9 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const tokens = yield* workspaceTokenRepositories(reach);
   const integrated = yield* workspaceIntegrations(reach);
   const sandbox = yield* workspaceSandboxPart(reach);
+  const environment = yield* workspaceEnvironment(reach);
   const github = yield* githubStanding(reach);
-  const parts: WorkspaceParts = { list, people, tokens, integrated, sandbox };
+  const parts: WorkspaceParts = { list, people, tokens, integrated, sandbox, environment };
 
   const methods: HostMethodTable = {
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
@@ -1645,7 +1748,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspacePeopleActs(reach, parts),
       ...workspaceConnectionActs(reach, parts),
       ...workspaceSettingActs(reach, parts),
-      ...workspaceEnvironmentActs(reach),
+      ...workspaceEnvironmentActs(reach, parts),
       ...workspaceSandboxActs(reach, parts),
       ...workspaceBillingActs(reach),
       ...workspaceMachinesActs(reach),
@@ -1665,6 +1768,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.integrations.open;
       yield* integrated.slackChannels.open;
       yield* sandbox.open;
+      yield* environment.held.open;
 
       if (!gate()) return;
       yield* list.followed;
@@ -1682,6 +1786,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* integrated.integrations.end;
       yield* integrated.slackChannels.end;
       yield* sandbox.end;
+      yield* environment.held.end;
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;
