@@ -129,7 +129,16 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+# Note that the sheet's comment is told from the page's Comments row behind
+# the sheet, which bears the same words, by being the last match, since the
+# sheet is drawn after the page: the bare words matched the page's row, and
+# the press landed on the sheet's picture over it, whose own menu opened (run
+# 46871980527, iPhone, both themes). Its place beside the sheet's Close tells
+# nothing, since the Duo's Close stands at the sheet's right and an iPad's
+# centered sheet leaves the page's row right of it (run 46965723820).
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - assertVisible: "Copy link"
 - assertVisible: "Edit"
 - assertVisible: "Delete thread"
@@ -141,7 +150,9 @@ env:
 - takeScreenshot: comment-editing
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - tapOn: "Delete thread"
 - assertVisible: "Delete this thread?"
 - waitForAnimationToEnd
@@ -157,7 +168,9 @@ env:
 # draws as it draws this one.
 - tapOn: "Close"
 - waitForAnimationToEnd
-- longPressOn: "Should an owner be able to resend an expired invite from this page?"
+- longPressOn:
+    text: "Should an owner be able to resend an expired invite from this page?"
+    index: -1
 - tapOn: "Resolve"
 - waitForAnimationToEnd
 - assertNotVisible: "Should an owner be able to resend an expired invite from this page?"
