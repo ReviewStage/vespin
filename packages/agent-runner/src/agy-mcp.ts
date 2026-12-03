@@ -34,7 +34,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { MCP_SERVER, type McpServer } from "./mcp-servers.js";
+import { MCP_SERVER, MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -72,6 +72,16 @@ const decodeConfig = Schema.decodeUnknownOption(
 export interface RelayCommand {
   readonly command: string;
   readonly script: string;
+}
+
+/** How long the relay, once agy's side closes, waits on calls under way: agy's own bound on one call. */
+const SHUTDOWN_WAIT_MS = MCP_TOOL_TIMEOUT_SECONDS * 1000;
+
+/** The calls under way settled, or the wait past which agy would have given up on them anyway. */
+function settledWithin(inFlight: ReadonlySet<Promise<void>>): Promise<void> {
+  const bound = new Promise<void>((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref());
+
+  return Promise.race([Promise.allSettled([...inFlight]).then(() => undefined), bound]);
 }
 
 /** The service's MCP endpoint through the MCP SDK's own HTTP transport, under the bearer. */
@@ -205,13 +215,13 @@ export function runAgyMcpRelay(
 
     // Note that the relay ends however agy's side closes, once every call under way has its answer written.
     local.onclose = () => {
-      void Promise.allSettled([...inFlight])
+      void settledWithin(inFlight)
         .then(() => remote.close())
         .finally(() => resume(Effect.void));
     };
 
     io.stdin.once("end", () => {
-      void Promise.allSettled([...inFlight]).then(() => local.close());
+      void settledWithin(inFlight).then(() => local.close());
     });
 
     void remote.start().then(() => local.start());
