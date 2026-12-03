@@ -747,6 +747,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Takes the keyboard where the field opens, once for each opening told: at the words' start, or where a press on the words as read landed. Note that it is laid after the props told with it, the words among them, have been taken, and once the field stands in a window.
   func open(_ opening: OpeningRecord?) {
+    probe("open nonce=\(opening?.nonce ?? -1) held=\(openedNonce) start=\(opening?.start ?? false) line=\(opening?.line ?? -1) x=\(opening?.x ?? -1) y=\(opening?.y ?? -1)")
     guard let opening, opening.nonce != openedNonce else { return }
     openedNonce = opening.nonce
 
@@ -821,6 +822,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     textView.frame = bounds
     // Note that a field grown to its words keeps the caret's line in sight as it grows around it, because a press opens the field at words low on the page before its height, and each picture's size, reaches the page: the caret's line was revealed in a field still short, then pushed below the keyboard as it grew. The page lays out the new height first, so the caret is brought back once this layout ends.
     let resized = bounds.height != laidHeight
+    if resized { probe("resized from=\(laidHeight)") }
     laidHeight = bounds.height
     if resized, fitsWords, textView.isFirstResponder {
       DispatchQueue.main.async { [weak self] in self?.keepCaretClear() }
@@ -891,6 +893,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     let height = wordsHeight()
     if let toldHeight, abs(toldHeight - height) < 1 { return }
     toldHeight = height
+    probe("told height=\(height)")
     onHeight(["height": height])
   }
 
@@ -1004,12 +1007,15 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   func focus() {
+    probe("focus enter")
     guard window != nil else {
+      probe("focus deferred")
       focusWhenShown = { [weak self] in self?.focus() }
       return
     }
 
-    textView.becomeFirstResponder()
+    let took = textView.becomeFirstResponder()
+    probe("focus became=\(took)")
     revealCaret()
   }
 
@@ -1019,6 +1025,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     pageScrolled = holdingScrollView().map { page in
       page.observe(\.contentOffset) { [weak self] _, _ in self?.media.reckonNear() }
     }
+    probe("moved to window")
     guard window != nil else { return }
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
     toldHeight = nil
@@ -1029,6 +1036,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// Lays a focus asked for before the field could take it, once the field stands in a window at its width.
   private func takeWaitingFocus() {
     guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
+    probe("waiting focus taken")
     focusWhenShown = nil
     DispatchQueue.main.async(execute: focus)
   }
@@ -1040,14 +1048,17 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     DispatchQueue.main.async { [weak self] in
       guard let self, let page = self.holdingScrollView(), let end = self.textView.selectedTextRange?.end else { return }
       let caret = self.textView.convert(self.textView.caretRect(for: end), to: page)
+      self.probe("reveal caret=\(NSStringFromCGRect(caret))")
       page.scrollRectToVisible(caret.insetBy(dx: 0, dy: -DocumentSpace.caretReveal), animated: true)
     }
   }
 
   /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
   func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
+    probe("focusAt enter line=\(index) x=\(x) y=\(y)")
     // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
     guard window != nil, bounds.width > 0 else {
+      probe("focusAt deferred")
       focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
       return
     }
@@ -1061,14 +1072,17 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
 
     guard let start = textView.position(from: textView.beginningOfDocument, offset: min(location, string.length)) else {
-      textView.becomeFirstResponder()
+      let took = textView.becomeFirstResponder()
+      probe("focusAt no start became=\(took)")
       return
     }
 
     let top = textView.caretRect(for: start).minY
     let point = CGPoint(x: textView.textContainerInset.left + x, y: top + y)
     let landed = textView.closestPosition(to: point) ?? start
-    textView.becomeFirstResponder()
+    probe("focusAt location=\(location) top=\(top) landed=\(textView.offset(from: textView.beginningOfDocument, to: landed))")
+    let took = textView.becomeFirstResponder()
+    probe("focusAt became=\(took)")
     textView.selectedRange = NSRange(location: textView.offset(from: textView.beginningOfDocument, to: landed), length: 0)
     revealCaret()
   }
@@ -1127,11 +1141,36 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
+    probe("began editing")
     onFocusChange(["focused": true])
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
+    probe("ended editing")
     onFocusChange(["focused": false])
+  }
+
+  /// PROBE (STAG-10720), removed before merge: the field's focus path, written to the device's log with where the field stands.
+  private func probe(_ what: String) {
+    var view: UIView? = textView
+    var hidden = ""
+    while let current = view {
+      if current.isHidden || current.alpha < 0.01 || !current.isUserInteractionEnabled {
+        hidden += " \(type(of: current))(h=\(current.isHidden) a=\(current.alpha) i=\(current.isUserInteractionEnabled))"
+      }
+      view = current.superview
+    }
+    let pick = NSSelectorFromString("firstResponder")
+    var first = "none"
+    if let window, window.responds(to: pick), let held = window.perform(pick)?.takeUnretainedValue() {
+      first = String(describing: type(of: held))
+    }
+    let placed = window.map { NSStringFromCGRect(convert(bounds, to: $0)) } ?? "nowindow"
+    let page = holdingScrollView()
+    let offset = page.map { "\($0.contentOffset.y)/\($0.contentSize.height)/\($0.bounds.height)" } ?? "nopage"
+    let key = window?.isKeyWindow ?? false
+    let line = "VespinFocus \(what) | placed=\(placed) bounds=\(NSStringFromCGRect(bounds)) key=\(key) length=\(textView.textStorage.length) selected=\(NSStringFromRange(textView.selectedRange)) isFirst=\(textView.isFirstResponder) can=\(textView.canBecomeFirstResponder) editable=\(textView.isEditable) first=\(first) page=\(offset) pending=\(focusWhenShown != nil) off=\(hidden)"
+    NSLog("%@", line)
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
