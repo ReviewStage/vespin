@@ -94,7 +94,7 @@ it.layer(getTestDB())("show_page", (it) => {
     Effect.gen(function* () {
       const task = yield* openTask;
       const { sandbox, reads } = sandboxWith({ [`${CHECKOUT}/.env`]: "TOKEN=secret" });
-      const agent = { ...task, sandbox };
+      const agent = { userId: task.userId, owner: taskPageOwner(task.taskId), sandbox };
 
       assert.deepEqual(
         yield* show(agent, { title: "Funnel", path: ".env" }, task.agent),
@@ -118,7 +118,7 @@ it.layer(getTestDB())("show_page", (it) => {
         yield* show(
           {
             userId: other.userId,
-            taskId: task.taskId,
+            owner: taskPageOwner(task.taskId),
             sandbox: sandboxWith({ [`${CHECKOUT}/funnel.html`]: FUNNEL }).sandbox,
           },
           { title: "Funnel", path: "funnel.html" },

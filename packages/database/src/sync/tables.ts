@@ -810,13 +810,15 @@ export const descriptionRevisionSync = defineSyncTable(descriptionRevision, {
 
 /**
  * A version of a page an agent showed, on its task's topic, or, for a page
- * on no task, its agent's. A version is written once and never changed, so
- * no column of it is hot.
+ * a Manager showed in its chat, the Manager's, and on the topic of the agent
+ * that showed it. A version is written once and never changed, so no column
+ * of it is hot.
  */
 export const taskPageVersionSync = defineSyncTable(taskPageVersion, {
   topics: [
     { kind: TOPIC.TASK, column: taskPageVersion.taskId },
     { kind: TOPIC.AGENT, column: taskPageVersion.agentId },
+    { kind: TOPIC.AGENT, column: taskPageVersion.managerId },
   ],
 });
 

@@ -44,6 +44,7 @@ import {
   mentionLinksIn,
   placeholderLinksIn,
 } from "@repo/features/mention-link";
+import { PAGE_OWNER } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Option, Result } from "effect";
@@ -1022,9 +1023,13 @@ function keptOptionPage(
   return readPageById(agent.userId, pageId, version).pipe(
     Effect.map((found) => {
       if (Option.isNone(found)) return Result.fail(INBOX_REFUSAL.NO_PAGE);
-      const { taskId, page } = found.value;
+      const { owner, page } = found.value;
 
-      if (taskId !== agent.taskId) return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      if (owner.kind !== PAGE_OWNER.TASK || owner.taskId !== agent.taskId) {
+        return Result.fail(INBOX_REFUSAL.NO_PAGE);
+      }
+
+      const { taskId } = owner;
 
       return Result.succeed({
         media: {

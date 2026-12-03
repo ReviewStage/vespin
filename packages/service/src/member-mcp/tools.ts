@@ -42,7 +42,7 @@
 import { randomUUID } from "node:crypto";
 import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { readAutomation } from "@repo/database/models/automation-store";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
@@ -120,7 +120,7 @@ import {
   type ModelProvider,
   modelChoiceSchema,
 } from "@repo/features/models-wire";
-import { READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { modelApiProviderSchema } from "@repo/features/provider-key-wire";
 import {
@@ -618,13 +618,19 @@ const readAsMember = <R, RRead>(
     return yield* read(memberCaller(member, workspace.value));
   });
 
-/** The workspace of the task a page stands on, as the member reaches it. */
+/** The workspace of the task or the Manager a page stands on, as the member reaches it. */
 const pageWorkspace = (userId: string, pageId: string) =>
-  Effect.flatMap(readPageById(userId, pageId, undefined), (found) =>
-    Option.isNone(found)
-      ? Effect.succeed(Option.none<string>())
-      : readTaskWorkspace(userId, found.value.taskId),
-  );
+  Effect.flatMap(readPageById(userId, pageId, undefined), (found) => {
+    if (Option.isNone(found)) return Effect.succeed(Option.none<string>());
+    const { owner } = found.value;
+
+    return owner.kind === PAGE_OWNER.TASK
+      ? readTaskWorkspace(userId, owner.taskId)
+      : Effect.map(
+          readAgent(userId, owner.managerId),
+          Option.map((agent) => agent.organizationId),
+        );
+  });
 
 /** Why a member's call naming a task by its key ran nowhere, in the call's own opening. */
 function keyWithoutWorkspaceRefusal(opening: string): string {

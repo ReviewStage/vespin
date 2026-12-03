@@ -53,6 +53,7 @@ const PLACEHOLDER_STANDING: AgentStanding = {
   agent: Option.none(),
   open: new Set([
     TOOL_GATE.TASK,
+    TOOL_GATE.PAGE_OWNER,
     TOOL_GATE.REPOSITORY,
     TOOL_GATE.SANDBOX,
     TOOL_GATE.INBOX,

@@ -1,20 +1,20 @@
 /**
- * pages.ts -- one task's pages, and one coding agent's own, which a released desktop still follows and which hold none now that every page stands on a task, bound: their one statement each, the tables they read, the topics that wake them, and who they admit.
+ * pages.ts -- one task's pages, and one Manager's, which it showed in its chat, bound: their one statement each, the tables they read, the topics that wake them, and who they admit.
  *
  * Each statement reads what `listPages` reads, under the same account and
- * rule of who may read it, the task's or the agent's, the instant in epoch
+ * rule of who may read it, the task's or the Manager's, the instant in epoch
  * milliseconds, so a task or an agent the account does not reach is no
  * rows. It reads no clock, as a live read must (`live-statement.ts`).
  *
- * A task's pages are woken by a page shown on the task, an agent's by a page
- * it shows and by the agent's own row, all of which name the task or the
- * agent, and either by what admits the reader to it.
+ * A task's pages are woken by a page shown on the task, a Manager's by a page
+ * it shows and by its own row, all of which name the task or the Manager,
+ * and either by what admits the reader to it.
  */
 
 import { queryBuilder } from "@repo/database/core/query";
 import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import { agentVisibleTo, taskReachedByJoin } from "@repo/database/models/workspace-store";
+import { agentReachableBy, taskReachedByJoin } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { member } from "@repo/database/schemas/auth";
 import { task } from "@repo/database/schemas/task";
@@ -28,8 +28,9 @@ import {
   taskPageVersionSync,
   taskSync,
 } from "@repo/database/sync/tables";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
@@ -56,17 +57,17 @@ function taskPagesNewest(userId: string, taskId: string) {
     .as("newest");
 }
 
-/** Each page the coding agent showed on no task by its newest version, under the agent's rule of who may read it: none, since every page stands on a task, kept for a released desktop that asks. */
+/** Each page the Manager showed in its chat by its newest version, under the Manager's rule of who may read it, as its chat's. */
 function agentPagesNewest(userId: string, agentId: string) {
   return queryBuilder
     .selectDistinctOn([taskPageVersion.pageId], NEWEST_COLUMNS)
     .from(taskPageVersion)
-    .innerJoin(agentTable, eq(agentTable.id, taskPageVersion.agentId))
+    .innerJoin(agentTable, eq(agentTable.id, taskPageVersion.managerId))
     .where(
       and(
-        isNull(taskPageVersion.taskId),
-        eq(taskPageVersion.agentId, agentId),
-        agentVisibleTo(userId),
+        eq(taskPageVersion.managerId, agentId),
+        eq(agentTable.kind, AGENT_KIND.MANAGER),
+        agentReachableBy(userId),
       ),
     )
     .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))

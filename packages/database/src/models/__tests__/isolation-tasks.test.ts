@@ -34,6 +34,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
+  openManagerAgent,
   openWorkspace,
 } from "../../testing/index.js";
 import { createAgent, listWorkspaceAgents, readAgent } from "../agent-store.js";
@@ -51,7 +52,7 @@ import {
   setFollowerMachines,
 } from "../task-follower-store.js";
 import { agentIdOfTaskNumber, taskIdOfNumber, taskKeyOfAgent } from "../task-number-store.js";
-import { readPageById, writePage } from "../task-pages.js";
+import { listPages, readPageById, readPageVersion, writePage } from "../task-pages.js";
 import { deleteTaskSectionIn, listTaskSections, writeTaskSections } from "../task-section-store.js";
 import {
   beginTaskWork,
@@ -677,13 +678,13 @@ it.layer(getTestDB())(
 
             assert.deepEqual(
               [
-                newest.taskId,
+                newest.owner,
                 newest.page.version,
                 newest.page.title,
                 newest.page.html,
                 newest.newestVersion,
               ],
-              [task.id, 2, "Invites by week", "<h1>Two</h1>", 2],
+              [{ kind: PAGE_OWNER.TASK, taskId: task.id }, 2, "Invites by week", "<h1>Two</h1>", 2],
             );
             assert.deepEqual(
               [earlier.page.version, earlier.page.html, earlier.newestVersion],
@@ -692,6 +693,91 @@ it.layer(getTestDB())(
             assert.ok(Option.isNone(yield* readPageById(outsider, first.id, undefined)));
             assert.ok(Option.isNone(yield* readPageById(teammate, first.id, 3)));
             assert.ok(Option.isNone(yield* readPageById(teammate, randomUUID(), undefined)));
+          }),
+      );
+
+      it.effect(
+        "a Manager's page is written, revised, listed, and read by the members who reach the Manager, and an outsider reads and writes none of it",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const teammate = yield* openAccount;
+            const outsider = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            yield* joinWorkspace(workspace, teammate);
+            yield* openWorkspace(outsider);
+
+            const manager = yield* openManagerAgent(owner, workspace);
+            const onManager: PageOwner = { kind: PAGE_OWNER.MANAGER, managerId: manager.id };
+            const shower = shownByAgent(manager.id);
+
+            const first = Option.getOrThrow(
+              yield* writePage(owner, onManager, { title: "Plan", html: "<h1>One</h1>" }, shower),
+            );
+
+            yield* writePage(
+              owner,
+              onManager,
+              { pageId: first.id, title: "Plan, revised", html: "<h1>Two</h1>" },
+              shower,
+            );
+
+            const found = Option.getOrThrow(yield* readPageById(teammate, first.id, undefined));
+
+            assert.deepEqual(
+              [found.owner, found.page.version, found.page.html, found.newestVersion],
+              [onManager, 2, "<h1>Two</h1>", 2],
+            );
+            assert.deepEqual(
+              (yield* listPages(teammate, onManager)).map((line) => [line.id, line.version]),
+              [[first.id, 2]],
+            );
+            assert.ok(Option.isSome(yield* readPageVersion(teammate, onManager, first.id, 1)));
+
+            assert.ok(Option.isNone(yield* readPageById(outsider, first.id, undefined)));
+            assert.deepEqual(yield* listPages(outsider, onManager), []);
+            assert.ok(Option.isNone(yield* readPageVersion(outsider, onManager, first.id, 1)));
+
+            assert.ok(
+              Option.isNone(
+                yield* writePage(
+                  outsider,
+                  onManager,
+                  { pageId: first.id, title: "Mine", html: "<h1>Three</h1>" },
+                  shower,
+                ),
+              ),
+            );
+            assert.equal(
+              Option.getOrThrow(yield* readPageById(owner, first.id, undefined)).newestVersion,
+              2,
+            );
+          }),
+      );
+
+      it.effect(
+        "a page stands on a Manager alone, never on a coding agent named in its place",
+        () =>
+          Effect.gen(function* () {
+            const owner = yield* openAccount;
+            const workspace = yield* openWorkspace(owner);
+            const task = yield* createTask(owner, {
+              organizationId: workspace,
+              name: "Invitations",
+            });
+            const coder = yield* openAgent(owner, workspace, task.id);
+            const onCoder: PageOwner = { kind: PAGE_OWNER.MANAGER, managerId: coder };
+
+            assert.ok(
+              Option.isNone(
+                yield* writePage(
+                  owner,
+                  onCoder,
+                  { title: "Plan", html: "<h1>One</h1>" },
+                  shownByAgent(coder),
+                ),
+              ),
+            );
           }),
       );
     });

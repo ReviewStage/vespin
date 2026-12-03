@@ -38,7 +38,7 @@ import {
   DESCRIPTION_ATTACHMENT_STATUS,
   descriptionFileOfDataUrl,
 } from "@repo/features/description-attachment-wire";
-import { pageVersionNumberSchema, taskPageOwner } from "@repo/features/page-wire";
+import { PAGE_OWNER, pageVersionNumberSchema, taskPageOwner } from "@repo/features/page-wire";
 import {
   type TaskFileRequest,
   type TaskTreeRequest,
@@ -206,7 +206,10 @@ export function taskFilesProcedures(seams: TaskFilesProcedureSeams) {
       const pageId = yield* pathUuid(input.page);
 
       const read = yield* hostedStoreOrUnavailable(readPageById(context.userId, pageId, undefined));
-      const onTask = Option.filter(read, (each) => each.taskId === taskId);
+      const onTask = Option.filter(
+        read,
+        ({ owner }) => owner.kind === PAGE_OWNER.TASK && owner.taskId === taskId,
+      );
 
       return { page: (yield* found(onTask)).page };
     }),

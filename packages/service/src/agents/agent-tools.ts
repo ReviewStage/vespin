@@ -89,7 +89,7 @@ import {
   type ModelChoice,
   modelChoiceSchema,
 } from "@repo/features/models-wire";
-import { READ_PAGE_VERSION } from "@repo/features/page-wire";
+import { PAGE_OWNER, READ_PAGE_VERSION } from "@repo/features/page-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import {
@@ -3422,10 +3422,12 @@ function pageCut(html: string): PageCut {
   return { html: cut.text, leftOutChars: cut.leftOutChars };
 }
 
-interface PageStanding {
-  readonly task: { readonly id: string; readonly name: string | null };
-  readonly isYourTask: boolean;
-}
+type PageStanding =
+  | {
+      readonly task: { readonly id: string; readonly name: string | null };
+      readonly isYourTask: boolean;
+    }
+  | { readonly managerId: string };
 
 const pageStandingOf = (caller: AgentCaller, taskId: string) =>
   Effect.gen(function* () {
@@ -3444,6 +3446,20 @@ const pageStandingOf = (caller: AgentCaller, taskId: string) =>
       isYourTask: taskId === callerTask(caller),
     });
   });
+
+/**
+ * A Manager's page as the caller may read it: the member who reaches the
+ * Manager, or the Manager itself, never another agent, whose transcript its
+ * starter's teammates may read though they could not open the Manager.
+ */
+function managerPageStandingOf(
+  caller: AgentCaller,
+  managerId: string,
+): Option.Option<PageStanding> {
+  const agent = callerAgent(caller);
+
+  return agent === undefined || agent.id === managerId ? Option.some({ managerId }) : Option.none();
+}
 
 export function runReadPage(
   call: AgentReadCall,
@@ -3475,8 +3491,12 @@ export function runReadPage(
       );
 
       if (Option.isNone(found)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
-      const { taskId, page, newestVersion } = found.value;
-      const standing = yield* pageStandingOf(caller, taskId);
+      const { owner, page, newestVersion } = found.value;
+
+      const standing =
+        owner.kind === PAGE_OWNER.TASK
+          ? yield* pageStandingOf(caller, owner.taskId)
+          : managerPageStandingOf(caller, owner.managerId);
 
       if (Option.isNone(standing)) return agentToolRejected(READ_PAGE_REFUSAL.NO_PAGE);
       const cut = pageCut(page.html);

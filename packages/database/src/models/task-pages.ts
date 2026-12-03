@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   PAGE_OWNER,
   PAGE_SHOWER,
@@ -10,37 +11,43 @@ import {
   pageShowerSchema,
   pageWriteSchema,
 } from "@repo/features/page-wire";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, or, type SQL } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, queryBuilder } from "../core/query.js";
+import { agentTable } from "../schemas/agent.js";
 import { task } from "../schemas/task.js";
 import { taskPageVersion } from "../schemas/task-page.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
-import { reachableTask, taskReachableBy } from "./workspace-store.js";
+import { agentReachableBy, reachableTask, taskReachableBy } from "./workspace-store.js";
 
 /**
- * task-pages.ts -- the pages shown on a task: write a page or its next version as who showed it, list a task's pages, and read one version, by its task or by the page's id alone.
+ * task-pages.ts -- the pages shown on a task or by a Manager: write a page or its next version as who showed it, list an owner's pages, and read one version, by its owner or by the page's id alone.
  *
- * A page stands on a task, whose pages any agent on it and the brain write.
- * A write is a page's next version, taken under
- * the task row's own lock, so two writes of one page never take one number
- * and a task deleted meanwhile reads as gone rather than written back into
- * being. Every statement names the account beside the task and gates on the
- * task's rule of who may read it (`taskReachableBy`), so a member reads and
+ * A page stands on a task, whose pages any agent on it and the brain write,
+ * or on a Manager, which stands on no task and shows its pages in its chat.
+ * A write is a page's next version, taken under the owner row's own lock, so
+ * two writes of one page never take one number and an owner deleted
+ * meanwhile reads as gone rather than written back into being. Every
+ * statement names the account beside the owner and gates on the owner's rule
+ * of who may read it: a task's (`taskReachableBy`), so a member reads and
  * writes the pages a teammate's agent wrote, and a task the account does not
- * reach reads and writes as no task, exactly as in `task-store.ts`. A
+ * reach reads and writes as no task, exactly as in `task-store.ts`; a
+ * Manager's as its chat's (`agentReachableBy`), so a Manager's pages are read
+ * by exactly the members who may open it. A
  * version a coding agent showed names it in `agent_id`. A write is read against the
  * wire's own bounds before it touches a row, so nothing is stored that the
  * desktop could not read back. Pages written in the same millisecond list in
  * no particular order between them.
  */
 
-const OwnerKeySchema = Schema.Struct({
-  userId: Schema.String,
-  owner: Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
-});
+const PageOwnerSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.MANAGER), managerId: Schema.String }),
+]);
+
+const OwnerKeySchema = Schema.Struct({ userId: Schema.String, owner: PageOwnerSchema });
 
 const PageLineRowSchema = Schema.Struct({
   pageId: Schema.String,
@@ -58,9 +65,16 @@ const PAGE_LINE_COLUMNS = {
   shownBy: taskPageVersion.shownBy,
 };
 
-/** The versions that stand on the owner, by its task's column. */
+/** The versions that stand on the owner, by its column. */
 function ownedBy(owner: PageOwner): SQL {
-  return eq(taskPageVersion.taskId, owner.taskId);
+  return owner.kind === PAGE_OWNER.TASK
+    ? eq(taskPageVersion.taskId, owner.taskId)
+    : eq(taskPageVersion.managerId, owner.managerId);
+}
+
+/** The condition that the Manager row a statement reads is one the account reaches, as its chat is read. */
+function managerReachableBy(userId: string): SQL {
+  return and(eq(agentTable.kind, AGENT_KIND.MANAGER), agentReachableBy(userId)) as SQL;
 }
 
 /** The task's id under its row's lock until the transaction ends; nothing where the account reaches no such task. */
@@ -72,6 +86,50 @@ const lockTask = SqlSchema.findOneOption({
       db.select({ id: task.id }).from(task).where(reachableTask(userId, taskId)).for("update"),
     ),
 });
+
+/** The Manager's id under its row's lock until the transaction ends, as a write to its chat takes it; nothing where the account reaches no such Manager. */
+const lockManager = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, managerId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, managerId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(and(eq(agentTable.id, managerId), managerReachableBy(userId)))
+        .for("no key update", { of: agentTable }),
+    ),
+});
+
+/** The owner's row under its lock, as `lockTask` or `lockManager` takes it. */
+function lockOwner(userId: string, owner: PageOwner) {
+  return owner.kind === PAGE_OWNER.TASK
+    ? lockTask({ userId, taskId: owner.taskId })
+    : lockManager({ userId, managerId: owner.managerId });
+}
+
+/**
+ * The condition that the version a statement reads stands on an owner the
+ * account reaches: a task by the task's rule of who may read it, or a
+ * Manager by its chat's.
+ */
+function reachedBy(userId: string): SQL {
+  const onTask = exists(
+    queryBuilder
+      .select({ one: task.id })
+      .from(task)
+      .where(and(eq(task.id, taskPageVersion.taskId), taskReachableBy(userId))),
+  );
+
+  const onManager = exists(
+    queryBuilder
+      .select({ one: agentTable.id })
+      .from(agentTable)
+      .where(and(eq(agentTable.id, taskPageVersion.managerId), managerReachableBy(userId))),
+  );
+
+  return or(onTask, onManager) as SQL;
+}
 
 /** The newest version's number of one page of the owner; nothing where the owner has no such page. */
 const findNewestVersion = SqlSchema.findOneOption({
@@ -90,7 +148,8 @@ const findNewestVersion = SqlSchema.findOneOption({
 
 const insertVersion = SqlSchema.findOne({
   Request: Schema.Struct({
-    taskId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    managerId: Schema.NullOr(Schema.String),
     agentId: Schema.NullOr(Schema.String),
     pageId: Schema.String,
     version: Schema.Number,
@@ -113,8 +172,7 @@ const findPageLines = SqlSchema.findAll({
     const newest = queryBuilder
       .selectDistinctOn([taskPageVersion.pageId], PAGE_LINE_COLUMNS)
       .from(taskPageVersion)
-      .innerJoin(task, eq(task.id, taskPageVersion.taskId))
-      .where(and(ownedBy(owner), taskReachableBy(userId)))
+      .where(and(ownedBy(owner), reachedBy(userId)))
       .orderBy(taskPageVersion.pageId, desc(taskPageVersion.version))
       .as("newest");
 
@@ -134,11 +192,10 @@ const findVersion = SqlSchema.findOneOption({
       db
         .select({ ...PAGE_LINE_COLUMNS, html: taskPageVersion.html })
         .from(taskPageVersion)
-        .innerJoin(task, eq(task.id, taskPageVersion.taskId))
         .where(
           and(
             ownedBy(owner),
-            taskReachableBy(userId),
+            reachedBy(userId),
             eq(taskPageVersion.pageId, pageId),
             eq(taskPageVersion.version, version),
           ),
@@ -147,7 +204,7 @@ const findVersion = SqlSchema.findOneOption({
     ),
 });
 
-/** A version of a page found by the page's id alone, its newest where none is named, with the task it stands on, gated on the task's rule of who may read it. */
+/** A version of a page found by the page's id alone, its newest where none is named, with the owner it stands on, gated on the owner's rule of who may read it. */
 const findPageById = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -157,7 +214,8 @@ const findPageById = SqlSchema.findOneOption({
   Result: Schema.Struct({
     ...PageLineRowSchema.fields,
     html: Schema.String,
-    taskId: Schema.String,
+    taskId: Schema.NullOr(Schema.String),
+    managerId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, pageId, version }) =>
     Database.use((db) =>
@@ -166,13 +224,13 @@ const findPageById = SqlSchema.findOneOption({
           ...PAGE_LINE_COLUMNS,
           html: taskPageVersion.html,
           taskId: taskPageVersion.taskId,
+          managerId: taskPageVersion.managerId,
         })
         .from(taskPageVersion)
-        .innerJoin(task, eq(task.id, taskPageVersion.taskId))
         .where(
           and(
             eq(taskPageVersion.pageId, pageId),
-            taskReachableBy(userId),
+            reachedBy(userId),
             version === null ? undefined : eq(taskPageVersion.version, version),
           ),
         )
@@ -213,7 +271,7 @@ export function writePage(
     client.withTransaction(
       Effect.gen(function* () {
         const admitted = yield* Schema.decodeUnknownEffect(pageWriteSchema)(write);
-        const locked = yield* lockTask({ userId, taskId: owner.taskId });
+        const locked = yield* lockOwner(userId, owner);
 
         if (Option.isNone(locked)) return Option.none<PageLine>();
 
@@ -227,7 +285,8 @@ export function writePage(
 
         // An insert that returned no row is the database breaking its own contract, not an outcome.
         const row = yield* insertVersion({
-          taskId: owner.taskId,
+          taskId: owner.kind === PAGE_OWNER.TASK ? owner.taskId : null,
+          managerId: owner.kind === PAGE_OWNER.MANAGER ? owner.managerId : null,
           agentId: agentOf(shownBy),
           pageId: admitted.pageId ?? randomUUID(),
           version: newest.value.version + 1,
@@ -261,17 +320,29 @@ export function readPageVersion(
   );
 }
 
-/** A page read by its id alone: the task it stands on, the version asked for, and the newest version there is. */
+/** A page read by its id alone: the owner it stands on, the version asked for, and the newest version there is. */
 export interface FoundPage {
-  readonly taskId: string;
+  readonly owner: PageOwner;
   readonly page: PageVersion;
   readonly newestVersion: number;
 }
 
+/** The owner a version's row names, its task or its Manager; exactly one stands (`task_page_version_owner`). */
+function ownerOfRow(row: {
+  readonly taskId: string | null;
+  readonly managerId: string | null;
+}): Option.Option<PageOwner> {
+  if (row.taskId !== null) return Option.some({ kind: PAGE_OWNER.TASK, taskId: row.taskId });
+
+  return row.managerId === null
+    ? Option.none()
+    : Option.some({ kind: PAGE_OWNER.MANAGER, managerId: row.managerId });
+}
+
 /**
  * One version of the page by the page's id alone, the newest where none is
- * named, with the task it stands on and its newest version; nothing where
- * the account reaches no task holding such a page or version.
+ * named, with the owner it stands on and its newest version; nothing where
+ * the account reaches no owner holding such a page or version.
  */
 export function readPageById(
   userId: string,
@@ -282,11 +353,14 @@ export function readPageById(
     const found = yield* findPageById({ userId, pageId, version: version ?? null });
 
     if (Option.isNone(found)) return Option.none();
-    const { taskId, html, ...line } = found.value;
-    const newest = yield* findNewestVersion({ owner: { kind: PAGE_OWNER.TASK, taskId }, pageId });
+    const { taskId, managerId, html, ...line } = found.value;
+    const owner = ownerOfRow({ taskId, managerId });
+
+    if (Option.isNone(owner)) return Option.none();
+    const newest = yield* findNewestVersion({ owner: owner.value, pageId });
 
     return Option.some({
-      taskId,
+      owner: owner.value,
       page: { ...lineOf(line), html },
       newestVersion: Option.match(newest, {
         onNone: () => line.version,

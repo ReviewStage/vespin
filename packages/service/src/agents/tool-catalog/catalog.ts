@@ -32,7 +32,7 @@ import {
   REPLY_TO_COMMENT_TOOL,
   UPDATE_COMMENT_TOOL,
 } from "../../tasks/comment-tools.js";
-import { CODER_SHOW_PAGE_TOOL } from "../../tasks/page-tool.js";
+import { CODER_SHOW_PAGE_TOOL, showPageToolOf } from "../../tasks/page-tool.js";
 import {
   LOOK_AT_PICTURE_TOOL,
   lookNamedOnly,
@@ -517,8 +517,13 @@ const CATALOG = [
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
-    (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
-    { ...LOADED, gates: [TOOL_GATE.TASK] },
+    (admitted, input, { sandbox, standing, callKey }) =>
+      runAgentShowPage(admitted, input, sandbox, { agent: standing.agent, callKey }),
+    {
+      ...LOADED,
+      gates: [TOOL_GATE.PAGE_OWNER],
+      variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
+    },
   ),
   agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
   agentTool(START_AGENT_TOOL, runStartAgent, LOADED),

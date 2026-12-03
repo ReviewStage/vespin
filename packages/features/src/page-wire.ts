@@ -106,24 +106,47 @@ export type PageVersion = typeof pageVersionSchema.Type;
 
 export const taskPageVersionAnswerSchema = EffectSchema.Struct({ page: pageVersionSchema });
 
-/** What a page stands on: the task it was shown on. */
+/** What a page stands on: the task it was shown on, or the Manager that showed it in its chat. */
 export const PAGE_OWNER = {
   TASK: "task",
+  MANAGER: "manager",
 } as const;
 
 /**
  * What a page stands on, by its id: a task, whose pages every agent on it
- * and the app show and revise. Its rule of who may read the page is the
- * task's.
+ * and the app show and revise, or a Manager, which stands on no task and
+ * shows its pages in its chat. Its rule of who may read the page is the
+ * owner's.
  */
-export type PageOwner = { readonly kind: typeof PAGE_OWNER.TASK; readonly taskId: string };
+export type PageOwner =
+  | { readonly kind: typeof PAGE_OWNER.TASK; readonly taskId: string }
+  | { readonly kind: typeof PAGE_OWNER.MANAGER; readonly managerId: string };
 
 /** The task as what its pages stand on. */
 export function taskPageOwner(taskId: string): PageOwner {
   return { kind: PAGE_OWNER.TASK, taskId };
 }
 
-/** What a reader names a page's task by as it crosses to the window, as a frame's address and a page's link name it. */
-export const pagePlaceSchema = EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString });
+/**
+ * What a reader names a page's owner by as it crosses to the window: a
+ * task, or a Manager, by its id alone, the field naming which, as a frame's
+ * address and a page's link name it.
+ */
+export const pagePlaceSchema = EffectSchema.Union([
+  EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString }),
+  EffectSchema.Struct({ managerId: EffectSchema.NonEmptyString }),
+]);
 
 export type PagePlace = typeof pagePlaceSchema.Type;
+
+/** The owner a reader's place names. */
+export function pageOwnerOfPlace(place: PagePlace): PageOwner {
+  return "taskId" in place
+    ? { kind: PAGE_OWNER.TASK, taskId: place.taskId }
+    : { kind: PAGE_OWNER.MANAGER, managerId: place.managerId };
+}
+
+/** The place a reader names an owner's pages by. */
+export function pagePlaceOfOwner(owner: PageOwner): PagePlace {
+  return owner.kind === PAGE_OWNER.TASK ? { taskId: owner.taskId } : { managerId: owner.managerId };
+}

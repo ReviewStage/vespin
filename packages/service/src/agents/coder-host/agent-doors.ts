@@ -13,7 +13,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
-  agentTaskId,
   hasRepository,
   readAgentHeaderOfConversation,
   readAgentOfConversation,
@@ -23,7 +22,7 @@ import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import type { InboxAttachmentRef } from "@repo/features/inbox-attachment-link";
-import { PAGE_SHOWER } from "@repo/features/page-wire";
+import { PAGE_OWNER, PAGE_SHOWER, type PageOwner } from "@repo/features/page-wire";
 import { Effect, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import type { UnparsedWireValue, WireRecord } from "../../core.js";
@@ -351,24 +350,44 @@ export function runAgentComment(
   );
 }
 
-/** Runs one `show_page` call on the agent's task, a page's path read from its sandbox through the door given. */
+/**
+ * Runs one `show_page` call on the agent's task, or, for a Manager, which
+ * stands on none, on the Manager itself, a page's path read from its sandbox
+ * through the door given; where a Manager shows it in its own transcript, not
+ * a worker's, the page lands in its chat under the call's key.
+ */
 export function runAgentShowPage(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
+  shower: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentHeaderOfConversation(admitted);
 
     if (Result.isFailure(found)) return showPageRejected(found.failure);
-    const { id: agentId } = found.success;
+    const { id: agentId, taskId } = found.success;
 
-    // Note that the catalog refuses the call of an agent on no task at its `TASK` gate (`../tool-catalog/gates.ts`), so the agent read here stands on one.
-    const binding = {
-      userId: admitted.target.userId,
-      taskId: agentTaskId(found.success),
-      sandbox,
-    };
+    // Note that the catalog refuses the call of an agent on no task but a Manager at its `PAGE_OWNER` gate (`../tool-catalog/gates.ts`), so an agent read here on none is a Manager.
+    const owner: PageOwner =
+      taskId === null
+        ? { kind: PAGE_OWNER.MANAGER, managerId: agentId }
+        : { kind: PAGE_OWNER.TASK, taskId };
+
+    const ownChat = Option.filter(
+      shower.agent,
+      (agent) =>
+        agent.kind === AGENT_KIND.MANAGER &&
+        agent.id === agentId &&
+        agent.conversationId === admitted.target.conversationId,
+    );
+
+    const chat = Option.match(ownChat, {
+      onNone: () => undefined,
+      onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
+    });
+
+    const binding = { userId: admitted.target.userId, owner, sandbox, chat };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,

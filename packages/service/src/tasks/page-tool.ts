@@ -1,11 +1,15 @@
 import { posix } from "node:path";
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { Agent } from "@repo/database/models/agent-store";
 import { writePage } from "@repo/database/models/task-pages";
+import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
+import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
 import {
   PAGE_BOUNDS,
   PAGE_OWNER,
+  type PageOwner,
   type PageShower,
   type PageWrite,
   pageTitleSchema,
@@ -13,6 +17,7 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
+import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -36,7 +41,14 @@ import { logStoreFailure } from "../http/store-failure.js";
  * (`../agents/link-rule.ts`), and never the HTML, which the model wrote and
  * need not read again.
  *
- * Note that the account and the task the page stands on are the binding the
+ * A Manager stands on no task, so a page it shows stands on the Manager
+ * itself, read by whoever may open it, and where it shows the page in its own
+ * transcript, the page lands in its chat as a row of its own, as a set
+ * `show_media` shows does (`../agents/coder-host/show-media.ts`): the page's
+ * link alone, which the chat draws as the page's card, and which a client
+ * that knows no card draws as a link to it. The answer names that row's id.
+ *
+ * Note that the account and the owner the page stands on are the binding the
  * service built from the conversation, never an argument. Every outcome is a result the model reads, never a failure of the
  * call, and a refusal says how to mend the call.
  */
@@ -49,11 +61,18 @@ interface PageSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
 }
 
-/** Where a call's page is written: the account and the task that the service bound, and, for an agent with one, its sandbox, opened on first use. */
+/** The Manager whose chat a page it shows lands in, and the key its call runs under, which keys the page's row. */
+export interface ShowPageChat {
+  readonly manager: Agent;
+  readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
+}
+
+/** Where a call's page is written: the account and the owner that the service bound, for an agent with one its sandbox, opened on first use, and the chat the page lands in, where a Manager shows it in its own transcript. */
 export interface PageToolBinding {
   readonly userId: string;
-  readonly taskId: string;
+  readonly owner: PageOwner;
   readonly sandbox?: () => Promise<PageSandbox>;
+  readonly chat?: ShowPageChat | undefined;
 }
 
 /** Why a call showed nothing, in words the model can act on. */
@@ -67,6 +86,8 @@ export const SHOW_PAGE_REFUSAL = {
   NO_PAGE:
     "Not shown: this task has no page with that id. Leave `page` out to make a new page, or name one you showed on this task.",
   NO_TASK: "Not shown: this task no longer exists.",
+  NO_MANAGER_PAGE:
+    "Not shown: you have no page with that id. Leave `page` out to make a new page, or name one you showed.",
   UNAVAILABLE: "Not shown: the page could not be saved just now. The call may be made again.",
 } as const;
 
@@ -129,6 +150,23 @@ export const CODER_SHOW_PAGE_TOOL = {
     "replace that page with a new version rather than making another.",
   inputSchema: CODER_SHOW_PAGE_INPUT,
 } as const;
+
+/**
+ * The tool as a Manager is offered it: the coder's, but for where the page
+ * stands, since a Manager stands on no task and shows its pages in its chat.
+ */
+const MANAGER_SHOW_PAGE_TOOL = {
+  ...CODER_SHOW_PAGE_TOOL,
+  description: CODER_SHOW_PAGE_TOOL.description.replace(
+    "in your transcript, your task's,",
+    "in your chat, where it stands as a card that opens it,",
+  ),
+} as const;
+
+/** The tool as an agent is offered it: a Manager's where it is one, else the coder's. */
+export function showPageToolOf(manager: boolean) {
+  return manager ? MANAGER_SHOW_PAGE_TOOL : CODER_SHOW_PAGE_TOOL;
+}
 
 /** A call that showed nothing, and why. */
 export function showPageRejected(reason: string): WireRecord {
@@ -208,6 +246,45 @@ function htmlRefusal(html: string): string | undefined {
   return html.length > PAGE_BOUNDS.MAX_HTML_CHARS ? SHOW_PAGE_REFUSAL.TOO_LARGE : undefined;
 }
 
+/** Why a write that found nothing showed nothing: it named no page of the owner where it named one, else the owner is gone. */
+function writeRefusal(owner: PageOwner, page: string | undefined): string {
+  if (owner.kind === PAGE_OWNER.MANAGER) {
+    return page === undefined ? SHOW_PAGE_REFUSAL.UNAVAILABLE : SHOW_PAGE_REFUSAL.NO_MANAGER_PAGE;
+  }
+
+  return page === undefined ? SHOW_PAGE_REFUSAL.NO_TASK : SHOW_PAGE_REFUSAL.NO_PAGE;
+}
+
+/**
+ * The page written to the Manager's chat as a row of its own, before the
+ * call answers: its link alone, under its title, in the workspace the
+ * Manager stands in, so the chat draws it as the page's card. The row's
+ * id; nothing where it was not kept.
+ */
+function writeChatRow(
+  chat: ShowPageChat,
+  page: { readonly id: string; readonly title: string },
+): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const { manager } = chat;
+    const workspace = yield* workspaceOf(manager.userId, manager.organizationId);
+    const slug = Option.getOrUndefined(workspace)?.slug ?? manager.organizationId;
+
+    const target = linkOf(
+      { kind: LINK_DESTINATION.PAGE, agentId: manager.id, pageId: page.id },
+      slug,
+    );
+
+    const written = yield* writeManagerSaid(manager, {
+      clientKey: yield* chat.clientKey,
+      text: mentionMarkdownLink(page.title, target),
+      attachments: [],
+    });
+
+    return written.kind === MANAGER_SAID.KEPT ? Option.some(written.id) : Option.none();
+  });
+}
+
 /** One call of `show_page` on what the service bound the page to, by the agent that makes it, answered as the result the model reads. */
 export function runShowPage(
   binding: PageToolBinding,
@@ -231,29 +308,41 @@ export function runShowPage(
         ? { title, html: html.success }
         : { title, html: html.success, pageId: page };
 
-    const { userId, taskId } = binding;
+    const { userId, owner } = binding;
 
-    const written = yield* writePage(
-      userId,
-      { kind: PAGE_OWNER.TASK, taskId },
-      write,
-      shownBy,
-    ).pipe(Effect.tapError(logStoreFailure), Effect.option);
+    const written = yield* writePage(userId, owner, write, shownBy).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.option,
+    );
 
     if (Option.isNone(written)) return showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE);
 
-    if (Option.isNone(written.value)) {
-      // Note that a write that finds nothing names no such page where it named one, else no task.
-      return showPageRejected(
-        page === undefined ? SHOW_PAGE_REFUSAL.NO_TASK : SHOW_PAGE_REFUSAL.NO_PAGE,
-      );
-    }
-
+    if (Option.isNone(written.value)) return showPageRejected(writeRefusal(owner, page));
     const { id, version } = written.value.value;
 
-    return {
+    if (owner.kind === PAGE_OWNER.TASK) {
+      return {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        page: { id, version, taskId: owner.taskId },
+      } satisfies WireRecord;
+    }
+
+    const answer = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      page: { id, version, taskId },
+      page: { id, version, managerId: owner.managerId },
     } satisfies WireRecord;
+
+    if (binding.chat === undefined) return answer;
+    const row = yield* writeChatRow(binding.chat, { id, title }).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.option,
+    );
+
+    if (Option.isNone(row)) return showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE);
+
+    return Option.match(row.value, {
+      onNone: () => showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE),
+      onSome: (messageId) => ({ ...answer, message_id: messageId }),
+    });
   });
 }

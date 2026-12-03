@@ -924,7 +924,7 @@ export class HostedTaskClient {
     );
   }
 
-  /** One version of one page of one task, with its HTML; nothing where the service did not answer it, or holds no such version. */
+  /** One version of one page of one task, or of one Manager, with its HTML; nothing where the service did not answer it, or holds no such version. */
   readPageVersion(
     place: PagePlace,
     pageId: string,
@@ -932,15 +932,17 @@ export class HostedTaskClient {
   ): Effect.Effect<PageVersion | undefined, never, HttpClient.HttpClient> {
     const named = { page: pageId, version: String(version) };
 
-    return Effect.map(
-      hostedCall(this.#hosted.taskFiles.page, { id: place.taskId, ...named }),
-      (read) => ("failure" in read ? undefined : read.page),
-    );
+    const read =
+      "taskId" in place
+        ? hostedCall(this.#hosted.taskFiles.page, { id: place.taskId, ...named })
+        : hostedCall(this.#hosted.agentPages.version, { id: place.managerId, ...named });
+
+    return Effect.map(read, (answer) => ("failure" in answer ? undefined : answer.page));
   }
 
   /** One page of one task at its newest version, with its HTML; nothing where the service did not answer it, or holds no such page. */
   readNewestPage(
-    place: PagePlace,
+    place: { readonly taskId: string },
     pageId: string,
   ): Effect.Effect<PageVersion | undefined, never, HttpClient.HttpClient> {
     return Effect.map(

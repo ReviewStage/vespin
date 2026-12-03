@@ -22,6 +22,7 @@ import {
 
 export const TOOL_GATE = {
   TASK: "task",
+  PAGE_OWNER: "page-owner",
   REPOSITORY: "repository",
   SANDBOX: "sandbox",
   REPLY_BUTTONS: "reply-buttons",
@@ -51,10 +52,17 @@ interface Gate {
   readonly refusal: string;
 }
 
+const NO_TASK_REFUSAL =
+  "Not run: you work on no task, and this tool works only for an agent on one.";
+
 export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.TASK]: {
     opens: (agent) => agent.taskId !== null,
-    refusal: "Not run: you work on no task, and this tool works only for an agent on one.",
+    refusal: NO_TASK_REFUSAL,
+  },
+  [TOOL_GATE.PAGE_OWNER]: {
+    opens: (agent) => agent.taskId !== null || agent.kind === AGENT_KIND.MANAGER,
+    refusal: NO_TASK_REFUSAL,
   },
   [TOOL_GATE.REPOSITORY]: {
     opens: (agent) => hasRepository(agent),
