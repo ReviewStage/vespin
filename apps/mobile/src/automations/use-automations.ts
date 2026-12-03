@@ -187,6 +187,21 @@ export function useOlderRuns(
   return useOlderRunsPage(workspaceId, oldest, read);
 }
 
+/** A workspace's runs older than those held, as its Runs tab pages them, below the oldest run drawn (`oldest`). */
+export function useWorkspaceOlderRuns(
+  workspaceId: string | undefined,
+  oldest: string | undefined,
+): OlderRuns {
+  const acts = useHostActs();
+
+  const read = useCallback(
+    () => acts[ACT_KIND.AUTOMATIONS_WORKSPACE_RUNS_OLDER]({ workspaceId: workspaceId ?? "" }),
+    [acts, workspaceId],
+  );
+
+  return useOlderRunsPage(workspaceId, oldest, read);
+}
+
 /**
  * Every run of one workspace's automations, newest fired first, followed
  * while the caller is drawn; none while no workspace is named. Note that the
