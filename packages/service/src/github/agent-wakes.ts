@@ -19,7 +19,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import { type BootPhase, bootHolds } from "@repo/features/agent-boot";
 import { agentAtWork } from "@repo/features/agent-status";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, AGENT_STATUS } from "@repo/features/agent-wire";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { isTaskSettled } from "@repo/features/task-wire";
@@ -1129,8 +1129,8 @@ function renderingOfWake(
  * at work and its newest turn ended before GitHub says it was made: the agent
  * did not make that comment, and was not watching when that check failed, so
  * a delivery that arrives after the turn that watched it does not start
- * another. Note that an agent whose first launch still boots is not at work
- * here, because no turn of its is watching yet and the line waits in its
+ * another. Note that an agent whose first launch still boots, with no turn
+ * running yet, is not at work here, because no turn of its is watching and the line waits in its
  * queue behind the boot (`queueWhileBooting`), so a comment our App made
  * meanwhile, which nothing tells it again, is not lost.
  */
@@ -1145,7 +1145,9 @@ function agentIsWoken(
 
   if (wake.kind === AGENT_WAKE.CHECKS_COMPLETED) return true;
   const { turn, boot } = standing;
-  const atWork = agentAtWork(statusOfStanding(agent, standing, now)) && !bootHolds(boot);
+  const status = statusOfStanding(agent, standing, now);
+  // A turn already running is watching whatever the boot's hand-off still says, as the queue reads it (`agent-queue.ts`).
+  const atWork = agentAtWork(status) && (status !== AGENT_STATUS.STARTING || !bootHolds(boot));
   const byApp = appLogin !== undefined && wake.by.toLowerCase() === appLogin.toLowerCase();
 
   if (wake.kind !== AGENT_WAKE.CHECK_FAILED && !byApp) return true;
