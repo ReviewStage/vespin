@@ -17,25 +17,30 @@ const ONE = new Date("2026-12-03T13:00:00Z");
 const FIVE = new Date("2026-12-03T17:00:00Z");
 
 it.layer(getTestDB())("a machine's own login's usage limit", (it) => {
-  it.effect("reads until its reset, the latest word on it standing, and per harness", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-      const id = randomUUID();
-      yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
+  it.effect(
+    "reads until its reset, the latest named word on it standing over a guess, and per harness",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const id = randomUUID();
+        yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
 
-      yield* recordDeviceLoginLimit(owner, id, CLAUDE, FIVE);
-      assert.deepEqual(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), FIVE);
+        yield* recordDeviceLoginLimit(owner, id, CLAUDE, { resetsAt: FIVE, named: true });
+        assert.deepEqual(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), FIVE);
 
-      yield* recordDeviceLoginLimit(owner, id, CLAUDE, ONE);
-      assert.deepEqual(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), ONE, "replaced");
-      assert.equal(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, ONE), undefined, "reset");
+        yield* recordDeviceLoginLimit(owner, id, CLAUDE, { resetsAt: ONE, named: false });
+        assert.deepEqual(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), FIVE, "guessed");
 
-      assert.equal(
-        yield* deviceLoginLimitedUntil(owner, id, CONVERSATION_RUNTIME.CODEX, NOON),
-        undefined,
-        "another harness's login",
-      );
-    }),
+        yield* recordDeviceLoginLimit(owner, id, CLAUDE, { resetsAt: ONE, named: true });
+        assert.deepEqual(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), ONE, "replaced");
+        assert.equal(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, ONE), undefined, "reset");
+
+        assert.equal(
+          yield* deviceLoginLimitedUntil(owner, id, CONVERSATION_RUNTIME.CODEX, NOON),
+          undefined,
+          "another harness's login",
+        );
+      }),
   );
 
   it.effect("another account neither marks nor reads an account's machine", () =>
@@ -44,10 +49,10 @@ it.layer(getTestDB())("a machine's own login's usage limit", (it) => {
       const id = randomUUID();
       yield* registerDevice(owner, { id, name: "Studio", ...DEVICE_LAYOUT });
 
-      yield* recordDeviceLoginLimit(other, id, CLAUDE, FIVE);
+      yield* recordDeviceLoginLimit(other, id, CLAUDE, { resetsAt: FIVE, named: true });
       assert.equal(yield* deviceLoginLimitedUntil(owner, id, CLAUDE, NOON), undefined, "marked");
 
-      yield* recordDeviceLoginLimit(owner, id, CLAUDE, FIVE);
+      yield* recordDeviceLoginLimit(owner, id, CLAUDE, { resetsAt: FIVE, named: true });
       assert.equal(yield* deviceLoginLimitedUntil(other, id, CLAUDE, NOON), undefined, "read");
     }),
   );

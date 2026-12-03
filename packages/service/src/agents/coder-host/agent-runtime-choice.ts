@@ -857,8 +857,11 @@ export interface AfterLimit {
  * on its machine (`machineOrderOf`), as `roomAfterLimit` answers a cloud
  * agent's. A limit on the machine's own login is written first, as the
  * machine's, until the reset its harness named, or `UNNAMED_RESET_HOLD`
- * from now where it named none, so the relaunch and every other agent on
- * the machine pass it over. The turn moves to the next payer in the order
+ * from now where it named none, which never shortens a reset named before,
+ * so the relaunch and every other agent on the machine pass it over. Note
+ * that the hold only steers launches: a turn no other payer has room for
+ * waits on a reset a harness named, and on no guess, so one whose login
+ * named none ends asking for a message, as it did before. The turn moves to the next payer in the order
  * with room past the one cut short: the login, back at no limit, where it
  * was another; else the first of the credentials the machine takes handed
  * (`firstPayerRow`). Where none has room, it names when the soonest other
@@ -877,12 +880,11 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
   if (onLogin && deviceId !== null && deviceId !== undefined) {
     const now = yield* Clock.currentTimeMillis;
     const resetsAt = loginResetsAt ?? now + Duration.toMillis(MACHINE_LOGIN.UNNAMED_RESET_HOLD);
-    yield* recordDeviceLoginLimit(
-      userId,
-      deviceId,
-      harnessOfProvider(provider),
-      new Date(resetsAt),
-    );
+
+    yield* recordDeviceLoginLimit(userId, deviceId, harnessOfProvider(provider), {
+      resetsAt: new Date(resetsAt),
+      named: loginResetsAt !== undefined,
+    });
   }
 
   const { loginLimitedUntil, handed, rows, now } = yield* machineOrderOf(
