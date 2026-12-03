@@ -65,7 +65,7 @@ import { Predicate } from "effect";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
-import { FindScope } from "../find-in-tab.js";
+import { FIND_PAGE, FindScope } from "../find-in-tab.js";
 import { focusSeek } from "../focus-seek.js";
 import { HERE } from "../places/pressed-address.js";
 import { useInboxDoor } from "../places/routed-doors.js";
@@ -586,6 +586,14 @@ function OwnAgentPage({
   const findSubject = useMemo(() => ({ agent: agent.id }), [agent.id]);
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
+
+  // Note that the Inbox and Overview panels are each their own find subject,
+  // because the bar closes when the tab changes, as the Messages pane's does.
+  const viewFind = (page: typeof FIND_PAGE.MANAGER_INBOX | typeof FIND_PAGE.MANAGER_OVERVIEW) => ({
+    active: tasks.shown && !sideFocused,
+    subject: { page, at: agent.id },
+  });
+
   const optionKeys = useOptionKeysIn(area);
 
   const openPullRequest = useSteadyDoor((pullRequest: NumberedAddress) =>
@@ -849,16 +857,26 @@ function OwnAgentPage({
                 />
               ) : null}
               {manager && view === MANAGER_VIEW.OVERVIEW ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
                   <ManagerOverview
                     tasks={tasks}
                     manager={agent}
                     threads={threads}
                     staged={staged}
                   />
-                </Fill>
+                </FindScope>
               ) : manager && view === MANAGER_VIEW.INBOX ? (
-                <Fill id={panels(view).panel} role="tabpanel" aria-labelledby={panels(view).tab}>
+                <FindScope
+                  {...viewFind(FIND_PAGE.MANAGER_INBOX)}
+                  id={panels(view).panel}
+                  role="tabpanel"
+                  aria-labelledby={panels(view).tab}
+                >
                   {feedOn ? (
                     <ManagerInboxFeed
                       tasks={tasks}
@@ -888,7 +906,7 @@ function OwnAgentPage({
                       tabbed
                     />
                   )}
-                </Fill>
+                </FindScope>
               ) : (
                 <Fill
                   id={tabbed ? panels(view).panel : undefined}
