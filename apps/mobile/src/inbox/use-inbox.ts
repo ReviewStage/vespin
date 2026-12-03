@@ -202,6 +202,7 @@ function holdsDrawn(
 ): boolean {
   if (older === undefined) return false;
   const ids = new Set(drawn.map(({ item }) => item.id));
+
   const lists = [
     ...Object.values(older[INBOX_SCOPE_KIND.TASK]),
     ...Object.values(older.agents ?? {}),
@@ -321,6 +322,7 @@ export function useInboxListing(view: {
     ...appStateQuery,
     select: selectWorkspaceExperiment(chosenWorkspace?.id, EXPERIMENT.INSTANT_SURFACES),
   });
+
   const { data: olderHeld } = useQuery({ ...appStateQuery, select: selectInboxOlder });
 
   const keptOlder = useMemo(() => {
