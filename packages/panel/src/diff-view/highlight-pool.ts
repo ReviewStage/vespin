@@ -23,7 +23,7 @@ import { WorkerPoolManager } from "@pierre/diffs/worker";
 import type { DiffLook } from "./contract.js";
 
 /** Where a list's files are highlighted: in the pool's workers, or on the window's own thread. */
-export const HIGHLIGHT_MODE = {
+const HIGHLIGHT_MODE = {
   POOL: "pool",
   MAIN_THREAD: "main-thread",
 } as const;
@@ -31,7 +31,7 @@ export const HIGHLIGHT_MODE = {
 type HighlightMode = (typeof HIGHLIGHT_MODE)[keyof typeof HIGHLIGHT_MODE];
 
 /** What a diff is colored with: Pierre's Highlights, on WebAssembly, or Shiki on its JavaScript regex engine. */
-export const HIGHLIGHTER = {
+const HIGHLIGHTER = {
   HIGHLIGHTS: "highlights",
   SHIKI_JS: "shiki-js",
 } as const satisfies Record<string, HighlighterTypes>;

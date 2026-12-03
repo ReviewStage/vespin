@@ -1,14 +1,3 @@
-/**
- * workspace-photo.ts -- `vespin workspace photo <file>` and `--remove`: the picture beside the workspace's name, set or removed by its owner or an admin.
- *
- * One `workspaces.setPhoto`, sent the file as the `data:` URL the app's
- * Settings › General sends, under the image type its first bytes say it
- * is, or null with `--remove`. The service holds the photo to its types and
- * its byte bound and decides who may (`workspace-operations.ts`); this only
- * says so in a person's words. It acts in the workspace `-w`,
- * `VESPIN_WORKSPACE`, or the default names (`../workspace.js`).
- */
-
 import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
@@ -21,16 +10,13 @@ import { answer, CommandFailed } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** What a photo the service takes is, in a person's words. */
 const PHOTO_WORDS = `A workspace photo is a ${Object.values(WORKSPACE_PHOTO_TYPE).join(", ")} image of at most ${WORKSPACE_PHOTO_BOUNDS.MAX_BYTES} bytes.`;
 
-/** What a photo set's refusals say, beyond what any call's would. */
 const PHOTO_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.NOT_PERMITTED]: "Only the workspace's owner or an admin may set its photo.",
   [HOSTED_API_ERROR.INVALID_REQUEST]: PHOTO_WORDS,
 } as const;
 
-/** The file as the `data:` URL a photo is sent as, under the type its first bytes say, or why it could not be read. */
 const photoUrlOf = Effect.fnUntraced(function* (file: string) {
   const fileSystem = yield* FileSystem.FileSystem;
 

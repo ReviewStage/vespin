@@ -10,7 +10,6 @@ import {
   Screen,
   ShowSidebarContext,
   SplitView,
-  useListColumnWidth,
 } from "@repo/ui-native";
 import { Stack } from "expo-router";
 import {
@@ -20,8 +19,9 @@ import {
   useContext,
   useEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
-import { Dimensions } from "react-native";
+import { Dimensions, useWindowDimensions } from "react-native";
 import type {
   SplitColumnMetrics,
   SplitDisplayMode,
@@ -89,8 +89,9 @@ let splitHost: SplitHostCommands | null = null;
  */
 function sidebarBeside(listStands = true): boolean {
   const { width, height, fontScale } = Dimensions.get("window");
-  const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width);
-  const list = listColumnWidth(LIST_WIDTH, fontScale, width);
+  const screen = Dimensions.get("screen");
+  const sidebar = listColumnWidth(SIDEBAR_WIDTH, fontScale, width, screen);
+  const list = listColumnWidth(LIST_WIDTH, fontScale, width, screen);
   const widened = list !== LIST_WIDTH && listStands;
 
   if (width < height) return false;
@@ -101,6 +102,42 @@ function sidebarBeside(listStands = true): boolean {
 /** Keeps the root split view's commands, as its `ref`. */
 export function keepSplitHost(commands: SplitHostCommands | null): void {
   splitHost = commands;
+}
+
+/** Whether the app's places stand, as the screens under the root say it (`useHoldPlacesStanding`); none until they say so. */
+let placesStanding = false;
+
+const placesListeners = new Set<() => void>();
+
+function subscribePlaces(listener: () => void): () => void {
+  placesListeners.add(listener);
+
+  return () => placesListeners.delete(listener);
+}
+
+function readPlacesStanding(): boolean {
+  return placesStanding;
+}
+
+/**
+ * Says whether the app's places, the tabs, stand under the root split view,
+ * from the screens that choose them (`(app)/_layout.tsx`), which stand
+ * below the split view; the root reads it (`usePlacesStanding`). Note that
+ * the screens hold the answer rather than the root reading the account
+ * again, since the setup gate holds a follow and a state of its own, which
+ * a second read would hold twice.
+ */
+export function useHoldPlacesStanding(standing: boolean): void {
+  useEffect(() => {
+    placesStanding = standing;
+
+    for (const listener of placesListeners) listener();
+  }, [standing]);
+}
+
+/** Whether the app's places stand, so the root split view stands its sidebar and list beside them; false while the sign-in, setup, the update screen, or a scratch page stands alone. */
+export function usePlacesStanding(): boolean {
+  return useSyncExternalStore(subscribePlaces, readPlacesStanding);
 }
 
 /**
@@ -175,7 +212,7 @@ const PAGE_FLOOR_LIFTED = 0;
 /**
  * The root split view's column widths (`columnMetrics`) with the sidebar's
  * and the list's as the reader's text size stands them
- * (`useListColumnWidth`), so past the accessibility sizes a place's or a
+ * (`useRootColumnWidth`), so past the accessibility sizes a place's or a
  * group's name wraps between its words in either ("Automations",
  * "Managers" whole). Note that a list widened there holds the page at least
  * `PAGE_LEAST_WIDTH`, so where the sidebar, the list and the page no longer
@@ -235,10 +272,17 @@ function feedAloneMetrics(sidebar: ColumnWidth, floored: boolean): SplitColumnMe
   return { ...metrics, minimumSecondaryColumnWidth: PAGE_FLOOR_LIFTED };
 }
 
+/** A root split view's column's widths at the reader's text size in the window, no wider than the screen held upright leaves room for (`listColumnWidth`), so a turn of a full-screen iPad changes none of them. */
+function useRootColumnWidth(base: ColumnWidth): ColumnWidth {
+  const { width, fontScale } = useWindowDimensions();
+
+  return listColumnWidth(base, fontScale, width, Dimensions.get("screen"));
+}
+
 /** The root split view's column widths as the window and the reader's text size stand, the list column standing aside while the Inbox feed stands alone (`feedAlone`). */
 export function useColumnWidths(feedAlone: boolean) {
-  const sidebar = useListColumnWidth(SIDEBAR_WIDTH);
-  const list = useListColumnWidth(LIST_WIDTH);
+  const sidebar = useRootColumnWidth(SIDEBAR_WIDTH);
+  const list = useRootColumnWidth(LIST_WIDTH);
   const widened = list !== LIST_WIDTH && !feedAlone;
   const [floored, setFloored] = useState(false);
 

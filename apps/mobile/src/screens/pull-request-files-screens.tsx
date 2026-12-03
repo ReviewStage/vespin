@@ -1,5 +1,3 @@
-// pull-request-files-screens.tsx -- the files one pull request changes, on a screen of its own pushed from the pull request's page: one list in the tree's order, each file its letter, name, lines and folder, and a search by path; and each file's diff on a screen of its own, drawn natively, stepping to the file before or after it.
-
 import {
   CHANGES_WORDS,
   changesLine,
@@ -39,7 +37,6 @@ import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
 
-/** What the screen says in the panel's words, beyond the changes' own (`CHANGES_WORDS`). */
 const FILES_WORDS = {
   TITLE: "Files changed",
   FIND: "Find a file",
@@ -49,7 +46,6 @@ const FILES_WORDS = {
   ALL_VIEWED: "Every file is viewed.",
 } as const;
 
-/** What a file's screen says and offers, in the panel's words where it has them. */
 const FILE_WORDS = {
   MORE: "More",
   VIEWED: "Viewed",
@@ -63,7 +59,6 @@ const FILE_WORDS = {
   SHOW_DIFF: "Show diff",
 } as const;
 
-/** The pull request a screen's route names, by its workspace, its repository's owner and name, and its number. */
 function usePullRequestKey(): PullRequestKey {
   const {
     workspace = "",
@@ -75,7 +70,6 @@ function usePullRequestKey(): PullRequestKey {
   return { workspaceId: workspace, repository: `${owner}/${name}`, number: Number(number) };
 }
 
-/** The pull request's address on GitHub: the one its changes' read answered with, so a file opens on the pull request as GitHub spells it, else one made from its repository and number. */
 function gitHubAddressOf(key: PullRequestKey, read: string | undefined): string {
   return (
     read ??
@@ -87,12 +81,10 @@ function gitHubAddressOf(key: PullRequestKey, read: string | undefined): string 
   );
 }
 
-/** What the bar adds after its counts for the files the member marked viewed, as GitHub's tab says it; nothing while none is. */
 function viewedWords(viewed: number): string {
   return viewed === 0 ? "" : ` · ${viewed} viewed`;
 }
 
-/** What the bar counts under the title: how many files, and the lines they add and remove together, as GitHub's tab counts them. */
 function tallyOf(files: readonly { readonly additions: number; readonly deletions: number }[]) {
   return {
     files: files.length,
@@ -101,24 +93,6 @@ function tallyOf(files: readonly { readonly additions: number; readonly deletion
   };
 }
 
-/**
- * The files a pull request changes, by its workspace, its repository and
- * its number, read as the screen first shows (`usePullRequestChanges`) and
- * on a pull down. The files stand in one list, in the order the desktop's
- * tree lists them (`treeOrder`), each a row naming the folder it stands in
- * under its name (`ChangedFileRow`), as Dean picked. The bar's subtitle
- * counts them, its lines added and removed inked as the rows ink theirs
- * (`changesSubtitle`), as Dean asked. The bar's search
- * keeps the files whose path holds what is typed, as the desktop's does
- * (`filterFiles`), and Hide viewed in its ⋯ leaves out the files the
- * member marked viewed (`usePullRequestViewed`), each standing faded and
- * ticked otherwise, their count in the bar's summary; a mark GitHub would
- * not take says so in the list's footer. A press opens the file's diff on a screen of its own
- * (`PullRequestFileScreen`). Where GitHub
- * listed more files than one read carries, the list's footer says so, in
- * the panel's words, as it says a read that failed after files were drawn,
- * which leaves them drawn.
- */
 export function PullRequestFilesScreen() {
   const key = usePullRequestKey();
   const router = useRouter();
@@ -132,7 +106,6 @@ export function PullRequestFilesScreen() {
   const files = changes.files;
   const tally = files === undefined ? undefined : tallyOf(files);
 
-  // Note that the files marked viewed are counted as they stand drawn, a press not yet settled among them.
   const viewedCount =
     files === undefined ? 0 : files.filter((file) => viewed.viewed(file.path)).length;
 
@@ -144,7 +117,6 @@ export function PullRequestFilesScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       >
-        {/* Note that the field stands under the title rather than tucking away, as the relation picker's does, so the bar follows the list and the rows pass under the field inside the system's hard scroll edge (`searchStands`); never as a button in the bar, because on an iPad the bar's button stood over the split view's detail and opened the sidebar's Search tasks in its place; and the bar stays while one searches, as a tab root's does, since an iPad's field has no Cancel to bring back the ⋯ it hid. */}
         <Stack.SearchBar
           placeholder={FILES_WORDS.FIND}
           placement="stacked"
@@ -178,7 +150,6 @@ export function PullRequestFilesScreen() {
   const searched = files === undefined ? [] : filterFiles(treeOrder(files), search);
   const kept = hideViewed ? searched.filter((file) => !viewed.viewed(file.path)) : searched;
 
-  // Note that a read failing after files were drawn keeps them, and says so under them, as a pull reads them again; a mark GitHub would not take says so there first.
   const refused =
     viewed.note ?? (files !== undefined && changes.failed ? CHANGES_WORDS.FAILED : undefined);
 
@@ -234,22 +205,6 @@ export function PullRequestFilesScreen() {
   );
 }
 
-/**
- * One file a pull request changes, its diff on a screen of its own, the
- * file named by its path in the route's query: its name in the bar, in the
- * ink, its folder under it, and the diff filling the screen
- * (`DiffView`), drawn natively and wrapped unless Wrap lines in the ⋯ says
- * not. Viewed in the ⋯ marks the file viewed on GitHub, or unmarks it, as
- * the desktop's box does (`useFileViewed`). The arrows beside the ⋯ step to the file before or after it in the
- * list's order, in place, as Mail steps between messages, an arrow at the
- * list's end standing dimmed; the ⋯ also opens the file's diff on GitHub.
- * A file with no diff to draw says why, in the panel's words
- * (`fileNotice`), with Open on GitHub; one that starts folded, as the
- * desktop folds a deleted, generated, or very large file
- * (`startsCollapsed`), says so with Show diff. The files are the list's own
- * read (`usePullRequestChanges`), so the screen reads nothing of its own
- * where the list read them.
- */
 export function PullRequestFileScreen() {
   const key = usePullRequestKey();
   const { path = "" } = useLocalSearchParams<{ path: string }>();
@@ -259,7 +214,6 @@ export function PullRequestFileScreen() {
   const changes = usePullRequestChanges(key);
   const viewed = useFileViewed(key, path);
   const [wrap, setWrap] = useState(true);
-  // The files whose folded diff was asked for by Show diff, by path, held while the screen stands.
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
   const at = ordered.findIndex((file) => file.path === path);
@@ -268,7 +222,6 @@ export function PullRequestFileScreen() {
   const url = gitHubAddressOf(key, changes.url);
   const openOnGitHub = () => void gitHubFileDiffLink(url, path).then(openInSafari);
 
-  // Note that a step moves the route's query in place, so the stack holds one file's screen however many files are stepped through.
   const stepTo = (next: string | undefined) => {
     if (next !== undefined) router.setParams({ path: next });
   };
@@ -280,7 +233,6 @@ export function PullRequestFileScreen() {
       />
       <StackSubtitle words={folder} leading={regular} />
       <Stack.Toolbar placement="right">
-        {/* Note that the arrows and ⋯ stand in one bar, as an Inbox thread's do, an arrow at the list's end dimmed rather than gone, so the other never moves under the thumb. */}
         <Stack.Toolbar.Button
           accessibilityLabel={FILE_WORDS.PREVIOUS}
           disabled={at <= 0}
@@ -323,13 +275,13 @@ export function PullRequestFileScreen() {
   const notice = file === undefined ? undefined : fileNotice(file);
   const folded = file !== undefined && startsCollapsed(file) && !unfolded.has(file.path);
 
-  // Note that the diff stands as the screen's root rather than in its SwiftUI host, as the agent's transcript does, since it is a native view that scrolls by itself and sizes itself to the screen.
   if (file !== undefined && notice === undefined && !folded && file.patch !== null) {
     return (
       <>
         {bar}
         <DiffView
           patch={file.patch}
+          path={file.path}
           wrap={wrap}
           unreadable={
             <Screen>

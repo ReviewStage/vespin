@@ -1,21 +1,3 @@
-/**
- * pr-view.ts -- `vespin pr view`: any pull request of a repository the workspace reaches on GitHub, named by its page or as `owner/name#number`, or an agent's by the agent's id, read as its Pull request tab reads it.
- *
- * A pull request named by its page or as `owner/name#number` is read in
- * the workspace the command acts in through `pullRequests.*`; anything else
- * is an agent's id, its own pull request read through `agentPullRequests.*`
- * and `agents.changes`, as its tab reads it, or the one of its repository
- * `--number` names. With no part named it prints the pull request as GitHub
- * holds it now (`pullRequest`) and its overview, its description among it
- * (`overviewPullRequest`). `--checks` prints its head's checks and
- * deployments (`overviewChecks`), `--conversation` its comments and
- * reviews, oldest first, with their review threads (`overviewConversation`),
- * `--diff` every changed file's patch as `agent diff` prints them
- * (`changes`), and `--stat` each file as one line with whether you marked
- * it viewed (`viewed`). Several parts print one after another; `--json`
- * prints each read whole under its part's name.
- */
-
 import type {
   AgentOverviewChecks,
   AgentOverviewConversation,
@@ -35,7 +17,6 @@ import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 import { fileDiffLines, fileStatRow } from "./agent-pull-request.js";
 
-/** How a pull request's argument is spelled, as a refusal names it. */
 const PULL_REQUEST_WORDS = "owner/name#number, or the pull request's page on GitHub";
 
 export const pullRequestArgument = Argument.String("pr|agent").pipe(
@@ -49,15 +30,8 @@ export const agentNumberFlag = Flag.Int("number").pipe(
   Flag.withDescription("With an agent's id, another pull request of its repository"),
 );
 
-/** The two ways an argument names a pull request. */
 export const NAMED_BY = { REPOSITORY: "repository", AGENT: "agent" } as const;
 
-/**
- * The pull request an argument names: a repository's, by its page or as
- * `owner/name#number`, in the workspace this command acts in; else an
- * agent's by its id, its own or the one `--number` names. A usage failure
- * where `--number` comes with a pull request that names its own.
- */
 export const pullRequestNamed = Effect.fnUntraced(function* (
   argument: string,
   number: Option.Option<number>,
@@ -91,7 +65,6 @@ export const pullRequestNamed = Effect.fnUntraced(function* (
   } as const;
 });
 
-/** The pull request's reads, through the procedures the way it is named reaches: a repository's, or an agent's. */
 const readsOf = Effect.fnUntraced(function* (
   named: Effect.Success<ReturnType<typeof pullRequestNamed>>,
 ) {
@@ -122,12 +95,10 @@ const readsOf = Effect.fnUntraced(function* (
   };
 });
 
-/** What each of a pull request's reads answers, by its name in `readsOf`. */
 type PullRequestReads = Effect.Success<ReturnType<typeof readsOf>>;
 
 type ReadOf<Name extends keyof PullRequestReads> = Effect.Success<PullRequestReads[Name]>;
 
-/** What `--json` prints: each read the flags asked for, under its own name. */
 interface PullRequestViewJson {
   pullRequest?: ReadOf<"pullRequest">["pullRequest"];
   branch?: ReadOf<"pullRequest">["branch"];
@@ -138,12 +109,10 @@ interface PullRequestViewJson {
   viewed?: ReadOf<"viewed">;
 }
 
-/** Words as lines indented under what they belong to, a blank line where there are none. */
 function indented(text: string, indent = "    "): string[] {
   return text === "" ? [] : text.split("\n").map((line) => `${indent}${line}`);
 }
 
-/** The overview's lines: its title and number, where it stands, its branches and author, and its description. */
 function overviewLines(
   pullRequest: { readonly checks: string; readonly additions: number; readonly deletions: number },
   overview: AgentOverviewPullRequest | null,
@@ -179,7 +148,6 @@ function checksLines(checks: AgentOverviewChecks | null): string[] {
   ];
 }
 
-/** One entry of the conversation: who, what it left them as, its words, and its review threads. */
 function entryLines(entry: ConversationEntry): string[] {
   const state = entry.state === undefined ? entry.kind : `${entry.kind} ${entry.state}`;
   const at = new Date(entry.at).toISOString();
@@ -210,7 +178,6 @@ function conversationLines(conversation: AgentOverviewConversation | null): stri
   ];
 }
 
-/** Where each file's viewed mark stands, by its path; none where it could not be read. */
 function viewedMarks(viewed: PullRequestViewedAnswer) {
   return viewed.outcome === PULL_REQUEST_WRITE_OUTCOME.DONE
     ? new Map(viewed.files.map((file) => [file.path, file.state]))

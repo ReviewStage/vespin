@@ -88,7 +88,7 @@ const LIST_COLUMN_WIDTH = { min: 280, ideal: 320, max: 480 } as const;
  * sizes, and past them wide enough that its heads and rows wrap between
  * words, as the window turns and the reader's size changes.
  */
-export function useListColumnWidth(base: ColumnWidth): ColumnWidth {
+function useListColumnWidth(base: ColumnWidth): ColumnWidth {
   const { width, fontScale } = useWindowDimensions();
 
   return listColumnWidth(base, fontScale, width);

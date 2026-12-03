@@ -19,9 +19,6 @@ import type { Effect } from "effect";
 /** A live read's name: the procedure that answers it. */
 export type LiveReadName = keyof (typeof hostedContract)["live"];
 
-/** The values a live read is bound to, by the param each fills: an id, or a list as the read's query spells it. */
-export type LiveParams<Param extends string> = Readonly<Record<Param, string>>;
-
 /** What moved past a delta reader's sync id: the keys of each table's rows, and the ids its rows name under a topic kind. */
 export interface SyncMoved {
   /** The values of the column among the keys of the table's moved rows, each once. */
@@ -48,17 +45,26 @@ function keyValues(row: SyncWindowRow, column: string): readonly string[] {
 export function ownMovedKeys<Part extends string>(
   own: ReadonlyMap<
     Part,
-    { readonly sources: readonly { readonly table: SyncTable; readonly column: string }[] }
+    {
+      readonly sources: readonly (
+        | { readonly table: SyncTable; readonly column: string }
+        | { readonly table: SyncTable; readonly topic: TopicKind }
+      )[];
+    }
   >,
   rows: readonly SyncWindowRow[],
 ): ReadonlyMap<Part, ReadonlySet<string>> {
   const moved = new Map<Part, ReadonlySet<string>>();
 
   for (const [part, { sources }] of own) {
-    const keys = sources.flatMap(({ table, column }) =>
+    const keys = sources.flatMap((source) =>
       rows
-        .filter((row) => row.reached && row.table === table.name)
-        .flatMap((row) => keyValues(row, column)),
+        .filter((row) => row.reached && row.table === source.table.name)
+        .flatMap((row) =>
+          "topic" in source
+            ? row.topics.flatMap(([kind, id]) => (kind === source.topic ? [id] : []))
+            : keyValues(row, source.column),
+        ),
     );
 
     moved.set(part, new Set(keys));

@@ -8,24 +8,8 @@ import { Schema as EffectSchema } from "effect";
 import { actProcedure, exactInput } from "./base.js";
 import { MAC_SHELL_ACT_KIND } from "./kinds.js";
 
-/**
- * mac-shells.ts -- a shell on this Mac, opened in a folder for the asking panel, attached, and closed, and a local agent's run action run, stopped, and listed there, as procedures.
- *
- * Main answers them itself (`../act-port/mac-shell-procedures.ts`), and a
- * browser tab refuses them. A shell is named as a cloud shell is, by its
- * agent and its own id, so an attach takes the cloud's attach as it stands
- * and posts the same port: what the shell prints, how it stands, and what
- * the panel types, resizes, and acks travel on it, never on these.
- *
- * A run action of an agent that runs on this Mac runs in that agent's
- * worktree as a process of its own, named by its agent and its action, and
- * attached and closed as any shell here is; its tab takes nothing typed.
- */
-
-/** The longest folder a shell opens in, as macOS's `PATH_MAX` bounds a path. */
 const FOLDER_MAX_CHARS = 1024;
 
-/** A shell opened for an agent, in a folder named by its absolute path, at the size its screen was first fitted to. */
 const macShellOpenParamsSchema = EffectSchema.Struct({
   agentId: terminalShellParamsSchema.fields.agentId,
   folder: EffectSchema.String.check(
@@ -36,15 +20,12 @@ const macShellOpenParamsSchema = EffectSchema.Struct({
   rows: terminalAttachParamsSchema.fields.rows,
 });
 
-/** The agent's mirror, by the absolute path of its folder. */
 const macShellMirrorSchema = EffectSchema.Struct({ folder: EffectSchema.String });
 
-/** The shell opened, by the id an attach and a close name it by. */
 const macShellOpenedSchema = EffectSchema.Struct({
   terminalId: terminalShellParamsSchema.fields.terminalId,
 });
 
-/** A local agent's run action as the panel asks for it: the agent, the action's id, and its label and command as the workspace keeps them. */
 const macRunActionParamsSchema = EffectSchema.Struct({
   agentId: terminalShellParamsSchema.fields.agentId,
   actionId: terminalShellParamsSchema.fields.agentId,
@@ -58,17 +39,11 @@ const macRunActionParamsSchema = EffectSchema.Struct({
   ),
 });
 
-/** A local agent's run action named by its agent and its id, as a stop names it. */
 const macRunActionNamedSchema = EffectSchema.Struct({
   agentId: terminalShellParamsSchema.fields.agentId,
   actionId: terminalShellParamsSchema.fields.agentId,
 });
 
-/**
- * One run action's process on this Mac: the id its tab attaches by, its
- * title, the action it runs, whether its process runs, and how it ended
- * once it has, its output kept for the tab to go on showing.
- */
 const macRunActionShellSchema = EffectSchema.Struct({
   id: terminalShellParamsSchema.fields.terminalId,
   title: EffectSchema.String,

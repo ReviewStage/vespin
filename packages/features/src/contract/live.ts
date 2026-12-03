@@ -72,7 +72,7 @@ import { liveProcedure } from "../live-read.js";
 import { MACHINE_ASKS_READ } from "../machine-ask-live.js";
 import { MACHINE_COMMANDS_READ } from "../machine-command-live.js";
 import { MACHINES_READ } from "../machine-live.js";
-import { MANAGER_CHAT_READ } from "../manager-chat-live.js";
+import { MANAGER_CHAT_READ, MANAGER_CHAT_THREAD_READ } from "../manager-chat-live.js";
 import { MANAGER_THREADS_READ } from "../manager-threads-live.js";
 import { WORKSPACE_MEMORIES_READ } from "../memory-live.js";
 import {
@@ -93,12 +93,14 @@ import {
 import { AGENT_PAGES_READ, TASK_PAGES_READ } from "../task-pages-live.js";
 import { TASK_RECORD_READ } from "../task-record-live.js";
 import { VIEW_CHOICES_READ } from "../view-choice-live.js";
+import { WORKSPACE_ENVIRONMENT_READ } from "../workspace-environment-live.js";
 import { WORKSPACE_INTEGRATIONS_READ } from "../workspace-integrations-live.js";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
   WORKSPACES_READ,
 } from "../workspace-live.js";
+import { WORKSPACE_SANDBOX_MOVED_READ } from "../workspace-sandbox-moved-live.js";
 
 export const liveContract = {
   [ACCOUNT_INBOX_READ.name]: liveProcedure(ACCOUNT_INBOX_READ),
@@ -112,6 +114,7 @@ export const liveContract = {
   [TASK_HISTORY_READ.name]: liveProcedure(TASK_HISTORY_READ),
   [TASK_COMMENTS_READ.name]: liveProcedure(TASK_COMMENTS_READ),
   [MANAGER_CHAT_READ.name]: liveProcedure(MANAGER_CHAT_READ),
+  [MANAGER_CHAT_THREAD_READ.name]: liveProcedure(MANAGER_CHAT_THREAD_READ),
   [MANAGER_THREADS_READ.name]: liveProcedure(MANAGER_THREADS_READ),
   [AGENT_FOLLOWERS_READ.name]: liveProcedure(AGENT_FOLLOWERS_READ),
   [TASK_BROWSER_TABS_READ.name]: liveProcedure(TASK_BROWSER_TABS_READ),
@@ -139,6 +142,8 @@ export const liveContract = {
   [WORKSPACE_MEMORIES_READ.name]: liveProcedure(WORKSPACE_MEMORIES_READ),
   [INSTALLED_SKILLS_READ.name]: liveProcedure(INSTALLED_SKILLS_READ),
   [WORKSPACE_INTEGRATIONS_READ.name]: liveProcedure(WORKSPACE_INTEGRATIONS_READ),
+  [WORKSPACE_SANDBOX_MOVED_READ.name]: liveProcedure(WORKSPACE_SANDBOX_MOVED_READ),
+  [WORKSPACE_ENVIRONMENT_READ.name]: liveProcedure(WORKSPACE_ENVIRONMENT_READ),
   [PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(PULL_REQUEST_CHAPTERS_READ),
   [REPOSITORY_PULL_REQUEST_CHAPTERS_READ.name]: liveProcedure(
     REPOSITORY_PULL_REQUEST_CHAPTERS_READ,

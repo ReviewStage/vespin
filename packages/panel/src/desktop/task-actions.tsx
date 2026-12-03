@@ -141,7 +141,6 @@ import {
   useManagerRows,
 } from "../tasks/task-standing.js";
 import type { TaskAgentsControl } from "../tasks/use-agents.js";
-import type { NewTask } from "../tasks/use-new-task.js";
 import { type PinWrites, usePinWrites } from "../tasks/use-pin-writes.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { useReadMark, useReadMarks } from "../tasks/use-task-looks.js";
@@ -209,11 +208,9 @@ import { useRefusalHeard } from "./use-refusal-heard.js";
  * name where the door draws it: the sidebar's row turns into a field, and
  * the Plan tab's ⋯ puts the caret in the description's own title. Version history
  * opens the description's versions over the whole window, opening the task first
- * where it is not the open one, the one item that moves it. New sub-task
- * opens New task's card for a child of the task, in its workspace and
- * repository (`new-task-composer.tsx`). Task relation hangs the add menu
- * beside the menu as its panel (`task-relation-menu.tsx`), as New task's +
- * does, so a task is related where its menu was opened, never opened
+ * where it is not the open one, the one item that moves it. Task relation
+ * hangs the add menu beside the menu as its panel (`task-relation-menu.tsx`),
+ * so a task is related where its menu was opened, never opened
  * first, and Remove parent takes it out from under its
  * parent at once, with Undo. Pin moves the
  * task in the sidebar at once and is undone from the same menu. A pick in
@@ -253,8 +250,6 @@ export interface TaskRowTab
     | "onMoveTask"
     | "moveTask"
   > {
-  /** New task related to a task, as the add menu's New task asks (`NewTask`'s `onOpenRelated`). */
-  readonly onNewRelatedTask: NewTask["onOpenRelated"];
   /** Copies the open description, as Copy description does. */
   readonly onCopyDescription: () => void;
   readonly onOpenHistory: TasksControl["onOpenHistory"];
@@ -268,7 +263,6 @@ export function taskRowTab(tasks: SidebarTasksControl): TaskRowTab {
     me: tasks.me,
     workspaces: tasks.workspaces,
     typedNamesNow: tasks.typedNamesNow,
-    onNewRelatedTask: tasks.newTask.onOpenRelated,
     onChangeRepository: tasks.onChangeRepository,
     onMoveTask: tasks.onMoveTask,
     moveTask: tasks.moveTask,
@@ -641,7 +635,6 @@ function relationDoor(
     tasks: [...pinned, ...rest],
     onChange: (change) => writes.onSetTaskBlock(task.id, change),
     onSetParent: writes.onSetTaskParent,
-    onNewTask: (kind) => tasks.onNewRelatedTask(task.id, kind),
   };
 }
 
@@ -725,8 +718,7 @@ const MORE = "More";
  * in new tab under it where the window opens tabs; then
  * Rename, Version history, and Mark as unread or read; then Status,
  * Priority, and Assignee; then Task relation, the add menu as the menu's
- * panel, and Remove parent where the task has one, New sub-task being the
- * add menu's and ⌘K's; then Follow or Unfollow, and Move to workspace where the task
+ * panel, and Remove parent where the task has one; then Follow or Unfollow, and Move to workspace where the task
  * may be moved; then Change repository, which says Choose a
  * repository on a task with none. Permanently delete is last and alone.
  * Each item prints its chord where the chord acts on `subject`, the task

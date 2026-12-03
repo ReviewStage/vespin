@@ -1,7 +1,3 @@
-/**
- * workspace-drive-cleanup-app.test.ts -- the daily workspace drive cleanup as a call reaches it: one that is not the cron's publishes nothing.
- */
-
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { noDatabase } from "@repo/database/testing/no-database";
@@ -31,11 +27,6 @@ function environment(cronSecret: string | undefined): HostedEnvironmentValues {
   };
 }
 
-/**
- * The scheduler's call with `bearer`, answered on a deployment whose cron
- * secret is `cronSecret`. The store is none at all, so a cleanup that ran
- * would fail rather than answer the refusal asked for.
- */
 const cleanup = (cronSecret: string | undefined, bearer: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(

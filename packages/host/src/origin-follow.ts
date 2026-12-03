@@ -1,6 +1,7 @@
 import { type AgentOriginLiveAnswer, agentOriginOfLive } from "@repo/features/agent-origin-live";
 import type { AgentOrigin } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { ephemeral, NOT_KEPT } from "@repo/sync";
 import { Effect, Option, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -78,6 +79,7 @@ export function heldAgentOrigins(
   dependencies: OriginFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.AGENT_ORIGINS, string>({
+    kept: ephemeral(NOT_KEPT.PENDING),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

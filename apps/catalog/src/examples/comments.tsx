@@ -6,7 +6,6 @@ import {
   COMMENT_PIN_LOOK,
   Comment,
   CommentPin,
-  CommentSkeleton,
   GAP,
   LAYOUT_ELEMENT,
   MoreButton,
@@ -83,20 +82,6 @@ function Comments(): React.JSX.Element {
               said="resolved this"
               at={now - 2 * MINUTE}
               now={now}
-            />
-          </Stack>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="comment-skeleton" title="Being read, in the comment's own cells">
-        <div className="catalog-frame">
-          <Stack gap={GAP.BLOCK}>
-            <CommentSkeleton name="20%" lines={[{ key: "line", width: "80%" }]} />
-            <CommentSkeleton
-              name="28%"
-              lines={[
-                { key: "line", width: "95%" },
-                { key: "end", width: "45%" },
-              ]}
             />
           </Stack>
         </div>

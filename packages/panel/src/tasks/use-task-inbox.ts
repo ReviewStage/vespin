@@ -30,6 +30,7 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { HELD_STANDING } from "@repo/host/held-read";
 import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
@@ -54,6 +55,7 @@ import {
   holderInboxRetryMutation,
   inboxItemsQuery,
   inboxItemsRetryMutation,
+  useHeld,
 } from "../live-reads.js";
 import type { PictureReader } from "../picture-query.js";
 import { useSendQueue } from "../send-queue.js";
@@ -244,6 +246,10 @@ export interface TaskInboxControl {
   readonly onEditUndelivered: (item: InboxItem, key: string) => void;
   /** Keeps a new thread started from the item's box that did not go on the item's thread, marked Not delivered, saying `why`. */
   readonly onUndeliveredStart: (item: InboxItem, start: UndeliveredStart, why: string) => void;
+  /** Draws a thread's start at `item`'s end as Sending while it goes, as a plain reply on its way is drawn. */
+  readonly onSendingStart: (item: InboxItem, start: UndeliveredStart) => void;
+  /** Lets go of the start sent under `key` once the service answered it, whichever way. */
+  readonly onStartAnswered: (item: InboxItem, key: string) => void;
   /** Lets go of a reply that did not go. */
   readonly onDropUndelivered: (key: string) => void;
   /** Why a send did not go, or was not taken, by item, said on its card until the next send. */
@@ -500,7 +506,8 @@ export type InboxPicks = Pick<InboxDraft, "choices" | "values" | "steps" | "pres
 /**
  * A held read without its cards' drafts, which the window's Inbox reads in
  * its pane alone (`useHeldTaskInbox`); and its holder's own read whole, none
- * until it answers, which alone says an item is gone (`useInboxDraftsLetGo`).
+ * until the service answers it, a copy the device kept included, which alone
+ * says an item is gone (`useInboxDraftsLetGo`).
  */
 export type HeldTaskInboxControl = Omit<TaskInboxControl, keyof InboxCardDrafts> & {
   readonly whole: readonly InboxItem[] | undefined;
@@ -555,6 +562,8 @@ export function useHeldTaskInbox(input: {
   const active = shown && taskId !== undefined && readable;
   const holderKey = active ? { kind: INBOX_SCOPE_KIND.TASK, id: taskId } : undefined;
   const holder = useQuery(holderInboxQuery(holderKey));
+  // Note that a holder's read laid from what the device kept may miss a thread that came since, so only the service's answer says an item is gone.
+  const holderKept = useHeld(holderInboxQuery(holderKey)).standing === HELD_STANDING.KEPT;
   const { mutate: retryHolder } = useMutation(holderInboxRetryMutation());
   // Note that Try again moves with the holder alone, as the read's own did, since a render builds its key anew.
   const holderId = holderKey?.id;
@@ -596,6 +605,22 @@ export function useHeldTaskInbox(input: {
   const [pendingReplies, setPendingReplies] = useState<
     ReadonlyMap<string, readonly PendingInboxReply[]>
   >(new Map());
+
+  // Each item's thread starts on their way, by the item they were started from, drawn after its replies on their way.
+  const [startsOut, setStartsOut] = useState<ReadonlyMap<string, readonly PendingInboxReply[]>>(
+    new Map(),
+  );
+
+  const pendingShown = useMemo(() => {
+    if (startsOut.size === 0) return pendingReplies;
+    const shown = new Map(pendingReplies);
+
+    for (const [itemId, starts] of startsOut) {
+      shown.set(itemId, [...(shown.get(itemId) ?? NO_REPLIES), ...starts]);
+    }
+
+    return shown;
+  }, [pendingReplies, startsOut]);
 
   const [queuedOn, setQueuedOn] = useState<ReadonlySet<string>>(NOT_SENDING);
 
@@ -701,7 +726,7 @@ export function useHeldTaskInbox(input: {
 
   // Note that a reply that did not go is taken as sent once a read holds a message under its key, since
   // one no answer came back for may have landed, and lets go of its line, whichever window sent it.
-  const whole = holder.data;
+  const whole = holderKept ? undefined : holder.data;
   useEffect(() => {
     if (!held.drawn || (held.taskId ?? null) !== draftsOn) return;
 
@@ -938,6 +963,29 @@ export function useHeldTaskInbox(input: {
     [draftsOn],
   );
 
+  const onSendingStart = useCallback((item: InboxItem, start: UndeliveredStart) => {
+    const { text, attachments, clientKey: key } = start;
+
+    setStartsOut((standing) =>
+      new Map(standing).set(item.id, [
+        ...(standing.get(item.id) ?? NO_REPLIES).filter((each) => each.key !== key),
+        { key, text, attachments, at: Date.now() },
+      ]),
+    );
+  }, []);
+
+  const onStartAnswered = useCallback((item: InboxItem, key: string) => {
+    setStartsOut((standing) => {
+      const left = (standing.get(item.id) ?? NO_REPLIES).filter((each) => each.key !== key);
+      const next = new Map(standing);
+
+      if (left.length === 0) next.delete(item.id);
+      else next.set(item.id, left);
+
+      return next;
+    });
+  }, []);
+
   const onDropUndelivered = useCallback((key: string) => {
     undeliveredReplies.set((now) => now.filter((each) => each.key !== key));
   }, []);
@@ -970,14 +1018,16 @@ export function useHeldTaskInbox(input: {
     drawn: held.drawn,
     failed,
     onRetry,
-    whole: holder.data,
+    whole,
     sending,
-    pendingReplies,
+    pendingReplies: pendingShown,
     queuedOn,
     undelivered,
     onRetryUndelivered,
     onEditUndelivered,
     onUndeliveredStart,
+    onSendingStart,
+    onStartAnswered,
     onDropUndelivered,
     notes,
     onDropNote,

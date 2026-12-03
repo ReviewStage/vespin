@@ -173,7 +173,7 @@ function MemoryEditor({
         refused: memorySaveRefusal,
         unanswered: MEMORY_SAVE_FAILED,
         // Note that a refusal's Try again opens the page again holding the words and why, since the page went back as the save was sent, and a person whose save was refused wants to change it rather than send it again.
-        inPlace: (refusal) =>
+        inPlace: (refusal) => {
           notices.say({
             kind: NOTICE_KIND.REFUSED,
             words: refusal,
@@ -187,7 +187,8 @@ function MemoryEditor({
                   refused: refusal,
                 },
               }),
-          }),
+          });
+        },
         went: BUZZ.SUCCESS,
       },
     ).then((went) => {

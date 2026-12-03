@@ -45,49 +45,22 @@ import { SettingsStore } from "./settings-store.js";
 
 type StoredSettings = SettingsUpdateResult["settings"]["stored"];
 
-/** Why an experiment's switch did not move: experiments are an account's, and none is signed in. */
 const EXPERIMENT_SIGNED_OUT = "Sign in to turn on an experiment.";
 
-/**
- * What the settings write path reaches in the other concerns. Every one of
- * them is a genuine back-edge: a setting is where the developer changes what
- * an account does, so the write cannot be the leaf of the graph however much
- * simpler that would be.
- */
 interface SettingsLinks {
-  /** What authorizes the counted events and the account preferences on the signed-in account. */
   readonly credential: CallCredential;
-  /**
-   * Who the signed-in account is, as the account's session names it: the
-   * key its synced preferences and experiments are kept under, and nothing
-   * while no account is signed in.
-   */
   readonly readAccountKey: () => Effect.Effect<string | undefined>;
-  /** Settles on the account the service names now, before a write keyed on the account. */
   readonly confirmAccount: () => Effect.Effect<void>;
 }
 
 export interface SettingsComposer extends Composer {
-  /** The settings writes, which a window's act port answers by hand around these. */
   readonly acts: HostActTable<typeof SETTINGS_ACTS>;
   readonly store: SettingsStore;
   readonly recordProductEvent: RecordProductEvent;
   emitSettingsSnapshot: (settings: SettingsUpdateResult["settings"], reporter?: string) => void;
   emitSettings: () => Effect.Effect<void>;
-  /**
-   * A pulse each time the settings are told the windows again, subscribed
-   * as it is yielded: every write, every experiment the service answers,
-   * and every sign-in, sign-out, and change of the account signed in, each
-   * of which tells them.
-   */
   readonly told: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   refusedSettings: (reason: string) => Effect.Effect<SettingsUpdateResult>;
-  /**
-   * One settings write and, when it landed, its host side effects and the
-   * change event. The refusal answers for every way the write or its effects
-   * could not be carried, defect included, exactly as the promise door here
-   * caught a rejection from either.
-   */
   settingsWrite: (
     save: () => Effect.Effect<SettingsUpdateResult, unknown>,
     apply: (result: SettingsUpdateResult) => Effect.Effect<void, unknown>,
@@ -95,22 +68,11 @@ export interface SettingsComposer extends Composer {
     reporter: string | undefined,
   ) => Effect.Effect<SettingsUpdateResult>;
   reconcileAccountPreferences: () => Effect.Effect<void>;
-  /** The account behind the hydrated preferences changed; the next push hydrates again. */
   forgetAccountPreferenceHydration: () => void;
-  /**
-   * Sends the queued counts now: the account actions flush before a sign-out
-   * or deletion ends the account they are authenticated with, and before a
-   * sign-in may take a browser tab away to the provider.
-   */
   flushProductEvents: Effect.Effect<void>;
   link: (links: SettingsLinks) => Effect.Effect<void>;
 }
 
-/**
- * The settings concern, over the kernel it takes as a tag rather than as a
- * constructor argument. It is the first composer built, so it takes no
- * sibling composer as a dependency.
- */
 export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")(
   function* (): Effect.fn.Return<
     SettingsComposer,
@@ -126,46 +88,30 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const path = yield* Path.Path;
     const { runMode, report } = kernel;
     const late = yield* lateService<SettingsLinks>();
-    // Note that a reader wants only that the settings moved since it last read them, so one pulse held is as good as many.
     const toldPulses = yield* PubSub.sliding<void>(1);
 
-    /**
-     * One link, awaited: every reader of these is an effect of its own, so a
-     * read before the merge has linked suspends until it stands rather than
-     * throwing by name.
-     */
     const linked = <A, E>(
       read: (links: SettingsLinks) => Effect.Effect<A, E>,
     ): Effect.Effect<A, E> => Effect.flatMap(late.value, read);
 
     const store = new SettingsStore({
       directory: () => kernel.stateRoot,
-      // A run from source shares no usage data until its developer turns it on.
       packaged: identity.packaged,
-      // The account source's own: a source that keeps no tokens here hands none.
       cipher: tokenCipher,
       ...(tokenVault === undefined ? undefined : { tokenVault }),
-      // Note that the link is peeked, because a read before the merge links the account must read no one rather than wait.
       sessionAccountEmail: () =>
         Effect.flatMap(late.peek, (links) =>
           Option.isSome(links) ? links.value.readAccountKey() : Effect.succeed(undefined),
         ),
       fileSystem,
       path,
-      // A file another writer shares, as the shell's change signal says, is written through a temporary file of this host's own.
       ...(Option.isSome(changedElsewhere) ? { writer: kernel.createId() } : undefined),
     });
 
-    /**
-     * The account's credential as the merge links it: the clients below are
-     * built before the account is, so each call waits for the link and then
-     * goes out exactly as the linked credential would, a header or none.
-     */
     const credential: CallCredential = lateCredential(
       linked((links) => Effect.succeed(links.credential)),
     );
 
-    // Note that the clients below name this build as every other call to the service does (`client-identity.ts`), since they are built before the host's own client.
     const named = layerNamedOnService(
       { platform: identity.platform, version: identity.appVersion },
       kernel.hostedServiceBaseUrl,
@@ -177,14 +123,10 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       packaged: identity.packaged,
       platform: identity.platform,
       sends: runMode.sendsNetwork,
-      // The kernel's clock, so a count is stamped on the same clock as every other timer here.
       now: kernel.now,
       credential,
       httpClient: named,
-      // Note that a batch first settles on the account the service names, because another tab may have signed in as someone else.
       confirmAccount: () => confirmAccount(),
-      // The day each once-a-day count was last sent, kept in the settings
-      // file so a relaunch the same day does not count it again.
       recordedDays: {
         lastRecordedDay: (name, discriminator, account) =>
           store
@@ -207,13 +149,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
     let accountPreferencesHydratedAccount: string | undefined;
 
-    /**
-     * The one writer of the account's experiments. A reconcile reads how many
-     * writes it has sent before it asks the service, and caches the
-     * experiments it was answered only where none was sent meanwhile, since an
-     * answer read before a write would otherwise put back the switch the
-     * developer just moved.
-     */
     const experiments = experimentWriter({
       client: accountPreferencesClient,
       store,
@@ -221,12 +156,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       confirmAccount: () => confirmAccount(),
     });
 
-    /**
-     * One account-preferences action and the name its failure is reported
-     * under. Every one of them rides this queue, so a reconcile and a push
-     * cannot interleave into a snapshot that agrees with neither, exactly as
-     * the one promise chain they were written on held them.
-     */
     interface AccountPreferencesAction {
       readonly label: string;
       readonly work: Effect.Effect<void, unknown>;
@@ -234,11 +163,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
     const accountPreferencesActions = yield* Queue.unbounded<AccountPreferencesAction>();
 
-    /**
-     * An action offered rather than run: the hands and loops that ask for one
-     * are not all fibers, and an offer onto an unbounded queue is what every
-     * one of them can make where it stands.
-     */
     const queueAccountPreferencesSync = (
       label: string,
       work: Effect.Effect<void, unknown>,
@@ -246,13 +170,9 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       Queue.offerUnsafe(accountPreferencesActions, { label, work });
     };
 
-    /** The queue drained one action at a time, for as long as the fiber running it stands. */
     const drainAccountPreferencesSync = Queue.take(accountPreferencesActions).pipe(
       Effect.flatMap(({ label, work }) =>
         Effect.catchCause(work, (cause) =>
-          // An interruption is this fiber being ended rather than the action
-          // going wrong; every other way it could not be carried, a defect
-          // included, is the line the promise chain's own `catch` reported.
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
             : Effect.sync(() => {
@@ -263,11 +183,9 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       Effect.forever,
     );
 
-    // Note that the key is the session's, because a cookie session keeps no account in the settings file.
     const readAccountPreferenceAccountKey = (): Effect.Effect<string | undefined> =>
       linked((links) => links.readAccountKey());
 
-    // Note that a write keyed on the account first settles on the one the service names, because another tab may have signed in as someone else.
     const confirmAccount = (): Effect.Effect<void> => linked((links) => links.confirmAccount());
 
     function accountPreferencesSame(left: AccountPreferences, right: AccountPreferences): boolean {
@@ -277,7 +195,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
     const accountPreferenceHydrationBaseline = /* @__PURE__ */ Effect.fnUntraced(function* (
       accountEmail: string,
     ): Effect.fn.Return<AccountPreferences, PlatformError> {
-      // Note that we settle again, because an arrival whose settling failed must not hand this account another's choices.
       yield* store.settleSessionAccount(accountEmail);
       const baseline = yield* store.accountPreferencesSyncBaseline(accountEmail);
 
@@ -308,11 +225,9 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
             const accountKey = yield* readAccountPreferenceAccountKey();
 
             if (!accountKey) return;
-            // Answered or not, the read is over, so a window waiting on the account's preferences goes on.
             yield* hydrateAccountPreferences(accountKey).pipe(
               Effect.ensuring(
                 Effect.gen(function* () {
-                  // Note that a read the account left during is over for nobody now signed in, so it marks nothing.
                   if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return;
 
                   if (yield* store.markAccountRead(accountKey)) {
@@ -339,7 +254,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
       if (!remote || (yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
 
-      // The experiments are the service's to hold: what it answered is kept as it stands.
       if (
         experiments.writesSent() === writesBefore &&
         (yield* store.cacheExperiments(accountKey, remote.experiments))
@@ -347,7 +261,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         emitSettingsSnapshot(yield* store.snapshot());
       }
 
-      // Note that a shared part never written is no snapshot to take, so this Mac's own stands in for it, while the link part, written apart, is merged either way.
       const local = yield* store.accountPreferences();
 
       if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return false;
@@ -374,7 +287,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
 
         if ((yield* readAccountPreferenceAccountKey()) !== accountKey) return true;
 
-        // Note that a write that failed leaves the account's own choices as what was last synced, because this device now holds them where it took them, so an edit made before the next write is told from what the account holds rather than from an older baseline that would read it as unchanged.
         if (!written) {
           yield* store.setAccountPreferencesSyncBaseline(accountKey, remote.preferences);
 
@@ -455,14 +367,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       });
     }
 
-    /**
-     * Whether this run's launch is counted yet. Note that we count it on the
-     * first arm rather than at launch alone, because a launch whose settings
-     * read failed, as one woken in the background may, learns usage data is
-     * on only later, and would otherwise never be counted. The count says
-     * where the launch began where the platform knows (`launchedIn`), so a
-     * wake in the background is never read as a launch someone waited on.
-     */
     let launchCounted = false;
 
     const armCounting = (): void => {
@@ -484,14 +388,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         }),
     });
 
-    /**
-     * Each setting's value as its host side effect last carried it, kept
-     * apart from the store's held copy: a write re-reads the file, so the
-     * held copy may already hold a value another tab chose that no side
-     * effect here has carried yet. Written by every side effect, but read
-     * only where the file has another writer (`SettingsChangedElsewhere`),
-     * whose watch also fills it as it starts.
-     */
     const carriedValues = new Map<AppSettingField, string>();
 
     const carry = (field: AppSettingField, stored: StoredSettings): void => {
@@ -518,13 +414,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       emitSettingsSnapshot(result.settings);
     });
 
-    /**
-     * The file as another writer left it, read again: each setting standing
-     * other than its side effect last carried it has that side effect here,
-     * as a write of this host's own has (usage data another tab switched off
-     * disarms this tab's counted events), and the panel is sent the settings
-     * as they now stand.
-     */
     const applyChangedElsewhere = Effect.gen(function* () {
       yield* store.reload();
       const after = yield* store.snapshot();
@@ -545,7 +434,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         reason,
       }));
 
-    /** Runs one settings write and, when it landed, its host side effects and the change event. */
     function settingsWrite(
       save: () => Effect.Effect<SettingsUpdateResult, unknown>,
       apply: (result: SettingsUpdateResult) => Effect.Effect<void, unknown>,
@@ -558,10 +446,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
             emitSettingsSnapshot(saved.settings, reporter);
           }),
         ),
-        // A write that could not be carried is the row's own refusal rather
-        // than the request's failure, and a step that threw is one of those
-        // ways, which is what the promise door's own `catch` already read it
-        // as. An interruption is not: it is the caller ending this fiber.
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause) ? Effect.interrupt : refusedSettings(refusal),
         ),
@@ -573,10 +457,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
         Effect.map(Effect.orDie(store.snapshot()), (snapshot) => ({
           settings: carried(snapshot),
         })),
-      // A count the client's own surfaces made: read against the allowlist
-      // again here, and queued only when it reads. Nothing observed can travel
-      // in one, because the reader builds the event from the allowlist rather
-      // than from what arrived.
       [GATEWAY_METHOD.ANALYTICS_RECORD]: (params) => {
         const event = productEventFromWire(params.event);
 
@@ -681,9 +561,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
       flushProductEvents: productEvents.flush,
       link: (next) => Effect.asVoid(late.set(next)),
       lifetime: Effect.gen(function* () {
-        // Armed only where the developer shares usage data; a write of the
-        // switch arms or disarms it from then on (`settings-side-effects.ts`),
-        // and the first arm counts the launch, however late it comes.
         const sharesUsageData = yield* Effect.map(
           Effect.orElseSucceed(store.snapshot(), () => undefined),
           (snapshot) => snapshot?.stored.usageData === true,
@@ -695,15 +572,8 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           }),
           productEvents.drop,
         );
-        // Forked, because marking the day reads the account and the day kept
-        // in the settings file, which no composer built after this one waits on.
         yield* Effect.forkScoped(productEvents.markDayActive());
 
-        // A live launch removes the SQLite store an earlier build left under
-        // the agent's directory; a removal that fails is reported and stops
-        // nothing else. A fixture or capture run keeps nothing on disk and
-        // touches nothing. Forked, so the composers built after this one
-        // never wait on the file system for it.
         if (runMode.observesProviders) {
           yield* Effect.forkScoped(
             Effect.provide(
@@ -713,12 +583,6 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
           );
         }
 
-        // The settings read once so the file is warm for the composers built
-        // after this one, waited on by none of them. The read first drops the
-        // ciphertext of any provider key an earlier build stored, since no
-        // build reads one any more, so none stays on disk. A failure holds
-        // nothing up and is written down, since a key that stayed on disk is
-        // worth a line.
         yield* Effect.forkScoped(
           catchAllButInterrupt(
             Effect.andThen(store.retireStoredApiKeys(), store.snapshot()),
@@ -728,16 +592,9 @@ export const composeSettings = /* @__PURE__ */ Effect.fn("host/composeSettings")
               }),
           ),
         );
-        // The chain this composer holds, drained by a fiber of the composer's
-        // own lifetime scope: the scope closing interrupts it before the stop
-        // above gives back what the start took.
         yield* Effect.forkScoped(drainAccountPreferencesSync);
 
-        // Another writer's change to the file, where the shell can hear one:
-        // read again, and carried as any update is. A read that fails is
-        // written down and the next change is still heard.
         if (Option.isSome(changedElsewhere)) {
-          // What this host was built on is what its side effects carry until one runs.
           const built = yield* Effect.option(store.snapshot());
 
           if (Option.isSome(built)) {

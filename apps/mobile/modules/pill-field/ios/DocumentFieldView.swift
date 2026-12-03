@@ -721,7 +721,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// The height the field was last laid out at, so a change of it is seen.
   private var laidHeight: CGFloat = 0
 
-  /// A focus asked for before the field stood in a window, as a page's list builds its rows only once they come in sight, laid once it does.
+  /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, laid once it does.
   private var focusWhenShown: (() -> Void)?
 
   /// The opening last taken, so each is laid once.
@@ -827,6 +827,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     }
     tellHeight()
     media.reckonNear()
+    takeWaitingFocus()
     let line = ceil(bodyFont().lineHeight)
     placeholderLabel.frame = CGRect(
       x: textView.textContainerInset.left,
@@ -1022,7 +1023,12 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
     toldHeight = nil
     setNeedsLayout()
-    guard let focus = focusWhenShown else { return }
+    takeWaitingFocus()
+  }
+
+  /// Lays a focus asked for before the field could take it, once the field stands in a window at its width.
+  private func takeWaitingFocus() {
+    guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
     focusWhenShown = nil
     DispatchQueue.main.async(execute: focus)
   }
@@ -1040,7 +1046,8 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
   func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
-    guard window != nil else {
+    // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
+    guard window != nil, bounds.width > 0 else {
       focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
       return
     }

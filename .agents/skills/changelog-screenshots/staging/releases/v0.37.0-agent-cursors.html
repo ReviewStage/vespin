@@ -1,9 +1,4 @@
 <!doctype html>
-<!-- index.html -- Vespin "A cursor for each agent": one still for the 0.37.0 changelog, cut from Charles's 12.6 s Twitter clip
-     on the changelog's 2400 x 1591 canvas, the Golden Gate Sunset aerial as its desktop.
-     Two agents work two apps on one Mac, each with its own copper cursor; while both
-     show, each wears its agent's name. Geometry of the cursor and tag follows
-     apps/desktop/native/macos/ComputerUse.swift (arrow path, 4.5° sway, ripple, 18 pt tag). -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -32,10 +27,8 @@
         -webkit-font-smoothing: antialiased;
       }
       #scene { position: absolute; inset: 0; }
-      /* The scene is drawn in 640 × 360 points and magnified 3×, so the UI reads on a phone. */
       #stage { position: absolute; left: 0; top: 0; width: 640px; height: 424.27px; zoom: 3.75; }
 
-      /* Menu bar */
       .menubar { display: none !important; position: absolute; left: 0; top: 0; width: 640px; height: 22px; display: flex;
         align-items: center; padding: 0 14px; font-size: 11.5px; letter-spacing: -0.01em;
         background: rgba(255,255,255,.42); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
@@ -45,7 +38,6 @@
       .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 13px; color: #2b2b2b; }
       .menubar svg.ic { height: 11px; fill: none; stroke: #2b2b2b; stroke-width: 1.4; }
 
-      /* Windows */
       .win { position: absolute; background: #fff; border-radius: 12px; overflow: hidden;
         box-shadow: 0 0 0 0.5px rgba(0,0,0,.14), 0 14px 36px rgba(0,0,0,.11), 0 3px 8px rgba(0,0,0,.05); }
       .lights { position: absolute; left: 13px; top: 13px; display: flex; gap: 7px; }
@@ -54,7 +46,6 @@
       .lights i:nth-child(2) { background: #febc2e; }
       .lights i:nth-child(3) { background: #28c840; }
 
-      /* Browser */
       #win-a { left: 28px; top: 44px; width: 340px; height: 318px; }
       .toolbar { position: absolute; left: 0; top: 0; right: 0; height: 37px; border-bottom: 0.5px solid #e2e2e2; background: #fbfbfb; }
       .toolbar .nav { position: absolute; left: 74px; top: 12px; display: flex; gap: 10px; }
@@ -86,7 +77,6 @@
       .check svg { width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
       .signout { display: inline-block; margin-top: 20px; font-size: 11px; font-weight: 500; color: #3a3a3a; padding: 5px 12px; border-radius: 7px; border: 0.75px solid #dcdcdc; }
 
-      /* Reminders */
       #win-b { left: 352px; top: 100px; width: 262px; height: 280px; }
       .side { position: absolute; left: 0; top: 0; bottom: 0; width: 100px; background: #f4f4f3; border-right: 0.5px solid #e4e4e4; }
       .side .group { position: absolute; left: 14px; top: 44px; height: 5px; width: 44px; border-radius: 3px; background: #dedede; }
@@ -106,7 +96,6 @@
       .row .txt { margin-left: 10px; height: 6px; border-radius: 3px; background: #e1e1e1; }
       .row .sep { position: absolute; left: 43px; right: 0; bottom: 0; height: 0.5px; background: #e9e9e9; }
 
-      /* Agent cursors */
       .cursor { position: absolute; left: 0; top: 0; width: 0; height: 0; }
       .cursor .c-in { position: absolute; left: 0; top: 0; transform: scale(1.2); transform-origin: 0 0; }
       #cur-b { opacity: 0; }
@@ -115,7 +104,6 @@
       .cursor .tag { position: absolute; left: 12px; top: 15px; height: 18px; border-radius: 9px; background: var(--pointer); color: #fff;
         font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; white-space: nowrap; opacity: 0;
         box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-      /* Vespin's window, in its light theme: a task's page with the message box at its foot. */
       #vwin { left: 108px; top: 26px; width: 424px; height: 326px; z-index: 5;
         box-shadow: 0 0 0 0.5px rgba(0,0,0,.16), 0 24px 60px rgba(0,0,0,.18), 0 6px 16px rgba(0,0,0,.08); }
       #vwin .tools { position: absolute; left: 76px; top: 10px; display: flex; gap: 11px; }
@@ -147,18 +135,14 @@
       .cbar .model svg { width: 10px; height: 10px; }
       .send { position: relative; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center; }
       .send svg { stroke: #fff; width: 13px; height: 13px; stroke-width: 1.9; }
-      /* An app named in a message: its icon and name, as the box's @ list writes it. */
       .chip { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px 0 3px; border-radius: 5px; background: #f1f1f0;
         border: 0.5px solid #e1e1e1; font-size: 11.5px; font-weight: 500; vertical-align: -3px; line-height: 17px; white-space: nowrap; }
       .chip svg { width: 12px; height: 12px; display: block; }
-      /* Your own pointer, the Mac's black arrow. */
       #you { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 9; }
       #you svg { position: absolute; left: -2px; top: -2px; width: 18px; height: 24px; overflow: visible; }
       .menubar .app2 { display: none; }
-      /* Vespin's name over its window, so the app is never in doubt. */
       #vwin .brand { position: absolute; left: 76px; top: 11.8px; height: 14px; width: auto; }
       #vwin .tools { display: none; }
-      /* While the agents work, Vespin waits as a compact card: its icon and each agent's row. */
       #vcard { display: none !important; position: absolute; left: 170px; top: 308px; width: 300px; height: 46px; z-index: 6; opacity: 0; border-radius: 12px;
         background: rgba(255,255,255,.97); box-shadow: 0 0 0 0.5px rgba(0,0,0,.16), 0 12px 32px rgba(0,0,0,.16);
         display: flex; align-items: center; gap: 13px; padding: 0 12px; }
@@ -272,7 +256,6 @@
     </div>
 
     <script>
-      // Rows of the list: widths repeat every three, so three checked rows later the list reads as it began.
       const WIDTHS = [96, 72, 104];
       const rows = document.getElementById("rows");
       for (let i = 0; i < 12; i++) {
@@ -281,7 +264,6 @@
       }
 
       const root = gsap.timeline({ paused: true });
-      // The agents' work is its own timeline, placed after the ask that starts it (W).
       const tl = gsap.timeline();
       const W = 3.95;
       const $ = (s) => document.querySelector(s);
@@ -289,12 +271,10 @@
       const A = "#cur-a", B = "#cur-b";
       const GLIDE = 0.55;
 
-      // Note that the arrow's tip is the cursor's origin, so a point is where the tip lands.
       const at = { rest: [218, 240], email: [196, 195], password: [196, 253], create: [200, 299], signout: [188, 256], bHome: [526, 269], check: [477, 199] };
 
       const glide = (c, to, t) => tl.to(c, { x: to[0], y: to[1], duration: GLIDE, ease: "power2.inOut" }, t);
       const press = (c, t) => tl.fromTo(`${c} .ripple`, { scale: 0.4, opacity: 1 }, { scale: 1.4, opacity: 0, duration: 0.42, ease: "power1.out", immediateRender: false }, t);
-      // One sway there and back about the tip, ending upright, over the rest from t to end.
       const sway = (c, t, end, deg = 4.5) => {
         const q = (end - t) / 4, g = `${c} .sway`;
         tl.to(g, { rotation: -deg, duration: q, ease: "sine.out", svgOrigin: "0 0" }, t)
@@ -312,25 +292,19 @@
         tl.to(`#${id} .ring`, { opacity: 0, duration: 0.15 }, t).set(`#${id} .caret`, { opacity: 0 }, t);
         tl.to(`#${id}`, { borderColor: "#dcdcdc", duration: 0.15 }, t);
       };
-      // Check a row off: the circle fills, the row dims, then it folds away and the rows below rise.
       const checkRow = (i, t) => {
         tl.to(`#row-${i} .fill`, { opacity: 1, scale: 1, duration: 0.22, ease: "back.out(2)" }, t)
           .to(`#row-${i} .txt`, { opacity: 0.45, duration: 0.2 }, t + 0.1)
           .to(`#row-${i}`, { height: 0, opacity: 0, duration: 0.38, ease: "power2.inOut" }, t + 0.55);
       };
 
-      // Start: neither agent is on screen yet.
       gsap.set(A, { x: at.rest[0], y: at.rest[1], opacity: 0 }); gsap.set(B, { x: at.bHome[0], y: at.bHome[1], opacity: 0 });
 
-      // A comes in over its window's middle, a bare arrow while it is alone.
       tl.fromTo(A, { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.3, ease: "power2.out", immediateRender: false }, 0);
-      // A: email.
       glide(A, at.email, 0.35); press(A, 0.88); focus("email", 0.9); typeInto("#email .chars span", 1.0, 0.045);
-      // B arrives over its window's middle; with two cursors on screen, both name their agent.
       tl.fromTo(B, { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.3, ease: "power2.out", immediateRender: false }, 1.15);
       tagIn(A, 1.3); tagIn(B, 1.36);
       glide(B, at.check, 1.75);
-      // A: password, then Create account.
       blur("email", 1.9); glide(A, at.password, 1.8); press(A, 2.38); focus("password", 2.4); typeInto("#password .dots span", 2.5, 0.04);
       blur("password", 3.05); glide(A, at.create, 3.0);
       press(A, 3.58);
@@ -338,23 +312,19 @@
         .to("#create .lbl", { opacity: 0, duration: 0.15 }, 3.64)
         .to("#create .spin", { opacity: 1, duration: 0.15 }, 3.7)
         .fromTo("#create .spin", { rotation: 0 }, { rotation: 540, duration: 0.8, ease: "none", immediateRender: false }, 3.64);
-      // The page moves on to /welcome.
       tl.to("#form", { opacity: 0, y: -6, duration: 0.24, ease: "power2.in" }, 4.4)
         .fromTo("#success", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.34, ease: "power2.out", immediateRender: false }, 4.6)
         .to(["#path-a", "#path-b"], { y: -13, duration: 0.32, ease: "power2.inOut" }, 4.42);
       glide(A, at.signout, 4.95);
 
-      // B checks three rows; each next row rises under its pointer.
       press(B, 2.32); checkRow(0, 2.34);
       press(B, 3.42); checkRow(1, 3.44);
       press(B, 4.52); checkRow(2, 4.54);
       sway(B, 2.5, 3.4, 3); sway(B, 3.6, 4.5, 3);
 
-      // B's turn ends: its cursor goes, and the lone one left is a bare arrow again.
       tl.to(B, { opacity: 0, scale: 0.8, duration: 0.3, ease: "power2.in" }, 5.55);
       tagOut(A, 5.62);
 
-      // A signs out, which brings the form back as it began.
       press(A, 6.1);
       tl.to("#success", { opacity: 0, y: -6, duration: 0.22, ease: "power2.in" }, 6.16);
       $$("#email .chars span, #password .dots span").forEach((s) => tl.set(s, { display: "none" }, 6.4));
@@ -362,33 +332,25 @@
         .fromTo("#form", { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.34, ease: "power2.out", immediateRender: false }, 6.4)
         .to(["#path-a", "#path-b"], { y: 0, duration: 0.32, ease: "power2.inOut" }, 6.18);
       sway(A, 5.5, 6.05);
-      // A's turn ends too.
       tl.to(A, { opacity: 0, scale: 0.8, duration: 0.3, ease: "power2.in" }, 6.6);
 
-      // ---- The ask, in Vespin, and the answer it comes back to. ----
       const R = root;
       gsap.set("#you", { x: 424, y: 262 });
-      // You type the ask; each app you name lands whole, as a chip.
       $$("#ctext .k").forEach((k, i) => R.set(k, { display: "inline" }, 0.35 + i * 0.03));
       const typed = 0.35 + $$("#ctext .k").length * 0.03;
-      // Your pointer goes to Send and presses it.
       R.to("#you", { x: 500, y: 320, duration: 0.55, ease: "power2.inOut" }, typed + 0.1);
       const sent = typed + 0.72;
       R.to("#send", { scale: 0.9, duration: 0.08, yoyo: true, repeat: 1 }, sent);
       $$("#ctext .k").forEach((k) => R.set(k, { display: "none" }, sent + 0.06));
       R.fromTo("#bubble", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, sent + 0.06);
-      // Vespin starts an agent for each part.
       ["#run-0", "#run-1"].forEach((r, i) => R.fromTo(r, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out", immediateRender: false }, sent + 0.32 + i * 0.12));
       R.fromTo(".run .spin2", { rotation: 0 }, { rotation: 360 * 9, duration: 12, ease: "none", immediateRender: false }, sent + 0.32);
-      // The apps the agents use come forward; Vespin steps back.
       R.to("#vwin", { scale: 0.3, opacity: 0, transformOrigin: "50% 100%", duration: 0.5, ease: "power3.in" }, W - 0.5);
       R.fromTo("#vcard", { opacity: 0, scale: 0.86, y: 8 }, { opacity: 1, scale: 1, y: 0, duration: 0.42, ease: "back.out(1.5)", immediateRender: false }, W - 0.12);
       R.to("#you", { opacity: 0, duration: 0.25 }, W - 0.35);
       R.set(".menubar .app1", { display: "none" }, W).set(".menubar .app2", { display: "inline" }, W);
       R.add(tl, W);
-      // Both turns over, Vespin comes back with each agent done.
       const back = W + 6.95;
-      // Each agent's row in Vespin turns Done as its turn ends.
       [[".r0", W + 5.65], [".r1", W + 6.7]].forEach(([r, t]) => {
         R.to(`${r} .spin2`, { opacity: 0, duration: 0.15 }, t).fromTo(`${r} .ok`, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(2)", immediateRender: false }, t)
           .set(`${r} .go`, { display: "none" }, t).set(`${r} .done`, { display: "inline" }, t);
@@ -396,9 +358,7 @@
       R.set(".menubar .app2", { display: "none" }, back).set(".menubar .app1", { display: "inline" }, back);
       R.to("#vcard", { opacity: 0, scale: 0.9, y: 6, duration: 0.25, ease: "power2.in" }, back);
       R.to("#vwin", { scale: 1, opacity: 1, duration: 0.5, ease: "power3.out" }, back + 0.12);
-      // Then the page clears for the next ask.
       R.to(["#bubble", "#run-0", "#run-1"], { opacity: 0, duration: 0.3, ease: "power2.in" }, back + 1.15);
-      // Your pointer is back where the loop began.
       R.set("#you", { x: 424, y: 262 }, back).to("#you", { opacity: 1, duration: 0.3 }, back + 0.25);
       R.set(".run .spin2", { opacity: 1 }, back + 1.5).set(".run .ok", { opacity: 0 }, back + 1.5)
         .set(".run .go", { display: "inline" }, back + 1.5).set(".run .done", { display: "none" }, back + 1.5);

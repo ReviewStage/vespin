@@ -148,11 +148,12 @@ export interface ListNewAbove {
  * Counts the rows landing at the top of a list read from its top, by their
  * `keys`, first to last, while the reader stands scrolled down it, as a
  * page of runs or tasks lands its newest first. Where the reader stands is
- * read from the list's scroll phases (`scroll`), each drag's start and each
- * settling saying where it rested and the list opening at its top, so the
- * least resting offset seen is its top, a pull past it and its bounce never
- * read; a row counts where the list did not hold it as the reader left the
- * top, or held it lower and it moved up past others since
+ * read from the list's scroll phases (`scroll`), each settling saying how far
+ * its content stands past the top inset its bar and safe area leave
+ * (`contentInsets.top`), which moves as the large title folds or the iPhone
+ * Duo hides its bar, so the reader at the very top stands at none, a pull
+ * past it and its bounce never read; a row counts where the list did not
+ * hold it as the reader left the top, or held it lower and it moved up past others since
  * (`@repo/features/new-above-model`), read from every row it holds
  * (`keys`), so a fold opened lands none,
  * and only while the list draws it (`shown`), since a `List` says not which row the reader stands on, so
@@ -167,13 +168,11 @@ export function useListNewAbove(
   narrowing: ListNarrowing,
   shown: readonly string[] | undefined,
 ): ListNewAbove {
-  // The least offset the list stood at, its top, and whether the reader stands further from it than `LIST_AWAY`.
-  // How many drags started, too, so the rows held as each starts are taken then, before its glide ends.
+  // Whether the reader stands further than `LIST_AWAY` past the list's top, and how many drags started, so the rows held as each starts are taken then, before its glide ends.
   const [place, setPlace] = useState<{
-    readonly top: number | undefined;
     readonly away: boolean;
     readonly drags: number;
-  }>({ top: undefined, away: false, drags: 0 });
+  }>({ away: false, drags: 0 });
 
   const { away } = place;
   const [counted, setCounted] = useState(NONE);
@@ -183,17 +182,19 @@ export function useListNewAbove(
   const scroll = useMemo(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
-        // Note that only a resting offset says where the list stands: where it settles, or where a drag starts, never a pull past its top or the bounce back, which would lower the top it remembers for good.
+        // Note that only a resting offset says where the list stands: where it settles, or where a drag starts, never a pull past its top or the bounce back.
         if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
 
         setPlace((was) => {
-          const top = Math.min(was.top ?? at.contentOffsetY, at.contentOffsetY);
-          const far = phase === RESTING.IDLE ? at.contentOffsetY - top > LIST_AWAY : was.away;
+          // Note that the list's top is read from its inset rather than remembered, because a large title folding, the Duo's bar hiding, or a narrower scope moves where the top stands, and a remembered top read the reader standing there as away.
+          const far =
+            phase === RESTING.IDLE
+              ? at.contentOffsetY + at.contentInsets.top > LIST_AWAY
+              : was.away;
+
           const drags = phase === RESTING.INTERACTING ? was.drags + 1 : was.drags;
 
-          return was.top === top && was.away === far && was.drags === drags
-            ? was
-            : { top, away: far, drags };
+          return was.away === far && was.drags === drags ? was : { away: far, drags };
         });
       }),
     [],
@@ -252,10 +253,10 @@ export function useListNewAbove(
     });
   }, [keys, narrowing, seen, shown]);
 
-  // Note that the way up forgets the top it remembered, so where the list drawn anew rests is its top: a stack's bar keeps its large title folded, or stays hidden on the iPhone Duo, as the list is drawn anew under it, which stood the list past `LIST_AWAY` from the old top, so the reader read as still away and the count came back as rows landed.
+  // Note that the way up stands the reader at the top at once, since the list drawn anew there may settle no phase to say so.
   const onShow = useCallback(() => {
     setCounted(NONE);
-    setPlace((was) => ({ ...was, top: undefined, away: false }));
+    setPlace((was) => ({ ...was, away: false }));
     setDrawn((was) => was + 1);
   }, []);
 

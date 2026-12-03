@@ -50,17 +50,6 @@ export const announcingClock = Effect.gen(function* () {
   return { clock: announcing, asleep: Queue.asDequeue(asleep) };
 });
 
-/** The effect forked on the test's clock, with each wait it makes announced. */
-export const forkClockDriven = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<ClockDriven<A, E>, never, R> =>
-  Effect.gen(function* () {
-    const { clock, asleep } = yield* announcingClock;
-    const fiber = yield* Effect.forkChild(Effect.provideService(effect, Clock.Clock, clock));
-
-    return { fiber, asleep };
-  });
-
 /** The forked effect driven to its end, the clock moved one step each time it falls asleep. */
 export const driven = <A, E>(subject: ClockDriven<A, E>, step: Duration.Duration) =>
   Effect.gen(function* () {

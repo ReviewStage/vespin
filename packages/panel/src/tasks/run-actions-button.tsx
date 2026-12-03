@@ -14,7 +14,8 @@ import {
   runActionsIn,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { HOST_CAPABILITY } from "@repo/settings";
+import { heldValue } from "@repo/host/held-read";
+import { EXPERIMENT, HOST_CAPABILITY } from "@repo/settings";
 import { SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { Badge, PlayIcon, SplitButton, STATUS_TONE, useMenu } from "@repo/ui";
@@ -25,6 +26,7 @@ import { askAct } from "../act.js";
 import { useAppCommand } from "../app-commands.js";
 import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
 import type { ShownShell } from "../desktop/agent-actions.js";
+import { sandboxSetupHeldQuery, useHeld } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useOpenSettings } from "../open-settings.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -37,6 +39,7 @@ import {
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
 import { showToast } from "../toast.js";
 import { appStateQuery, selectCapability } from "../use-app-state.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { localRunsQuery, runActionGlyph, shellsQuery } from "./run-action-shells.js";
 import type { HeldAction } from "./terminal-held.js";
 import { TERMINAL_KIND } from "./terminal-session.js";
@@ -97,7 +100,15 @@ function useRepositoryRunActions(agentId: string, reached: boolean) {
   const place = useRunPlace(agentId);
   const repository = place?.repository ?? null;
   const asks = reached && repository !== null && place !== undefined;
-  const setup = useQuery(sandboxSetupQuery(place?.workspaceId ?? "", asks)).data;
+  // Note that under Instant surfaces the setup is the host's held read, drawn at once from what the device kept and asked again as a teammate saves it.
+  const instant = useWorkspaceExperiment(place?.workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const asked = useQuery(sandboxSetupQuery(place?.workspaceId ?? "", asks && !instant)).data;
+
+  const held = heldValue(
+    useHeld(sandboxSetupHeldQuery(asks && instant ? place?.workspaceId : undefined)),
+  );
+
+  const setup = instant ? held : asked;
 
   const actions = asks ? repositoryRunActions(setup?.runActions, repository) : [];
 

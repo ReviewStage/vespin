@@ -26,7 +26,7 @@ export async function dispatched(
 }
 
 /** The client's request answered by the routes given, after the platform landed it by the rewrites given rather than the committed table's. */
-export function dispatchedBy(
+function dispatchedBy(
   rewrites: readonly Rewrite[],
   request: Request,
   routes: ReadonlyMap<string, Route>,

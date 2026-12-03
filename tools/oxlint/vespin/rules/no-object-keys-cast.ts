@@ -3,7 +3,6 @@ import { defineRule } from "@oxlint/plugins";
 
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/** Whether an expression calls `Object.keys`, however many parentheses stand around it. */
 function callsObjectKeys(node: ESTree.Node): boolean {
   if (node.type === "ParenthesizedExpression") return callsObjectKeys(node.expression);
   if (node.type !== "CallExpression") return false;

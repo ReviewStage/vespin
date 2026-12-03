@@ -34,44 +34,6 @@ import {
   workspaceAnswerText,
 } from "./runner-moments.js";
 
-/**
- * claude-code-moments.ts -- Claude Code's SDK messages, as its runner posts them, read as the moments of a native run.
- *
- * Each message the pinned Agent SDK emits (`@anthropic-ai/claude-agent-sdk`'s
- * `SDKMessage`) is read here, and each of the runner's own as every
- * harness's is (`runner-moments.ts`), for what the transcript keeps: a model call's answer is a
- * step, its text and thinking blocks its words and reasoning, its
- * `tool_use` blocks its calls, the `tool_result` blocks of the next user
- * message their answers, and a `result` the end of one model turn with its
- * usage. With `includePartialMessages` the words also arrive token by token
- * as `stream_event`s, which draft the step before its whole message lands.
- * A message from inside a subagent names the `Agent` call it runs under
- * (`parent_tool_use_id`) and is folded under that call: the call and its
- * answer stand in the transcript, its inner work does not. A subagent the
- * CLI runs in the background, as it does by default, answers its call at
- * once with words that say only that it launched, so that call is kept
- * open instead and settled by the task notification its end posts. A
- * subagent that fails while the plan's limit refuses its calls (a rejected
- * `rate_limit_event`, which the CLI posts ahead of the subagent's failure)
- * failed for that limit, so its call answers with the limit's notice
- * rather than the CLI's error. A call to our
- * own MCP server is named as our tool (`mcp__team__read_inbox` is
- * `read_inbox`, as are the `mcp__workspace__` and `mcp__luke__` a transcript
- * stored before the server's renames names it by) and its answer read as the JSON that tool answers; a call
- * to an integration's own server (`mcp__linear__list_issues`) is stored as
- * the retired runtime's call of that integration's tool is, so it draws with the service's
- * mark and the tool's own name; every other call keeps the CLI's own name,
- * and it and an integration's call keep as their answer the text the model
- * read. A turn also says how it found the plan that pays: a `result` that
- * is no error ran on it, an answer the CLI flags `authentication_failed`
- * (a setup-token revoked, expired, or never one) refused it, and a
- * rejected `rate_limit_event` is its limit reached, until the reset the
- * CLI names, as is an answer flagged `billing_error`, an API key out of
- * credit. Each shape is read with a schema of the fields this reads alone, so
- * a field the SDK adds changes nothing here, and a message no schema fits
- * is no moment.
- */
-
 const TextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 
 const ThinkingBlockSchema = Schema.Struct({
@@ -98,7 +60,6 @@ const readThinkingBlock = Schema.decodeUnknownOption(ThinkingBlockSchema);
 const readToolUseBlock = Schema.decodeUnknownOption(ToolUseBlockSchema);
 const readToolResultBlock = Schema.decodeUnknownOption(ToolResultBlockSchema);
 
-/** The fields every message read here has: its type, its subtype where it has one, and the subagent call it runs under. */
 const readEnvelope = Schema.decodeUnknownOption(
   Schema.Struct({
     type: Schema.String,
@@ -109,7 +70,6 @@ const readEnvelope = Schema.decodeUnknownOption(
 
 const readInit = Schema.decodeUnknownOption(Schema.Struct({ session_id: Schema.String }));
 
-/** What a compaction folded, as `SDKCompactBoundaryMessage` counts it. */
 const readCompactBoundary = Schema.decodeUnknownOption(
   Schema.Struct({
     compact_metadata: Schema.optionalKey(
@@ -118,12 +78,10 @@ const readCompactBoundary = Schema.decodeUnknownOption(
   }),
 );
 
-/** The transcript a dropped mirror batch was of, as `SDKMirrorErrorMessage` keys it. */
 const readMirrorError = Schema.decodeUnknownOption(
   Schema.Struct({ key: Schema.Struct({ sessionId: Schema.String }) }),
 );
 
-/** Why the model refused a model turn, as `SDKModelRefusalNoFallbackMessage` says it: its category and its explanation, where it named them. */
 const readRefusal = Schema.decodeUnknownOption(
   Schema.Struct({
     api_refusal_category: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -131,7 +89,6 @@ const readRefusal = Schema.decodeUnknownOption(
   }),
 );
 
-/** The model a refused model turn was retried on, as `SDKModelRefusalFallbackMessage` names both. */
 const readRefusalFallback = Schema.decodeUnknownOption(
   Schema.Struct({
     original_model: Schema.String,
@@ -140,7 +97,6 @@ const readRefusalFallback = Schema.decodeUnknownOption(
   }),
 );
 
-/** How a compaction ended, as `SDKStatusMessage` says it beside the CLI's status. */
 const readCompactResult = Schema.decodeUnknownOption(
   Schema.Struct({
     compact_result: Schema.optionalKey(Schema.String),
@@ -148,7 +104,6 @@ const readCompactResult = Schema.decodeUnknownOption(
   }),
 );
 
-/** The outcome a plugin's install or a hook's run says it ended with. */
 const readOutcome = Schema.decodeUnknownOption(
   Schema.Struct({
     status: Schema.optionalKey(Schema.String),
@@ -156,7 +111,6 @@ const readOutcome = Schema.decodeUnknownOption(
   }),
 );
 
-/** A notice's level, and whether it stopped the model from going on. */
 const readInformational = Schema.decodeUnknownOption(
   Schema.Struct({
     level: Schema.optionalKey(Schema.String),
@@ -164,19 +118,16 @@ const readInformational = Schema.decodeUnknownOption(
   }),
 );
 
-/** The files `SDKFilesPersistedEvent` says it could not persist. */
 const readFilesPersisted = Schema.decodeUnknownOption(
   Schema.Struct({ failed: Schema.Array(Schema.Unknown) }),
 );
 
-/** Why the CLI could not write its session to disk, and what of it was lost, as `SDKSessionWritesLostMessage` says both. */
 const readSessionWritesLost = Schema.decodeUnknownOption(
   Schema.Struct({ error_code: Schema.String, lost: Schema.Array(Schema.String) }),
 );
 
 const COUNT = Schema.optionalKey(Schema.NullOr(Schema.Number));
 
-/** A model call's usage as the Messages API counts it: the input apart from what the prefix cache read and wrote. */
 const MessageUsageSchema = Schema.Struct({
   input_tokens: COUNT,
   output_tokens: COUNT,
@@ -204,16 +155,10 @@ const readUser = Schema.decodeUnknownOption(
   }),
 );
 
-/** The status a subagent call's structured answer (`AgentOutput`) says its subagent went on in the background with. */
 const AGENT_ASYNC_LAUNCHED = "async_launched";
 
 const readAgentOutputStatus = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 
-/**
- * The words a backgrounded subagent call's answer opens with, the text the
- * model reads in place of an answer: read where the structured answer is
- * missing, so Claude Code's internal metadata never stands as the answer.
- */
 const AGENT_LAUNCHED_WORDS = "Async agent launched";
 
 const readTaskNotification = Schema.decodeUnknownOption(
@@ -225,17 +170,10 @@ const readTaskNotification = Schema.decodeUnknownOption(
   }),
 );
 
-/** The status a task's notification says it failed with, as `SDKTaskNotificationMessage` spells it; `completed` and `stopped` did not. */
 const TASK_FAILED = "failed";
 
-/** The cause a task's notification names where no one stopped it but the CLI's worker restarted under it, which leaves it orphaned (`stopped`, but not by a hand). */
 const TASK_ORPHANED = "worker_restart";
 
-/**
- * What Claude Code says where the session its launch was told to resume is
- * nowhere it looks: in a `result`'s errors (`error_during_execution`), and in
- * the SDK's error for that result, which ends the launch.
- */
 const SESSION_NOT_FOUND = "No conversation found with session ID";
 
 const readStreamEvent = Schema.decodeUnknownOption(
@@ -272,7 +210,6 @@ const readRateLimit = Schema.decodeUnknownOption(
   }),
 );
 
-/** The SDK's message types read here, as it spells them. */
 const SDK_MESSAGE = {
   SYSTEM: "system",
   ASSISTANT: "assistant",
@@ -282,10 +219,8 @@ const SDK_MESSAGE = {
   RATE_LIMIT: "rate_limit_event",
 } as const;
 
-/** Every `system` subtype of the pinned SDK, as its message union spells them. */
 type SdkSystemSubtype = Extract<ClaudeCodeMessage, { type: "system" }>["subtype"];
 
-/** The `system` subtypes read here. */
 const SYSTEM_SUBTYPE = {
   INIT: "init",
   COMPACT_BOUNDARY: "compact_boundary",
@@ -301,19 +236,9 @@ const SYSTEM_SUBTYPE = {
   SESSION_WRITES_LOST: "session_writes_lost",
 } as const satisfies Record<string, SdkSystemSubtype>;
 
-/**
- * The pinned SDK's other `system` subtypes, which carry nothing the record
- * keeps: progress, state, and notices. Note that this names every one of
- * them, so a subtype a newer SDK adds fails to compile here until it is read
- * above or named here, rather than passing over a failure it may carry; one
- * the runner posts that this build does not know is still said in the log.
- */
 const SYSTEM_PASSED_OVER = {
-  // A retry of a call that failed for now; a call that fails for good fails its answer or its result.
   api_retry: true,
-  // Advisory: the result's `permission_denials` is the record of what was denied.
   permission_denied: true,
-  // A task's end is read from its notification, which carries the same status.
   task_updated: true,
   task_started: true,
   task_progress: true,
@@ -336,27 +261,16 @@ const SYSTEM_PASSED_OVER = {
 
 const PASSED_OVER: ReadonlySet<string> = new Set(Object.keys(SYSTEM_PASSED_OVER));
 
-/** How a compaction that did not succeed is reported (`SDKStatusMessage`'s `compact_result`). */
 const COMPACT_FAILED = "failed";
 
-/** The outcome words a plugin's install or a hook's run fails with, as the SDK spells them. */
 const OUTCOME_FAILED: ReadonlySet<string> = new Set(["failed", "error"]);
 
-/** The notice level that is a warning rather than information. */
 const INFORMATIONAL_WARNING = "warning";
 
-/** The limit status that refuses the plan's calls, as `SDKRateLimitInfo` spells it. */
 const RATE_LIMIT_REFUSED = "rejected";
 
-/** Minutes in a week, the length of the plan's weekly limits. */
 const WEEK_MINS = 7 * 24 * 60;
 
-/**
- * Each of the plan's usage windows by the `rateLimitType` the SDK names it:
- * how long it runs, in minutes, and the model it alone counts where it
- * counts one (`seven_day_opus`), as its own window beside the week on every
- * model. A limit the SDK names that is no window (`overage`) has none.
- */
 const RATE_LIMIT_WINDOWS: ReadonlyMap<
   string,
   { readonly windowMins: number; readonly model?: string }
@@ -367,47 +281,22 @@ const RATE_LIMIT_WINDOWS: ReadonlyMap<
   ["seven_day_sonnet", { windowMins: WEEK_MINS, model: "Sonnet" }],
 ]);
 
-/**
- * The errors an answer carries that say the provider refused the plan's
- * credential, as `SDKAssistantMessageError` spells them: the token was
- * refused, or its organization may not use Claude Code. Either is mended
- * only by a new setup-token.
- */
 const CREDENTIAL_REFUSED: ReadonlySet<string> = new Set([
   "authentication_failed",
   "oauth_org_not_allowed",
 ]);
 
-/**
- * The error an answer carries where the provider refused the work for the
- * credential's billing, as `SDKAssistantMessageError` spells it: an API
- * key's organization out of credit, which reads as the credential's limit,
- * so the turn goes on with the next payer.
- */
 const BILLING_REFUSED = "billing_error";
 
-/**
- * The error the CLI's own answer carries where the plan's usage limit
- * refused a model call, as `SDKAssistantMessageError` spells it: its words
- * are the CLI's, never the model's.
- */
 const RATE_LIMITED = "rate_limit" satisfies NonNullable<
   Extract<ClaudeCodeMessage, { type: "assistant" }>["error"]
 >;
 
-/** What Claude Code puts before any MCP server's tool, the server's name and `__` following it (`mcp__linear__list_issues`). */
 const MCP_TOOL_PREFIX = "mcp__";
 const MCP_SERVER_SEPARATOR = "__";
 
 type StoredClaudeCodeCallResult = { readonly name: string; readonly input: UnparsedWireValue };
 
-/**
- * The name and input a call is stored under: our tool's stored name
- * (`storedToolName`) for a call to our MCP server; for a call to an
- * integration's own server, its integration's fixed name and envelope, as
- * the retired runtime's nested call of the tool is stored
- * (`storedServerCall`); the CLI's otherwise.
- */
 function storedClaudeCodeCall(
   callId: string,
   name: string,
@@ -436,7 +325,6 @@ function storedClaudeCodeCall(
 
 const CLI_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CLAUDE_CODE_TOOL));
 
-/** A tool's answer as the words the model read, its pictures left out: its text blocks joined. */
 function answerText(content: string | readonly WireValue[] | undefined): string {
   if (content === undefined) return "";
 
@@ -449,26 +337,14 @@ function answerText(content: string | readonly WireValue[] | undefined): string 
     .join("\n");
 }
 
-/** A CLI tool's answer as the transcript keeps it: its words with a picture standing in for its bytes, and the pictures its runner kept apart (`blocksAnswer`). */
 function cliAnswer(content: string | readonly WireValue[] | undefined): BlocksAnswer {
   if (content === undefined) return { text: "", pictures: [] };
 
   return Predicate.isString(content) ? { text: content, pictures: [] } : blocksAnswer(content);
 }
 
-/** A result's `_meta`, which the CLI hands its SDK's consumer on the message's `tool_use_result`, beside the content, and never to the model. */
 const readMcpMeta = Schema.decodeUnknownOption(Schema.Struct({ _meta: WireValueSchema }));
 
-/**
- * A tool's answer as the transcript settles its call: an error the CLI
- * flagged is a refusal carrying the text, and any other answer is available,
- * kept as the text a CLI tool answered, or read as the JSON a tool of our
- * MCP server answers, so its status word counts as the retired runtime's relay counted it.
- * A CLI tool's pictures stand in as `[image]`; our tool's answer is its
- * first text block alone (`workspaceAnswerText`), its pictures and the words
- * the CLI adds where it saved one left out, as the retired runtime's relay
- * left out a look's picture, so its JSON still reads.
- */
 function settlementOf(
   storedName: string,
   content: string | readonly WireValue[] | undefined,
@@ -489,11 +365,6 @@ function settlementOf(
   return toolAnswerSettlement({ workspaceTool: true, name: storedName, text, watched }, isError);
 }
 
-/**
- * What one model call read and wrote, as the context ring reads it. Note
- * that the input the provider counts excludes what the prefix cache read and
- * what was written to it, while the ring's input counts both.
- */
 function contextOf(usage: typeof MessageUsageSchema.Type): NativeContextUsage {
   const cachedInputTokens = counted(usage.cache_read_input_tokens);
   const cacheWriteTokens = counted(usage.cache_creation_input_tokens);
@@ -506,13 +377,11 @@ function contextOf(usage: typeof MessageUsageSchema.Type): NativeContextUsage {
   };
 }
 
-/** A model call's answer, or the one block of it the SDK streams as a message: a step, and its words, reasoning, and calls. */
 function assistantMoments(message: WireValue): readonly NativeMoment[] {
   const read = readAssistant(message);
 
   if (Option.isNone(read)) return [];
 
-  // Note that the CLI's synthetic limit answer is no model message; the launch's end leaves the native notice only if every payer is spent.
   if (read.value.error === RATE_LIMITED) return [];
   const { id, content, usage } = read.value.message;
 
@@ -567,11 +436,6 @@ function assistantMoments(message: WireValue): readonly NativeMoment[] {
   return moments;
 }
 
-/**
- * Whether a subagent call's answer says its subagent went on in the
- * background: the structured answer's status where the message carries it,
- * or the words the model reads in its place.
- */
 function backgrounded(
   output: ReturnType<typeof readAgentOutputStatus>,
   content: string | readonly WireValue[] | undefined,
@@ -583,14 +447,6 @@ function backgrounded(
   return answerText(content).trimStart().startsWith(AGENT_LAUNCHED_WORDS);
 }
 
-/**
- * The tools' answers a user message carries, each settling the call the
- * projection holds; the step that asked for them is over. A subagent call
- * whose subagent went on in the background is not settled by its answer,
- * which says only that it launched: it stays open until the subagent's
- * task notification (`taskNotificationMoments`), as a delegation's row runs
- * until its worker answers.
- */
 function userMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const read = readUser(message);
 
@@ -600,7 +456,6 @@ function userMoments(message: WireValue, held: NativeHeld): readonly NativeMomen
   if (Predicate.isString(content)) return [];
   const moments: NativeMoment[] = [];
 
-  // Note that the result's `_meta` stands on the message, so it is read only where the message answers one call.
   const answers = content.filter((block) => Option.isSome(readToolResultBlock(block)));
 
   const watched =
@@ -642,7 +497,6 @@ function userMoments(message: WireValue, held: NativeHeld): readonly NativeMomen
   return moments.length === 0 ? [] : [...moments, { kind: NATIVE_MOMENT.STEP_CLOSED }];
 }
 
-/** A token of the words while they stream: the step a model call opens, and the piece of its words. */
 function streamMoments(message: WireValue): readonly NativeMoment[] {
   const read = readStreamEvent(message);
 
@@ -660,18 +514,10 @@ function streamMoments(message: WireValue): readonly NativeMoment[] {
   return [];
 }
 
-/** A count the SDK left out or nulled, as nothing. */
 function counted(value: number | null | undefined): number {
   return value ?? 0;
 }
 
-/**
- * Why a model turn failed, in the CLI's words: its subtype, the API's status
- * where an API error ended it, and the errors it named, then the error's text.
- * Note that an API error arrives as a `success` whose `result` is the error's
- * text, while a turn that did not fail keeps its answer there, which is the
- * model's and never read here.
- */
 function failureOf(result: typeof ResultSchema.Type): string {
   const { subtype, api_error_status, errors, result: said } = result;
 
@@ -684,12 +530,6 @@ function failureOf(result: typeof ResultSchema.Type): string {
   return redactCredentials(failure).slice(0, FAILURE_CHARS);
 }
 
-/**
- * The moments, with the session's loss said among them where a failure
- * among them says Claude Code found no session to resume
- * (`SESSION_NOT_FOUND`): after the result that opens the turn where none is
- * open, and ahead of the launch's end, which reads it.
- */
 function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMoment[] {
   const lost = moments.some(
     (moment) =>
@@ -704,12 +544,6 @@ function withSessionLost(moments: readonly NativeMoment[]): readonly NativeMomen
   return [...moments.slice(0, at), { kind: NATIVE_MOMENT.SESSION_LOST }, ...moments.slice(at)];
 }
 
-/**
- * The end of one model turn: what its main loop cost, and why it failed
- * where it did. Note that the input the provider counts excludes what the
- * prefix cache read and what was written to it, while the record's input
- * counts both, as the price reads it (`model-catalog.ts`).
- */
 function resultMoments(message: WireValue): readonly NativeMoment[] {
   const read = readResult(message);
 
@@ -739,20 +573,17 @@ function resultMoments(message: WireValue): readonly NativeMoment[] {
       : { kind: NATIVE_MOMENT.RESULT },
   );
 
-  // Note that a turn that ran is the plan's answer that it pays, which a limit reached earlier lifts on.
   if (!failed) moments.push({ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.VERIFIED });
   moments.push({ kind: NATIVE_MOMENT.STEP_CLOSED });
 
   return moments;
 }
 
-/** The plan's limit as the CLI reports it: refused or not, and which limit and when it resets. */
 function rateLimitMoments(message: WireValue): readonly NativeMoment[] {
   const read = readRateLimit(message);
 
   if (Option.isNone(read)) return [];
   const { status, rateLimitType, resetsAt, utilization } = read.value.rate_limit_info;
-  // Note that the SDK counts the reset in seconds since the epoch.
   const resetsAtMs = resetsAt === undefined ? undefined : resetsAt * 1000;
   const words = [`rate_limit_${status}`];
 
@@ -763,7 +594,6 @@ function rateLimitMoments(message: WireValue): readonly NativeMoment[] {
   const window = rateLimitType === undefined ? undefined : RATE_LIMIT_WINDOWS.get(rateLimitType);
 
   return [
-    // Note that the SDK reports utilization as a share of one, which the plan's row keeps in percent.
     ...(utilization === undefined || window === undefined
       ? []
       : [
@@ -780,21 +610,10 @@ function rateLimitMoments(message: WireValue): readonly NativeMoment[] {
       detail: words.join(" "),
       ...(refused && resetsAtMs !== undefined ? { resetsAt: resetsAtMs } : undefined),
     },
-    // The limit held first, so the plan's word reads its reset.
     ...(refused ? [{ kind: NATIVE_MOMENT.PLAN, status: PLAN_STATUS.LIMIT_REACHED } as const] : []),
   ];
 }
 
-/**
- * A background task's end, which settles the subagent call it ran under
- * where it was one (the projection passes over any other task's): its
- * summary is the answer, and a task that failed, or was orphaned by its
- * worker's restart, a refusal, but one that failed while the plan's limit
- * stands, which failed for it. Note that a task the agent or the member
- * stopped is answered, not refused, as a canceled worker is, because a
- * stop asked for is no failure, and its summary only repeats the task's
- * description.
- */
 function taskNotificationMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const read = readTaskNotification(message);
 
@@ -815,14 +634,12 @@ function taskNotificationMoments(message: WireValue, held: NativeHeld): readonly
   ];
 }
 
-/** Words the harness said, as the record keeps them: no credential, and no longer than a failure's. */
 function keptWords(words: readonly (string | null | undefined)[]): string {
   const said = words.filter((word) => word !== undefined && word !== null && word.trim() !== "");
 
   return redactCredentials(said.join(" ")).slice(0, FAILURE_CHARS);
 }
 
-/** A refusal no other model retried: it fails the model turn under way, with its category and explanation. */
 function refusalMoments(message: WireValue): readonly NativeMoment[] {
   const read = Option.getOrUndefined(readRefusal(message));
   const words = [SYSTEM_SUBTYPE.MODEL_REFUSAL_NO_FALLBACK, read?.api_refusal_category];
@@ -840,7 +657,6 @@ function refusalMoments(message: WireValue): readonly NativeMoment[] {
   ];
 }
 
-/** A status that says a compaction failed, which is why its model turn failed where it did; any other status is nothing. */
 function statusMoments(message: WireValue): readonly NativeMoment[] {
   const read = readCompactResult(message);
 
@@ -854,18 +670,10 @@ function statusMoments(message: WireValue): readonly NativeMoment[] {
   ];
 }
 
-/** A notice for the log alone. */
 function noted(said: string): readonly NativeMoment[] {
   return [{ kind: NATIVE_MOMENT.NOTED, said }];
 }
 
-/**
- * A `system` message that carries a failure no turn holds: a model retried
- * on another (whose usage is still priced as the agent's model), a plugin or
- * hook that failed, a warning, files not persisted, or a session the CLI
- * could not write to disk. Each is said in the
- * log by its subtype and outcome, never its words; any other is nothing.
- */
 function failureNoticeMoments(
   subtype: SdkSystemSubtype,
   message: WireValue,
@@ -940,7 +748,6 @@ function systemMoments(
     case SYSTEM_SUBTYPE.TASK_NOTIFICATION:
       return taskNotificationMoments(message, held);
     case SYSTEM_SUBTYPE.MIRROR_ERROR:
-      // The SDK gave up on a batch of the transcript it mirrors to the store, which then holds a gap.
       return Option.match(readMirrorError(message), {
         onSome: ({ key }): readonly NativeMoment[] => [
           { kind: NATIVE_MOMENT.TRANSCRIPT_BROKEN, sessionId: key.sessionId },
@@ -959,20 +766,12 @@ function systemMoments(
     case SYSTEM_SUBTYPE.SESSION_WRITES_LOST:
       return failureNoticeMoments(subtype, message);
     default:
-      // Note that a subtype this build does not know is said by its name alone, so a failure it carries is never silent.
       return subtype !== undefined && PASSED_OVER.has(subtype)
         ? []
         : noted(`an unread system message: ${subtype ?? "no subtype"}`);
   }
 }
 
-/**
- * One message the runner posted, as the moments of the run: nothing for a
- * message of a subagent, which its `Agent` call stands for, or of a type the
- * transcript keeps nothing of. `held` names the calls the projection
- * holds, so an answer settles a call the transcript holds and is read as
- * that tool answers.
- */
 export function claudeCodeMoments(message: WireValue, held: NativeHeld): readonly NativeMoment[] {
   const own = runnerMoments(message);
 

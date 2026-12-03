@@ -62,6 +62,7 @@ import {
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -117,7 +118,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsQuery, inboxItemsRetryMutation } from "../live-reads.js";
+import { inboxItemsQuery, inboxItemsRetryMutation, useHeld } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -1374,7 +1375,8 @@ export function useMentionPicker({
   );
 
   // The threads offered are the workspace's as the account's feed holds them, which the host holds for the session.
-  const feed = useQuery(inboxItemsQuery());
+  const feedRead = useHeld(inboxItemsQuery());
+  const feed = { data: heldValue(feedRead) };
   const retryFeed = useMutation(inboxItemsRetryMutation());
   const threadsAsked = open && tasksWorkspace !== undefined;
 
@@ -1618,7 +1620,7 @@ export function useMentionPicker({
         !pathsFailed &&
         treeKey(taskId, workspaceId, repository) !== undefined) ||
       (skills !== undefined && skills.known === undefined && !skills.unread) ||
-      (threadsAsked && feed.isPending) ||
+      (threadsAsked && feedRead.standing === HELD_STANDING.NEVER) ||
       (automationsAsked && automationsRead === undefined) ||
       (appsAsked && onThatMac === undefined) ||
       apps.reading ||
@@ -1634,7 +1636,7 @@ export function useMentionPicker({
           : []),
         ...(pathsFailed ? [{ read: MENTION_READ.FILES, retry: () => void readPathsAgain() }] : []),
         ...(skills?.unread === true ? [{ read: MENTION_READ.SKILLS, retry: skills.ask }] : []),
-        ...(threadsAsked && feed.isError
+        ...(threadsAsked && feedRead.standing === HELD_STANDING.NEVER_FAILED
           ? [{ read: MENTION_READ.THREADS, retry: () => retryFeed.mutate() }]
           : []),
         ...(automationsRead !== undefined && "failure" in automationsRead

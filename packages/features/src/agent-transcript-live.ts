@@ -1,7 +1,3 @@
-/**
- * agent-transcript-live.ts -- a coding agent's transcript as the desktop follows it over Neon Realtime, declared once (`live-read.ts`).
- */
-
 import { Schema as EffectSchema } from "effect";
 import { refuses } from "./contract/base.js";
 import {
@@ -17,26 +13,6 @@ import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./transcript-window.js";
 
-/**
- * A coding agent's transcript, or one of its workers', declared
- * by the agent, `?id=`, and the delegation call of the worker, `&call=`,
- * where it is a worker's (`agentTranscript`): the statements a page past the reader's
- * cursor is read from, which move where the service's held read would wake
- * (`packages/service/src/agents/coder-host/transcript-live.ts`): its
- * messages, its turns, its conversation's journal revision and title, the
- * agent's title, its workers' titles and delegations, its queue, a
- * device agent's newest launch line, its first launch's boot, and the voice
- * calls standing on it; and its newest
- * messages themselves as rows (`window`, `windowParts`), which the reader
- * draws as they arrive; to a reader that names a cursor, only those written
- * or amended past it, which it joins by message id onto the ones it holds.
- * What stands beside them on a page, the agent's
- * status, cost, workers, and where its launch stands, is still read from
- * the service, once the turns, titles, workers, queue, launch, or calls move. The service answers
- * `not-found` for an agent the account does not reach, and `unavailable`
- * where its deployment's Realtime is misconfigured, which the desktop
- * answers by asking again.
- */
 export const AGENT_TRANSCRIPT_READ = liveRead({
   name: "agentTranscript",
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_TRANSCRIPT,
@@ -51,7 +27,6 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
   },
   mode: LIVE_MODE.CURSOR,
   parts: {
-    /** How many messages the transcript holds and its newest: still sealed for released desktops, which read a page again as it moves; the host follows the window's rows instead, and keeps none of it. */
     messages: liveRows({
       row: EffectSchema.Struct({ rows: countedNumber, seq: countedNumber }),
       key: "seq",
@@ -107,14 +82,12 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
         ["index", ORDER.ASC],
       ],
     }),
-    /** The agent's queue as its revision, a row at most, none before its first change; absent from a service older than the queue. */
     queueRevision: liveRows({
       row: EffectSchema.Struct({ revision: countedNumber }),
       key: "revision",
       order: [["revision", ORDER.ASC]],
       optional: true,
     }),
-    /** A device agent's newest launch line, a row at most: its id, the step its host reported, and whether it is claimed and settled; none for an agent in the cloud and on a worker's transcript, and absent from a service older than it. */
     launch: liveRows({
       row: EffectSchema.Struct({
         id: EffectSchema.String,
@@ -126,7 +99,6 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       order: [["id", ORDER.ASC]],
       optional: true,
     }),
-    /** The agent's first launch while its boot record stands, a row at most: its attempt, phase, and why it failed; none once its first turn settled, on a worker's transcript, and absent from a service older than it. */
     boot: liveRows({
       row: EffectSchema.Struct({
         attempt: countedNumber,
@@ -137,7 +109,6 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       order: [["attempt", ORDER.ASC]],
       optional: true,
     }),
-    /** The voice calls standing on the agent, a row each by its id, opened and gone with the call; none on a worker's transcript, and absent from a service older than it. */
     calls: liveRows({
       row: EffectSchema.Struct({ id: EffectSchema.String }),
       key: "id",
@@ -145,7 +116,6 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
       optional: true,
     }),
   },
-  /** A desktop that follows the window's own rows drops the count of its messages (`transcript-follow.ts`'s `followedRead`), so the digest it sends is over these alone. */
   olderParts: [
     "turns",
     "conversation",
@@ -161,5 +131,4 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
 
 export type AgentTranscriptLiveAnswer = LiveReadAnswer<typeof AGENT_TRANSCRIPT_READ>;
 
-/** A transcript's rows as Realtime delivers them, decoded at the boundary before anything reads them. */
 export type AgentTranscriptLiveRows = typeof AGENT_TRANSCRIPT_READ.rows.Type;

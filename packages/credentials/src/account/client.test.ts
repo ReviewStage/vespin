@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { type FakeResponder, fakeHttpClientLayer, type JsonValue } from "@repo/wire/testing";
-import { Duration, Effect, Exit } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Exit } from "effect";
 import { test } from "vitest";
-import {
-  AccountClient,
-  accountGateOpen,
-  grantUnanswered,
-  withIssuedAccountTokens,
-} from "./client.js";
+import { AccountClient, accountGateOpen, withIssuedAccountTokens } from "./client.js";
 import { ACCOUNT_PROVIDER } from "./snapshot.js";
 
 function json(body: JsonValue, status = 200): Response {
@@ -166,7 +160,6 @@ it.effect("a failed account completion revokes every issued refresh token", () =
   }),
 );
 
-/** A client over a fake service that records the one request it was sent. */
 function recordingClient(answer: () => Response) {
   let request: Request | undefined;
 
@@ -245,39 +238,4 @@ it.effect("ending the session signs out under the session as a bearer", () =>
     assert.equal(sent()?.url, "https://vespin.dev/api/auth/sign-out");
     assert.equal(sent()?.headers.get("authorization"), "Bearer bare-session.signature");
   }),
-);
-
-it.effect.each<readonly [status: number, unanswered: boolean]>([
-  [200, true],
-  // A refusal's headers are the service's verdict, however its body ends.
-  [400, false],
-])(
-  "a grant whose answer stalls after %i headers fails at the request's deadline, keeping what the headers said",
-  ([status, unanswered]) =>
-    Effect.gen(function* () {
-      const client = new AccountClient({
-        baseUrl: "https://vespin.dev/api/auth",
-        clientId: "desktop",
-        timeoutMs: 15_000,
-        httpClient: fakeHttpClientLayer(
-          async () =>
-            new Response(new ReadableStream({ start: () => undefined }), {
-              status,
-              headers: { "content-type": "application/json" },
-            }),
-        ),
-      });
-
-      const grant = yield* Effect.forkChild(Effect.flip(client.refresh("refresh")));
-
-      // A second at a time, so the headers land before the clock passes the deadline.
-      for (let second = 0; second < 16; second += 1) {
-        yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
-        yield* TestClock.adjust(Duration.seconds(1));
-      }
-
-      const ended = grant.pollUnsafe();
-      assert.ok(ended !== undefined && Exit.isSuccess(ended), "the grant is still waiting");
-      assert.equal(grantUnanswered(ended.value), unanswered);
-    }),
 );
