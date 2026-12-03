@@ -32,26 +32,6 @@ import type { TaskStoreEffect } from "./task-store.js";
 import { agentVisibleTo } from "./workspace-store.js";
 import type { ConversationTarget } from "./writer.js";
 
-/**
- * conversation-pictures.ts -- the pictures a conversation's tools answered, kept once each beside the transcript that names them.
- *
- * A tool hands each picture in as it settles the call that answered it
- * (`show-media.ts`, `browser-tool.ts`), already sniffed, measured, hashed,
- * and uploaded to the Blob store under a fresh id, and writes the id this
- * answers into the stored output in the bytes' place.
- * A picture is keyed by the hash of its bytes within its conversation, so
- * handing the same one in again answers the row already kept, and a call
- * made twice keeps nothing twice. A conversation keeps at
- * most `MAX_BYTES_PER_CONVERSATION` of pictures, read off the rows' byte
- * counts; a picture that would take it past them is not kept, and the
- * caller names it as not kept. A read names the conversation beside the
- * picture, so whoever reads has settled first that the reader may read
- * that conversation, as every transcript read does; the one read by the
- * picture's id alone, a copy of what an agent showed
- * (`readShownAgentPicture`), settles that itself.
- */
-
-/** A picture to keep, or a video shown as one: its bytes as uploaded to the Blob store, with a recording's copy for a phone where its sandbox made one, the hex SHA-256 of its bytes, the type they were sniffed to be, and the size their header states. */
 export interface PictureToKeep {
   readonly stored: StoredAttachment;
   readonly sha256: string;
@@ -60,7 +40,6 @@ export interface PictureToKeep {
   readonly height: number;
 }
 
-/** A kept picture as a read answers it: the type it is served under, and where its bytes stand. */
 export interface StoredPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
@@ -82,7 +61,6 @@ const KEPT_COLUMNS = {
   byteCount: attachment.byteCount,
 };
 
-/** A kept row with the hash it is keyed by, so a set's rows are matched back to its pictures. */
 const KeptHashRowSchema = Schema.Struct({ ...KeptRowSchema.fields, sha256: Schema.String });
 
 const KEPT_HASH_COLUMNS = { ...KEPT_COLUMNS, sha256: attachment.sha256 };
@@ -154,7 +132,6 @@ const StoredPictureSchema = Schema.Struct({
   ...attachmentBodyFields,
 });
 
-/** A kept picture as a reader is served it: a recording's MP4 copy where the reader plays MP4 and the row keeps one. */
 export interface ServedPicture {
   readonly contentType: ConversationMediaType | typeof MP4_TYPE;
   readonly body: AttachmentBody;
@@ -165,7 +142,6 @@ const ServedPictureSchema = Schema.Struct({
   ...attachmentBodyFields,
 });
 
-/** The picture's row, served as the reader plays a video. */
 function pictureQuery(conversationId: string, id: string, playable: PlayableVideoType) {
   return Database.use((db) =>
     db
@@ -191,7 +167,6 @@ const findServedPicture = SqlSchema.findOneOption({
   execute: ({ conversationId, id, playable }) => pictureQuery(conversationId, id, playable),
 });
 
-/** A kept row as a stored output names it. */
 function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
   return {
     id: row.id,
@@ -202,25 +177,12 @@ function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
   };
 }
 
-/** The rows of `found` by the hash each is keyed by. */
 function byHash(
   found: readonly (typeof KeptHashRowSchema.Type)[],
 ): ReadonlyMap<string, KeptPicture> {
   return new Map(found.map((row) => [row.sha256, keptPicture(row)]));
 }
 
-/**
- * Keeps a set of pictures beside the conversation, and answers each as a
- * stored output names it, in the order handed in: the row already kept for
- * the same bytes, or a new one; nothing where keeping the set's new bytes
- * would take the conversation past its bytes, so a set is kept whole or not
- * at all. The set is read, summed, and written in a statement each rather
- * than a few a picture. Note that a write that raced another to the same
- * bytes reads the winner's row, because the insert stands down on the hash
- * rather than failing. A picture answered by a row already kept, or kept
- * by none, leaves its upload under an id no row takes, which its uploader
- * tombstones once the write is done (`tombstoneUnwrittenUploads`).
- */
 export function keepConversationPictures(
   target: ConversationTarget,
   pictures: readonly PictureToKeep[],
@@ -230,7 +192,6 @@ export function keepConversationPictures(
     const sha256s = [...new Set(pictures.map((picture) => picture.sha256))];
     const held = byHash(yield* findByHashes({ conversationId, sha256s }));
 
-    // Note that bytes the set names twice are kept once.
     const fresh = [
       ...new Map(
         pictures.flatMap((picture) =>
@@ -279,7 +240,6 @@ export function keepConversationPictures(
   });
 }
 
-/** Keeps one picture beside the conversation, as `keepConversationPictures` keeps a set of one. */
 export function keepConversationPicture(
   target: ConversationTarget,
   picture: PictureToKeep,
@@ -290,7 +250,6 @@ export function keepConversationPicture(
   );
 }
 
-/** One kept picture of the conversation: its type and where its bytes stand; nothing where the conversation keeps no such picture. */
 export function readConversationPicture(
   conversationId: string,
   id: string,
@@ -301,7 +260,6 @@ export function readConversationPicture(
   );
 }
 
-/** One kept picture of the conversation as a reader that plays the video given is served it: a recording's MP4 copy where it plays MP4 and one is kept, and its WebM otherwise; nothing where the conversation keeps no such picture. */
 export function readServedConversationPicture(
   conversationId: string,
   id: string,
@@ -313,7 +271,6 @@ export function readServedConversationPicture(
   );
 }
 
-/** A picture an agent showed, as a copy of it is made: its type, where its bytes stand, and where a recording's or a clip's copy for a phone stands, where one is kept. */
 export interface ShownAgentPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
@@ -326,11 +283,6 @@ const ShownAgentPictureSchema = Schema.Struct({
   ...phoneBodyFields,
 });
 
-/**
- * Whether the conversation of the picture under the id holds a `show_media`
- * call that answered it, as its stored part names a kept picture by id
- * (`show-media.ts`).
- */
 function shownByShowMedia(pictureId: string) {
   const part = [
     { type: `tool-${AGENT_TOOL.SHOW_MEDIA}`, output: { pictures: [{ id: pictureId }] } },
@@ -349,7 +301,6 @@ function shownByShowMedia(pictureId: string) {
   );
 }
 
-/** The columns a copy of a picture beside a transcript reads: its type, where its bytes stand, and where its copy for a phone stands. */
 const copiedColumns = {
   contentType: attachment.contentType,
   bytes: attachment.bytes,
@@ -382,15 +333,6 @@ const findShownAgentPicture = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The picture, recording, or clip under the id, which `pictureId` must
- * spell as a UUID, where an agent of the workspace the account may read
- * (`agentVisibleTo`) showed it with `show_media` in its own transcript;
- * nothing otherwise. Note that every other picture beside a transcript
- * (a browser's screenshot, a Mac's window, a file a line handed the agent)
- * reads as none, because each is kept on terms of its own that a copy
- * elsewhere would break.
- */
 export function readShownAgentPicture(
   reader: { readonly userId: string; readonly organizationId: string },
   pictureId: string,
@@ -435,14 +377,6 @@ const findOwnConversationPicture = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The picture, recording, or clip under the id, which `pictureId` must
- * spell as a UUID, where the conversation itself showed it with
- * `show_media`; nothing otherwise, another conversation's among them. The
- * caller has settled that the conversation is its own. Note that a
- * browser's screenshot, a Mac's window, and a file a line handed the agent
- * read as none, as `readShownAgentPicture` reads them.
- */
 export function readShownConversationPicture(
   conversationId: string,
   pictureId: string,
@@ -457,15 +391,6 @@ export function readShownConversationPicture(
   );
 }
 
-/**
- * Any picture, recording, or clip kept beside the conversation under the
- * id, as a copy kept beside that same conversation is made: one its
- * `show_media` showed, and a browser's screenshot, a Mac's window, or a
- * file a line handed it alike; nothing otherwise, another conversation's
- * among them. The caller has settled that the copy stays beside the
- * conversation, on the terms its transcript keeps it on, so none of them
- * reaches anyone the transcript does not.
- */
 export function readOwnConversationPicture(
   conversationId: string,
   pictureId: string,

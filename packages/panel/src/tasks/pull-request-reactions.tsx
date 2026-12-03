@@ -1,28 +1,3 @@
-/**
- * pull-request-reactions.tsx -- the reactions a pull request's description, comment, review, or thread comment wears, drawn under it as GitHub draws them, each pressed to give it or take it back.
- *
- * Each reaction given is a pill of its emoji and how many gave it, in
- * GitHub's order, its tooltip naming who did as the conversation names
- * people, the reader as "You". The reader's own is lit, as GitHub lights
- * the viewer's: as the service read it on the reader's own GitHub sign-in
- * (`mine`), or, where it could not, where the read named the reader among
- * those who gave it, since the overview's own read runs on the App's token
- * and GitHub's word for the viewer there speaks for the App's bot.
- *
- * Where what wears them names the id a reaction is given by (`subject`), a
- * pill is a press that takes the reader's own back where it is lit and
- * gives it where it is not, and Add reaction at the row's end opens a
- * compact row of GitHub's eight. Each press is a change (`ADD_REACTION`,
- * `REMOVE_REACTION`) the row sends itself, as a review thread's controls do
- * (`pull-request-thread-actions.tsx`), on the agent the tab names: made on
- * GitHub by the service as the member pressing it, on their own GitHub
- * sign-in and never our GitHub App's. While it is out, the reaction
- * it is on says so, one being given that nobody had given yet standing as
- * a pill of its own, and the row's other presses wait; the state pill
- * says nothing of it. Once GitHub answers the tab reads the conversation
- * again, and where GitHub would not take it, why stands under the row.
- */
-
 import type { GitHubPerson, ReactionGroup } from "@repo/features/agent-wire";
 import {
   ADD_REACTION_WORDS,
@@ -53,12 +28,10 @@ import { useMemberDirectory } from "../member-directory.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
 
-/** GitHub's order, which the row keeps. */
 const REACTION_ORDER: readonly Reaction[] = Object.values(REACTION);
 
 const ADD_REACTION = ADD_REACTION_WORDS;
 
-/** The reactions as the row draws them: one being given that nobody had given yet stands as a pill of its own, the reader's. */
 function drawnReactions(
   reactions: readonly ReactionGroup[],
   given: Reaction | undefined,
@@ -72,23 +45,12 @@ function drawnReactions(
   );
 }
 
-/** A change GitHub made, held over the read it was made on until a fresh read replaces it. */
 interface Settled {
-  /** The reactions as read when the change was pressed. */
   readonly on: readonly ReactionGroup[] | undefined;
   readonly content: Reaction;
-  /** Whether the reaction is the reader's now. */
   readonly mine: boolean;
 }
 
-/**
- * The reactions as the last change GitHub made left them, while the read
- * they were pressed on still stands: the reaction given counted and lit,
- * or taken back uncounted, gone where nobody else gave it. Note that a
- * press in that gap reads what is lit here, so a second press takes back
- * what the first gave rather than giving it again; a fresh read, or a
- * failed one that leaves the old standing, is drawn as it reads.
- */
 function settledReactions(
   reactions: readonly ReactionGroup[] | undefined,
   settled: Settled | undefined,
@@ -104,7 +66,6 @@ function settledReactions(
   const rest = read.filter((reaction) => reaction.content !== settled.content);
 
   if (count <= 0) return rest;
-  // Note that who else gave it is kept for its tooltip, the reader left out where they took theirs back.
   const by = settled.mine ? held?.by : held?.by?.filter((person) => !isYou(person));
   const group = { content: settled.content, count, mine: settled.mine };
 
@@ -113,11 +74,8 @@ function settledReactions(
   );
 }
 
-/** The reader as the row reads them: whether they gave a reaction, as their own sign-in read it, else where the read named them among who did; and whether someone named is them. */
 interface Reader {
-  /** Whether the reader gave a reaction. */
   readonly isMine: (reaction: ReactionGroup) => boolean;
-  /** Whether someone a reaction names is the reader. */
   readonly isYou: (person: GitHubPerson) => boolean;
 }
 
@@ -133,17 +91,14 @@ function useReader(): Reader {
   return { isYou, isMine: (reaction) => reaction.mine ?? (reaction.by ?? []).some(isYou) };
 }
 
-/** How a pill is pressed: what a press does, whether its own change is out, and whether any is. */
 interface PillPress {
   readonly onPress: () => void;
   readonly busy: boolean;
   readonly waiting: boolean;
 }
 
-/** The reader, as a reaction's givers name them. */
 const READER_WORDS = "You";
 
-/** One reaction, its tooltip naming who gave it: a press where it may be changed. */
 function ReactionPill({
   reaction,
   mine,
@@ -151,7 +106,6 @@ function ReactionPill({
 }: {
   reaction: ReactionGroup;
   mine: boolean;
-  /** None where it may not be pressed. */
   press: PillPress | undefined;
 }): React.JSX.Element {
   const { members, readerId, former } = useMemberDirectory();
@@ -161,7 +115,6 @@ function ReactionPill({
     githubActor(person, { members, readerId, former }),
   );
 
-  // Note that a read names no one where the reader alone gave it, so the reader stands first where their mark says they did and the names leave them out.
   const named = actors.some((actor) => actor.kind === ACTOR_KIND.PERSON && actor.you);
   const lead = mine && !named ? [READER_WORDS] : [];
 
@@ -184,19 +137,11 @@ function ReactionPill({
   );
 }
 
-/** The keys that move the focus along the picker's row, by how far. */
 const PICKER_STEP = new Map([
   ["ArrowRight", 1],
   ["ArrowLeft", -1],
 ]);
 
-/**
- * Add reaction at the row's end: a press opens one compact row of GitHub's
- * eight, as GitHub and stage-cli draw it, each emoji a button named by its
- * reaction and pressed where it is the reader's own; the arrows move along
- * the row, Home and End to its ends, and a pick gives it, or takes it back
- * where it is the reader's, and closes the row.
- */
 function AddReaction({
   mine,
   waiting,
@@ -213,7 +158,6 @@ function AddReaction({
   const trigger = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLButtonElement>(null);
 
-  // Note that focus goes back to the button, as a menu returns it, because closing takes the focused row away.
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -256,7 +200,6 @@ function AddReaction({
           }}
         />
       </Tooltip>
-      {/* Note that the row is as wide as its eight buttons, because a width of its own leaves room past the last wherever a profile draws a control at another height. */}
       <AnchoredPopover open={open} align={POPOVER_ALIGN.START} width={POPOVER_WIDTH.FIT}>
         <PopoverPanel
           open={open}
@@ -301,27 +244,18 @@ function AddReaction({
   );
 }
 
-/**
- * The reactions something wears, under its words, each a press where it
- * names what reactions are given by and it is drawn in a tab that may
- * change its pull request; nothing where it wears none and may not be
- * given one.
- */
 export function Reactions({
   reactions,
   subject,
 }: {
   reactions: readonly ReactionGroup[] | undefined;
-  /** The GraphQL id a reaction is given to it by; none where the read named none. */
   subject?: string | undefined;
 }): React.JSX.Element | null {
   const reader = useReader();
   const { isMine } = reader;
   const writing = useThreadWriting();
-  // Note that the row draws what GitHub answered itself (`settled`), so a press lets go as GitHub answers rather than waiting on the conversation's read.
   const readAgain = writing?.onWritten ?? noop;
   const writes = usePullRequestWrites(() => void readAgain());
-  // Note that the row's change is its own, so which reaction it is on is held here beside it.
   const [pressed, setPressed] = useState<Reaction | undefined>(undefined);
   const [settled, setSettled] = useState<Settled | undefined>(undefined);
   const waiting = writes.pending !== undefined;
@@ -332,7 +266,6 @@ export function Reactions({
   if (drawn.length === 0 && !pressable) return null;
   const mine = new Set(drawn.flatMap((reaction) => (isMine(reaction) ? [reaction.content] : [])));
 
-  // Note that a press takes the reader's own back and gives any other, so it follows what is lit.
   const send = (content: Reaction) => {
     if (subject === undefined || waiting) return;
     const given = !mine.has(content);

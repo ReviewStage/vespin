@@ -1,18 +1,3 @@
-/**
- * errors.ts -- the one map of refusals every hosted procedure declares, keyed by the slug the wire spells.
- *
- * An oRPC error's code is the refusal's own slug, so the encoder writes it
- * back as `{ error: code }` unchanged and a desktop that reads `error` reads
- * the refusal as it always did. A refusal that carries more than its slug
- * declares the rest as the error's `data`, which the encoder writes beside
- * `error` at the top level.
- *
- * Note that a `data` schema is flipped, because oRPC decodes an error's data
- * against it before the encoder writes it: flipped, that decode is the wire
- * schema's encode, so what is written is the wire's own encoded value
- * (`packages/service/src/orpc/base.ts` says the same of outputs).
- */
-
 import type { ErrorMapItem } from "@orpc/contract";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
@@ -28,56 +13,27 @@ import { modelProviderSchema } from "../models-wire.js";
 import { repositoryUnreachedSchema } from "../repository-reach-wire.js";
 import { HOSTED_API_ERROR, type HostedApiError } from "../service-wire.js";
 
-/**
- * What a repository out of reach carries beside its slug: why, which the
- * desktop reads for the failure's remedy.
- */
 const repositoryNotReachableDataSchema = EffectSchema.Struct({
   unreached: EffectSchema.optionalKey(repositoryUnreachedSchema),
 });
 
-/**
- * What an upstream that refused carries beside its slug: the status it
- * answered, and none of its body, for the alerts that watch the route.
- */
 const upstreamErrorDataSchema = EffectSchema.Struct({
   upstreamStatus: EffectSchema.optionalKey(EffectSchema.Int),
 });
 
-/**
- * What a plan's reached limit carries beside its slug: when it resets, in
- * epoch milliseconds, where the provider said, which the refusal's words
- * name.
- */
 const planLimitReachedDataSchema = EffectSchema.Struct({
   resetsAt: EffectSchema.optionalKey(EffectSchema.Number),
 });
 
-/**
- * What a missing credential carries beside its slug: the provider whose
- * subscription or API key would pay, which the refusal's words name.
- */
 const credentialMissingDataSchema = EffectSchema.Struct({
   provider: EffectSchema.optionalKey(modelProviderSchema),
 });
 
-/** What a refused local agent carries beside its slug: why, which the refusal's words name, and the device and its owner where it is another member's. */
 const localAgentRefusedDataSchema = EffectSchema.Struct({
   localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
 });
 
-/**
- * The fields each refusal that carries more than its slug carries beside
- * it, as the wire spells them: a refused bearer that was a device secret no
- * standing host holds (which the host reads as removed), an upstream's
- * status, a repository's reach, a plan's reset, a missing credential's
- * provider, a refused skill, a refused local agent, a Start refused for
- * billing, the
- * daemon version the service takes, when a held pairing's guesses are
- * taken again, and how an ask an answer named stands. The client reads a refusal's fields with these as they stand
- * (`hosted-link.ts`); the map below declares each flipped.
- */
 export const HOSTED_REFUSAL_DATA = {
   [HOSTED_API_ERROR.INVALID_TOKEN]: hostRemovedDataSchema,
   [HOSTED_API_ERROR.UPSTREAM_ERROR]: upstreamErrorDataSchema,
@@ -95,19 +51,16 @@ export const HOSTED_REFUSAL_DATA = {
   Record<HostedApiError, EffectSchema.Struct<EffectSchema.Struct.Fields>>
 >;
 
-/** Whether a refusal carries fields beside its slug. */
 export function refusalCarriesData(
   refusal: HostedApiError,
 ): refusal is keyof typeof HOSTED_REFUSAL_DATA {
   return Object.hasOwn(HOSTED_REFUSAL_DATA, refusal);
 }
 
-/** A refusal's fields as its declared error's `data`: the wire schema flipped, so oRPC's decode of it is the wire's encode. */
 function declaredData<Type, Encoded>(schema: EffectSchema.Codec<Type, Encoded>) {
   return { data: EffectSchema.toStandardSchemaV1(EffectSchema.flip(schema)) };
 }
 
-/** Every hosted refusal, the slug its code, and the extra fields of each that carries some. */
 export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.INVALID_TOKEN]: declaredData(
     HOSTED_REFUSAL_DATA[HOSTED_API_ERROR.INVALID_TOKEN],

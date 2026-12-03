@@ -1305,13 +1305,6 @@ function cut(text: string, maximumChars: number): string {
   return cutText(text.replace(/\s+/gu, " ").trim(), maximumChars);
 }
 
-/**
- * What a usage-limit notice says to an agent reading another: the limit the
- * panel's card names, then the payer the turn went on with, the instant it
- * resumes, or that it waits on a message. Note that the reset is an instant
- * rather than the card's clock time, because the reader is a model in no
- * time zone of the member's.
- */
 function usageLimitWords(notice: UsageLimitNotice): string {
   const next =
     notice.moved !== undefined
@@ -1323,12 +1316,6 @@ function usageLimitWords(notice: UsageLimitNotice): string {
   return `${usageLimitTitle(notice)}; ${next}`;
 }
 
-/**
- * What an agent whose open turn is held for its usage limit's reset says
- * beside its status, so a reader takes it for waiting, not for stalled:
- * the limit of the harness its model runs on, as the notice its runner
- * wrote names it, and when it resumes.
- */
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
   const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
@@ -2644,7 +2631,6 @@ function switchRefusalWords(refusal: HostedRefusal): string {
   }
 }
 
-/** A choice `agentChoiceWritten` did not write, answered to the model in its words; a store failure fails, for the call's own refusal. */
 function choiceWriteRejected(
   failure: StoreFailure | ChoiceOffHarness | ChoiceRefused | HostedRefusal,
 ): Effect.Effect<WireRecord, StoreFailure> {
@@ -3139,7 +3125,6 @@ export function runUpdateAgent(
           ? undefined
           : { model, effort, ...(contextWindow === undefined ? undefined : { contextWindow }) };
 
-      // Note that the way the choice reaches the agent is read before the catalog's check, so a model no harness of its runs is refused in the harness's words.
       const routeRead =
         asked === undefined
           ? undefined

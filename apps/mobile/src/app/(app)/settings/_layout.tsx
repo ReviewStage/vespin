@@ -1,5 +1,3 @@
-// _layout.tsx -- Settings' own stack inside its sheet: the main list, and the pages it pushes, under the system's inline headers in the brand's tint on the sidebar's ground.
-
 import { FEEDBACK_WORDS } from "@repo/features/feedback";
 import { HOST_CONNECT_WORDS } from "@repo/features/host-connect-words";
 import { PUSH_NOTIFICATIONS_TITLE } from "@repo/features/push-device-model";
@@ -11,20 +9,12 @@ import { IntegrationsProvider } from "../../../integrations/use-integrations-pag
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** Settings opened on one of its pages, such as Workspace from the switcher, stands its main list under it, so Back goes there. */
 export const unstable_settings = { anchor: "index" };
 
-/**
- * Settings' stack, as iOS's own Settings stands: a grouped list whose rows
- * push its pages, each titled small and inline, the back button the
- * system's round glass chevron alone, and every page on the sidebar's
- * ground, as the panel's settings stand on theirs.
- */
 export default function SettingsLayout() {
   const colors = useColors();
   const scheme = useBarScheme();
 
-  // Note that Integrations and a connection's page read one instance of the integrations, held here, so a sign-in begun on the page stands on the list beneath it.
   return (
     <IntegrationsProvider>
       <Stack

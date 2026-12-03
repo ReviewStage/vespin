@@ -1007,7 +1007,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         yield* reportedBroken(workspaceId, DRIVE_BROKEN.UNFINISHED);
       }
 
-      // A Manager's launch fills its workspace's drive with what it misses, past the answer, unless a fill runs already (`manager-drive-fill.ts`).
       if (!Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)) {
         yield* Effect.provideService((yield* ManagerDriveFill).filled(agent), Sandbox, api);
       }

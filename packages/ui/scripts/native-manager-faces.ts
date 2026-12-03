@@ -1,5 +1,3 @@
-// native-manager-faces.ts -- writes or checks the iOS app's Manager faces, each character at rest and at work, from the desktop's own `ManagerFace`.
-
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { argv, exit } from "node:process";
@@ -13,31 +11,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MANAGER_FACE_SIZE, ManagerFace } from "../src/components/manager-face/manager-face.js";
 
-/**
- * Where the faces are written: `@repo/ui-native`'s, which the app's config
- * fills with each color and writes into its asset catalog under
- * `ManagerFaces/` (`apps/mobile/app.config.ts`'s `MANAGER_FACES`).
- */
 const OUT = fileURLToPath(new URL("../../ui-native/assets/manager-faces/", import.meta.url));
 
-/** What a face's file says of whether its Manager works, the word its name ends with, as `@repo/ui-native`'s `MANAGER_FACE_STATE` reads it. */
 const STATE = { REST: "rest", WORKING: "working" } as const;
 
-/** What a face's file is called inside it, as a provider's mark names its brand; the app hears the name beside it, never this. */
 const TITLE = "A Manager's face";
 
-/** The side a face's vector stands at on its own, a sidebar row's 20 pt, which every place that draws it scales. */
 const SIDE = 20;
 
-/**
- * The face's own SVG, its body in `currentColor` for the app's config to
- * fill, from the markup `ManagerFace` draws: its seat's box and the working
- * mark's disc left out, since iOS draws its own. Note that the mood's
- * `<use>`s are written out as the paths they name and its mask left out,
- * because iOS's vector images draw neither: the mask Kawaii writes names no
- * mask (its `url(` is never closed), so a browser draws the tongue unmasked
- * too, and the face is drawn here as the desktop shows it.
- */
 function faceSvg(character: ManagerFaceCharacter, working: boolean): string {
   const markup = renderToStaticMarkup(
     createElement(ManagerFace, {
@@ -74,7 +55,6 @@ function faceSvg(character: ManagerFaceCharacter, working: boolean): string {
   return `${written}\n`;
 }
 
-/** Every face's file by its name: each character at rest and at work. */
 const wanted = new Map(
   Object.values(MANAGER_FACE_CHARACTER).flatMap((character) => [
     [`${character}-${STATE.REST}.svg`, faceSvg(character, false)],

@@ -1,48 +1,21 @@
-// loop-frames.ts -- writes or checks the frames the working mark's lap and a Manager's typing dots play on, as animated PNGs the compositor runs.
-
 import { readFile, writeFile } from "node:fs/promises";
 import { argv, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
-/**
- * Note that each loop is an animated image rather than CSS keyframes,
- * because Chromium's compositor ticks a running keyframe animation on every
- * vsync, stepped or not, and wakes the main thread at each of its
- * iterations, where it draws an animated image's next frame only as that
- * frame falls due. With agents working (the `tasks-open` fixture's large
- * stage), the lap as stepped `transform` keyframes cost the renderer 2.8% of
- * a core more than the still mark, and as this image 0.6%; each frame a
- * second costs about 0.1%, so the dots step five times a second and the
- * lap two and a half. Each image is an alpha mask: a component lays it over
- * `currentColor`, so it draws in its own ink in either theme. Note that
- * every copy of an image steps in lockstep, that a copy scrolled out of
- * view stops, and that each frame redraws every copy's box in the layer it
- * is painted into, so each mark and each bubble plays on a layer of its
- * own: a lap on every mark of one list's layer redrew the list's whole
- * span, the Inbox feed's included, five times a second.
- */
-
-/** Where the frames are written: one stylesheet of custom properties, which the two components' own stylesheets mask with. */
 const OUT = fileURLToPath(new URL("../src/components/motion/loop-frames.css", import.meta.url));
 
-/** Points sampled along each side of a pixel, so an edge's coverage is smooth. */
 const SUPERSAMPLE = 4;
 
-/** The working mark's lap: its side, cells, and track as `working-mark.tsx` draws them, in CSS pixels. */
 const LAP = {
   SIDE: 16,
   CELL: 3,
   PITCH: 5,
-  /** Device pixels to a CSS pixel, so the mark stays crisp on a 2x screen and past. */
   SCALE: 4,
-  /** How long a pixel stands on a cell before it steps to the next, in milliseconds: two and a half steps a second, which still reads as moving and halves the frames every mark draws. */
   STEP_MS: 400,
-  /** The track cell's ink, as `opacity-30` draws it. */
   TRACK_INK: 0.3,
 } as const;
 
-/** The cells of the track, in the order the chasers lap them. */
 const TRACK = [
   [0, 0],
   [1, 0],
@@ -54,7 +27,6 @@ const TRACK = [
   [0, 1],
 ] as const;
 
-/** Each chaser and the fainter tail one cell behind it: the cell it stands on in the first frame, and its ink. */
 const CHASERS = [
   { startsOn: 1, ink: 1 },
   { startsOn: 0, ink: 0.6 },
@@ -62,29 +34,21 @@ const CHASERS = [
   { startsOn: 4, ink: 0.6 },
 ] as const;
 
-/** The typing dots, in shares of the face's side as `manager-face.css` lays them out. */
 const TYPING = {
-  /** Device pixels to the face's side, so a message's 32px face stays crisp on a 2x screen and past. */
   SIDE: 200,
   DOT: 0.12,
   GAP: 0.075,
-  /** How far a dot rises at its top. */
   RISE: 0.075,
   PERIOD_MS: 1200,
-  /** How long each frame stands: half the lap's step, so the two land on the same beat. */
   FRAME_MS: 200,
-  /** A resting dot's ink, and a lit one's. */
   REST_INK: 0.35,
   LIT_INK: 1,
-  /** Where in its period a dot is lit and risen, and where it is back at rest. */
   TOP: 0.3,
   BACK: 0.6,
 } as const;
 
-/** How far into its period each dot starts, in milliseconds: each 200ms behind the one before, so the first stands lit at the loop's start. */
 const TYPING_LEADS = [360, 160, -40] as const;
 
-/** A PNG chunk: its length, type, data, and the CRC over type and data. */
 function pngChunk(type: string, data: Uint8Array): Buffer {
   const head = Buffer.alloc(4);
   head.writeUInt32BE(data.length);
@@ -95,7 +59,6 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([head, body, tail]);
 }
 
-/** A big-endian record of the given 32-bit and 16-bit fields, in order. */
 function fields(...values: readonly (readonly [number, 2 | 4])[]): Buffer {
   const record = Buffer.alloc(values.reduce((sum, [, size]) => sum + size, 0));
   values.reduce((at, [value, size]) => {
@@ -108,11 +71,6 @@ function fields(...values: readonly (readonly [number, 2 | 4])[]): Buffer {
   return record;
 }
 
-/**
- * An endless animated PNG of white pixels over the given alpha frames, each
- * shown for `frameMs`. Note that it is gray with alpha, the smallest PNG
- * that carries a mask, and that each frame replaces the last outright.
- */
 function animatedPng(
   width: number,
   height: number,
@@ -153,7 +111,6 @@ function animatedPng(
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ...chunks]);
 }
 
-/** How much of the device pixel at `x`, `y` lies inside `inside`, sampled on a grid. */
 function coverage(x: number, y: number, inside: (px: number, py: number) => boolean): number {
   let hits = 0;
 
@@ -166,7 +123,6 @@ function coverage(x: number, y: number, inside: (px: number, py: number) => bool
   return hits / SUPERSAMPLE ** 2;
 }
 
-/** Whether a point lies in the square of `side` at `left`, `top`, its corners rounded by `radius`. */
 function inRoundedSquare(
   px: number,
   py: number,
@@ -185,13 +141,11 @@ function inRoundedSquare(
   return (x - nearestX) ** 2 + (y - nearestY) ** 2 <= radius ** 2;
 }
 
-/** One frame of the lap: each track cell's ink, with the chasers `step` cells on from where they start. */
 function lapFrame(step: number): Uint8Array {
   const side = LAP.SIDE * LAP.SCALE;
   const cell = LAP.CELL * LAP.SCALE;
   const inset = ((LAP.SIDE - (2 * LAP.PITCH + LAP.CELL)) / 2) * LAP.SCALE;
 
-  // Note that a chaser lies over its track cell, so the two inks stack as the DOM's layers do.
   const inks = TRACK.map((_, index) => {
     const lit = CHASERS.find(({ startsOn }) => (startsOn + step) % TRACK.length === index);
 
@@ -220,7 +174,6 @@ function lapFrame(step: number): Uint8Array {
   return alpha;
 }
 
-/** CSS's `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`, at `progress`, solved for its x by bisection. */
 function easeInOut(progress: number): number {
   const bezier = (t: number, p1: number, p2: number) =>
     3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3;
@@ -238,7 +191,6 @@ function easeInOut(progress: number): number {
   return bezier((low + high) / 2, 0, 1);
 }
 
-/** How lit and risen a dot is at `phase` of its period, 0 at rest and 1 at its top. */
 function typingLift(phase: number): number {
   if (phase >= TYPING.BACK) return 0;
 
@@ -247,7 +199,6 @@ function typingLift(phase: number): number {
   return 1 - easeInOut((phase - TYPING.TOP) / (TYPING.BACK - TYPING.TOP));
 }
 
-/** The typing frame's size in device pixels: the three dots in a row, with room above for a dot's rise. */
 function typingSize() {
   return {
     width: Math.round((3 * TYPING.DOT + 2 * TYPING.GAP) * TYPING.SIDE),
@@ -255,7 +206,6 @@ function typingSize() {
   };
 }
 
-/** One frame of the typing dots, `atMs` into the loop. */
 function typingFrame(atMs: number): Uint8Array {
   const { width, height } = typingSize();
   const dot = TYPING.DOT * TYPING.SIDE;
@@ -295,7 +245,6 @@ function typingFrame(atMs: number): Uint8Array {
   return alpha;
 }
 
-/** The stylesheet: each loop's frames as a custom property a component masks with. */
 function stylesheet(): string {
   const lapSide = LAP.SIDE * LAP.SCALE;
 

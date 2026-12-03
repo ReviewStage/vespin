@@ -1,5 +1,3 @@
-// account.tsx -- Settings' Account page, as Apple Account's: who is signed in, centered at its head, the Privacy group (Share usage data and support access), Sign out, and Delete account last, asked first as the panel asks it.
-
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { LINK_PAGE } from "@repo/features/link-home";
 import { PRODUCT_NAME } from "@repo/features/product-name";
@@ -37,10 +35,8 @@ import { refusalOf, useWrite } from "../../../use-write.js";
 
 export { ScreenBoundary as ErrorBoundary } from "../../../screen-boundary.js";
 
-/** The act that ends the account, its row's words and the question's alike. */
 const DELETE_ACCOUNT = "Delete account";
 
-/** What the Privacy group says under it when nothing else stands there, leaving what is collected and how it is filed to the privacy policy linked after it. */
 const PRIVACY_NOTE = `What ${PRODUCT_NAME} collects, and why, is in its`;
 
 type Said = { words?: string };
@@ -66,7 +62,6 @@ export default function AccountScreen() {
 
   if (account?.status !== ACCOUNT_STATUS.SIGNED_IN) return null;
 
-  // Note that a sign-out refused says why under its row, in the host's words.
   const signOutNow = () =>
     void signOut.run(() => {
       const said: Said = {};
@@ -78,13 +73,11 @@ export default function AccountScreen() {
       }).then(() => said.words);
     });
 
-  // Note that support access goes through the write door too, its refusal said in place.
   const pressSupport = (grant: boolean) =>
     void supportPress.run(() =>
       refusalOf(write, () => acts[ACT_KIND.ACCOUNT_SUPPORT_ACCESS]({ grant })),
     );
 
-  // Note that the delete happens at the service before anything local moves, so a refusal says why under the row and the account, and this phone's pushes, still stand.
   const deleteNow = () =>
     void deletion.run(() =>
       acts[ACT_KIND.ACCOUNT_DELETE]().then(() => clearAccountNotifications()),
@@ -92,7 +85,6 @@ export default function AccountScreen() {
 
   const goneWith = accountDeleteWorkspacesWords(workspaces, listStatus === TASKS_READ.READY);
 
-  // Note that support access's words describe its row, so they stand under the group only while a row grants or revokes it.
   const supportShown = support?.granted === true || support?.grantable === true;
 
   return (
