@@ -11,7 +11,10 @@
 # edge and opened the message's menu instead (run 47033097576); and that nothing here
 # presses the preview or an act, since a pull request's page opens in Safari,
 # so the app is launched afresh before the next hold rather than a tap off
-# the lifted card, which could land on the card itself.
+# the lifted card, which could land on the card itself. Note too that the
+# lifted card is one element to XCTest, UIKit's "Preview", none of its words
+# read (run 47060604247), so the flow asserts the chip's own menu over it and
+# its screenshots show what it says.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -33,9 +36,7 @@ env:
     text: ".*is up for your review.*"
     point: "10%, 50%"
 - assertVisible: "Copy link"
-- assertVisible: "Invite a teammate by email"
-- assertVisible: "Checks passing"
-- assertVisible: "main ← agent/invite-by-email"
+- assertVisible: "Preview"
 - assertNotVisible: "Copy message"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-synced
@@ -56,8 +57,7 @@ env:
     text: ".*follows it once it merges.*"
     point: "10%, 50%"
 - assertVisible: "Copy link"
-- assertVisible: "Let an owner resend an expired invite"
+- assertVisible: "Preview"
 - assertNotVisible: "Copy message"
-- assertNotVisible: "Checks.*"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-chip-unknown
