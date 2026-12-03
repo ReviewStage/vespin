@@ -1,4 +1,4 @@
-# tasks-view.yaml -- the Tasks tab's View options, the Mac sidebar's own: its menu, the list in one run under Group by's None, Show completed sub-tasks turned on and off, Group by's Repository putting the repositories' groups back, and the workspace switcher leading the scrolled list's folded bar.
+# tasks-view.yaml -- the Tasks tab's View options, the Mac sidebar's own: its menu, the list in one run under Group by's None, Show completed sub-tasks turned on and off, Group by's Repository putting the repositories' groups back, the workspace switcher leading the scrolled list's folded bar, and its mark while a thread waits in another workspace.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -76,3 +76,13 @@ env:
 - assertVisible: "Workspace settings"
 - waitForAnimationToEnd
 - takeScreenshot: tasks-view-switcher-menu
+# Another workspace chosen, the account's own one holds threads waiting on
+# the reader (`workspace.yaml`), so the switcher is marked: the hosted tile
+# by the attention ink's dot, the folded Duo's own button by the system's
+# indicator badge in the same ink, and each heard as waiting elsewhere.
+- tapOn: "Relay, 6 members"
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/show-sidebar.yaml
+- assertVisible: "Workspace: Relay.*Waiting in another workspace"
+- takeScreenshot: tasks-view-switcher-waiting
