@@ -30,11 +30,7 @@ import {
 import { automationFiringSchema } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { INBOX_STATUS } from "@repo/features/inbox-wire";
-import {
-  agentServerNamed,
-  agentServerNameSchema,
-  integrationConnectionNameSchema,
-} from "@repo/features/integration-wire";
+import { agentServerNamed, agentServerNameSchema } from "@repo/features/integration-wire";
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
@@ -594,7 +590,7 @@ const insertAgent = SqlSchema.findOne({
     repository: Schema.NullOr(Schema.String),
     startBranch: Schema.NullOr(Schema.String),
     disabledServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
     githubAccess: Schema.Literals(Object.values(GITHUB_ACCESS)),
     payer: Schema.NullOr(PayerColumnSchema),
     kind: Schema.Literals(Object.values(AGENT_KIND)),
@@ -782,7 +778,7 @@ const readReachableMentionedServers = SqlSchema.findOneOption({
 
 const MentionedServersChangeSchema = Schema.Struct({
   agentId: Schema.String,
-  names: Schema.Array(integrationConnectionNameSchema),
+  names: Schema.Array(agentServerNameSchema),
 });
 
 const ADDED_AFTER = 1_000_000;
@@ -818,7 +814,7 @@ const removeMentionedServers = SqlSchema.void({
 const setAgentMentionedServers = SqlSchema.void({
   Request: Schema.Struct({
     agentId: Schema.String,
-    mentionedServers: Schema.NullOr(Schema.Array(integrationConnectionNameSchema)),
+    mentionedServers: Schema.NullOr(Schema.Array(agentServerNameSchema)),
   }),
   execute: ({ agentId, mentionedServers }) =>
     Database.use((db) =>
