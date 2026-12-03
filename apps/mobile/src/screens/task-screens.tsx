@@ -3642,7 +3642,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
+  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
@@ -3893,7 +3893,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
+  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
 
   return (
     <>

@@ -275,6 +275,7 @@
     "./link-menu-words": "./src/link-menu-words.js",
     "./pin-order": "./src/pin-order.js",
     "./read-mark": "./src/read-mark.js",
+    "./read-mark-stay": "./src/read-mark-stay.js",
     "./place-chip-model": "./src/place-chip-model.js",
     "./entity-kind": "./src/entity-kind.js",
     "./description-attachment-link": "./src/description-attachment-link.js",
