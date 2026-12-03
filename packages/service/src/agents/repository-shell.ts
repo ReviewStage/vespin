@@ -31,7 +31,6 @@ export const REPOSITORY_REFUSAL = {
 
 const REPOSITORY_SHELL_BOUNDS = {
   CHECKOUT_TIMEOUT: Duration.minutes(5),
-  SYNC_TIMEOUT: Duration.minutes(10),
   BATCH_PARALLEL: 8,
   CHECKOUT_ERROR_MAX_CHARS: 500,
 } as const;
@@ -281,8 +280,9 @@ export const cloneRepository = /* @__PURE__ */ Effect.fn("web/cloneRepository")(
  * A batch of the workspace's repositories synced under one firewall write
  * of their credentials, each repository its own command, so each one that
  * lands is `synced` as it lands and a batch cut off keeps what it cloned.
- * Answers the folders whose sync failed or outlasted its bound, so one
- * repository too large to clone in time fails alone.
+ * Answers the folders whose sync failed, each alone. Note that it has no
+ * bound of its own: the fill's deadline cuts it off, and every clone that
+ * landed before is kept.
  */
 export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
   "web/syncWorkspaceRepositories",
@@ -318,10 +318,7 @@ export const syncedWorkspaceRepositories = /* @__PURE__ */ Effect.fn(
       Effect.flatMap((ran) =>
         ran.exitCode === 0 ? Effect.as(synced(each.folder), []) : Effect.succeed([each.folder]),
       ),
-      Effect.timeoutOrElse({
-        duration: REPOSITORY_SHELL_BOUNDS.SYNC_TIMEOUT,
-        orElse: () => Effect.succeed([each.folder]),
-      }),
+      Effect.catchTag("RepositoryRefusal", () => Effect.succeed([each.folder])),
     );
 
   const run = Effect.forEach(batch, syncedOne, {
