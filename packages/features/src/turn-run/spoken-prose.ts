@@ -114,7 +114,8 @@ export function spokenProse(text: string): string {
   let fence: string | undefined;
 
   for (const line of text.split("\n")) {
-    const after = fenceAfter(fence, line);
+    // Note that a fence is read at any indent, because a code block under a nested list item stands deeper than three spaces.
+    const after = fenceAfter(fence, line.trimStart());
     const fenceLine = after !== fence;
 
     fence = after;

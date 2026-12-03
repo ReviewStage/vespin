@@ -36,7 +36,7 @@ const plainWordsKept = new Map<string, string>();
 export function cardTitle(text: string, links?: PlainLinkNames): string {
   const first = text
     .split("\n")
-    .find((line) => line.trim().length > 0 && fenceOpened(line) === undefined);
+    .find((line) => line.trim().length > 0 && fenceOpened(line.trimStart()) === undefined);
 
   if (first === undefined) return "";
   const said = plainLine(first);
@@ -130,7 +130,7 @@ export function plainWords(text: string): string {
 
   const said = text
     .split("\n")
-    .filter((line) => fenceOpened(line) === undefined)
+    .filter((line) => fenceOpened(line.trimStart()) === undefined)
     .map(plainLine)
     .filter((line) => line.length > 0)
     .join(" ");

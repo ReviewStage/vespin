@@ -1150,7 +1150,7 @@ const STARTED_TITLE_FALLBACK = "Untitled item";
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
 function plainLine(line: string): string {
-  if (fenceOpened(line) !== undefined || THEMATIC_BREAK.test(line)) return "";
+  if (fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line)) return "";
 
   return linkLabels(line.replace(/!\[/gu, "["))
     .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")
