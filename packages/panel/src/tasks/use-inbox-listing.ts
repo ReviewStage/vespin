@@ -2,7 +2,6 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { inboxReadRows } from "@repo/features/inbox-digest";
 import {
   anyToMarkRead,
-  EVERYONES,
   INBOX_SHOW,
   INBOX_WHOSE,
   type InboxAnyHolder,
@@ -16,7 +15,6 @@ import {
   inboxRunOf,
   inboxSearchWordsOf,
   listedItems,
-  taskGroups,
 } from "@repo/features/inbox-list-model";
 import { INBOX_SEARCH_PLACE } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
@@ -58,7 +56,7 @@ import { useHeldTaskInbox, useInboxDraftsLetGo } from "./use-task-inbox.js";
 import { useTasklessInboxGroups } from "./use-taskless-inbox-groups.js";
 import type { InboxChoice, TasksControl } from "./use-tasks-tab.js";
 
-const NO_RUNS: readonly InboxRun[] = [];
+const _NO_RUNS: readonly InboxRun[] = [];
 
 const NO_AGENTS: Readonly<Record<string, readonly InboxItem[]>> = {};
 
@@ -74,13 +72,6 @@ function holdsAnyItem(older: AppInboxItems | undefined): boolean {
 
   return lists.some((items) => items.length > 0);
 }
-
-const TASK_LISTS = {
-  show: INBOX_SHOW.ALL,
-  whose: EVERYONES,
-  pinnedFirst: false,
-  folded: NO_RUNS,
-} as const;
 
 function listedHoldings(
   holdings: readonly AppInboxTaskHolding[],
@@ -214,7 +205,7 @@ function useFoldOpensOnChoice(
   }, [standing, chosenId, folded, onFold]);
 }
 
-export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
+export function useInboxListing(tasks: TasksControl) {
   const view = tasks.inboxView;
   const inbox = useInboxView(tasks);
   const { choose: onChoose } = useInboxDoor(tasks);
@@ -253,7 +244,7 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
 
   const taskId = chosenTask?.id;
 
-  const listsOlder = narrowedTask === undefined && choices.show === INBOX_SHOW.ALL;
+  const listsOlder = choices.show === INBOX_SHOW.ALL;
   const { data: olderHeld } = useQuery(inboxOlderQuery());
 
   const olderPages = useInboxOlderPages(
@@ -400,20 +391,13 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
 
   const now = useMinute();
 
-  const standing = useMemo(
-    () =>
-      inboxAtNow(narrowedTask === undefined ? everyItem : taskGroups(everyItem, narrowedTask), now),
-    [everyItem, narrowedTask, now],
-  );
+  const standing = useMemo(() => inboxAtNow(everyItem, now), [everyItem, now]);
 
   const listedStanding = useMemo(() => {
     if (everyListed === everyItem) return standing;
 
-    return inboxAtNow(
-      narrowedTask === undefined ? everyListed : taskGroups(everyListed, narrowedTask),
-      now,
-    );
-  }, [everyListed, everyItem, standing, narrowedTask, now]);
+    return inboxAtNow(everyListed, now);
+  }, [everyListed, everyItem, standing, now]);
 
   const marks = useInboxReadMarks({ workspaceId: tasks.workspace?.id, readerId: tasks.me });
   const tokens = useMemo(() => searchTokens(query), [query]);
@@ -424,7 +408,7 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
   );
 
   const me = tasks.me;
-  const { show, whose, pinnedFirst, folded } = narrowedTask === undefined ? choices : TASK_LISTS;
+  const { show, whose, pinnedFirst, folded } = choices;
   const foldedRuns = useMemo(() => new Set(folded), [folded]);
   const counts = useMemo(() => inboxCounts(standing, me, whose), [standing, me, whose]);
   const markable = useMemo(() => anyToMarkRead(standing, me, now), [standing, me, now]);

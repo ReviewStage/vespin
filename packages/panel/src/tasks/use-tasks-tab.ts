@@ -82,12 +82,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
-import {
-  beginPanelSpan,
-  PANEL_SPAN,
-  PANEL_SPAN_ATTRIBUTE,
-  recordPanelSpan,
-} from "../panel-spans.js";
+import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
 import {
   LINK_ROUTED_PLACE,
   ON_STANDING_TASK,
@@ -503,10 +498,6 @@ export function useTasksTab(input: {
     input.unknownWorkspaceView.workspace !== undefined;
 
   const inboxView = routedInbox.open ? routedInbox : undefined;
-
-  const timeInboxOpen = () => {
-    if (inboxView === undefined) beginPanelSpan(PANEL_SPAN.INBOX_OPEN);
-  };
 
   const [inboxSingle, setInboxSingle] = useState(false);
   const agentView = input.agentView.agentId === undefined ? undefined : input.agentView;
@@ -1823,7 +1814,6 @@ export function useTasksTab(input: {
       },
       () => {
         landed();
-        timeInboxOpen();
 
         if (chosen !== undefined) routedInbox.onHold(chosen);
       },

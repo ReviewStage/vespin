@@ -1142,13 +1142,6 @@ export function needsYou(
   return needsReader(listed.item, readerId);
 }
 
-export function taskGroups<Holder extends InboxAnyHolder>(
-  groups: readonly InboxGroup<Holder>[],
-  taskId: string,
-): readonly InboxGroup<Holder>[] {
-  return groups.filter(({ holder }) => holderTask(holder)?.id === taskId);
-}
-
 export function openItems<Holder extends InboxAnyHolder>(
   groups: readonly InboxGroup<Holder>[],
 ): readonly InboxListed<Holder>[] {
