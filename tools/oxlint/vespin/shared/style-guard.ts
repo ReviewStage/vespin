@@ -96,7 +96,7 @@ export const STYLE_RULES: Readonly<
   },
   [STYLE_RULE.EDGE_RING]: {
     refuses:
-      "a card's or a sheet's edge (`--ui-color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
+      "a card's or a sheet's edge (`--ui-color-card-edge`, or its theme alias `--color-card-edge`) drawn past its box, as a box-shadow ring that is not `inset`, an outline, or a `ring-*`/`shadow-*`/`outline-*` utility: it falls on whatever stands beside the box, and a neighbor painted after it covers it (the Settings list's ground cut the sheet's left edge off on the web), so the edge is a border inside the box, as `@repo/ui`'s `Card` draws it. A stylesheet counts one per selector the rule names, so a box joining a counted rule is refused too",
     backlog: true,
   },
   [STYLE_RULE.FOLD_MOTION]: {
@@ -685,7 +685,7 @@ function edgeClipBlock(block: CssBlock): string | undefined {
   return `${selectorOf(block)} { ${edge.property}; ${corner.property}; ${clip.property}: ${clip.value.trim()} }`;
 }
 
-const CARD_EDGE = /--ui-color-card-edge(?![\w-])/u;
+const CARD_EDGE = /--(?:ui-)?color-card-edge(?![\w-])/u;
 const RING_PROPERTY = /^(?:-webkit-)?box-shadow$/u;
 const OUTLINE_PROPERTY = /^outline(?:-color)?$/u;
 const OUTSIDE_EDGE_UTILITY = /^(?:ring|shadow|outline)-/u;
