@@ -2333,6 +2333,7 @@ function AgentTranscriptView({
   onOpenApiKeys,
   onRetry,
   onOlder,
+  loadingOlder = false,
   olderFailed = false,
   gaps,
   onGap,
@@ -2381,6 +2382,8 @@ function AgentTranscriptView({
   onOpenApiKeys?: (() => void) | undefined;
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
+  /** Whether an older page is being read, while which the log asks for none, so the reader's move is left to a gap. */
+  loadingOlder?: boolean;
   olderFailed?: boolean;
   /** The runs of messages not read between those held, each drawn over the message past it and read as the reader reaches it; none while the messages held run unbroken. */
   gaps?: readonly AppTranscriptGap[] | undefined;
@@ -2634,7 +2637,12 @@ function AgentTranscriptView({
       <TranscriptAgentOn agentId={agentId} planId={payerSubscriptionId}>
         <LiveDoors value={live}>
           <ConnectionNames needed={callsServer}>
-            <Conversation list={log} onNearTop={onOlder} overEnd={overEnd}>
+            <Conversation
+              list={log}
+              onNearTop={loadingOlder ? undefined : onOlder}
+              older={onOlder !== undefined}
+              overEnd={overEnd}
+            >
               {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
               <ConversationContent
                 className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}
@@ -3214,6 +3222,7 @@ function AgentTabView({
                                 signIn={signIn}
                                 onRetry={transcript.onRetry}
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                loadingOlder={transcript.loadingOlder}
                                 olderFailed={transcript.olderFailed}
                                 gaps={transcript.gaps}
                                 onGap={transcript.readGap}
@@ -3627,6 +3636,7 @@ export function AgentSubagentTab({
                 failureAbout={{ agentId, taskId: owner?.taskId ?? undefined, callId }}
                 onRetry={transcript.onRetry}
                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                loadingOlder={transcript.loadingOlder}
                 olderFailed={transcript.olderFailed}
                 gaps={transcript.gaps}
                 onGap={transcript.readGap}
