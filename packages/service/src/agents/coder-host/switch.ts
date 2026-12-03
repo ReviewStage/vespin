@@ -439,6 +439,45 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
 });
 
 /**
+ * The agent moved onto the harness its own model runs, where its row names
+ * a model of another provider's than its conversation's harness, as a pick
+ * written before such a pick was read as a switch left it (a Gemini
+ * conversation read as no native one); as it stands otherwise. Every launch
+ * of such an agent is refused, since no harness runs another's model, and a
+ * pick of the same model again changes nothing the client sends, so a
+ * member's next message (`messages-procedures.ts`) applies the switch the
+ * pick should have, as the agent's starter, on the model its row names. A
+ * switch refused leaves the agent as it was, logged; one that waits on a
+ * turn applies at its end.
+ */
+export const agentOnItsHarness = /* @__PURE__ */ Effect.fn("web/agentOnItsHarness")(function* (
+  agent: Agent,
+) {
+  const to = harnessOfModel(agent.model);
+  const routing = Option.getOrUndefined(yield* readAgentRouting(agent.userId, agent.id));
+  const from = harnessOf(routing?.runtime);
+
+  if (to === undefined || from === undefined || to === from || routing?.pendingSwitch !== null) {
+    return agent;
+  }
+
+  const choice: ModelChoice = {
+    model: agent.model,
+    effort: agent.effort,
+    contextWindow: agent.contextWindow,
+  };
+
+  const switched = yield* Effect.result(switchedAgent(agent.userId, agent, choice));
+
+  if (Result.isSuccess(switched)) return switched.success;
+  yield* Effect.logWarning(
+    `switch: an agent whose model runs off its harness stayed on ${from}: ${switched.failure.error}`,
+  ).pipe(Effect.annotateLogs({ agentId: agent.id }));
+
+  return agent;
+});
+
+/**
  * The switch that waited on the agent's turn applied, now that the turn
  * ended, as `switchedAgent` applies one at once; nothing where none waits,
  * the one `pendingSwitch` names, read off the conversation's row by the

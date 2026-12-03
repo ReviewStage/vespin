@@ -61,6 +61,7 @@ import { spokenLineMetadata } from "./coder-host/spoken-line.js";
 import { startedBlank } from "./coder-host/status.js";
 import { STEER_OUTCOME, type SteerWritten, steerMemberWords } from "./coder-host/steer.js";
 import { summaryOf } from "./coder-host/stop.js";
+import { agentOnItsHarness } from "./coder-host/switch.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   cursorOfWire,
@@ -363,7 +364,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .send.effect(function* ({ input, context }) {
-        const { agent } = yield* reachedAgent(context.userId, input.params.id);
+        const reached = yield* reachedAgent(context.userId, input.params.id);
+        const agent = yield* hostedStoreOrUnavailable(agentOnItsHarness(reached.agent));
         const { retry, channel, delegationId, lines, comment, ...words } = input.body;
 
         const metadata =
@@ -400,7 +402,8 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(accountMiddleware(seams.resolveUserId))
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
-        const { agent } = yield* reachedAgent(context.userId, input.params.id);
+        const reached = yield* reachedAgent(context.userId, input.params.id);
+        const agent = yield* hostedStoreOrUnavailable(agentOnItsHarness(reached.agent));
         const { retry, threadRoot, broadcast: _broadcast, ...words } = input.body;
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
         const chat = yield* chatOfLine(context.userId, agent, { sender }, threadRoot);
