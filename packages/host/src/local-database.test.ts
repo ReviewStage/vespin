@@ -1,4 +1,4 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure, and a held read kept behind a gate drawn only once it opens.
+// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, a missing binding answered as a typed failure, and a held read kept behind a gate drawn only once it opens.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
