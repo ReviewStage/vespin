@@ -718,8 +718,8 @@ export function heldManagerThreads(
         clearedBy(userId, page.value.threads);
         suspect(userId, past);
 
-        // Note that a thread suspected gone is settled by the newest page read again at once, since one deleted below it moves nothing the read would otherwise answer.
-        if (past.length > 0) yield* slice.retry(userId);
+        // Note that a thread suspected gone is settled by the newest page read again at once, since one deleted below it moves nothing the read would otherwise answer; and again after each page that closes a gap over one still suspected, which an earlier read could not settle.
+        if (suspected.has(userId)) yield* slice.retry(userId);
 
         return { landed };
       });

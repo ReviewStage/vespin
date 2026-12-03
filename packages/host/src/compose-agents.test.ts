@@ -2138,6 +2138,40 @@ it.effect(
 );
 
 it.effect(
+  "with Instant surfaces on, a kept thread the gap's page skips as deleted goes once a later page closes the gap a newest page opened over it",
+  () =>
+    Effect.gen(function* () {
+      const { after } = yield* relaunchedPastKept();
+      after.live.managerThreadsOlder.set(
+        gapRows((thread) => (thread.rootId === "root-120" ? undefined : thread)),
+      );
+      const liveRead = after.client.liveRead;
+
+      // More than a page of threads moves as the gap is read, so the newest page next read opens a gap over the kept ones.
+      vi.spyOn(after.client, "liveRead").mockImplementation((read, params, poll) =>
+        params.before === undefined
+          ? liveRead(read, params, poll)
+          : Effect.tap(liveRead(read, params, poll), () =>
+              Effect.sync(() => after.live.managerThreads.set(threadsRows(threadsDown(311, 261)))),
+            ),
+      );
+
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 211 });
+      yield* nextPoll;
+      const pending = toldThread(after, "root-120") !== undefined;
+      vi.restoreAllMocks();
+      after.live.managerThreadsOlder.set(threadsRows(threadsDown(261, 211)));
+      yield* after.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 262 });
+      yield* nextPoll;
+
+      assert.deepEqual(
+        { pending, gone: toldThread(after, "root-120") === undefined },
+        { pending: true, gone: true },
+      );
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "with Instant surfaces on, a kept thread the account marks read while the gap over it is read stays read once the gap's page lands",
   () =>
     Effect.gen(function* () {
