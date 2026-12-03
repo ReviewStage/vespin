@@ -190,7 +190,6 @@ import { useChatReact } from "../agents/use-chat-react.js";
 import { useChatReminders } from "../agents/use-chat-reminders.js";
 import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
-import { useChatThreadSummaries } from "../agents/use-chat-thread-summaries.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
@@ -208,6 +207,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { useAgentThreadsLine } from "../inbox/use-agent-threads.js";
+import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useMemberFaces } from "../member-pictures.js";
 import { useNewestNote } from "../newest-note.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
@@ -870,7 +870,17 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const threadReasons = useChatThreadReasons(id, chatView);
-  const threadSummaries = useChatThreadSummaries(id, chat ? chatPage?.messages : undefined);
+  const managerThreads = useManagerThreads(chatView !== undefined);
+
+  // Note that a row past the chat's newest page counts its thread as the reader's threads say, where the chat is read by its own messages.
+  const readerThreads = useMemo(
+    () => ({
+      agentId: id,
+      live: managerThreads.standing === HELD_STANDING.LIVE,
+      threads: managerThreads.page?.threads ?? [],
+    }),
+    [id, managerThreads.standing, managerThreads.page],
+  );
 
   const chatItems = useMemo(
     () =>
@@ -892,7 +902,7 @@ const AgentConversation = memo(function AgentConversation({
             newOverOwn: chatMark.newOverOwn,
             threadReasons,
             asks: askDrawing.asks,
-            summaries: threadSummaries,
+            readerThreads,
             greeting:
               shown !== undefined && chatPage.before === undefined
                 ? managerGreeting(shown.title, shown.managerRole)
@@ -917,7 +927,7 @@ const AgentConversation = memo(function AgentConversation({
       chatMark.newOverOwn,
       threadReasons,
       askDrawing.asks,
-      threadSummaries,
+      readerThreads,
     ],
   );
 

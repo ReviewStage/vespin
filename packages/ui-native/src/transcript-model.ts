@@ -139,7 +139,12 @@ import {
   type ManagerChatThreadSummary,
   sendingChatAttachments,
 } from "@repo/features/manager-chat-live";
-import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import {
+  chatRowThreadReplies,
+  fresherThreadSummary,
+  newestChatPage,
+  newestReaderThread,
+} from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
@@ -150,6 +155,7 @@ import {
   managerWorkingLine,
   repliesWords,
 } from "@repo/features/manager-chat-view";
+import type { ManagerThreadView } from "@repo/features/manager-threads-live";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
@@ -887,8 +893,24 @@ interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "work
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
   /** The Inbox threads of the asks the chat's messages carry, as much of each as the read holds: on a thread's own page, whose members' messages it lays among its own (`chatThreadLines`), as a feed's card does; in the chat, whose answers each thread's summary counts and faces among its replies (`chatThreadReplies`), as the panel's does. */
   readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
-  /** Each thread's summary by its root's id as fresh as the reads following it now say (`fresherThreadSummary`), where the chat is read by its own messages, which a row's summary stands for its replies by; a row missing here stands on the summary it was read with (`ManagerChatLiveMessage.thread`). */
-  readonly summaries?: ReadonlyMap<string, ManagerChatThreadSummary> | undefined;
+  /** The reader's Manager threads read, which freshens the summary a row past the chat's newest page carries, where the chat is read by its own messages (`freshSummaries`); none where it is not read. */
+  readonly readerThreads?: ReaderThreadsReading | undefined;
+}
+
+/**
+ * The reader's Manager threads read, as a chat's rows freshen their
+ * threads' summaries from it: the Manager whose chat is drawn, whether the
+ * read answered live this session, and its threads. Note that only a live
+ * answer freshens a row, never what a launch kept, which may count fewer
+ * than a row read since.
+ */
+interface ReaderThreadsReading {
+  readonly agentId: string;
+  readonly live: boolean;
+  readonly threads: readonly Pick<
+    ManagerThreadView,
+    "agentId" | "rootId" | "latestSeq" | "replyCount" | "lastActivityAt"
+  >[];
 }
 
 /** Where the transcript's to-do lists stand: the list as it stood after each of Claude Code's task calls, by the call (`taskTodos`), and the call whose list the agent is at, none once it can no longer write, as the panel's `todosPlace` reads them. */
@@ -2855,9 +2877,6 @@ export function transcriptItems(
 /** No thread's reason, for a chat read with none. */
 const NO_REASONS: ReadonlyMap<string, ThreadReason> = new Map();
 
-/** No thread's summary fresher than its row's, as a chat whose reads follow none says. */
-const NO_SUMMARIES: ReadonlyMap<string, ManagerChatThreadSummary> = new Map();
-
 /** No rows, while a worker's page has nothing to draw, the same array each time so a page reading it reads no change. */
 const NO_ITEMS: readonly TranscriptItem[] = [];
 
@@ -3096,6 +3115,44 @@ function lastReplyWords(lastAt: number | undefined, now: number): string | undef
 }
 
 /**
+ * Each thread's summary in the chat by its root's id, as fresh as the reads
+ * following it now say (`fresherThreadSummary`), as the panel's chat
+ * freshens it: a row the chat's newest page holds as its live read answers
+ * it; one of an older page as the reader's threads count it where their live
+ * answer's newest page holds the thread. Note that the panel also freshens
+ * from a thread's own read while it stands open beside the chat, as an
+ * iPad's inspector stands one; the app reads no thread apart yet, so none is
+ * handed here.
+ */
+function freshSummaries(
+  view: ManagerChatView,
+  readerThreads: ReaderThreadsReading | undefined,
+): ReadonlyMap<string, ManagerChatThreadSummary> {
+  const messages = view.top.map(({ message }) => message);
+  const newest = newestChatPage(messages.toReversed());
+  const reader = readerThreads?.live === true ? readerThreads : undefined;
+
+  return new Map(
+    messages.flatMap(({ id, threadRoot, thread }) =>
+      threadRoot !== null || thread === undefined
+        ? []
+        : [
+            [
+              id,
+              fresherThreadSummary(thread, {
+                live: newest.has(id),
+                thread:
+                  reader === undefined
+                    ? undefined
+                    : newestReaderThread(reader.threads, reader.agentId, id),
+              }),
+            ] as const,
+          ],
+    ),
+  );
+}
+
+/**
  * The thread a message of the channel stands in, as its row offers it: its
  * own, or its root's for a reply also posted to the chat, with the replies
  * the view holds of it, or where the chat is read by its own messages and
@@ -3114,10 +3171,7 @@ function threadMarkOf(
   const root = line.message.threadRoot ?? line.message.id;
   const messages = (view.threads.get(root) ?? []).map(({ message }) => message);
 
-  const summary =
-    line.message.threadRoot === null
-      ? (threads.summaries.get(root) ?? line.message.thread)
-      : undefined;
+  const summary = line.message.threadRoot === null ? threads.summaries.get(root) : undefined;
 
   // Note that a summary names the replies an ask stands on, whose asks ride on the chat's page where its replies are not read.
   const ids = new Set([root, ...messages.map(({ id }) => id), ...(summary?.asked ?? [])]);
@@ -3310,12 +3364,14 @@ export function managerChatItems(
     reading.newOverOwn === true ? undefined : reading.readerId,
   );
 
+  const summaries = freshSummaries(view, reading.readerThreads);
+
   const items = view.top.flatMap((line) => [
     ...(line === fresh ? [newRuleItem(line.message.id)] : []),
     ...chatLineItems(line, view, read, {
       reasons: reading.threadReasons ?? NO_REASONS,
       asks: reading.asks ?? [],
-      summaries: reading.summaries ?? NO_SUMMARIES,
+      summaries,
     }),
   ]);
 

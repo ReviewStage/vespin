@@ -1,4 +1,4 @@
-// manager-chat-thread-summary.test.ts -- a Manager's chat read by its own messages says each row's thread summary from the row itself, the Inbox's answers on its asks beside it, and moves a count in place.
+// transcript-model.test.ts -- a Manager's chat read by its own messages says each row's thread summary from the row itself, the Inbox's answers on its asks beside it, and an older page's row as the reader's live threads count it.
 
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
 import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
@@ -10,6 +10,8 @@ import {
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { describe, expect, it } from "vitest";
 import { managerChatItems, TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
+
+const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
 
 const TEAMMATE = { userId: "user-grace", name: "Grace Hopper" } as const;
 const ANSWERER = { userId: "user-ada", name: "Ada Lovelace" } as const;
@@ -64,9 +66,27 @@ function said(seq: number, count = 0, asked: readonly string[] = []): ManagerCha
 }
 
 /** The chat's rows as the app draws them from `messages`, newest first, as its page holds them. */
+/** The reader's Manager threads read, answered live or kept from a launch, counting the Manager's thread on `seq`th message `count` replies. */
+function readerThreads(live: boolean, seq: number, count: number) {
+  return {
+    agentId: MANAGER_ID,
+    live,
+    threads: [
+      {
+        agentId: MANAGER_ID,
+        rootId: idOf(seq),
+        latestSeq: 900,
+        replyCount: count,
+        lastActivityAt: 800_000,
+      },
+    ],
+  };
+}
+
 function rowsOf(
   messages: readonly ManagerChatLiveMessage[],
   asks: readonly ChatThreadAsk<{ readonly id: string; readonly key: string }>[] = [],
+  threads?: ReturnType<typeof readerThreads>,
 ) {
   const view = managerChatView(messages, [], { running: undefined });
 
@@ -77,6 +97,7 @@ function rowsOf(
     now: 500_000,
     pullRequests: [],
     asks,
+    readerThreads: threads,
   }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 }
 
@@ -128,17 +149,28 @@ describe("a Manager's chat read by its own messages", () => {
     expect(thread?.repliers.map(({ name }) => name)).toEqual([TEAMMATE.name, ANSWERER.name]);
   });
 
-  it("moves a count in place as a reply is written and rewound, every row standing where it stood", () => {
-    const messages = CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count));
-    const before = rowsOf(messages);
-    const written = rowsOf(messages.map((each) => (each.seq === 380 ? said(380, 10) : each)));
-    const rewound = rowsOf(messages.map((each) => (each.seq === 380 ? said(380, 8) : each)));
-    const places = (rows: readonly TranscriptItem[]) => rows.map((row) => row.place);
+  it("counts an older page's row as the reader's live threads do as a reply is written or rewound, and lets threads a launch kept take none off it", () => {
+    // Note that the row past the newest page's 30 stands as its page was read, saying 38.
+    const messages = [
+      ...CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count)),
+      said(50, 38),
+    ];
 
-    expect([threadOf(written, 380)?.words, threadOf(rewound, 380)?.words]).toEqual([
-      "10 replies",
-      "8 replies",
-    ]);
-    expect([places(written), places(rewound)]).toEqual([places(before), places(before)]);
+    const counted = (threads: ReturnType<typeof readerThreads>) =>
+      threadOf(rowsOf(messages, [], threads), 50)?.words;
+
+    expect([
+      counted(readerThreads(true, 50, 39)),
+      counted(readerThreads(true, 50, 36)),
+      counted(readerThreads(false, 50, 37)),
+    ]).toEqual(["39 replies", "36 replies", "38 replies"]);
+  });
+
+  it("keeps a newest page's row as the chat's live read says it, whatever the reader's threads count", () => {
+    const messages = CHIEF_THREAD_REPLIES.map((count, at) => said(400 - at * 10, count));
+
+    expect(threadOf(rowsOf(messages, [], readerThreads(true, 400, 12)), 400)?.words).toBe(
+      "1 reply",
+    );
   });
 });
