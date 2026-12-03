@@ -24,13 +24,18 @@
  * reader has read it in the Manager's chat.
  */
 
-import type { AgentSummary } from "@repo/features/agent-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
+import { READ_MARK } from "@repo/features/read-mark";
+import {
+  type ChatMark,
+  openedChatStay,
+  readMarkStay,
+  unreadChatStay,
+} from "@repo/features/read-mark-stay";
 import { ACT_KIND } from "@repo/host/acts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createStore, useSelector } from "@tanstack/react-store";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { actMutation, pressMutation } from "../act-mutations.js";
 import { managerThreadsQuery } from "../live-reads.js";
 import { useWindowLooked } from "../use-page-visible.js";
@@ -45,16 +50,6 @@ export interface ManagerChatMark {
   readonly markUnread: ((message: ManagerChatLiveMessage) => void) | undefined;
 }
 
-/** The reader's mark of the chat as its row carries it, and when the Manager last said something. */
-type ChatMarkRead = Pick<AgentSummary, "saidAt" | "readThrough" | "markedUnread">;
-
-/** One stay on a Manager's page: the agent, where New stands, and whether it may stand over the reader's own message. */
-interface ChatStay {
-  readonly agentId: string | undefined;
-  readonly newAfter: number | undefined;
-  readonly newOverOwn: boolean;
-}
-
 /** The Manager whose chat the reader marked unread while its page stands open, none otherwise. */
 const markedUnreadStore = createStore<string | undefined>(undefined);
 
@@ -63,77 +58,49 @@ export function useChatMarkedUnread(agentId: string): boolean {
   return useSelector(markedUnreadStore, (marked) => marked === agentId);
 }
 
-/** A stay as the page opens on the agent: New after the mark it finds, where the reader marked the chat unread, over their own message too, or where it said something after the mark. */
-function openedStay(agentId: string | undefined, mark: ChatMarkRead): ChatStay {
-  const { saidAt, readThrough, markedUnread } = mark;
-  const said = saidAt !== undefined && readThrough !== undefined && saidAt > readThrough;
-  const unread = markedUnread === true || said;
-
-  return { agentId, newAfter: unread ? readThrough : undefined, newOverOwn: markedUnread === true };
-}
-
 /** Moves the reader's mark of the Manager's chat while its page stands open, and offers Mark unread; nothing for an agent that is no Manager (`agentId` none). */
-export function useManagerChatLooks(
-  agentId: string | undefined,
-  mark: ChatMarkRead,
-): ManagerChatMark {
+export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark): ManagerChatMark {
   const { saidAt } = mark;
   const { mutate: markAgentRead } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
   const { mutate: markAgentUnread } = useMutation(pressMutation(ACT_KIND.AGENTS_MARK_READ));
-  const [stay, setStay] = useState(() => openedStay(agentId, mark));
+  const [stay, setStay] = useState(() => openedChatStay(agentId, mark));
 
   // Note that a page opening on another agent is a stay of its own, found before its first look moves the mark.
-  if (stay.agentId !== agentId) setStay(openedStay(agentId, mark));
+  if (stay.agentId !== agentId) setStay(openedChatStay(agentId, mark));
 
-  // Note that the closing look reads whether the reader marked the chat unread as it runs, after the stay's last render.
-  const markedUnread = useRef(false);
-
-  const look = useCallback(
-    (agentId: string, readMark: ReadMark) => {
-      if (!markedUnread.current) markAgentRead({ agentId, readMark });
-    },
+  const looks = useMemo(
+    () => readMarkStay((agentId, readMark) => markAgentRead({ agentId, readMark })),
     [markAgentRead],
   );
 
   useEffect(() => {
     if (agentId === undefined) return;
-    markedUnread.current = false;
-    look(agentId, READ_MARK.READ);
+    looks.open(agentId);
 
     return () => {
-      look(agentId, READ_MARK.SEEN);
+      looks.seen(agentId);
       markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
     };
-  }, [agentId, look]);
-
-  // Note that what the chat said as the page opened is read by the look opening it, so only a message during the stay is a look of its own.
-  const seen = useRef<{ agentId: string; saidAt: number | undefined } | undefined>(undefined);
+  }, [agentId, looks]);
 
   useEffect(() => {
-    const was = seen.current;
-    seen.current = agentId === undefined ? undefined : { agentId, saidAt };
-
-    if (agentId === undefined || was?.agentId !== agentId || was.saidAt === saidAt) return;
-    look(agentId, READ_MARK.SEEN);
-  }, [agentId, saidAt, look]);
+    if (agentId !== undefined) looks.moved(agentId, saidAt);
+  }, [agentId, saidAt, looks]);
 
   const markUnread = useCallback(
     (message: ManagerChatLiveMessage) => {
       if (agentId === undefined) return;
       const before = stay;
-      const held = markedUnread.current;
-      markedUnread.current = true;
+      const letGo = looks.holdUnread(agentId);
       markedUnreadStore.setState(() => agentId);
-      setStay({ agentId, newAfter: unreadThroughOf(message.createdAt), newOverOwn: true });
+      setStay(unreadChatStay(agentId, message.createdAt));
 
-      // Note that a mark the service did not take is let go, as the host lets its drawn mark go, back to the stay as it stood: one marked unread earlier in it stays held, and one that held nothing catches the looks it held up by one.
+      // Note that a mark the service did not take is let go, as the host lets its drawn mark go, back to the stay as it stood.
       const refused = () => {
-        markedUnread.current = held;
         setStay((standing) => (standing.agentId === agentId ? before : standing));
 
-        if (held) return;
+        if (letGo()) return;
         markedUnreadStore.setState((marked) => (marked === agentId ? undefined : marked));
-        markAgentRead({ agentId, readMark: READ_MARK.SEEN });
       };
 
       markAgentUnread(
@@ -150,7 +117,7 @@ export function useManagerChatLooks(
         },
       );
     },
-    [agentId, stay, markAgentRead, markAgentUnread],
+    [agentId, stay, looks, markAgentUnread],
   );
 
   const current = stay.agentId === agentId;
