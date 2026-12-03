@@ -247,10 +247,11 @@ const OLDER_WORDS = {
   RETRY: "Try again",
 } as const;
 
-/** What a gap between the messages held says while it waits for the reader to scroll to it, and while its messages are read, as the panel's gap says them. */
+/** What a gap between the messages held says while it waits for the reader to reach it, and while its messages are read, as the panel's gap says them, and what VoiceOver hears its press does. */
 const GAP_WORDS = {
   WAITING: "Earlier messages",
   READING: "Reading earlier messages",
+  HINT: "Reads the messages between these",
 } as const;
 
 /** How far an open call's body stands in from its row, past the row's glyph and the gap after it, so it stands under the line's words. */
@@ -2892,8 +2893,9 @@ const GapReach = createContext<{
  * Where messages not read stand between those held, as the panel's "Earlier
  * messages" row: its words alone, with no spinner, as the one mark of
  * what is not read; its page read once the reader has scrolled the list and
- * the list draws the row, within its draw distance of the screen, never as
- * the log opens; and where the read was refused, why, with Try again. Note
+ * the list draws the row, within its draw distance of the screen, or as the
+ * reader presses it, never as the log opens; and where the read was
+ * refused, why, with Try again. Note
  * that its read's standing is the caller's, by the gap's cursor, never the
  * row's own, so a cell the list hands another gap draws that gap's.
  */
@@ -2928,12 +2930,22 @@ function GapRow({ before }: { readonly before: GapCursor }) {
     );
   }
 
+  // Note that a press on the gap reads it too, as any touch of the reader's in the panel's log does, so a gap standing on screen as the log opens, as an iPad's tall column stands it, never waits on a drag the reader has no need to make.
   return (
-    <View style={styles.older}>
+    <Press
+      onPress={() => reads?.onRead(before)}
+      disabled={standing === GAP_STANDING.READING}
+      accessibilityRole="button"
+      accessibilityLabel={GAP_WORDS.WAITING}
+      accessibilityHint={GAP_WORDS.HINT}
+      accessibilityState={{ busy: standing === GAP_STANDING.READING }}
+      hitSlop={LINE_REACH}
+      style={styles.older}
+    >
       <Text style={{ fontSize: ROLE_SIZE.ROW_LINE, color: colors.TEXT_MUTED }}>
         {standing === GAP_STANDING.READING ? GAP_WORDS.READING : GAP_WORDS.WAITING}
       </Text>
-    </View>
+    </Press>
   );
 }
 
