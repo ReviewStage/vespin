@@ -1,4 +1,4 @@
-import { endLineContinues, settledFailure } from "@repo/features/agent-continue-model";
+import { settledFailure } from "@repo/features/agent-continue-model";
 import { AGENT_PART, agentParts, endTurnSummary } from "@repo/features/agent-parts";
 import { PLAN_PAYER_WORDS } from "@repo/features/agent-refusal-words";
 import { modelsInWorkspace } from "@repo/features/agent-runtime-models";
@@ -6,7 +6,6 @@ import { newerTurn, turnAgentStatus, turnOpen } from "@repo/features/agent-statu
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
-  AGENT_FAILURE,
   AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
@@ -27,12 +26,7 @@ import {
   type MessageComment,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import {
-  FAILURE_REASON,
-  type Failure,
-  type FailureReason,
-  remedyLabel,
-} from "@repo/features/failure-remedy";
+import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { agentGlyphState, GLYPH_STATE, type GlyphState } from "@repo/features/glyph-state";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOf } from "@repo/features/harness-spec";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -341,18 +335,6 @@ export const ARCHIVED_AGENT_WORDS = {
 } as const;
 
 export const CONTINUED_IN = "Continued in";
-
-export function endLineOffersOtherModel(input: {
-  readonly status: AgentStatus;
-  readonly endReason: FailureReason;
-  readonly failure: AgentFailure | undefined;
-  readonly continued: boolean;
-  readonly boxClosed: boolean;
-}): boolean {
-  if (!endLineContinues(input.status, input.endReason)) return false;
-
-  return !input.continued && !input.boxClosed && input.failure === AGENT_FAILURE.REFUSAL;
-}
 
 export const START_FAILED_AWAY = "The agent could not be started.";
 

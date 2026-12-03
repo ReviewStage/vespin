@@ -20,6 +20,7 @@ import type { EndPress } from "./transcript-model.js";
 /** The glyph each way on leads with, as the panel's buttons lead; a refused key's press, which opens Settings, leads with none, as the panel's does. */
 const PRESS_GLYPH: Readonly<Record<EndLinePress, Glyph | undefined>> = {
   [END_LINE_PRESS.CONTINUE]: GLYPH.CONTINUE,
+  [END_LINE_PRESS.OTHER_MODEL]: GLYPH.CONTINUE,
   [END_LINE_PRESS.KEY]: undefined,
   [END_LINE_PRESS.TRY_AGAIN]: GLYPH.RETRY,
 };
