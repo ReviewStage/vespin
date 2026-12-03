@@ -28,7 +28,7 @@ import { type SettledAgentTurn, storeWriter, turnOpeningLine } from "@repo/datab
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { shownPicturesOf } from "@repo/features/agent-pictures-model";
-import { isShowMediaTool } from "@repo/features/agent-tools";
+import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -60,12 +60,13 @@ import {
 } from "@repo/wire/ui-messages";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { calledId } from "../agents/called-id.js";
+import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
   productionSummaryModel,
   type SummaryModelOf,
 } from "../agents/coder-host/replay-summary.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
-import { placeOfAgent, type StartServices, startAgent } from "../agents/coder-host/start.js";
+import { placeOfAgent, startAgent } from "../agents/coder-host/start.js";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
@@ -75,7 +76,6 @@ import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
-import { afterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR } from "../http/http.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
@@ -88,7 +88,7 @@ import {
 } from "./slack-bot.js";
 import { slackEscaped } from "./slack-markdown.js";
 import { slackSenderOf } from "./slack-sender.js";
-import { fireOnSlackPost } from "./slack-trigger.js";
+import { slackPostFiring } from "./slack-trigger.js";
 import { threadDmAt } from "./thread-dms.js";
 
 const SLACK_EVENT = { APP_MENTION: "app_mention", MESSAGE: "message" } as const;
@@ -468,16 +468,8 @@ function messageAt(addressed: SlackAddressed): string {
   return `channel \`${addressed.channel}\`, message \`${addressed.ts}\``;
 }
 
-function inDirectMessage(addressed: SlackAddressed): boolean {
-  return addressed.channel.startsWith(DIRECT_CHANNEL_PREFIX);
-}
-
-function managerReplyPlace(addressed: SlackAddressed, userId: string): string {
-  const place = inDirectMessage(addressed)
-    ? `\`member\` \`${userId}\``
-    : `\`channel\` \`${addressed.channel}\``;
-
-  return `That thread sees only what you send there with \`send_slack_message\`, with ${place} and \`thread\` \`${threadOf(addressed)}\`; neither your chat nor your final message is posted there.`;
+function managerReplyPlace(chatRoot: string): string {
+  return `That Slack thread is mirrored by thread \`${chatRoot}\` of your chat: answer with \`${AGENT_TOOL.SEND_TO_USER}\` and \`thread_ts\` \`${chatRoot}\`, which posts it in the Slack thread too, under your name; your final message is not posted there.`;
 }
 
 function startPrompt(
@@ -550,7 +542,7 @@ function followUpPrompt(addressed: SlackAddressed, permalink: Option.Option<stri
 function managerFollowUpPrompt(
   addressed: SlackAddressed,
   permalink: Option.Option<string>,
-  userId: string,
+  chatRoot: string,
 ): string {
   const where = Option.match(permalink, {
     onNone: () => "a Slack thread you speak in",
@@ -560,7 +552,7 @@ function managerFollowUpPrompt(
   return [
     addressed.text === "" ? FILES_ALONE : addressed.text.slice(0, PROMPT_BOUND / 2),
     "---",
-    `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(addressed, userId)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
+    `A member wrote this in ${where}, ${messageAt(addressed)}. Your first act is \`react_slack\` with \`eyes\` on it, or \`+1\` for an acknowledgment with nothing new to add, never a message. ${managerReplyPlace(chatRoot)} You hear every reply in that thread, not only those that mention you: answer only where you add something, and stay out where people in the thread are talking to each other.`,
   ].join("\n\n");
 }
 
@@ -654,6 +646,11 @@ const sendToAgent = Effect.fnUntraced(function* (
   const kept = { organizationId, channelId: addressed.channel, threadTs: threadOf(addressed) };
 
   if (manager) yield* touchSlackAgentThread(kept);
+  const line = slackLine(addressed, permalink);
+
+  const chat = manager
+    ? yield* slackThreadChat({ ...kept, agentId: agent.value.id }, line.words)
+    : undefined;
 
   const sent = yield* Effect.result(
     steerAgent(
@@ -662,14 +659,16 @@ const sendToAgent = Effect.fnUntraced(function* (
       userId,
       agent.value,
       {
-        text: manager
-          ? managerFollowUpPrompt(addressed, permalink, userId)
-          : followUpPrompt(addressed, permalink),
+        text:
+          chat === undefined
+            ? followUpPrompt(addressed, permalink)
+            : managerFollowUpPrompt(addressed, permalink, chat.threadRoot ?? chat.id),
         attachments,
         serverWords: addressed.text,
         clientKey: addressed.eventId,
         sender: { kind: MESSAGE_SENDER.MEMBER, userId },
-        metadata: slackLine(addressed, permalink),
+        metadata: line,
+        chat,
       },
     ),
   );
@@ -897,35 +896,26 @@ const actOnAddressed = Effect.fnUntraced(function* (addressed: SlackAddressed) {
   yield* answering.reply(addressed.channel, thread, plainReply(SLACK_REPLY.NO_MEMBER));
 });
 
-export function actOnSlackEvent(
-  payload: UnparsedWireValue,
-  retried: boolean,
-): Effect.Effect<void, never, StartServices | HostedEnvironment | SlackBot> {
+export function slackEventInbound(payload: UnparsedWireValue, retried: boolean) {
   const callback = readEither(EventCallbackSchema, { excess: EXCESS_KEYS.DROP })(payload);
 
-  if (Result.isFailure(callback)) return heardLine(SLACK_HEARD.OTHER, SLACK_DROP.UNREAD);
+  if (Result.isFailure(callback)) {
+    return { heard: heardLine(SLACK_HEARD.OTHER, SLACK_DROP.UNREAD), work: undefined };
+  }
+
   const kind = heardKind(callback.success.event);
+  const fired = slackPostFiring(callback.success);
 
-  const fired = fireOnSlackPost(callback.success);
-
-  if (retried) return Effect.andThen(fired, heardLine(kind, SLACK_DROP.RETRY));
+  if (retried) return { heard: heardLine(kind, SLACK_DROP.RETRY), work: fired };
   const addressed = addressedOf(callback.success);
 
-  if (Predicate.isString(addressed)) return Effect.andThen(fired, heardLine(kind, addressed));
+  if (Predicate.isString(addressed)) return { heard: heardLine(kind, addressed), work: fired };
+  const acted = actOnAddressed(addressed);
 
-  return Effect.andThen(
-    Effect.andThen(fired, heardLine(kind, "acted")),
-    afterResponse(
-      "a Slack message to the bot",
-      actOnAddressed(addressed).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("a Slack message to the bot was not acted on", {
-            failure: causeKind(cause),
-          }),
-        ),
-      ),
-    ),
-  );
+  return {
+    heard: heardLine(kind, "acted"),
+    work: fired === undefined ? acted : Effect.andThen(acted, fired),
+  };
 }
 
 function turnNotice(turn: SettledAgentTurn): Option.Option<SlackMessageContent> {

@@ -24,16 +24,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * icon-picker.tsx -- the app's one icon picker: a search over named groups
- * of choices in rows of ten, the one chosen pressed, the arrows walking the
- * grid, and Enter in the search picking the first found; a glyph's press
- * floats its colors from it (a choice's flyout), as a submenu would, an
- * emoji's chooses it at once, and a search finds glyphs and emoji alike, an emoji typed into it
- * first. A section's icon picker and a Manager's face picker are drawn in it.
- */
-
-/** The glyphs the example offers, under the group each stands in. */
 const GROUPS: readonly { name: string; glyphs: readonly { label: string; Glyph: LucideIcon }[] }[] =
   [
     {
@@ -55,7 +45,6 @@ const GROUPS: readonly { name: string; glyphs: readonly { label: string; Glyph: 
     },
   ];
 
-/** The inks a glyph is asked in, the text's own first, each a theme color `@repo/ui`'s own sources spell, so the catalog's Tailwind keeps it. */
 const INKS = {
   TEXT: "text-foreground",
   RED: "text-danger",
@@ -70,7 +59,6 @@ const COLORS: readonly IconPickerColor<Ink>[] = [
   { value: INKS.PURPLE, label: "Purple" },
 ];
 
-/** A few emoji by category, as the picker loads them. */
 const EMOJI = emojiGroups([
   {
     name: "Smileys & Emotion",
@@ -95,10 +83,8 @@ const EMOJI = emojiGroups([
   },
 ]);
 
-/** The emoji the example's picker offers as chosen last. */
 const RECENT_EMOJI = "🚀";
 
-/** The picker's two tabs. */
 const TAB = {
   ICONS: "icons",
   EMOJI: "emoji",
@@ -106,7 +92,6 @@ const TAB = {
 
 type Tab = (typeof TAB)[keyof typeof TAB];
 
-/** What the example's picker holds chosen: a glyph in an ink, or an emoji. */
 type Chosen = { glyph: string; ink: Ink } | { emoji: string };
 
 function IconPickers(): React.JSX.Element {
@@ -120,7 +105,6 @@ function IconPickers(): React.JSX.Element {
   const all = GROUPS.flatMap((group) => group.glyphs);
   const found = all.filter((glyph) => glyph.label.toLowerCase().includes(words));
 
-  // The tab stop is the choice pressed, else the first: the recent emoji where it is chosen, else the glyph chosen, else the first glyph.
   const stopAt =
     chosenEmoji === RECENT_EMOJI
       ? RECENT_EMOJI

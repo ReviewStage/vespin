@@ -9,9 +9,8 @@ import {
   TRIGGER_PROVIDER,
 } from "@repo/features/trigger-catalog";
 import { causeKind } from "@repo/runtime/effect";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Effect, Exit, Option } from "effect";
 import { cadenceOrUnavailable } from "../automations/automation-cadence.js";
-import { afterResponse } from "../http/after-response.js";
 import { integrationEventHeard, queueIntegrationEvent } from "../triggers/trigger-queue.js";
 import { boundedSummary, type NormalizedEvent } from "../triggers/trigger-source.js";
 import { SlackBot, type SlackBotService, type SlackWorkspaceBot } from "./slack-bot.js";
@@ -183,30 +182,25 @@ const firePost = Effect.fnUntraced(function* (post: SlackPost) {
   if (!slack.configured) return;
   const firedAt = yield* Clock.currentTimeMillis;
 
-  for (const organizationId of yield* slackTeamWorkspaces(post.teamId)) {
-    yield* fireInWorkspace(slack, organizationId, post, firedAt).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("a Slack channel post fired no automation in a workspace", {
-          failure: causeKind(cause),
-        }),
-      ),
-    );
-  }
-});
-
-export function fireOnSlackPost(callback: SlackPostCallback) {
-  const post = postOf(callback);
-
-  if (post === undefined) return Effect.void;
-
-  return afterResponse(
-    "a Slack channel post",
-    firePost(post).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("a Slack channel post fired no automation", {
-          failure: causeKind(cause),
-        }),
+  const fired = yield* Effect.forEach(yield* slackTeamWorkspaces(post.teamId), (organizationId) =>
+    Effect.exit(
+      fireInWorkspace(slack, organizationId, post, firedAt).pipe(
+        Effect.tapCause((cause) =>
+          Effect.logWarning("a Slack channel post fired no automation in a workspace", {
+            failure: causeKind(cause),
+          }),
+        ),
       ),
     ),
   );
+
+  const failed = fired.find(Exit.isFailure);
+
+  if (failed !== undefined) return yield* Effect.failCause(failed.cause);
+});
+
+export function slackPostFiring(callback: SlackPostCallback) {
+  const post = postOf(callback);
+
+  return post === undefined ? undefined : firePost(post);
 }

@@ -2,11 +2,30 @@ import { deleteSlackTeamInstallations } from "@repo/database/models/slack-instal
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
-import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
+import {
+  EXCESS_KEYS,
+  HTTP_METHOD,
+  type UnparsedWireValue,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Config, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { send } from "@vercel/queue";
+import {
+  Clock,
+  Config,
+  ConfigProvider,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { presentSecret } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
 import {
@@ -21,11 +40,13 @@ import {
 } from "../http/http-effect.js";
 import { answerAsMember } from "../inbox/inbox-procedures.js";
 import { INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
+import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier } from "../triggers/trigger-source.js";
-import { actOnSlackEvent } from "./slack-agent-starts.js";
+import { slackEventInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
-import { actOnSlackReaction } from "./slack-reactions.js";
+import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
+import { slackReactionInbound } from "./slack-reactions.js";
 import {
   chosenLine,
   doneLine,
@@ -309,6 +330,128 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockAct
   );
 });
 
+const RequestKeySchema = Schema.Struct({
+  event_id: Schema.optionalKey(Schema.String),
+  trigger_id: Schema.optionalKey(Schema.String),
+});
+
+const InboundMessageSchema = Schema.Struct({
+  payload: WireValueSchema,
+  retried: Schema.Boolean,
+});
+
+type InboundMessage = typeof InboundMessageSchema.Type;
+
+function requestKey(payload: WireValue): string | undefined {
+  const read = readRequest(RequestKeySchema, payload);
+
+  return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
+}
+
+function inboundOf(payload: UnparsedWireValue, retried: boolean) {
+  const press = readRequest(BlockActionsSchema, payload);
+
+  if (Result.isSuccess(press)) {
+    return {
+      heard: Effect.logInfo("A Slack request was heard", {
+        kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
+      }),
+      work: pressedChoice(press.success) === undefined ? undefined : answerPress(press.success),
+    };
+  }
+
+  return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
+}
+
+const actOnInbound = (message: InboundMessage) =>
+  Effect.suspend(() => inboundOf(message.payload, message.retried).work ?? Effect.void);
+
+type InboundServices = Effect.Services<ReturnType<typeof actOnInbound>>;
+
+const handInProcess = (message: InboundMessage) =>
+  afterResponse(
+    "a Slack request",
+    actOnInbound(message).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("a Slack request was not acted on", { failure: causeKind(cause) }),
+      ),
+    ),
+  );
+
+const handToQueue = (message: InboundMessage) =>
+  Effect.tryPromise(() => {
+    const key = requestKey(message.payload);
+
+    return send(SLACK_INBOUND.TOPIC, message, {
+      ...(key === undefined ? undefined : { idempotencyKey: key }),
+      retentionSeconds: Math.ceil(Duration.toSeconds(SLACK_INBOUND.RETAINED)),
+    });
+  }).pipe(
+    Effect.timeout(SLACK_INBOUND.PUBLISH_WAIT),
+    Effect.asVoid,
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
+
+interface SlackInboundService {
+  readonly takesRetries: boolean;
+  readonly hand: (message: InboundMessage) => Effect.Effect<void, HostedRefusal, InboundServices>;
+}
+
+const SlackInbound = Context.Reference<SlackInboundService>("@repo/service/SlackInbound", {
+  defaultValue: () => ({ takesRetries: false, hand: handInProcess }),
+});
+
+export const slackInboundFromEnvironment = Layer.effect(
+  SlackInbound,
+  Effect.map(
+    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+    (deployment): SlackInboundService =>
+      Option.exists(
+        deployment,
+        (named) =>
+          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
+      )
+        ? { takesRetries: true, hand: handToQueue }
+        : { takesRetries: false, hand: handInProcess },
+  ).pipe(
+    Effect.provideServiceEffect(
+      ConfigProvider.ConfigProvider,
+      Effect.sync(() => ConfigProvider.fromEnv()),
+    ),
+  ),
+);
+
+export function slackInboundHandler(
+  services: Context.Context<InboundServices>,
+): (request: Request) => Promise<Response> {
+  return queueConsumer(
+    services,
+    (message) =>
+      Effect.gen(function* () {
+        const decoded = yield* Effect.option(
+          Schema.decodeUnknownEffect(InboundMessageSchema)(message),
+        );
+
+        if (Option.isNone(decoded)) {
+          yield* Effect.logError("a slack-inbound message did not decode; it is dropped");
+
+          return QUEUE_ACKNOWLEDGED;
+        }
+
+        yield* actOnInbound(decoded.value).pipe(
+          Effect.tapCause((cause) =>
+            Effect.logWarning("a Slack request will be acted on again", {
+              failure: causeKind(cause),
+            }),
+          ),
+        );
+
+        return QUEUE_ACKNOWLEDGED;
+      }),
+    SLACK_INBOUND.FAILED_AGAIN,
+  );
+}
+
 const eventsEndpoint = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -349,24 +492,12 @@ const eventsEndpoint = Effect.gen(function* () {
     return hostedJsonResponse(200, {});
   }
 
-  const press = readRequest(BlockActionsSchema, payload);
+  const inbound = yield* SlackInbound;
+  const retried = request.headers[SLACK_RETRY_HEADER] !== undefined && !inbound.takesRetries;
+  const heard = inboundOf(payload, retried);
+  yield* heard.heard;
 
-  if (Result.isSuccess(press)) {
-    yield* Effect.logInfo("A Slack request was heard", {
-      kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
-    });
-    yield* afterResponse(
-      "a Slack press",
-      answerPress(press.success).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("a Slack press was not acted on", { failure: causeKind(cause) }),
-        ),
-      ),
-    );
-  } else {
-    const retried = request.headers[SLACK_RETRY_HEADER] !== undefined;
-    yield* actOnSlackReaction(payload, retried) ?? actOnSlackEvent(payload, retried);
-  }
+  if (heard.work !== undefined) yield* inbound.hand({ payload: payload ?? null, retried });
 
   return hostedJsonResponse(200, {});
 });

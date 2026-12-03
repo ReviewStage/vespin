@@ -83,216 +83,107 @@ import {
   taskReachableBy,
 } from "./workspace-store.js";
 
-/**
- * task-store.ts -- the named tasks of an account's workspaces, and the one document each holds.
- *
- * A task is read and written by every member of the workspace it names,
- * whichever of them started it. Every statement here names the account it
- * runs for beside the task and gates on that account's membership
- * (`workspace-store.ts`), so a task of a workspace the account is not in
- * reads, saves, changes, and deletes exactly as an id that names nothing: as
- * no plan. A pin is the reading member's
- * own (`task-pin.ts`), so a plan of a shared workspace one member pinned
- * reads pinned for them alone, on every Mac they sign in on. A plan's repository is kept here as
- * handed and confirmed nowhere here: whether the account reaches it through
- * our GitHub App is the route's to settle before it calls, on the
- * service that reads GitHub (`github/github-app.ts`), and so is whether the
- * account is a member of the workspace a task starts in. A save is one `update` over the row that
- * stands and never an insert, so a task deleted before a save lands stays
- * deleted, and a save that fails leaves the document as it was. A task's
- * coding agents' conversations go with the task: deleting the task deletes
- * them in the same transaction, their words with them. Every function is an effect over the ambient `SqlClient` and names
- * no database of its own.
- */
-
 export type TaskStoreFailure = StoreFailure;
 
-/** What a task store operation answers: an effect over the ambient client, composed into whatever called it. */
 export type TaskStoreEffect<A> = Effect.Effect<A, TaskStoreFailure, DatabaseServices>;
 
-/** The member a task was to be assigned to is no member of its workspace, or of the one it moves to; nothing was written. */
 export class TaskAssigneeNotMember extends Data.TaggedError("TaskAssigneeNotMember") {}
 
-/**
- * The Manager a task was to be put under is none the write admits: no
- * unarchived Manager on no task of the task's workspace, or of the one it
- * moves to; nothing was written.
- */
 export class TaskManagerRefused extends Data.TaggedError("TaskManagerRefused") {}
 
-/** The change named another repository for a task that has a parent or children, which work in their tree's repository; nothing was written. */
 export class TaskTreeRepositoryLocked extends Data.TaggedError("TaskTreeRepositoryLocked") {}
 
-/** The parent named is none the account reaches in the child's workspace; nothing was written. */
 export class TaskParentUnreached extends Data.TaggedError("TaskParentUnreached") {}
 
-/** The child and the parent named work in two repositories, where a child always works in its parent's; nothing was written. */
 export class TaskParentRepositoryDiffers extends Data.TaggedError("TaskParentRepositoryDiffers")<{
-  /** The parent's repository, which the child does not hold. */
   readonly repository: string | null;
 }> {}
 
-/** The parent named is the task itself or one of its descendants, under which the task would descend from itself; nothing was written. */
 export class TaskParentCycle extends Data.TaggedError("TaskParentCycle") {}
 
-/**
- * A start named an id a task the account does not reach stands under:
- * another account's, or one the account made and reaches no more. Nothing
- * was written, and it carries nothing of that task, so a caller refuses the
- * start as it refuses any other.
- */
 export class TaskIdTaken extends Data.TaggedError("TaskIdTaken") {}
 
-/** A coding agent stands at work that a delete was not told was stopped: one started on the task, or handed a message, while it or the others were stopped. */
 export class TaskAgentUnstopped extends Data.TaggedError("TaskAgentUnstopped") {}
 
-/** What a delete tells it of the task's agents: the ones it stopped or found stopped, and, where it stopped none itself, how it reads them stopped under their locks. */
 export interface TaskDeleteGuard<R = never> {
-  /** The agents the caller stopped, or read as stopped; any other standing refuses the delete. */
   readonly stoppedAgentIds: ReadonlySet<string>;
-  /** Left out where the caller stopped each agent itself and retired their sessions before. */
   readonly standing?: TaskStandingGuard<R>;
 }
 
-/** How a delete that stopped no agent itself reads every agent of the task under their conversations' locks, and what it runs there before anything is deleted. */
 export interface TaskStandingGuard<R> {
-  /** Whether they all stand stopped; false refuses the delete, nothing run. */
   readonly standsStopped: (
     agents: readonly TaskStandingAgent[],
   ) => Effect.Effect<boolean, StoreFailure, R>;
-  /** Run under those locks once they read stopped, given every agent's conversation. */
   readonly beforeDelete: (
     conversationIds: readonly string[],
   ) => Effect.Effect<void, StoreFailure, R>;
 }
 
-/**
- * What a change that moves a task runs first: given the repository the row
- * names under its lock, the caller's confirmation that the workspace it moves
- * to reaches it, so a repository changed while the move was asked cannot
- * ride into a workspace that does not reach it. Its failure leaves the task
- * unchanged.
- */
 export type TaskMoveGuard<E, R> = (repository: string | null) => Effect.Effect<void, E, R>;
 
-/** One of the task's standing agents as a turn's end reads it, under its conversation's lock. */
 export type TaskStandingAgent = typeof TaskStandingAgentSchema.Type;
 
-/**
- * Which of the task's standing agents stand idle, neither starting nor
- * running, read under their conversations' locks as a turn's end reads them:
- * their ids.
- */
 type TaskIdleGuard<R> = (
   agents: readonly TaskStandingAgent[],
 ) => Effect.Effect<ReadonlySet<string>, StoreFailure, R>;
 
-/** How a task moved to Done or Canceled archives its idle agents with it: as whom, and how it reads them idle. */
 export interface TaskDoneArchive<R> {
   readonly archivedBy: StoredArchive;
   readonly idle: TaskIdleGuard<R>;
 }
 
-/** One agent a task's Done or Canceled archived with it: the member who started it, under whom its device lets it go, and its conversation, whose sandbox is stopped. */
 export type TaskArchivedAgent = typeof TaskArchivedAgentSchema.Type;
 
-/** One save a coding agent made, with the agent named as its row names it now. */
 export interface LabeledAgentEdit extends DescriptionAgentEdit {
   readonly label: string;
 }
 
-/** A task as the service holds it: what the window reads, its text, and the saves coding agents made with their notes. */
 export interface StoredTask {
   readonly task: Task;
-  /** The account that started the task, the one that may move it to another workspace; null once that account is deleted, when no one may. */
   readonly ownerId: string | null;
-  /** How the task's repository was reached as it was named: the workspace's GitHub App, or its owner's own token. */
   readonly githubAccess: GitHubAccess;
-  /** The description's whole text. */
   readonly text: string;
   readonly agentEdits: readonly LabeledAgentEdit[];
-  /** Whether the text was ever saved since the task started: false while nobody has written it. */
   readonly saved: boolean;
-  /** Who last changed each section, by heading, as its revisions read (`readSectionWriters`). */
   readonly sectionWriters: readonly DescriptionSectionWriter[];
-  /** The developer's own words about the task as they started it; nothing for a task started with none. */
   readonly brief: string | undefined;
 }
 
-/**
- * A plan to start: the workspace it starts in, its name where one is given,
- * and the repository it is about where one is chosen. A plan started with no
- * name, or a blank one, stands as `UNTITLED_TASK_NAME` until it is renamed. A brief is the developer's own words about the task, kept as
- * written; a blank one is none.
- */
 export interface NewTask {
   readonly organizationId: string;
   readonly name?: string;
   readonly repository?: string | null;
-  /** How the repository was reached as it was named; the App's where none is named. */
   readonly githubAccess?: GitHubAccess;
   readonly brief?: string;
-  /** Where the task stands as it starts; to do where none is named. */
   readonly status?: TaskStatus;
-  /** How much the task matters as it starts; unweighed where none is named. */
   readonly priority?: TaskPriority;
-  /** The member the task is assigned to as it starts, who must be a member of its workspace; no one where none is named. */
   readonly assigneeId?: string;
-  /** The Manager the task is under as it starts, an unarchived one of its workspace (`managerAdmitted`); none where none is named. */
   readonly managerAgentId?: string;
-  /**
-   * The Manager the task takes where it names none, its parent's, which it
-   * goes without, rather than being refused, where the store admits it no
-   * more, archived since; ignored beside `managerAgentId`.
-   */
   readonly inheritedManagerAgentId?: string;
-  /** Who made the task for its member, where they did not make it by hand: the brain on their call, or a coding agent by its id. */
   readonly origin?: TaskOrigin;
-  /** The task it is a child of, which the caller confirmed it reaches in the same workspace, and whose repository it took; none for a task at the top. */
   readonly parentTaskId?: string;
-  /** The description's text as it starts; empty where none is named. */
   readonly text?: string;
 }
 
-/**
- * What a change to a task names: a new name, a repository or null to clear
- * it, pinned or not, the workspace it moves to, where it stands, or any of
- * them at once. A move is its owner's alone, into a workspace they are a
- * member of, which the caller confirms first.
- */
 export interface TaskChanges {
   readonly name?: string;
   readonly organizationId?: string;
   readonly repository?: string | null;
-  /** How a repository the change names was reached, written with it; the App's where it names none. */
   readonly githubAccess?: GitHubAccess;
   readonly pinned?: boolean;
-  /** Where the pin stands in the sidebar's Pinned section, which comes only with a pin. */
   readonly pinPosition?: string;
-  /** What the change makes of the account's own read mark (`READ_MARK`). */
   readonly readMark?: ReadMark;
   readonly status?: TaskStatus;
   readonly priority?: TaskPriority;
-  /** The member the task is assigned to, who must be a member of its workspace, or of the one it moves to; null for no one. */
   readonly assigneeId?: string | null;
-  /** The Manager the task is under, an unarchived one of its workspace, or of the one it moves to; null for none. */
   readonly managerAgentId?: string | null;
-  /** False where a move into progress assigns no one the change does not name, as a tool's `update_task` asks; the app's own change leaves it out and assigns its mover. */
   readonly assignsMover?: boolean;
 }
 
-/** How a task's repository was reached, as a write takes it. */
 const GitHubAccessSchema = Schema.Literals(Object.values(GITHUB_ACCESS));
 
-/** Where an agent runs, as its row holds it. */
 const MachineSchema = Schema.Literals(Object.values(AGENT_MACHINE));
 
-/**
- * The column `column` names of the task's newest agent, any member's,
- * archived ones among them; null for a task with none. Note that a task
- * holds no place of its own, so this is what a released desktop is told the
- * task runs on (`runsOnOf`).
- */
 function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTable.deviceId) {
   const newest = queryBuilder
     .select({ value: column })
@@ -304,19 +195,11 @@ function newestAgentColumn<T>(column: typeof agentTable.machine | typeof agentTa
   return sql<T | null>`(${newest})`;
 }
 
-/** Who made a task, as its row holds it. */
 const TaskCreatorActorSchema = Schema.Literals([
   DESCRIPTION_ACTOR.DEVELOPER,
   DESCRIPTION_ACTOR.AGENT,
 ]);
 
-/**
- * The columns a line of the list reads: none of the document. Note that the
- * list projects these alone, because a migration that reshapes the document
- * lands before the build that reads the new shape is live, and a list that
- * decoded the document would then refuse every task rather than just the one
- * opened.
- */
 const TASK_SUMMARY_COLUMNS = {
   id: task.id,
   userId: task.userId,
@@ -340,7 +223,6 @@ const TASK_SUMMARY_COLUMNS = {
   updatedAt: task.updatedAt,
 };
 
-/** The columns every other read and every `returning` projects, so a row decodes one way whatever wrote it. */
 const TASK_COLUMNS = {
   ...TASK_SUMMARY_COLUMNS,
   agentEdits: task.agentEdits,
@@ -362,7 +244,6 @@ const TaskSummaryRowSchema = Schema.Struct({
   creatorAgentId: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
   githubAccess: GitHubAccessSchema,
-  /** Where the task's newest agent runs (`newestAgentColumn`); null for a task with none. */
   machine: Schema.NullOr(MachineSchema),
   deviceId: Schema.NullOr(Schema.String),
   parentTaskId: Schema.NullOr(Schema.String),
@@ -374,7 +255,6 @@ const TaskSummaryRowSchema = Schema.Struct({
 
 type TaskSummaryRow = typeof TaskSummaryRowSchema.Type;
 
-/** The reader's own pin of a plan: when they pinned it, and where it stands once they dragged it; null where it stands by that instant. */
 const ReaderPinSchema = Schema.Struct({
   pinnedAt: InstantColumnSchema,
   pinPosition: Schema.NullOr(Schema.String),
@@ -382,7 +262,6 @@ const ReaderPinSchema = Schema.Struct({
 
 type ReaderPin = typeof ReaderPinSchema.Type;
 
-/** The reader's own read mark of a plan: the instant they read it through, and whether they marked it unread. */
 const ReaderMarkSchema = Schema.Struct({
   readThrough: InstantColumnSchema,
   markedUnread: Schema.Boolean,
@@ -390,7 +269,6 @@ const ReaderMarkSchema = Schema.Struct({
 
 type ReaderMark = typeof ReaderMarkSchema.Type;
 
-/** A line of the list with the reader's own pin beside it; null where they hold none. */
 const TaskListRowSchema = Schema.Struct({
   ...TaskSummaryRowSchema.fields,
   pinnedAt: Schema.NullOr(InstantColumnSchema),
@@ -405,7 +283,6 @@ const TaskListRowSchema = Schema.Struct({
 const TaskRowSchema = Schema.Struct({
   ...TaskSummaryRowSchema.fields,
   agentEdits: Schema.Array(descriptionAgentEditSchema),
-  // Every task is one document since the backfill, so a row with none is the store breaking its own contract.
   description: Schema.String,
   brief: Schema.NullOr(Schema.String),
 });
@@ -416,28 +293,19 @@ const TaskKeySchema = Schema.Struct({ userId: Schema.String, taskId: Schema.Stri
 
 const TaskIdRowSchema = Schema.Struct({ id: Schema.String });
 
-/** The reader's own pin of the plan the row names, as a join reads it. */
 function readersPin(userId: string): SQL | undefined {
   return and(eq(taskPin.taskId, task.id), eq(taskPin.userId, userId));
 }
 
-/** The reader's own read mark of the plan the row names, as a join reads it. */
 function readersMark(userId: string): SQL | undefined {
   return and(eq(taskRead.taskId, task.id), eq(taskRead.userId, userId));
 }
 
-/**
- * The reader's read mark as a read of the plan joined to it answers it: the
- * instant their own mark reads through, or, with none, the instant every
- * member read the plans that stood as marks moved to the service through, or
- * its start for a plan started since; and whether they marked it unread.
- */
 const READER_MARK_COLUMNS = {
   readThrough: sql<Date>`coalesce(${taskRead.readThrough}, ${task.readThrough}, ${task.createdAt})`,
   markedUnread: sql<boolean>`coalesce(${taskRead.markedUnread}, false)`,
 };
 
-/** The reader's read mark of the plan, as `READER_MARK_COLUMNS` answers it; none where the plan is gone. */
 const findMark = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: ReaderMarkSchema,
@@ -452,7 +320,6 @@ const findMark = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's own pin of the plan; none where they hold none. */
 const findPin = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: ReaderPinSchema,
@@ -466,7 +333,6 @@ const findPin = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's pin of the plan, from now; one already standing keeps its instant. */
 const insertPin = SqlSchema.findOneOption({
   Result: TxidRowSchema,
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
@@ -480,7 +346,6 @@ const insertPin = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's pin of the plan at the position given, from now where it was not pinned; one already standing keeps its instant and moves. */
 const placePin = SqlSchema.findOneOption({
   Result: TxidRowSchema,
   Request: Schema.Struct({
@@ -499,7 +364,6 @@ const placePin = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's pin of the plan taken away; every other member's stands. */
 const removePin = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: TxidRowSchema,
@@ -512,7 +376,6 @@ const removePin = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's read mark of the plan read through now, a mark by hand taken back. */
 const markRead = SqlSchema.findOneOption({
   Result: TxidRowSchema,
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
@@ -529,7 +392,6 @@ const markRead = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's read mark of the plan read through now, a mark by hand left standing. */
 const markSeen = SqlSchema.findOneOption({
   Result: TxidRowSchema,
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, now: Schema.Date }),
@@ -546,7 +408,6 @@ const markSeen = SqlSchema.findOneOption({
     ),
 });
 
-/** The reader's read mark of the plan marked unread, the instant it was read through left standing; nothing where it stands marked already. */
 const markUnread = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: TxidRowSchema,
@@ -564,7 +425,6 @@ const markUnread = SqlSchema.findOneOption({
     ),
 });
 
-/** The agents the journal names, as their rows name them now; a row that is gone names nothing. */
 const findAgentLabels = SqlSchema.findAll({
   Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -589,16 +449,6 @@ const findAgentLabels = SqlSchema.findAll({
     ),
 });
 
-/**
- * The agents the journal and the sections' writers name, by id, as their rows
- * name them now, so a renamed agent reads renamed everywhere: the label is
- * the name its tab shows (`agentName`). The row's own
- * account is the one they are read under. Note that an agent is found by
- * its id alone, wherever it works now, because an agent edits any description of
- * its workspace by naming the task (`edit_description`), and the task may move to
- * another workspace after while the agent stays with its own. The ids are
- * the service's own, written by the save, never a caller's.
- */
 function agentLabelsOf(
   row: TaskRow,
   sectionWriters: readonly DescriptionSectionWriter[],
@@ -618,11 +468,6 @@ function agentLabelsOf(
   );
 }
 
-/**
- * Who last changed one section, as its line reads it: a coding agent named by
- * its label, or as an agent whose row is gone, or whose writer was kept
- * before agents were; a member by their id and name, where one is named.
- */
 function sectionEditOf(
   writer: DescriptionSectionWriter,
   labels: ReadonlyMap<string, string>,
@@ -641,11 +486,6 @@ function sectionEditOf(
   };
 }
 
-/**
- * A coding agent's save from the journal as a description's last edit, for a description
- * whose history has not begun: an agent's save made before it is the newest
- * thing the service can name a writer for.
- */
 function journaledEdit(edit: LabeledAgentEdit): DescriptionLastEdit {
   return {
     actor: DESCRIPTION_ACTOR.AGENT,
@@ -656,19 +496,6 @@ function journaledEdit(edit: LabeledAgentEdit): DescriptionLastEdit {
   };
 }
 
-/**
- * The row's plan, as the window and the model read it for `userId`, the
- * reader, whose own pin it carries: its text as the
- * document's body with no assumptions, since they are a section of the text,
- * who last changed each section, as its revisions read, and the tasks it
- * waits on and that wait on it, each one the reader reaches
- * (`task-block-store.ts`). The row's own account is the one its
- * agents are read under. Its last edit is its newest revision, or, before its
- * history begins, the newest save a coding agent made. A task is saved once
- * a save has moved its last save past its start, which no creation and no
- * carrying over does. The reads but the agents' labels, which wait on the
- * section writers, run together outside a transaction.
- */
 function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask> {
   return Effect.gen(function* () {
     const devices = yield* devicesOf([row]);
@@ -735,12 +562,10 @@ function storedTaskOf(userId: string, row: TaskRow): TaskStoreEffect<StoredTask>
   });
 }
 
-/** The row's plan alone, as the reader reads it, for the reads and writes that answer one. */
 function taskOf(userId: string, row: TaskRow): TaskStoreEffect<Task> {
   return Effect.map(storedTaskOf(userId, row), (stored) => stored.task);
 }
 
-/** The accounts a line of the list names: each row's owner, its assignee where it has one, and the owner of the device it runs on. */
 function namedAccountsOf(
   rows: readonly TaskSummaryRow[],
   devices: ReadonlyMap<string, Device>,
@@ -754,7 +579,6 @@ function namedAccountsOf(
   });
 }
 
-/** The Managers the rows are under that their reader sees, by id, each as a task names it. */
 type SeenManagers = ReadonlyMap<string, TaskManagerRef>;
 
 const findSeenManagers = SqlSchema.findAll({
@@ -785,12 +609,6 @@ const findSeenManagers = SqlSchema.findAll({
     ),
 });
 
-/**
- * The Managers the rows are under, as `userId` sees each (`agentReachableBy`):
- * named by its title, or else its model's id, and drawn in its face. A
- * Manager the reader does not see, one on a teammate's own GitHub token
- * among them, is none to them, so no task tells them of it.
- */
 function readSeenManagers(
   userId: string,
   rows: readonly TaskSummaryRow[],
@@ -812,7 +630,6 @@ function readSeenManagers(
   );
 }
 
-/** The devices the rows run on, by id; a row in a sandbox names none. */
 function devicesOf(rows: readonly TaskSummaryRow[]): TaskStoreEffect<ReadonlyMap<string, Device>> {
   return devicesNamed(
     rows.flatMap((row) =>
@@ -823,12 +640,6 @@ function devicesOf(rows: readonly TaskSummaryRow[]): TaskStoreEffect<ReadonlyMap
 
 type RunsOn = { readonly runsOn?: TaskRunsOn };
 
-/**
- * Where a line's newest agent runs, as the wire says it for released
- * desktops: nothing for a sandbox or a task with no agent; for a device, its
- * id, its owner named by `names`, and its name, kind, platform, and last
- * beat, each left out once the device's row is gone.
- */
 function runsOnOf(
   row: TaskSummaryRow,
   names: ReadonlyMap<string, string>,
@@ -850,7 +661,6 @@ function runsOnOf(
         : {
             device: {
               name: found.name,
-              // Note that every device runs the host program, so each is named a host; the device row keeps no kind.
               kind: DEVICE_KIND.HOST,
               platform: found.platform,
               seenAt: found.lastSeenAt.getTime(),
@@ -860,12 +670,6 @@ function runsOnOf(
   };
 }
 
-/**
- * The row as one line of the list, its owner and its assignee named by `names`. A pin,
- * the reader's own `pinnedAt` and the `pinPosition` they dragged it to, is
- * answered only where it stands; an owner whose account is gone is named by
- * nothing.
- */
 function summaryOf(
   row: TaskSummaryRow,
   pin: ReaderPin | null,
@@ -910,7 +714,6 @@ function summaryOf(
 
 type Managed = Pick<TaskSummary, "manager">;
 
-/** The Manager the task is under, as the wire names it to its reader: nothing for a task under none, once its row is gone, and where the reader does not see it (`readSeenManagers`). */
 function managerOf(row: TaskSummaryRow, managers: SeenManagers): Managed {
   const seen = row.managerAgentId === null ? undefined : managers.get(row.managerAgentId);
 
@@ -919,7 +722,6 @@ function managerOf(row: TaskSummaryRow, managers: SeenManagers): Managed {
 
 type Origin = { readonly origin?: TaskOrigin };
 
-/** Who made a task for its member, as the wire names them: nothing for a task made by hand. */
 function originOf(row: TaskSummaryRow): Origin {
   if (row.creatorActor === DESCRIPTION_ACTOR.DEVELOPER) return {};
   const agentId = row.creatorAgentId;
@@ -950,13 +752,6 @@ const TaskInsertSchema = Schema.Struct({
   now: Schema.Date,
 });
 
-/**
- * The status columns of a task that moves to `status` at `now`, the one
- * place they are written: a settled status stamps when the task was finished
- * and who moved it there by hand (`doneBy`, none for a move that names no
- * archiver), and an open one clears both, so a Done or Canceled row always
- * holds its stamp and an open one never does.
- */
 function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive | undefined) {
   return {
     ...taskStatusColumns(status, now),
@@ -964,7 +759,6 @@ function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive | 
   };
 }
 
-/** A task's row as an insert writes it. */
 function taskValues(write: typeof TaskInsertSchema.Type) {
   return {
     ...(write.id === undefined ? undefined : { id: write.id }),
@@ -1001,7 +795,6 @@ const insertTask = SqlSchema.findOne({
     ),
 });
 
-/** A task inserted under its id where none stands under it yet, and the transaction it was written in; nothing where one does, written by nothing. */
 const insertTaskOnce = SqlSchema.findOneOption({
   Request: TaskInsertSchema,
   Result: Schema.Struct({ ...TaskRowSchema.fields, txid: Schema.String }),
@@ -1015,12 +808,6 @@ const insertTaskOnce = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * The workspace's next task number, taken from its counter in one statement:
- * one for its first task, and one past the last it handed out after, so a
- * number is never handed out twice, though one taken by a write that then
- * failed is skipped.
- */
 const takeTaskNumber = SqlSchema.findOne({
   Request: Schema.String,
   Result: Schema.Struct({ lastNumber: Schema.Number }),
@@ -1037,11 +824,9 @@ const takeTaskNumber = SqlSchema.findOne({
     ),
 });
 
-/** The number the workspace's next task takes. */
 function nextTaskNumber(organizationId: string): TaskStoreEffect<number> {
   return takeTaskNumber(organizationId).pipe(
     Effect.map((taken) => taken.lastNumber),
-    // An upsert that returned no row is the database breaking its own contract, not an outcome.
     Effect.catchTag("NoSuchElementError", Effect.die),
   );
 }
@@ -1092,7 +877,6 @@ const findTaskWorkspace = SqlSchema.findOneOption({
     ),
 });
 
-/** The columns of a task `readTaskHeaders` answers: every one but its description's. */
 const findTaskHeaders = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
   Result: Schema.Struct({
@@ -1154,7 +938,6 @@ const replaceText = SqlSchema.findOneOption({
     ),
 });
 
-/** The task row under its own lock, so a change and a save of the same task run one after the other. */
 const lockTask = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: TaskRowSchema,
@@ -1173,11 +956,6 @@ const hasChildren = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Refuses a change that names another repository for a task in a tree: one
- * with a parent, or with children, works in its tree's repository, so only
- * the repository it already holds, spelled as GitHub spells it, may be named.
- */
 const treeRepositoryHeld = Effect.fnUntraced(function* (
   locked: Pick<TaskRow, "id" | "repository" | "parentTaskId">,
   asked: string | null,
@@ -1190,12 +968,6 @@ const treeRepositoryHeld = Effect.fnUntraced(function* (
   if (inTree) return yield* new TaskTreeRepositoryLocked();
 });
 
-/**
- * The child and the parent a parent write names, each where the account
- * reaches it, under an update lock taken in id order, so two writes joining
- * the same two tasks never wait on each other crosswise, and neither task
- * moves to another workspace while the write stands on what it read.
- */
 const lockTaskPair = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, taskIds: Schema.Array(Schema.String) }),
   Result: TaskRowSchema,
@@ -1210,12 +982,6 @@ const lockTaskPair = SqlSchema.findAll({
     ),
 });
 
-/**
- * The task, where it stands among the proposed parent's ancestors, the
- * parent itself first. Note that the walk follows every row, a task the
- * account does not reach among them, because a loop through a hidden task
- * is a loop still; `union` drops a task already walked, so a walk ends.
- */
 const findAmongAncestors = SqlSchema.findOneOption({
   Request: Schema.Struct({ taskId: Schema.String, parentTaskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -1233,7 +999,6 @@ const findAmongAncestors = SqlSchema.findOneOption({
     ),
 });
 
-/** The task row as it stands, unlocked: what a caller reads to refuse a change before it stops anything. */
 const readTaskRow = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: TaskRowSchema,
@@ -1241,13 +1006,6 @@ const readTaskRow = SqlSchema.findOneOption({
     Database.use((db) => db.select(TASK_COLUMNS).from(task).where(reachableTask(userId, taskId))),
 });
 
-/**
- * Refuses, with `TaskTreeRepositoryLocked`, a repository another than the
- * one a task in a tree holds, as `updateTaskCommitted` does under the task's
- * lock; a caller that stops work before it writes asks first, so a refused
- * change stops nothing. A task the account does not reach passes, for the
- * write to answer as not found.
- */
 export function checkTreeRepository(
   userId: string,
   taskId: string,
@@ -1258,7 +1016,6 @@ export function checkTreeRepository(
   );
 }
 
-/** The columns of the row a change writes: the pin is the reader's own and none of the row's. */
 const TaskColumnChangesSchema = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   organizationId: Schema.optionalKey(Schema.String),
@@ -1276,7 +1033,6 @@ const TaskColumnChangesSchema = Schema.Struct({
 
 type TaskColumnChanges = typeof TaskColumnChangesSchema.Type;
 
-/** The row changed: whichever of the name, the workspace and its number there, the repository, the status, the priority, the assignee, and the Manager the change names, in one statement. */
 const applyChanges = SqlSchema.findOne({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1306,7 +1062,6 @@ const removeTask = SqlSchema.findOneOption({
     ),
 });
 
-/** The conversations of the task's coding agents, read before the delete cascades the rows that name them. */
 const findAgentConversations = SqlSchema.findAll({
   Request: TaskKeySchema,
   Result: Schema.Struct({ id: Schema.String, conversationId: Schema.String }),
@@ -1320,11 +1075,6 @@ const findAgentConversations = SqlSchema.findAll({
     ),
 });
 
-/**
- * The name written only where the task still stands untitled, so the check
- * and the write are one statement and a name a member gave the task
- * meanwhile is never written over.
- */
 const nameUntitled = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, name: Schema.String }),
   Result: TaskIdRowSchema,
@@ -1338,7 +1088,6 @@ const nameUntitled = SqlSchema.findOneOption({
     ),
 });
 
-/** A started task's row as it is inserted: its name, or Untitled, its description's text, empty where none is named, and its brief, or none for a blank one. */
 const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -1367,7 +1116,6 @@ const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =
     };
   });
 
-/** Refuses an assignee who is no member of the workspace with `TaskAssigneeNotMember`; no one assigned passes. */
 function assigneeAdmitted(
   assigneeId: string | null | undefined,
   organizationId: string,
@@ -1399,11 +1147,6 @@ const findAdmittedManager = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Refuses a Manager the write may not put a task under with
- * `TaskManagerRefused`: any agent but an unarchived Manager on no task of
- * the workspace. No Manager passes.
- */
 export function managerAdmitted(
   managerAgentId: string | null | undefined,
   organizationId: string,
@@ -1416,12 +1159,6 @@ export function managerAdmitted(
   );
 }
 
-/**
- * The start as its row is written: its assignee and its Manager admitted,
- * or refused as `assigneeAdmitted` and `managerAdmitted` refuse them, and
- * the Manager it inherits taken where it names none and the store still
- * admits it, else left out.
- */
 function startAdmitted<T extends NewTask>(
   started: T,
 ): Effect.Effect<
@@ -1447,28 +1184,16 @@ function startAdmitted<T extends NewTask>(
   });
 }
 
-/** A task as a write left it, and the transaction it committed in; none where it changed no row. */
 export interface TaskCommitted<A> {
   readonly task: A;
   readonly txid?: string;
 }
 
-/**
- * A task changed, as `updateTaskCommitted` answers it: with the agents its
- * move to Done archived with it, none for any other change, and whether this
- * write moved its status, read under the row's lock, so two changes naming
- * one status that race are told apart.
- */
 export interface TaskChanged extends TaskCommitted<Task> {
   readonly archived: readonly TaskArchivedAgent[];
   readonly statusMoved: boolean;
 }
 
-/**
- * Starts a task as `insertOf` writes it; an assignee who is no member of
- * its workspace refuses it with `TaskAssigneeNotMember`, and a Manager the
- * write does not admit with `TaskManagerRefused`, nothing written.
- */
 export function createTask(
   userId: string,
   started: NewTask,
@@ -1480,15 +1205,6 @@ export function createTask(
   return Effect.map(createTaskCommitted(userId, started), (created) => created.task.task);
 }
 
-/**
- * The row a start writes, as `insertOf` makes it, once its assignee and
- * its Manager are admitted (`startAdmitted`) and the other tasks `holding` names are held for update in id
- * order. Note that they are held once the task's number is taken and before
- * its row is written, because every start takes the workspace's number
- * before its row's reference to a parent locks that parent, and a relation
- * change locks its two tasks in id order, so a start holding them any other
- * way would hold a lock one of those waits on while it waits on theirs.
- */
 function startedValues(
   userId: string,
   started: NewTask & { readonly id?: string },
@@ -1503,13 +1219,6 @@ function startedValues(
   });
 }
 
-/**
- * A task started, as `createTask` starts one, as the service holds it, so a
- * Start on it in the same request need not read it again, and the
- * transaction its row was written in. `holding` names the other tasks the
- * caller's transaction goes on to change, held as `startedValues` holds
- * them.
- */
 export function createTaskCommitted(
   userId: string,
   started: NewTask,
@@ -1525,7 +1234,6 @@ export function createTaskCommitted(
         const values = yield* startedValues(userId, started, holding);
 
         const { txid, ...row } = yield* insertTask(values).pipe(
-          // An insert that returned no row is the database breaking its own contract, not an outcome.
           Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
         );
 
@@ -1537,22 +1245,10 @@ export function createTaskCommitted(
   );
 }
 
-/** A task as a start answers it: whether this start made it, and the transaction it was written in where it did. */
 export interface TaskStartCommitted extends TaskCommitted<StoredTask> {
   readonly made: boolean;
 }
 
-/**
- * A task started as `createTaskCommitted` starts one, under the id its
- * maker chose, as a client that draws the task before the service answers
- * mints one. Where a task stands under that id already, nothing is
- * written: one the account reaches, as the same start sent again finds the
- * one it made, is answered as its read shows it, with no transaction, since
- * no write of this start's made it; any other, another account's or one
- * the account reaches no more, refuses the start with `TaskIdTaken`, which
- * carries nothing of it. The task is read before its number is taken, so a
- * start sent again skips none.
- */
 export function createTaskCommittedOnce(
   userId: string,
   started: NewTask & { readonly id: string },
@@ -1582,8 +1278,6 @@ export function createTaskCommittedOnce(
           return { task: yield* storedTaskOf(userId, row), txid, made: true };
         }
 
-        // Note that a start under the same id that committed meanwhile reads as made, because the insert
-        // waited on it, and a task the account does not reach reads as none, which the start is refused as.
         const raced = yield* readTask(userId, started.id);
 
         if (Option.isNone(raced)) return yield* new TaskIdTaken();
@@ -1594,12 +1288,6 @@ export function createTaskCommittedOnce(
   );
 }
 
-/**
- * Starts a task under the id its maker chose, as an agent's call makes one
- * under an id drawn from its own key, its description's text the one given, where
- * no task stands under that id yet; nothing where one does, so the call run
- * again, even at once, makes one task between them.
- */
 export function createTaskOnce(
   userId: string,
   started: NewTask & { readonly id: string; readonly text: string },
@@ -1625,16 +1313,6 @@ export function createTaskOnce(
   );
 }
 
-/**
- * Every task of every workspace the account is a member of, newest started first, without their documents.
- * Nothing but starting a task moves the order: opening, reading, saving,
- * pinning, and settling one leave every row where it stood, and the order a
- * pin draws is the window's to draw from `pinPosition` and `pinnedAt`. A
- * task waiting on an open task the account reaches is marked blocked
- * (`taskBlockedFor`) and names the tasks it waits on and that wait on it
- * (`taskBlockIdsFor`), and one an automation's run made for itself is marked
- * so (`taskMadeByRun`).
- */
 export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[]> {
   return Effect.gen(function* () {
     const rows = yield* findTasks({ userId });
@@ -1659,11 +1337,6 @@ export function listTasks(userId: string): TaskStoreEffect<readonly TaskSummary[
   });
 }
 
-/**
- * The task with its saved document and its conversation, or nothing for a
- * task of a workspace the account is not in. This is the read the window opens a task
- * through and the brain starts and resumes from.
- */
 export function readTask(
   userId: string,
   taskId: string,
@@ -1673,12 +1346,6 @@ export function readTask(
   );
 }
 
-/**
- * The task as `readTask` answers it to the window, without the rest the
- * service holds beside it: what opening a description and answering one after a
- * write need. Nothing for a task of a
- * workspace the account is not in.
- */
 export function readTaskDescription(
   userId: string,
   taskId: string,
@@ -1688,11 +1355,6 @@ export function readTaskDescription(
   );
 }
 
-/**
- * The workspace of a task the account reaches, as `readTask` would name it,
- * in one statement rather than the whole task: what a GitHub read of the
- * task's repository needs, once per agent where a delivery reads several.
- */
 export function readTaskWorkspace(
   userId: string,
   taskId: string,
@@ -1703,33 +1365,20 @@ export function readTaskWorkspace(
   );
 }
 
-/** A task as `readTaskHeader` reads it: where it stands and whose it is, without its description. */
 export interface TaskHeader {
   readonly workspaceId: string;
-  /** The account that started it; null once that account is deleted. */
   readonly ownerId: string | null;
   readonly name: string;
   readonly repository: string | null;
   readonly status: TaskStatus;
-  /** The task it is a child of; null for a task at the top. */
   readonly parentTaskId: string | null;
   readonly mode: TaskMode;
-  /** The member it is assigned to; null for none. */
   readonly assigneeId: string | null;
-  /** The Manager it is under; null for none. */
   readonly managerAgentId: string | null;
-  /** Its number in its workspace, which its links name it by (`taskLinkStep`). */
   readonly number: number;
-  /** How its repository was reached as it was named: the workspace's GitHub App, or its owner's own token. */
   readonly githubAccess: GitHubAccess;
 }
 
-/**
- * A task the account reaches, as `readTask` would answer it, in one
- * statement and without its description or its history: what a read
- * that only refuses a task, finds its workspace or its repository, or names
- * it needs. Nothing where the account reaches none.
- */
 export function readTaskHeader(
   userId: string,
   taskId: string,
@@ -1739,7 +1388,6 @@ export function readTaskHeader(
   );
 }
 
-/** The tasks among those named the account reaches, as `readTaskHeader` answers each, in one statement, keyed by id; one it reaches none of is absent. */
 export function readTaskHeaders(
   userId: string,
   taskIds: readonly string[],
@@ -1770,11 +1418,6 @@ export function readTaskHeaders(
   );
 }
 
-/**
- * The task as `readTask` reads it, held under the row's lock until the
- * enclosing transaction ends, so a save formatted from it is not crossed by
- * a rename.
- */
 export function readTaskForUpdate(
   userId: string,
   taskId: string,
@@ -1784,17 +1427,10 @@ export function readTaskForUpdate(
   );
 }
 
-/** What a save of a description's text writes beside it, where it is handed. */
 export interface DescriptionTextSaveExtras {
-  /** The coding agents' journal. */
   readonly agentEdits?: readonly DescriptionAgentEdit[];
 }
 
-/**
- * Replaces the text of a task that is one document, with the agents' journal
- * where it is handed, and answers the task as saved, or nothing where the account reaches no such task; nothing
- * is ever created here.
- */
 export function saveDescriptionText(
   userId: string,
   taskId: string,
@@ -1809,14 +1445,6 @@ export function saveDescriptionText(
   });
 }
 
-/**
- * The columns of the row the change names; none where it names only a pin.
- * A move takes `movedNumber`, the
- * next number of the workspace it moves to. A status that moves writes its
- * columns as every move does (`statusColumnsOf`), `doneBy` naming who moved
- * it to Done or Canceled; one asked for as it already stands leaves them
- * where they were.
- */
 function columnChangesOf(
   changes: TaskChanges,
   standing: TaskRow,
@@ -1846,7 +1474,6 @@ function columnChangesOf(
   };
 }
 
-/** The reader's own read mark of the plan set as asked (`READ_MARK`); every other member's stands as it was. */
 function markAsAsked(
   userId: string,
   taskId: string,
@@ -1863,11 +1490,6 @@ function markAsAsked(
   }
 }
 
-/**
- * The reader's own pin of the plan set as asked: from now, or from the
- * instant already standing, at the position given where one is; or taken
- * away. Every other member's pin stands as it was.
- */
 function pinAsAsked(
   userId: string,
   taskId: string,
@@ -1882,23 +1504,12 @@ function pinAsAsked(
     : placePin({ userId, taskId, position, now });
 }
 
-/**
- * Every member's entries for the plan taken out of their sections, as it
- * moves to another workspace: a section is one workspace's, so a plan that
- * leaves it leaves every section there, and one moved back later stands
- * under Tasks rather than where it once was kept.
- */
 const leaveSections = SqlSchema.void({
   Request: Schema.String,
   execute: (taskId) =>
     Database.use((db) => db.delete(taskSectionEntry).where(eq(taskSectionEntry.taskId, taskId))),
 });
 
-/**
- * The task's agents, inbox, and pages moved along with it to another workspace, so
- * no row of the task's stays tied to the workspace it left, whose deletion
- * would otherwise take them with it.
- */
 const followingAgentsAndInbox = Effect.fnUntraced(function* (
   taskId: string,
   organizationId: string,
@@ -1924,7 +1535,6 @@ const TaskStandingAgentSchema = Schema.Struct({
   id: Schema.String,
   conversationId: Schema.String,
   createdAt: InstantColumnSchema,
-  /** Whether it was started blank, handed neither the description nor a prompt. */
   blank: Schema.Boolean,
 });
 
@@ -1934,15 +1544,6 @@ const TaskArchivedAgentSchema = Schema.Struct({
   conversationId: Schema.String,
 });
 
-/**
- * The task's agents still standing unarchived, or the one named among them,
- * or every agent of it, archived ones too, where `withArchived` asks, each
- * with its conversation locked, the lock every write of its lines and
- * turns takes, in the conversations' order, so two turns ending on one task
- * never wait on each other. A line handed to an agent stands awaiting from before
- * its runtime hears it (`dispatch-claim.ts`), so the caller's guard reads
- * such an agent at work.
- */
 const lockStandingAgents = SqlSchema.findAll({
   Request: Schema.Struct({
     taskId: Schema.String,
@@ -1973,7 +1574,6 @@ const lockStandingAgents = SqlSchema.findAll({
     ),
 });
 
-/** The agents named archived with their task at its stamp, as the archiver given, where they still stand unarchived; who they are. */
 const stampArchivedWithTask = SqlSchema.findAll({
   Request: Schema.Struct({
     agentIds: Schema.Array(Schema.String),
@@ -1995,7 +1595,6 @@ const stampArchivedWithTask = SqlSchema.findAll({
     ),
 });
 
-/** The task's agents archived with it since its Done stamped `since`, each with its archive's stamp, locked until the caller commits. */
 const lockArchivedWithTask = SqlSchema.findAll({
   Request: Schema.Struct({ taskId: Schema.String, since: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String, archivedAt: InstantColumnSchema }),
@@ -2016,7 +1615,6 @@ const lockArchivedWithTask = SqlSchema.findAll({
     ),
 });
 
-/** The agents named brought back from their archives, who archived them cleared with it. */
 const clearArchives = SqlSchema.void({
   Request: Schema.Array(Schema.String),
   execute: (agentIds) =>
@@ -2028,17 +1626,6 @@ const clearArchives = SqlSchema.void({
     ),
 });
 
-/**
- * The task's standing agents, or the one named among them, that the guard
- * reads idle under their conversations' locks, archived with the task at
- * `now` by the archiver given, marked `withTask` so the task's move off
- * Done or Canceled brings them back; who they are. In the task's own move, the
- * agent that is the archiver itself stands, since it is still answering
- * whoever asked; the one named as its turn ends is archived even where it
- * moved the task itself, its answer given. The caller
- * settles their open asks once the task's own are settled, so those read as
- * the task's.
- */
 const archivedIdleWithTask = Effect.fnUntraced(function* <R>(
   taskId: string,
   agentId: string | undefined,
@@ -2067,12 +1654,6 @@ const archivedIdleWithTask = Effect.fnUntraced(function* <R>(
   });
 });
 
-/**
- * The agents the task's Done or Canceled stamped at `completedAt` archived with it, and
- * those archived with it as their turns ended since, brought back, the
- * items its archive settled left settled (`inbox-settle.ts`); one archived
- * on its own stays archived.
- */
 const broughtBackWithTask = Effect.fnUntraced(function* (taskId: string, completedAt: Date) {
   const archived = yield* lockArchivedWithTask({ taskId, since: completedAt });
 
@@ -2080,40 +1661,22 @@ const broughtBackWithTask = Effect.fnUntraced(function* (taskId: string, complet
   yield* clearArchives(archived.map(({ id }) => id));
 });
 
-/** Who moves a task's status: a member or a coding agent by hand (`updateTask`), or work taking the task up (`beginTaskWork`). */
 const TASK_MOVER = { HAND: "hand", WORK: "work" } as const;
 
 type TaskMover = (typeof TASK_MOVER)[keyof typeof TASK_MOVER];
 
-/** Which side of settled a status stands on (`TASK_SETTLED`). */
 const TASK_STANDING = { OPEN: "open", SETTLED: "settled" } as const;
 
 type TaskStanding = (typeof TASK_STANDING)[keyof typeof TASK_STANDING];
 
-/**
- * What a status move does beyond its row. Bringing back undoes the standing
- * Done or Canceled's archive by its stamp, and runs only where the row
- * holds one; archiving runs only where the mover hands an archiver. No move
- * opens again an item a settle closed (`inbox-settle.ts`).
- */
 const TASK_MOVE_EFFECT = {
-  /** The agents the standing Done or Canceled archived with the task brought back (`broughtBackWithTask`). */
   BRING_BACK_AGENTS: "bring-back-agents",
-  /** The task's idle agents archived with it as the mover's archiver (`archivedIdleWithTask`). */
   ARCHIVE_IDLE_AGENTS: "archive-idle-agents",
-  /** The task's open asks settled (`settleTaskInboxItems`). */
   SETTLE_INBOX: "settle-inbox",
 } as const;
 
 type TaskMoveEffect = (typeof TASK_MOVE_EFFECT)[keyof typeof TASK_MOVE_EFFECT];
 
-/**
- * Every status move's effects, by its mover and the sides it moves from and
- * to; a move within a side by hand, such as Done to Canceled, brings back
- * the standing archive's agents and makes its own settle. Work opens nothing and brings no agent
- * back, and only ever moves a task to In progress, so its moves to settled
- * do nothing.
- */
 const TASK_MOVE_EFFECTS = {
   [TASK_MOVER.HAND]: {
     [TASK_STANDING.OPEN]: {
@@ -2141,31 +1704,20 @@ const TASK_MOVE_EFFECTS = {
   Record<TaskStanding, Record<TaskStanding, readonly TaskMoveEffect[]>>
 >;
 
-/** Which side of settled a task standing in `status` is on. */
 function standingOf(status: TaskStatus): TaskStanding {
   return isTaskSettled(status) ? TASK_STANDING.SETTLED : TASK_STANDING.OPEN;
 }
 
-/** One status move whose row its writer already wrote (`statusColumnsOf`): from where, at which stamp, to where, by whom. */
 interface TaskStatusMove<R> {
   readonly taskId: string;
   readonly mover: TaskMover;
   readonly from: TaskStatus;
-  /** The row's `completedAt` before the move, the standing settle's stamp; null where it stood open. */
   readonly finishedAt: Date | null;
   readonly to: TaskStatus;
   readonly now: Date;
   readonly doneArchive?: TaskDoneArchive<R> | undefined;
 }
 
-/**
- * The effects of a status move (`TASK_MOVE_EFFECTS`), run inside the
- * transaction that wrote its row, and the agents it archived. Note that the
- * agents move before `beforeItems` runs and the items after it, because the
- * write locks each agent's conversation before its row and agent rows before
- * item rows, in the order an archive does; a writer that moves agents or
- * items of its own hands that as `beforeItems`.
- */
 const taskStatusMoved = Effect.fnUntraced(function* <R, E2, R2>(
   move: TaskStatusMove<R>,
   beforeItems: Effect.Effect<void, E2, R2>,
@@ -2190,7 +1742,6 @@ const taskStatusMoved = Effect.fnUntraced(function* <R, E2, R2>(
     yield* settleTaskInboxItems(taskId, move.to, now);
   }
 
-  // An archived agent's asks the task's settle left open settle with its archive.
   yield* settleAgentInboxItems(
     archived.map(({ id }) => id),
     now,
@@ -2199,31 +1750,6 @@ const taskStatusMoved = Effect.fnUntraced(function* <R, E2, R2>(
   return archived;
 });
 
-/**
- * Changes the task, a new name with its document's heading, a repository or
- * none, pinned or not, read or not, its workspace, where it stands, and answers it as
- * changed, or nothing where the account reaches no such task. The changes
- * arrive already read under the wire's rules, and a repository already
- * confirmed reachable; a move runs the caller's guard under the row's lock
- * on the repository the task will name once it lands. A change is
- * not a save: the document's `updatedAt` and the list's order stand. The pin
- * and the read mark are the account's own and no other member's. A task no one is assigned to
- * that the change moves into progress is assigned to the account, unless the
- * change names an assignee of its own or `assignsMover` is false. A task
- * moved to another workspace lets its Manager go unless the change names one
- * there (`managerAdmitted`). A change that moves the task to Done
- * or Canceled settles its open inbox items, and one that moves it off them
- * to work again leaves those items settled (`inbox-settle.ts`).
- *
- * Where the caller hands `doneArchive`, a change that moves the task to Done
- * or Canceled records the archiver given as who moved it there, and archives
- * with it, at its finish's stamp, every standing agent the guard reads idle,
- * as that archiver, the archiving agent itself left standing; it and one
- * still at work stand, and are archived as their turns end while the task
- * still stands so (`archiveAgentOfDoneTask`). A move there without one
- * records no one, and archives nothing then or later. Any change that moves the task off Done or
- * Canceled brings back every agent that move archived with it, and no other.
- */
 export function updateTask<E = never, R = never, RA = never>(
   userId: string,
   taskId: string,
@@ -2241,12 +1767,6 @@ export function updateTask<E = never, R = never, RA = never>(
   );
 }
 
-/**
- * A task changed, as `updateTask` changes one, the transaction the change
- * committed in, read from the write that changed the row or the reader's pin,
- * none where the change wrote neither, and the agents its move to Done or
- * Canceled archived, which the caller lets go of as an archive by hand does.
- */
 export function updateTaskCommitted<E = never, R = never, RA = never>(
   userId: string,
   taskId: string,
@@ -2291,10 +1811,8 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           changes.organizationId !== undefined &&
           changes.organizationId !== locked.value.organizationId;
 
-        // A task moved to another workspace takes the next number there; its old one is never handed out again.
         const movedNumber = moved ? yield* nextTaskNumber(changes.organizationId) : undefined;
 
-        // The number it leaves behind still opens it, as a link written with it names it.
         if (moved) {
           yield* forwardTaskNumber({
             organizationId: locked.value.organizationId,
@@ -2304,21 +1822,17 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         }
 
         const landsIn = moved ? changes.organizationId : locked.value.organizationId;
-        // The assignee the task already names in its own workspace passes, a member who left among them.
         const kept = !moved && changes.assigneeId === locked.value.assigneeId;
 
         if (!kept) yield* assigneeAdmitted(changes.assigneeId, landsIn);
 
-        // The Manager the task already names in its own workspace passes, one archived since among them.
         const managerKept = !moved && changes.managerAgentId === locked.value.managerAgentId;
 
         if (!managerKept) yield* managerAdmitted(changes.managerAgentId, landsIn);
 
-        // A Manager stands in its own workspace, so a task moved out of it is under none unless the change names one.
         const unmanaged =
           moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
 
-        // A task moved to another workspace asks who of its mover and its assignee is a member there.
         const membership = moved
           ? {
               moverMember: yield* isWorkspaceMember(userId, landsIn),
@@ -2343,19 +1857,16 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           doneArchive?.archivedBy,
         );
 
-        // A change that names only a pin writes nothing of the row, and an update with nothing to set is no statement.
         const { txid: written, ...row } =
           Object.keys(columns).length === 0
             ? { ...locked.value, txid: undefined }
             : yield* applyChanges({ userId, taskId, ...columns }).pipe(
-                // The row is held under this transaction's lock, so an update that missed it is the database breaking its own contract.
                 Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
               );
 
         const txid =
           written ?? Option.getOrUndefined(pinned)?.txid ?? Option.getOrUndefined(marked)?.txid;
 
-        // A new assignee follows the task with their machines on; the one before keeps following with theirs off.
         if (columns.assigneeId !== undefined) {
           yield* followReassignedTask({
             taskId,
@@ -2364,7 +1875,6 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
           });
         }
 
-        // A task moved to another workspace takes its agents and items with it, and leaves its sections and blocks.
         const followed = Effect.gen(function* () {
           if (changes.organizationId === undefined) return;
           yield* followingAgentsAndInbox(taskId, row.organizationId);
@@ -2404,7 +1914,6 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
   );
 }
 
-/** The row's parent column written as asked, and the row answered as changed; the row as it stands, with no transaction, where the parent stood so already. */
 const parentWritten = (
   userId: string,
   row: TaskRow,
@@ -2414,26 +1923,12 @@ const parentWritten = (
     if (row.parentTaskId === parentTaskId) return { task: yield* taskOf(userId, row) };
 
     const { txid, ...changed } = yield* applyChanges({ userId, taskId: row.id, parentTaskId }).pipe(
-      // The row is held under this transaction's lock, so an update that missed it is the database breaking its own contract.
       Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
     );
 
     return { task: yield* taskOf(userId, changed), txid };
   });
 
-/**
- * Makes the task the child of the parent named, or a task at the top with
- * null, and answers it as changed with the transaction the change committed
- * in, none where the parent stood so already; nothing where the account
- * reaches no such task. The parent must be one the account reaches in the
- * child's workspace (`TaskParentUnreached`), work in the child's repository
- * (`TaskParentRepositoryDiffers`), since a child always works in its
- * parent's, and be neither the task nor one of its descendants
- * (`TaskParentCycle`); where its agents run stays the child's own. Both
- * rows are held for update, in id order, and the workspace's parent writes
- * take turns on the lock its block writes take, so no two writes close a
- * loop between them. Clearing the parent always lands for a task reached.
- */
 export function setTaskParent(
   userId: string,
   taskId: string,
@@ -2469,7 +1964,6 @@ export function setTaskParent(
           return yield* new TaskParentRepositoryDiffers({ repository: parent.repository });
         }
 
-        // Note that the workspace's parent writes take turns, because two that each close half a loop would each walk past the other's unwritten row.
         yield* client`select pg_advisory_xact_lock(hashtextextended(${child.organizationId}, 0))`;
 
         if (Option.isSome(yield* findAmongAncestors({ taskId, parentTaskId }))) {
@@ -2482,12 +1976,6 @@ export function setTaskParent(
   );
 }
 
-/**
- * Names a task that still stands as `UNTITLED_TASK_NAME`, as its first
- * coding agent's generated title does; false, and nothing written, where
- * the task has a name of its own or is no task the account reaches. A rename, like `updateTask`'s, is not a save, so the list's
- * order and the document stand.
- */
 export function nameUntitledTask(
   userId: string,
   taskId: string,
@@ -2513,14 +2001,6 @@ const assignUnassigned = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Assigns a task no one is assigned to the account, as a coding agent it
- * started on the task by hand does, and answers the transaction it committed
- * in. A task already assigned, to the account or anyone else, stands as it
- * was, and so does one the account does not reach, which a member alone does;
- * the check and the write are one statement, and like any change it is not a
- * save. None where it stood as it was.
- */
 export function assignUnassignedTaskCommitted(
   userId: string,
   taskId: string,
@@ -2536,21 +2016,10 @@ export function assignUnassignedTaskCommitted(
   );
 }
 
-/**
- * Moves a task to in progress, as a coding agent started on it or a turn of
- * one starting on it does, and answers whether it moved: one whose work has
- * not begun, in the backlog or to do, and one settled, done or canceled,
- * which the work reopens. A task already in progress, and one the account
- * does not reach, stand as they were, so asking again moves nothing. Like
- * any change it is not a save, so the list's order stands; the row is read
- * under its lock and written in one transaction, and the move does what
- * work's moves do (`TASK_MOVE_EFFECTS`).
- */
 export function beginTaskWork(userId: string, taskId: string): TaskStoreEffect<boolean> {
   return Effect.map(beginTaskWorkCommitted(userId, taskId), Option.isSome);
 }
 
-/** The task moved to in progress, as `beginTaskWork` moves it, and the transaction it committed in; none where it stood as it was. */
 export function beginTaskWorkCommitted(
   userId: string,
   taskId: string,
@@ -2570,10 +2039,7 @@ export function beginTaskWorkCommitted(
           userId,
           taskId,
           ...statusColumnsOf(TASK_STATUS.IN_PROGRESS, now, undefined),
-        }).pipe(
-          // The row is held under this transaction's lock, so an update that missed it is the database breaking its own contract.
-          Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-        );
+        }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         yield* taskStatusMoved<never, never, never>(
           {
@@ -2593,16 +2059,6 @@ export function beginTaskWorkCommitted(
   );
 }
 
-/**
- * Moves a task an automation's run made for itself to Done, as "Archive
- * finished runs" puts the run away (`run-archive.ts`), and answers whether
- * it moved: one still open moves, by no one by hand, and one already Done or
- * Canceled, or one the account does not reach, stands as it was. The row is
- * read under its lock and written in one transaction. Note that the move
- * archives and settles nothing, as a move by hand to Done does, because the
- * run is put away only once every agent of it is archived and holds nothing
- * open in the inbox.
- */
 export function finishRunTask(userId: string, taskId: string): TaskStoreEffect<boolean> {
   return Effect.flatMap(SqlClient.SqlClient, (client) =>
     client.withTransaction(
@@ -2616,10 +2072,7 @@ export function finishRunTask(userId: string, taskId: string): TaskStoreEffect<b
           userId,
           taskId,
           ...statusColumnsOf(TASK_STATUS.DONE, now, undefined),
-        }).pipe(
-          // The row is held under this transaction's lock, so an update that missed it is the database breaking its own contract.
-          Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
-        );
+        }).pipe(Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)));
 
         return true;
       }),
@@ -2627,7 +2080,6 @@ export function finishRunTask(userId: string, taskId: string): TaskStoreEffect<b
   );
 }
 
-/** Where the task stands and who moved it to Done by hand, its row locked until the caller commits; none where the account reaches no such task. */
 const lockDoneBy = SqlSchema.findOneOption({
   Request: TaskKeySchema,
   Result: Schema.Struct({ status: taskStatusSchema, doneBy: ArchivedByColumnSchema }),
@@ -2641,18 +2093,6 @@ const lockDoneBy = SqlSchema.findOneOption({
     ),
 });
 
-/**
- * Archives the agent with its task where a member or an agent moved the task
- * to Done or Canceled and the guard reads the agent idle under its conversation's lock,
- * as that move archived the task's idle agents, at this moment and as whoever
- * moved it: what a turn's end asks of an agent still at work when its task
- * moved to Done or Canceled, a move the agent made itself among them. A turn's start
- * takes the task up again (`beginTaskWork`), which clears who moved it, so a
- * Done or Canceled this reads was made while the agent's turn ran. The task is read under
- * its row's lock first, so a move off it at once either lands before, and
- * nothing is archived, or waits and brings the agent back. Answers the agent
- * where it was archived; none otherwise.
- */
 export function archiveAgentOfDoneTask<R = never>(
   userId: string,
   taskId: string,
@@ -2681,27 +2121,6 @@ export function archiveAgentOfDoneTask<R = never>(
   );
 }
 
-/**
- * Deletes the task, its document, and its coding agents' conversations;
- * false where the account reached no such task. The agents'
- * conversations are read before the delete, because the delete cascades
- * the agent rows that name them.
- *
- * A caller that stopped the task's agents first names the ones it stopped,
- * and the delete fails with `TaskAgentUnstopped` where any other stands. The
- * task's row is locked before the agents are read, so a Start racing the
- * delete either landed its agent before the read, which then refuses, or
- * waits on the lock and finds no task to start on. A caller that stopped
- * the agents itself keeps the lock to these statements: what it does to
- * them, such as retiring their sessions, it does before, and the stopped
- * set re-checked here is what keeps an agent started meanwhile, whose
- * session it never touched, standing. A
- * caller that stopped none itself has every agent of the task, archived
- * ones too, read again under their conversations' locks, so one a message set to work
- * after the caller read it stopped refuses the delete, and runs what it
- * does to them, such as retiring their sessions, under those locks once they
- * read stopped, so a refused delete has touched no session.
- */
 export function deleteTask<R = never>(
   userId: string,
   taskId: string,
@@ -2710,7 +2129,6 @@ export function deleteTask<R = never>(
   return Effect.map(deleteTaskCommitted(userId, taskId, guard), Option.isSome);
 }
 
-/** A task deleted, as `deleteTask` deletes one, and the transaction its row went in; none where the account reached no such task. */
 export function deleteTaskCommitted<R = never>(
   userId: string,
   taskId: string,
@@ -2735,7 +2153,6 @@ export function deleteTaskCommitted<R = never>(
         const conversationIds = agents.map((agent) => agent.conversationId);
 
         if (guard?.standing !== undefined) {
-          // Note that archived agents are locked and read too, because a message may bring one back meanwhile.
           const standing = yield* lockStandingAgents({ taskId, withArchived: true });
 
           if (!(yield* guard.standing.standsStopped(standing))) {

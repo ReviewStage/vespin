@@ -15,13 +15,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * account-words.tsx -- an account's name beside its provider's: two accounts
- * at one provider, a lone named one, a long address cut short, an expired
- * one with Reconnect and its ⋯ kept beside its words, and a provider that names none, as Settings › Integrations draws
- * them, at a settings page's measure and narrower than 380px.
- */
-
 interface Account {
   readonly key: string;
   readonly provider: IntegrationProvider;

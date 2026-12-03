@@ -1,14 +1,3 @@
-/**
- * sentry-installations.ts -- a workspace's installations of our Sentry integration read and one disconnected, whichever door asks: the hosted procedures and the member MCP server alike.
- *
- * Any member of the workspace reads whether this deployment holds the
- * integration and the workspace's active installations; an owner or admin
- * disconnects one, which marks it deleted so its deliveries fire nothing,
- * while the integration stays installed on Sentry until the organization
- * uninstalls it there. A workspace the account is not in is not found,
- * whatever it asked, and no answer carries a Sentry token.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_INSTALLATION_STATUS } from "@repo/database/integration-vocabulary";
 import {
@@ -26,7 +15,6 @@ import {
 } from "../../http/http-effect.js";
 import { SentryApp } from "./sentry-app-config.js";
 
-/** The workspace's Sentry as the wire carries it: its active installations, the first linked first. */
 const workspaceSentry = Effect.fn("web/workspaceSentry")(function* (
   workspaceId: string,
 ): Effect.fn.Return<WorkspaceSentry, HostedRefusal, DatabaseServices | SentryApp> {
@@ -49,7 +37,6 @@ const workspaceSentry = Effect.fn("web/workspaceSentry")(function* (
   return { configured, installations };
 });
 
-/** The workspace's Sentry, to any member of it. */
 export const readWorkspaceSentry = Effect.fn("web/readWorkspaceSentry")(function* (
   userId: string,
   workspaceId: string,
@@ -59,14 +46,6 @@ export const readWorkspaceSentry = Effect.fn("web/readWorkspaceSentry")(function
   return yield* workspaceSentry(workspace.id);
 });
 
-/**
- * One of the workspace's installations disconnected by an owner or admin,
- * answered with the transaction it was marked in beside the installations,
- * which a desktop holding the workspace's integrations live waits for; one
- * that is not the workspace's is not found, and the write itself names the
- * workspace, so an installation another workspace linked since the read is
- * left alone.
- */
 export const disconnectWorkspaceSentry = Effect.fn("web/disconnectWorkspaceSentry")(function* (
   userId: string,
   workspaceId: string,

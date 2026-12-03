@@ -1,10 +1,11 @@
 -- A page stands in its workspace rather than on its task: `workspace_id` names it, backfilled from the task each
 -- row stands on, and `task_id` becomes its origin, nullable so a page may be shown on no task; a task's pages
--- are still deleted with it, and a page on no task lasts until its workspace goes. `workspace_id` stays nullable here, so a service still running the code before it writes on;
--- a later migration backfills what that wrote and makes it NOT NULL. The new foreign keys take SHARE ROW EXCLUSIVE
--- on "organization" and "task", and the column and index the page table's own lock, so all three are taken first,
--- in the order a workspace's delete cascades through them, as 20261202011120_task_manager takes its locks: under a
--- short lock_timeout of its own, letting them go and backing off holding none between attempts.
+-- are still deleted with it, and a page on no task lasts until its workspace goes. `workspace_id` stays nullable here,
+-- so a service still running the code before it writes on; a later migration backfills what that wrote and makes
+-- it NOT NULL. The new foreign key takes SHARE ROW EXCLUSIVE on "organization", the backfill reads "task", and the
+-- column and index take the page table's own lock, so all three are taken first, in the order a workspace's delete
+-- cascades through them, as 20261202011120_task_manager takes its locks: under a short lock_timeout of its own,
+-- letting them go and backing off holding none between attempts.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
@@ -39,15 +40,13 @@ DROP TRIGGER IF EXISTS "app_sync_update" ON "task_page_version";
 --> statement-breakpoint
 DROP TRIGGER IF EXISTS "app_sync_write" ON "task_page_version";
 --> statement-breakpoint
-ALTER TABLE "task_page_version" DROP CONSTRAINT "plan_page_version_plan_id_plan_id_fk";--> statement-breakpoint
 ALTER TABLE "task_page_version" ADD COLUMN "workspace_id" text;--> statement-breakpoint
 ALTER TABLE "task_page_version" ALTER COLUMN "task_id" DROP NOT NULL;--> statement-breakpoint
 UPDATE "task_page_version" SET "workspace_id" = "task"."organization_id"
 FROM "task"
 WHERE "task"."id" = "task_page_version"."task_id";--> statement-breakpoint
 CREATE INDEX "task_page_version_workspace" ON "task_page_version" ("workspace_id");--> statement-breakpoint
-ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_workspace_id_organization_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_task_id_task_id_fkey" FOREIGN KEY ("task_id") REFERENCES "task"("id") ON DELETE CASCADE;
+ALTER TABLE "task_page_version" ADD CONSTRAINT "task_page_version_workspace_id_organization_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "organization"("id") ON DELETE CASCADE;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION "app_sync_task_page_version"() RETURNS trigger LANGUAGE plpgsql AS $app_sync$
 DECLARE

@@ -1,4 +1,3 @@
-# VespinSystemActivity.podspec -- the app's Handoff and Spotlight module (`SystemActivityModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinSystemActivity'
   s.version        = '0.1.0'

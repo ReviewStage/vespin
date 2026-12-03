@@ -20,21 +20,10 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * scroll-area.tsx -- a short list as tall as it holds and a long one
- * shrinking to the room; a short page keeping its scroll bar's room beside a
- * long one; a row of columns that scrolls sideways; a table that scrolls both
- * ways; and a pane's body under a pinned bar that holds a swipe past its end
- * beside one that hands it on to the page. Each room is a fixed size so the
- * area has something to scroll, but a list's, short and long, which stands as
- * tall as six and a half of its one-line rows at most.
- */
-
 const ROWS = Array.from({ length: 24 }, (_, index) => `Review pull request #${3600 + index}`);
 
 const COLUMNS = ["Backlog", "Todo", "In progress", "In review", "Done", "Canceled", "Duplicate"];
 
-/** The area's rows, each on a line of its own, inside the caller's padded element. */
 function Rows({ count }: { count: number }): React.JSX.Element {
   return (
     <div className="catalog-scroll-body">
@@ -49,7 +38,6 @@ function Rows({ count }: { count: number }): React.JSX.Element {
   );
 }
 
-/** A row of columns, or a grid of cells, wider than its room, scrolling on `axis`. */
 function Board({ axis }: { axis: ScrollAxis }): React.JSX.Element {
   return (
     <div className="catalog-scroll-room catalog-scroll-room-wide">
@@ -67,7 +55,6 @@ function Board({ axis }: { axis: ScrollAxis }): React.JSX.Element {
   );
 }
 
-/** A compact checklist of `count` rows in a card, as tall as six and a half of them at most. */
 function CappedList({ count }: { count: number }): React.JSX.Element {
   const options = ROWS.slice(0, count).map((row) => ({ value: row, label: row }));
 
