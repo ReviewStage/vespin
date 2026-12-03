@@ -673,6 +673,8 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
   readonly kept: HeldKeeping<Key, AppHostReads[Slice]>;
   /** Whether rows its follow answered say it was refused for good, a thing deleted or no longer reached, which let go of the device's kept copy at once rather than being kept; none says none are. */
   readonly denied?: ((rows: AppHostReads[Slice]) => boolean) | undefined;
+  /** Whether a kept copy whose read failed says so beside its rows, as a read a window's callback reads once (`readHeld`) must, so it fails rather than waiting for good; none leaves the kept copy standing as it is. */
+  readonly keptFails?: boolean | undefined;
 }): Effect.Effect<HeldSlice<Key> & HeldRows<Key, AppHostReads[Slice]>, never, Scope.Scope> {
   return Effect.gen(function* () {
     let held = options.empty;
@@ -773,7 +775,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
         // SAFETY: what a key's path holds is that key's read (`HostReadKeyPath`), whose rows are its slice's.
         const rows = read?.rows as AppHostReads[Slice] | undefined;
 
-        if (rows !== undefined && read?.kept === true && read.failed !== true) {
+        if (
+          options.keptFails === true &&
+          rows !== undefined &&
+          read?.kept === true &&
+          read.failed !== true
+        ) {
           lay(
             key,
             cause === undefined

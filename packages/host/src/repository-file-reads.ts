@@ -395,6 +395,8 @@ export function repositoryFileReads(
 
     const filesRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
       kept: keeping.files,
+      // Note that a window's callbacks read these once (`readHeld`), so a kept copy whose read failed says so.
+      keptFails: true,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.ref, key.path],
       gate,
@@ -405,6 +407,7 @@ export function repositoryFileReads(
 
     const foldersRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
       kept: keeping.folders,
+      keptFails: true,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.path],
       gate,
@@ -415,6 +418,7 @@ export function repositoryFileReads(
 
     const pathsRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
       kept: keeping.paths,
+      keptFails: true,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository],
       gate,
