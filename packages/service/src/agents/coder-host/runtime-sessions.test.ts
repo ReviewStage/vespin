@@ -9,7 +9,7 @@ import {
   readAgentRouting,
   recordAgentPayer,
 } from "@repo/database/models/agent-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
@@ -71,7 +71,7 @@ import {
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
 import { AgentSandbox, type AgentSandboxService } from "../terminal/agent-sandbox.js";
-import { THIS_MAC } from "./agent-runtime-choice.js";
+import { pickableMacOffers, THIS_MAC } from "./agent-runtime-choice.js";
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import {
   NativeAgentSessions,
@@ -942,6 +942,75 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
+        }),
+    );
+
+    it.effect(
+      "a device paused from running agents is refused by name when named and left out of the picker, a Start naming no place passes it over for the cloud, and once resumed it runs agents again",
+      () =>
+        Effect.gen(function* () {
+          const { owner, workspaceId } = yield* openStarter(true);
+          const studio = randomUUID();
+          yield* registerDevice(owner, { id: studio, name: "Studio", ...HOST_LAYOUT });
+          const onStudio = { machine: AGENT_MACHINE.DEVICE, deviceId: studio } as const;
+          const model = "anthropic/claude-opus-5.5";
+
+          const task = yield* createTask(owner, {
+            organizationId: workspaceId,
+            name: "Invitations",
+            repository: `${RELAY.owner}/${RELAY.name}`,
+          });
+
+          const { native } = runtimes();
+
+          const layers = Layer.mergeAll(
+            githubReaching(INSTALLATIONS).layer,
+            CATALOG,
+            environment(),
+            native,
+          );
+
+          const start = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.result(
+              startAgent(routedSessions(owner), owner, ask).pipe(Effect.provide(layers)),
+            );
+
+          const runsAt = (ask: Parameters<typeof startAgent>[2]) =>
+            Effect.gen(function* () {
+              const started = yield* start(ask);
+              assert.ok(Result.isSuccess(started), JSON.stringify(started));
+              const { machine, deviceId } = started.success.agent;
+
+              return [machine, deviceId ?? null];
+            });
+
+          const offered = Effect.map(pickableMacOffers(owner), (offers) =>
+            offers.map((offer) => offer.deviceId),
+          );
+
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
+
+          // Paused, it is refused when named, left out of the picker, and passed over when only its newest agent points there.
+          assert.notEqual(yield* changeMachine(owner, studio, { runsAgents: false }), undefined);
+          const named = { ...startOn(task.id, model), runsOn: onStudio };
+          assert.deepEqual(
+            yield* start(named),
+            Result.fail(localAgentRefused(LOCAL_AGENT_REFUSAL.PAUSED)),
+          );
+          assert.ok(Option.isNone(yield* readAgentByKey(owner, named.idempotencyKey)));
+          assert.deepEqual(yield* offered, []);
+          assert.deepEqual(yield* runsAt(startOn(task.id, model)), [AGENT_MACHINE.VERCEL, null]);
+
+          // Resumed, it runs what it is picked for again.
+          yield* changeMachine(owner, studio, { runsAgents: true });
+          assert.deepEqual(yield* offered, [studio]);
+          assert.deepEqual(yield* runsAt({ ...startOn(task.id, model), runsOn: onStudio }), [
+            AGENT_MACHINE.DEVICE,
+            studio,
+          ]);
         }),
     );
 

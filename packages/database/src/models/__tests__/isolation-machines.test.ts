@@ -207,6 +207,10 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
             computerUse: false,
           });
 
+          const pausedByOther = yield* changeMachine(other, machine.deviceId, {
+            runsAgents: false,
+          });
+
           const removedByOther = yield* removeMachine(other, machine.deviceId);
 
           const changed = yield* changeMachine(owner, machine.deviceId, {
@@ -223,6 +227,7 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
           });
 
           assert.equal(changedByOther, undefined, "another account changes nothing of the owner's");
+          assert.equal(pausedByOther, undefined, "another account pauses nothing of the owner's");
           assert.equal(removedByOther, undefined, "another account removes nothing of the owner's");
           assert.ok(changed !== undefined);
           assert.deepEqual(
