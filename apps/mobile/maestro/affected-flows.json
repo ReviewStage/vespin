@@ -366,6 +366,10 @@
       "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
     {
+      "paths": ["packages/ui-native/src/quick-add.tsx", "apps/mobile/src/tasks/use-quick-add.ts"],
+      "flows": ["tasks-headers", "task-relations"]
+    },
+    {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
       "flows": ["tasks", "tasks-headers", "search", "task-agent-row", "home-first-read"]
     },

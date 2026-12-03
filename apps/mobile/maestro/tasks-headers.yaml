@@ -1,4 +1,4 @@
-# tasks-headers.yaml -- Home's group headers as the desktop's sidebar heads them: a repository's Add task row on an iPhone, or its header's + on an iPad, opening New task with the repository chosen, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
+# tasks-headers.yaml -- Home's group headers as the desktop's sidebar heads them: a repository's Add task row on an iPhone, or its header's + on an iPad, adding a title line in place, as the desktop's quick add does, its long press holding Keep at top beside Open on GitHub, a section's long press holding Change icon, which opens the full-screen icon picker, a row's Move to holding New section, which asks for the section's name, and My tasks heading the sections and groups with New section in its + and its long press.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -19,11 +19,11 @@ env:
     env:
       TAB: Home
 - assertVisible: "Pinned"
-# A repository's group opens New task with the repository chosen rather than
-# the newest one the account's tasks were about: on an iPhone from the Add
-# task row that ends it, as Home's groups end, told from the other groups'
-# by the nearest one under the header; on an iPad from its header's +, New
-# task in it, as the desktop's sidebar heads it (Dean, Dec 1, 2026).
+# A repository's group adds a task in place, as the desktop's quick add does
+# (Dean, Dec 3, 2026): on an iPhone from the Add task row that ends it, as
+# Home's groups end, told from the other groups' by the nearest one under the
+# header; on an iPad from its header's +, New task in it, as the desktop's
+# sidebar heads it.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -67,13 +67,26 @@ env:
             ROW: "New task in ledger"
       - takeScreenshot: tasks-headers-repository-add
       - tapOn: "New task in ledger"
-- assertVisible: "Describe the task"
-- assertVisible: "ada/ledger"
-- waitForAnimationToEnd
-- takeScreenshot: tasks-headers-repository-new-task
-- tapOn: "Cancel"
+# The title line takes the keyboard in place, opening no New task: Return
+# adds the title with no agent and leaves the line, emptied, for the next,
+# and Return on nothing lets it go.
 - extendedWaitUntil:
-    notVisible: "Describe the task"
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Pin the ledger export"
+- waitForAnimationToEnd
+- takeScreenshot: tasks-headers-repository-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
     timeout: 5000
 # A long press on the repository's header holds Keep at top beside Open on
 # GitHub, as the desktop's right-click on it does.

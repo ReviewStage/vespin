@@ -1,4 +1,4 @@
-# task-relations.yaml -- a task row's long press holding Task relation, Move to section, and its repository in its More menu; a task's ⋯ holding Task relation, opening the Task relation sheet on its four kinds, as its Task relations group's + does while it holds a row; and Mark as blocked by…, which lists the workspace's other tasks under a search, a task that cannot take the relation dimmed with why.
+# task-relations.yaml -- a task row's long press holding Task relation, Move to section, and its repository in its More menu; a task's ⋯ holding Task relation, opening the Task relation sheet on its four kinds, as its Task relations group's + does while it holds a row; Mark as blocked by…, which lists the workspace's other tasks under a search, a task that cannot take the relation dimmed with why; and its Sub-tasks group's New sub-task, which adds a title line in place.
 #
 # The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
 # which `scripts/simulator-screenshots.sh` names per device and appearance.
@@ -48,3 +48,33 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd
 - takeScreenshot: task-relations-search
 - tapOn: "Cancel"
+# The Sub-tasks group's + holds New sub-task, which adds a title line in
+# place under the sub-tasks, as the desktop's Sub-tasks + does, rather than
+# opening New task (Dean, Dec 3, 2026): Return adds the title and leaves the
+# line, emptied, for the next, and Return on nothing lets it go. Note that
+# the page is scrolled at the window's middle, where an iPad stands its
+# detail too.
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Add sub-task"
+    direction: DOWN
+- tapOn: "Add sub-task"
+- tapOn: "New sub-task"
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- assertNotVisible: "Describe the task"
+- inputText: "Draft the digest subject"
+- waitForAnimationToEnd
+- takeScreenshot: task-relations-sub-task-quick-add
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "quick-add-field"
+    timeout: 5000
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "quick-add-field"
+    timeout: 5000

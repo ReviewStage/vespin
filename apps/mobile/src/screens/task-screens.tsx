@@ -104,6 +104,7 @@ import {
   taskRowLook,
 } from "@repo/features/task-tree-model";
 import {
+  TASK_BOUNDS,
   TASK_PRIORITY_ORDER,
   TASK_RELATION_KIND,
   TASK_STATUS,
@@ -186,6 +187,7 @@ import {
   personChoice,
   priorityChoice,
   QUIET_ROW_QUESTION,
+  QuickAddRows,
   RelationRow,
   ROW_ACTION_TONE,
   type RowAction,
@@ -313,6 +315,12 @@ import {
   useInlineMentions,
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
+import {
+  askSubTaskQuickAdd,
+  type QuickAddInto,
+  useQuickAdd,
+  useSubTaskQuickAddAsked,
+} from "../tasks/use-quick-add.js";
 import type { TaskRelationWrites } from "../tasks/use-relations.js";
 import { useDevicePlatform } from "../tasks/use-start.js";
 import {
@@ -1142,12 +1150,12 @@ function keepAtTopAct(repository: string, placing: TaskPlacing): RowAction {
 
 type GroupMenuDoors = {
   readonly listing: TasksListing;
-  readonly newTaskIn: (sectionId: string) => void;
+  readonly newTask: (() => void) | undefined;
   readonly askIcon: SectionIconAsk | undefined;
 };
 
 function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPressGroup[] {
-  const { listing, newTaskIn, askIcon } = doors;
+  const { listing, newTask, askIcon } = doors;
   const { placing } = listing;
   const unread = group.rows.map(({ task }) => task).filter((task) => listing.lookOf(task).unread);
 
@@ -1171,14 +1179,16 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
     if (section === undefined) return [read];
 
     return [
-      [
-        {
-          label: SECTION_MENU_WORDS.NEW_TASK,
-          symbol: GLYPH.NEW_TASK,
-          tone: ROW_ACTION_TONE.NEUTRAL,
-          onPress: () => newTaskIn(section.id),
-        },
-      ],
+      newTask === undefined
+        ? []
+        : [
+            {
+              label: SECTION_MENU_WORDS.NEW_TASK,
+              symbol: GLYPH.NEW_TASK,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: newTask,
+            },
+          ],
       [
         {
           label: WORDS.RENAME,
@@ -1224,33 +1234,23 @@ function groupMenu(group: TaskTreeGroup, doors: GroupMenuDoors): readonly LongPr
   return [read];
 }
 
-function useNewTaskIn(): (sectionId: string) => void {
-  const router = useRouter();
-
-  return (sectionId) => router.push({ pathname: "/start-task", params: { section: sectionId } });
-}
-
-function useNewTaskInRepository(): (repository: string) => void {
-  const router = useRouter();
-
-  return (repository) => router.push({ pathname: "/start-task", params: { repository } });
-}
-
-function groupAddTask(
+/** Where a group's quick add files the task it adds: its section, or its repository; a group of neither adds nothing. */
+function groupQuickAddInto(
   group: TaskTreeGroup,
-  newTaskIn: (sectionId: string) => void,
-  newTaskInRepository: (repository: string) => void,
-): (() => void) | undefined {
+  workspaceId: string | undefined,
+): QuickAddInto | undefined {
   if (group.title === undefined) return undefined;
 
-  if (group.kind === TASK_TREE_GROUP.SECTION) return () => newTaskIn(group.key);
+  if (group.kind === TASK_TREE_GROUP.SECTION) return { workspaceId, sectionId: group.key };
 
   if (group.kind === TASK_TREE_GROUP.REPOSITORY && group.key !== NO_REPOSITORY_KEY) {
-    return () => newTaskInRepository(group.key);
+    return { workspaceId, repository: group.key };
   }
 
   return undefined;
 }
+
+const NO_QUICK_ADD: QuickAddInto = { workspaceId: undefined };
 
 function newTaskInWords(title: string): string {
   return `${SECTION_MENU_WORDS.NEW_TASK} in ${title}`;
@@ -1390,17 +1390,37 @@ function GroupSection({
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
-  const newTaskIn = useNewTaskIn();
-  const newTaskInRepository = useNewTaskInRepository();
   const askIcon = useSectionIconAsk();
 
   const headed = group.title !== undefined;
-  const addTask = groupAddTask(group, newTaskIn, newTaskInRepository);
+  const into = groupQuickAddInto(group, listing.workspace?.id);
+  const quick = useQuickAdd(into ?? NO_QUICK_ADD, listing.placing.placeStarted);
   const home = useHomeStands();
+  const folded = headed && hold.folded(group);
+
+  // Note that a folded group opens as its quick add does, so the line it adds stands in sight.
+  const addTask =
+    into === undefined
+      ? undefined
+      : () => {
+          if (folded) hold.setFolded(group, false);
+          quick.open();
+        };
+
+  const lines = (
+    <QuickAddRows
+      drafting={quick.drafting}
+      onAdd={quick.add}
+      onClose={quick.close}
+      pending={quick.pending}
+      note={quick.note}
+      maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+    />
+  );
 
   return (
     <ListSection
-      menu={headed ? groupMenu(group, { listing, newTaskIn, askIcon }) : undefined}
+      menu={headed ? groupMenu(group, { listing, newTask: addTask, askIcon }) : undefined}
       title={group.title}
       glyph={headed ? groupHeadGlyph(group) : undefined}
       glyphColor={
@@ -1412,13 +1432,17 @@ function GroupSection({
       look={SECTION_LOOK.GROUP}
       count={group.rows.length}
       foldable={headed && group.rows.length > 0}
-      folded={headed && hold.folded(group)}
+      folded={folded}
       onFold={(shut) => hold.setFolded(group, shut)}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
+      {home ? null : lines}
       <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
-      {!home || addTask === undefined ? null : <AddRow label={ADD_TASK} onPress={addTask} />}
+      {home ? lines : null}
+      {!home || addTask === undefined || quick.drafting ? null : (
+        <AddRow label={ADD_TASK} onPress={addTask} />
+      )}
     </ListSection>
   );
 }
@@ -1880,7 +1904,9 @@ function useNewSubTask(): (task: TaskSummary) => void {
   const router = useRouter();
   const handTask = useHandTask();
 
+  // Note that New sub-task adds its title in place where the task's page draws its sub-tasks, and opens New task only where none is drawn.
   return (task) => {
+    if (askSubTaskQuickAdd(task.id)) return;
     handTask(task);
     router.push({ pathname: "/start-task", params: { parent: task.id } });
   };
@@ -2160,9 +2186,22 @@ function useRelatedRowsListing(
 }
 
 function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
-  const newSubTask = useNewSubTask();
   const openRelation = useOpenRelation();
   const { task, document, tasks } = overview;
+  const [subTasksFolded, setSubTasksFolded] = useState(false);
+
+  const quick = useQuickAdd(
+    { workspaceId: task.workspaceId, parentTaskId: task.id },
+    overview.placing.placeStarted,
+  );
+
+  // Note that folded sub-tasks open as their quick add does, so the line it adds stands in sight.
+  const addSubTask = () => {
+    setSubTasksFolded(false);
+    quick.open();
+  };
+
+  useSubTaskQuickAddAsked(task.id, addSubTask);
 
   const { listing } = useListingAsks(useRelatedRowsListing(overview), useTaskRowDoors());
 
@@ -2185,6 +2224,8 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
       <ListSection
         title={WORDS.SUB_TASKS}
         foldable={subTasks.length > 0}
+        folded={subTasksFolded}
+        onFold={setSubTasksFolded}
         progress={
           finished.total === 0
             ? undefined
@@ -2197,7 +2238,7 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
         add={{
           label: RELATION_WORDS.ADD_SUB_TASK,
           acts: [
-            { label: WORDS.NEW_SUB_TASK, symbol: GLYPH.ADD, onPress: () => newSubTask(task) },
+            { label: WORDS.NEW_SUB_TASK, symbol: GLYPH.ADD, onPress: addSubTask },
             {
               label: RELATION_WORDS.LINK_SUB_TASK,
               symbol: GLYPH.LINK,
@@ -2215,6 +2256,15 @@ function OverviewRelations({ overview }: { readonly overview: TaskOverview }) {
             listing={listing}
           />
         ))}
+        <QuickAddRows
+          drafting={quick.drafting}
+          onAdd={quick.add}
+          onClose={quick.close}
+          pending={quick.pending}
+          note={quick.note}
+          maxLength={TASK_BOUNDS.MAX_NAME_CHARS}
+          look={LINK_ROW_LOOK.LIST}
+        />
       </ListSection>
       {related === 0 ? null : (
         <ListSection
