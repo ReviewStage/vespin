@@ -563,7 +563,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
             new Date(0),
           );
 
-          // Note that the pick answers before the old runner is ended, which a slow sandbox once held past the client's deadline.
           yield* agentChoiceWritten(owner, onClaudeCode, {
             model: "openai/gpt-5.5",
             effort: "high",

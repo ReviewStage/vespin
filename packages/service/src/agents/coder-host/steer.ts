@@ -461,26 +461,6 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
   const routing = yield* Effect.fromResult(read.routing);
 
-  // Note that a picked switch waiting while no turn runs applies before the words, so they go to the harness picked;
-  // the routing row is read anyway, so a send to an agent never switched reads nothing more.
-  if (
-    Option.getOrUndefined(routing)?.pendingSwitch != null &&
-    (yield* Effect.fromResult(read.running)) === undefined
-  ) {
-    const switched = yield* switchedBeforeSend(agent);
-
-    if (Option.isSome(switched)) {
-      return yield* steerAgentWritten(
-        agentSessions,
-        writer,
-        userId,
-        switched.value,
-        asked,
-        delivery,
-      );
-    }
-  }
-
   const runtime = yield* admittedRuntime(userId, agent, routing);
 
   if (!runsGoal(runtime) && leadingCommand(line.text)?.name === SLASH_COMMAND.GOAL) {
@@ -502,6 +482,23 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
   const task = held.value;
 
   if (agent.archivedAt !== null) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  const standing = Option.getOrUndefined(routing);
+
+  if (standing?.pendingSwitch != null && (yield* Effect.fromResult(read.running)) === undefined) {
+    const switched = yield* switchedBeforeSend(agent, standing.runtime);
+
+    if (Option.isSome(switched)) {
+      return yield* steerAgentWritten(
+        agentSessions,
+        writer,
+        userId,
+        switched.value,
+        asked,
+        delivery,
+      );
+    }
+  }
 
   if (delivery === STEER_DELIVERY.HELD_WHILE_BOOTING) {
     const queued = yield* heldWhileBooting(userId, agent, steered);
