@@ -1082,22 +1082,29 @@ function choiceShown(
 /**
  * A choice whose call went unanswered may still have landed, as one the
  * service took past the client's deadline does. So the agent is read again:
- * where its page carries the model and effort chosen, the choice answers as
- * taken with that agent, and otherwise the call's own failure stands.
+ * where its page carries the model, effort, and window chosen, the choice
+ * answers as taken with that agent, and otherwise the call's own failure
+ * stands. Note that the window is compared too, because a choice of window
+ * alone leaves the model and effort as they were.
  */
 function choiceLanded(
   answer: AgentAgentAnswer,
   reread: Effect.Effect<{ readonly agent: AgentPage } | { readonly failure: unknown }>,
-  { model, effort }: Pick<AgentChooseParams, "model" | "effort">,
+  { model, effort, contextWindow }: Omit<AgentChooseParams, "agentId">,
 ): Effect.Effect<AgentAgentAnswer> {
   if (!("failure" in answer) || answer.failure !== AGENT_CALL_FAILURE.UNANSWERED) {
     return Effect.succeed(answer);
   }
 
   return Effect.map(reread, (page) => {
-    if (!("agent" in page) || page.agent.model !== model || page.agent.effort !== effort) {
-      return answer;
-    }
+    // Note that a choice naming no window is the long one, as the service writes the row with it.
+    const landed =
+      "agent" in page &&
+      page.agent.model === model &&
+      page.agent.effort === effort &&
+      page.agent.contextWindow === (contextWindow ?? CONTEXT_WINDOW.LONG);
+
+    if (!landed) return answer;
 
     // Note that a page names no automation as null, where a summary leaves the key out.
     const { automationId, ...agent } = page.agent;

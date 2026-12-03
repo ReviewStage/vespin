@@ -11,6 +11,7 @@ import {
   AGENT_STATUS,
   type AgentNewestAnswer,
   type AgentStatus,
+  CONTEXT_WINDOW,
   CONVERSATION_ENTRY,
   CONVERSATION_PAGE,
   type ConversationEntry,
@@ -2506,7 +2507,12 @@ it.effect(
       yield* rows.answer([{ ...agentListRow(TASK_ID, 1_000), id: AGENT_ID }]);
 
       // The service takes the choice but answers past the deadline, so the call reads as unanswered.
-      const choice = { model: "openai/gpt-5.5", effort: "low" };
+      const choice = {
+        model: "openai/gpt-5.5",
+        effort: "low",
+        contextWindow: CONTEXT_WINDOW.STANDARD,
+      };
+
       vi.spyOn(harness.client, "choose").mockReturnValue(
         Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
       );
