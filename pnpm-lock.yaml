@@ -12673,7 +12673,7 @@ snapshots:
       lightningcss: 1.32.0
       noxcturnal: 0.1.12
       picomatch: 4.0.7
-      postcss: 8.5.34
+      postcss: 8.5.26
       resolve-from: 5.0.0
       tinyglobby: 0.2.17
     optionalDependencies:
