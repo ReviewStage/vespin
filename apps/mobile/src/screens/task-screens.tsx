@@ -1546,16 +1546,14 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
 
   const found = listing.found;
 
-  const treeReading = treeEmpty(tree) && read !== TASKS_READ.READY;
-
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
       rising: unreadTaskIds(home),
       shown: shownTaskIds(home, hold),
-      narrowing: [listing.workspace?.id, treeReading],
+      narrowing: [listing.workspace?.id],
     }),
-    [home, tree, hold, listing.workspace?.id, treeReading],
+    [home, tree, hold, listing.workspace?.id],
   );
 
   if (search.trim() !== "") {
