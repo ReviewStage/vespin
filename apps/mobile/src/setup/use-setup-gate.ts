@@ -10,7 +10,13 @@ import {
   selectModels,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
-import { SETUP_GATE, type SetupGate, setupGate, setupPlaceFrom } from "@repo/settings";
+import {
+  SETUP_GATE,
+  type SetupGate,
+  setupGate,
+  setupInvitedOf,
+  setupPlaceFrom,
+} from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -35,10 +41,11 @@ const selectWorkspacesFailed = (state: AppStateSnapshot) =>
  * account's kept place, or setup having stood in this launch, which then
  * stays until finished whatever it connects meanwhile; new is a task list
  * read that holds no task and names no workspace the account had one in, as
- * the panel's `welcomed` says; invited is any workspace of a team's, none
- * where the workspaces could not be read; and an agent is a model the
- * account may start one on, taken as standing where the models could not be
- * read, so a hitch never stands setup before an account that has worked.
+ * the panel's `welcomed` says; invited is a team's workspace the account
+ * joined rather than made (`joinedTeamOf`), none where the workspaces could
+ * not be read; and an agent is a model the account may start one on, taken
+ * as standing where the models could not be read, so a hitch never stands
+ * setup before an account that has worked.
  * A place the phone kept stands setup at once, before the account's
  * preferences are read again. Note that the models are followed only for an account that could still
  * be owed setup, so an account that has worked holds no follow open.
@@ -72,12 +79,7 @@ export function useSetupGate(signedIn: boolean): SetupGate {
   const fresh =
     accountId !== undefined && listRead && !listed && (taskWorkspaces ?? []).length === 0;
 
-  const invited =
-    workspaces.length === 0
-      ? workspacesFailed
-        ? false
-        : undefined
-      : workspaces.some((workspace) => workspace.personal !== true);
+  const invited = setupInvitedOf(workspaces, workspacesFailed);
 
   const agent =
     models?.rows !== undefined

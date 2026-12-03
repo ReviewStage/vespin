@@ -183,7 +183,7 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
           >
             <WorkspaceRow
               workspace={switcherWorkspace(workspace, false, photos)}
-              role={WORKSPACE_ROLE_WORDS[workspace.role]}
+              line={WORKSPACE_ROLE_WORDS[workspace.role]}
             />
             {manages && !personal ? (
               <ActionRow

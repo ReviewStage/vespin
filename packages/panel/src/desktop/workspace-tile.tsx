@@ -25,13 +25,14 @@ import { workspacePhotoQuery } from "../live-reads.js";
  * from a screen reader, since the row beside it already says the name.
  */
 
-/** The tile's sizes: a line of words', a row's glyph, a mark a step smaller under a row, a card's and Settings › Workspace's first row, or a phone head's leading control, where the account's face stands on the desktop. */
+/** The tile's sizes: a line of words', a row's glyph, a mark a step smaller under a row, a card's and Settings › Workspace's first row, a phone head's leading control, where the account's face stands on the desktop, or the mark heading a sign-in's page, as setup's card for a team joined. */
 export const TILE_SIZE = {
   INLINE: "inline",
   ROW: "row",
   HEAD: "head",
   NESTED: "nested",
   BAR: "bar",
+  PAGE: "page",
 } as const;
 
 type TileSize = (typeof TILE_SIZE)[keyof typeof TILE_SIZE];
@@ -43,6 +44,7 @@ const AVATAR_OF = {
   [TILE_SIZE.HEAD]: AVATAR_SIZE.CARD,
   [TILE_SIZE.NESTED]: AVATAR_SIZE.STACK,
   [TILE_SIZE.BAR]: AVATAR_SIZE.ACCOUNT,
+  [TILE_SIZE.PAGE]: AVATAR_SIZE.PAGE,
 } as const satisfies Record<TileSize, AvatarSize>;
 
 /** The workspace's photo as a `data:` URL, as the host holds it at the version the list names; nothing where it has none, while it loads, or where it could not be read. */

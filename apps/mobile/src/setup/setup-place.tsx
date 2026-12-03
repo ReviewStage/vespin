@@ -4,10 +4,11 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAppSettingsView, selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   APP_SETTING_SCHEMA,
-  SETUP_AUDIENCE,
   type SetupPlace,
   type SetupStep,
+  setupAtOf,
   setupPlaceFrom,
+  setupPlaceOf,
   setupPlaceStored,
   setupSteps,
 } from "@repo/settings";
@@ -26,10 +27,6 @@ import {
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
-
-/** Where setup starts, for an account of its own or one a team invited. */
-const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
-const INVITED_START: SetupPlace = { audience: SETUP_AUDIENCE.INVITED, at: 0 };
 
 /** The route each step stands at, by its `step`. */
 export const SETUP_STEP_ROUTE = "/setup/[step]";
@@ -87,8 +84,9 @@ export function SetupPlaceProvider({ children }: { readonly children: ReactNode 
 }
 
 /**
- * Where setup stands: the account's place, else where it starts, for a team
- * that invited the account its survey and agent alone. Note that the place
+ * Where setup stands: the account's place, else where it starts, walked as
+ * the invited steps once the account joins a team, even after Just me was
+ * kept (`setupPlaceOf`). Note that the place
  * is first kept on the first move rather than as setup opens, because a
  * preferences read that failed lets setup open without the account's place,
  * and nothing written unasked may then put back another device's.
@@ -103,13 +101,14 @@ export function useSetupPlace(): SetupPlaceRead {
   if (refs === undefined) throw new Error("A setup step stood outside setup's stack.");
   const { written, movedHere } = refs;
 
-  const invited = workspaces.some((workspace) => workspace.personal !== true);
   // Note that a place this launch wrote stands over the account's until it comes back, because Welcome's next step differs by audience, and the step pushed on a pick just made would otherwise be read against the audience before it.
   const own = movedHere.current ? written.current : undefined;
-  const place = own ?? setupPlaceFrom(stored) ?? (invited ? INVITED_START : SETUP_START);
+  const place = setupPlaceOf(own ?? setupPlaceFrom(stored), workspaces);
+  // Note that the place written last is read as the account's place is, so a move after a team was joined keeps the invited steps rather than Just me's.
+  const latest = () => setupPlaceOf(written.current ?? place, workspaces);
 
   const move = (change: Partial<SetupPlace>) => {
-    const next = { ...(written.current ?? place), ...change };
+    const next = { ...latest(), ...change };
     written.current = next;
     movedHere.current = true;
     void write(
@@ -127,11 +126,11 @@ export function useSetupPlace(): SetupPlaceRead {
   return {
     place,
     steps,
-    at: Math.min(Math.max(place.at, 0), steps.length - 1),
-    latestSteps: () => setupSteps((written.current ?? place).audience),
+    at: setupAtOf(place),
+    latestSteps: () => setupSteps(latest().audience),
     move,
     keepAt: (at) => {
-      if ((written.current ?? place).at !== at) move({ at });
+      if (latest().at !== at) move({ at });
     },
   };
 }

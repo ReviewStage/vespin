@@ -6,14 +6,18 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   APP_SETTING_SCHEMA,
   EXPERIMENT,
+  joinedTeamOf,
   SETUP_AUDIENCE,
   SETUP_GATE,
   SETUP_STEP,
   type SetupAudience,
   type SetupGate,
   type SetupPlace,
+  setupAtOf,
   setupGate,
+  setupInvitedOf,
   setupPlaceFrom,
+  setupPlaceOf,
   setupPlaceStored,
   setupSteps,
 } from "@repo/settings";
@@ -28,13 +32,14 @@ import {
   ProductMark,
   useConfirmDialog,
 } from "@repo/ui";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useListsTask, welcomed } from "../desktop/desktop-welcome.js";
+import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { useHoldExpiredServerToasts } from "../expired-server-toasts.js";
 import { confirmFailure } from "../failure-report.js";
 import { workspaceMembersQuery } from "../live-reads.js";
@@ -55,9 +60,11 @@ import { TOOLS_PURPOSE, ToolRows } from "./setup-tools.js";
  *
  * Each card is the sign-in's own, so setup reads as the sign-in going on,
  * and each offers a quiet Sign out, since setup stands with no sidebar.
- * An account invited into a team's workspace walks the survey and Connect
- * an agent alone. An agent is required: its step goes on only once a harness
- * the account is offered can run one, Claude, Codex, Cursor, or Gemini where
+ * An account a team invited walks the survey, a card naming the team it
+ * joins and who invited it, and Connect an agent, and finishes on that
+ * team; one that joins a team partway, after choosing Just me, goes on from
+ * the step of those it had reached (`setupPlaceOf`). An agent is required:
+ * its step goes on only once a harness the account is offered can run one, Claude, Codex, Cursor, or Gemini where
  * a workspace of its has Gemini on (`useCredentials`). A team's workspace is required too, once With my team is
  * chosen, since Back leads to Just me for anyone who changed their mind;
  * once made, its step coming back holds it to change rather than make again,
@@ -99,18 +106,12 @@ const TEAM_DELETE_WORDS = {
 /** People named in a sentence, "Ana, Bo, and Cy". */
 const NAMES_LISTED = new Intl.ListFormat("en", { type: "conjunction" });
 
-/** Where setup starts, for an account of its own or one a team invited. */
-const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
-const INVITED_START: SetupPlace = { audience: SETUP_AUDIENCE.INVITED, at: 0 };
-
-/** Whether the account belongs to a team's workspace; nothing before its workspaces are read, and none where that read failed. */
-function invitedOf(tasks: TasksControl, workspacesFailed: boolean): boolean | undefined {
-  const { workspaces } = tasks.newTask;
-
-  if (workspaces.length === 0) return workspacesFailed ? false : undefined;
-
-  return workspaces.some((workspace) => workspace.personal !== true);
-}
+/** The card for the team an invited account joins: its title, who invited it, and its title before the team is read. */
+const JOINING_WORDS = {
+  TITLE: "You're joining ",
+  INVITED_BY: "Invited by ",
+  UNREAD: `Welcome to ${PRODUCT_NAME}`,
+} as const;
 
 /**
  * What the window does about setup for the account signed in (`setupGate`):
@@ -170,7 +171,7 @@ export function useSetupGate(
     started:
       accountId !== undefined &&
       (startedHere === accountId || setupPlaceFrom(settings?.setupPlace) !== undefined),
-    invited: invitedOf(tasks, workspacesFailed),
+    invited: setupInvitedOf(tasks.newTask.workspaces, workspacesFailed),
     agent,
   });
 
@@ -238,15 +239,12 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       : undefined;
 
   const kept = asked ?? setupPlaceFrom(stored);
-
-  const workspacesFailed =
-    useQuery({ ...appStateQuery, select: selectWorkspacesFailed }).data === true;
-
-  // Note that where setup starts is decided as it first stands, so a team's workspace made midway keeps the steps it was making.
-  const start = invitedOf(tasks, workspacesFailed) === true ? INVITED_START : SETUP_START;
-  const place = kept ?? start;
+  const { workspaces } = tasks.newTask;
+  // Note that a team joined partway, even after Just me was kept, walks the invited steps from here on, but a team's workspace made midway keeps the steps it was making.
+  const place = setupPlaceOf(kept, workspaces);
+  const joinedTeam = joinedTeamOf(workspaces);
   const { audience, team } = place;
-  const personal = tasks.newTask.workspaces.find((workspace) => workspace.personal === true)?.id;
+  const personal = workspaces.find((workspace) => workspace.personal === true)?.id;
   // Note that each move is merged over the last one written, because two may land before the account's place comes back, as a team's workspace made and the step after it do.
   const written = useRef<SetupPlace | undefined>(undefined);
   const placeOut = asked !== undefined;
@@ -265,7 +263,9 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   );
 
   // Note that the place is first kept on the first move rather than as setup opens, because a preferences read that failed lets setup open without the account's place, and nothing written unasked may then put back another machine's.
-  const move = (change: Partial<SetupPlace>) => keep({ ...(written.current ?? place), ...change });
+  // Note that the place written last is read as the account's place is, so a move after a team was joined keeps the invited steps rather than Just me's.
+  const move = (change: Partial<SetupPlace>) =>
+    keep({ ...setupPlaceOf(written.current ?? place, workspaces), ...change });
 
   // A team's workspace made stands listed only while setup is for the team, so Just me goes back to the account's own.
   const setAudience = (chosen: SetupAudience) => {
@@ -282,8 +282,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
   const onReached = useCallback((now: boolean) => setReached(now), []);
   const survey = useSurvey();
   const steps = setupSteps(audience);
-  // A place kept by another window or an earlier build may stand past the last step, which is held to it.
-  const at = Math.min(Math.max(place.at, 0), steps.length - 1);
+  const at = setupAtOf(place);
   const step = steps[at] ?? SETUP_STEP.TOOLS;
   const last = at === steps.length - 1;
   // The team's workspace setup made and then left for Just me, which Finish deletes or asks about; none otherwise.
@@ -338,6 +337,12 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     // Note that nothing waits on the write: the window lets the app in at once, and a write lost asks for setup again next time.
     updateSetting({ field: APP_SETTING_SCHEMA.setupFinished.field, value: true });
     keepFinished((finished) => [...finished, accountId]);
+
+    // Note that an invited account opens on the team it joined, since its own first workspace holds nothing of the team's.
+    if (audience === SETUP_AUDIENCE.INVITED && joinedTeam !== undefined) {
+      tasks.onChooseWorkspace(joinedTeam.id);
+    }
+
     onFinish();
   }
 
@@ -371,7 +376,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     made:
       team === undefined
         ? undefined
-        : { id: team, name: tasks.newTask.workspaces.find((one) => one.id === team)?.name },
+        : { id: team, name: workspaces.find((one) => one.id === team)?.name },
     onCreated: (made) => {
       move({ team: made });
       tasks.onChooseWorkspace(made);
@@ -399,6 +404,45 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
           }}
         />
       </AuthPage>
+    );
+  }
+
+  if (step === SETUP_STEP.JOINING) {
+    const inviter = joinedTeam?.invitedBy?.name;
+
+    // Note that the team's name and the inviter's are a person's words, masked inside setup's unmasked page, and the tile's letter with them.
+    return (
+      <AuthPage
+        mark={
+          joinedTeam === undefined ? (
+            <ProductMark />
+          ) : (
+            <ReplayMask>
+              <WorkspaceTile workspace={joinedTeam} size={TILE_SIZE.PAGE} />
+            </ReplayMask>
+          )
+        }
+        exit={exit}
+        title={
+          joinedTeam === undefined ? (
+            JOINING_WORDS.UNREAD
+          ) : (
+            <>
+              {JOINING_WORDS.TITLE}
+              <ReplayMask>{joinedTeam.name}</ReplayMask>
+            </>
+          )
+        }
+        description={
+          inviter === undefined ? undefined : (
+            <>
+              {JOINING_WORDS.INVITED_BY}
+              <ReplayMask>{inviter}</ReplayMask>
+            </>
+          )
+        }
+        foot={foot(true)}
+      />
     );
   }
 
@@ -496,7 +540,7 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
     );
   }
 
-  const leftName = tasks.newTask.workspaces.find((one) => one.id === leftTeam)?.name;
+  const leftName = workspaces.find((one) => one.id === leftTeam)?.name;
   const teamName = leftName ?? TEAM_DELETE_WORDS.UNNAMED;
 
   return (

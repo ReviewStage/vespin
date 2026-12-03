@@ -1,8 +1,23 @@
-import { SETUP_AUDIENCE, type SetupAudience } from "./setup-place.js";
+/**
+ * setup-model.ts -- a new account's setup as every client walks it: its steps for each audience, whether the window owes it, and where it stands for an account a team invited, whenever the invitation was taken.
+ *
+ * An account is invited when it is a member of a team's workspace it does
+ * not own, since a workspace's one owner is the account that made it. An
+ * invitee may sign up moments before the invitation is sent, and setup's
+ * first press keeps its place as Just me, so a place kept as Just me with no
+ * team of its own made is walked as the invited steps once a team is joined,
+ * at the step of them it had reached. A place for a team, or one that made
+ * a team of its own, keeps its own steps.
+ */
+
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { SETUP_AUDIENCE, type SetupAudience, type SetupPlace } from "./setup-place.js";
 
 export const SETUP_STEP = {
   WELCOME: "welcome",
   SURVEY: "survey",
+  /** The team an invited account joins, in Welcome's place. */
+  JOINING: "joining",
   TEAM: "team",
   AGENT: "agent",
   GITHUB: "github",
@@ -10,6 +25,17 @@ export const SETUP_STEP = {
 } as const;
 
 export type SetupStep = (typeof SETUP_STEP)[keyof typeof SETUP_STEP];
+
+/** Where setup starts, before a first press keeps a place. */
+const SETUP_START: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 0 };
+
+/** Each step of Just me's that an invited account walks as another: Welcome as the team it joins. */
+const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
+  [SETUP_STEP.WELCOME]: SETUP_STEP.JOINING,
+};
+
+/** What of a workspace says whether the account joined it by invitation. */
+type JoinedReading = Pick<Workspace, "personal" | "role">;
 
 // Note that the survey comes first for every audience, because asked after Just me or With my team it stood between choosing a team and setting it up.
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
@@ -24,7 +50,7 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
-      return [SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
+      return [SETUP_STEP.SURVEY, SETUP_STEP.JOINING, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
       return [
         SETUP_STEP.SURVEY,
@@ -34,6 +60,60 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TOOLS,
       ];
   }
+}
+
+/** The step a place stands at, by its index among its audience's steps, held to them, since a place kept by another client or an earlier build may stand past the last. */
+export function setupAtOf(place: SetupPlace): number {
+  return Math.min(Math.max(place.at, 0), setupSteps(place.audience).length - 1);
+}
+
+/**
+ * The team's workspace an account was invited into: the first of its
+ * workspaces, in the order they are listed, that is a team's rather than its
+ * own first one and that it does not own; none where it joined none.
+ */
+export function joinedTeamOf<Listed extends JoinedReading>(
+  workspaces: readonly Listed[],
+): Listed | undefined {
+  return workspaces.find(
+    (workspace) => workspace.personal !== true && workspace.role !== WORKSPACE_ROLE.OWNER,
+  );
+}
+
+/** Whether a team invited the account, as setup's gate reads it: nothing before its workspaces are read, and none where that read failed. */
+export function setupInvitedOf(
+  workspaces: readonly JoinedReading[],
+  readFailed: boolean,
+): boolean | undefined {
+  if (workspaces.length === 0) return readFailed ? false : undefined;
+
+  return joinedTeamOf(workspaces) !== undefined;
+}
+
+/**
+ * Where setup stands for an account: the place it kept, else where setup
+ * starts, walked as the invited steps where it joined a team while its place
+ * stood as Just me with no team of its own made. Note that the step is
+ * carried by name rather than by index, so the invited steps may stand in
+ * any order: Welcome becomes the joining card, and a step the invited steps
+ * do not hold, as GitHub and the tools, the last of them it had passed.
+ */
+export function setupPlaceOf(
+  kept: SetupPlace | undefined,
+  workspaces: readonly JoinedReading[],
+): SetupPlace {
+  const place = kept ?? SETUP_START;
+  const own = place.audience !== SETUP_AUDIENCE.ME || place.team !== undefined;
+
+  if (own || joinedTeamOf(workspaces) === undefined) return place;
+  const invited = setupSteps(SETUP_AUDIENCE.INVITED);
+
+  const passed = setupSteps(place.audience)
+    .slice(0, setupAtOf(place) + 1)
+    .map((step) => invited.indexOf(INVITED_STEP_OF[step] ?? step))
+    .filter((at) => at >= 0);
+
+  return { audience: SETUP_AUDIENCE.INVITED, at: passed.at(-1) ?? 0 };
 }
 
 export const SETUP_GATE = {

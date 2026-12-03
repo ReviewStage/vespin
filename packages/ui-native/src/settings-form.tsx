@@ -468,19 +468,20 @@ export function AccountHead({ name, email, picture, detail }: Omit<AccountRowPro
 /**
  * A workspace heading its own page: its tile, as the switcher draws it (its
  * photo, its owner's picture, or its letter on its hue, on a softened square,
- * since a square says a team as a circle says a person), its name, and what
- * the reader is in it. Pressed, it goes to the workspace's page, the chevron
- * at its end, as it heads Settings' Workspace group.
+ * since a square says a team as a circle says a person), its name, and a
+ * line under it, such as what the reader is in it. Pressed, it goes to the
+ * workspace's page, the chevron at its end, as it heads Settings' Workspace
+ * group.
  */
 export function WorkspaceRow({
   workspace,
-  role,
+  line,
   onPress,
   testId,
 }: {
   readonly workspace: SwitcherWorkspace;
-  /** The reader's role in it, in the panel's words. */
-  readonly role: string;
+  /** The line under its name: the reader's role in it, in the panel's words, or who invited them into it. */
+  readonly line: string;
   /** Where a press goes, such as the Workspace page from Settings' main list; a row with none takes no press. */
   readonly onPress?: (() => void) | undefined;
   readonly testId?: string | undefined;
@@ -491,7 +492,7 @@ export function WorkspaceRow({
     <HeadRow
       face={<WorkspaceTile workspace={workspace} size={faceSize} />}
       name={workspace.name}
-      line={role}
+      line={line}
       onPress={onPress}
       testId={testId}
     />

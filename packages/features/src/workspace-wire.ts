@@ -281,6 +281,13 @@ export const workspaceSchema = EffectSchema.Struct({
    * which the desktop reads as one it may offer to rename.
    */
   personal: EffectSchema.optionalKey(EffectSchema.Literal(true)),
+  /**
+   * Who invited the account into it, by the name they go by, which setup's
+   * card for a team joined says. Absent from a service before it, from a
+   * workspace the account was not invited into, and where the inviter is no
+   * longer a member of it.
+   */
+  invitedBy: EffectSchema.optionalKey(EffectSchema.Struct({ name: EffectSchema.String })),
   /** Each experiment its owners or admins chose for everyone in it, by key; one never chosen is absent, and off, and the key is absent where it chose none, and from a service before workspace experiments. */
   experiments: EffectSchema.optionalKey(EffectSchema.Array(workspaceExperimentSchema)),
 });

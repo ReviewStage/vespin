@@ -117,7 +117,7 @@ export default function SettingsScreen() {
             <ListSection>
               <WorkspaceRow
                 workspace={switcherWorkspace(chosen, false, photos)}
-                role={WORKSPACE_ROLE_WORDS[chosen.role]}
+                line={WORKSPACE_ROLE_WORDS[chosen.role]}
                 onPress={() => router.push(SETTINGS_ROUTE.WORKSPACE)}
                 testId="settings-workspace"
               />
