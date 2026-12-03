@@ -31,6 +31,7 @@ import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Result, Schema 
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
@@ -48,6 +49,7 @@ import { recordingHarness } from "../testing/native-harness-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { slackEventsApp } from "./slack-events-app.js";
+import { runSendSlackMessage } from "./slack-message-tool.js";
 import { SlackChoiceSchema } from "./thread-dms.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
@@ -120,8 +122,13 @@ function fakeSlack(
 
       case "conversations.open":
         return Effect.succeed({ ok: true, channel: { id: "D0001" } });
+      case "conversations.list":
+        return Effect.succeed({
+          ok: true,
+          channels: [{ id: "C0001", name: "feedback", is_member: true }],
+        });
       case "chat.postMessage":
-        return Effect.succeed({ ok: true, channel: "D0001", ts: postedTs });
+        return Effect.succeed({ ok: true, channel: args.channel ?? "D0001", ts: postedTs });
       default:
         return Effect.succeed({ ok: true });
     }
@@ -538,13 +545,15 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in a thread a Manager posted reaches it as the member's, in its chat, and its failed turn is said only in the thread whose message opened it",
+    "a reply in a thread a Manager posted reaches it as the member's, as a reply to its post in the one thread of its chat, and its failed turn is said only in the thread whose message opened it",
     () => {
       const calls: SlackCall[] = [];
 
       const bot = Layer.succeed(
         SlackBot,
-        slackBotOver(fakeSlack(calls, undefined, { "1700000003.000200": "1700000003.000100" })),
+        slackBotOver(
+          fakeSlack(calls, "1700000003.000100", { "1700000003.000200": "1700000003.000100" }),
+        ),
       );
 
       return Effect.gen(function* () {
@@ -561,14 +570,16 @@ it.layer(SUITE)("our Slack route", (it) => {
         const manager = yield* openManagerAgent(owner, workspaceId);
         const database = yield* Database;
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
-        yield* recordSlackAgentThread({
-          organizationId: workspaceId,
-          channelId: "C0001",
-          threadTs: "1700000003.000100",
-          agentId: manager.id,
-          userId: owner,
-          origin: SLACK_THREAD_ORIGIN.AGENT_POST,
-        });
+
+        // The Manager posts in a channel through its Slack tool, which keeps the thread for it.
+        const posted = yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
+          { text: "Pricing ships Friday.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        assert.equal(posted.status, "accepted");
+        const postedCalls = calls.length;
 
         yield* answer(
           bot,
@@ -595,17 +606,29 @@ it.layer(SUITE)("our Slack route", (it) => {
           sender: owner,
         });
         assert.deepEqual(
-          calls.filter((call) => call.method === "chat.postMessage"),
+          calls.slice(postedCalls).filter((call) => call.method === "chat.postMessage"),
           [],
         );
 
         const chat = yield* database
-          .select({ text: managerChatMessage.text, author: managerChatMessage.authorUserId })
+          .select({
+            id: managerChatMessage.id,
+            text: managerChatMessage.text,
+            author: managerChatMessage.authorUserId,
+            root: managerChatMessage.threadRoot,
+          })
           .from(managerChatMessage)
-          .where(eq(managerChatMessage.agentId, manager.id));
+          .where(eq(managerChatMessage.agentId, manager.id))
+          .orderBy(managerChatMessage.seq);
 
-        // Teammates on the Manager's page read the member's own words in its chat, never the frame around them.
-        assert.deepEqual(chat, [{ text: "where do we stand on pricing?", author: owner }]);
+        // Teammates on the Manager's page read its Slack post and the member's own words under it, as one thread, never the frame around them.
+        assert.deepEqual(
+          chat.map(({ text, author, root }) => ({ text, author, root })),
+          [
+            { text: "Pricing ships Friday.", author: null, root: null },
+            { text: "where do we stand on pricing?", author: owner, root: chat[0]?.id },
+          ],
+        );
 
         // The turn the member's Slack line opened, as the relay takes it, fails after a member wrote to the Manager in another thread, now its current one.
         const target = { userId: owner, conversationId: manager.conversationId };
@@ -621,9 +644,11 @@ it.layer(SUITE)("our Slack route", (it) => {
         });
 
         const notices = () =>
-          calls.flatMap((call) =>
-            call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
-          );
+          calls
+            .slice(postedCalls)
+            .flatMap((call) =>
+              call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
+            );
 
         yield* TestClock.adjust("1 minute");
         yield* recordSlackAgentThread({
