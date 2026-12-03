@@ -100,6 +100,13 @@ const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
 const STOP_CANCELED = "cancelled";
 
+/**
+ * How agy opens a line it writes as the agent's own words when its model
+ * call failed (a provider's quota or rate refusal, a key it refused), then
+ * ends the prompt as if the agent had answered.
+ */
+const EXECUTOR_ERROR = /(?:^|\n)⚠ agent executor error:/u;
+
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
   REJECT_ONCE: "reject_once",
@@ -193,6 +200,7 @@ const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
   toolCallId: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  content: Schema.optionalKey(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
 });
 
 const decodeSettings = Schema.decodeUnknownOption(
@@ -209,6 +217,8 @@ const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
 interface Heard {
   at: number;
   readonly calls: Set<string>;
+  /** The agent's words in this prompt so far, read for agy's own executor error. */
+  said: string;
 }
 
 interface Prompt {
@@ -402,7 +412,7 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const read = decodeHeardUpdate(update);
 
   if (Option.isNone(read)) return;
-  const { sessionUpdate, toolCallId, status } = read.value;
+  const { sessionUpdate, toolCallId, status, content } = read.value;
 
   if (
     sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK ||
@@ -410,6 +420,8 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   ) {
     heard.calls.clear();
   }
+
+  if (sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
 
   const isCall = sessionUpdate === UPDATE.TOOL_CALL || sessionUpdate === UPDATE.TOOL_CALL_UPDATE;
 
@@ -547,12 +559,26 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
   launch.modelId = modelId;
 });
 
+/**
+ * The error agy wrote as the agent's last words of the prompt, from its
+ * mark to the end; none where the agent ended on words of its own. Note
+ * that agy ends such a prompt as answered, so the turn would settle with the
+ * refusal as the agent's reply, and the service, which reads a provider's
+ * refusal off a failed end (`gemini-moments.ts`), would never see it.
+ */
+function executorErrorOf(said: string): string | undefined {
+  const at = said.search(EXECUTOR_ERROR);
+
+  return at === -1 ? undefined : said.slice(at).trim();
+}
+
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
   content: readonly Schema.Json[],
 ) {
   const { agent, sessionId, context, signals } = launch;
+  const { heard } = prompt;
 
   const answered = agent.request(ACP.PROMPT, { sessionId, prompt: [...content] }, undefined).pipe(
     Effect.matchEffect({
@@ -569,6 +595,8 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
         }
 
         const { stopReason, usage } = read.value;
+        // Note that a canceled prompt's words are let be, since the stop is the member's.
+        const refused = stopReason === STOP_CANCELED ? undefined : executorErrorOf(heard.said);
 
         return context.sink
           .emit({
@@ -579,7 +607,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
             ...(prompt.compact ? { compact: true } : undefined),
           })
           .pipe(
-            Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: undefined }),
+            Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: refused }),
           );
       },
       onFailure: (failure) =>
@@ -635,7 +663,8 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
 
   launch.instructionsDue = compact;
   launch.conversed = true;
-  const prompt: Prompt = { heard: { at: yield* monotonicMillis, calls: new Set() }, compact };
+  const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
+  const prompt: Prompt = { heard, compact };
   launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
   yield* follow(launch, prompt, [{ type: "text", text }, ...pictures]);
