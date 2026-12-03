@@ -2,9 +2,10 @@
 -- but left it nullable, so a service still running the code before it could write on; what such a service wrote
 -- since is backfilled here, first from the row's task, then, for a row shown on no task, from the agent it stands
 -- on. A row neither names (its task and its agent both gone, so no member could be told which workspace it was
--- of) is deleted, and then the column is NOT NULL. The page table's lock is taken first, under a short
--- lock_timeout of its own, letting it go and backing off holding nothing between attempts, so no write lands
--- between the backfill and the constraint.
+-- of) is deleted, and then the column is NOT NULL. The backfill checks its foreign key on "organization", so
+-- that table's SHARE ROW EXCLUSIVE lock is taken before the page table's own, in the order a workspace's delete
+-- cascades through them, and both first, under a short lock_timeout of their own, letting them go and backing
+-- off holding nothing between attempts, so no write lands between the backfill and the constraint.
 SET LOCAL statement_timeout = '150s';
 --> statement-breakpoint
 DO $$
@@ -16,6 +17,7 @@ BEGIN
 		attempt := attempt + 1;
 		BEGIN
 			PERFORM set_config('lock_timeout', least(100 * attempt, 500) || 'ms', true);
+			LOCK TABLE "organization" IN SHARE ROW EXCLUSIVE MODE;
 			LOCK TABLE "task_page_version" IN ACCESS EXCLUSIVE MODE;
 			RETURN;
 		EXCEPTION WHEN lock_not_available OR deadlock_detected THEN

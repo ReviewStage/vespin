@@ -7,6 +7,7 @@ import {
   createAgent,
   fillAgentTitle,
   readAgent,
+  readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import {
   claimAutomationRun,
@@ -1044,10 +1045,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
 });
 
 /** A Manager the account started in the workspace, on no task, its session recorded as the store hook records it. */
-async function managerOn(
-  userId: string,
-  workspaceId: string,
-): Promise<CallingAgent & { readonly id: string }> {
+async function managerOn(userId: string, workspaceId: string): Promise<CallingAgent> {
   const started = await database.run(
     createAgent(userId, {
       ...AGENT_CHOICE,
@@ -1067,7 +1065,7 @@ async function managerOn(
   const session = sessionId();
   assert.equal(await database.run(claimRuntimeSession(target, session, new Date(NOW))), true);
 
-  return { ...target, sessionId: session, id: started.value.agent.id };
+  return { ...target, sessionId: session };
 }
 
 test("start_agent from a Manager starts the agent as the member whose line opened its turn, and refuses one whose asker pays for none of the model rather than paying as the owner", async () => {
@@ -2234,7 +2232,10 @@ test("show_page from a Manager stands the page on the Manager and lands its link
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
-  const managerId = manager.id;
+
+  const managerId = Option.getOrThrow(
+    await database.run(readAgentOfConversation(owner, manager.conversationId)),
+  ).id;
 
   const agentSessions = await fakeCoderSessions(workspaceId);
   const call = await peerCaller(hostOf(), manager, agentSessions.services);

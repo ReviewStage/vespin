@@ -7,7 +7,7 @@ import { writePage } from "@repo/database/models/task-pages";
 import { createTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { getTestDB, joinWorkspace, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import {
   PAGE_OWNER,
   PAGE_SHOWER,
@@ -122,19 +122,7 @@ it.layer(getTestDB())("an agent's pages on no task over HTTP", (it) => {
           ),
         );
 
-        const manager = yield* createAgent(starter, {
-          taskId: null,
-          workspaceId: workspace,
-          descriptionSnapshot: null,
-          prompt: null,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
-
-        const managerId = Option.getOrThrow(manager).agent.id;
+        const managerId = (yield* openManagerAgent(starter, workspace)).id;
 
         const plan = Option.getOrThrow(
           yield* writePage(

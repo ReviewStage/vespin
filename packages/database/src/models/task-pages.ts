@@ -57,6 +57,13 @@ function ownedBy(owner: PageOwner): SQL {
   );
 }
 
+const HOME_LOCK = {
+  NONE: "none",
+  HELD: "held",
+} as const;
+
+type HomeLock = (typeof HOME_LOCK)[keyof typeof HOME_LOCK];
+
 const lockTask = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String, workspaceId: Schema.String }),
@@ -67,6 +74,31 @@ const lockTask = SqlSchema.findOneOption({
         .from(task)
         .where(reachableTask(userId, taskId))
         .for("update"),
+    ),
+});
+
+const findTask = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, workspaceId: Schema.String }),
+  execute: ({ userId, taskId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: task.id, workspaceId: task.organizationId })
+        .from(task)
+        .where(reachableTask(userId, taskId)),
+    ),
+});
+
+const lockAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ workspaceId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ workspaceId: agentTable.organizationId })
+        .from(agentTable)
+        .where(agentOfMemberWorkspace(userId, agentId))
+        .for("key share"),
     ),
 });
 
@@ -245,13 +277,22 @@ function columnsOf(home: PageOwner | null, shownBy: PageShower) {
     : { taskId: null, agentId: home.agentId };
 }
 
-function homeWorkspace(userId: string, home: PageOwner) {
-  return home.kind === PAGE_OWNER.TASK
-    ? Effect.map(
-        lockTask({ userId, taskId: home.taskId }),
-        Option.map((locked) => locked.workspaceId),
-      )
-    : readPagesAgentWorkspace(userId, home.agentId);
+function homeWorkspace(userId: string, home: PageOwner, lock: HomeLock) {
+  if (home.kind === PAGE_OWNER.AGENT) {
+    const read = lock === HOME_LOCK.HELD ? lockAgent : findAgentWorkspace;
+
+    return Effect.map(
+      read({ userId, agentId: home.agentId }),
+      Option.map((found) => found.workspaceId),
+    );
+  }
+
+  const read = lock === HOME_LOCK.HELD ? lockTask : findTask;
+
+  return Effect.map(
+    read({ userId, taskId: home.taskId }),
+    Option.map((found) => found.workspaceId),
+  );
 }
 
 interface NextVersion {
@@ -268,10 +309,8 @@ function nextVersionOf(userId: string, workspaceId: string, pageId: string) {
     if (Option.isNone(newest)) return Option.none<NextVersion>();
     const home = homeOf(newest.value);
 
-    if (home?.kind === PAGE_OWNER.TASK) {
-      const locked = yield* lockTask({ userId, taskId: home.taskId });
-
-      if (Option.isNone(locked)) return Option.none<NextVersion>();
+    if (home !== null && Option.isNone(yield* homeWorkspace(userId, home, HOME_LOCK.HELD))) {
+      return Option.none<NextVersion>();
     }
 
     return Option.some<NextVersion>({ version: newest.value.version + 1, home });
@@ -292,7 +331,8 @@ export function writePage(
     client.withTransaction(
       Effect.gen(function* () {
         const admitted = yield* Schema.decodeUnknownEffect(pageWriteSchema)(write);
-        const workspace = yield* homeWorkspace(userId, home);
+        const lock = admitted.pageId === undefined ? HOME_LOCK.HELD : HOME_LOCK.NONE;
+        const workspace = yield* homeWorkspace(userId, home, lock);
 
         if (Option.isNone(workspace)) return Option.none<WrittenPage>();
         const workspaceId = workspace.value;
