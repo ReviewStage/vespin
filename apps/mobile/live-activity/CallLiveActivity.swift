@@ -1,16 +1,3 @@
-// CallLiveActivity.swift -- a voice call into an agent in the Dynamic Island and on the Lock Screen, while the call stands: the agent's name, how long the call has run, what the agent does, the two mutes, and End call.
-//
-// One activity stands for the call (`CallActivityAttributes`), apart from
-// the agents' own (`AgentsLiveActivity.swift`): the phone starts it as Talk
-// connects, sets it as the call changes, and ends it with the call, so
-// nothing about it waits on the service. The compact presentation wears the
-// call's waveform and its timer; the minimal one the waveform alone. The
-// expanded one and the Lock Screen add the agent's name, its line, and the
-// call's presses (`CallPressIntent`), drawn as the panel's call card draws
-// them: each mute struck through while on, End call in the danger red. A
-// tap anywhere else opens the call's agent. Every presentation has a
-// preview at the end of the file.
-
 import ActivityKit
 import AppIntents
 import SwiftUI
@@ -47,7 +34,6 @@ struct CallLiveActivity: Widget {
   }
 }
 
-/// The Lock Screen's call: the agent and its line beside the presses.
 struct CallContentView: View {
   let agentId: String
   let state: CallActivityAttributes.ContentState
@@ -61,7 +47,6 @@ struct CallContentView: View {
   }
 }
 
-/// The agent's name over the call's line, in the words the app hands it.
 struct CallTitle: View {
   let state: CallActivityAttributes.ContentState
 
@@ -80,7 +65,6 @@ struct CallTitle: View {
   }
 }
 
-/// How long the call has run since its session started; an ellipsis while it connects.
 struct CallElapsed: View {
   let state: CallActivityAttributes.ContentState
 
@@ -97,9 +81,7 @@ struct CallElapsed: View {
   }
 }
 
-/// The call's presses in the panel's order: the speaker's mute, the microphone's, and End call.
 struct CallPresses: View {
-  /// The agent the activity shows, which every press names.
   let agentId: String
   let state: CallActivityAttributes.ContentState
 
@@ -129,7 +111,6 @@ struct CallPresses: View {
   }
 }
 
-/// One mute: quiet while off, lit in gray while on, its glyph struck through, as the panel's mute stands.
 struct CallPressButton: View {
   let intent: CallPressIntent
   let symbol: String
@@ -148,14 +129,9 @@ struct CallPressButton: View {
   }
 }
 
-// MARK: - The state as drawn
-
 extension CallActivityAttributes {
-  /// The call's agent's page in the app.
   var opens: URL { AgentsActivityAttributes.ContentState.route(agent: agentId) }
 }
-
-// MARK: - Previews
 
 extension CallActivityAttributes {
   fileprivate static let preview = Self(agentId: "a1")

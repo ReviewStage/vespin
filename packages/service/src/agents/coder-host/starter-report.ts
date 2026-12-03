@@ -1,23 +1,3 @@
-/**
- * starter-report.ts -- a started agent's failed turn told to the agent that started it, as its turn settles.
- *
- * An agent another coding agent started (`agent.started_by_agent_id`)
- * messages its starter itself when it finishes or needs it; one whose turn
- * fails cannot, and would leave its starter waiting on a message that never
- * comes. So the store writer's settle of a coding agent's failed turn
- * (`@repo/database/models/writer`'s `SettledTurnListener`) hands the turn's
- * final words to the starter here, as a message from the agent
- * (`agent-message.ts`): under the agent's own name, opening on who sent it
- * and why its turn failed. A turn completed or stopped sends nothing, and
- * one that said nothing hands its failure alone. The words are cut to fit
- * one message.
- *
- * The line goes under the turn's own id as its key, so a settle heard again
- * sends nothing twice (`steerAgent`'s repeat); one the service could not
- * send is logged and not tried again, since the starter reads the agent
- * itself (`read_agent`). A starter archived or gone is told by no one.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
@@ -41,19 +21,14 @@ import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
-/** The room the head takes of a message's words, which the final words leave free. */
 const REPORT_HEAD_ROOM_CHARS = 500;
 
-/** The most characters of the agent's final words the line carries; longer ones are cut. */
 const REPORT_WORDS_CHARS = MAX_MESSAGE_WORDS_CHARS - REPORT_HEAD_ROOM_CHARS;
 
-/** What the cut end of the final words says. */
 const CUT_MARK = "… (cut to fit; read_agent reads the rest)";
 
-/** What the line says of a turn that ended in words of its own. */
 const NO_WORDS = "(it said nothing)";
 
-/** A turn's final words, whole: the last text its journal holds; none where it said nothing. */
 export function lastSaid(journal: StoredUIMessage): string | undefined {
   return journal.parts
     .flatMap((part) =>
@@ -62,7 +37,6 @@ export function lastSaid(journal: StoredUIMessage): string | undefined {
     .at(-1);
 }
 
-/** The agent's final words: the last text its turn's journal holds, cut to fit; none where it said nothing. */
 function finalWords(journal: StoredUIMessage): string | undefined {
   const last = lastSaid(journal);
 
@@ -73,9 +47,7 @@ function finalWords(journal: StoredUIMessage): string | undefined {
     : last;
 }
 
-/** How the failed turn ended, in the head's words. */
 function ended(turn: SettledAgentTurn): string {
-  // A turn its plan's usage limit stopped is said so, not as a failure word.
   if (turn.failure === TURN_FAILURE.PLAN_LIMIT) {
     return `was stopped: ${agentFailureWords(AGENT_FAILURE.PLAN_LIMIT, undefined)}`;
   }
@@ -83,20 +55,12 @@ function ended(turn: SettledAgentTurn): string {
   return `failed its turn${turn.failure === null ? "" : ` (${turn.failure})`}`;
 }
 
-/** The line the starter receives: who it is from and how its turn failed, and its final words. */
 function reportLine(mention: string, turn: SettledAgentTurn, words: string | undefined): string {
   const head = `${AGENT_MESSAGE_LEAD} · ${mention}, an agent you started, ${ended(turn)}. Its final message:`;
 
   return [head, words ?? NO_WORDS].join("\n\n");
 }
 
-/**
- * The starter the agent reports to: the agent that started it, where it
- * stands unarchived in the agent's own workspace; none otherwise. Note that
- * a starter of another workspace is none, because a task moved out of the
- * workspace its Manager stands in takes its agents along, and their words
- * go no further than the workspace they stand in now.
- */
 const starterOf = (agent: Agent) =>
   Effect.gen(function* () {
     if (agent.startedByAgentId === null) return Option.none<Agent>();
@@ -108,13 +72,6 @@ const starterOf = (agent: Agent) =>
     );
   });
 
-/**
- * Hands a failed turn's final message to the agent's starter, as the
- * header says, or nothing where the turn did not fail or the agent has
- * none to tell; a failure to
- * send is logged by its kind alone, never answered, so nothing of the agent
- * or its member rides the log line.
- */
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,

@@ -39,6 +39,10 @@ export const HOSTED_SERVICE_PATH = {
   ACCOUNT_INTEGRATIONS_SETTLE: "/api/account/integrations/settle",
   ACCOUNT_INTEGRATIONS_GITHUB: "/api/account/integrations/github",
   ACCOUNT_INTEGRATIONS_CONNECTED: "/api/account/integrations/connected",
+  /** The member's own MCP servers: listed (GET), or one added once it answered with its tools (POST). `custom-mcp-wire.ts` declares both. */
+  ACCOUNT_CUSTOM_MCP_SERVERS: "/api/account/custom-mcp-servers",
+  /** One of the member's own MCP servers removed, by its name (POST), answering the servers as they then stand. */
+  ACCOUNT_CUSTOM_MCP_SERVERS_DELETE: "/api/account/custom-mcp-servers/delete",
   INBOX: "/api/inbox",
   INBOX_READ: "/api/inbox/read",
   LIVE_INBOX: "/api/live/inbox",

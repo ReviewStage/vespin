@@ -1,17 +1,3 @@
-/**
- * recorded-session.ts -- the conversation row's session, read, claimed, and locked over the store alone.
- *
- * The statements over a conversation's record that a handover to its runtime
- * needs: the session it runs in, where one has been recorded, and the
- * forward-only claim of a session for it.
- *
- * Who reaches a conversation is decided here too, for the same bundle: the
- * account that opened it, and every member of the workspace of the coding
- * agent that names it, or that names its parent, one hop up, which is a
- * subagent's session. The row's own `user_id` stays the opener's, the
- * address every message, turn, and ask of it is written under.
- */
-
 import {
   and,
   eq,
@@ -49,25 +35,9 @@ const ClaimSchema = Schema.Struct({
   now: Schema.Date,
 });
 
-/**
- * What a minted session id ends with (`runner-sessions.ts`'s `sessionIdOf`):
- * the instant it was minted in fixed-width hex, captured, then a UUID. The
- * harness's prefix before it is left out, since it names the harness and
- * says nothing of when, and every prefix ever minted under (`luke-claude-code-`,
- * `claude-code-`, `codex-`, …) ends the same way.
- */
 const MINTED_AT_PATTERN =
   "([0-9a-f]{12})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
-/**
- * A session id's place in the order a conversation's record moves forward
- * in: the instant it was minted, then the id itself, which breaks a tie the
- * same way every time. Note that an id carrying no instant, as the retired
- * runtime's did, reads as minted before every id that does, so it never
- * wins over a minted session and never keeps one from claiming; among
- * themselves such ids keep their text's order. Both are compared bytewise,
- * whatever the database's collation.
- */
 function sessionOrder(id: SQL): SQL {
   return sql`(coalesce(substring(${id} from ${MINTED_AT_PATTERN}::text), '') collate "C", ${id} collate "C")`;
 }
@@ -86,7 +56,6 @@ const findStandingSession = SqlSchema.findOneOption({
     ),
 });
 
-/** The condition that a coding agent, whichever workspace holds it, names this conversation as its own. */
 function namedByWork(conversationId: SQLWrapper): SQL {
   return exists(
     queryBuilder
@@ -96,7 +65,6 @@ function namedByWork(conversationId: SQLWrapper): SQL {
   );
 }
 
-/** The condition that a coding agent the account reaches through its workspace names this conversation as its own. */
 function namedByReachableWork(userId: string, conversationId: SQLWrapper): SQL {
   return exists(
     queryBuilder
@@ -106,19 +74,6 @@ function namedByReachableWork(userId: string, conversationId: SQLWrapper): SQL {
   );
 }
 
-/**
- * The condition that the account reaches the conversation row a
- * statement reads: the conversation, or the one it was delegated
- * from, is a coding agent's in a workspace the account is a member of; or
- * it is the account's own and no agent names it or its parent. Note that a
- * conversation an agent names is reached through the workspace alone, even
- * by the member who opened it, because a member who leaves the workspace
- * leaves its agents' conversations with it. The per-task assistant's
- * conversation, and every worker's delegated from one, is reached by no
- * one: the migration that dropped its data stamped each of them deleted
- * (`20261021105816_per_task_luke_data_drop`), and the purge that followed
- * took them.
- */
 function reachableConversation(userId: string): SQL | undefined {
   return or(
     and(
@@ -202,7 +157,6 @@ const StandingSessionRowSchema = Schema.Struct({
 
 const findStandingSessions = SqlSchema.findAll({
   Request: Schema.Struct({
-    /** The account whose conversations are read; null for conversations a caller's gate already read. */
     userId: Schema.NullOr(Schema.String),
     conversationIds: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
@@ -225,14 +179,8 @@ const findStandingSessions = SqlSchema.findAll({
     ),
 });
 
-/** A runtime session a standing conversation of the account runs in, and the kind of conversation. */
 export type StandingSession = typeof StandingSessionRowSchema.Type;
 
-/**
- * The runtime sessions the account's standing conversations run in: every one
- * of them, or those of the conversations named. A cleared conversation is
- * left out.
- */
 export function standingSessionsOf(
   userId: string,
   conversationIds?: readonly string[],
@@ -245,11 +193,6 @@ export function standingSessionsOf(
   });
 }
 
-/**
- * The runtime sessions the standing conversations named run in, whichever
- * member opened each: only for ids a gate already read, such as a shared
- * task's agents' conversations as its delete gathers them.
- */
 export function standingSessionsNamed(
   conversationIds: readonly string[],
 ): Effect.Effect<readonly StandingSession[], StoreFailure, DatabaseServices> {
@@ -258,7 +201,6 @@ export function standingSessionsNamed(
   return findStandingSessions({ userId: null, conversationIds });
 }
 
-/** The runtime session the account's own standing conversation runs in, where one has been recorded; a cleared or foreign conversation records none. */
 export function recordedRuntimeSession(
   target: ConversationTarget,
 ): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
@@ -267,11 +209,6 @@ export function recordedRuntimeSession(
   );
 }
 
-/**
- * The runtime of the conversation the account reaches that records this
- * session, where one does and names a runtime: none for a session no such
- * conversation records, and for a conversation from before the column.
- */
 export function recordedSessionRuntime(
   userId: string,
   runtimeSessionId: string,
@@ -281,7 +218,6 @@ export function recordedSessionRuntime(
   );
 }
 
-/** Whether a conversation stands and the account reaches it: its own, or its workspace's work. */
 export function conversationReachableBy(
   userId: string,
   conversationId: string,
@@ -289,13 +225,6 @@ export function conversationReachableBy(
   return Effect.map(findReachableConversation({ userId, conversationId }), Option.isSome);
 }
 
-/**
- * Claims the conversation for the runtime session now starting, only forward:
- * the row takes the id when it records none or one minted before it
- * (`sessionOrder`), whatever harness prefix either begins with, and a start
- * replayed for a session the conversation has since rotated away from
- * changes nothing. Answers whether the row now records this session.
- */
 export const claimRuntimeSession = /* @__PURE__ */ Effect.fn("web/claimRuntimeSession")(function* (
   target: ConversationTarget,
   runtimeSessionId: string,

@@ -22,35 +22,8 @@ import {
 } from "../server/function-layout.js";
 import { agentImageContext, shippedBesideFunctions } from "./agent-image.js";
 
-/**
- * Bundles the functions the routes under `server/routes/` and the hosted
- * oRPC route are grouped into,
- * each a plain ESM file under `dist-functions/`, so Vercel's builder finds JavaScript
- * and only traces dependencies. Handed TypeScript, the builder runs its own
- * compiler over each function's whole import graph separately — thirty-odd
- * passes over the same sixteen workspace packages, most of a deploy's build
- * time, under compiler options that are not this repository's.
- *
- * Each bundle is emitted whole into a `.func` of the Build Output tree
- * (`server/build-output.ts`), which is what Vercel deploys; nothing under
- * `api/` is committed, so Vercel's zero-config pass has nothing to build
- * beside it.
- *
- * Workspace packages and declared dependencies alike are inlined, since a
- * `.func` carries only what is under it. Anything that still resolved
- * external and is neither a Node builtin nor a named exception is a module
- * the function would fail to load, so the build refuses it here instead.
- */
 const WEB = join(import.meta.dirname, "..");
 
-/**
- * The module that reads the agents' image reference beside a function's
- * entry. Every function whose bundle reaches it ships the reference, the
- * image's digest without the runner's unit, and the runner's unit in its
- * `.func`, the reference computed here as CI computes the tag it pushes the image under
- * (`agent-image.ts`), and a build without every file of the runner's unit the image
- * carries fails here rather than deploy a launch that names no image.
- */
 const AGENT_IMAGE_READER = join(
   WEB,
   "..",
@@ -63,20 +36,10 @@ const AGENT_IMAGE_READER = join(
   "agent-image.ts",
 );
 
-/** Where `vite build` and `prerender.ts` leave the site, copied whole under the output's `static/`. */
 const SITE_DIRECTORY = "dist";
 
-/**
- * How many functions one esbuild call bundles. Each bundle inlines most of
- * the service, and esbuild holds every bundle of a call, with its source
- * map, in its heap until the call ends: one call over every function peaked
- * at 6.7 GB on its own and 7.6 GB with the Sentry upload reading the maps
- * back, which Vercel's 8 GB build machine OOM-killed on and off. Three a call
- * peaks under 4 GB, for a few seconds more of parsing.
- */
 const BUNDLES_PER_BUILD = 3;
 
-/** The metafiles of several builds as one, each output and input once; the builds share their inputs, never an output. */
 function mergedMetafile(metafiles: readonly Metafile[]): Metafile {
   return {
     inputs: Object.assign({}, ...metafiles.map((metafile) => metafile.inputs)),
@@ -84,19 +47,6 @@ function mergedMetafile(metafiles: readonly Metafile[]): Metafile {
   };
 }
 
-/**
- * The bundles' source maps, uploaded to Sentry's `vespin-web` project so a
- * function's stack traces and profiles name the source under `packages/`.
- * Only a production build that holds `SENTRY_AUTH_TOKEN` (set by Sentry's
- * Vercel integration) uploads, since writing and uploading the maps costs
- * the build time a Preview need not pay. The maps are written beside the
- * bundles under `dist-functions/`, matched to them by the debug ID the plugin
- * writes into each, filed under the release the plugin reads from
- * `VERCEL_GIT_COMMIT_SHA` as the SDK does (`@repo/service/observability/sentry`),
- * and deleted after the upload; none reaches a `.func`, which is handed each
- * bundle's contents alone.
- * A refused upload only warns, so Sentry being down never fails a deploy.
- */
 function withSentrySourceMaps(options: BuildOptions): BuildOptions {
   const authToken = process.env.SENTRY_AUTH_TOKEN;
 
@@ -104,11 +54,8 @@ function withSentrySourceMaps(options: BuildOptions): BuildOptions {
 
   return {
     ...options,
-    // Sentry's guide asks for "hidden" maps; esbuild spells that `external`, a map named by no comment in the bundle.
     sourcemap: "external",
     plugins: [
-      // Note that Sentry's plugin goes first, because it gives a bundle its debug ID by wrapping
-      // its entry point, which the dispatcher's plugin would otherwise resolve before it sees it.
       sentryEsbuildPlugin({
         org: "stage-review",
         project: "vespin-web",
@@ -131,12 +78,10 @@ const agentImage = shippedBesideFunctions(await agentImageContext());
 
 const task = await functionBundlePlan(WEB);
 
-// Emptied first, so a bundle an earlier plan emitted can never sit beside the shipping ones and be read as one of them.
 await rm(join(WEB, FUNCTION_BUNDLE_DIRECTORY), { recursive: true, force: true });
 
 const metafiles: Metafile[] = [];
 
-// Note that we build the batches one after another, because building them at once would hold every bundle in memory again.
 for (let start = 0; start < task.options.entryPoints.length; start += BUNDLES_PER_BUILD) {
   const entryPoints = task.options.entryPoints.slice(start, start + BUNDLES_PER_BUILD);
 
@@ -159,7 +104,6 @@ if (undeclared.length > 0) {
   );
 }
 
-// A route that reaches the local server's own routes would carry a session for anyone into the deploy.
 const localOnly = localOnlyReach(metafile, WEB);
 
 if (localOnly.length > 0) {
@@ -174,7 +118,6 @@ const shipsImage = new Set(
   [...bundlesReaching(metafile, WEB, AGENT_IMAGE_READER)].map((path) => join(WEB, path)),
 );
 
-// The profiler's native binary ships beside every bundle that requires it, since no bundle can carry it.
 const profilerBinary = await profilerBinaryFiles(metafile, WEB);
 
 const durationOf = new Map(

@@ -5,7 +5,6 @@ import { GITHUB_ACCESS, type GitHubAccess } from "@repo/features/github-reposito
 import { eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-/** The kind of row a reach is asked of: the agent's own id admits an agent row, and its own task's id a task row. */
 export const REACHED_ROW = {
   AGENT: "agent",
   TASK: "task",
@@ -32,7 +31,6 @@ export interface GitHubReached {
   readonly repository: string | null;
 }
 
-/** A task's or an agent's row as a statement reads it: the columns of `GitHubReached`, each a column or an alias's. */
 export interface GitHubReachedColumns {
   readonly kind: ReachedRow;
   readonly id: SQLWrapper;
@@ -51,7 +49,6 @@ function tokenScopeOf(row: Omit<GitHubReached, "kind" | "id">): TokenScope | und
   return { ownerId, repository: repository.toLowerCase() };
 }
 
-/** The id of the reach's own row of this kind, which it always answers: its agent, or its task where it stands on one. */
 function ownIdOf(reach: AnswerReach, kind: ReachedRow): string | null {
   return kind === REACHED_ROW.AGENT ? reach.ownAgentId : reach.ownTaskId;
 }
@@ -92,13 +89,6 @@ export function answers(reach: AnswerReach | undefined, row: GitHubReached): boo
   );
 }
 
-/**
- * `answers` as SQL, over the row a statement reads, for a store that keeps
- * to the reach before it bounds its rows: the same three ways in, stated
- * alike. A row with no owner or no repository reads as null rather than
- * false, which a statement's filter takes as false, as `tokenScopeOf` does.
- * There is no SQL for no reach: a statement without one keeps every row.
- */
 export function answersWhere(reach: AnswerReach, row: GitHubReachedColumns): SQL {
   const { scope } = reach;
   const ownId = ownIdOf(reach, row.kind);

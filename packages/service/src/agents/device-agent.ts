@@ -37,7 +37,6 @@ const DEVICE_AGENT_SERVICE = {
   EXPIRY: Duration.hours(26),
 } as const;
 
-/** How a lost runner's exit is reported where its Mac said no exit code, as the sweep reports a Mac's. */
 const DEVICE_EXIT_UNKNOWN = "device";
 
 type DeviceAgentEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -189,7 +188,6 @@ export function settledDeviceAgentLine(
       failure,
     );
 
-    // A runner lost mid-turn is reported as the sweep reports one, since this settle ends its turns before the sweep could.
     if (failure === TURN_FAILURE.RUNNER_LOST) {
       yield* reportedLostTurns(
         agent.value,

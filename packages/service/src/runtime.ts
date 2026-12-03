@@ -35,6 +35,7 @@ import { apnsSenderFromEnvironment } from "./push/apns.js";
 import { apnsHttp2Transport } from "./push/apns-http2.js";
 import { slackAppFromEnvironment } from "./slack/slack-app.js";
 import { slackBotFromEnvironment } from "./slack/slack-bot.js";
+import { slackInboundFromEnvironment } from "./slack/slack-events-app.js";
 import { blobStoreFromEnvironment } from "./storage/blob-store.js";
 import { syncFromEnvironment } from "./sync/hub.js";
 import { sentryAppFromEnvironment } from "./triggers/sentry/sentry-app-config.js";
@@ -110,6 +111,7 @@ export const webServices = Layer.mergeAll(
   workspaceDriveBuildsFromEnvironment,
   managerDriveFillLayer,
   githubDeliveryReadsFromEnvironment,
+  slackInboundFromEnvironment,
   voiceCallLeasesFromEnvironment,
   modelCatalogLayer.pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, hostedEnvironment))),
   cursorModelCatalogLayer.pipe(

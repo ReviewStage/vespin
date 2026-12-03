@@ -16,17 +16,6 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * settings-dialog.tsx -- a Manager's settings in a dialog, its sections
- * listed down the card's start and the one chosen beside them, each of its
- * rows saving itself, and Automations an empty state filling the room under
- * its title as a settings page's does; and the same dialog while its section's rows are read,
- * its list whole and placeholder sections in the section's place. At a
- * phone's width each opens on its list, and a section pressed there stands in
- * the list's room under the way back to it.
- */
-
-/** The sections a Manager's settings hold. */
 const SECTION = {
   GENERAL: "general",
   PEOPLE: "people",
@@ -43,7 +32,6 @@ const SECTIONS: readonly SettingsDialogSection<Section>[] = [
   { id: SECTION.MEMORY, title: "Memory", icon: <GLYPH.MEMORY /> },
 ];
 
-/** A switch that keeps its own state, named for its row. */
 function HeldSwitch({
   label,
   on: initial,
@@ -58,7 +46,6 @@ function HeldSwitch({
   return <Switch checked={on} label={label} describedBy={describedBy} onChange={setOn} />;
 }
 
-/** A row ending in a switch of its own. */
 function SwitchRow({
   label,
   description,
@@ -75,14 +62,12 @@ function SwitchRow({
   );
 }
 
-/** A row ending in a value it names. */
 function ValueRow({ label, value }: { label: string; value: string }): React.JSX.Element {
   return (
     <SettingsRow label={label}>{() => <SettingsRowValue>{value}</SettingsRowValue>}</SettingsRow>
   );
 }
 
-/** The section `section`, as its own `SettingsSection`s. */
 function SectionBody({ section }: { section: Section }): React.JSX.Element {
   switch (section) {
     case SECTION.GENERAL:
@@ -137,7 +122,6 @@ function SectionBody({ section }: { section: Section }): React.JSX.Element {
   }
 }
 
-/** A Manager's settings, opened from its button on General. */
 function LoadedDialog(): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<Section>(SECTION.GENERAL);

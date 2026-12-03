@@ -72,6 +72,7 @@ const DECLARED_TABLES = [
   "claude_session_mark_backfill",
   "claude_session_mark_scan",
   "conversations",
+  "custom_mcp_server",
   "device",
   "device_agent_line",
   "device_agent_request",

@@ -1178,8 +1178,6 @@ function TaskThreadCard({
   const task = holderTask(holder);
   const place = useItemPlace(holder, tasks);
   const inboxes = useContext(ItemInboxesContext);
-  const faded = useKeptCard(entry.key);
-  const fresh = useFreshReplies(entry.key);
   usePlaceName(entry.key, place);
 
   const drafted: ItemDrafted =
@@ -1218,9 +1216,6 @@ function TaskThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, removeDue)}
-      faded={faded}
-      fresh={fresh?.count}
-      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         <TaskThread
@@ -1520,7 +1515,6 @@ function ManagerThreadCard({
   const readerId = tasks.me;
   const now = useMinute();
   const current = useCurrentCard(entry.key);
-  const faded = useKeptCard(entry.key);
   const chat = useQuery(managerChatQuery(near ? entry.thread.agentId : undefined)).data;
 
   const read = useMemo(
@@ -1714,9 +1708,6 @@ function ManagerThreadCard({
       unread={entry.unread}
       need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
       reminder={feedReminderMark(entry, onRemoveDue)}
-      faded={faded}
-      fresh={fresh?.count}
-      freshMore={fresh?.more}
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
@@ -1739,7 +1730,6 @@ function AgentFailedCard({
   const { tasks, agents, acts } = doors;
   const { agent } = entry;
   const current = useCurrentCard(entry.key);
-  const faded = useKeptCard(entry.key);
   const task = useNamedTask(agent.taskId ?? undefined, tasks.typedNames);
   const label = agentName(agent, agents.models);
   usePlaceName(entry.key, task?.name ?? label);
@@ -1776,7 +1766,6 @@ function AgentFailedCard({
       onOpenPlace={open}
       unread={entry.unread}
       current={current}
-      faded={faded}
     >
       <FeedMessage
         messageId={agent.id}
@@ -2032,15 +2021,6 @@ const NO_CURRENT_CARD: CurrentCard = {
 const CurrentCardContext = createContext<CurrentCard>(NO_CURRENT_CARD);
 
 const KeysAsideContext = createContext(false);
-
-const NO_KEPT_CARDS: ReadonlySet<string> = new Set();
-
-// Note that the cards the Inbox keeps only because it laid them so, read or answered since, are told apart here rather than on each card's entry, so a card the reader reads redraws itself alone.
-const KeptCardsContext = createContext<ReadonlySet<string>>(NO_KEPT_CARDS);
-
-function useKeptCard(key: string): boolean {
-  return useContext(KeptCardsContext).has(key);
-}
 
 const NO_FRESH: ReadonlyMap<string, FeedFresh> = new Map();
 
@@ -2854,22 +2834,20 @@ function OpenedFeed({
                     <ShownRepliesContext.Provider value={shownReplies}>
                       <CurrentCardContext.Provider value={triage.current}>
                         <KeysAsideContext.Provider value={keysAside}>
-                          <KeptCardsContext.Provider value={inbox ? laidOut.kept : NO_KEPT_CARDS}>
-                            <FreshRepliesContext.Provider value={fresh}>
-                              <PlaceNamesContext.Provider value={placeNamed}>
-                                {inbox ? (
-                                  <InboxSections
-                                    drawn={drawn}
-                                    needsYou={laidOut.needsYou}
-                                    fresh={laidOut.fresh}
-                                    slot={slot}
-                                  />
-                                ) : (
-                                  <FeedCards>{drawn.map(slot)}</FeedCards>
-                                )}
-                              </PlaceNamesContext.Provider>
-                            </FreshRepliesContext.Provider>
-                          </KeptCardsContext.Provider>
+                          <FreshRepliesContext.Provider value={fresh}>
+                            <PlaceNamesContext.Provider value={placeNamed}>
+                              {inbox ? (
+                                <InboxSections
+                                  drawn={drawn}
+                                  needsYou={laidOut.needsYou}
+                                  fresh={laidOut.fresh}
+                                  slot={slot}
+                                />
+                              ) : (
+                                <FeedCards>{drawn.map(slot)}</FeedCards>
+                              )}
+                            </PlaceNamesContext.Provider>
+                          </FreshRepliesContext.Provider>
                         </KeysAsideContext.Provider>
                       </CurrentCardContext.Provider>
                     </ShownRepliesContext.Provider>

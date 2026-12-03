@@ -1,64 +1,37 @@
-/**
- * slack-events-app.ts -- our Slack bot's one inbound route: the events Slack sends, and a press of an ask's button in a member's DM, which answers the ask as the member would in the app.
- *
- * Slack sends every request for our own Slack app, events and interactivity
- * alike, to this one path, signed with the app's signing secret
- * (`SLACK_APP_SIGNING_SECRET`): `X-Slack-Signature` is `v0=` and the
- * HMAC-SHA256 of `v0:<timestamp>:<raw body>`, its timestamp the
- * `X-Slack-Request-Timestamp` header, as Slack's "Verifying requests from
- * Slack" lays out. Nothing of a request is read past its bounded bytes
- * before that signature holds, compared in constant time, and its
- * timestamp stands within five minutes of our clock, so a request
- * replayed later is refused; a deployment missing the secret answers
- * unavailable and reads nothing.
- * Interactivity arrives form-encoded, its JSON under `payload`; an event
- * arrives as JSON: Slack's URL check is answered, an uninstall of the app
- * from a team, or a revoke of its bot token there, deletes the installation
- * of every workspace connected to that team, and with it its token and its
- * members' Slack ids, and a message a member addressed to the bot, a mention
- * or a direct message, is acknowledged and acted on once the answer has left
- * (`slack-agent-starts.ts`), as is a member's 👍 or 👎 on a message the bot
- * posted in an agent's thread (`slack-reactions.ts`); every other event is
- * acknowledged unread.
- *
- * A press (`block_actions`) is acknowledged at once with an empty answer,
- * because Slack asks for one within its three seconds. It is acted on once
- * the answer has left, and a failure is logged by its kind alone.
- *
- * A press is read for its button's value (`SlackChoice`, `thread-dms.ts`),
- * which names the item and the message whose ask it answers. An option's
- * button names the option. A do ask's button names its answer, and Mark done
- * ticks every step. A Submit names no option and is answered with the
- * checkboxes the press's state holds ticked, each found back by its place
- * among the ask's options. A press with none of these, the Open button's and
- * a tick of a checkbox among them, is acknowledged and nothing else.
- *
- * The presser is found back as the workspace member the bot's lookups kept
- * under that Slack user, or one whose own Slack account is that user, in the
- * team the item's workspace connected (`SlackWorkspaceBot.memberOf`). The ask
- * is answered as that member (`answerAsMember`) under the button's action id,
- * so a press Slack sends again is the answer already taken. The answer taken
- * is handed to the agent as its "Thread answer", and the DM is rewritten to
- * say the option chosen. A press on an ask already settled rewrites the DM to
- * say where it stands.
- *
- * Of a request nothing is logged but a fixed line: its kind as it is heard,
- * and a refused signature.
- */
-
 import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
 import { causeKind } from "@repo/runtime/effect";
-import { EXCESS_KEYS, HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
+import {
+  EXCESS_KEYS,
+  HTTP_METHOD,
+  type UnparsedWireValue,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Config, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { send } from "@vercel/queue";
+import {
+  Clock,
+  Config,
+  ConfigProvider,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { presentSecret } from "../environment.js";
 import { afterResponse } from "../http/after-response.js";
+import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   HOSTED_REFUSAL,
+  HOSTED_REFUSAL_STATUS,
   type HostedRefusal,
   hostedJsonResponse,
   hostedNotFoundRoute,
@@ -69,11 +42,13 @@ import {
 } from "../http/http-effect.js";
 import { answerAsMember } from "../inbox/inbox-procedures.js";
 import { INBOX_ASK_ANSWER, readInboxItem } from "../inbox/inbox-store.js";
+import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { ANY_METHOD } from "../route.js";
 import { hmacVerifier } from "../triggers/trigger-source.js";
-import { actOnSlackEvent } from "./slack-agent-starts.js";
+import { slackEventInbound } from "./slack-agent-starts.js";
 import { SlackBot, type SlackMessage } from "./slack-bot.js";
-import { actOnSlackReaction } from "./slack-reactions.js";
+import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
+import { slackReactionInbound } from "./slack-reactions.js";
 import {
   chosenLine,
   doneLine,
@@ -85,22 +60,16 @@ import {
   settledLine,
 } from "./thread-dms.js";
 
-/** The path Slack sends our app's events and interactivity to, under the deployment's origin. */
 const SLACK_EVENTS_PATH = "/api/slack/events";
 
-/** Slack caps an interaction's payload far below this; bounded all the same before anything is read. */
 const MAXIMUM_REQUEST_BYTES = 1024 * 1024;
 
-/** The form field interactivity carries its JSON under. */
 const INTERACTION_FIELD = "payload";
 
-/** The content type interactivity arrives as. */
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 
-/** The variable the secret Slack signs our app's requests with is read from. */
 const SLACK_APP_ENVIRONMENT = { SIGNING_SECRET: "SLACK_APP_SIGNING_SECRET" } as const;
 
-/** Slack's request signature: its headers, the version it is made under, and how far its timestamp may stand from our clock. */
 const SLACK_SIGNATURE = {
   HEADER: "x-slack-signature",
   TIMESTAMP_HEADER: "x-slack-request-timestamp",
@@ -108,26 +77,21 @@ const SLACK_SIGNATURE = {
   FRESH: Duration.minutes(5),
 } as const;
 
-/** A timestamp as Slack writes it: whole seconds since the epoch. */
 const UNIX_SECONDS = /^\d{1,12}$/u;
 
-/** The kinds of request read: a press of a button, Slack's check of the URL, and an event. */
 const SLACK_REQUEST_TYPE = {
   BLOCK_ACTIONS: "block_actions",
   URL_VERIFICATION: "url_verification",
   EVENT_CALLBACK: "event_callback",
 } as const;
 
-/** The events that end our app's hold on a team: its uninstall, and a revoke of its tokens there. */
 const SLACK_LIFECYCLE_EVENT = {
   APP_UNINSTALLED: "app_uninstalled",
   TOKENS_REVOKED: "tokens_revoked",
 } as const;
 
-/** The header Slack marks its retry of an event with, which is dropped, since the first delivery was acted on. */
 const SLACK_RETRY_HEADER = "x-slack-retry-num";
 
-/** A press as far as it is read: who pressed, in which team, the DM it was in, the buttons' action ids and values, and the checkboxes ticked in that DM. */
 const BlockActionsSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.BLOCK_ACTIONS),
   user: Schema.Struct({ id: Schema.String, team_id: Schema.optionalKey(Schema.String) }),
@@ -160,17 +124,11 @@ const BlockActionsSchema = Schema.Struct({
 
 type BlockActions = typeof BlockActionsSchema.Type;
 
-/** Slack's check of the URL as far as it is read: the words it wants back. */
 const UrlVerificationSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.URL_VERIFICATION),
   challenge: Schema.String,
 });
 
-/**
- * An uninstall or a revoke as far as it is read: the team, when Slack says it
- * happened (whole seconds since the epoch), and for a revoke, the bot users
- * whose tokens went; a revoke of user tokens alone names no bot.
- */
 const LifecycleEventSchema = Schema.Struct({
   type: Schema.Literal(SLACK_REQUEST_TYPE.EVENT_CALLBACK),
   team_id: Schema.String,
@@ -185,7 +143,6 @@ const LifecycleEventSchema = Schema.Struct({
 
 type LifecycleEvent = typeof LifecycleEventSchema.Type;
 
-/** A request read against the few fields it is read for; every other key Slack sends is dropped unread. */
 function readRequest<S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   payload: UnparsedWireValue,
@@ -193,11 +150,6 @@ function readRequest<S extends Schema.ConstraintDecoder<unknown>>(
   return readEither(schema, { excess: EXCESS_KEYS.DROP })(payload);
 }
 
-/**
- * Slack's signature: made under its version, over the timestamp and the raw
- * body, with the secret, and the timestamp within five minutes of now
- * either way.
- */
 const signatureHolds = hmacVerifier({
   header: SLACK_SIGNATURE.HEADER,
   encoding: "hex",
@@ -210,16 +162,11 @@ const signatureHolds = hmacVerifier({
   },
 });
 
-/** The signing secret as the deployment's environment holds it, trimmed; none where it is unset or blank. */
 const signingSecret = Effect.map(
   Config.option(Config.Redacted(SLACK_APP_ENVIRONMENT.SIGNING_SECRET)),
   presentSecret,
 ).pipe(Effect.orElseSucceed(() => undefined));
 
-/**
- * Whether the event ends our app's hold on its team: an uninstall always,
- * a revoke only where a bot's token went, since the app keeps no user's.
- */
 function endsInstallation(lifecycle: LifecycleEvent): boolean {
   const { event } = lifecycle;
 
@@ -228,20 +175,11 @@ function endsInstallation(lifecycle: LifecycleEvent): boolean {
   return (event.tokens?.bot ?? []).length > 0;
 }
 
-/**
- * Deletes the installation of every workspace connected to the team that
- * stood when the event happened, its bot token and its members' Slack ids
- * going with it, in one statement. Note that one linked after it is the
- * team's install again and stands, because Slack may deliver an event
- * late or more than once (its retries run up to minutes later).
- */
 const forgetTeam = /* @__PURE__ */ Effect.fnUntraced(function* (lifecycle: LifecycleEvent) {
-  // Note that the event's whole second is taken as its end, so an install made in that second is gone with it.
   const happened = new Date((lifecycle.event_time + 1) * 1000);
   yield* hostedStoreOrUnavailable(deleteSlackTeamInstallations(lifecycle.team_id, happened));
 });
 
-/** The request's JSON: interactivity's under its form field, an event's as the body is. */
 function requestPayload(
   contentType: string | undefined,
   body: Uint8Array,
@@ -254,7 +192,6 @@ function requestPayload(
   return parseJsonBytes(new TextEncoder().encode(field));
 }
 
-/** The first option a press names, with the action id it was pressed under; nothing for a press of any other button. */
 function pressedChoice(
   press: BlockActions,
 ): { readonly choice: SlackChoice; readonly actionId: string } | undefined {
@@ -268,7 +205,6 @@ function pressedChoice(
   return undefined;
 }
 
-/** The places among the ask's options of the checkboxes ticked when the press was made; none where the DM holds none. */
 function tickedPlaces(press: BlockActions): readonly number[] {
   for (const block of Object.values(press.state?.values ?? {})) {
     const ticked = block[SLACK_PICKS_ACTION]?.selected_options;
@@ -279,7 +215,6 @@ function tickedPlaces(press: BlockActions): readonly number[] {
   return [];
 }
 
-/** The ask a press answers, as the member reads it; none where the item, the message, or its ask is not found. */
 const pressedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
   member: string,
   choice: SlackChoice,
@@ -292,13 +227,6 @@ const pressedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
   return message?.ask === undefined ? undefined : knownAsk(message.ask);
 });
 
-/**
- * The answer a press gives, with the line its DM says once taken: a do
- * ask's Mark done, every step ticked, or Couldn't do it, none ticked; the
- * option its button names; or for a Submit, the ticked checkboxes' options
- * as the member reads the ask, none where the ask is not found or takes no
- * options, which the ask's own check refuses.
- */
 const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   member: string,
   choice: SlackChoice,
@@ -336,7 +264,6 @@ const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
-/** The DM a press was made in, where Slack named it. */
 function pressedDm(press: BlockActions): SlackMessage | undefined {
   const channel = press.container?.channel_id;
   const ts = press.container?.message_ts;
@@ -344,14 +271,6 @@ function pressedDm(press: BlockActions): SlackMessage | undefined {
   return channel === undefined || ts === undefined ? undefined : { channel, ts };
 }
 
-/**
- * A press of an option, a do ask's button, or a Submit of the options ticked,
- * answered as the member who pressed it, and the pressed DM rewritten past
- * the answer: an answer taken now or before says what was answered, and an
- * ask no longer open says where it stands. Only the DM pressed is rewritten,
- * since the bot writes no new thread DMs and rewrites none on its own.
- * Nothing where the item, the member, or the option is not found.
- */
 const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockActions) {
   const pressed = pressedChoice(press);
 
@@ -395,11 +314,9 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockAct
 
   const message = (item.thread ?? []).find((each) => each.id === choice.ask);
 
-  // Note that an ask the read thread no longer holds leaves its DM as it stands, because its words are not at hand to draw again.
   if (message === undefined) return;
   const status = message.ask?.status;
 
-  // A refused answer to an ask still open leaves the DM's buttons standing.
   if (outcome === INBOX_ASK_ANSWER.REFUSED && status === INBOX_ASK_STATUS.OPEN) return;
 
   const said =
@@ -415,7 +332,151 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (press: BlockAct
   );
 });
 
-/** POST: one request Slack sent, its signature confirmed before anything of it is read. */
+const RequestKeySchema = Schema.Struct({
+  event_id: Schema.optionalKey(Schema.String),
+  trigger_id: Schema.optionalKey(Schema.String),
+});
+
+const InboundMessageSchema = Schema.Struct({
+  payload: WireValueSchema,
+  retried: Schema.Boolean,
+});
+
+type InboundMessage = typeof InboundMessageSchema.Type;
+
+function requestKey(payload: WireValue): string | undefined {
+  const read = readRequest(RequestKeySchema, payload);
+
+  return Result.isSuccess(read) ? (read.success.event_id ?? read.success.trigger_id) : undefined;
+}
+
+function inboundOf(payload: UnparsedWireValue, retried: boolean) {
+  const press = readRequest(BlockActionsSchema, payload);
+
+  if (Result.isSuccess(press)) {
+    return {
+      heard: Effect.logInfo("A Slack request was heard", {
+        kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
+      }),
+      work: pressedChoice(press.success) === undefined ? undefined : answerPress(press.success),
+    };
+  }
+
+  return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
+}
+
+const REFUSAL_STATUS: ReadonlyMap<string, number> = new Map(Object.entries(HOSTED_REFUSAL_STATUS));
+
+const RefusalSchema = Schema.Struct({ error: Schema.String });
+
+function settledRefusal(error: string): boolean {
+  const status = REFUSAL_STATUS.get(error);
+
+  return (
+    status !== undefined &&
+    status < HOSTED_HTTP_STATUS.INTERNAL_ERROR &&
+    status !== HOSTED_HTTP_STATUS.TOO_MANY_REQUESTS
+  );
+}
+
+const actOnInbound = (message: InboundMessage) =>
+  Effect.suspend(() => inboundOf(message.payload, message.retried).work ?? Effect.void);
+
+type InboundServices = Effect.Services<ReturnType<typeof actOnInbound>>;
+
+const handInProcess = (message: InboundMessage) =>
+  afterResponse(
+    "a Slack request",
+    actOnInbound(message).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("a Slack request was not acted on", { failure: causeKind(cause) }),
+      ),
+    ),
+  );
+
+const handToQueue = (message: InboundMessage) =>
+  Effect.tryPromise(() => {
+    const key = requestKey(message.payload);
+
+    return send(SLACK_INBOUND.TOPIC, message, {
+      ...(key === undefined ? undefined : { idempotencyKey: key }),
+      retentionSeconds: Math.ceil(Duration.toSeconds(SLACK_INBOUND.RETAINED)),
+    });
+  }).pipe(
+    Effect.timeout(SLACK_INBOUND.PUBLISH_WAIT),
+    Effect.asVoid,
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
+
+interface SlackInboundService {
+  readonly takesRetries: boolean;
+  readonly hand: (message: InboundMessage) => Effect.Effect<void, HostedRefusal, InboundServices>;
+}
+
+const SlackInbound = Context.Reference<SlackInboundService>("@repo/service/SlackInbound", {
+  defaultValue: () => ({ takesRetries: false, hand: handInProcess }),
+});
+
+export const slackInboundFromEnvironment = Layer.effect(
+  SlackInbound,
+  Effect.map(
+    Config.option(Config.String(AUTH_DEPLOYMENT_ENVIRONMENT.ENVIRONMENT)),
+    (deployment): SlackInboundService =>
+      Option.exists(
+        deployment,
+        (named) =>
+          named === DEPLOYMENT_ENVIRONMENT.PRODUCTION || named === DEPLOYMENT_ENVIRONMENT.PREVIEW,
+      )
+        ? { takesRetries: true, hand: handToQueue }
+        : { takesRetries: false, hand: handInProcess },
+  ).pipe(
+    Effect.provideServiceEffect(
+      ConfigProvider.ConfigProvider,
+      Effect.sync(() => ConfigProvider.fromEnv()),
+    ),
+  ),
+);
+
+export function slackInboundHandler(
+  services: Context.Context<InboundServices>,
+): (request: Request) => Promise<Response> {
+  return queueConsumer(
+    services,
+    (message) =>
+      Effect.gen(function* () {
+        const decoded = yield* Effect.option(
+          Schema.decodeUnknownEffect(InboundMessageSchema)(message),
+        );
+
+        if (Option.isNone(decoded)) {
+          yield* Effect.logError("a slack-inbound message did not decode; it is dropped");
+
+          return QUEUE_ACKNOWLEDGED;
+        }
+
+        yield* actOnInbound(decoded.value).pipe(
+          Effect.catch((failure) => {
+            const refusal = Schema.decodeUnknownOption(RefusalSchema)(failure);
+
+            return Option.isSome(refusal) && settledRefusal(refusal.value.error)
+              ? Effect.logWarning("a Slack request was refused; it is not acted on again", {
+                  refusal: refusal.value.error,
+                })
+              : Effect.fail(failure);
+          }),
+          Effect.tapCause((cause) =>
+            Effect.logWarning("a Slack request will be acted on again", {
+              failure: causeKind(cause),
+            }),
+          ),
+        );
+
+        return QUEUE_ACKNOWLEDGED;
+      }),
+    SLACK_INBOUND.FAILED_AGAIN,
+  );
+}
+
 const eventsEndpoint = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -451,36 +512,21 @@ const eventsEndpoint = Effect.gen(function* () {
   if (Result.isSuccess(lifecycle)) {
     yield* Effect.logInfo("A Slack request was heard", { kind: lifecycle.success.event.type });
 
-    // Note that a retry is acted on too, since the delete takes only what stood when the event happened.
     if (endsInstallation(lifecycle.success)) yield* forgetTeam(lifecycle.success);
 
     return hostedJsonResponse(200, {});
   }
 
-  const press = readRequest(BlockActionsSchema, payload);
+  const inbound = yield* SlackInbound;
+  const retried = request.headers[SLACK_RETRY_HEADER] !== undefined && !inbound.takesRetries;
+  const heard = inboundOf(payload, retried);
+  yield* heard.heard;
 
-  if (Result.isSuccess(press)) {
-    yield* Effect.logInfo("A Slack request was heard", {
-      kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
-    });
-    // Slack is answered before the press is acted on, so the press never waits on the agent or on Slack.
-    yield* afterResponse(
-      "a Slack press",
-      answerPress(press.success).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("a Slack press was not acted on", { failure: causeKind(cause) }),
-        ),
-      ),
-    );
-  } else {
-    const retried = request.headers[SLACK_RETRY_HEADER] !== undefined;
-    yield* actOnSlackReaction(payload, retried) ?? actOnSlackEvent(payload, retried);
-  }
+  if (heard.work !== undefined) yield* inbound.hand({ payload: payload ?? null, retried });
 
   return hostedJsonResponse(200, {});
 });
 
-/** The group: the one path Slack sends to, and the hosted vocabulary's own refusal for any other. */
 export const slackEventsApp = Layer.mergeAll(
   HttpRouter.add(ANY_METHOD, SLACK_EVENTS_PATH, hostedRefusing(eventsEndpoint)),
   hostedNotFoundRoute,

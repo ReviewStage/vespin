@@ -13,11 +13,6 @@ import {
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * loading-indicators.tsx -- the marks that say work is under way beside a ring:
- * an agent's working mark and a spinner that waits a moment to show.
- */
-
 function LoadingIndicators(): React.JSX.Element {
   return (
     <>

@@ -13,17 +13,6 @@ import { repositoryPin } from "../schemas/repository-pin.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect } from "./task-store.js";
 
-/**
- * repository-pin-store.ts -- the repositories an account pinned in the sidebar, read and written for `/api/repository-pins`.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * account, so no account reads or moves another's pins. A pin keeps the
- * instant it was first made, so pinning twice moves nothing, and unpinning
- * deletes the row, so unpinning twice moves nothing either. A pin is counted
- * against the bound and written under a lock on the account's own row, so
- * two Macs pinning at once cannot both slip under it.
- */
-
 const PinRowSchema = Schema.Struct({
   repository: Schema.String,
   pinnedAt: InstantColumnSchema,
@@ -44,7 +33,6 @@ const findPins = SqlSchema.findAll({
     ),
 });
 
-/** The account's row, held for the transaction, which is what serializes one account's pins; nothing for an account gone. */
 const lockAccount = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ id: Schema.String }),
@@ -81,21 +69,12 @@ const deletePin = SqlSchema.findAll({
     ),
 });
 
-/** The account's pinned repositories, newest pinned first. */
 export function listRepositoryPins(userId: string): TaskStoreEffect<readonly RepositoryPin[]> {
   return Effect.map(findPins(userId), (rows) =>
     rows.map((row) => ({ repository: row.repository, pinnedAt: row.pinnedAt.getTime() })),
   );
 }
 
-/**
- * Pins one repository or unpins it, and answers the account's pins as they
- * then stand, with the transaction the pin changed a row in; nothing where
- * a new pin would hold more than the bound, or the account is gone, with
- * nothing written. A repository already pinned keeps its instant and counts
- * against no bound, and a pin or unpin that changed no row answers no
- * transaction, so a follower has nothing to wait for.
- */
 export function setRepositoryPin(
   userId: string,
   repository: string,

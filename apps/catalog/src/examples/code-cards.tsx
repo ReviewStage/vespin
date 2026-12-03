@@ -13,26 +13,10 @@ import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-/**
- * code-cards.tsx -- the one card for a block of code: a short block headed
- * by its language, one headed by its language's name after its glyph, one headed by its file with the host's colors on its
- * runs, a block of 60 lines cut at 40 behind Show all, a suggestion drawn
- * as rows on the added and removed grounds, a body the caller draws under
- * a header with an action of its own, and a file's lines with the file's
- * opening beside the Copy, as an Inbox item's code stands; the header
- * alone, its language a press opening its menu, as a block open in a
- * text's editor wears it; and a code
- * editor over the same colored lines, its edited lines drawn plain until
- * colored again, one numbering a script's dozen lines in a gutter as a script's
- * editor does, and an empty one with its placeholder. The catalog's
- * copy act is the browser's own clipboard; an app hands in its shell's.
- */
-
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
 const SHORT = ["pnpm install", "pnpm exec vitest run packages/ui"].join("\n");
 
-/** A setup script past nine lines, so the gutter stands two digits wide and draws each two-digit number whole. */
 const SCRIPT = [
   "# Start the database the tests run against.",
   "docker run --detach --name catalog-postgres --publish 5432:5432 postgres:18",
@@ -54,7 +38,6 @@ const COLORED = [
   "export const cut = 40;",
 ].join("\n");
 
-/** The colors the host's highlighter hands for `COLORED`, GitHub's own in each appearance. */
 const COLORED_LINES = [
   [
     { text: "import", color: "#ff7b72", lightColor: "#cf222e" },
@@ -82,21 +65,18 @@ const LONG = Array.from(
   (_, at) => `  step${at + 1}: "Line ${at + 1} of the block",`,
 ).join("\n");
 
-/** A code editor over `COLORED`, holding its colors for the lines they still spell, as the host's would arrive a moment after a keystroke. */
 function EditedCode(): React.JSX.Element {
   const [code, setCode] = useState(COLORED);
 
   return <CodeEditor label="Colored code" value={code} onChange={setCode} lines={COLORED_LINES} />;
 }
 
-/** A code editor numbering its lines, as a script's stands, a few lines tall while it holds fewer. */
 function NumberedCode(): React.JSX.Element {
   const [code, setCode] = useState(SCRIPT);
 
   return <CodeEditor label="Numbered code" value={code} onChange={setCode} rows={3} lineNumbers />;
 }
 
-/** An empty code editor, its placeholder standing. */
 function EmptyCode(): React.JSX.Element {
   const [code, setCode] = useState("");
 
@@ -105,7 +85,6 @@ function EmptyCode(): React.JSX.Element {
   );
 }
 
-/** The header alone, its language a press, as a block open in a text's editor wears it; the press here only says the menu is open. */
 function PickedLanguage(): React.JSX.Element {
   const [open, setOpen] = useState(false);
 

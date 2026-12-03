@@ -1,12 +1,3 @@
-# config.yaml -- how Revyl builds the iOS app for the Simulator in its cloud, so an agent without a Mac can run the app on a hosted iPhone.
-#
-# Build: `revyl build --profile preview --platform ios` from apps/mobile, run
-# with REVYL_API_KEY (Settings › Cloud environment). The recipe is
-# `scripts/simulator-build.sh`, the one ios-simulators.yml runs, on the image
-# with CI's Xcode. Run it: `revyl device start --device-model "iPhone Duo"
-# --launch-arg=-fixture --launch-arg=inbox`, the fixture the Maestro flows
-# launch on, so no account or server is reached. Proof of Changes (pr_review)
-# stays off: no Revyl build or comment runs on a pull request.
 project:
     id: fd6a9a4e-4ab9-4109-8380-d1e4eb50aa3d
 session:

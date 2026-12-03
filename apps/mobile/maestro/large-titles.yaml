@@ -1,18 +1,3 @@
-# large-titles.yaml -- each large-title tab root's title collapses into the bar as its page scrolls: the Inbox as its list and as its feed, and Home (STAG-6580, where the Inbox feed's title stood over its cards in TestFlight 107); Automations, which an iPhone pushes from Home's first row as a page with an inline title, has no large title to collapse. It runs in the TestFlight smoke run before each cut.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-#
-# Note that the fixture lists more automations than a screen holds only
-# under `-longLists true`, which no other flow asks, so their screens stand
-# as before. Search wears a large title too, but what it stands before
-# anything is typed is the app's own places, never the fixture's, and no
-# taller than a screen, so no scroll collapses it; its list is a `RowList`,
-# which `vespin/scroll-names-bar` holds to the bar the same way. An iPad's lists stand their titles in their columns'
-# bars, with no stack bar to collapse into, so the flow passes there
-# unchecked. The folded Duo's side rail stands no bar over the title, which
-# shares the switcher's row, so `subflows/large-title.yaml` places it there
-# under `SIDE_RAIL`.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -21,9 +6,6 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      # Launched on the host's Inbox fixture, as `inbox.yaml` is, so the
-      # list holds the fixture's threads and no server is reached, with
-      # automations enough to scroll.
       - launchApp:
           clearState: true
           arguments:
@@ -45,8 +27,6 @@ env:
             TITLE: Home
             FIRST: Automations
             SHOT: large-title-home
-      # The feed, behind its experiment, as `inbox-feed.yaml` launches it:
-      # the page TestFlight 107's title stood over.
       - launchApp:
           clearState: true
           arguments:

@@ -1,36 +1,3 @@
-/**
- * settled-turns.ts -- what hears of each coding agent turn the store writer settles, wherever it was settled: the deployment's count of it, the report to the agent's starter, the turn on Slack, a GitHub mention's first turn on GitHub, an automation run's result or a reply in its agent's thread, the push of a failed one, or of a finished one where its member keeps no Inbox, to their phone, their Live Activity, the archive of a finished automation run, and the agent's queue handed on.
- *
- * The writer tells its `SettledTurnListener` once the settle's transaction
- * is done (`@repo/database/models/writer`), whichever path settled the turn:
- * the relay's or a runner's own end, a Stop, a lost session's, or the
- * sweep's abandon. This is the one listener the deployment provides
- * (`../../runtime.ts`), and it does eight things with each turn: counts it
- * (`../../events/server-events.ts`), hands its final message to the agent
- * that started it, where one did (`starter-report.ts`), and posts it on
- * Slack, as a DM of an automation run's result to its owner where the run's
- * automation asks for it, or else in the agent's current Slack thread,
- * where one speaks for it (`../../slack/slack-agent-starts.ts`), posts the
- * first of an agent a GitHub comment started back on that comment's issue or
- * pull request (`../../github/github-mentions.ts`), pushes a
- * failed one, or a finished one where they keep no Inbox, to the phones of
- * the member who started the agent (`../../push/inbox-pushes.ts`), refreshes that member's Live Activity,
- * which ends once none of their agents runs (`../../push/live-activities.ts`), and archives the automation run the agent belongs to where its last agent
- * finished well (`../../automations/run-archive.ts`), and hands on the
- * agent's queue, or pauses it where the turn failed (`agent-queue.ts`), so a
- * queue goes on however its turn ended. Each runs
- * once the request has answered, where the runtime runs work past the
- * answer, since none is the settle's to wait on; and the report, the
- * Slack message, the GitHub comment, the push, and the archive run on the pool rather than on a
- * transaction the settle may have run inside, so their sends hold no
- * transaction open over a harness or Slack. Note that the work may start
- * before such a transaction commits, so
- * a caller that runs the writer inside its own tells this listener only once
- * it has (`../native-events/runner-events-app.ts`), and the reads here see
- * the settle committed. The queue's hand-on reads the turn's row again
- * rather than the status heard, so a settle rolled back hands on nothing.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
 import type { Sandbox } from "@repo/sandbox";
@@ -53,7 +20,6 @@ import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
 import { agentAfterPendingSwitch } from "./switch.js";
 
-/** The work run on the pool rather than on a transaction the settle ran inside, which has ended by the time the answer has left. */
 export const outsideTransaction = <A, E>(
   work: Effect.Effect<A, E, DatabaseServices>,
 ): Effect.Effect<A, E, DatabaseServices> =>
@@ -63,17 +29,6 @@ export const outsideTransaction = <A, E>(
     ),
   );
 
-/**
- * The deployment's listener over the services the report sends through,
- * read once as the layer is built: the agents' sessions as the deployment acting for the
- * agent's account, GitHub, which a send to an agent on a repository asks
- * whether its starter still reaches it, the workspace's Slack bot, and the
- * Blob store the pictures a turn showed are read from for Slack, which the
- * runtime must build this layer over (`BlobStore` answers unconfigured
- * where nothing sets it); and
- * the deployment's APNs sender where the layer is built over one, read
- * optionally, so a runtime without one pushes nothing.
- */
 export const settledTurnListener: Layer.Layer<
   SettledTurnListener,
   never,
