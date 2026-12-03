@@ -1,4 +1,5 @@
 import { READ_MARK, type ReadMark, readsUnread } from "@repo/features/read-mark";
+import { readMarkStay } from "@repo/features/read-mark-stay";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   DESCRIPTION_ACTOR,
@@ -220,37 +221,30 @@ export function useTaskLooks(
     [markTaskRead],
   );
 
+  const stay = useMemo(() => readMarkStay(lookAtTask), [lookAtTask]);
+
   useEffect(() => {
     if (taskId === undefined) return;
     watchedStore.setState(() => taskId);
-    lookAtTask(taskId, READ_MARK.READ);
+    stay.open(taskId);
 
     return () => {
       watchedStore.setState(() => undefined);
-      lookAtTask(taskId, READ_MARK.SEEN);
+      stay.seen(taskId);
     };
-  }, [taskId, lookAtTask]);
-
-  // Note that the agents' activity the plan opened with is read by the look opening it, so only a move during the stay is a look of its own.
-  const seenActivity = useRef<{ taskId: string; activityAt: number | undefined } | undefined>(
-    undefined,
-  );
+  }, [taskId, stay]);
 
   useEffect(() => {
-    const seen = seenActivity.current;
-    seenActivity.current = taskId === undefined ? undefined : { taskId, activityAt };
-
-    if (taskId === undefined || seen?.taskId !== taskId || seen.activityAt === activityAt) return;
-    lookAtTask(taskId, READ_MARK.SEEN);
-  }, [taskId, activityAt, lookAtTask]);
+    if (taskId !== undefined) stay.moved(taskId, activityAt);
+  }, [taskId, activityAt, stay]);
 
   const dismiss = useCallback(() => {
     setVisit((held) =>
       held.taskId === taskId ? { ...held, mark: held.opened, changed: NOTHING_CHANGED } : held,
     );
 
-    if (taskId !== undefined) lookAtTask(taskId, READ_MARK.SEEN);
-  }, [taskId, lookAtTask]);
+    if (taskId !== undefined) stay.seen(taskId);
+  }, [taskId, stay]);
 
   // The same looks across draws while neither moves, so the plan they are handed to is not drawn again for new ones.
   const { changed } = current;

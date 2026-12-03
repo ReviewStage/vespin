@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   recordStripeCustomer,
@@ -8,7 +7,7 @@ import {
 } from "@repo/database/models/workspace-billing";
 import { HTTP_METHOD, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Option, type Redacted, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import type * as HttpClient from "effect/http/HttpClient";
 import { EXCESS_KEYS } from "../core.js";
@@ -23,6 +22,7 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { hmacVerifier } from "../triggers/trigger-source.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 import { linkMetronomeToStripe, MetronomeCallFailed } from "./metronome.js";
 import {
@@ -84,26 +84,42 @@ const InvoiceSchema = Schema.Struct({ customer: Schema.NullOr(Schema.String) });
 
 const readInvoice = readEither(InvoiceSchema, { excess: EXCESS_KEYS.DROP });
 
-function signedAt(header: string, body: Uint8Array, secret: Redacted.Redacted): number | undefined {
-  const parts = header.split(",").map((part) => part.split("=", 2));
-  const timestamp = parts.find(([key]) => key === SIGNATURE_PART.TIMESTAMP)?.[1];
+/**
+ * The header's parts, each a key and its whole value: a part split at its
+ * first `=` alone, so anything trailing a value is read as the value's and
+ * refused with it, never cut away.
+ */
+function signatureParts(header: string): readonly (readonly [string, string | undefined])[] {
+  return header.split(",").map((part) => {
+    const equals = part.indexOf("=");
 
-  if (timestamp === undefined || !/^\d+$/.test(timestamp)) return undefined;
-
-  const wanted = createHmac("sha256", Redacted.value(secret))
-    .update(`${timestamp}.`)
-    .update(body)
-    .digest();
-
-  const matched = parts.some(([key, value]) => {
-    if (key !== SIGNATURE_PART.V1 || value === undefined) return false;
-    const offered = Buffer.from(value, "hex");
-
-    return offered.length === wanted.length && timingSafeEqual(offered, wanted);
+    return equals === -1 ? [part, undefined] : [part.slice(0, equals), part.slice(equals + 1)];
   });
-
-  return matched ? Number(timestamp) : undefined;
 }
+
+/**
+ * Stripe's signature: `t=` the seconds it was signed at, and one `v1=` hex
+ * HMAC-SHA256 or more over that timestamp and the body, any one of which
+ * holds, within the tolerance of now either way.
+ */
+const signatureHolds = hmacVerifier({
+  header: SIGNATURE_HEADER,
+  encoding: "hex",
+  digests: (header) =>
+    signatureParts(header).flatMap(([key, value]) =>
+      key === SIGNATURE_PART.V1 && value !== undefined ? [value] : [],
+    ),
+  timestamp: {
+    read: (request) =>
+      signatureParts(request.headers[SIGNATURE_HEADER] ?? "").find(
+        ([key]) => key === SIGNATURE_PART.TIMESTAMP,
+      )?.[1],
+    instant: (spelled) =>
+      /^\d+$/u.test(spelled) ? Number(spelled) * MILLIS_PER_SECOND : undefined,
+    signedAhead: (spelled) => `${spelled}.`,
+    tolerance: TIMESTAMP_TOLERANCE,
+  },
+});
 
 function stepFailed(failure: StripeCallFailed | MetronomeCallFailed) {
   return Effect.logError(
@@ -225,18 +241,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/stripeWebhookEndpoint")(
 
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
 
-    const at = signedAt(
-      request.headers[SIGNATURE_HEADER] ?? "",
-      body,
-      environment.stripeWebhookSecret,
-    );
-
     const now = yield* Clock.currentTimeMillis;
 
-    if (
-      at === undefined ||
-      Math.abs(now - at * MILLIS_PER_SECOND) > Duration.toMillis(TIMESTAMP_TOLERANCE)
-    ) {
+    if (!signatureHolds(request, body, environment.stripeWebhookSecret, now)) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

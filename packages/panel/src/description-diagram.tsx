@@ -6,8 +6,8 @@ import {
   CARD_ELEMENT,
   CARD_PADDING,
   Card,
+  ErrorState,
   ExpandIcon,
-  FailureNote,
   IconButton,
   IMAGE_OPENING,
   PictureTile,
@@ -79,7 +79,7 @@ function DiagramPicture({ url, alt }: { url: string; alt: string }): React.JSX.E
 /** The line a refused fence stands under. */
 function RefusedLine({ onRetry }: { onRetry?: (() => void) | undefined }): React.JSX.Element {
   return (
-    <FailureNote
+    <ErrorState
       failure={failureShown({
         surface: FAILURE_SURFACE.DESCRIPTION_DIAGRAM,
         cause: FAILURE_CONDITION.REFUSED,
@@ -88,7 +88,7 @@ function RefusedLine({ onRetry }: { onRetry?: (() => void) | undefined }): React
       onRetry={onRetry}
     >
       {DIAGRAM_REFUSED_LINE}
-    </FailureNote>
+    </ErrorState>
   );
 }
 

@@ -15,8 +15,6 @@ import {
   GroupAction,
   GroupHeader,
   IconButton,
-  NOTE_LINE_LOOK,
-  NoteLine,
   PlusIcon,
   Tooltip,
   useMenu,
@@ -126,7 +124,6 @@ const NO_TOPS: readonly ListedAgent[] = [];
 
 export interface ManagerTops {
   readonly listed: boolean;
-  readonly managers: readonly ListedAgent[] | undefined;
   readonly sorted: readonly ListedAgent[];
   readonly sorting: ManagerSortControl;
 }
@@ -153,7 +150,7 @@ export function useManagerTops(
     );
   }, [managers, taskAgentPins, sectioned, sorting.sort]);
 
-  return { listed, managers, sorted, sorting };
+  return { listed, sorted, sorting };
 }
 
 export function SidebarManagers({
@@ -177,7 +174,7 @@ export function SidebarManagers({
     | undefined;
   onOpen: (agentId: string, home?: string) => void;
 }): React.JSX.Element | null {
-  const { listed, managers, sorted, sorting } = tops;
+  const { listed, sorted, sorting } = tops;
   const askNewManager = useRef<() => void>(() => undefined);
   const phone = usePhoneRoom();
   const groups = useContext(SidebarAgentGroupsContext);
@@ -249,9 +246,6 @@ export function SidebarManagers({
           </>
         }
       >
-        {managers?.length === 0 ? (
-          <NoteLine look={NOTE_LINE_LOOK.ROWS}>No Managers yet.</NoteLine>
-        ) : null}
         {sorted.length === 0 ? null : rows(sorted, false)}
       </GroupHeader>
       <NewManagerCard tasks={tasks} asking={askNewManager} onOpen={onOpen} />

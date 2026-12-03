@@ -21,6 +21,7 @@ const LAUNCH_ARGUMENT = {
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
   SUGGESTION: "suggestion",
+  PULL_REQUEST_CHIPS: "pullRequestChips",
   UNIFIED_SURFACES: "unifiedSurfaces",
   EMPTY_TASKS: "emptyTasks",
   UPDATE_NEEDED: "updateNeeded",
@@ -128,6 +129,11 @@ export function launchInboxFeed(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FEED);
 }
 
+/** Whether a fixture launch stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128, as `pull-request-chip.yaml` asks with `-pullRequestChips true`, so no other flow's thread or feed card holds them. */
+export function launchPullRequestChips(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.PULL_REQUEST_CHIPS);
+}
+
 export function launchDueReminder(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.DUE_REMINDER);
 }
@@ -171,8 +177,9 @@ export function launchUpdateNeeded(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.UPDATE_NEEDED);
 }
 
+/** Whether the launch opens the pill field's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchPillField(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
 
 export function launchStreamTurn(): number | undefined {
@@ -192,8 +199,9 @@ export function launchCannedDictationPower(): boolean {
   );
 }
 
+/** Whether the launch opens the share page's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchSharePage(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
 }
 
 export function launchRefusesWrites(): boolean {

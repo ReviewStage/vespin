@@ -1,8 +1,10 @@
+import { isLowercaseUuid } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { isUtcDayKey } from "./admin-wire.js";
 import { HOST_WIRE, hostConnectPath, hostUserCodeOf } from "./host-wire.js";
 import { inAppScheme, isLinkHome, LINK_ORIGIN, RESERVED_WORKSPACE_SLUGS } from "./link-home.js";
 import { parsedUrl } from "./parsed-url.js";
+import { taskNumberIn, writtenTaskKeyOf } from "./workspace-key.js";
 
 export const LINK_DESTINATION = {
   HOME: "home",
@@ -107,15 +109,9 @@ const WORKSPACE_PLACES: ReadonlySet<string> = new Set([
 
 const SETTINGS_PAGE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 
-const PICTURE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const WHOLE = /^\d{1,15}$/u;
-
-const TASK_NUMBER = /^[1-9]\d{0,8}$/u;
-
-const TASK_KEY = /^[\p{Lu}\p{N}]{1,4}-([1-9]\d{0,8})$/u;
 
 const ANCHOR = /^[\p{L}\p{M}\p{N}\p{Pc}-]+$/u;
 
@@ -386,11 +382,13 @@ function boundedStep(step: string): string | undefined {
 function namesItemPicture(more: readonly string[]): boolean {
   const [step, id, ...after] = more;
 
-  return step === STEP.FILES && id !== undefined && PICTURE_ID.test(id) && after.length === 0;
+  return step === STEP.FILES && id !== undefined && isLowercaseUuid(id) && after.length === 0;
 }
 
 function taskStepOf(step: string): string {
-  return TASK_KEY.exec(step)?.[1] ?? step;
+  const key = writtenTaskKeyOf(step);
+
+  return key === undefined ? step : String(key.number);
 }
 
 function taskFields(taskId: string, rest: readonly string[]) {
@@ -418,7 +416,7 @@ function taskFields(taskId: string, rest: readonly string[]) {
     case STEP.INBOX:
       return { kind: LINK_DESTINATION.INBOX_ITEM, taskId: taskId, itemId: id };
     case STEP.FILES:
-      return PICTURE_ID.test(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
+      return isLowercaseUuid(id) ? { kind: LINK_DESTINATION.TASK, taskId: taskId } : undefined;
     default:
       return undefined;
   }
@@ -556,7 +554,7 @@ function adminFields(step: string | undefined, rest: readonly string[]) {
 }
 
 function workspaceStep(workspace: string): boolean {
-  return ID.test(workspace) && !RESERVED_WORKSPACE_SLUGS.has(workspace.toLowerCase());
+  return ID.test(workspace);
 }
 
 function taskLink(taskId: string, hash: string): LinkDestination | undefined {
@@ -687,6 +685,9 @@ export function readLink(target: string): ReadLink | undefined {
 
   if (workspace.length > LINK_BOUNDS.MAX_STEP_CHARS) return undefined;
 
+  // Note that a reserved slug is a page of the site, such as `/docs/inbox`, never a workspace, so its address is a web page's.
+  if (RESERVED_WORKSPACE_SLUGS.has(workspace.toLowerCase())) return undefined;
+
   if (!after.every((step): step is string => step !== undefined && step !== "")) return undefined;
   const [step, written, ...rest] = after;
   const taskStep = step !== undefined && TASK_STEPS.has(step);
@@ -714,7 +715,7 @@ export function readLink(target: string): ReadLink | undefined {
 }
 
 export function taskNumberOf(place: LinkDestination): number | undefined {
-  return "taskId" in place && TASK_NUMBER.test(place.taskId) ? Number(place.taskId) : undefined;
+  return "taskId" in place ? taskNumberIn(place.taskId) : undefined;
 }
 
 export function withTaskId(place: LinkDestination, taskId: string): LinkDestination {

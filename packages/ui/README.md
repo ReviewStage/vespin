@@ -255,7 +255,7 @@ The page patterns follow: `SettingsRow` stands on shadcn's item and
 `SettingsSection`, `SettingsPage`, `CollectionPage`, `DetailPage`,
 `PublicPage`, and `AuthPage` are drawn in the theme's utilities with no
 shadcn base, since shadcn has no arrangement or page frame of its own, as
-are `ErrorState`, `FailureNote`, and `GroupHeader`: a failure's line is no
+are `ErrorState` and `GroupHeader`: a failure's line is no
 banner, so shadcn's alert, which `Banner` stands on, is not its base, and a
 group's fold is `Disclosure`'s. Each keeps its `ui-*` hooks, which the panel's
 sheets and tests read. What stays in their sheets is what a utility would
@@ -332,7 +332,7 @@ import { BUTTON_VARIANT, Button, GAP, Inline, TEXT_ELEMENT, TEXT_VARIANT, Text }
   refused (`vespin/no-hand-written-live-region`): say it with
   `announce(ANNOUNCE.POLITE | ANNOUNCE.ALERT, words)` and the one `Announcer`.
   The blocks that stand in the page keep their roles here: `ErrorState`,
-  `FailureNote`, `EmptyState`, `NoteLine`, the toast stack and the announcer.
+  `EmptyState`, `NoteLine`, the toast stack and the announcer.
 - **A placeholder ends on its last word.** A placeholder that asks for
   something, an instruction or a search prompt, never ends in "…" ("Search
   workspaces", "Assign to"); one that shows a value's shape with its rest
@@ -377,7 +377,7 @@ What the barrel holds (`src/index.ts`):
 | Actions | `Button`, `IconButton`, `ButtonLink`, `FoldingButton`, `RetryButton`, `MoreButton` (a header's ⋯; a row's is `ListRow`'s `menu`), `Chip`, `AttachmentChip`, `InlineRef`, `NavItem`, `NavItemLink` |
 | Press shortcuts | `HoldPress`, `MarkStrip`, `CommandLink`: a pointer's second way in beside a control's own (a held press, a strip standing for a hidden rail, a ⌘-click) |
 | Entry | `FormField` (with `LengthCounter`), `TextField`, `TextArea`, `SearchField`, `Checkbox`, `ChoiceList`, `Switch` (and `LabeledSwitch`, with its name beside it), `ChoiceBar` (with `CountPart`, `linesCount`), `Combobox` (with `ComboboxList`, `ComboboxListBox`, `ComboboxOptionItem`), `Calendar` |
-| Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `FailureNote`, `NoteLine` |
+| Status | `Badge`, `Avatar`, `Spinner`, `BusyLabel`, `SavedTick`, `Skeleton`, `EmptyState`, `ErrorState`, `NoteLine` |
 | Overlays | `Dialog`, `ConfirmDialog` (with `useConfirmDialog`), `AnchoredPopover`, `Menu` (with `useMenu`), `TooltipPill`, `TooltipCard`, `HoverCard` |
 | Patterns | `Toolbar` (a workspace's top bar, with `NotFound` under it), `PageHeader` (a document's own, which `SettingsPage`, `CollectionPage`, and `DetailPage` head themselves with), `SettingsRow` (with `SettingsLinkRow`, a row that opens a page), `SettingsSection` (with `SettingsRowsSkeleton`, `SettingsSectionsSkeleton`), `SettingsPage`, `ListRow`, `CollectionPage`, `DetailPage`, `AuthPage`, `PublicPage` (with `PublicSection`, `PublicMedia`) |
 | Brand | `ProductMark`, the glyphs (`face/glyphs.tsx`), `ProviderMark` |

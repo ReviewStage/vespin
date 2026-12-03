@@ -10,8 +10,8 @@ import {
   Button,
   ButtonLink,
   CheckIcon,
+  ErrorState,
   ExternalIcon,
-  FailureNote,
   GAP,
   Inline,
   Progress,
@@ -77,7 +77,7 @@ function updateButton(action: UpdateRowAction, control: UpdateControl): React.JS
           Download
         </ButtonLink>
       );
-    // Note that a failed check's Retry stands in its `FailureNote` under the row.
+    // Note that a failed check's Retry stands in its `ErrorState` under the row.
     case UPDATE_ROW_ACTION.RETRY:
       return null;
     default:
@@ -138,7 +138,7 @@ export function UpdatesSection({
     return (
       <SettingsSection>
         <div {...searchAnchorProps(SETTINGS_SEARCH_ROW.CHANGELOG)}>
-          <SettingsRow label="Changelog">{() => changelog}</SettingsRow>
+          <SettingsRow label="What's new">{() => changelog}</SettingsRow>
         </div>
       </SettingsSection>
     );
@@ -168,14 +168,14 @@ export function UpdatesSection({
               </>
             )
           }
-          // Note that a failure is a `FailureNote` under the row, an alert
+          // Note that a failure is an `ErrorState` under the row, an alert
           // announced as it lands, with Retry where asking again can mend
           // it; every other detail is read with the row rather than spoken
           // over whatever the reader is on.
           below={
             row.failed
               ? () => (
-                  <FailureNote
+                  <ErrorState
                     failure={failureShown(
                       row.action === UPDATE_ROW_ACTION.MOVE
                         ? READ_ONLY_VOLUME_FAILURE
@@ -191,7 +191,7 @@ export function UpdatesSection({
                     }
                   >
                     {row.detail}
-                  </FailureNote>
+                  </ErrorState>
                 )
               : undefined
           }

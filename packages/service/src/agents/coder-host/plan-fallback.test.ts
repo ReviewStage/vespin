@@ -13,6 +13,7 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { beatDevice, registerDevice } from "@repo/database/models/device-store";
 import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
+import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -38,7 +39,7 @@ import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { EXPERIMENT } from "@repo/settings";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
@@ -654,7 +655,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
   );
 
   it.effect(
-    "a Google AI plan's limit Google named no reset for is passed over for an hour, and a teammate's line its starter's plan no longer admits is not handed on",
+    "a Google AI plan's limit Google named no reset for is passed over for 10 minutes, as a key's is, and a teammate's line its starter's plan no longer admits is not handed on",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -684,10 +685,13 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
         // The payer a launch would choose, read under the deployment's ring, which a plan's sign-in opens under.
         const next = nextTurnPayerOf(own.userId, MODEL_PROVIDER.GOOGLE).pipe(
           Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(
+            recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+          ),
         );
 
         const onKey = yield* next;
-        yield* TestClock.adjust(Duration.hours(1));
+        yield* TestClock.adjust(Duration.minutes(10));
         const onPlan = yield* next;
 
         assert.deepEqual(
@@ -721,7 +725,8 @@ const REFUSED_AT = Date.UTC(2026, 11, 3, 15, 40);
  * rate-limits.md), its body as the page shapes it, and what the key is
  * stored as: "RPD quotas reset at midnight Pacific time", here midnight PST
  * on Dec 4; a spend cap or a rate limit agy did not wait out after a
- * rolling 10 minutes; a 402 "Don't retry"; a 403 refused.
+ * rolling 10 minutes, or after the delay its `RetryInfo` names; a 402
+ * "Don't retry"; a 403 refused.
  */
 const GOOGLE_REFUSALS = [
   {
@@ -734,6 +739,12 @@ const GOOGLE_REFUSALS = [
     detail:
       '{"error":{"code":"rate_limit_exceeded","message":"You have exceeded the per-minute or per-second request or token limit."}}',
     stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 50)],
+  },
+  {
+    code: "RESOURCE_EXHAUSTED naming its retry delay",
+    detail:
+      'Error 429, Message: Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_requests, Status: RESOURCE_EXHAUSTED, Details: [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"56s"}]',
+    stored: [PROVIDER_KEY_STATUS.LIMIT_REACHED, Date.UTC(2026, 11, 3, 15, 40, 56)],
   },
   {
     code: "RESOURCE_EXHAUSTED with a limit of 0",
@@ -754,6 +765,89 @@ const GOOGLE_REFUSALS = [
     stored: [PROVIDER_KEY_STATUS.INVALID, undefined],
   },
 ] as const;
+
+it.layer(SUITE)("a Claude plan's room", (it) => {
+  it.effect(
+    "is its usage as read: a limit a later reading lifted holds nothing, and a stale reading is read afresh before the choice",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
+        const spec = HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE];
+        yield* spec.savePlan(userId, false);
+
+        const keyOwner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        yield* saveProviderKey(
+          userId,
+          keyOwner.provider,
+          keyOwner.kind,
+          sealProviderKey(rigKeyRing(), keyOwner, Redacted.make(`sk-ant-api03-${randomUUID()}`)),
+          "sk-ant-…",
+          null,
+          new Date(0),
+        );
+        yield* TestClock.adjust(Duration.hours(1));
+        const now = yield* Clock.currentTimeMillis;
+        const resetsAt = now + Duration.toMillis(Duration.hours(2));
+
+        // A turn wrote a limit naming no reset; a reading heard since says the plan has room.
+        yield* Effect.flatMap(Database, (db) =>
+          db
+            .update(accountProviderKey)
+            .set({
+              status: PROVIDER_KEY_STATUS.LIMIT_REACHED,
+              statusAt: new Date(now - Duration.toMillis(Duration.minutes(10))),
+              limitResetsAt: null,
+              usageWindows: [
+                { usedPercent: 23, windowMins: 300, resetsAt },
+                { usedPercent: 1, windowMins: 10080, resetsAt },
+              ],
+              usageHeardAt: new Date(now - 1000),
+            })
+            .where(
+              and(
+                eq(accountProviderKey.userId, userId),
+                eq(accountProviderKey.kind, PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN),
+              ),
+            ),
+        );
+
+        // Anthropic answers the usage read with the 5-hour window used up.
+        const anthropic = recordingHttpClient(
+          () =>
+            new Response("{}", {
+              status: HTTP_STATUS.OK,
+              headers: {
+                "anthropic-ratelimit-unified-5h-utilization": "1.0",
+                "anthropic-ratelimit-unified-5h-reset": String(resetsAt / 1000),
+              },
+            }),
+        );
+
+        const next = nextTurnPayerOf(userId, MODEL_PROVIDER.ANTHROPIC).pipe(
+          Effect.map((turn) => turn.payer),
+          Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          Effect.provide(anthropic.layer),
+        );
+
+        const onFreshReading = yield* next;
+        yield* TestClock.adjust(Duration.minutes(2));
+        const onReadAfresh = yield* next;
+
+        assert.deepEqual(
+          [onFreshReading, onReadAfresh],
+          [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
+        );
+      }),
+  );
+});
 
 it.layer(SUITE)("a Gemini key's model call Google refused", (it) => {
   it.effect.each(GOOGLE_REFUSALS)(

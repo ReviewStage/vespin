@@ -60,12 +60,12 @@ import {
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
-import { PROVIDER_KEY_UNREADABLE, parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
+import type { Agent } from "@repo/database/models/agent-store";
+import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { Duration, Effect, Option, type Redacted, Result } from "effect";
+import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
 import { ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
@@ -82,10 +82,15 @@ import {
   type PlanRefusal,
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
-import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import {
+  deploymentKeyRing,
+  launchPayerOf,
+  planStandsAhead,
+  subscriptionStanding,
+} from "./agent-runtime-choice.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { codexCommandRoute } from "./harness-commands.js";
-import { launchPermissionMode } from "./permission-mode.js";
+import { launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -178,28 +183,16 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
   /**
    * The subscription's sign-in asked whether it still pays, the account's
-   * first where none is named, its access token renewed first where it is
-   * due, answering the plan it pays from; the runner asks the route for the
-   * token, so none is handed here.
+   * first where none is named: refused by the rule every harness's plan is
+   * (`subscriptionStanding`), then its access token renewed first where it
+   * is due, answering the plan it pays from; the runner asks the route for
+   * the token, so none is handed here.
    */
   const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const environment = yield* HostedEnvironment;
-    const ring = environment.providerKeyEncryptionKeys;
-    const parsed = ring === undefined ? undefined : parseKeyRing(ring);
-
-    if (parsed === undefined || Result.isFailure(parsed)) {
-      return yield* new LaunchRefused({
-        reason: "no key ring",
-        planRefusal: PLAN_REFUSAL.UNREADABLE,
-      });
-    }
-
-    const access = yield* refreshChatGptAccess(
-      userId,
-      parsed.success,
-      CODEX_TOKEN_MARGIN,
-      subscriptionId,
-    );
+    // Note that the ring is read first, so a deployment without one is never told to the member as their plan's refusal.
+    const ring = yield* deploymentKeyRing;
+    yield* subscriptionStanding(userId, RUNNER_HARNESS.CODEX, subscriptionId);
+    const access = yield* refreshChatGptAccess(userId, ring, CODEX_TOKEN_MARGIN, subscriptionId);
 
     if (access.outcome !== CHATGPT_ACCESS.READY) {
       return yield* new LaunchRefused({
@@ -213,15 +206,6 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
     return access.plan;
   });
-
-  /** Who pays for the agent's turns and on which subscription, as its latest launch chose them; none for an agent from before payers were. */
-  const recordedPayer = (agent: Agent) =>
-    Effect.map(readAgentRouting(userId, agent.id), (routing) => ({
-      payer: Option.getOrUndefined(Option.flatMapNullishOr(routing, (row) => row.payer)),
-      subscriptionId: Option.getOrUndefined(
-        Option.flatMapNullishOr(routing, (row) => row.subscriptionId),
-      ),
-    }));
 
   /**
    * The account's OpenAI API key the launch chose opened, declared as `OPENAI_API_KEY`, which
@@ -296,12 +280,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         return yield* new LaunchRefused({ reason: "no codex" });
       }
 
-      // Note that a device whose runner reads no mode would run one that asks with full access, so it is refused rather than run unasked.
-      const mode = launchPermissionMode(agent);
-
-      if (mode !== undefined && !layout.permissionModes) {
-        return yield* new LaunchRefused({ reason: "permission mode", modesUnsupported: true });
-      }
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.CODEX);
 
       const effort = effortOf(agent.effort);
       const speed = speedKeysOf(agent);
@@ -331,7 +310,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  // The agent's model and effort as they stand, once the plan is asked, as a launch asks it.
+  // The agent's model and effort as they stand, once the plan is asked as every harness asks it (`planStandsAhead`), its sign-in renewed as a launch renews it.
   const ahead = (agent: Agent) => {
     const model = codexModelOf(agent);
     const effort = effortOf(agent.effort);
@@ -342,22 +321,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       ...(effort === undefined ? undefined : { effort }),
     };
 
-    // Note that an agent on its API key or its machine's own login has no plan to ask, and its runner holds what it launched with;
-    // a plan that refuses stands aside where another payer has room (`roomAfterLimit`), as the turn's relaunch on that payer chooses it.
-    const asked = Effect.gen(function* () {
-      if (agent.machine === AGENT_MACHINE.DEVICE) return;
-      const recorded = yield* recordedPayer(agent);
-
-      if (recorded.payer === AGENT_PAYER.API_KEY) return;
-      yield* standingPlan(recorded.subscriptionId).pipe(
-        Effect.catchTag("LaunchRefused", (refused) =>
-          Effect.flatMap(
-            roomAfterLimit(userId, MODEL_PROVIDER.OPENAI, recorded.subscriptionId),
-            (room) => (room ? Effect.void : Effect.fail(refused)),
-          ),
-        ),
-      );
-    });
+    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.OPENAI, standingPlan);
 
     return Effect.as(asked, { lines: [choice] });
   };

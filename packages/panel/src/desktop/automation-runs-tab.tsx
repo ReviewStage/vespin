@@ -6,6 +6,7 @@ import {
   shownRuns,
 } from "@repo/features/automation-list-model";
 import type { AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type ChoiceItem,
@@ -16,8 +17,8 @@ import {
   STATUS_TONE,
   type StatusTone,
 } from "@repo/ui";
-import { ClockIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { CREATOR, OlderRunsFoot, RunRow } from "./automation-runs-panel.js";
 import type { OlderWorkspaceRuns, WorkspaceRunsRead } from "./use-automation-runs.js";
@@ -104,7 +105,11 @@ export function WorkspaceRuns({
     );
 
   if (kept.length === 0)
-    return <EmptyState icon={<ClockIcon />}>{RUNS_SHOWN_NONE[shown]}</EmptyState>;
+    return (
+      <EmptyState icon={<EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />}>
+        {RUNS_SHOWN_NONE[shown]}
+      </EmptyState>
+    );
 
   return (
     <div>

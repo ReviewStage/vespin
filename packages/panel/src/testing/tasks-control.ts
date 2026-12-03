@@ -11,6 +11,7 @@ import {
 } from "@repo/features/agent-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { TaskSummary } from "@repo/features/task-wire";
+import { HISTORY_READ } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import type { AppHostRead, AppTranscript, AppTranscriptRead } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
@@ -27,7 +28,6 @@ import {
   agentsArchiveMutation,
   type TaskAgentsControl,
 } from "../tasks/use-agents.js";
-import { HISTORY_READ } from "../tasks/use-description-history.js";
 import type { NewTask } from "../tasks/use-new-task.js";
 import { DRAWN_KINDS } from "../tasks/use-side-panel.js";
 import {
@@ -484,7 +484,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       onNewTab: ignore,
       onNewTabAnswered: ignore,
       viewedAt: [],
-      remembers: () => false,
       onViewedAt: ignore,
       onDoze: ignore,
       onWake: ignore,
@@ -548,7 +547,6 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     agents: taskAgentsOf(),
     history: versionHistoryControl(),
     onSelect: ignore,
-    onResume: ignore,
     onRestoreTask: ignore,
     onStandTask: ignore,
     taskView: { taskId: undefined },

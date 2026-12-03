@@ -78,6 +78,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
+import { fenceAfter } from "@repo/features/markdown-fence";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { GitHubFailure } from "@repo/github";
@@ -150,9 +151,6 @@ const MENTION_REPLY = {
 /** Inline code and lines quoting an earlier comment: where a handle is never read as a mention, beside fenced code. */
 const NOT_ADDRESSED = [/`[^`\n]*`/gu, /^[ \t]*>.*$/gmu] as const;
 
-/** A line opening a fenced code block, as GitHub reads one: three or more backticks or tildes, indented three spaces at most. */
-const FENCE_OPENER = /^ {0,3}(`{3,}|~{3,})/u;
-
 /** A comment's delivery as far as a mention is read: the installation, the repository, the issue or pull request, and the comment with its author. */
 const MentionDeliverySchema = Schema.Struct({
   action: Schema.String,
@@ -216,13 +214,11 @@ function unfenced(words: string): string {
 
   // Note that a line may end in CRLF or a lone CR, because GitHub keeps a comment as its browser sent it.
   for (const line of words.split(/\r\n?|\n/u)) {
-    if (fence === undefined) {
-      fence = FENCE_OPENER.exec(line)?.[1];
+    const inside = fence !== undefined;
 
-      if (fence === undefined) kept.push(line);
-    } else if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`, "u").test(line)) {
-      fence = undefined;
-    }
+    fence = fenceAfter(fence, line);
+
+    if (!inside && fence === undefined) kept.push(line);
   }
 
   return kept.join("\n");

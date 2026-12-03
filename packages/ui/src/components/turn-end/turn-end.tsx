@@ -1,10 +1,10 @@
 /**
  * turn-end.tsx -- the line an agent's turn ends on once it failed or was stopped, and the press on its row that goes on from it: "Failed: the sandbox or checkout failed" then Try again.
  *
- * A failure (`failure` given) is a `FailureNote` that is history, never an
- * alert, since a transcript mounts it as it scrolls into view: the failed
- * mark and its words in the danger ink, with Copy details where the failure
- * is the app's. A stop is the developer's own doing, so its words are a
+ * A failure (`failure` given) is an `ErrorState` that is history, never an
+ * alert, since a transcript mounts it as it scrolls into view: the alert
+ * mark in the danger ink before its muted words, with Copy details where
+ * the failure is the app's. A stop is the developer's own doing, so its words are a
  * quiet inset `NoteLine`.
  *
  * The `press` stands on the line's row, after it, Copy details included:
@@ -21,7 +21,7 @@
 
 import type { ReactNode } from "react";
 import type { ReportedFailure, Unreported } from "../../reported-failure.js";
-import { FAILURE_NOTE_TIME, FailureNote } from "../failure-note/failure-note.js";
+import { ERROR_STATE_TIME, ErrorState } from "../error-state/error-state.js";
 import { NOTE_LINE_LOOK, NoteLine } from "../note-line/note-line.js";
 
 /** The row: the line, then the press, wrapping the press under the line only where the column is too narrow for both. */
@@ -55,9 +55,9 @@ export function TurnEnd({
         </NoteLine>
       ) : (
         <div className={FAILED_LINE} data-ended="" data-failed="">
-          <FailureNote failure={failure} time={FAILURE_NOTE_TIME.PAST}>
+          <ErrorState failure={failure} time={ERROR_STATE_TIME.PAST}>
             {children}
-          </FailureNote>
+          </ErrorState>
         </div>
       )}
       {press}

@@ -1,5 +1,7 @@
 import {
+  billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
+  billingMonthRequestSchema,
   billingStatusAnswerSchema,
 } from "@repo/features/billing-wire";
 import {
@@ -325,6 +327,13 @@ export const WORKSPACE_ACTS = declaredActs({
     panelOnly: true,
     door: ACT.READ,
   }),
+  WORKSPACE_BILLING_DAILY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingDailyUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by day on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
   WORKSPACE_BILLING_SETUP: hostAct({
     input: tasksWorkspaceParamsSchema,
     output: EffectSchema.String,
@@ -456,6 +465,17 @@ export const WORKSPACE_FOLLOWS = liveFollows({
     retry: {
       name: "WORKSPACE_BILLING_RETRY",
       refusal: "Could not read that workspace's billing again on this system.",
+    },
+  }),
+  WORKSPACE_BILLING_USAGE_FOLLOW: liveFollow({
+    slice: LIVE_READ.WORKSPACE_BILLING_USAGE,
+    hold: HOLD.WINDOW,
+    key: tasksWorkspaceParamsSchema,
+    refusal: "Could not follow that workspace's usage on this system.",
+    panelOnly: true,
+    retry: {
+      name: "WORKSPACE_BILLING_USAGE_RETRY",
+      refusal: "Could not read that workspace's usage again on this system.",
     },
   }),
   WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: liveFollow({

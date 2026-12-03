@@ -67,10 +67,8 @@ import {
   type AnswerField,
   type AnswerFieldKind,
   AnswerFields,
-  ArchivedNote,
   ASK_GLYPH,
   AskActs,
-  AskNote,
   type AskStep,
   type BarAction,
   type BarFootItem,
@@ -82,13 +80,13 @@ import {
   Composer,
   ComposerFoot,
   ComposerInCard,
+  composerHead,
   GLYPH,
   HeldAsk,
   type MessageParts,
   OpenAskCard,
   type PictureRef,
   ResolvableAsk,
-  SkillSuggestions,
   StepList,
   SteppedBack,
   type ThreadMessage,
@@ -802,22 +800,15 @@ export function ThreadComposer({
 
   const asks = skills === undefined && controlsStand(item) && !asNew;
 
-  const head =
-    !asks &&
-    onUnarchive === undefined &&
-    skills === undefined &&
-    said === undefined &&
-    replies === undefined ? undefined : (
-      <>
-        {replies}
-        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
-        {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
-        {skills === undefined ? null : (
-          <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
-        )}
-        {said === undefined ? null : <AskNote words={said} />}
-      </>
-    );
+  const head = composerHead({
+    lead: replies,
+    onUnarchive,
+    controls: asks ? (
+      <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />
+    ) : undefined,
+    skills,
+    note: said,
+  });
 
   const placeholder = asNew
     ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER

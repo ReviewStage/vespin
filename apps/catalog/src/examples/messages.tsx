@@ -323,7 +323,7 @@ function Messages(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection
         id="channel-message-not-sent"
-        title="A channel's message that did not go: its words faded, and under them Not sent with Try again and Delete in words, why on Try again's hint"
+        title="A channel's message that did not go: its words faded, and under them Not sent, why, and Try again and Delete in words"
       >
         <div className="catalog-frame">
           <ChannelMessage

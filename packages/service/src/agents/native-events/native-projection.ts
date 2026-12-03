@@ -967,9 +967,9 @@ class Fold {
 
       case NATIVE_MOMENT.PLAN: {
         const keyResetsAt =
-          this.#context.ownKey && moment.keyResets !== undefined
-            ? limitResetAt(moment.keyResets, this.#context.now)
-            : undefined;
+          moment.keyResets === undefined
+            ? undefined
+            : limitResetAt(moment.keyResets, this.#context.now);
 
         const resetsAt =
           moment.status === PLAN_STATUS.LIMIT_REACHED

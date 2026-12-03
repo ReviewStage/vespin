@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { teammateStarter } from "@repo/features/agent-starter";
 import { AGENT_BOUNDS, type AgentPage, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
@@ -42,7 +43,7 @@ import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { type AgentBox, useAgentBox } from "../tasks/agent-box.js";
-import { RENAME_FAILED, teammateStarter } from "../tasks/agent-model.js";
+import { RENAME_FAILED } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
@@ -125,9 +126,10 @@ type SettingsManager = ManagerSettingsSubject & {
 type ManagerSettingsDoors = AgentsControl;
 
 export interface ManagerSettingsActs {
-  readonly archive: MenuAction;
+  readonly renamable: boolean;
+  readonly archive: MenuAction | undefined;
   readonly archiving: boolean;
-  readonly deletion: MenuAction;
+  readonly deletion: MenuAction | undefined;
 }
 
 export interface ManagerSettingsAsk {
@@ -144,9 +146,11 @@ function renamedTo(typed: string | undefined, standing: string): string | undefi
 function IdentityRow({
   agent,
   agents,
+  renamable,
 }: {
   agent: SettingsManager;
   agents: Pick<AgentsControl, "rename" | "onFace">;
+  renamable: boolean;
 }): React.JSX.Element {
   const name = agent.title ?? "";
   const renaming = useMutation(agents.rename.options);
@@ -178,7 +182,7 @@ function IdentityRow({
             value={rename.asked ?? name}
             label={WORDS.NAME}
             editing={rename.editing}
-            onBegin={rename.begin}
+            onBegin={renamable ? rename.begin : undefined}
             onEnd={({ value }) => rename.end(renamedTo(value, name))}
           />
         </ReplayMask>
@@ -354,42 +358,49 @@ function GeneralSection({
 }): React.JSX.Element {
   const archived = agent.archivedAt !== undefined;
   const box = useAgentBox({ agentId: agent.id, agent, agents });
+  const { archive, deletion } = acts;
 
   return (
     <>
       <SettingsSection>
-        <IdentityRow agent={agent} agents={agents} />
+        <IdentityRow agent={agent} agents={agents} renamable={acts.renamable} />
         <SettingsRow label={WORDS.MACHINE}>{() => box.place(false)}</SettingsRow>
         <ModelRow agent={agent} me={agents.me} box={box} />
         <InstructionsRow agent={agent} agents={agents} onSaved={onInstructionsSaved} />
       </SettingsSection>
-      <SettingsSection>
-        <SettingsRow
-          label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-          description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
-        >
-          {() => (
-            <Button
-              variant={BUTTON_VARIANT.OUTLINE}
-              busy={acts.archiving}
-              busyLabel={WORDS.READING}
-              onClick={() => {
-                onClose();
-                acts.archive.onSelect();
-              }}
+      {archive === undefined && deletion === undefined ? null : (
+        <SettingsSection>
+          {archive === undefined ? null : (
+            <SettingsRow
+              label={archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+              description={archived ? WORDS.UNARCHIVE_LINE : WORDS.ARCHIVE_LINE}
             >
-              {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
-            </Button>
+              {() => (
+                <Button
+                  variant={BUTTON_VARIANT.OUTLINE}
+                  busy={acts.archiving}
+                  busyLabel={WORDS.READING}
+                  onClick={() => {
+                    onClose();
+                    archive.onSelect();
+                  }}
+                >
+                  {archived ? WORDS.UNARCHIVE : WORDS.ARCHIVE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-        <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
-          {() => (
-            <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={acts.deletion.onSelect}>
-              {WORDS.DELETE}
-            </Button>
+          {deletion === undefined ? null : (
+            <SettingsRow label={WORDS.DELETE_ROW} description={WORDS.DELETE_LINE}>
+              {() => (
+                <Button variant={BUTTON_VARIANT.DANGER_OUTLINE} onClick={deletion.onSelect}>
+                  {WORDS.DELETE}
+                </Button>
+              )}
+            </SettingsRow>
           )}
-        </SettingsRow>
-      </SettingsSection>
+        </SettingsSection>
+      )}
     </>
   );
 }
@@ -407,12 +418,11 @@ function AutomationsSection({
   agent: SettingsManager;
   onClose: () => void;
 }): React.JSX.Element {
-  const automations = useAutomations(agent.workspaceId);
+  const { read, reload } = useAutomations(agent.workspaceId);
   const phone = usePhoneRoom();
   const { onOpen } = useAutomationsOpen();
   const workspaces = useAppStateSlice(selectWorkspaces);
   const workspace = workspaces?.find((each) => each.id === agent.workspaceId);
-  const { read, reload } = automations;
   const listed = read !== undefined && "automations" in read ? read.automations : [];
   const aimed = listed.filter((automation) => aimedAt(automation, agent.id));
 
@@ -458,7 +468,6 @@ function AutomationsSection({
             order={DEFAULT_AUTOMATIONS_ORDER}
             workspace={workspace}
             narrow={phone}
-            automations={automations}
             onOpen={(automation) =>
               open({ kind: AUTOMATIONS_PAGE.EDIT, automationId: automation.id })
             }

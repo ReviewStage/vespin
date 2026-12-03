@@ -4,7 +4,7 @@
  * The panel's gate (signed out in the desktop window or a web tab), the
  * site's `/sign-in`, and every page that asks for a sign-in before it goes
  * on draw this card, so a reader meets one sign-in wherever they arrive.
- * Each provider is a gate-size ProviderButton: the way in taken last
+ * Each provider is a ProviderButton: the way in taken last
  * (`lastUsed`) is the filled one and wears "Last used", and with none kept
  * among those offered the first offered, Google, is filled. The two never trade places, so the hand that knows
  * where GitHub is still finds it there. While one provider's sign-in is out
@@ -12,6 +12,7 @@
  * disabled; `held` disables them all for a sign-in begun elsewhere.
  */
 
+import { OPEN_IN_MAC_APP } from "@repo/features/link-open";
 import {
   SOCIAL_PROVIDER,
   SOCIAL_PROVIDER_LABEL,
@@ -22,11 +23,7 @@ import type { ReactNode } from "react";
 import { ProductMark } from "../../marks/product-mark.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
-import {
-  PROVIDER_BUTTON_SIZE,
-  ProviderButton,
-  type ProviderButtonCancel,
-} from "../provider-button/provider-button.js";
+import { ProviderButton, type ProviderButtonCancel } from "../provider-button/provider-button.js";
 import { TextLink } from "../text-link/text-link.js";
 import { TEXT_LINK_LOOK } from "../text-link/text-link-look.js";
 import { AuthPage } from "./auth-page.js";
@@ -75,7 +72,6 @@ export function SocialSignInChoices({
             key={provider}
             provider={provider}
             name={label}
-            size={PROVIDER_BUTTON_SIZE.GATE}
             primary={primary === provider}
             lastUsed={lastUsed === provider}
             busy={pending === provider}
@@ -104,7 +100,7 @@ function footnoteOf(footnote: ReactNode, macAppLink: string | undefined): ReactN
   const link =
     macAppLink === undefined ? null : (
       <TextLink href={macAppLink} look={TEXT_LINK_LOOK.UNDERLINED}>
-        Open in the Mac app
+        {OPEN_IN_MAC_APP}
       </TextLink>
     );
 

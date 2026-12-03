@@ -214,7 +214,7 @@ it.effect(
 
       assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
         command: globalThis.process.execPath,
-        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL],
+        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team"],
         timeoutSeconds: 800,
         tools: { send_to_user: { eager: true } },
       });
@@ -403,6 +403,9 @@ it.effect(
     }),
 );
 
+/** What agy wrote in the agent's place when Google kept answering 503 for the model (production, Dec 3, 2026). */
+const NETWORK_ISSUE = "⚠ There was a network issue connecting to the server, please try again.";
+
 const QUOTA_REFUSAL =
   "⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED";
 
@@ -411,6 +414,11 @@ it.effect.each([
     name: "fails a turn whose only words are agy's own executor error, a Gemini quota refusal, naming it",
     said: `\n${QUOTA_REFUSAL}\n`,
     end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: QUOTA_REFUSAL },
+  },
+  {
+    name: "fails a turn whose only words are any other error agy writes in the agent's place, naming it",
+    said: `\n${NETWORK_ISSUE}\n`,
+    end: { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: NETWORK_ISSUE },
   },
   {
     name: "ends a turn whose reply only quotes such an error as answered",

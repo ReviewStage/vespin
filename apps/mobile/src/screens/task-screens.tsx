@@ -1,3 +1,4 @@
+import { offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -152,6 +153,7 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
+  ChipPullRequestsProvider,
   type ColumnBar,
   ConfirmAsk,
   type DocumentComments,
@@ -287,6 +289,7 @@ import {
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
 import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
   type CommentAgent,
   commentAgents,
@@ -370,8 +373,6 @@ function useHomeStands(): boolean {
 function useTasksTitle(): string {
   return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
 }
-
-const TASK_NOT_FOUND = "Task not found";
 
 const READING_TASKS = readingWords(TERM.TASK.many);
 
@@ -2241,7 +2242,10 @@ function agentSwipes(
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
+  // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
   if (agentStillWriting(agent.status)) {
+    if (!offersStop(agent)) return [];
+
     return [
       {
         label: WORDS.STOP,
@@ -2328,7 +2332,7 @@ function agentMenu({
       }),
   };
 
-  const stop: readonly RowAction[] = agentStillWriting(agent.status)
+  const stop: readonly RowAction[] = offersStop(agent)
     ? [
         {
           label: WORDS.STOP,
@@ -3020,15 +3024,19 @@ function OverviewDescription({
     whole,
   );
 
+  const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
+  // Note that a chip naming a pull request one of the task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (section: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.TASK}
       ownerId={task.id}
       kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
     >
-      {section}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+        {section}
+      </ChipPullRequestsProvider>
     </PicturesProvider>
   );
 
@@ -3656,7 +3664,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
+  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
@@ -3674,7 +3682,7 @@ function useTaskDetail(
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
     ) : (
-      <TaskMissing taskId={selected} notFound={TASK_NOT_FOUND} />
+      <TaskMissing taskId={selected} />
     );
 
   const acts = taskActs(overview?.task, { newAgent, newSubTask });
@@ -3907,7 +3915,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
+  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
 
   return (
     <>
@@ -3951,7 +3959,7 @@ export function TaskScreen() {
               onHeadUnderBar={setHeadUnder}
             />
           ) : (
-            <TaskMissing taskId={id} workspace={workspace} notFound={TASK_NOT_FOUND} />
+            <TaskMissing taskId={id} workspace={workspace} />
           )}
         </Screen>
       </InlineDock>

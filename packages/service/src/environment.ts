@@ -45,7 +45,10 @@ export function present(value: Option.Option<string>): string | undefined {
   return text(Option.getOrUndefined(value));
 }
 
-function presentRedacted(value: Option.Option<Redacted.Redacted>): Redacted.Redacted | undefined {
+/** A secret the environment holds, trimmed; none where it is unset or blank, so no reader of it is handed an empty key. */
+export function presentSecret(
+  value: Option.Option<Redacted.Redacted>,
+): Redacted.Redacted | undefined {
   return Option.getOrUndefined(
     Option.flatMap(value, (secret) =>
       Option.map(Option.fromNullishOr(text(Redacted.value(secret))), Redacted.make),
@@ -61,7 +64,7 @@ function previewApiKeysOf(
   const keys: Partial<Record<ProviderKeyProvider, Redacted.Redacted>> = {};
 
   for (const provider of Object.values(PROVIDER_KEY_PROVIDER)) {
-    const key = presentRedacted(read[provider]);
+    const key = presentSecret(read[provider]);
 
     if (key !== undefined) keys[provider] = key;
   }
@@ -103,18 +106,18 @@ export const hostedEnvironment = Layer.effect(
       }),
     }),
     (read) => {
-      const cronSecret = presentRedacted(read.cronSecret);
+      const cronSecret = presentSecret(read.cronSecret);
 
       const values: HostedEnvironmentValues = {
-        posthogPersonalApiKey: presentRedacted(read.posthogPersonalApiKey),
+        posthogPersonalApiKey: presentSecret(read.posthogPersonalApiKey),
         posthogProjectId: present(read.posthogProjectId),
         posthogApiHost: present(read.posthogApiHost),
-        posthogProjectApiKey: presentRedacted(read.posthogProjectApiKey),
+        posthogProjectApiKey: presentSecret(read.posthogProjectApiKey),
         posthogIngestHost: present(read.posthogIngestHost),
         cronSecret,
-        githubWebhookSecret: presentRedacted(read.githubWebhookSecret),
-        providerKeyEncryptionKeys: presentRedacted(read.providerKeyEncryptionKeys),
-        titleAnthropicApiKey: presentRedacted(read.titleAnthropicApiKey),
+        githubWebhookSecret: presentSecret(read.githubWebhookSecret),
+        providerKeyEncryptionKeys: presentSecret(read.providerKeyEncryptionKeys),
+        titleAnthropicApiKey: presentSecret(read.titleAnthropicApiKey),
         previewApiKeys: previewApiKeysOf(present(read.deployment), read.previewApiKeys),
       };
 

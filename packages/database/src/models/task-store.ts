@@ -14,13 +14,13 @@ import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import {
+  assigneeAfterChange,
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,
   type DescriptionSectionEdit,
   isTaskSettled,
   TASK_BLOCK_RELATION,
   TASK_MODE,
-  TASK_PRIORITY,
   TASK_STATUS,
   type Task,
   type TaskManagerRef,
@@ -32,6 +32,8 @@ import {
   type TaskSummary,
   taskModeSchema,
   taskPrioritySchema,
+  taskStartDefaults,
+  taskStatusColumns,
   taskStatusSchema,
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
@@ -955,9 +957,10 @@ const TaskInsertSchema = Schema.Struct({
  * holds its stamp and an open one never does.
  */
 function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive | undefined) {
-  return isTaskSettled(status)
-    ? { status, completedAt: now, doneBy: doneBy ?? null }
-    : { status, completedAt: null, doneBy: null };
+  return {
+    ...taskStatusColumns(status, now),
+    doneBy: isTaskSettled(status) ? (doneBy ?? null) : null,
+  };
 }
 
 /** A task's row as an insert writes it. */
@@ -1338,24 +1341,24 @@ const nameUntitled = SqlSchema.findOneOption({
 const insertOf = (userId: string, started: NewTask & { readonly id?: string }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
-    const named = started.name?.trim() ?? "";
+    const defaults = taskStartDefaults(started);
     const brief = started.brief?.trim() ?? "";
 
     return {
       ...(started.id === undefined ? undefined : { id: started.id }),
       userId,
       organizationId: started.organizationId,
-      name: named.length > 0 ? named : UNTITLED_TASK_NAME,
-      repository: started.repository ?? null,
+      name: defaults.name,
+      repository: defaults.repository,
       githubAccess: started.githubAccess ?? GITHUB_ACCESS.APP,
       parentTaskId: started.parentTaskId ?? null,
       description: started.text ?? "",
       brief: brief.length > 0 ? brief : null,
       mode: TASK_MODE.AGENT,
-      status: started.status ?? TASK_STATUS.TODO,
-      priority: started.priority ?? TASK_PRIORITY.NONE,
-      assigneeId: started.assigneeId ?? null,
-      managerAgentId: started.managerAgentId ?? null,
+      status: defaults.status,
+      priority: defaults.priority,
+      assigneeId: defaults.assigneeId,
+      managerAgentId: defaults.managerAgentId,
       creatorActor: started.origin?.actor ?? DESCRIPTION_ACTOR.DEVELOPER,
       creatorAgentId: started.origin?.agentId ?? null,
       number: yield* nextTaskNumber(started.organizationId),
@@ -2308,31 +2311,25 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         const unmanaged =
           moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
 
-        // A task moved where its assignee is no member goes unassigned rather than assigned to someone who cannot read it.
-        const unassigned =
-          moved &&
-          changes.assigneeId === undefined &&
-          locked.value.assigneeId !== null &&
-          !(yield* isWorkspaceMember(locked.value.assigneeId, landsIn));
+        // A task moved to another workspace asks who of its mover and its assignee is a member there.
+        const membership = moved
+          ? {
+              moverMember: yield* isWorkspaceMember(userId, landsIn),
+              assigneeMember:
+                locked.value.assigneeId === null ||
+                (yield* isWorkspaceMember(locked.value.assigneeId, landsIn)),
+            }
+          : undefined;
 
-        // A task no one is on is its mover's once it moves into progress, as Linear's start assigns;
-        // an assignee the change names wins, and one taken off a task already in progress stays off.
-        const startedBy =
-          changes.assignsMover !== false &&
-          changes.assigneeId === undefined &&
-          changes.status === TASK_STATUS.IN_PROGRESS &&
-          locked.value.status !== TASK_STATUS.IN_PROGRESS &&
-          locked.value.assigneeId === null &&
-          (!moved || (yield* isWorkspaceMember(userId, landsIn)));
+        const assigneeId = assigneeAfterChange(changes, locked.value, {
+          moverId: userId,
+          moved: membership,
+        });
 
         const managed = unmanaged ? { ...changes, managerAgentId: null } : changes;
 
         const columns = columnChangesOf(
-          unassigned
-            ? { ...managed, assigneeId: null }
-            : startedBy
-              ? { ...managed, assigneeId: userId }
-              : managed,
+          assigneeId === undefined ? managed : { ...managed, assigneeId },
           locked.value,
           now,
           movedNumber,

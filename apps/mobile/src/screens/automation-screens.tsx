@@ -274,7 +274,13 @@ export function AutomationsListColumn() {
         chosen === undefined ? null : (
           <OwnTabContext value={IOS_TAB.AUTOMATIONS}>
             {tab === AUTOMATIONS_TAB.RUNS ? (
-              <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+              <WorkspaceRunsList
+                key={chosen.id}
+                workspaceId={chosen.id}
+                read={runs}
+                tabs={tabs}
+                search={search}
+              />
             ) : (
               <AutomationsList
                 key={chosen.id}
@@ -362,7 +368,13 @@ function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
       </Stack.Toolbar>
       <Screen>
         {chosen === undefined ? null : tab === AUTOMATIONS_TAB.RUNS ? (
-          <WorkspaceRunsList key={chosen.id} read={runs} tabs={tabs} search={search} />
+          <WorkspaceRunsList
+            key={chosen.id}
+            workspaceId={chosen.id}
+            read={runs}
+            tabs={tabs}
+            search={search}
+          />
         ) : (
           <AutomationsList
             key={chosen.id}

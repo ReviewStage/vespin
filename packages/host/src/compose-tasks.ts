@@ -62,6 +62,8 @@ import {
 import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import {
+  assigneeAfterChange,
+  blocksWork,
   DESCRIPTION_HISTORY_BOUNDS,
   type DescriptionRevisionsAnswer,
   descriptionRevisionLineSchema,
@@ -71,15 +73,14 @@ import {
   startRelationsOf,
   TASK_BLOCK_CHANGE,
   TASK_CREATE_RELATION_KIND,
-  TASK_PRIORITY,
   TASK_RELATION_KIND,
-  TASK_STATUS,
   type Task,
   type TaskCreateRelationKind,
   type TaskRelationKind,
   type TaskSkillsAnswer,
   taskCreateRequestSchema,
-  UNTITLED_TASK_NAME,
+  taskStartDefaults,
+  taskStatusColumns,
 } from "@repo/features/task-wire";
 import {
   type CodeLines,
@@ -465,6 +466,8 @@ export interface TasksDependencies {
   keptPageVersions?: HeldKeptStore | undefined;
   /** Whether Instant surfaces is on in the workspace named, or in any of the account's where none is, as the list is account-wide; off where none is named. */
   instant?: ExperimentOn;
+  /** Runs once the tasks and agents the local database kept are drawn, so a read that finds its workspace through the list lays what it kept; none runs nothing. */
+  keptListDrawn?: Effect.Effect<void>;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -501,6 +504,12 @@ export interface TasksComposer extends Composer {
 
 function pageSourceLines(html: string): CodeLines {
   return html.split("\n").map((text) => (text === "" ? [] : [{ text }]));
+}
+
+/** What a move reads of the host as it is asked: whether the account is a member where it lands, and the workspace the task stood in, none where the list does not hold it. */
+interface MoveRead {
+  readonly member: boolean;
+  readonly from: string | undefined;
 }
 
 interface RelationSide {
@@ -674,7 +683,9 @@ function keptHistories(
   const keptFor = (taskId: string) => (paged(taskId) ? pages : newest);
 
   return {
+    // Note that the older pages kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
     ...turningOf(newest),
+    behindExperiment: true,
     loaded: (taskId) => Effect.suspend(() => keptFor(taskId).loaded(taskId)),
     keep: (taskId, answer) => Effect.suspend(() => keptFor(taskId).keep(taskId, answer)),
     forget: (taskId) => Effect.andThen(newest.forget(taskId), pages.forget(taskId)),
@@ -2009,7 +2020,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               // Note that a person's page held before the list stood read nothing, so it is read now.
               return personPages.wake(() => true);
-            }),
+            }).pipe(Effect.andThen(dependencies.keptListDrawn ?? Effect.void)),
           ),
           scope,
         );
@@ -2104,10 +2115,43 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
-  function blocksNow(taskId: string): boolean {
-    const blocker = view.tasks.find((row) => row.id === taskId);
+  /**
+   * The fields of a row whose task moves to another workspace, as the service
+   * writes them: under no Manager, since a Manager stands in its own
+   * workspace, and waiting on nothing and holding nothing up, since its
+   * blocks stay behind. Note that its assignee is drawn as it stands, since
+   * the host does not hold who is a member where it lands, and the service's
+   * answer draws whether it kept them.
+   */
+  function movedOut(row: PlanRow): Partial<PlanRow> {
+    return {
+      ...(row.managerAgentId === undefined || row.managerAgentId === null
+        ? undefined
+        : { managerAgentId: null, managerName: null, managerFace: null }),
+      ...(row.blockedBy === undefined ? undefined : { blockedBy: [] }),
+      ...(row.blocks === undefined ? undefined : { blocks: [] }),
+      ...(row.blocked === true ? { blocked: false } : undefined),
+    };
+  }
 
-    return blocker?.status === undefined || !isTaskSettled(blocker.status);
+  /** The fields of a row once `gone`, a task it waits on or holds up, leaves its workspace and every block with it. */
+  function blocksLeft(row: PlanRow, gone: string): Partial<PlanRow> {
+    const blockedBy = row.blockedBy?.includes(gone)
+      ? row.blockedBy.filter((id) => id !== gone)
+      : undefined;
+
+    const blocks = row.blocks?.includes(gone) ? row.blocks.filter((id) => id !== gone) : undefined;
+    const unblocked = blockedBy !== undefined && row.blocked === true && !blockedBy.some(blocksNow);
+
+    return {
+      ...(blockedBy === undefined ? undefined : { blockedBy }),
+      ...(blocks === undefined ? undefined : { blocks }),
+      ...(unblocked ? { blocked: false } : undefined),
+    };
+  }
+
+  function blocksNow(taskId: string): boolean {
+    return blocksWork(view.tasks.find((row) => row.id === taskId));
   }
 
   function listedName(userId: string): string | undefined {
@@ -2118,6 +2162,12 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     }
 
     return undefined;
+  }
+
+  function listedManager(agentId: string | null): Pick<Task, "manager"> {
+    const manager = view.tasks.find((row) => row.manager?.agentId === agentId)?.manager;
+
+    return manager === undefined ? {} : { manager };
   }
 
   function startedRow(request: StartRequest): PlanRow | undefined {
@@ -2136,30 +2186,41 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     const parentTaskId =
       request.parentTaskId ?? related(TASK_CREATE_RELATION_KIND.SUB_TASK_OF).at(0);
 
-    const tree =
-      listedTask(parentTaskId) ?? listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0));
+    const parent = listedTask(parentTaskId);
 
-    const status = request.status ?? TASK_STATUS.TODO;
+    const defaults = taskStartDefaults(request, {
+      parent:
+        parent === undefined
+          ? undefined
+          : {
+              repository: parent.repository,
+              assigneeId: parent.assignee?.userId ?? null,
+              managerAgentId: parent.manager?.agentId ?? null,
+            },
+      child: listedTask(related(TASK_CREATE_RELATION_KIND.PARENT_OF).at(0)),
+    });
+
+    const { status, assigneeId } = defaults;
+    const managerAgentId = defaults.managerAgentId ?? defaults.inheritedManagerAgentId;
     const now = kernel.now();
-    const name = request.name ?? "";
 
     return {
       id: request.id,
       workspaceId,
-      name: name.length > 0 ? name : UNTITLED_TASK_NAME,
-      repository: tree === undefined ? (request.repository ?? null) : tree.repository,
+      name: defaults.name,
+      repository: defaults.repository,
       ownerId,
       ownerName: listedName(ownerId) ?? null,
-      assigneeId: request.assigneeId ?? null,
-      assigneeName:
-        request.assigneeId === undefined ? null : (listedName(request.assigneeId) ?? ""),
+      assigneeId,
+      assigneeName: assigneeId === null ? null : (listedName(assigneeId) ?? ""),
+      ...managerFieldsOf(listedManager(managerAgentId)),
       pinnedAt: null,
       pinPosition: null,
       completedAt: isTaskSettled(status) ? now : null,
       createdAt: now,
       updatedAt: now,
       status,
-      priority: request.priority ?? TASK_PRIORITY.NONE,
+      priority: defaults.priority,
       parentTaskId: parentTaskId ?? null,
       ...(request.mode === undefined ? undefined : { mode: request.mode }),
       ...(related(TASK_CREATE_RELATION_KIND.BLOCKED_BY).some(blocksNow)
@@ -2291,33 +2352,40 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     keys: ({ taskId }) => [taskId],
     change:
       ({ assigneeName, manager, ...standing }) =>
-      (row) => ({
-        ...(standing.status === undefined
-          ? undefined
-          : {
-              status: standing.status,
-              completedAt:
-                standing.status === row.status
-                  ? (row.completedAt ?? null)
-                  : isTaskSettled(standing.status)
-                    ? kernel.now()
-                    : null,
-            }),
-        ...(standing.priority === undefined ? undefined : { priority: standing.priority }),
-        ...(standing.assigneeId === undefined
-          ? undefined
-          : {
-              assigneeId: standing.assigneeId,
-              assigneeName: standing.assigneeId === null ? null : (assigneeName ?? ""),
-            }),
-        ...(standing.managerAgentId === undefined
-          ? undefined
-          : {
-              managerAgentId: standing.managerAgentId,
-              managerName: standing.managerAgentId === null ? null : (manager?.name ?? null),
-              managerFace: standing.managerAgentId === null ? null : (manager?.face ?? null),
-            }),
-      }),
+      (row) => {
+        const mover = dependencies.member();
+
+        // Note that with no member signed in no mover is drawn assigned, and the service's answer draws who it assigned.
+        const assigneeId =
+          mover === undefined
+            ? standing.assigneeId
+            : assigneeAfterChange(standing, row, { moverId: mover.userId });
+
+        return {
+          ...(standing.status === undefined || standing.status === row.status
+            ? undefined
+            : taskStatusColumns(standing.status, kernel.now())),
+          ...(standing.priority === undefined ? undefined : { priority: standing.priority }),
+          ...(assigneeId === undefined
+            ? undefined
+            : {
+                assigneeId,
+                assigneeName:
+                  assigneeId === null
+                    ? null
+                    : assigneeId === standing.assigneeId
+                      ? (assigneeName ?? "")
+                      : (mover?.name ?? ""),
+              }),
+          ...(standing.managerAgentId === undefined
+            ? undefined
+            : {
+                managerAgentId: standing.managerAgentId,
+                managerName: standing.managerAgentId === null ? null : (manager?.name ?? null),
+                managerFace: standing.managerAgentId === null ? null : (manager?.face ?? null),
+              }),
+        };
+      },
     send: ({ taskId, assigneeName: _named, manager: _manager, ...standing }, { key }) =>
       gate()
         ? serial(
@@ -2586,12 +2654,24 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     refused: (failure): TasksSetRepositoryAnswer => ({ failure }),
   });
 
+  // Note that a move reads where the task stood as it was asked (`from`), since a task moved to its own workspace moves nothing, and its blocks stay.
   const moved = taskChanged({
-    keys: ({ taskId }: TasksMoveParams & { readonly member: boolean }) => [taskId],
+    keys: ({ taskId, workspaceId, from }: TasksMoveParams & MoveRead) => {
+      const listed = view.tasks.find((row) => row.id === taskId);
+
+      if (from === workspaceId) return [taskId];
+
+      return [taskId, ...(listed?.blockedBy ?? []), ...(listed?.blocks ?? [])];
+    },
     drawn:
-      ({ workspaceId, member }) =>
-      () =>
-        member ? { workspaceId } : ROW_GONE,
+      ({ taskId, workspaceId, member, from }) =>
+      (row) => {
+        if (row.id !== taskId) return from === workspaceId ? {} : blocksLeft(row, taskId);
+
+        if (!member) return ROW_GONE;
+
+        return row.workspaceId === workspaceId ? {} : { workspaceId, ...movedOut(row) };
+      },
     call: ({ taskId, workspaceId }) => client.move(taskId, workspaceId),
     answered: (task): TasksMoveAnswer => ({ workspaceId: task.workspaceId }),
     refused: (failure): TasksMoveAnswer => ({ failure }),
@@ -3084,6 +3164,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       read: (read) =>
         Effect.sync(() => ({
           ...read,
+          from: view.tasks.find((row) => row.id === read.taskId)?.workspaceId,
           member:
             view.workspacesStatus !== TASKS_READ.READY ||
             view.workspaces.some((workspace) => workspace.id === read.workspaceId),

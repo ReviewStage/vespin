@@ -1,5 +1,6 @@
 // menu-commands.tsx -- the iPad menu bar's commands, routed: what stands in front told to the native menu, so each command is enabled and worded for it, and each press acted on as the screen's own press would.
 
+import { offersStop } from "@repo/features/agent-status";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { holderTask, holderWorkspaceId, isUnread } from "@repo/features/inbox-list-model";
 import { REMIND_TIMES } from "@repo/features/inbox-remind-times";
@@ -232,7 +233,7 @@ function useSubject(signedIn: boolean): Subject {
 
     if (task !== undefined) enabled.push(MENU_COMMAND.NEW_AGENT);
 
-    if (agentStillWriting(agent.status)) enabled.push(MENU_COMMAND.STOP_AGENT);
+    if (offersStop(agent)) enabled.push(MENU_COMMAND.STOP_AGENT);
 
     // Note that Pin acts on the agent in front, not its task, as the agent page's bar pins it.
     enabled.push(MENU_COMMAND.PIN);

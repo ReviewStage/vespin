@@ -3,7 +3,7 @@
  *
  * A failure is shown by an error toast (`toast.tsx`), whose notice cannot be
  * built without the failure it says, or by a failure drawn in place of what
- * could not be (`FailureNote`), which takes it the same way; each hands it
+ * could not be (`ErrorState`), which takes it the same way; each hands it
  * here as it is shown, so no failure reaches a screen unreported. The
  * window's shell installs the reporter: the desktop's windows and the web's
  * tab answer it with their Sentry SDK (`@repo/features/shown-failure`),
@@ -27,9 +27,8 @@
  * offers no copy: its own words already say what happened, and nothing went
  * wrong to report.
  *
- * A failure drawn in place (`@repo/ui`'s `ErrorState`, `FailureNote`,
- * `ErrorLine` and the rows and dialogs that draw one) is handed as
- * `failureShown` answers it, and stands for as long as what failed does,
+ * A failure drawn in place (`@repo/ui`'s `ErrorState`, `ErrorLine` and
+ * the rows and dialogs that draw one) is handed as `failureShown` answers it, and stands for as long as what failed does,
  * drawn again on every render and on every remount, such as a tab switched
  * away and back. So it is reported once, as it first stands, and again only
  * for another failure, or for the same one come back. A failure is the same

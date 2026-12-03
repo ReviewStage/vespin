@@ -196,8 +196,8 @@ function followersIn(told: WireValue | undefined): AppAgentFollowers[string][str
   return (told as AppAgentFollowers | undefined)?.[WORKSPACE_ID]?.[AGENT_ID];
 }
 
-/** The ids of the thread the account's items last told of the held item, in the order told. */
-function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+/** The held item as the account's items last told it. */
+function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undefined {
   // SAFETY: the account's items are told as wire values.
   const account = accountItems().at(-1) as WireValue | undefined;
 
@@ -205,10 +205,14 @@ function heldThreadTold(accountItems: () => readonly unknown[]): readonly string
     isRecord(account) && isRecord(account.rows) ? account.rows[INBOX_SCOPE_KIND.TASK] : undefined;
 
   const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
-  // SAFETY: a telling's items are inbox items, as the window is told them.
-  const item = Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
 
-  return item?.thread?.map((message) => message.id);
+  // SAFETY: a telling's items are inbox items, as the window is told them.
+  return Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+}
+
+/** The ids of the thread the account's items last told of the held item, in the order told. */
+function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
+  return heldItemTold(accountItems)?.thread?.map((message) => message.id);
 }
 
 it.effect(
@@ -243,6 +247,39 @@ it.effect(
 
       assert.ok(harness.itemsPaged.at(-1), "the reply was asked with its threads paged");
       assert.deepEqual(heldThreadTold(harness.accountItems), ids);
+    }),
+);
+
+it.effect(
+  "a plain reply to a notice draws it acknowledged, read, and moved while the service has not answered, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const notice: InboxItem = { ...ITEM, needsReply: false, unread: true };
+      deliverItems(harness.live, [stampOf(notice, TASK_ID)], [notice]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      const answered = yield* Deferred.make<void>();
+      harness.holdMessages(Deferred.await(answered));
+
+      yield* Effect.forkChild(
+        harness.acts.AGENTS_INBOX_MESSAGE({
+          itemId: notice.id,
+          text: "Thanks.",
+          revision: notice.revision,
+          clientKey: SENT_KEY,
+        }),
+      );
+      yield* settled;
+
+      const told = heldItemTold(harness.accountItems);
+      assert.deepEqual(
+        { status: told?.status, unread: told?.unread, updatedAt: told?.updatedAt },
+        { status: INBOX_STATUS.ANSWERED, unread: false, updatedAt: NOW },
+      );
     }),
 );
 
@@ -615,12 +652,28 @@ const LISTED = {
     taskIds.map((taskId) => taskSummaryOf(planListRow(taskId, "Invites"), undefined)),
 };
 
+/** The agent as a Manager the task list holds, with no task, in the workspace its workers' transcripts keep more behind Instant surfaces in. */
+const MANAGER_LISTED = {
+  agentListed: () => ({ ...AGENT, taskId: null, workspaceId: WORKSPACE_ID }),
+};
+
 it.effect.each([
-  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT },
-  { name: "a worker's", transcript: { ...FOLLOWED, callId: "call-7" }, path: "call-7" },
+  { name: "an agent's own", transcript: FOLLOWED, path: OWN_TRANSCRIPT, listed: LISTED },
+  {
+    name: "a worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: LISTED,
+  },
+  {
+    name: "a Manager's worker's",
+    transcript: { ...FOLLOWED, callId: "call-7" },
+    path: "call-7",
+    listed: MANAGER_LISTED,
+  },
 ])(
   "behind Instant surfaces in its workspace, $name transcript kept before a relaunch draws at once with its word on the agent and the older page a reader scrolled to, and the newest page read then joins on with every kept message where it stood",
-  ({ transcript, path }) =>
+  ({ transcript, path, listed }) =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
 
@@ -631,7 +684,7 @@ it.effect.each([
         opened(harness)?.rows?.messages.map((message) => Number(message.id.slice(2, -2)));
 
       const first = yield* localStore(stateRoot);
-      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      const before = yield* subject({ ...listed, held: first.local.held, instant: true });
       yield* first.local.open("user-dana", before.refused);
       before.sealTranscript(LIVE_ANSWERED);
       before.pageNewest({ ...stepsPage(100, 51, "50"), queue: queueOf("Run the tests", 1) });
@@ -648,7 +701,7 @@ it.effect.each([
       yield* first.quit;
 
       const second = yield* localStore(stateRoot);
-      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      const after = yield* subject({ ...listed, held: second.local.held, instant: true });
       yield* second.local.open("user-dana", after.refused);
       after.sealTranscript(LIVE_ANSWERED);
       after.pageNewest(stepsPage(101, 52, "51"));

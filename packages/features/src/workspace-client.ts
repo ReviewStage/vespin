@@ -9,7 +9,12 @@ import {
   callAnswered,
   jsonOf,
 } from "./account-call.js";
-import type { BillingMemberUsageAnswer, BillingStatusAnswer } from "./billing-wire.js";
+import type {
+  BillingDailyUsageAnswer,
+  BillingMemberUsageAnswer,
+  BillingMonthRequest,
+  BillingStatusAnswer,
+} from "./billing-wire.js";
 import { failureFactsSchema } from "./failure-facts.js";
 import type {
   GitHubRepositoriesAnswer,
@@ -675,6 +680,17 @@ export class HostedWorkspaceClient {
     workspaceId: string,
   ): Effect.Effect<WorkspaceCallResult<BillingMemberUsageAnswer>, never, HttpClient.HttpClient> {
     return resultOf(hostedCall(this.#hosted.billing.members, { workspaceId }), (answer) => answer);
+  }
+
+  /** A UTC month's usage by day and member, this month where none is named: every member's to an owner or admin, the reader's own to a member. */
+  billingDaily(
+    workspaceId: string,
+    month: string | undefined,
+  ): Effect.Effect<WorkspaceCallResult<BillingDailyUsageAnswer>, never, HttpClient.HttpClient> {
+    const request: BillingMonthRequest =
+      month === undefined ? { workspaceId } : { workspaceId, month };
+
+    return resultOf(hostedCall(this.#hosted.billing.daily, request), (answer) => answer);
   }
 
   /** The address of Stripe's Checkout page where the workspace's billing is set up. */

@@ -51,6 +51,7 @@ it.effect(
 
       const relay = yield* runAgyMcpRelay(
         SERVER,
+        "team",
         Redacted.make(BEARER),
         { stdin, stdout },
         fakeServer(authorizations),
@@ -69,15 +70,82 @@ it.effect(
         `Bearer ${BEARER}`,
       ]);
 
-      const answers = written.map((line) => JSON.parse(line));
+      const answers = written
+        .map((line) => JSON.parse(line))
+        .sort((one, other) => one.id - other.id);
 
-      assert.deepEqual(
-        answers.map((answer) => [answer.id, "result" in answer, "error" in answer]),
-        [
-          [1, true, false],
-          [2, false, true],
-        ],
+      assert.deepEqual(answers, [
+        { jsonrpc: "2.0", id: 1, result: { tools: [] } },
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          error: { code: -32603, message: "The service refused this request (503)" },
+        },
+      ]);
+    }),
+);
+
+it.effect(
+  "names each tool to agy within its tool-name rule, drops a name another already holds, and calls the server's own name",
+  () =>
+    Effect.gen(function* () {
+      const called: unknown[] = [];
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      const written: string[] = [];
+
+      const listed = [
+        { name: "search.companies", inputSchema: { type: "object" } },
+        { name: "profile_get", inputSchema: { type: "object" } },
+        { name: "profile.get", inputSchema: { type: "object" } },
+        { name: `long_${"x".repeat(80)}`, inputSchema: { type: "object" } },
+      ];
+
+      const server = async (_url: string | URL, init?: RequestInit): Promise<Response> => {
+        if (init?.method !== "POST") return new Response(null, { status: 405 });
+
+        const asked = JSON.parse(String(init.body));
+
+        if (asked.method === "tools/call") called.push(asked.params.name);
+
+        const result = asked.method === "tools/list" ? { tools: listed } : { content: [] };
+
+        return Response.json({ jsonrpc: "2.0", id: asked.id, result });
+      };
+
+      const answered = new Promise<void>((done) => {
+        stdout.on("data", (chunk) => {
+          written.push(...String(chunk).split("\n").filter(Boolean));
+
+          if (written.length >= 2) done();
+        });
+      });
+
+      const relay = yield* runAgyMcpRelay(
+        SERVER,
+        "ycombinator",
+        Redacted.make(BEARER),
+        { stdin, stdout },
+        server,
+      ).pipe(Effect.forkChild);
+
+      stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
+      const named = new Promise<void>((done) => stdout.once("data", () => done()));
+      yield* Effect.promise(() => named);
+      stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "search_companies", arguments: {} } })}\n`,
       );
+      yield* Effect.promise(() => answered);
+      stdin.end();
+      yield* Fiber.join(relay);
+
+      const listing = written.map((line) => JSON.parse(line)).find((answer) => answer.id === 1);
+
+      const tools = listing.result.tools.map((tool: { name: string }) => tool.name);
+
+      // Note that agy names a tool `mcp_<server>_<tool>` within 64 characters, so ycombinator's leave 48.
+      assert.deepEqual(tools, ["search_companies", "profile_get", `long_${"x".repeat(43)}`]);
+      assert.deepEqual(called, ["search.companies"]);
     }),
 );
 

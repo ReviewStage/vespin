@@ -54,7 +54,7 @@ import { readMarkOf } from "./read-mark.js";
 import { SANDBOX_SIZE } from "./sandbox-size.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber } from "./service-wire.js";
-import { agentMarkedPullRequest, standingFailures } from "./task-agents-model.js";
+import { agentMarkedPullRequest, newestStarted, standingFailures } from "./task-agents-model.js";
 import {
   DESCRIPTION_ACTOR,
   isTaskSettled,
@@ -367,7 +367,7 @@ export const TASK_LIST_READ = liveRead({
     /**
      * The workspaces in which the account reaches any task, whatever the
      * list holds of them: whether it has ever had a task there, which the
-     * first-run welcome and a workspace's "No tasks yet." read. Absent from a
+     * first-run welcome and a workspace's `noneYetWords(TERM.TASK)` read. Absent from a
      * service before it was answered.
      */
     taskWorkspaces: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
@@ -635,13 +635,6 @@ function runStartedAt(row: AgentLiveRow): number | undefined {
 /** When the agent last did something settled, as the service's `agentActivityAt` reads it: its start, or its newest turn to end's end, whichever is later; a turn's start is none. A statement from before that end was carried names the newest turn's own. */
 function activityAt(row: AgentLiveRow): number {
   return Math.max(row.createdAt, row.lastSettledAt ?? row.settledAt ?? 0);
-}
-
-/** Newest started first, and the first started among those of one instant, as the held read sums a plan's agents. */
-function newestStarted(a: AgentLiveRow, b: AgentLiveRow): number {
-  if (a.createdAt !== b.createdAt) return b.createdAt - a.createdAt;
-
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Every pull request the agent's row carries, newest first, or its one `published` from a statement before they were carried. */

@@ -175,7 +175,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
-import { HostedEnvironment, present } from "../environment.js";
+import { HostedEnvironment, present, presentSecret } from "../environment.js";
 import {
   installationsOfWorkspace,
   mendInstallationStatus,
@@ -2528,12 +2528,6 @@ function githubAppServiceOver(
   });
 }
 
-function presentRedacted(value: Option.Option<Redacted.Redacted>): Redacted.Redacted | undefined {
-  const named = text(Option.getOrUndefined(Option.map(value, Redacted.value)));
-
-  return named === undefined ? undefined : Redacted.make(named);
-}
-
 /**
  * The App as this deployment's environment configures it, read as the
  * services are built and not at each invocation, on the same terms as
@@ -2563,9 +2557,9 @@ export const githubAppFromEnvironment: Layer.Layer<
         appId: present(read.appId),
         slug: present(read.slug),
         clientId: present(read.clientId),
-        clientSecret: presentRedacted(read.clientSecret),
-        privateKey: presentRedacted(read.privateKey),
-        sessionSecret: presentRedacted(read.sessionSecret),
+        clientSecret: presentSecret(read.clientSecret),
+        privateKey: presentSecret(read.privateKey),
+        sessionSecret: presentSecret(read.sessionSecret),
       };
 
       const missing = [

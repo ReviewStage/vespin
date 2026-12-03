@@ -403,7 +403,7 @@ function CloudEnvironmentPage({
                 VARIABLE_WORDS.CAPTION,
               ]
                 .filter((words) => words !== undefined)
-                .join(" ")
+                .join("\n")
             }
             add={
               adds && saved !== undefined

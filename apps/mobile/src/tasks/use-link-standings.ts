@@ -7,7 +7,14 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { keptMarkdownTree, markdownTree } from "@repo/features/markdown-tree";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { markdownGithubPages } from "@repo/ui-native";
+import { selectWorkspaces } from "@repo/host/app-state-reads";
+import {
+  keptItems,
+  markdownGithubPages,
+  type TranscriptItem,
+  transcriptGithubWords,
+  useKept,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
@@ -55,5 +62,23 @@ export function useLinkStandings(
       return asked === undefined || rows === undefined ? undefined : linkStandingOf(asked, rows);
     },
     [held],
+  );
+}
+
+/** What GitHub holds of the pages a transcript's chips name, followed for its rows' words that name one, read in its agent's workspace, so a pull request's chip there says it and lifts it as a thread's does. */
+export function useTranscriptLinkStandings(
+  items: readonly TranscriptItem[],
+  repository: string | null,
+  workspaceId: string | undefined,
+): (page: string) => LinkStanding | undefined {
+  const { data: workspaces } = useQuery({ ...appStateQuery, select: selectWorkspaces });
+  const built = useMemo(() => transcriptGithubWords(items), [items]);
+  // Note that the words are kept while the same, so a row streaming in that names no GitHub page reads none of them again.
+  const words = useKept(built, keptItems);
+
+  return useLinkStandings(
+    words,
+    repository,
+    workspaces?.find((each) => each.id === workspaceId),
   );
 }

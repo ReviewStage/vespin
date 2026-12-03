@@ -37,7 +37,13 @@ import {
   permissionAnswer,
   subjectOf,
 } from "./gemini-permissions.js";
-import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
+import {
+  type LaunchContext,
+  type LaunchOutcome,
+  runsOnHost,
+  toolEnvOf,
+  withheldExcept,
+} from "./launch.js";
 import { MCP_SERVER, mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
@@ -125,11 +131,12 @@ const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 const STOP_CANCELED = "cancelled";
 
 /**
- * How agy opens the words it writes as the agent's own when its model call
- * failed (a provider's quota or rate refusal, a key it refused), then ends
- * the prompt as if the agent had answered.
+ * How agy writes an error in the agent's place before it ends the prompt as
+ * if the agent had answered: one line, `"\n⚠ %s\n"`, whatever went wrong (a
+ * provider's quota refusal, a model it could not reach), which the model's
+ * own words never open with.
  */
-const EXECUTOR_ERROR = "⚠ agent executor error:";
+const AGY_ERROR = /^\n⚠ [^\n]+\n?$/u;
 
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
@@ -197,14 +204,6 @@ const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
 const PLAN_SIGNED_OUT = /Authentication required|invalid_grant|Token has been expired or revoked/i;
 
 const PLAN_AGY_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } as const;
-
-const WITHHELD_FROM_AGY = [
-  RUNNER_ENV.BEARER,
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-] as const;
 
 const BASH_ENV = "BASH_ENV";
 
@@ -475,11 +474,10 @@ function agyEnvironment(
   bashEnv: string,
   bearer: Redacted.Redacted,
 ) {
-  const withheld = Object.fromEntries(WITHHELD_FROM_AGY.map((name) => [name, undefined]));
-
   return {
     ...env,
-    ...withheld,
+    [RUNNER_ENV.BEARER]: undefined,
+    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
     ...toolEnvOf(env),
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
@@ -772,10 +770,8 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
  * as the agent's reply, and the service, which reads a provider's refusal
  * off a failed end (`gemini-moments.ts`), would never see it.
  */
-function executorErrorOf(said: string): string | undefined {
-  const words = said.trim();
-
-  return words.startsWith(EXECUTOR_ERROR) ? words : undefined;
+function agyErrorOf(said: string): string | undefined {
+  return AGY_ERROR.test(said) ? said.trim() : undefined;
 }
 
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
@@ -802,7 +798,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
 
         const { stopReason, usage } = read.value;
         // Note that a canceled prompt's words are let be, since the stop is the member's.
-        const refused = stopReason === STOP_CANCELED ? undefined : executorErrorOf(heard.said);
+        const refused = stopReason === STOP_CANCELED ? undefined : agyErrorOf(heard.said);
 
         return context.sink
           .emit({

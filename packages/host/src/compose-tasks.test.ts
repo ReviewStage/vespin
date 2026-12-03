@@ -10,11 +10,13 @@ import {
 } from "@repo/features/description-comment-wire";
 import { WRITE_UNTAKEN } from "@repo/features/keyed-write";
 import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { READ_MARK } from "@repo/features/read-mark";
 import { revisionsOfLiveRows } from "@repo/features/task-history-live";
 import {
   DESCRIPTION_ACTOR,
   DESCRIPTION_HISTORY_BOUNDS,
+  TASK_CREATE_RELATION_KIND,
   TASK_PRIORITY,
   TASK_STATUS,
 } from "@repo/features/task-wire";
@@ -29,11 +31,13 @@ import type { HeldKeptStore } from "./held-kept.js";
 import { localCopy } from "./local-copy.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
+import { PLAN } from "./task-list-collections.js";
 import { localPlatform, localStore } from "./testing/local-store.js";
 import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
 import { agentListRow } from "./testing/task-list-rows.js";
 import {
+  ACME,
   answered,
   BILLING,
   EDITED_AT,
@@ -43,6 +47,7 @@ import {
   INVITES,
   INVITES_TEXT,
   NOT_FOUND_LIVE,
+  PERSONAL,
   type RecordPart,
   subject,
   task,
@@ -260,6 +265,164 @@ it.effect(
 
       assert.deepEqual(service.createRequests, [{ ...asked, id: INVITES }]);
     }),
+);
+
+it.effect(
+  "a sub-task started naming no assignee or Manager is drawn under its parent's, as the service writes it",
+  () =>
+    Effect.gen(function* () {
+      const manager = {
+        agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
+        name: "Rollout",
+        face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+      };
+
+      const billing = {
+        ...task(BILLING, "Billing export", "# Billing", 20),
+        assignee: { userId: "user-ada", name: "Ada Lovelace" },
+        manager,
+      };
+
+      const service = fakeService([billing]);
+      service.createAnswer = {
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        untaken: WRITE_UNTAKEN.UNANSWERED,
+      };
+      const directory = yield* temporaryDirectoryScoped("tasks-start-");
+      const { pool } = yield* launchedOver(directory, "start-key");
+      const { call, listed, last } = yield* subject(service, { pool });
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* call("TASKS_START", {
+        name: "Invoice totals",
+        workspaceId: billing.workspaceId,
+        parentTaskId: BILLING,
+      });
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(drawn?.assignee, { userId: "user-ada", name: "Ada Lovelace" });
+      assert.deepEqual(drawn?.manager, manager);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a task no one is on moved into progress is drawn as its mover's, as the service assigns it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(
+        call("TASKS_SET_STANDING", { taskId: INVITES, status: TASK_STATUS.IN_PROGRESS }),
+      );
+      yield* settled;
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(drawn?.assignee, { userId: "user-dana", name: "Dana" });
+    }),
+);
+
+it.effect(
+  "a task moved to another workspace is drawn under no Manager and with its blocks left behind, as the service moves it",
+  () =>
+    Effect.gen(function* () {
+      const billing = {
+        ...task(BILLING, "Billing export", "# Billing", 20),
+        manager: {
+          agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
+          name: "Rollout",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+        },
+        blockedBy: [INVITES],
+      };
+
+      const invites = {
+        ...task(INVITES, "Teammate invitations", "# Invites", 10),
+        blocks: [BILLING],
+      };
+
+      const service = fakeService([billing, invites]);
+      service.memberships = [PERSONAL, ACME];
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(call("TASKS_MOVE", { taskId: BILLING, workspaceId: ACME.id }));
+      yield* settled;
+
+      const rows = last()?.tasks;
+      const moved = rows?.find((row) => row.id === BILLING);
+      assert.deepEqual(
+        { manager: moved?.manager, blockedBy: moved?.blockedBy },
+        { manager: undefined, blockedBy: [] },
+      );
+      assert.deepEqual(rows?.find((row) => row.id === INVITES)?.blocks, []);
+    }),
+);
+
+it.effect(
+  "a task moved to the workspace it already stands in leaves the blocks of the tasks blocked with it, as the service does",
+  () =>
+    Effect.gen(function* () {
+      const billing = { ...task(BILLING, "Billing export", "# Billing", 20), blockedBy: [INVITES] };
+
+      const invites = {
+        ...task(INVITES, "Teammate invitations", "# Invites", 10),
+        blocks: [BILLING],
+      };
+
+      const service = fakeService([billing, invites]);
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(call("TASKS_MOVE", { taskId: BILLING, workspaceId: PERSONAL.id }));
+      yield* settled;
+
+      assert.deepEqual(last()?.tasks.find((row) => row.id === INVITES)?.blocks, [BILLING]);
+    }),
+);
+
+it.effect(
+  "a task started waiting on a task the host does not hold is not drawn blocked, as the service counts no blocker it cannot reach",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(BILLING, "Billing export", "# Billing", 20)]);
+      service.createAnswer = {
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        untaken: WRITE_UNTAKEN.UNANSWERED,
+      };
+      const directory = yield* temporaryDirectoryScoped("tasks-start-blocked-");
+      const { pool } = yield* launchedOver(directory, "start-blocked-key");
+      const { call, listed, last } = yield* subject(service, { pool });
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* call("TASKS_START", {
+        name: "Invoice totals",
+        workspaceId: PERSONAL.id,
+        relations: [
+          {
+            kind: TASK_CREATE_RELATION_KIND.BLOCKED_BY,
+            taskId: "0c8b1d52-7e43-4a9f-b6d1-3f2e5a7c9b04",
+          },
+        ],
+      });
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(
+        { name: drawn?.name, blocked: drawn?.blocked },
+        { name: "Invoice totals", blocked: undefined },
+      );
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
 it.effect(
@@ -717,7 +880,7 @@ function coldLaunch(directory: string, service: FakeService, instant: boolean) {
         ?.tasks.map((each) => each.name)
         .toSorted();
 
-    return { ...launch, names, quit: Scope.close(quit, Exit.void) };
+    return { ...launch, pool, names, quit: Scope.close(quit, Exit.void) };
   });
 }
 
@@ -786,6 +949,28 @@ it.effect(
       yield* after.settled;
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a mark of a settled task opened outside the list stands down once the service takes it, since the list's follow never answers that task",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
+      const service = fakeService([OPEN_TASK, BILLING_DONE]);
+      const launch = yield* coldLaunch(directory, service, false);
+      // A write woke the list once, so from then on it hands a wait for a write's transaction, which its follow alone settles.
+      service.live.list.set({}, ["41"]);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* launch.call("TASKS_LOAD", { taskId: BILLING });
+      yield* launch.settled;
+      service.markTxid = "42";
+
+      yield* launch.call("TASKS_MARK_READ", { taskId: BILLING, readMark: READ_MARK.READ });
+      yield* launch.settled;
+
+      assert.equal(launch.pool.standing(PLAN)?.pending.has(BILLING), false);
+      yield* launch.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

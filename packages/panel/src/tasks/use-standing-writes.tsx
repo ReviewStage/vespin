@@ -33,7 +33,7 @@ import {
   settleStopWords,
   type TaskNames,
 } from "@repo/features/tasks-model";
-import { isManager } from "@repo/features/workspace-managers-model";
+import { managerEligible } from "@repo/features/workspace-managers-model";
 import { CONFIRM_LOSS, ConfirmDialog, STATUS_TONE, useConfirmDialog } from "@repo/ui";
 import type { ConfirmAct } from "@repo/ui/confirm-state";
 import { useQuery } from "@tanstack/react-query";
@@ -177,14 +177,15 @@ export function useStandingWrites(typedNames: () => TaskNames): StandingWrites {
   const sendStandingRow = standingDoors.send;
   const collections = useTaskListCollections();
 
-  // Whether the Manager a task is under now could be put back by Undo: none, or a Manager the list holds unarchived.
+  // Whether the Manager a task is under now could be put back by Undo: none, or one the list holds that the service would admit (`managerEligible`).
   const managerRestorable = (taskId: string): boolean => {
-    const managerId = standingTasksOf(standingDoors.rows(), [taskId])[0]?.manager?.agentId;
+    const task = standingTasksOf(standingDoors.rows(), [taskId])[0];
+    const managerId = task?.manager?.agentId;
 
-    if (managerId === undefined) return true;
+    if (task === undefined || managerId === undefined) return true;
     const manager = collections.agents.get(managerId);
 
-    return manager !== undefined && isManager(manager) && manager.archivedAt === undefined;
+    return manager !== undefined && managerEligible(manager, task.workspaceId);
   };
 
   // A change of where a task stands, its status, priority, or assignee, is

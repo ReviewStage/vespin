@@ -9,18 +9,16 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import {
-  ErrorState,
   SETTINGS_ROW_MARK_WIDTH,
   SETTINGS_SKELETON_CONTROL,
-  SettingsLine,
   SettingsSection,
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
 } from "@repo/ui";
-import { unreadShown } from "../failure-report.js";
-import { IntegrationRow } from "../integration-row.js";
+import { INTEGRATION_ROW_NAMED, IntegrationRow } from "../integration-row.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
+import { ReadFailed } from "../settings/marks.js";
 
 /**
  * setup-tools.tsx -- setup's tools step: the integrations a first day's tasks most often come from, each connected by its own sign-in in the browser.
@@ -104,20 +102,18 @@ export function ToolRows(): React.JSX.Element {
   return (
     <SettingsSection>
       {statuses.readFailed ? (
-        <SettingsLine>
-          <ErrorState
-            failure={unreadShown(FAILURE_SURFACE.INTEGRATIONS_READ)}
-            onRetry={() => void statuses.read()}
-          >
-            Your tools could not be read.
-          </ErrorState>
-        </SettingsLine>
+        <ReadFailed
+          line="Your tools could not be read."
+          surface={FAILURE_SURFACE.INTEGRATIONS_READ}
+          error={statuses.readError}
+          onRetry={() => void statuses.read()}
+        />
       ) : null}
       {rows.map((row) => (
         <IntegrationRow
           key={row.connection}
           row={row}
-          status={statuses.statusOf(row.connection)}
+          named={INTEGRATION_ROW_NAMED.PROVIDER}
           health={healthOf(row.connection)}
           statuses={statuses}
           onRetryTools={() => retry(row.connection)}

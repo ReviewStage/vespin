@@ -52,6 +52,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";
+import { cutText } from "@repo/wire";
 import { type FileUIPart, isFileUIPart, isTextUIPart } from "ai";
 import { Effect, Option, Schema } from "effect";
 import {
@@ -71,7 +72,6 @@ import {
   hostedStoreOrUnavailable,
 } from "../../http/http-effect.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
-import { cutText } from "../text-cut.js";
 import {
   type FittedSteps,
   fitReplay,

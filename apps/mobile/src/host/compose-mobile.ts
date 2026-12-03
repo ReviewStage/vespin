@@ -149,6 +149,8 @@ export interface MobileHostOptions {
   readonly fixtureUnifiedSurfaces?: boolean | undefined;
   readonly fixtureEmptyTasks?: boolean | undefined;
   readonly fixtureDueReminder?: boolean | undefined;
+  /** Stages the invite recording thread's message of pull requests' chips and GitHub's answer for #128 (`-pullRequestChips true`). */
+  readonly fixturePullRequestChips?: boolean | undefined;
   readonly fixtureLandThreads?: boolean | undefined;
   readonly fixtureLandManagerChat?: boolean | undefined;
   readonly fixtureLongLists?: boolean | undefined;
@@ -334,6 +336,7 @@ const stagedFixture = (
   landRows: boolean,
   descriptionDiagram: boolean,
   suggestion: boolean,
+  pullRequestChips: boolean,
   unifiedSurfaces: boolean,
   emptyTasks: boolean,
 ) =>
@@ -353,6 +356,7 @@ const stagedFixture = (
         longLists,
         descriptionDiagram,
         suggestion,
+        pullRequestChips,
         unifiedSurfaces,
         emptyTasks,
       );
@@ -558,6 +562,7 @@ export function composeMobile(
               options.fixtureLandRows === true,
               options.fixtureDescriptionDiagram === true,
               options.fixtureSuggestion === true,
+              options.fixturePullRequestChips === true,
               options.fixtureUnifiedSurfaces === true,
               options.fixtureEmptyTasks === true,
             );

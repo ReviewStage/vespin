@@ -11,7 +11,7 @@ import {
   WORKSPACE_CALL_FAILURE,
   type WorkspaceCallResult,
 } from "@repo/features";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { AGENT_BROWSER_TABS_READ, TASK_BROWSER_TABS_READ } from "@repo/features/browser-tabs-live";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import {
@@ -216,6 +216,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   machines: WorkspaceMachinesAnswer | undefined;
   /** The billing every workspace's read answers; none answers it unanswered. */
   billing: BillingStatusAnswer | undefined;
+  /** This month's usage by day every workspace's read answers; none answers it unanswered. */
+  billingUsage: BillingDailyUsageAnswer | undefined;
   /** What an install script's save waits on before it answers, refused as not permitted where `notPermitted` says. */
   installScriptAnswered: Effect.Effect<void>;
   pullRequestGate: Deferred.Deferred<void> | undefined;
@@ -241,6 +243,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   sectionWrites: TaskSectionWrite[];
   sectionRefused: TaskSectionWrite["kind"] | undefined;
   renameUntaken: WriteUntaken | undefined;
+  /** Where set, a standing or a move waits on it before it is answered, so what the host drew meanwhile can be read. */
+  writeGate: Deferred.Deferred<void> | undefined;
   renameKeys: (string | undefined)[];
   sectionAnswered: Effect.Effect<void>;
   memberships: Workspace[];
@@ -489,6 +493,12 @@ export function fakeService(tasks: Task[]): FakeService {
       return { ok: true, answer: { followers } };
     });
 
+  const writeGated = <Answer>(answer: () => Answer) =>
+    Effect.andThen(
+      service.writeGate === undefined ? Effect.void : Deferred.await(service.writeGate),
+      Effect.sync(answer),
+    );
+
   const live: FakeService["live"] = {
     workspaces: polledLive<"workspaces" | "installations" | "experiments">(
       ["workspaces", "installations", "experiments"],
@@ -631,6 +641,7 @@ export function fakeService(tasks: Task[]): FakeService {
     sandboxSetup: undefined,
     machines: undefined,
     billing: undefined,
+    billingUsage: undefined,
     installScriptAnswered: Effect.void,
     pullRequestGate: undefined,
     issues: {},
@@ -716,6 +727,7 @@ export function fakeService(tasks: Task[]): FakeService {
     sectionWrites: [],
     sectionRefused: undefined,
     renameUntaken: undefined,
+    writeGate: undefined,
     renameKeys: [],
     sectionAnswered: Effect.void,
     get memberships() {
@@ -843,6 +855,12 @@ export function fakeService(tasks: Task[]): FakeService {
             : ({ ok: true, answer: service.billing } as const),
         ),
       billingMembers: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      billingDaily: () =>
+        Effect.sync(() =>
+          service.billingUsage === undefined
+            ? UNANSWERED_WORKSPACE
+            : ({ ok: true, answer: service.billingUsage } as const),
+        ),
       billingSetup: () => Effect.succeed(UNANSWERED_WORKSPACE),
       billingPortal: () => Effect.succeed(UNANSWERED_WORKSPACE),
       // SAFETY: each declared read answers its own script's rows, as its declaration's answer.
@@ -1462,7 +1480,7 @@ export function fakeService(tasks: Task[]): FakeService {
         };
       }),
     move: (taskId, workspaceId) =>
-      Effect.sync((): TaskCallResult<TaskWritten, TaskCallFailure> => {
+      writeGated((): TaskCallResult<TaskWritten, TaskCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
@@ -1562,7 +1580,7 @@ export function fakeService(tasks: Task[]): FakeService {
         return { ok: true, answer: { task: renamed } };
       }),
     setStanding: (taskId, { assigneeId, managerAgentId, ...standing }) =>
-      Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
+      writeGated((): TaskCallResult<TaskWritten, WriteUntaken> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
@@ -1954,5 +1972,14 @@ function rowOfTask(each: Task) {
     parentTaskId: each.parentTaskId ?? null,
     blockedBy: each.blockedBy ?? [],
     blocks: each.blocks ?? [],
+    assigneeId: each.assignee?.userId ?? null,
+    assigneeName: each.assignee?.name ?? null,
+    ...(each.manager === undefined
+      ? undefined
+      : {
+          managerAgentId: each.manager.agentId,
+          managerName: each.manager.name,
+          managerFace: each.manager.face,
+        }),
   };
 }

@@ -27,6 +27,7 @@ import { HOSTED_API_ERROR, RUN_EVENT, RUN_STATUS, sessionKey } from "../core.js"
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   AGENT_PICTURE,
+  AGENT_QUEUE,
   type Answer,
   fakeAgentSessions,
   messagedAgent,
@@ -54,9 +55,6 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
  */
 
 it.layer(SUITE)("an agent's queue", (it) => {
-  /** Where a change to an agent's queue lands. */
-  const AGENT_QUEUE = "/api/agents/queue";
-
   /** One change to the agent's queue as its owner asks it, and the queue it answers. */
   const queueChanged = (
     ask: (request: Request) => Effect.Effect<Answer>,
