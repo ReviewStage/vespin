@@ -96,7 +96,8 @@ const LANDED_ROWS_EVERY = "5 seconds";
 
 const LANDED_ROWS = 40;
 
-const HELD_TASKS_READ_LANDS_AFTER = "40 seconds";
+// Note that the held read lands well after a launch reaches Home, which took a loaded runner up to 70 seconds (#12384's run 47111672938), so the reader has room to scroll while it reads.
+const HELD_TASKS_READ_LANDS_AFTER = "90 seconds";
 
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 

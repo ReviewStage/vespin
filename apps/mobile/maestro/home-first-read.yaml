@@ -13,7 +13,7 @@ env:
 # holds the task list's first read at READING, the list holding the
 # workspace's Managers alone, fourteen more of them unread
 # (`fixture-host.ts`'s `HELD_READ_MANAGERS`), and lands the fixture's tasks
-# 40 seconds after launch (`compose-mobile.ts`'s
+# 90 seconds after launch (`compose-mobile.ts`'s
 # `HELD_TASKS_READ_LANDS_AFTER`); nothing reaches a server.
 - launchApp:
     clearState: true
@@ -47,7 +47,7 @@ env:
       # standing in its place.
       - extendedWaitUntil:
           notVisible: "Reading tasks"
-          timeout: 60000
+          timeout: 90000
       # Read on down to My tasks, which stands only once the read landed.
       - runFlow:
           file: subflows/scroll-in.yaml
