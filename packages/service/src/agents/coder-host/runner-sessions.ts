@@ -182,6 +182,7 @@ import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
 import {
   type ApprovalLine,
+  HALT_BEARER,
   type NativeSessions,
   RUNNER_ANSWER,
   RUNNER_CHOICE,
@@ -1893,7 +1894,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ),
       );
 
-    const haltHolding = (sessionId: string, conversationId: string) =>
+    const haltHolding = (
+      sessionId: string,
+      conversationId: string,
+      bearer: typeof HALT_BEARER.KEEP | undefined,
+    ) =>
       Effect.gen(function* () {
         const found = yield* machine.findPlace(userId, sessionId);
 
@@ -1914,7 +1919,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* exited;
         }
 
-        yield* recordAgentRunnerToken(userId, agent.id, null);
+        if (bearer !== HALT_BEARER.KEEP) yield* recordAgentRunnerToken(userId, agent.id, null);
         yield* machine.recordRunner(recordOf(found.value, userId, agent.id), {
           kind: RUNNER_RECORD.NONE,
         });
@@ -2417,10 +2422,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           Effect.provideContext(context),
         ),
 
-      halt: (sessionId, conversationId) =>
+      halt: (sessionId, conversationId, bearer) =>
         Effect.gen(function* () {
           const { id } = yield* agentOf(conversationId);
-          yield* holdingRunner(id, haltHolding(sessionId, conversationId));
+          yield* holdingRunner(id, haltHolding(sessionId, conversationId, bearer));
 
           return true;
         }).pipe(

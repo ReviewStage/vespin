@@ -1,17 +1,4 @@
-/* theme.css -- shadcn/ui's Tailwind vocabulary over the `--ui-*` tokens, the one theme every app's Tailwind entry takes on after Tailwind's own.
-
-   The components `@repo/ui` vendors from shadcn/ui (`../shadcn/`) and the
-   panel's AI Elements (`@repo/panel`'s `ai-elements/`) are written in
-   Tailwind's utility vocabulary: `bg-primary`, `text-muted-foreground`,
-   `border-border`. Each token here is an alias of a palette role (or of one
-   the panel's base.css names), so a utility and a hand-written rule read one
-   vocabulary, no app maps a name to a role of its own, and no second gray or
-   hairline is invented. Only the tokens something draws with. */
 @theme inline {
-  /* Note that Tailwind's numeric scale (`p-4`, `gap-2`) is a multiple of
-     one step, which it measures in rem; the step is the base scale's 4px
-     here, because the desktop's root type is 13px, under which a rem step
-     would put every numeric utility off the scale. */
   --spacing: var(--ui-space-4);
   --font-mono: var(--ui-font-mono);
   --color-background: var(--ui-color-overlay);
@@ -21,28 +8,17 @@
   --color-primary: var(--ui-color-text);
   --color-primary-foreground: var(--ui-color-ink-inverse);
   --color-border: var(--ui-color-border);
-  /* The switch's own inks, which the palette keeps apart from the accent. */
   --color-switch-track: var(--ui-color-switch-track);
   --color-switch-on: var(--ui-color-switch-on);
   --color-switch-thumb: var(--ui-color-switch-thumb);
   --shadow-switch-thumb: var(--ui-shadow-switch-thumb);
   --ease-spring-fast: var(--ui-spring-fast);
-  /* The two cursors a press gives (profiles.css): `cursor-press` on every
-     control, the arrow on the desktop and the hand on the web, and
-     `cursor-link` on a real link, the hand on both. */
   --cursor-press: var(--ui-cursor-press);
   --cursor-link: var(--ui-cursor-link);
-  /* How far a control fades while it cannot be used (`opacity-disabled`). */
   --opacity-disabled: var(--ui-disabled-opacity);
-  /* How far a message that did not go fades (`opacity-unsent`). */
   --opacity-unsent: var(--ui-unsent-opacity);
-  /* How far a card read since its list was laid fades (`opacity-read`). */
   --opacity-read: var(--ui-read-opacity);
 
-  /* The controls' own roles (`profiles.css`), which a button, a toggle, and
-     a tab are drawn at in every profile; and a button's look, which its
-     variant and state set as `--ui-button-*` on the button itself
-     (`button.css`), so a container's sheet restyles it by those alone. */
   --font-ui: var(--ui-font-sans);
   --text-body: var(--ui-type-body-size);
   --text-body--line-height: var(--ui-type-body-leading);
@@ -53,17 +29,9 @@
   --spacing-control: var(--ui-control-height);
   --spacing-control-inset: var(--ui-control-inset);
 
-  /* The panel's side panel beside the document (`@repo/panel`): the
-     panel's widest, which leaves the document its reserve; the empty
-     panel's column, 300px at most; and a note's share of the toolbar. */
-  --spacing-side-panel: max(
-    280px,
-    calc(100% - var(--document-reserve))
-  ); /* off-scale: the panel's least width */
+  --spacing-side-panel: max(280px, calc(100% - var(--document-reserve)));
   --spacing-half-container: 50cqi;
   --spacing-control-icon: var(--ui-control-icon);
-  /* A large glyph-alone button (`components/button/`), a player's Play: a
-     control's height and a step more, so it stands apart from the row. */
   --spacing-control-large: calc(var(--ui-control-height) + var(--ui-space-8));
   --spacing-icon-gap: var(--ui-icon-gap);
   --spacing-icon-gap-compact: var(--ui-icon-gap-compact);
@@ -72,17 +40,13 @@
   --spacing-menu-glyph: var(--ui-menu-glyph);
   --spacing-list-gap: var(--ui-list-gap);
 
-  /* The panel's work column (`@repo/panel`: a transcript's opening line,
-     the find bar, the version history):
-     the profile's spacing roles it reads beside the ones above, and its own
-     glyphs, measures, and motions. */
   --spacing-ring-reach: var(--ui-focus-ring-reach);
   --spacing-column-inset: var(--ui-space-12);
-  --spacing-attention-mark: 14px; /* off-scale: the attention disc, a row glyph's size */
-  --spacing-find-field: 240px; /* off-scale: the find bar's field, one width whatever is typed */
-  --spacing-call-window-card: 248px; /* off-scale: the floating call window's card, kept wider than the call bar's stacking width, since the window's height is fixed */
-  --radius-disc: 50%; /* off-scale: a circle, whose corner what it holds inherits */
-  --radius-held: inherit; /* a layer laid over a box, following the box's own corner (`UploadCover`) */
+  --spacing-attention-mark: 14px;
+  --spacing-find-field: 240px;
+  --spacing-call-window-card: 248px;
+  --radius-disc: 50%;
+  --radius-held: inherit;
   --font-weight-ui-regular: var(--ui-weight-regular);
   --font-weight-ui-medium: var(--ui-weight-medium);
   --font-weight-ui-semibold: var(--ui-weight-semibold);
@@ -112,13 +76,6 @@
   --color-accent-ink: var(--ui-color-accent-text);
   --spacing-touch: var(--ui-touch-target);
 
-  /* The panel's Inbox (`@repo/panel`'s `tasks/inbox-*.tsx`): its two columns
-     and the one standing alone;
-     the thread's gutter, a list row's 20px, the line through its faces, and
-     the earlier messages' line inset past it; a pick's check centered on its
-     first line; a short field's measure and an answered field's least
-     height; and the column's inset
-     and the attention mark's glyph a size under a row's. */
   --grid-template-columns-inbox: auto minmax(0, 1fr);
   --grid-template-columns-single: minmax(0, 1fr);
   --spacing-inbox-face-half: calc(var(--ui-space-20) / 2);
@@ -127,8 +84,6 @@
   --spacing-pick-glyph-lift: calc((1lh - var(--ui-icon-12)) / 2);
   --spacing-inbox-field-short: calc(10 * var(--ui-space-16));
   --spacing-inbox-field-words: calc(var(--ui-type-body-leading) + 2 * var(--ui-item-gap));
-  /* A box or a range a choice is drawn in: a field's ground inside a
-     chosen row's edge, filled in the accent where it is on. */
   --color-field: var(--ui-color-input);
   --color-surface: var(--ui-color-surface);
   --color-control-edge: var(--ui-color-border-selected);
@@ -137,35 +92,21 @@
   --color-button-fill: var(--ui-button-fill);
   --color-button-ink: var(--ui-button-ink);
   --color-button-edge: var(--ui-button-edge);
-  /* Text entry and the words around it (`text-field`, `search-field`,
-     `form-field`, `inline-edit`, `length-counter`): a
-     field's grounds and edges, the type roles its words are set in, and the
-     lengths it stands at, each a profile's role. A name added here that
-     tailwind-merge cannot read is listed in `../cn.ts`. */
   --color-well: var(--ui-color-well);
   --color-field-focus: var(--ui-color-input-focus);
   --color-ground: var(--ui-color-ground);
   --font-body: var(--ui-font-sans);
   --text-title: var(--ui-type-title-size);
   --text-title--line-height: var(--ui-type-title-leading);
-  /* A field set a size under the body's keeps the body's line. */
   --leading-body: var(--ui-type-body-leading);
-  /* Words edited in place in the body's size, on the line of what they stand in. */
   --text-body-size: var(--ui-type-body-size);
-  /* A finger's field takes 16px words at least, or iOS zooms into it. */
   --text-touch: max(16px, 1em);
   --text-caption-touch: max(16px, var(--ui-type-caption-size));
-  /* The base scale's larger steps by name (the smaller stand with the menus'
-     roles below), because Tailwind's numbered steps are rems of a root the
-     window sets at the body's size, not 16px. */
   --spacing-ui-20: var(--ui-space-20);
   --spacing-ui-24: var(--ui-space-24);
-  /* A field a step under a control, among a bar's controls. */
   --spacing-control-compact: calc(var(--ui-control-height) - 2 * var(--ui-space-2));
-  /* A time's block inset: the room around one line, so its value stands on the field's middle. */
   --spacing-time-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2 - 1px);
   --spacing-time-value: var(--ui-type-body-leading);
-  /* A growing note's least height, from its rows (`--ui-text-area-rows`), and its most. */
   --spacing-text-area-least: calc(
     var(--ui-text-area-rows) *
     var(--ui-type-body-leading) +
@@ -183,26 +124,17 @@
     )
   );
   --spacing-text-area-grow-max: var(--ui-text-area-grow-max);
-  /* A bare text area's insets, which the card it stands in sets. */
   --spacing-text-area-inset-start: var(--ui-text-area-inset-start, 0px);
   --spacing-text-area-inset-inline: var(--ui-text-area-inset-inline, 0px);
   --spacing-text-area-inset-end: var(--ui-text-area-inset-end, 0px);
-  /* A search's lead, a hair under a row's, so the magnifier stands where a row's glyph does. */
   --spacing-search-lead: calc(var(--ui-space-8) - 1px);
-  /* A search's clear, nested inside the well's edge. */
   --spacing-search-clear: calc(var(--ui-control-height) - 2px - 2 * var(--ui-space-2));
-  /* A menu's search row: a menu row, its inset, and its hairline. */
   --spacing-menu-search: calc(var(--ui-menu-row-height) + 2 * var(--ui-space-2) + 2px);
   --radius-control-compact: calc(var(--ui-control-radius) - var(--ui-space-2));
   --shadow-selected-edge: inset 0 0 0 1px var(--ui-color-border-selected);
-  /* A row's ring while its menu stands open (`--ui-color-border-menu-open`). */
   --shadow-menu-open-edge: inset 0 0 0 1px var(--ui-color-border-menu-open);
-  /* A card's hairline while its only row's menu stands open, in that ring's ink. */
   --color-border-menu-open: var(--ui-color-border-menu-open);
   --ease-plain: var(--ui-motion-exit);
-  /* A field turning wrong shakes once; an arriving part fades in, a clear
-     grows in and shrinks out, an error drops into its line, and a count
-     ticks in the way it moved. */
   --animate-field-shake: field-shake var(--ui-duration-fast) var(--ui-motion-exit);
   --animate-arrive: arrive-fade var(--ui-duration-quick) var(--ui-motion-exit) backwards;
   --animate-leave: leave-fade var(--ui-duration-exit) var(--ui-motion-exit) forwards;
@@ -271,28 +203,17 @@
     }
   }
 
-  /* The panel's shell (`../components/sidebar/`, `row-mark/`, `search-match/`,
-     and the panel's own settings rows and mobile bar): a row's
-     end mark, the sidebar's head and its corner, a settings row's inset and
-     least heights, the handover's field chip, and the room a settings search
-     lands a line below. A search's wash and a name at a dialog's size are the
-     rows' block's (`match`, `dialog-size`). */
-  --spacing-row-mark: 14px; /* off-scale: a mark a size under the glyph it follows */
+  --spacing-row-mark: 14px;
   --spacing-section-gap: var(--ui-section-gap);
-  --tracking-identity: -0.01em; /* off-scale: a name set at a dialog's size, drawn in */
+  --tracking-identity: -0.01em;
   --radius-ui-14: var(--ui-radius-14);
   --spacing-settings-row-block: var(--ui-settings-row-block);
   --spacing-settings-row-inline: var(--ui-settings-row-inline);
   --spacing-settings-row: var(--ui-settings-row-min-height);
   --spacing-settings-row-pair: var(--ui-space-32);
-  --spacing-heir-least: 220px; /* off-scale: a field chip wide enough for a name */
+  --spacing-heir-least: 220px;
   --spacing-settings-search-clearance: calc(var(--ui-space-32) + 3 * var(--ui-control-height));
 
-  /* The overlays' roles (`../shadcn/dialog.tsx`, `popover.tsx`, `tooltip.tsx`,
-     `hover-card.tsx`): the dimmed window, the surface a card or a menu
-     stands on and its hairline, the dark pill, their corners, lifts, and
-     layers, the measures a dialog's card stands at, and the words a hover
-     card says in. A width is the role's measure held inside its room. */
   --color-scrim: var(--ui-color-scrim);
   --color-popover: var(--ui-color-overlay);
   --color-popover-foreground: var(--ui-color-text);
@@ -311,105 +232,59 @@
   --z-index-dialog: var(--ui-z-dialog);
   --z-index-tooltip: var(--ui-z-tooltip);
   --spacing-dialog-inset: var(--ui-dialog-inset);
-  /* The panel's Home and its tasks (`@repo/panel`: Home's sections and its
-     welcome, a person's page, New task and Move, a card's server line): the
-     welcome's tile and the face on it, its composer at the page's measure, a
-     row's context's bound, the room New task's title leaves its chips, a
-     card's line drawn out past its inset; and the Tasks page's Board and
-     List, a column's width, a row's height, a maker's name's measure, and the
-     List's columns as the view draws them. */
-  --spacing-welcome-tile: 56px; /* off-scale: the welcome's tile, a masthead's size */
-  --spacing-welcome-mark: 34px; /* off-scale: the product's mark on the welcome's tile */
+  --spacing-welcome-tile: 56px;
+  --spacing-welcome-mark: 34px;
   --spacing-welcome-composer: min(var(--ui-page-measure), 100%);
   --spacing-page-measure: var(--ui-page-measure);
-  --spacing-row-context: 20ch; /* off-scale: a row's context, bounded in letters */
+  --spacing-row-context: 20ch;
   --spacing-new-task-title: calc(100% - 2 * var(--ui-control-height) - var(--ui-item-gap));
   --spacing-card-line: calc(100% + 2 * var(--ui-row-inset));
-  --spacing-tasks-board-column: 320px; /* off-scale: a card's width, as Linear's board stands it */
+  --spacing-tasks-board-column: 320px;
   --spacing-tasks-list-row: calc(var(--ui-control-height) + var(--ui-task-row-block));
-  /* A quick add's draft, raised as a card, takes its hairline out of the
-     row's inset, so its cells stand on the rows' lines. */
   --spacing-task-row-draft: calc(var(--ui-row-inset) - 1px);
-  --spacing-tasks-list-maker: 16ch; /* off-scale: a maker's name, cut short at a short name's measure */
-  /* A row's box (`SelectBox`): a checkbox's own size, as shadcn/checkbox.tsx
-     draws it, and the start of a row that keeps a gutter for it, the box
-     standing at the row's inset with an icon's gap after it. */
-  --spacing-select-box: 14px; /* off-scale: the checkbox's own size */
+  --spacing-tasks-list-maker: 16ch;
+  --spacing-select-box: 14px;
   --spacing-select-gutter: calc(
     var(--ui-row-inset) +
     var(--spacing-select-box) +
     var(--ui-icon-gap)
   );
-  /* How far in from a compact chip's start a box stands centered on the
-     chip's mark, as a board card's box stands over its status chip. */
   --spacing-select-box-inset: calc((var(--spacing-chip-compact) - var(--spacing-select-box)) / 2);
-  /* A draft under rows that keep that gutter starts at it, its hairline taken
-     out as from the inset (`--spacing-task-row-draft`). */
   --spacing-task-row-draft-gutter: calc(var(--spacing-select-gutter) - 1px);
   --grid-template-columns-tasks-list: var(--tasks-list-columns);
   --spacing-dialog-action-gap: var(--ui-dialog-action-gap);
   --spacing-dialog-action: var(--ui-dialog-action-width);
   --spacing-dialog-room: var(--ui-dialog-room);
-  /* Where a card the window's size starts: clear of what the window draws
-     over its top (the traffic lights), as the window says, else a margin. */
   --spacing-dialog-window-top: var(--ui-dialog-window-top, var(--ui-space-24));
   --spacing-card-inset-snug: var(--ui-card-inset-snug);
   --spacing-dialog-reach: var(--ui-space-12);
-  /* Where a page's sheet starts (`DIALOG_SIZE.PAGE_SHEET`): a strip of the
-     dimmed window under the phone's status bar, so it reads as a sheet over
-     the page rather than a page of its own. */
   --spacing-dialog-page-sheet-top: calc(env(safe-area-inset-top, 0px) + var(--ui-space-12));
   --spacing-menu-inset: var(--ui-menu-inset);
   --spacing-block-gap: var(--ui-block-gap);
   --spacing-tight-gap: var(--ui-tight-gap);
   --spacing-row-inset: var(--ui-row-inset);
-  /* A scroll area as tall as six and a half one-line rows (`SCROLL_SIZE.ROWS`): each a line inset above and below, and a hairline. */
   --spacing-scroll-rows: calc(6.5 * (var(--ui-type-body-leading) + 2 * var(--ui-row-inset) + 1px));
   --spacing-list-inset: var(--ui-list-inset);
   --spacing-control-gap: var(--ui-control-gap);
-  /* A list row nested under another stands in by the glyph and its gap once for each
-     level it stands at (`ListRow`'s `depth`), so its glyph stands under the
-     name of the row it is nested under. */
   --spacing-list-row-nest: calc(
     var(--ui-list-row-depth, 0) *
     (var(--ui-control-icon) + var(--ui-icon-gap))
   );
-  /* A task's row nested under another (`TaskRow`'s `depth`) stands its status
-     mark and its name in by the status column and the gap after it once for
-     each level, so its mark stands under the name of the row it is nested
-     under, as a sidebar's nested row's glyph does. */
   --spacing-task-row-nest: calc(
     var(--ui-list-row-depth, 0) *
     (var(--spacing-chip-compact) + var(--ui-block-gap))
   );
-  /* A nav item nested under a place (`NavItem`'s `nested`) starts where that
-     place's name does: its row's inset, a glyph, and the glyph's gap. */
   --spacing-nav-item-nest: calc(var(--ui-row-inset) + var(--ui-control-icon) + var(--ui-icon-gap));
 
-  /* The panel's places beside the sidebar (`@repo/panel`: Automations,
-     Settings, a version history, the Admin place, the sign-in): the
-     profile's spacing roles they read; the list-and-item split Settings, a
-     history, and Admin stand in; an automation row's columns and fields; a
-     glyph at its words' size; the sign-in's foot; the experiment tag's
-     tracking; and the spring a byline's presses fade on. */
   --grid-template-columns-place-split: min(var(--sidebar-width), 35%) minmax(0, 1fr);
   --grid-template-rows-single: minmax(0, 1fr);
-  --spacing-automation-owner: 112px; /* off-scale: an owner's picture and name, in a column */
-  --spacing-automation-manager: 136px; /* off-scale: a Manager's face and name, in a column */
-  --spacing-automation-next: 144px; /* off-scale: "Next Nov 17, 10:30 PM" and a failure's mark */
-  --spacing-automation-field: 200px; /* off-scale: a Settings picker's width on the desktop, held on the web too */
-  --spacing-automation-time: calc(
-    10ch +
-    2 *
-    var(--ui-control-inset)
-  ); /* off-scale: "12:00 PM" and its insets */
-  /* off-scale: a value shown to be copied, a webhook's address, a little
-     wider than a picker, with the Copy nested inside its right edge. */
+  --spacing-automation-owner: 112px;
+  --spacing-automation-manager: 136px;
+  --spacing-automation-next: 144px;
+  --spacing-automation-field: 200px;
+  --spacing-automation-time: calc(10ch + 2 * var(--ui-control-inset));
   --spacing-copy-field: calc(240px + var(--ui-space-8) + var(--ui-control-height));
-  --spacing-automation-runs: max(
-    280px,
-    calc(100% - 480px)
-  ); /* off-scale: the form's reserve, FORM_RESERVE */
+  --spacing-automation-runs: max(280px, calc(100% - 480px));
   --spacing-em: 1em;
   --color-sidebar: var(--ui-color-sidebar);
   --color-frame: var(--ui-color-frame);
@@ -420,32 +295,22 @@
   --spacing-popover-room: var(--ui-popover-room, none);
   --spacing-hover-card-glyph: var(--ui-hover-card-glyph);
   --spacing-hover-card-list: var(--ui-hover-card-list-height);
-  /* A repository list stands six of its lines and half a seventh, so a list that scrolls shows it does. */
   --spacing-repository-lines: calc(6.5 * var(--ui-space-24));
   --container-dialog-confirm: min(var(--ui-dialog-confirm-width), 100%);
   --container-dialog-wide: min(var(--ui-dialog-wide-width), 100%);
   --container-dialog-composer: min(var(--ui-dialog-composer-width), 100%);
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
-  /* A settings dialog's height, held as it turns from section to section,
-     and its section list beside the section shown. */
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
   --container-dialog-media-min: min(var(--ui-dialog-media-min-width), 100%);
   --container-dialog-media-max: min(var(--ui-dialog-media-max-width), 100%);
-  /* off-scale: a command palette's card (`components/command/`), at its own
-     measure, standing a fifth of the way down the window rather than in its
-     middle, and never more than two thirds of the window tall unless a short
-     window needs more to keep three rows of its list (`tokens/profiles.css`'s
-     `--ui-command-*`); in a narrow room, a sheet hung from the top of what
-     is seen, four fifths of it tall at most on the same terms. */
   --container-dialog-command: min(560px, 100%);
   --spacing-dialog-command-top: var(--ui-command-top);
   --spacing-dialog-command-room: var(--ui-command-room);
   --spacing-dialog-command-sheet: var(--ui-command-sheet);
   --container-tooltip: var(--ui-tooltip-max-width);
   --container-tooltip-card: var(--ui-tooltip-card-width);
-  /* Breadcrumbs and DataTable. */
   --font-weight-dialog: var(--ui-type-dialog-weight);
   --leading-tag: var(--ui-type-tag-leading);
   --leading-caption: var(--ui-type-caption-leading);
@@ -453,23 +318,13 @@
   --text-section--line-height: var(--ui-type-section-leading);
   --text-hover-card-code: var(--ui-hover-card-code-size);
   --font-sans: var(--ui-font-sans);
-  /* An emoji drawn alone in a box that centers it: its own color faces first, so its line box takes their metrics and not the UI face's, whose baseline would seat the glyph high or low. */
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --ease-motion-exit: var(--ui-motion-exit);
   --ease-pane: var(--ui-motion-pane);
 
-  /* The overlays' motion, spent from the motion tokens, which reduced motion
-     and a capture run already hold still: a dialog's dimmed window fades in,
-     its card fades and rises, and swells for a dismissal it holds back or
-     shakes for an act refused (each listing the entrance, because a name
-     dropped and named again replays); a hung panel arrives and drops as a
-     menu does (`menu.css`'s keyframes); a hint fades and grows in, and fades
-     out once seen. */
   --animate-dialog-scrim: ui-dialog-fade var(--ui-duration-quick) var(--ui-motion-exit);
-  /* A phone's sheet rises and sinks on the pane's beat, so its scrim and its card fade on it too. */
   --animate-sheet-scrim: ui-dialog-fade var(--ui-duration-pane) var(--ui-motion-pane);
   --animate-sheet-leave: leave-fade var(--ui-duration-pane) var(--ui-motion-pane) forwards;
-  /* A page's sheet is its own card, so the card itself rises from the window's foot and sinks back to it. */
   --animate-sheet-rise: ui-sheet-rise var(--ui-duration-pane) var(--ui-motion-pane);
   --animate-sheet-sink: ui-sheet-sink var(--ui-duration-pane) var(--ui-motion-pane) forwards;
   --animate-dialog-in:
@@ -555,20 +410,12 @@
     }
   }
 
-  /* The menu and picker roles (`../shadcn/dropdown-menu.tsx`,
-     `../shadcn/combobox.ts`, `../shadcn/calendar.ts`) the overlays' above
-     leave out: the inks, the corners, and the sizes a menu's surface and its
-     rows, a list, and a month are drawn at, each set per profile. */
   --color-secondary: var(--ui-color-fill-strong);
   --color-destructive: var(--ui-color-danger);
   --color-input: var(--ui-color-input);
-  /* A picked day's fill and ink, and the wash of a range between its ends. */
   --color-fill-selected: var(--ui-color-fill-selected);
   --color-fill-current: var(--ui-color-fill-current);
-  /* A toolbar floated on the menu's surface: a row's round, a hair out. */
   --radius-menu-toolbar: calc(var(--ui-menu-row-radius) + var(--ui-space-2));
-  /* The base scale, as `p-ui-8` (`tokens/scale.css`), because the window's
-     root type is 13px and Tailwind's own numbered steps are rems of it. */
   --spacing-ui-2: var(--ui-space-2);
   --spacing-ui-4: var(--ui-space-4);
   --spacing-ui-6: var(--ui-space-6);
@@ -576,31 +423,20 @@
   --spacing-ui-12: var(--ui-space-12);
   --spacing-ui-16: var(--ui-space-16);
   --spacing-ui-40: var(--ui-space-40);
-  /* off-scale: a menu's least and most width, and a settings chevron in a row's end */
   --spacing-menu-least: 196px;
   --spacing-menu-most: 280px;
   --spacing-menu-chevron: 14px;
-  /* A menu no taller than the room Base UI's positioner finds for it
-     (`--available-height`, set on the positioner it stands in), and never
-     taller than can be seen, a margin short of either edge, so a long one
-     scrolls inside the window and above a phone's keyboard
-     (`tokens/viewport.css`). */
   --spacing-menu-max: min(
     var(--available-height, var(--ui-stage-height)),
     calc(var(--ui-stage-height) - 2 * var(--ui-space-8))
   );
-  /* A list's cap, an app's placement hook (README's "Placement hooks"). */
   --spacing-combobox-list: var(--ui-combobox-list-max, 280px);
-  /* off-scale: the column a list's leads stand in, wide enough for a task's long key */
   --spacing-combobox-lead: 9ch;
-  /* A pair of a facepile's faces, the second overlapping the first. */
   --spacing-combobox-faces: calc(var(--spacing-avatar-stack) * 2 - var(--spacing-actor-overlap));
   --text-group: var(--ui-type-group-size);
   --text-group--line-height: var(--ui-type-group-leading);
   --text-tag: var(--ui-type-tag-size);
   --text-tag--line-height: var(--ui-type-tag-leading);
-  /* A role's weight, so a utility reads `font-label` and never `font-medium`:
-     the weight is the role's, which `profiles.css` sets once. */
   --font-weight-text: var(--ui-type-body-weight);
   --font-weight-label: var(--ui-type-label-weight);
   --font-weight-group: var(--ui-type-group-weight);
@@ -610,8 +446,6 @@
   --font-weight-emphasis: var(--ui-type-emphasis-weight);
   --font-weight-title: var(--ui-type-title-weight);
   --tracking-title: var(--ui-type-title-tracking);
-  /* A menu's exit, a fade, over `menu.css`'s keyframes; its entrance is the
-     overlays' `--animate-menu-in` above. */
   --animate-menu-leave: ui-menu-leave var(--ui-duration-exit) var(--ui-motion-exit) forwards;
   --z-index-menu: var(--ui-z-menu);
   --z-index-menu-over-dialog: calc(var(--ui-z-dialog) + 1);
@@ -622,36 +456,28 @@
   --spacing-breadcrumb-pill-block: var(--ui-space-2);
   --spacing-breadcrumb-pill-inline: var(--ui-space-4);
   --spacing-breadcrumb-chevron: var(--ui-space-12);
-  --spacing-breadcrumb-title-chevron: 13px; /* off-scale: the toolbar heading's chevron, a size under a control's glyph */
+  --spacing-breadcrumb-title-chevron: 13px;
   --spacing-data-table-cell-block: var(--ui-space-12);
   --spacing-data-table-cell-inline: var(--ui-space-20);
   --spacing-data-table-narrow: 520px;
   --spacing-data-table-medium: 640px;
   --spacing-data-table-wide: 760px;
-  --spacing-data-table-prose: 280px; /* off-scale: the narrowest a column of wrapping words gets before the table scrolls */
+  --spacing-data-table-prose: 280px;
 
-  /* Banner, ScrollArea, and Pagination. */
   --color-attention: var(--ui-color-attention);
-  /* A post that needs the reader: the attention ink's tint and nothing else. */
   --color-attention-tint: var(--ui-color-attention-tint);
-  /* A feed card that needs the reader: a fainter wash of the attention ink over its ground. */
   --color-attention-wash: var(--ui-color-attention-wash);
   --color-body-foreground: var(--ui-color-text-body);
-  /* A strip's tint and hairline, mixed from the ink of the tone the banner
-     wears (`tokens/status-tone.css`). */
   --color-banner-strip: color-mix(in srgb, var(--ui-tone-ink) 9%, var(--ui-color-ground));
   --color-banner-strip-edge: color-mix(in srgb, var(--ui-tone-ink) 30%, var(--ui-color-border));
-  /* A status tone's tint, which whatever wears its `data-tone` sets. */
   --color-tone-tint: var(--ui-tone-tint);
   --spacing-banner-strip-block: var(--ui-space-2);
   --spacing-banner-strip-end: var(--ui-space-12);
   --spacing-banner-strip-start: var(--ui-space-20);
   --spacing-banner-card: var(--ui-space-12);
   --spacing-banner-card-start: var(--ui-space-16);
-  --spacing-banner-disc: var(--ui-space-32); /* the card's glyph disc */
-  --spacing-banner-mark-row: var(
-    --ui-type-label-leading
-  ); /* the card's bare mark, its heading's first line tall */
+  --spacing-banner-disc: var(--ui-space-32);
+  --spacing-banner-mark-row: var(--ui-type-label-leading);
   --spacing-banner-words-gap: var(--ui-space-2);
   --spacing-banner-row-inset: calc((var(--ui-control-height) - var(--ui-type-body-leading)) / 2);
   --spacing-pagination-gap: var(--ui-space-4);
@@ -659,20 +485,16 @@
   --spacing-pagination-item: calc(var(--ui-type-caption-leading) + 2 * var(--ui-space-6));
   --spacing-pagination-item-inset: var(--ui-space-8);
 
-  /* Toast, Spinner, and Progress. Their lengths name the scale's steps
-     rather than Tailwind's rem ones, since a root may set its own size. */
   --color-complete: var(--ui-color-complete);
   --color-working: var(--ui-color-working);
   --spacing-spinner: var(--ui-space-16);
   --spacing-spinner-small: var(--ui-space-12);
-  --spacing-spinner-region: 22px; /* off-scale: a ring alone in a region */
+  --spacing-spinner-region: 22px;
   --spacing-spinner-region-inset: var(--ui-space-24);
-  --spacing-progress-height: 3px; /* off-scale: a hairline bar */
+  --spacing-progress-height: 3px;
   --spacing-progress-thin-height: var(--ui-space-2);
-  --container-progress: 160px; /* off-scale: a meter's length beside a line of words */
-  /* A plan's usage rows: each window's name, its bar a meter's length, the share used, and when it resets. */
+  --container-progress: 160px;
   --grid-template-columns-usage-meters: auto minmax(0, var(--container-progress)) auto auto;
-  /* The same rows where they run the whole width they are given, their bars taking what the words leave. */
   --grid-template-columns-usage-meters-fill: auto minmax(0, 1fr) auto auto;
   --spacing-toast-gap: var(--ui-space-8);
   --spacing-toast-inset: var(--ui-space-12);
@@ -684,7 +506,6 @@
   --shadow-toast-dismiss: 0 1px 3px var(--ui-color-shadow-soft);
   --z-index-toast: var(--ui-z-toast);
 
-  /* Chip and Badge. Their lengths name the scale's steps, as above. */
   --color-chip: var(--ui-color-chip);
   --color-chip-hover: var(--ui-color-chip-hover);
   --color-chip-selected: var(--ui-color-chip-selected);
@@ -702,7 +523,6 @@
   --color-badge-fill-edge: light-dark(var(--ui-badge-edge-light), var(--ui-badge-edge-dark));
   --color-badge-fill-words: light-dark(var(--ui-badge-words-light), var(--ui-badge-words-dark));
   --spacing-chip-inset: var(--ui-chip-inset);
-  /* A chip's leading mark from its box's edge, its hairline and its inset, which a line of chips under words is pulled back by so the mark stands on the words' edge. */
   --spacing-chip-lead: calc(var(--ui-chip-inset) + 1px);
   --spacing-chip-inset-wide: var(--ui-space-12);
   --spacing-chip-tight: var(--ui-space-4);
@@ -711,7 +531,7 @@
   --spacing-title-floor: var(--ui-title-floor);
   --spacing-chip-chevron: var(--ui-space-12);
   --spacing-chip-remove: calc(var(--ui-control-height) - var(--ui-space-12));
-  --spacing-chip-remove-glyph: 10px; /* off-scale: the ×, a size under the chevron */
+  --spacing-chip-remove-glyph: 10px;
   --spacing-chip-field: var(--ui-select-field-width);
   --spacing-chip-field-half: calc(var(--ui-select-field-width) / 2);
   --spacing-chip-min-field: min(var(--ui-select-field-width), 100%);
@@ -719,42 +539,31 @@
   --spacing-badge-inline: var(--ui-badge-inline);
   --spacing-badge-glyph: var(--ui-space-12);
   --spacing-badge-swatch: var(--ui-space-8);
-  --spacing-status-dot: 7px; /* off-scale: a status dot */
+  --spacing-status-dot: 7px;
   --radius-badge: calc(var(--ui-type-caption-leading) / 2 + var(--ui-space-2));
 
-  /* Avatar, Skeleton, and Card. */
-  --spacing-avatar-mark: 14px; /* off-scale: a disc at a row's time */
-  --spacing-avatar-inline: var(--ui-space-16); /* a disc in a line of words */
+  --spacing-avatar-mark: 14px;
+  --spacing-avatar-inline: var(--ui-space-16);
   --spacing-avatar-glyph: var(--ui-control-icon);
-  --spacing-avatar-stack: 18px; /* off-scale: a facepile's disc */
-  --spacing-avatar-row: var(--ui-avatar-row); /* a list row's disc */
-  --spacing-avatar-account: var(--ui-avatar-account); /* the account's disc */
-  --spacing-avatar-card: var(--ui-space-32); /* a card head's disc */
-  /* A chat's sender's picture beside its bubbles (`ChatBubble`'s `avatar`),
-     a card head's disc wide, and how far in from it the line under a run
-     starts its words: past the picture, the row's gap, and the bubble's own
-     inset (`MessageLine`'s `MESSAGE_LINE_INSET.AVATAR`). */
+  --spacing-avatar-stack: 18px;
+  --spacing-avatar-row: var(--ui-avatar-row);
+  --spacing-avatar-account: var(--ui-avatar-account);
+  --spacing-avatar-card: var(--ui-space-32);
   --spacing-chat-avatar: var(--spacing-avatar-card);
   --spacing-chat-avatar-bubble: calc(
     var(--spacing-chat-avatar) +
     var(--ui-space-4) +
     var(--ui-space-4)
   );
-  /* A channel's gutter, where a message's sender's picture stands beside its
-     name and words, a card head's disc wide (`ChannelMessage`). */
   --spacing-channel-avatar: var(--spacing-avatar-card);
-  /* A channel message's words: past its picture's gutter and the gap after
-     it, where a fold or a rule under a message lines up with them. */
   --spacing-channel-text: calc(var(--spacing-channel-avatar) + var(--ui-space-8));
-  /* A thread's replies row under a channel message (`ThreadReplies`): its
-     hover box stops here however wide the channel runs, as Slack's does. */
-  --container-thread-replies: 600px; /* off-scale: Slack's replies bar */
-  --spacing-avatar-page: var(--ui-space-48); /* a page head's disc */
-  --spacing-avatar-masthead: 56px; /* off-scale: a masthead's disc */
-  --spacing-avatar-portrait: var(--ui-space-64); /* a portrait's disc */
-  --spacing-avatar-glyph-share: 62%; /* off-scale: an app's glyph, a share of its disc */
-  --radius-avatar-square: 36%; /* off-scale: an app's corner, a share of its edge */
-  --radius-avatar-tile: 25%; /* off-scale: a tile's corner, a quarter of its edge */
+  --container-thread-replies: 600px;
+  --spacing-avatar-page: var(--ui-space-48);
+  --spacing-avatar-masthead: 56px;
+  --spacing-avatar-portrait: var(--ui-space-64);
+  --spacing-avatar-glyph-share: 62%;
+  --radius-avatar-square: 36%;
+  --radius-avatar-tile: 25%;
   --shadow-avatar-edge: inset 0 0 0 0.5px var(--ui-color-border-strong);
   --shadow-avatar-tile-edge: inset 0 0 0 1px var(--ui-color-border);
   --color-on-identity: var(--ui-color-on-identity);
@@ -764,17 +573,14 @@
   --color-identity-4: var(--ui-color-identity-4);
   --color-identity-5: var(--ui-color-identity-5);
   --color-identity-6: var(--ui-color-identity-6);
-  /* The product's avatar as GitHub shows the App's bot: copper on the night
-     tile, the same in either theme. */
   --color-avatar-tile: var(--ui-color-avatar-tile);
   --color-avatar-ink: var(--ui-color-avatar-ink);
-  --spacing-skeleton-line: 0.8em; /* off-scale: a line's words, as tall as their type */
+  --spacing-skeleton-line: 0.8em;
   --spacing-skeleton-line-gap: calc((1lh - 0.8em) / 2);
-  --radius-skeleton: 4px; /* off-scale: a line's corner */
+  --radius-skeleton: 4px;
   --color-card-surface: var(--ui-color-surface);
   --color-card-code: var(--ui-color-code-ground);
   --color-card-drop: var(--ui-color-focus-ring);
-  /* The one edge every card wears (`--ui-color-card-edge`). */
   --color-card-edge: var(--ui-color-card-edge);
   --spacing-card: var(--ui-card-inset);
   --spacing-card-snug: var(--ui-card-inset-snug);
@@ -786,36 +592,19 @@
   --radius-card-raised: var(--ui-radius-8);
   --shadow-card-soft: 0 1px 2px var(--ui-color-shadow-soft);
   --shadow-card-lift: 0 2px 6px var(--ui-color-shadow-soft);
-  /* A card's lift off the ground (`--ui-shadow-card`): a list drawn as a card. */
   --shadow-card: var(--ui-shadow-card);
 
-  /* The panel window's own (`@repo/panel`'s desktop surfaces, which every
-     client mounts): the profile's spacing roles its layout reads beside the
-     ones above; the keyboard ring's reach a scroller stands past its column
-     by; the sizes and inks of the sidebar's own parts, its
-     workspace head, its section icons drawn from the file tree's palette
-     (the panel's `base.css`), and the picker that chooses one. */
-  /* off-scale: centers a line of words on the inline tile's 14px */
   --spacing-workspace-ref-lift: max(0px, calc((14px - 1lh) / 2));
-  --spacing-corner-dot: 5px; /* off-scale: the dot a press wears at its corner (`CornerDot`) */
-  --spacing-corner-dot-cutout: var(
-    --ui-space-6
-  ); /* the dot cut into a filled mark's corner (`CORNER_DOT_PLACE.CUTOUT`), a status glyph's size */
-  --spacing-corner-badge: var(
-    --ui-space-16
-  ); /* the disc a press wears at its corner (`CornerBadge`) */
-  --spacing-corner-badge-glyph: 10px; /* off-scale: the glyph on that disc */
-  --spacing-section-icon-scroll: 280px; /* off-scale: the icon grid's room, about seven rows */
-  /* An icon picker's cell is 36px, a glyph or emoji at 20px with room round
-     it, wherever ten of them, their gaps, the picker's insets, and its
-     popover's margins fit across the window; a phone narrower than that
-     shrinks the cells to fit, so the tenth column never stands off screen.
-     The picker is as wide as its ten cells, gaps, and insets. */
+  --spacing-corner-dot: 5px;
+  --spacing-corner-dot-cutout: var(--ui-space-6);
+  --spacing-corner-badge: var(--ui-space-16);
+  --spacing-corner-badge-glyph: 10px;
+  --spacing-section-icon-scroll: 280px;
   --spacing-icon-picker-cell: min(
     36px,
     (100vw - 2 * 8px - 2px - 9 * var(--ui-tight-gap) - 2 * var(--ui-card-inset-snug)) /
     10
-  ); /* off-scale: 8px is the popover's margin (`POPOVER_MARGIN`), 2px its card's edges */
+  );
   --container-section-icon-picker: calc(
     10 *
     var(--spacing-icon-picker-cell) +
@@ -823,26 +612,12 @@
     var(--ui-tight-gap) +
     2 *
     var(--ui-card-inset-snug)
-  ); /* ten icon picker cells, their gaps, and the picker's insets */
-  --text-icon-picker: var(
-    --ui-icon-20
-  ); /* an emoji in an icon picker's cell, as large as its glyphs */
+  );
+  --text-icon-picker: var(--ui-icon-20);
   --text-icon-picker--line-height: 1;
-  --spacing-icon-picker-category-rule: 2px; /* off-scale: the rule under an icon picker's category in view, laid over its bar's hairline */
-  --grid-template-columns-suggestion-cards: repeat(
-    auto-fill,
-    minmax(240px, 1fr)
-  ); /* off-scale: a suggestion card's least width */
-  --grid-template-columns-section-icons: repeat(
-    10,
-    var(--spacing-icon-picker-cell)
-  ); /* ten icon picker cells, edge to edge */
-  /* An actor's mark (`@repo/panel`'s `actor-ref.tsx`): the opaque tile a
-     member who left, and a pile's count, stand on, a step of ink over the
-     ground, so the face a square overlaps never shows through it; the ground
-     a pile's ring cuts each face from; someone unnamed's outline; the app's
-     face's share of his square; the member an agent acted for, at the
-     corner; a pile's badge; and how far each face overlaps the one before. */
+  --spacing-icon-picker-category-rule: 2px;
+  --grid-template-columns-suggestion-cards: repeat(auto-fill, minmax(240px, 1fr));
+  --grid-template-columns-section-icons: repeat(10, var(--spacing-icon-picker-cell));
   --color-actor-tile: color-mix(in srgb, var(--ui-color-ink) 10%, var(--ui-color-ground));
   --color-actor-stack-ground: var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-outline: inset 0 0 0 1px var(--ui-color-border-strong);
@@ -851,56 +626,36 @@
     inset 0 0 0 1px var(--ui-color-border-strong),
     0 0 0 2px var(--actor-stack-ground, var(--ui-color-ground));
   --shadow-actor-for-ring: 0 0 0 1.5px var(--actor-stack-ground, var(--ui-color-ground));
-  --spacing-actor-mark-share: 80%; /* off-scale: the product's mark, a share of its square */
-  --spacing-actor-for-x: 22%; /* off-scale: how far the face acted for stands past the mark's end */
-  --spacing-actor-for-y: 18%; /* off-scale: and past its foot */
-  --spacing-actor-for-near: 8%; /* off-scale: both, at a card's and a page's size */
-  --spacing-actor-badge: 13px; /* off-scale: a pile face's badge */
-  --spacing-actor-badge-glyph: 8px; /* off-scale: the badge's glyph */
-  --spacing-actor-overlap: 5px; /* off-scale: how far each face overlaps the one before */
-  /* A sidebar row's end (`task-card.tsx`'s `SIDEBAR_ROW_TIME`): its time's
-     own slot, as wide as its longest count, so the marks before it line up; the repository
-     it names before its marks, cut short past a few words; the attention
-     mark's glyph a size under the row's; the empty group's slot past its header's glyph; and the
-     offline pill, its height, glyph, tint, and arrival. */
-  --spacing-sidebar-row-age: 3.5ch; /* off-scale: a time's longest count, "59m", in its tabular figures */
-  --spacing-sidebar-row-repository: 7em; /* off-scale: a few words of a repository's name */
+  --spacing-actor-mark-share: 80%;
+  --spacing-actor-for-x: 22%;
+  --spacing-actor-for-y: 18%;
+  --spacing-actor-for-near: 8%;
+  --spacing-actor-badge: 13px;
+  --spacing-actor-badge-glyph: 8px;
+  --spacing-actor-overlap: 5px;
+  --spacing-sidebar-row-age: 3.5ch;
+  --spacing-sidebar-row-repository: 7em;
   --spacing-sidebar-slot-start: calc(
     var(--ui-row-inset) +
     var(--ui-control-icon) +
     var(--ui-icon-gap)
   );
-  --spacing-offline-mark: 24px; /* off-scale: the offline pill, a compact button's height */
-  --spacing-offline-glyph: 13px; /* off-scale: the offline pill's glyph */
+  --spacing-offline-mark: 24px;
+  --spacing-offline-glyph: 13px;
   --animate-offline-arrive: ui-menu-arrive var(--ui-duration-quick) var(--ui-motion-exit) backwards;
 
-  /* Motion comes from the motion tokens alone (docs/DESIGN.md): a `transition`
-     utility runs on the quick duration and the spring, never on Tailwind's
-     own literal. */
   --default-transition-duration: var(--ui-duration-quick);
   --default-transition-timing-function: var(--ui-spring);
 
-  /* The choice bar's own (`components/choice-bar/`): a compact fill
-     option's height, a step under the control's; a segment's height and
-     corner inside its trough, the trough's inset in from the control's; the
-     thumb a segment stands on; a count's glyph, at the caption's size; and
-     the ink a status tone draws a count's part or a checked control in
-     (`tokens/status-tone.css`). */
   --spacing-choice-fill-compact: calc(var(--ui-control-height) - var(--ui-space-4));
   --spacing-choice-segment: calc(var(--ui-control-height) - 2 * var(--ui-space-2));
   --spacing-choice-segment-compact: calc(var(--ui-control-height) - 2 * var(--ui-space-4));
-  /* The room a trough keeps above and below itself on a coarse pointer, so
-     its segments' presses reach a finger's height inside its scroll box: the
-     touch target's height less the trough's, halved, which is the control's
-     height, or a compact trough's two pixels shorter; and its corner, round
-     where it is drawn, the room's height under it left unpainted. */
   --spacing-choice-reach: max(0px, calc((var(--ui-touch-target) - var(--ui-control-height)) / 2));
   --spacing-choice-reach-compact: max(
     0px,
     calc((var(--ui-touch-target) - var(--ui-control-height)) / 2 + var(--ui-space-2))
   );
   --spacing-caption-glyph: var(--ui-type-caption-size);
-  /* A glyph at the size of the words it stands in (`ListRow`'s lead). */
   --spacing-words-glyph: 1em;
   --radius-choice-segment: calc(var(--ui-control-radius) - var(--ui-space-2));
   --radius-choice-trough:
@@ -910,29 +665,14 @@
   --color-choice-thumb: var(--ui-color-thumb);
   --color-tone-ink: var(--ui-tone-ink);
 
-  /* ChoiceList's own (`components/choice-list/`): a marked row's control,
-     filled in its status tone's ink (`tone-ink`) with its dot or tick in the
-     ground's ink; a checkbox's corner there, drawn at the
-     four-pixel space; the body's leading under a caption's size, as a pill
-     and a row's number keep it; and a caption's size alone, which keeps the
-     line of what holds it, as a card's aside does. */
   --radius-choice-box: var(--ui-space-4);
   --text-caption-inline: var(--ui-type-caption-size);
 
-  /* The content and text components' own (`components/text/`, `text-link/`,
-     `inline-ref/`, `code-card/`, `shortcut/`, `glyph-slot/`, `mark-strip/`,
-     `saved-tick/`, `working-mark/`): the top bar's title
-     role and the reading leading; a link's hairline corner and its
-     underline, a faint wash of its words' own ink; the placement hooks a
-     glyph's seat, a chord, and the working mark read, each with the size it
-     stands at where unset; a strip's mark's ink; the code's inks, a run's in the appearance
-     it stands in, and a diff row's tints; and a token's pill widths, its
-     wash's bleed, and a wash's name at least a mark tall. */
   --text-toolbar-title: var(--ui-type-toolbar-title-size);
   --text-toolbar-title--line-height: var(--ui-type-toolbar-title-leading);
   --font-weight-toolbar-title: var(--ui-type-toolbar-title-weight);
   --leading-reading: var(--ui-type-reading-leading);
-  --radius-text-link: 2px; /* off-scale: a hairline corner the keyboard's ring hugs the words by */
+  --radius-text-link: 2px;
   --color-link-underline: color-mix(in srgb, currentColor 32%, transparent);
   --spacing-glyph: var(--ui-glyph-size, var(--ui-space-16));
   --spacing-glyph-inset: calc(var(--ui-glyph-size, var(--ui-space-16)) - var(--ui-space-2));
@@ -948,153 +688,87 @@
   --color-code-added: color-mix(in srgb, var(--ui-color-complete) 14%, transparent);
   --color-code-removed: color-mix(in srgb, var(--ui-color-danger) 14%, transparent);
   --shadow-inline-ref-wash: 0 0 0 var(--ui-inline-ref-bleed) var(--ui-color-fill-hover);
-  --spacing-inline-ref-mark: max(0px, calc((16px - 1lh) / 2)); /* off-scale: the mark's 16px */
+  --spacing-inline-ref-mark: max(0px, calc((16px - 1lh) / 2));
 
-  /* Rows and navigation (`components/list-row/`, `nav-item/`, `disclosure/`,
-     `bar-item/`, `pane-bar/`, `toolbar/`, `over-pane/`,
-     `searchable-menu/`): the inks, lengths, and lifts a
-     row, a place in a column or a bar, a fold, and a pane's bars stand at,
-     each a profile's role or the base scale's step. */
   --color-attention-fill: var(--ui-color-attention-fill);
   --color-on-attention: var(--ui-color-on-attention);
   --spacing-ui-48: var(--ui-space-48);
   --spacing-caption-leading: var(--ui-type-caption-leading);
-  /* A phone bar's count, its left edge a step in from its glyph's end, ringed in the ground the bar stands on. */
   --spacing-bar-count-reach: calc(100% - var(--ui-space-8));
   --shadow-bar-count-ring: 0 0 0 var(--ui-space-2) var(--ui-color-ground);
-  /* A phone bar's one action, as tall as the pill of places beside it: an item's height and the pill's inset either side. */
   --spacing-bar-action: calc(var(--ui-space-48) + 2 * var(--ui-space-4));
   --spacing-pane-bar: var(--ui-pane-bar-height);
-  /* The window's column of workspaces (`tile-column/`): a tile's side, a
-     step over a row's, and the ring round the one shown, a frame's gap then
-     the primary ink, as a chat app rings the workspace it stands in. */
   --spacing-workspace-tile: calc(var(--ui-space-32) + var(--ui-space-4));
   --shadow-workspace-tile-current:
     0 0 0 var(--ui-space-2) var(--ui-color-frame), 0 0 0 var(--ui-space-4) var(--ui-color-text);
-  /* A toolbar's title, in the dialog's size on the line of the bar it stands in. */
   --text-dialog-size: var(--ui-type-dialog-size);
-  /* A searchable menu's match wash; a note starting where a row's label does,
-     past its glyph slot; and a submenu, a gap off the menu's edge, pushed
-     back over it where neither side holds it (`SUBMENU_GAP`). */
   --color-match: var(--ui-color-match);
   --spacing-menu-label: calc(var(--ui-row-inset) + var(--ui-menu-glyph) + var(--ui-icon-gap));
   --spacing-submenu-reach: calc(100% + 9px - var(--ui-submenu-shift, 0px));
-  --spacing-submenu: 200px; /* off-scale: a submenu's width */
-  --spacing-submenu-wide: 264px; /* off-scale: a submenu whose rows end in a face beside the check */
-  --spacing-submenu-hinted: 280px; /* off-scale: a submenu whose rows wear a hint under their names */
+  --spacing-submenu: 200px;
+  --spacing-submenu-wide: 264px;
+  --spacing-submenu-hinted: 280px;
   --spacing-ui-32: var(--ui-space-32);
-  --spacing-disclosure-row: 36px; /* off-scale: a file row's height */
-  /* A place in a column standing tall enough for a face. */
+  --spacing-disclosure-row: 36px;
   --spacing-nav-identity: calc(var(--ui-control-height) + var(--ui-space-12));
   --leading-label: var(--ui-type-label-leading);
-  /* A list row's tracks: its leading mark, its words, its end (the metadata
-     and the chevron), its acts, and its ⋯, each line named so a part stands
-     in its own (`components/list-row/`). */
   --grid-template-columns-list-row: [leading-start] auto [leading-end text-start] minmax(0, 1fr)
     [text-end end-start] minmax(0, auto) [end-end acts-start] auto [acts-end more-start] auto
     [more-end];
-  /* A row's lead chip, its name cut short at a short name's measure, its glyph and the gap after it beside that. */
   --spacing-list-row-lead: calc(18ch + var(--ui-type-caption-size) + var(--ui-space-2));
   --text-tag-size: var(--ui-type-tag-size);
-  /* A part's corner, its row's own, so its fill follows the row's round. */
   --radius-inherit: inherit;
   --spacing-item-gap: var(--ui-item-gap);
-  /* An over pane's width: the box less a strip of the tab to press it away by, or a column's. */
   --spacing-over-pane: calc(100% - var(--ui-space-48));
   --spacing-over-pane-column: min(calc(var(--ui-space-64) * 4), calc(100% - var(--ui-space-48)));
 
-  /* Chips and media (`components/attachment-chip/`, `picture-set/`,
-     `picture-tile/`, `page-thumb/`, `video-player/`, `provider-button/`,
-     `card-press/`, `composer-frame/`). Their lengths name the scale's steps
-     where one fits, and say so where none does. */
-  --spacing-page-thumb-row: 48px; /* off-scale: a row's media line */
+  --spacing-page-thumb-row: 48px;
   --spacing-icon-16: var(--ui-icon-16);
   --spacing-icon-20: var(--ui-icon-20);
   --spacing-icon-40: var(--ui-icon-40);
-  /* The apps an agent is using, stacked over its box (`app-window-stack/`):
-     the front window's frame, one size whatever the window's shape, so
-     switching apps moves nothing, and each title behind it stepping in from
-     the edge by this much. */
-  --spacing-app-window-tall: 200px; /* off-scale: a window small enough to float */
-  --spacing-app-window-wide: 320px; /* off-scale: a title bar's name, mark, +N and Minimize, and a wide window at the frame's height */
+  --spacing-app-window-tall: 200px;
+  --spacing-app-window-wide: 320px;
   --spacing-app-window-peek: var(--ui-space-8);
   --spacing-app-window-peek-twice: var(--ui-space-16);
   --color-veil: var(--ui-color-veil);
   --color-on-veil: var(--ui-color-on-veil);
-  /* A picture's own shape, which its tile sets where it is drawn
-     (`--ui-picture-ratio`); the room a few grow from in a row, and the
-     width one of many stands at, each at that shape. */
   --aspect-picture: var(--ui-picture-ratio);
   --spacing-picture-row: calc(var(--ui-picture-ratio) * var(--ui-picture-row));
   --spacing-picture-thumb: calc(var(--ui-picture-ratio) * var(--ui-picture-thumb));
-  /* An attachment chip (`components/attachment-chip/`): as tall as a
-     thumbnail, a thumbnail's width where it holds a wait or a failure, a
-     picture at its own shape between a 2:3 and a 2:1 bound, and at most
-     this wide; its face a hair inside its edge, led a hair under a row's inset;
-     the way off a disc over its corner, whose 24px target overhangs it; a
-     landed file's check; and the upload's hairline meter. */
-  --spacing-attachment-chip: 48px; /* off-scale: a thumbnail's height */
-  --spacing-attachment-chip-thumb: 64px; /* off-scale: a thumbnail's width */
-  --spacing-attachment-chip-picture-min: 32px; /* off-scale: 2:3 at the chip's height */
-  --spacing-attachment-chip-picture-max: 96px; /* off-scale: 2:1 at the chip's height */
-  --spacing-attachment-chip-max: min(220px, 100%); /* off-scale: a chip's longest */
-  --spacing-attachment-chip-lead: 10px; /* off-scale: the glyph's inset */
-  --spacing-attachment-chip-remove: 24px; /* off-scale: the way off's target */
-  --spacing-attachment-chip-remove-out: 9px; /* off-scale: half the disc past the corner */
-  --spacing-attachment-chip-check: 10px; /* off-scale: the landed check's glyph */
-  --spacing-attachment-chip-meter: 2px; /* off-scale: a hairline bar */
-  /* A picture named in a line of words (`components/attachment-ref/`): its
-     thumbnail on the line, a hair taller than the words' glyphs, and the
-     preview its card hangs, no wider and no taller than this. */
+  --spacing-attachment-chip: 48px;
+  --spacing-attachment-chip-thumb: 64px;
+  --spacing-attachment-chip-picture-min: 32px;
+  --spacing-attachment-chip-picture-max: 96px;
+  --spacing-attachment-chip-max: min(220px, 100%);
+  --spacing-attachment-chip-lead: 10px;
+  --spacing-attachment-chip-remove: 24px;
+  --spacing-attachment-chip-remove-out: 9px;
+  --spacing-attachment-chip-check: 10px;
+  --spacing-attachment-chip-meter: 2px;
   --spacing-attachment-ref-thumb: 1.25em;
-  --spacing-attachment-ref-preview: 240px; /* off-scale: a preview's longest side */
+  --spacing-attachment-ref-preview: 240px;
   --radius-attachment-chip-face: calc(var(--ui-radius-8) - 1px);
   --shadow-attachment-chip-disc: inset 0 0 0 1px var(--ui-color-border-strong);
-  /* A video played in place (`components/video-player/`): no taller than a
-     picture is drawn, and full screen as wide as the stage. */
-  --spacing-video-player: 520px; /* off-scale: a picture's drawn height */
-  /* A sound clip played in place (`components/audio-player/`): as wide as a
-     picture stands before its bytes are read, its waveform a control's
-     height, and in the viewer a taller one. */
-  --spacing-audio-player: 480px; /* off-scale: a picture's stand-in width */
-  --spacing-audio-player-viewer: 160px; /* off-scale: a tall waveform across the viewer */
+  --spacing-video-player: 520px;
+  --spacing-audio-player: 480px;
+  --spacing-audio-player-viewer: 160px;
   --spacing-stage: var(--ui-stage-width);
-  /* A sign-in gate's provider button (`components/provider-button/`): the
-     height a devtool's sign-in button stands at, a finger's at least under
-     one, in a hairline drawn inside it; and the last-used pill, in the
-     button's own ink at a tint laid over the ground. */
-  --spacing-provider-gate: 40px; /* off-scale: a devtool's sign-in height */
-  --spacing-provider-gate-touch: max(40px, var(--ui-touch-target)); /* off-scale: as above */
+  --spacing-provider-gate: 40px;
+  --spacing-provider-gate-touch: max(40px, var(--ui-touch-target));
   --shadow-provider-gate: inset 0 0 0 1px var(--ui-color-border);
   --text-label-inline: var(--ui-type-label-size);
   --color-provider-last-used: color-mix(in srgb, var(--ui-color-ground) 16%, var(--ui-color-text));
   --color-provider-last-used-ink: color-mix(in srgb, var(--ui-color-ground) 72%, transparent);
-  /* A composer's card (`components/composer-frame/`), lifted as every card
-     is, by Geist's card shadow under its border. */
   --shadow-composer: var(--ui-shadow-card);
-  /* A caption's small glyph. */
   --spacing-icon-12: var(--ui-icon-12);
 
-  /* The page patterns (`components/layout/`, `settings-*`,
-     `collection-page`, `detail-page`, `public-page`, `auth-page`,
-     `empty-state`, `error-state`, `group-header`): the
-     roles a Stack's and an Inline's gaps and insets read, and each
-     pattern's own lengths, which name the scale's steps, as above. */
   --spacing-field-gap: var(--ui-field-gap);
   --spacing-page-section-gap: var(--ui-page-section-gap);
-  /* The least width a field gives way to before its line wraps. */
   --spacing-field-least: var(--ui-select-field-width);
   --spacing-page-inset: var(--ui-page-inset);
   --spacing-ui-64: var(--ui-space-64);
   --spacing-ui-96: var(--ui-space-96);
 
-  /* Settings (`settings-row`, `settings-section`, `settings-page`). */
-  /* A row's least height and padding at a bare compact row's density and a
-     reference list's, a card's standing with the panel shell's above
-     (`--ui-settings-row-*` in `profiles.css`); an indented row's step in to its parent's words and
-     what a row grows below its line, past the mark the row's sheet sizes
-     (`settings-row.css`); the mark's box, which a mark outside a row draws
-     at 20px; and a connected row's dot. */
   --spacing-settings-row-compact: var(--ui-settings-row-compact-min-height);
   --spacing-settings-row-compact-block: var(--ui-settings-row-compact-block);
   --spacing-settings-row-compact-inline: var(--ui-settings-row-compact-inline);
@@ -1104,19 +778,14 @@
     var(--ui-settings-row-inline) +
     var(--ui-settings-row-words-inset)
   );
-  /* A row two steps in, under a row that is itself one of a marked row's things. */
   --spacing-settings-row-indent-twice: calc(
     var(--ui-settings-row-inline) +
     2 *
     var(--ui-settings-row-words-inset)
   );
   --spacing-settings-row-words-inset: var(--ui-settings-row-words-inset);
-  --spacing-settings-row-mark: var(--ui-settings-row-mark-size, 20px); /* off-scale: a mark */
+  --spacing-settings-row-mark: var(--ui-settings-row-mark-size, 20px);
 
-  /* Pages (`collection-page`, `detail-page`, `public-page`, `auth-page`).
-     A page's measure and inset are its own sheet's custom properties, which
-     its profile and its own width (a container query) set, so the roles
-     here read them where the element stands. */
   --spacing-collection-page-inset: var(--ui-collection-page-inset);
   --container-collection-page: calc(
     var(--ui-collection-page-width) +
@@ -1124,47 +793,33 @@
     var(--ui-collection-page-inset)
   );
   --spacing-detail-page-inset: var(--ui-detail-page-inset);
-  /* A document's title under a bar that leads with a way back (a page
-     standing alone in a small window, a phone's head): a section's gap under
-     the way back itself. Note that the bar centers its controls in a row
-     taller than they are (`toolbar.css`), so what the row leaves under them
-     is taken from the gap, or it would stack on it into an empty band
-     between the way back and the title. It is read where the page stands,
-     which the bar's row is set on. */
   --spacing-title-under-bar: calc(
     var(--ui-section-gap) -
     (var(--ui-toolbar-height) - var(--ui-control-height)) /
     2
   );
-  /* A detail column's end. A toast is an overlay and takes nothing. */
   --spacing-detail-page-end: var(--ui-detail-page-inset);
   --spacing-public-page-start: var(--ui-public-page-start);
   --spacing-public-page-end: var(--ui-public-page-end);
-  --container-public-page: 700px; /* off-scale: the site's reading column */
-  --container-public-page-wide: 860px; /* off-scale: the column with a rail beside it */
-  --container-public-page-lead: 34rem; /* off-scale: the landing's lead */
-  --text-public-page-lead: 1.125rem; /* off-scale: the landing's lead */
+  --container-public-page: 700px;
+  --container-public-page-wide: 860px;
+  --container-public-page-lead: 34rem;
+  --text-public-page-lead: 1.125rem;
   --text-public-page-lead--line-height: 1.75rem;
-  /* The hero's display style, the page title's where the profile has none. */
   --leading-public-page-hero: var(--ui-display-hero-leading, var(--ui-type-title-leading));
   --font-weight-public-page-hero: var(--ui-display-hero-weight, var(--ui-type-title-weight));
   --tracking-public-page-hero: var(--ui-display-hero-tracking, normal);
-  --z-index-public-page-banner: 40; /* off-scale: the banner over the document's scroll */
+  --z-index-public-page-banner: 40;
   --color-public-page-banner: color-mix(in srgb, var(--ui-color-ground) 85%, transparent);
-  --blur-public-page-banner: 12px; /* off-scale: the banner's blur */
-  /* A picture bleeding past the column, up to 960px and never nearer an edge than the page's inset. */
-  --spacing-public-media-reach: calc(
-    50% -
-    min(960px / 2, 50cqw - var(--ui-page-inset))
-  ); /* off-scale: 960px, the bleed */
+  --blur-public-page-banner: 12px;
+  --spacing-public-media-reach: calc(50% - min(960px / 2, 50cqw - var(--ui-page-inset)));
   --radius-public-media: var(--ui-radius-14);
   --shadow-public-media:
     0 20px 25px -5px var(--ui-color-shadow-soft), 0 8px 10px -6px var(--ui-color-shadow-soft);
-  --container-auth-card: 430px; /* off-scale: the OAuth pages' card */
+  --container-auth-card: 430px;
   --shadow-auth-card: 0 24px 80px var(--ui-color-shadow-soft);
-  --spacing-auth-ring: 56px; /* off-scale: the artwork's ring */
-  --spacing-auth-mark: 52px; /* off-scale: the sign-in card's mark, the artwork's size */
-  /* The page's block inset while a way out stands at its top: past the way out, and never less than the page's own. */
+  --spacing-auth-ring: 56px;
+  --spacing-auth-mark: 52px;
   --spacing-auth-exit-clearance: max(
     var(--ui-page-inset),
     calc(2 * var(--ui-space-8) + var(--ui-control-height))
@@ -1173,59 +828,28 @@
   --color-auth-badge-danger: var(--ui-color-danger-fill);
   --color-auth-badge-on-danger: var(--ui-color-on-danger);
 
-  /* States (`group-header`, `empty-state`, `error-state`). */
-  /* off-scale: the measure an empty place's glyph, words, and way on wrap
-     at, never wider than the room. */
   --container-empty-state: min(280px, 100%);
-  /* A caption's line centered in a control-tall row, as the glyph and Retry
-     beside it are: an error state's words. */
   --spacing-state-row-inset: calc((var(--ui-control-height) - var(--ui-type-caption-leading)) / 2);
-  /* A group head's mark, a small note a step under its glyph. */
   --spacing-group-header-mark: var(--ui-icon-12);
 
-  /* The panel's task surfaces (`@repo/panel`'s tasks.css, moving onto
-     utilities): the gaps a byline's phrases, a line's parts, a pane's groups,
-     and a page's sections stand apart by, and the weights words are set in
-     where no type role names them; then each surface's own. */
   --spacing-todos-dock: calc(var(--ui-stage-height) * 0.3);
-  --spacing-dictation-clock: 34px; /* off-scale: a clock's widest reading */
+  --spacing-dictation-clock: 34px;
   --text-section-inline: var(--ui-type-section-size);
-  /* The description (`description-body.tsx`): a section's byline, at most a
-     face and a short date, and the row it shares with the ⋯, which hangs a
-     step past the column (both measured on `.description-body`, tasks.css, where the
-     heading's room reads them too); the line under "Edited by" that Dismiss
-     overhangs; and the still wash of the app's accent on a section changed since
-     the last look. */
   --spacing-description-byline-room: var(--description-byline-room);
   --spacing-description-unit-row: calc(var(--description-unit-row-room) + var(--ui-space-6));
-  --spacing-description-changed-note: 22px; /* off-scale: the line's room, which its button overhangs */
+  --spacing-description-changed-note: 22px;
   --color-description-changed: color-mix(in srgb, var(--accent) 9%, transparent);
-  /* A channel message whose thread stands open (`channel-message.tsx`): a still wash of the app's accent, as the changed section's. */
   --color-message-open: color-mix(in srgb, var(--ui-color-accent) 14%, transparent);
-  /* A transcript (`ai-elements/`): its column's inset; a reply's reading
-     leading; a bubble, the developer's and a received one alike, at most
-     enough short of the column that the two sides stand apart, at a large
-     corner; where a line's words start past its icon (`--transcript-gutter`,
-     tasks.css), which what opens under a line is set in to; a call's chip at a pill's widest
-     in its line; the measure of the line said in place of lines, and of a
-     failure with Continue beside it; what floats over the log on a ground of
-     its own, ringed and lifted, kept inside the log's edges, and the ground a
-     button floats on there; and the line of an address that opens nothing. */
   --spacing-content-inset: var(--content-inset);
-  --spacing-bubble: 85%; /* off-scale: a share of the column */
-  /* A chat's bubble on either side at one width, a share of the column as
-     a chat app sets both sides' (a Manager's chat, desktop.css), narrower
-     in a phone's room, where its face and its actions take more of it. */
-  --spacing-chat-bubble: 75%; /* off-scale: a share of the column */
-  --spacing-chat-bubble-narrow: 66%; /* off-scale: a share of the column */
+  --spacing-bubble: 85%;
+  --spacing-chat-bubble: 75%;
+  --spacing-chat-bubble-narrow: 66%;
   --spacing-transcript-gutter: var(--transcript-gutter);
   --spacing-tool-chip: var(--ui-tool-chip-width);
-  --spacing-conversation-empty: 280px; /* off-scale: a short line's measure */
-  --spacing-conversation-empty-wide: 560px; /* off-scale: a one-line failure's measure, Continue beside it */
+  --spacing-conversation-empty: 280px;
+  --spacing-conversation-empty-wide: 560px;
   --spacing-conversation-older: calc(100% - var(--ui-space-32));
-  /* The way back to the newest line stands this far above the log's foot: its own room, past whatever floats over the log's end (`--conversation-over-end`, the log's own). */
   --spacing-conversation-scroll: calc(var(--ui-space-6) + var(--conversation-over-end, 0px));
-  /* And this far in from the log's right edge, so it stands over the composer's send button: the column's inset (`--conversation-column-inset`, the pane's own where it narrows the column to a measure), then the composer card's edge and its foot's inset (`composer-foot.tsx`). */
   --spacing-conversation-scroll-end: calc(
     var(--conversation-column-inset, var(--content-inset)) +
     1px +
@@ -1234,62 +858,35 @@
   --shadow-floating-edge: inset 0 0 0 1px var(--ui-color-border), var(--ui-menu-shadow);
   --color-button-ground: var(--ui-button-ground);
   --color-inert-link: color-mix(in srgb, currentColor 40%, transparent);
-  /* The code and diff views (File, Changes, page, and Browser tabs): a
-     column's inset; the tree beside a tab, as wide as it was last dragged
-     (`--file-tree-width`) and never over its share of the box, so the code
-     or diff beside it keeps the larger column; a crumb's tree, at a narrow popover's width
-     and never taller than its side of the crumb leaves it; the room after a
-     page's version steps, a control's gap less its own edge; a changed
-     image's side, two to a row where they fit; a snippet's height before it
-     is drawn, from its rows; a file's status letter's tint of its own ink;
-     and the app's own color, which its name is said in. */
-  --spacing-file-tree: min(
-    var(--file-tree-width, 264px),
-    40%
-  ); /* off-scale: a tree's first width, and at most its share of the box (`TREE_SHARE`) */
+  --spacing-file-tree: min(var(--file-tree-width, 264px), 40%);
   --spacing-crumb-tree: min(
     calc(var(--ui-stage-height) - var(--ui-space-16)),
     var(--ui-popover-room, 100vh)
   );
   --spacing-popover-narrow: var(--ui-popover-width-narrow);
-  /* The Resources popover's card, a table of three columns wide, and a
-     process's name stepped in a short way for each process above it
-     (`--resource-depth`), so a deep tree still leaves its names room. */
   --spacing-popover-wide: var(--ui-popover-width-wide);
   --spacing-resource-nest: calc(var(--resource-depth, 0) * var(--ui-space-12));
   --spacing-page-versions-end: calc(var(--ui-control-gap) - var(--ui-space-2));
-  --spacing-image-diff-side: 200px; /* off-scale: a side's least before two stop fitting to a row */
+  --spacing-image-diff-side: 200px;
   --spacing-snippet-pending: calc(var(--snippet-rows) * var(--snippet-row));
-  /* off-scale: an Inbox picture away from the screen, as tall as it stood (`inbox-pictures.tsx`) */
   --spacing-picture-held: var(--picture-held-height);
   --color-status-letter: color-mix(in srgb, currentcolor 14%, transparent);
   --color-voice-app: var(--voice-app);
-  /* A pull request's tab (`agent-pull-request-tab.tsx`): its Conversation's
-     sides, as far in as the measure leaves them (`--pull-request-page-measure`,
-     tasks.css), never under a column's inset; the Chapters view's rail, as
-     wide as Files changed's tree stands by default and never over two
-     fifths of the view; and a reviewer's disc at a face's corner. */
   --spacing-pull-request-page: max(
     var(--ui-space-12),
     (100cqi - var(--pull-request-page-measure)) /
     2
   );
   --spacing-chapter-rail: min(calc(var(--ui-space-64) * 4), 40%);
-  --spacing-review-badge: 10px; /* off-scale: a standing's disc at a face's corner */
-  /* A pull request's conversation (`agent-pull-request-tab.tsx`): a
-     branch's chip at its widest; a label's dot in its GitHub color (`--label-dot`); a line
-     comment's measure; a boxed entry's inset, its hairline counted
-     (`--boxed-inset`); a check's glyph and a deployment's door; and the
-     annotation card's measure and columns, which its sheet sets
-     (`.annotation-card`). */
-  --spacing-branch-chip: 22rem; /* off-scale: a branch's name before it is cut */
-  --spacing-branch-base: min(22rem, 50%); /* off-scale: the base's, at most half its row */
-  --spacing-label-dot: 10px; /* off-scale: a label's swatch */
+  --spacing-review-badge: 10px;
+  --spacing-branch-chip: 22rem;
+  --spacing-branch-base: min(22rem, 50%);
+  --spacing-label-dot: 10px;
   --color-label-dot: var(--label-dot, transparent);
-  --spacing-line-comment: 720px; /* off-scale: a line comment's reading measure */
+  --spacing-line-comment: 720px;
   --spacing-boxed-inset: var(--boxed-inset);
-  --spacing-check-glyph: 14px; /* off-scale: a check's glyph */
-  --spacing-deployment-open: 13px; /* off-scale: a deployment's door */
+  --spacing-check-glyph: 14px;
+  --spacing-deployment-open: 13px;
   --spacing-annotation: min(48rem, 100%);
   --spacing-annotation-turn: var(--annotation-turn);
   --spacing-annotation-face: var(--annotation-face);
@@ -1297,8 +894,6 @@
   --spacing-annotation-gap: var(--annotation-gap);
   --spacing-annotation-more: calc(var(--annotation-face) + var(--annotation-gap));
   --grid-template-columns-annotation-comment: var(--annotation-face) minmax(0, 1fr);
-  /* A file's type icon in Pierre's color for its type, in the palette the
-     panel's base.css repeats from it (`file-type-icon.tsx`). */
   --color-file-icon-gray: var(--file-icon-gray);
   --color-file-icon-red: var(--file-icon-red);
   --color-file-icon-vermilion: var(--file-icon-vermilion);
@@ -1312,9 +907,6 @@
   --color-file-icon-purple: var(--file-icon-purple);
   --color-file-icon-pink: var(--file-icon-pink);
   --color-file-icon-mauve: var(--file-icon-mauve);
-  /* A Manager's face (`manager-face/`): its seat at a row's and a message's
-     disc size, and the soft fill its character's body, or its emoji's disc,
-     is drawn in, one to each color. */
   --spacing-manager-face-row: var(--spacing-avatar-row);
   --spacing-manager-face-message: var(--spacing-avatar-card);
   --color-manager-face-yellow: var(--ui-color-manager-face-yellow);
@@ -1327,100 +919,43 @@
   --color-manager-face-orange: var(--ui-color-manager-face-orange);
   --color-manager-face-teal: var(--ui-color-manager-face-teal);
   --color-manager-face-gray: var(--ui-color-manager-face-gray);
-  /* A file opened over the window (`attachment-viewer.tsx`): a text file's
-     reading width, centered in the card, never wider than the room the card
-     leaves it. */
-  --spacing-viewer-text: min(880px, 100%); /* off-scale: a text file's reading width */
-  /* A Terminal tab (`terminal-tab.tsx`): its ground, a busy bar's dots spaced apart, and the shells'
-     list beside it. */
+  --spacing-viewer-text: min(880px, 100%);
   --color-terminal-ground: var(--terminal-ground);
-  --tracking-busy: 1px; /* off-scale: a busy bar's dots */
-  --spacing-shells-pane: min(208px, 40%); /* off-scale: the shells' list's width */
-  /* The composer's popovers: the servers' list at most as tall as the window
-     leaves above the composer, a page's head at a pane bar's height, a 12px
-     glyph, and the context's parts in the chart's colors. */
-  --spacing-servers-list: clamp(
-    160px,
-    var(--ui-stage-height) -
-    320px,
-    400px
-  ); /* off-scale: the MCP servers popover's list */
+  --tracking-busy: 1px;
+  --spacing-shells-pane: min(208px, 40%);
+  --spacing-servers-list: clamp(160px, var(--ui-stage-height) - 320px, 400px);
   --color-chart-1: var(--ui-color-chart-1);
   --color-chart-2: var(--ui-color-chart-2);
   --color-chart-3: var(--ui-color-chart-3);
-  /* A picture in written words (`picture-block.tsx`): no taller than a
-     screenful's worth, a screenshot's shape at a stand-in's width while its
-     bytes are read, a caption a step under the words around it, a field
-     under it that describes it anew, and the glyph a picture from outside
-     the app is marked by. */
-  --spacing-picture-most: 520px; /* off-scale: a screenful's worth */
-  --spacing-picture-stand-in: 480px; /* off-scale: a picture's width before its bytes are read */
-  /* A picture whose upload failed is at least this size, so its failure's card (`UploadCover`) fits on it however small the picture. */
-  --spacing-picture-failed-w: 240px; /* off-scale: the failure's card's words and presses */
-  --spacing-picture-failed-h: 136px; /* off-scale: its glyph, two lines of why, and its presses */
+  --spacing-picture-most: 520px;
+  --spacing-picture-stand-in: 480px;
+  --spacing-picture-failed-w: 240px;
+  --spacing-picture-failed-h: 136px;
   --aspect-screenshot: 16 / 10;
   --text-picture-caption: 0.9em;
   --text-picture-caption--line-height: 1.45;
-  --spacing-picture-describe: min(360px, 100%); /* off-scale: a description's field */
+  --spacing-picture-describe: min(360px, 100%);
   --spacing-picture-glyph: 0.95em;
-  /* A page drawn in written words (`page-embed.tsx`): a stand-in's height
-     until the page says how tall it is, then the page's whole height,
-     bounded only against a runaway, or a screenful for a page that fills
-     whatever frame it stands in. */
-  --spacing-page-embed-stand-in: 240px; /* off-scale: a page's height before it says */
-  --spacing-page-embed: min(var(--page-embed-height), 20000px); /* off-scale: a runaway's bound */
-  --spacing-page-embed-fill: 640px; /* off-scale: a screenful's worth */
-  /* Pictures written side by side (`@repo/panel`'s `transcript-pictures`):
-     as many to a row as keep each wide enough for a video's bar, the rest
-     wrapping under them, a row of few sharing the column's width. */
-  --grid-template-columns-picture-row: repeat(
-    auto-fit,
-    minmax(min(220px, 100%), 1fr)
-  ); /* off-scale: a video's bar, its play, time, scrubber, Expand, and Full screen */
-  /* An option's media on its card (`components/option-media/`): equal
-     tiles, two to a phone's card, and at most four to a wide one so each
-     stays big enough to compare, the rest wrapping under them. */
-  --grid-template-columns-option-media: repeat(
-    auto-fill,
-    minmax(max(min(112px, 100%), 22%), 1fr)
-  ); /* off-scale: two thumbnails to a phone's card, four to a wide one */
-  /* The description's comments (`description-comments.tsx`): the margin past the column
-     its cards stand in at their own width, a reply's line set in under the
-     name past the writer's mark, and the quote's edge, struck where its
-     words are gone. */
+  --spacing-page-embed-stand-in: 240px;
+  --spacing-page-embed: min(var(--page-embed-height), 20000px);
+  --spacing-page-embed-fill: 640px;
+  --grid-template-columns-picture-row: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  --grid-template-columns-option-media: repeat(auto-fill, minmax(max(min(112px, 100%), 22%), 1fr));
   --spacing-comment-margin: calc(100% + var(--comment-margin-gap));
   --spacing-comment-card: var(--comment-card-width);
-  --spacing-comment-indent: calc(
-    16px +
-    5px
-  ); /* off-scale: past the actor's 16px mark and its gap */
+  --spacing-comment-indent: calc(16px + 5px);
   --color-comment-mark-edge: var(--comment-mark-edge);
   --color-quote-strike: color-mix(in srgb, currentColor 45%, transparent);
 }
 
-/* The conditions a control answers beside its states: a finger's pointer,
-   on which a press is taken a finger's width across (`pointer-coarse:`),
-   and the fold a narrow container asks of the controls in it through
-   `--ui-fold` (`fold-folded:`, `fold-bare:`; README's "Folding in a
-   narrow container"). */
 @custom-variant pointer-coarse (@media (pointer: coarse));
 @custom-variant fold-folded (@container style(--ui-fold: folded));
 @custom-variant fold-bare (@container style(--ui-fold: bare));
 
-/* An orientation, as shadcn/ui's own stylesheet names Base UI's
-   `data-orientation` for the components it vendors (a slider's, a tab
-   list's, a toggle group's). */
 @custom-variant data-horizontal (&[data-orientation="horizontal"]);
 @custom-variant data-vertical (&[data-orientation="vertical"]);
 
-/* The choice bar's: the room a toolbar short of it asks a bar folding
-   together, or named in words alone, to take in (`--ui-fold: tight`,
-   `components/choice-bar/`). */
 @custom-variant fold-tight (@container style(--ui-fold: tight));
-/* A composer's dialog card on a phone's screen (`../shadcn/dialog.tsx`): a
-   root that measures its own room says so in `data-ui-room` (the panel's
-   `stage-room.ts`), and one that says nothing is answered by the dimmed
-   window's own width. */
 @custom-variant room-narrow {
   :root[data-ui-room="narrow"] & {
     @slot;
@@ -1432,14 +967,7 @@
   }
 }
 
-/* A screen with no hover (`no-hover:`), where a turn's actions show on a
-   tap; and a finger with no hover (`finger:`), where a chord shown as a
-   hint is not drawn, since there is no keyboard to press it on. Both
-   features are asked for the second, so a tablet worked with a trackpad
-   keeps its hints. */
 @custom-variant no-hover (@media (hover: none));
 @custom-variant finger (@media (hover: none) and (pointer: coarse));
 
-/* The shell standing as one pane, a phone's, as its root says
-   (`data-ui-room`, the panel's `shell-room.ts`). */
 @custom-variant shell-narrow (:where(:root)[data-ui-room="narrow"] .desktop-shell &);

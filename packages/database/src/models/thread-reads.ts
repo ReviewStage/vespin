@@ -1,33 +1,3 @@
-/**
- * thread-reads.ts -- a member's read marks on single threads: how far they read each, whether they marked it unread, and its reminder.
- *
- * A Manager's chat is read as a whole (`agent-chat-reads.ts`); a mark here
- * is one thread's beside it (`schemas/thread-read.ts`), named by its agent,
- * its kind (`THREAD_KIND`), and its id within that agent, a Manager chat
- * thread's root message id. The writes mirror the whole chat's: opening the
- * thread (`markThreadRead`) moves its instant forward, never back, and takes
- * a mark by hand back; leaving it (`markThreadSeen`) moves the instant
- * alone; Mark unread (`markThreadUnread`) is the one write that moves the
- * instant back, to just before the reply it was asked from, and marks the
- * thread unread by hand until it is opened again. A reminder
- * (`remindThread`, `clearThreadReminder`) means what an Inbox item's does
- * (`inbox-item-read.ts`), and setting or clearing one leaves whether the
- * thread is read alone. A member keeps one reminder on a thread, set on
- * one of its messages or on the thread as a whole: setting it again, on
- * another message or on none, moves it there. Every write moves the member's own mark alone and
- * answers its transaction id, for a client following the rows live.
- *
- * A thread is read by its own mark alone, never through the member's mark
- * of the whole chat (`agent_read`), so reading a Manager's chat reads none
- * of its threads; the threads that stood before marks were kept were each
- * given one from the chat's mark as it then stood
- * (`20261130055531_thread_read_seed`). `readThreadMarks` answers a thread's
- * `readThrough` as the member's own instant of it, and null where they
- * never looked at it on its own, which reads every reply of it unread.
- * Callers gate which agents a member may read; this module keys every read
- * and write by the member alone.
- */
-
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -38,26 +8,19 @@ import { THREAD_KIND, type ThreadKind } from "../thread-read-vocabulary.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 
-/** One thread, by its agent, its kind, and its id within that agent. */
 export interface ThreadRef {
   readonly agentId: string;
   readonly kind: ThreadKind;
   readonly threadId: string;
 }
 
-/** A member's reading of one thread, by their own mark of it alone. */
 export interface ThreadReadMark {
   readonly agentId: string;
   readonly threadId: string;
-  /** The thread's own instant, the newest of it the member looked at; null where they never looked at it on its own, whatever their mark of the whole chat. */
   readonly readThrough: Date | null;
-  /** Whether the member marked the thread unread and has not opened it since. */
   readonly markedUnread: boolean;
-  /** When the member's reminder on the thread comes due; null where they set none. */
   readonly remindAt: Date | null;
-  /** The thread's last change as it stood when the reminder was set: a later change ends it early. Null where `remindAt` is. */
   readonly remindThrough: Date | null;
-  /** The message of the thread the reminder was set on; null where it was set on the thread as a whole, and where `remindAt` is. */
   readonly remindMessageId: string | null;
 }
 
@@ -70,7 +33,6 @@ const ThreadRequestSchema = Schema.Struct({
   threadId: Schema.String,
 });
 
-/** The member's mark of the thread's key, as every write's conflict names it. */
 const THREAD_KEY = [
   threadRead.userId,
   threadRead.agentId,
@@ -78,7 +40,6 @@ const THREAD_KEY = [
   threadRead.threadId,
 ];
 
-/** The member's mark of the thread moved forward to `now`, never back, and their mark by hand taken back where `opened`. */
 const markLooked = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ThreadRequestSchema.fields,
@@ -94,7 +55,6 @@ const markLooked = SqlSchema.findAll({
         .onConflictDoUpdate({
           target: THREAD_KEY,
           set: {
-            // Note that a look never moves the mark back, as one a slower window sent after a newer look would; `greatest` skips a null.
             readThrough: sql`greatest(${threadRead.readThrough}, excluded.read_through)`,
             ...(opened ? { markedUnread: false } : undefined),
           },
@@ -222,7 +182,6 @@ const findThreadMarks = SqlSchema.findAll({
     ),
 });
 
-/** Rows keyed by agent, then by thread, since a thread's id is unique within its agent alone. */
 function byAgentThenThread<Row extends { readonly agentId: string; readonly threadId: string }>(
   rows: readonly Row[],
 ): Map<string, Map<string, Row>> {
@@ -238,10 +197,8 @@ function byAgentThenThread<Row extends { readonly agentId: string; readonly thre
   return index;
 }
 
-/** The transaction id a write answered, or none where it changed no row. */
 const txidOf = (rows: ReadonlyArray<{ readonly txid: string }>) => rows[0]?.txid;
 
-/** The request every write of one thread's mark sends. */
 const threadRequest = (userId: string, thread: ThreadRef) => ({
   userId,
   agentId: thread.agentId,
@@ -249,7 +206,6 @@ const threadRequest = (userId: string, thread: ThreadRef) => ({
   threadId: thread.threadId,
 });
 
-/** The member's mark of the thread read through `now`, never moved back, and their mark by hand taken back, as opening the thread does; the write's transaction id. */
 export function markThreadRead(
   userId: string,
   thread: ThreadRef,
@@ -258,7 +214,6 @@ export function markThreadRead(
   return Effect.map(markLooked({ ...threadRequest(userId, thread), now, opened: true }), txidOf);
 }
 
-/** The member's mark of the thread read through `now`, never moved back, their mark by hand left standing, as leaving the thread does; the write's transaction id. */
 export function markThreadSeen(
   userId: string,
   thread: ThreadRef,
@@ -267,7 +222,6 @@ export function markThreadSeen(
   return Effect.map(markLooked({ ...threadRequest(userId, thread), now, opened: false }), txidOf);
 }
 
-/** The member's mark of the thread moved to `through`, back or forward, and marked unread by hand until they open it again, as Mark unread from a reply asks; the member's other threads are left as they stand. The write's transaction id. */
 export function markThreadUnread(
   userId: string,
   thread: ThreadRef,
@@ -276,13 +230,6 @@ export function markThreadUnread(
   return Effect.map(markUnread({ ...threadRequest(userId, thread), through }), txidOf);
 }
 
-/**
- * The member reminded of the thread at `at`, unless it changes after
- * `through`, its last change as it stands now, on its message `messageId`,
- * or on the thread as a whole where that is null; a reminder already
- * standing on the thread moves to it. Whether it is read is left alone.
- * The write's transaction id.
- */
 export function remindThread(
   userId: string,
   thread: ThreadRef,
@@ -296,7 +243,6 @@ export function remindThread(
   );
 }
 
-/** The member's reminder on the thread canceled, whether it is read left alone; the write's transaction id, or none where no reminder stood. */
 export function clearThreadReminder(
   userId: string,
   thread: ThreadRef,
@@ -304,12 +250,6 @@ export function clearThreadReminder(
   return Effect.map(clearReminder(threadRequest(userId, thread)), txidOf);
 }
 
-/**
- * The member's reading of each thread asked of one kind, in the order asked,
- * by their own mark of it alone (the module's header says why); a thread
- * they never marked answers no instant, no flag, and no reminder. Only the
- * member's own marks are read.
- */
 export function readThreadMarks(
   userId: string,
   kind: ThreadKind,

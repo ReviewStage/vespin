@@ -1,13 +1,3 @@
-# new-task-landscape.yaml -- New task on an iPhone on its side: with the keyboard up, the words stand on the page under the sheet's bar, held to three lines (`StartPage`), and the + and the capsules stand docked on the keyboard, so the whole page stands between the bar and the keyboard; a press on its field keeps the keyboard, typing keeps it, and turned back upright the words typed still stand in it.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
-# Note that an iPad, whose floating tabs `FLOATING_TABS` names, stands taller
-# than a short window on its side, so the flow
-# runs nothing there; nor does a device that does not turn the app with it,
-# as `ROTATES` names: the folded iPhone Duo stood the app upright while
-# XCTest read the screen as turned, so New task, drawn past the upright
-# window's 466 pt, was never found (run 46859525145, light and dark).
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -17,8 +7,6 @@ onFlowStart:
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched on the host's Inbox fixture, as `new-task.yaml` is, so nothing
-# reaches a server and nothing typed is started.
 - launchApp:
     clearState: true
     arguments:
@@ -35,9 +23,6 @@ onFlowComplete:
           timeout: 5000
       - tapOn: "New task"
       - assertVisible: "Describe the task"
-      # The field takes the keyboard as the sheet opens; a press on it
-      # again, as a reader's, must keep it, where a box's switch to one line
-      # once drew the field anew and let the keyboard go.
       - tapOn:
           id: "new-task-words"
       - waitForAnimationToEnd:
@@ -49,8 +34,6 @@ onFlowComplete:
           timeout: 5000
       - assertVisible: "space"
       - takeScreenshot: new-task-landscape-typed
-      # Upright, the window stands tall again, the words typed still in the
-      # field.
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
           timeout: 5000
