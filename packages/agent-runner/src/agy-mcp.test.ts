@@ -69,7 +69,9 @@ it.effect(
         `Bearer ${BEARER}`,
       ]);
 
-      const answers = written.map((line) => JSON.parse(line));
+      const answers = written
+        .map((line) => JSON.parse(line))
+        .sort((one, other) => one.id - other.id);
 
       assert.deepEqual(
         answers.map((answer) => [answer.id, "result" in answer, "error" in answer]),
