@@ -13,10 +13,11 @@
  */
 
 import { AUTOMATION_FOLLOW, type AutomationRunsOlderView } from "@repo/features/automation-view";
-import type {
-  AutomationRunSummary,
-  AutomationSummary,
-  AutomationWorkspaceRun,
+import {
+  AUTOMATION_BOUNDS,
+  type AutomationRunSummary,
+  type AutomationSummary,
+  type AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_DELETE_REFUSAL_WORDS,
@@ -186,7 +187,15 @@ export function useOlderRuns(
   return useOlderRunsPage(workspaceId, oldest, read);
 }
 
-/** Every run of one workspace's automations, newest fired first, followed while the caller is drawn; none while no workspace is named. */
+/**
+ * Every run of one workspace's automations, newest fired first, followed
+ * while the caller is drawn; none while no workspace is named. Note that the
+ * workspace's automations are followed beside them, which the host lets go
+ * of a run held past the newest page by once its automation is no longer
+ * read there; and that with Instant surfaces off in the workspace no more
+ * than the newest page is drawn, as the host lets the rest go with the
+ * read's next answer, which may be a while coming.
+ */
 export function useWorkspaceRuns(
   workspaceId: string | undefined,
 ): AutomationsRead<readonly AutomationWorkspaceRun[]> {
@@ -194,8 +203,26 @@ export function useWorkspaceRuns(
   useLiveFollow(workspaceId, (id) =>
     acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id }),
   );
+  useLiveFollow(workspaceId, (id) =>
+    acts[ACT_KIND.AUTOMATIONS_FOLLOW]({ kind: AUTOMATION_FOLLOW.WORKSPACE, id }),
+  );
 
+  const select = useMemo(
+    () => selectWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES),
+    [workspaceId],
+  );
+
+  const { data: instant = false } = useQuery({ ...appStateQuery, select });
   const held = useHeld(useMemo(() => selectWorkspaceRuns(workspaceId ?? ""), [workspaceId]));
+  const rows = heldValue(held);
+
+  const shown = useMemo(
+    () =>
+      instant || rows === undefined || rows.length <= AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE
+        ? rows
+        : rows.slice(0, AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE),
+    [instant, rows],
+  );
 
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
@@ -205,7 +232,7 @@ export function useWorkspaceRuns(
     }).catch(retryLost);
   }, [acts, workspaceId]);
 
-  return { rows: heldValue(held), failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
+  return { rows: shown, failed: held.standing === HELD_STANDING.NEVER_FAILED, retry };
 }
 
 /** What the workspace's integrations say to the Automations pages: whether its Slack bot is connected, so a run's result may be sent on Slack, and its Sentry, through whose installation a Sentry trigger's events arrive; neither while the read is out or failed. */

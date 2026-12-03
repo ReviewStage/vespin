@@ -345,6 +345,9 @@ export const MEMBER_MCP_EXCLUSIONS = {
     chatEdit: SCREEN_ONLY,
   },
   events: { record: INTERNAL },
+  automations: {
+    workspaceRuns: SCREEN_ONLY,
+  },
   github: {
     connect: NEEDS_BROWSER,
     claim: NEEDS_BROWSER,

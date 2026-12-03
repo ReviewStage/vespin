@@ -3,9 +3,11 @@ import {
   listAutomationRuns,
   listAutomationRunsBefore,
   listAutomations,
+  listWorkspaceRunsBefore,
   readAutomation,
 } from "@repo/database/models/automation-store";
-import { Effect, Option } from "effect";
+import { AUTOMATION_BOUNDS } from "@repo/features/automation-wire";
+import { Array as Arr, Effect, Option } from "effect";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import { SERVER_AUTOMATION_SOURCE } from "../events/server-events.js";
@@ -152,6 +154,27 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
       );
 
       return { runs: yield* runSummaries(userId, runs) };
+    }),
+
+    // Note that only a client that pages a workspace's runs asks this, and a released one never does, so it is answered as it was declared, with no older shape to keep.
+    workspaceRuns: automations.workspaceRuns.effect(function* ({ input, context: { userId } }) {
+      const runs = yield* hostedStoreOrUnavailable(
+        listWorkspaceRunsBefore(
+          userId,
+          input.workspaceId,
+          input.before,
+          AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE,
+        ),
+      );
+
+      const summaries = yield* runSummaries(userId, runs);
+
+      return {
+        runs: Arr.zipWith(runs, summaries, (run, summary) => ({
+          ...summary,
+          automation: { id: run.automationId, name: run.automationName },
+        })),
+      };
     }),
   };
 }
