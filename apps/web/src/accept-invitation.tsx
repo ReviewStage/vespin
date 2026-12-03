@@ -16,6 +16,7 @@ import {
   Avatar,
   BUTTON_VARIANT,
   Button,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
 } from "@repo/ui";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
@@ -353,7 +354,7 @@ function SignInCard({
       description={body}
       footnote={footnote}
       pending={pending}
-      failed={failed ? UNREPORTED.NO_REPORTER : undefined}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}
     />
   );

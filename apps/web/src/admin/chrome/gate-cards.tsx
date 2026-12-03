@@ -5,6 +5,7 @@ import {
   BUTTON_VARIANT,
   Button,
   ProductMark,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
   ViewingAsBanner,
 } from "@repo/ui";
@@ -33,7 +34,7 @@ export function SignInCard(): React.JSX.Element {
       mark={<AdminMark />}
       title={`${PRODUCT_NAME} admin`}
       pending={pending}
-      failed={failed ? UNREPORTED.NO_REPORTER : undefined}
+      error={failed ? { words: SIGN_IN_UNFINISHED, failure: UNREPORTED.NO_REPORTER } : undefined}
       onPress={begin}
     />
   );

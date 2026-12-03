@@ -1,4 +1,5 @@
 import { LANDING_TONE } from "@repo/features/landing-outcome";
+import { APP_HOME_LINK } from "@repo/features/link-home";
 import { ON_THIS_COMPUTER, oauthScopeLines } from "@repo/features/oauth-consent";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { inviteesOf } from "@repo/features/workspace-invitation-wire";
@@ -17,6 +18,7 @@ import {
   MARK_PROVIDER,
   ProductMark,
   ProviderButton,
+  SIGN_IN_UNFINISHED,
   SocialSignInCard,
   TEXT_FIELD_TYPE,
   TextField,
@@ -143,15 +145,15 @@ function EmailForm(): React.JSX.Element {
 function AuthPages(): React.JSX.Element {
   return (
     <>
-      <CatalogSection id="auth-providers" title="Provider choices">
+      <CatalogSection id="auth-providers" title="Sign-in, GitHub used last, on a Mac">
         <div className="catalog-screen">
-          <AuthPage
-            mark={<Mark />}
+          <SocialSignInCard
             title={`Sign in to ${PRODUCT_NAME}`}
-            footnote={`You can close this window after ${PRODUCT_NAME} confirms the sign-in.`}
-          >
-            <ProviderChoices />
-          </AuthPage>
+            lastUsed={MARK_PROVIDER.GITHUB}
+            macAppLink={APP_HOME_LINK}
+            pending={undefined}
+            onPress={IGNORE}
+          />
         </div>
       </CatalogSection>
       <CatalogSection id="auth-social-card" title="Social sign-in card, opening and failed">
@@ -170,7 +172,7 @@ function AuthPages(): React.JSX.Element {
               title="Sign in to accept your invitation"
               description="Sign in with the account that uses someone@acme-corporation.example."
               pending="github"
-              failed={CATALOG_FAILURE}
+              error={{ words: SIGN_IN_UNFINISHED, failure: CATALOG_FAILURE }}
               onPress={() => undefined}
             />
           </div>
