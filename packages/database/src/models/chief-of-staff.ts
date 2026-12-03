@@ -10,8 +10,8 @@
  * which its member may change, and its face a man office worker on blue
  * (`CHIEF_OF_STAFF_FACE`), which they may change too. Making one is
  * idempotent: where the member already has one, archived or not,
- * nothing is made, and of two makes at once the one index lets a single row stand, the other answered as made
- * by its twin. A member's membership is read in the make's own transaction
+ * nothing is made, and of two makes at once the one index lets a single
+ * row stand, the other answered as made by its twin. A member's membership is read in the make's own transaction
  * (`createAgent`), so an account that is not a member is made none.
  */
 
