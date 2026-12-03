@@ -985,7 +985,7 @@ function fetchedReads(
             ? Effect.fail(buttonRefused(answer.cause))
             : unfetched(answer.cause);
         }),
-      kept: dependencies.held === undefined ? undefined : keptReplyButtons(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptReplyButtons(dependencies.held),
       refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });
