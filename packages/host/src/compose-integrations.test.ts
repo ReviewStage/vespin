@@ -171,6 +171,7 @@ function subject(
       mcpClients: service.mcpClients,
       focus,
       pool: yield* entityPool(),
+      instant: () => false,
       openExternal: (url) =>
         Effect.sync(() => {
           service.opened.push(url);

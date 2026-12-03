@@ -98,7 +98,6 @@ import { useFailedRunsMark } from "./failed-runs.js";
 import { type FoldedGroups, useFoldedGroups } from "./folded-groups.js";
 import { type HoverPane, useHoverPane } from "./hover-pane.js";
 import { MacResourcesButton } from "./mac-resources.js";
-import { NewTaskButton } from "./new-task-button.js";
 import { PhoneAccount } from "./phone-account.js";
 import { PhoneHead } from "./phone-head.js";
 import { useInboxViewCount } from "./places-waiting.js";
@@ -642,10 +641,6 @@ function SidebarColumn({
   const arriveFor = (door: () => void) =>
     tasks.placeLeave.arrive(door, () => onTabChange(PANEL_TAB.TASKS));
 
-  const newTaskOver = (door: () => void) =>
-    onTasks ? door() : tasks.placeLeave.arrive(() => onTabChange(PANEL_TAB.TASKS), door);
-
-  const newTask = () => newTaskOver(() => tasks.newTask.onOpen());
   const openInbox = () => doors.current?.inbox.open();
   const openBoard = () => doors.current?.board.open();
   const openAutomations = () => doors.current?.automations.open();
@@ -882,13 +877,12 @@ function SidebarColumn({
         <WorkspaceSwitcher
           tasks={tasks}
           inSight={overlay.inSight}
-          newTask={{ onOpen: chosen(newTask) }}
           admin={{ onOpen: chosen(openAdmin), onPreload: preloadAdmin }}
         />
       ) : tasks.signedIn ? (
-        <WorkspaceSwitcherSkeleton tasks={tasks} newTask={{ onOpen: chosen(newTask) }} />
+        <WorkspaceSwitcherSkeleton />
       ) : (
-        <ProductIdentity end={<NewTaskButton tasks={tasks} onNewTask={chosen(newTask)} />} />
+        <ProductIdentity />
       )}
 
       <ReplayUnmask>

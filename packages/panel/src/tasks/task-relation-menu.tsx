@@ -9,16 +9,13 @@ import {
 } from "@repo/features/task-relation-model";
 import {
   TASK_BLOCK_CHANGE,
-  TASK_CREATE_RELATION_KIND,
   TASK_RELATION_KIND,
   type TaskBlockRequest,
-  type TaskCreateRelationKind,
   type TaskRelationKind,
   type TaskSummary,
 } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
 import {
-  type FootRow,
   type MenuHead,
   type MenuPanel,
   type MenuRow,
@@ -79,25 +76,12 @@ export function TaskRelationIcon({ kind }: { kind: TaskRelationKind }): React.JS
   }
 }
 
-/** The pinned New task row's id, apart from every task's. */
-const NEW_TASK_ROW_ID = "new-task";
-
-/** Each kind as the new task New task makes stands to this one: the other side of the same relation. */
-const NEW_TASK_KIND = {
-  [TASK_RELATION_KIND.SUB_TASK]: TASK_CREATE_RELATION_KIND.SUB_TASK_OF,
-  [TASK_RELATION_KIND.PARENT]: TASK_CREATE_RELATION_KIND.PARENT_OF,
-  [TASK_RELATION_KIND.BLOCKED_BY]: TASK_CREATE_RELATION_KIND.BLOCKS,
-  [TASK_RELATION_KIND.BLOCKS]: TASK_CREATE_RELATION_KIND.BLOCKED_BY,
-} as const satisfies Record<TaskRelationKind, TaskCreateRelationKind>;
-
-/** What the menu reads and sends through: the workspace's name, which a key is drawn from, its tasks, and where a block, a parent, and a new related task go; a kind whose door is missing is offered nowhere. */
+/** What the menu reads and sends through: the workspace's name, which a key is drawn from, its tasks, and where a block and a parent go; a kind whose door is missing is offered nowhere. */
 export interface TaskRelationDoor {
   readonly workspaceName: string;
   readonly tasks: readonly TaskSummary[];
   readonly onChange?: ((change: TaskBlockRequest) => void) | undefined;
   readonly onSetParent?: ((taskId: string, parentTaskId: string | null) => void) | undefined;
-  /** Opens New task related to this task as `kind`, read from the new task's side. */
-  readonly onNewTask?: ((kind: TaskCreateRelationKind) => void) | undefined;
 }
 
 /** An ask from the task's menus or ⌘K to open the menu on a kind, each counted so the same press opens it again. */
@@ -273,23 +257,6 @@ export function TaskRelationMenu({
     ...(back !== undefined && { back: { label: TASK_RELATION_MENU, onBack: back } }),
   };
 
-  const { onNewTask } = door;
-
-  const foot: FootRow[] =
-    onNewTask === undefined
-      ? []
-      : [
-          {
-            id: NEW_TASK_ROW_ID,
-            label: TASK_RELATION_SEARCH[kind].create,
-            icon: <GLYPH.ADD />,
-            onPress: () => {
-              onPicked();
-              onNewTask(NEW_TASK_KIND[kind]);
-            },
-          },
-        ];
-
   return (
     <SearchableMenu
       replayUnmasked
@@ -303,7 +270,6 @@ export function TaskRelationMenu({
       value={undefined}
       noMatch={NO_TASKS_MATCH}
       onQuery={setQuery}
-      foot={foot}
       leaving={leaving}
       ref={menuRef}
       onPick={(otherId) => {

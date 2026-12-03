@@ -471,6 +471,11 @@ function repositoryPartsTold(
       follow,
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
     ),
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: liveTold(
+      emit,
+      follow,
+      LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+    ),
   };
 }
 
@@ -747,6 +752,7 @@ export function composeAgents(
         published: (key) => asked(pullRequests.pullRequest(key)),
         reviewOptions: (key) => asked(pullRequests.reviewOptions(key)),
         viewed: (key) => asked(pullRequests.viewed(key)),
+        changes: (key) => asked(pullRequests.changes(key)),
       },
       moved: {
         seal: (key, poll, userId, after) =>

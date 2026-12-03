@@ -39,7 +39,7 @@ import { IDLE_TASKS_VIEW, TASKS_READ } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { type AppWorkspaceIntegrations, NO_KEYS_HELD } from "@repo/host/app-state";
-import type { Experiment } from "@repo/settings";
+import { EXPERIMENT, type Experiment } from "@repo/settings";
 import { createMemoryHistory, useRouter } from "@tanstack/react-router";
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect } from "effect";
@@ -97,7 +97,7 @@ export function automation(n: number, patch: Partial<AutomationSummary> = {}): A
   };
 }
 
-const SWEEP = automation(1, {
+export const SWEEP = automation(1, {
   name: "Nightly flaky-test sweep",
   scope: AUTOMATION_SCOPE.WORKSPACE,
 });
@@ -172,7 +172,21 @@ function tasksView(): WrittenTasksView {
         taskAgents: carriedAgents(),
       };
 
-  return world.workspacesRefused ? { ...listed, workspacesStatus: TASKS_READ.FAILED } : listed;
+  const instant = world.instant
+    ? {
+        ...listed,
+        workspaces: [
+          {
+            ...WORKSPACE,
+            experiments: [
+              { experiment: EXPERIMENT.INSTANT_SURFACES, on: true, changedBy: null, changedAt: 1 },
+            ],
+          },
+        ],
+      }
+    : listed;
+
+  return world.workspacesRefused ? { ...instant, workspacesStatus: TASKS_READ.FAILED } : instant;
 }
 
 /** The agents the document's task list carries: the workspace's, and those a test says the list followed live carries (`liveAgents`) in place of any of the same id. */
@@ -279,6 +293,12 @@ class AutomationsWorld {
   runsHeld = false;
   /** Whether a Run now is held unanswered, as one still out on the wire. */
   runHeld = false;
+  /** Answers the Run now held unanswered (`runHeld`) with the refusal given. */
+  answerRun:
+    | ((failure: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE]) => void)
+    | undefined;
+  /** Whether the workspace has Instant surfaces on. */
+  instant = false;
   /** What a Run now answers where it does not start a run. */
   runRefusal: (typeof AUTOMATION_CALL_FAILURE)[keyof typeof AUTOMATION_CALL_FAILURE] | undefined;
   /** Every agent whose page a run opened. */
@@ -387,6 +407,8 @@ beforeEach(() => {
   world.runsAsked = [];
   world.runsHeld = false;
   world.runHeld = false;
+  world.answerRun = undefined;
+  world.instant = false;
   world.runRefusal = undefined;
   world.agentsOpened = [];
   world.agentsShown = [];
@@ -475,7 +497,12 @@ beforeEach(() => {
       if (request.kind === ACT_KIND.AUTOMATIONS_RUN) {
         world.runsAsked.push(request.payload.automationId);
 
-        if (world.runHeld) return new Promise(() => undefined);
+        if (world.runHeld) {
+          return new Promise((resolve) => {
+            world.answerRun = (failure) =>
+              resolve({ status: FAKE_ANSWER.DONE, value: { failure } });
+          });
+        }
 
         if (world.runRefusal !== undefined) {
           return Promise.resolve({

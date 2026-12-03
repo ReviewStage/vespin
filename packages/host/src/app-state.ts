@@ -57,6 +57,7 @@ import type { PortForwarding } from "@repo/features/port-forward-acts";
 import type { ProviderKeysAnswer } from "@repo/features/provider-key-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
 import type {
+  RepositoryChangesAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -351,6 +352,7 @@ const REPOSITORY_PULL_REQUEST_PART_READ = {
   [PULL_REQUEST_PART.PUBLISHED]: LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
   [PULL_REQUEST_PART.REVIEW_OPTIONS]: LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
   [PULL_REQUEST_PART.VIEWED]: LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+  [PULL_REQUEST_PART.CHANGES]: LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
 } as const satisfies Record<PullRequestPart, LiveRead>;
 
 interface AppDeviceBeat {
@@ -379,8 +381,11 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
+/** A pending invitation as the windows draw it, `sending` while an invite drawn at once waits on the service to make it. */
+export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
+
 export type AppWorkspaceInvitations = Readonly<
-  Record<string, AppHostRead<readonly WorkspaceInvitation[]>>
+  Record<string, AppHostRead<readonly AppWorkspaceInvitation[]>>
 >;
 
 export interface AppThisMacHost {
@@ -420,7 +425,15 @@ export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer
 
 export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
 
-export type AppProviderKeyList = Pick<ProviderKeysAnswer, "keys" | "subscriptions">;
+/** A row a Settings write drew at once, `sending` until the service's answer replaces it, so nothing acts on it by an id the service never made. */
+export type AppSending<Row> = Row & { readonly sending?: true };
+
+export interface AppProviderKeyList {
+  readonly keys: readonly AppSending<ProviderKeysAnswer["keys"][number]>[];
+  readonly subscriptions?: readonly AppSending<
+    NonNullable<ProviderKeysAnswer["subscriptions"]>[number]
+  >[];
+}
 
 export type AppProviderKeys = Readonly<Record<string, AppHostRead<AppProviderKeyList>>>;
 
@@ -482,7 +495,7 @@ export interface AppGitHubToken {
 export type AppGitHubTokens = Readonly<Record<string, AppHostRead<AppGitHubToken>>>;
 
 export interface AppAllowedCommandList {
-  commands: readonly AllowedCommand[];
+  commands: readonly AppSending<AllowedCommand>[];
 }
 
 export type AppAllowedCommands = Readonly<Record<string, AppHostRead<AppAllowedCommandList>>>;
@@ -579,6 +592,7 @@ export interface AppHostReads {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: RepositoryOverviewConversationAnswerView;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: RepositoryPullRequestAnswerView;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: RepositoryPullRequestViewedAnswerView;
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: RepositoryChangesAnswerView;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: RepositoryReviewOptionsAnswerView;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: PullRequestChaptersAnswer;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresence;
@@ -586,7 +600,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINES]: readonly MachineLine[];
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
-  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly WorkspaceInvitation[];
+  [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;
@@ -672,6 +686,7 @@ export interface AppState {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: AppRepositoryPullRequestHeld<RepositoryOverviewConversationAnswerView>;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: AppRepositoryPullRequestHeld<RepositoryPullRequestAnswerView>;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: AppRepositoryPullRequestHeld<RepositoryPullRequestViewedAnswerView>;
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: AppRepositoryPullRequestHeld<RepositoryChangesAnswerView>;
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: AppRepositoryPullRequestHeld<RepositoryReviewOptionsAnswerView>;
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
   [LIVE_READ.DEVICE_PRESENCE]: AppDevicePresences;
@@ -808,6 +823,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
+  [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: { keys: READ_KEYS.THREE, on: KEYS_ON.SLICE },
   [LIVE_READ.DESCRIPTION_COMMENTS]: {

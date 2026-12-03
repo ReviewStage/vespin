@@ -359,54 +359,6 @@ export function useManagerWorkspaces(): ReadonlyMap<string, string> {
   return useMemo(() => new Map(data.map((row) => [row.id, row.workspaceId])), [data]);
 }
 
-/** A task as New task's relations read it: what the search lists, judges, and its row draws. */
-export interface RelatableTask {
-  readonly id: TaskSummary["id"];
-  readonly name: TaskSummary["name"];
-  readonly workspaceId: TaskSummary["workspaceId"];
-  readonly repository: TaskSummary["repository"];
-  readonly number?: TaskSummary["number"] | undefined;
-  readonly status?: TaskSummary["status"] | undefined;
-  readonly parentTaskId?: TaskSummary["parentTaskId"] | undefined;
-}
-
-/**
- * The listed workspace's tasks as a new task may relate to them, pinned first
- * as the sidebar orders them, each name drawn as it is being typed where it is
- * (`typedNames`). The query selects the fields a relation reads
- * (`RelatableTask`), so a delivery that moves none of them, as each turn of an
- * agent does, leaves the list as it was.
- */
-export function useRelatableTasks(
-  typedNames: TaskNames,
-  workspaceId: string | undefined,
-): readonly RelatableTask[] {
-  const collections = useTaskListCollections();
-
-  const { data } = useLiveQuery((q) => {
-    const all = q.from({ task: collections.tasks });
-
-    const held =
-      workspaceId === undefined ? all : all.where(({ task }) => eq(task.workspaceId, workspaceId));
-
-    return held
-      .orderBy(({ task }) => coalesce(task.pinnedAt, 0), "desc")
-      .orderBy(({ task }) => task.createdAt, "desc")
-      .orderBy(({ task }) => task.id, { direction: "desc", stringSort: "lexical" })
-      .select(({ task }) => ({
-        id: task.id,
-        name: task.name,
-        workspaceId: task.workspaceId,
-        number: task.number,
-        status: task.status,
-        repository: task.repository,
-        parentTaskId: task.parentTaskId,
-      }));
-  });
-
-  return useMemo(() => renamedTasks(data, typedNames), [data, typedNames]);
-}
-
 /** The tasks a collection holds by their number, in any workspace, and each numbered task's number, as the deliveries left them. */
 interface NumberIndex {
   readonly byNumber: Map<number, Set<string>>;

@@ -34,7 +34,7 @@ import type { TaskStoreEffect } from "./task-store.js";
  */
 
 /** How long an install intent stands: room to choose an organization and approve the app at the provider. */
-export const INTEGRATION_INSTALL_INTENT_LIFETIME = Duration.hours(1);
+const INTEGRATION_INSTALL_INTENT_LIFETIME = Duration.hours(1);
 
 const ProviderSchema = Schema.Literals(Object.values(TRIGGER_PROVIDER));
 

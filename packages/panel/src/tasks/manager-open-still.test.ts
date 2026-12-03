@@ -1,0 +1,498 @@
+// @vitest-environment jsdom
+
+/**
+ * manager-open-still.test.ts -- a Manager's chat opened from what a launch
+ * before kept holds still as every later read lands: in every frame drawn,
+ * each row drawn earlier stands where it stood, saying what it said, in its
+ * order, with only rows laid after it, whether the newest page meets the
+ * kept chat or stands past it as a gap, and whatever order the Inbox's asks
+ * land in; a new message whose ask arrives in the same delivery is drawn
+ * with it from its first frame; and a chat whose end stands far past its top
+ * asks for no older page as it opens. Synthetic throughout.
+ */
+
+import assert from "node:assert/strict";
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  INBOX_WIRE_VERSION,
+  type InboxItem,
+} from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import type { AppInboxRead, AppManagerChat, AppManagerChats } from "@repo/host/app-state";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { Effect } from "effect";
+import { act, createElement, Profiler } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { AgentRoutePage } from "../desktop/desktop-agent-page.js";
+import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
+import { RoutedExitsProvider } from "../places/routed-exits.js";
+import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
+import { appStateQuery } from "../use-app-state.js";
+
+const ACME: Workspace = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
+const READER = { userId: "user-reader", name: "Dana Reyes" };
+
+const TEAMMATE = { userId: "user-teammate", name: "Charles Pan" };
+
+const MANAGER: ListedAgent = {
+  id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  taskId: null,
+  workspaceId: ACME.id,
+  repository: null,
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  title: "Release manager",
+  createdAt: 1,
+  status: AGENT_STATUS.COMPLETED,
+  turnId: null,
+  kind: AGENT_KIND.MANAGER,
+};
+
+/** The id of the chat's `seq`th message, in the shape a chat message's id takes. */
+function idOf(seq: number): string {
+  return seq.toString(16).padStart(8, "0");
+}
+
+/** The Manager's `seq`th message of its chat. */
+function said(seq: number): ManagerChatLiveMessage {
+  return {
+    id: idOf(seq),
+    seq,
+    clientKey: `key-${idOf(seq)}`,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: MANAGER.title ?? "Release manager",
+    text: `Step ${String(seq)}.`,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: seq * 1_000,
+    editedAt: null,
+  };
+}
+
+/** The chat's messages from `newest` down to `oldest`, newest first, as its pages hold them. */
+function said_(newest: number, oldest: number): readonly ManagerChatLiveMessage[] {
+  return Array.from({ length: newest - oldest + 1 }, (_, at) => said(newest - at));
+}
+
+/** An ask the Manager put on its `seq`th message, waiting on a teammate. */
+function askOn(seq: number): InboxItem {
+  const id = `7b8c9d0e-1f2a-4b3c-8d4e-${idOf(seq).padStart(12, "0")}`;
+
+  return {
+    id,
+    agentId: MANAGER.id,
+    key: idOf(seq),
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: `Cut release ${String(seq)}?`,
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    waitsOn: TEAMMATE,
+    thread: [
+      {
+        id: `m${id.slice(1)}`,
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Which one?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          options: [{ label: "Yes" }, { label: "No" }],
+          status: INBOX_ASK_STATUS.OPEN,
+        },
+        createdAt: seq * 1_000,
+      },
+    ],
+    postedAt: seq * 1_000,
+    updatedAt: seq * 1_000,
+  };
+}
+
+/** One row of the chat's log as a frame draws it: its key and its words. */
+interface DrawnRow {
+  readonly key: string;
+  readonly words: string;
+}
+
+/** A frame as it was drawn: the chat's rows drawn, in order, and the keys of the messages the chat held as it drew them. */
+interface Frame {
+  readonly rows: readonly DrawnRow[];
+  readonly held: ReadonlySet<string>;
+}
+
+/** The rows of the chat's log drawn now, in order. */
+function drawnRows(container: HTMLElement): readonly DrawnRow[] {
+  return [...container.querySelectorAll("[role='log'] [data-row-key]")].map((row) => ({
+    key: row.getAttribute("data-row-key") ?? "",
+    words: rowWords(row),
+  }));
+}
+
+/** A row's words, but for its actions, which float over its corner and take no room in it. */
+function rowWords(row: Element): string {
+  const copy = row.cloneNode(true);
+
+  if (!(copy instanceof Element)) return "";
+
+  for (const actions of copy.querySelectorAll(".ui-channel-message-actions")) actions.remove();
+
+  return copy.textContent ?? "";
+}
+
+/** The keys of the messages the chat holds in the document now. */
+function heldKeys(): ReadonlySet<string> {
+  const chat = documentNow()?.[LIVE_READ.MANAGER_CHAT][MANAGER.id]?.rows;
+
+  return new Set((chat?.messages ?? []).map((message) => message.clientKey));
+}
+
+/**
+ * Asserts the chat held still across `frames`, each as it was drawn: every
+ * row drawn in one stands in the next, saying what it said, in the same
+ * order, and every row the next lays before or between them is a message
+ * the chat already held, as the log draws more of what it holds, never one
+ * a later read brought.
+ */
+function assertStill(frames: readonly Frame[]): void {
+  for (const [at, frame] of frames.entries()) {
+    const next = frames[at + 1];
+
+    if (next === undefined) continue;
+    const keys = next.rows.map((row) => row.key);
+
+    // Note that a row the log no longer draws, as it leaves the view, still stands in the chat, which draws it again as it comes back.
+    for (const row of frame.rows) {
+      const stands: DrawnRow | undefined = next.rows.find((each) => each.key === row.key);
+
+      if (stands === undefined) {
+        assert.ok(
+          next.held.has(row.key) || !frame.held.has(row.key),
+          `frame ${String(at + 1)} still holds ${row.key}, which frame ${String(at)} drew`,
+        );
+      } else {
+        assert.deepEqual(
+          stands,
+          row,
+          `frame ${String(at + 1)} draws ${row.key} as frame ${String(at)} drew it`,
+        );
+      }
+    }
+
+    const drawn = new Set(frame.rows.filter((row) => keys.includes(row.key)).map((row) => row.key));
+
+    const last = Math.max(-1, ...[...drawn].map((key) => keys.indexOf(key)));
+
+    assert.deepEqual(
+      keys.slice(0, last + 1).filter((key) => drawn.has(key)),
+      frame.rows.map((row) => row.key).filter((key) => drawn.has(key)),
+      `frame ${String(at + 1)} keeps the order of the rows frame ${String(at)} drew`,
+    );
+
+    for (const key of keys.slice(0, last + 1)) {
+      assert.ok(
+        drawn.has(key) || frame.held.has(key),
+        `frame ${String(at + 1)} lays ${key}, which no read held before, among the rows frame ${String(at)} drew`,
+      );
+    }
+  }
+}
+
+/** Lays `patch` over the window's document in one write, as the host tells one delivery. */
+function lay(patch: (document: NonNullable<ReturnType<typeof documentNow>>) => object): void {
+  act(() => {
+    testQueryClientNow().setQueryData(appStateQuery.queryKey, (document) =>
+      document === undefined
+        ? undefined
+        : { ...document, ...patch(document), version: document.version + 1 },
+    );
+  });
+}
+
+function documentNow() {
+  return testQueryClientNow().getQueryData(appStateQuery.queryKey);
+}
+
+/** The Manager's chat as the host holds it, for the document. */
+function chatSlice(chat: AppManagerChat, kept = false): AppManagerChats {
+  return { [MANAGER.id]: kept ? { rows: chat, kept: true } : { rows: chat } };
+}
+
+/** The Manager's asks as the account's Inbox items hold them, for the document. */
+function itemsSlice(asks: readonly InboxItem[], kept = false): AppInboxRead {
+  const rows = { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: asks } };
+
+  return kept ? { rows, kept: true } : { rows };
+}
+
+/** Stubs every box's laid-out heights, which jsdom never lays out: a log 4,400 px past its top in a view 900 px tall, as a long chat stands. */
+function standLong(): void {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(5_300);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+}
+
+const roots: Root[] = [];
+
+/**
+ * The Manager's page opened over a document holding `chat` and `asks` as a
+ * launch before kept them, each frame its chat draws kept in `frames`, and
+ * each older page asked for, by where it was asked before, in `older`.
+ */
+async function openKept(chat: AppManagerChat, asks: readonly InboxItem[]) {
+  const frames: Frame[] = [];
+  const older: number[] = [];
+
+  fakeActs({
+    act: (request) => {
+      // Note that an older page the service could not read comes back as its answer, as `managerChats.older` answers it.
+      if (request.kind === ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) {
+        older.push(request.payload.before);
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { failure: "unanswered" } });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." });
+    },
+  });
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
+      [LIVE_READ.MANAGER_CHAT]: chatSlice(chat, true),
+      [LIVE_READ.INBOX_ITEMS]: itemsSlice(asks, true),
+    },
+  );
+
+  const tasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [MANAGER],
+    me: READER.userId,
+  });
+
+  const held = new ManagerPagesHeld();
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const root = createRootRoute();
+  const places = createRoute({ getParentRoute: () => root, id: "places" });
+  const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
+
+  const agent = createRoute({
+    getParentRoute: () => workspace,
+    path: "agent/$agentId",
+    component: () => createElement(AgentRoutePage, { tasks, held }),
+  });
+
+  const router = createRouter({
+    routeTree: root.addChildren([places.addChildren([workspace.addChildren([agent])])]),
+    history,
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const drawn = createRoot(container);
+  roots.push(drawn);
+
+  // Note that each commit is read as it is drawn, so a frame a later commit in the same tick replaces is checked all the same.
+  const onRender = () => {
+    const rows = drawnRows(container);
+
+    if (rows.length > 0) frames.push({ rows, held: heldKeys() });
+  };
+
+  act(() =>
+    drawn.render(
+      withQueryClient(
+        createElement(
+          Profiler,
+          { id: "manager-page", onRender },
+          createElement(RoutedExitsProvider, null, createElement(RouterProvider, { router })),
+        ),
+      ),
+    ),
+  );
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  return { container, frames, older };
+}
+
+/** The words of the row drawn for the chat's `seq`th message in `frame`. */
+function wordsOf(frame: Frame | undefined, seq: number): string | undefined {
+  return frame?.rows.find((row) => row.key === `key-${idOf(seq)}`)?.words;
+}
+
+beforeAll(() => Effect.runPromise(editorBundleLanded));
+
+beforeEach(() => {
+  installScrollIntoView();
+  installEditorLayout();
+});
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+test("a kept chat holds still as the newest page meets it, a new message's ask arriving with it, and the Inbox's asks land on its drawn rows in any order", async () => {
+  standLong();
+  const { frames } = await openKept({ messages: said_(60, 11), before: 11 }, [askOn(58)]);
+
+  assert.match(
+    wordsOf(frames[0], 58) ?? "",
+    /Waiting on/u,
+    "a kept ask is drawn in the chat's first frame",
+  );
+
+  // The Inbox answers as the service stands, its items as kept, and a new ask on a message the chat has not drawn yet.
+  lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62)]) }));
+  // The newest page meets the kept chat, two messages on, the ask on the newest already standing.
+  lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(62, 13), before: 13 }) }));
+  await settleQueries();
+
+  // An ask that lands with the very delivery that brings its message.
+  lay(() => ({
+    [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(62), askOn(63)]),
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(63, 13), before: 13 }),
+  }));
+  await settleQueries();
+
+  assertStill(frames);
+  const first = frames.find((frame) => wordsOf(frame, 63) !== undefined);
+  assert.match(
+    wordsOf(first, 63) ?? "",
+    /Waiting on/u,
+    "the new message is drawn with its ask from its first frame",
+  );
+});
+
+test("a kept chat under a newest page standing past it holds still, the messages between a gap laid after it that reads nothing as it opens", async () => {
+  standLong();
+  const { frames, older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({
+      messages: [...said_(200, 151), ...said_(60, 11)],
+      before: 11,
+      gaps: [{ above: 151, below: 60 }],
+    }),
+  }));
+  await settleQueries();
+
+  assertStill(frames);
+  const last = frames.at(-1)?.rows.map((row) => row.key) ?? [];
+  assert.ok(last.includes(String(60)), "the gap stands among the rows");
+  assert.ok(last.indexOf(String(60)) > last.indexOf(`key-${idOf(60)}`), "after the kept rows");
+  assert.deepEqual(older, [], "no page is read into the gap, nor above the chat, as it opens");
+});
+
+test("a chat whose end stands 4,400 px past its top asks for no older page as it opens", async () => {
+  standLong();
+  const { older } = await openKept({ messages: said_(60, 11), before: 11 }, []);
+
+  assert.deepEqual(older, []);
+});
+
+test("the message over a gap holds its head as the reader's read closes the gap under it", async () => {
+  const { frames } = await openKept(
+    { messages: [...said_(12, 11), ...said_(3, 1)], gaps: [{ above: 11, below: 3 }] },
+    [],
+  );
+
+  const over = wordsOf(frames.at(-1), 11);
+  assert.match(
+    over ?? "",
+    /Release manager/u,
+    "the message over the gap opens its run, under the Manager's name",
+  );
+
+  // The reader reached the gap and its read closed it.
+  lay(() => ({ [LIVE_READ.MANAGER_CHAT]: chatSlice({ messages: said_(12, 1) }) }));
+  await settleQueries();
+
+  assert.equal(wordsOf(frames.at(-1), 11), over, "message 11 says what it said");
+});
+
+test("a new message whose ask rides on the chat's own read is drawn with it from its first frame, and holds still as the Inbox's read lands the ask a delivery later", async () => {
+  standLong();
+
+  const { frames } = await openKept({ messages: said_(60, 11), before: 11, asks: [askOn(58)] }, [
+    askOn(58),
+  ]);
+
+  // The Manager writes message 61 with an ask on it: the chat's read brings both ...
+  lay(() => ({
+    [LIVE_READ.MANAGER_CHAT]: chatSlice({
+      messages: said_(61, 12),
+      before: 12,
+      asks: [askOn(58), askOn(61)],
+    }),
+  }));
+  await settleQueries();
+  // ... and the Inbox's own read a moment later.
+  lay(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsSlice([askOn(58), askOn(61)]) }));
+  await settleQueries();
+
+  const first = frames.find((frame) => wordsOf(frame, 61) !== undefined);
+  assert.match(
+    wordsOf(first, 61) ?? "",
+    /Waiting on/u,
+    "message 61 is drawn with its ask from its first frame",
+  );
+  assertStill(frames);
+});
+
+test("a gap in a log that does not scroll is read as the reader turns the wheel over it, and offers Retry where the read did not answer", async () => {
+  const { container, older } = await openKept(
+    { messages: [...said_(152, 151), ...said_(3, 1)], before: 1, gaps: [{ above: 151, below: 3 }] },
+    [],
+  );
+
+  assert.ok(!older.includes(151), "the gap is not read as the chat opens");
+  const log = container.querySelector("[role='log']") ?? assert.fail("the log stands");
+
+  await act(async () => {
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+
+    for (let tick = 0; tick < 6; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+
+  assert.ok(older.includes(151), "the gap is read below the oldest message over it");
+  assert.match(container.textContent ?? "", /Retry/u);
+});
