@@ -41,7 +41,11 @@ import { RUNNER_PICTURES_PATH } from "../native-events/runner-pictures-app.js";
 import { RUNNER_TOKEN_PATH } from "../native-events/runner-token-app.js";
 import { RUNNER_TRANSCRIPTS_PATH } from "../native-events/runner-transcripts-app.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
-import { WORKSPACE_MCP_PATH, workspaceIntegrationMcpUrl } from "../workspace-mcp/app.js";
+import {
+  WORKSPACE_MCP_FUNCTION,
+  WORKSPACE_MCP_PATH,
+  workspaceIntegrationMcpUrl,
+} from "../workspace-mcp/app.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentAuthorship } from "./checkout.js";
 import { HARNESS_ADAPTERS } from "./harness-adapter.js";
@@ -202,6 +206,7 @@ export function nativeAgentSessionsLayer(
         eventsUrl: new URL(RUNNER_EVENTS_PATH, origin).href,
         linesUrl: new URL(RUNNER_LINES_PATH, origin).href,
         mcpUrl: new URL(WORKSPACE_MCP_PATH, origin).href,
+        mcpToolTimeoutSeconds: WORKSPACE_MCP_FUNCTION.MAX_DURATION_SECONDS,
         transcriptsUrl: new URL(RUNNER_TRANSCRIPTS_PATH, origin).href,
         picturesUrl: new URL(RUNNER_PICTURES_PATH, origin).href,
         tokenUrl: new URL(RUNNER_TOKEN_PATH, origin).href,

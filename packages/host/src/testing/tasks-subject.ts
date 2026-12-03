@@ -1666,7 +1666,6 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
-    instant?: () => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1731,7 +1730,6 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
-      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({
@@ -1748,7 +1746,6 @@ export function subject(
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
       held: options.held,
-      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });

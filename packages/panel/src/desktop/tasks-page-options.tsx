@@ -475,7 +475,7 @@ function fieldValues(
               [...held].map((each) => ({ repository: each })),
             ),
             label: repositoryParts(repository).repo,
-            detail: repositoryParts(repository).owner,
+            detail: repositoryParts(repository).owner || undefined,
             icon: <RepositoryPicture repository={repository} pictures={pictures} />,
           })),
         ...(held.has(null)

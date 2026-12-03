@@ -223,14 +223,13 @@ import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pic
 import { NotificationAsk } from "../notification-ask.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { useOpenLink } from "../open-link.js";
-import { useFeedPagesLead } from "../place-standing.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
 import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { releaseSplashForLanding } from "../splash.js";
-import { TabColumns, useShowSidebarAct } from "../split-columns.js";
+import { TabColumns, useListOverEmptyPage, useShowSidebarAct } from "../split-columns.js";
 import {
   SPLIT_TAB,
   STAYS_PAGE,
@@ -964,8 +963,8 @@ export function threadRouteBar(rail: boolean) {
 
 /**
  * The line under a thread's first message where its earlier messages stand,
- * as the panel's says it: none where the experiment is off or the thread
- * carries every message it holds, and its words gone once every earlier
+ * as the panel's says it: none where the thread carries every message it
+ * holds, and its words gone once every earlier
  * message is read, the first message still standing alone.
  */
 function olderLine(
@@ -1574,7 +1573,7 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const compose = useComposeAction();
-  const feedLead = useFeedPagesLead();
+  const pageLead = useShowSidebarAct();
 
   const {
     show,
@@ -1631,14 +1630,14 @@ function InboxStackList({ heading, ...held }: InboxHeld & { readonly heading?: I
       )}
       {choosing !== undefined ? (
         <Stack.Toolbar placement="left">
-          {feedLead === undefined ? null : (
+          {pageLead === undefined ? null : (
             <Stack.Toolbar.Button
-              {...(feedLead.symbol === undefined ? {} : { icon: glyphSymbol(feedLead.symbol) })}
+              {...(pageLead.symbol === undefined ? {} : { icon: glyphSymbol(pageLead.symbol) })}
               tintColor={colors.TEXT}
-              accessibilityLabel={feedLead.label}
-              onPress={feedLead.onPress}
+              accessibilityLabel={pageLead.label}
+              onPress={pageLead.onPress}
             >
-              {feedLead.label}
+              {pageLead.label}
             </Stack.Toolbar.Button>
           )}
           <Stack.Toolbar.Button
@@ -1854,6 +1853,8 @@ function InboxSplitScreen({
     ) : (
       <ThreadColumn key={selected} id={selected} remindMenu={remind.itemMenu} onOpen={select} />
     );
+
+  useListOverEmptyPage(APP_SIDEBAR && selected === undefined);
 
   const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
 

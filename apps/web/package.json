@@ -18,7 +18,7 @@
     "local-server": "tsx scripts/local-server.ts",
     "preview": "vite preview --configLoader runner",
     "test": "vitest run",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {

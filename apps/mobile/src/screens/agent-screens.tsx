@@ -1212,7 +1212,9 @@ const AgentConversation = memo(function AgentConversation({
     else router.replace("/tasks");
   };
 
-  const box = useAgentBox(id, agent);
+  // Note that a Manager may be absent from the followed list, so its box reads the shown agent, as its composer does.
+  const composerAgent = agent ?? (chat ? shown : undefined);
+  const box = useAgentBox(id, composerAgent);
 
   const note = useNewestNote([actions.note, transcriptCopy.note, ...box.notes]);
 
@@ -1464,8 +1466,6 @@ const AgentConversation = memo(function AgentConversation({
     shown?.workspaceId,
   );
 
-  const composerAgent = agent ?? (chat ? shown : undefined);
-
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : archived ? (
@@ -1495,7 +1495,7 @@ const AgentConversation = memo(function AgentConversation({
       note={note}
       call={talk.call}
       otherCall={otherCall}
-      trailing={chat ? undefined : box.trailing}
+      trailing={box.trailing}
       ports={box.ports}
     />
   );

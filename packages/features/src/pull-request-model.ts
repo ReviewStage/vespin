@@ -753,7 +753,7 @@ export const PULL_REQUEST_READ_WORDS = {
 /**
  * The entry a conversation's older page is read below: the oldest it holds,
  * where GitHub holds earlier ones and every entry carries its id, as a
- * conversation read in pages under Instant surfaces does; none otherwise, so
+ * conversation read in pages does; none otherwise, so
  * a surface links the earlier entries on GitHub instead.
  */
 export function conversationOlderBefore(

@@ -30,7 +30,6 @@ import { Option } from "effect";
 import { useEffect, useMemo, useState } from "react";
 import { actMutation, pressMutation } from "./act-mutations.js";
 import { viewChoicesQuery } from "./live-reads.js";
-import { useInstantAccountWrites, useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { showToast } from "./toast.js";
 import { appStateIn, selectAccount, useAppStateSlice } from "./use-app-state.js";
 import { isKept, type KeptKey, useKeptFollowed } from "./use-kept.js";
@@ -178,10 +177,6 @@ export function useViewChoice<Key extends ViewChoiceKey>(
   const writing = useMutation(pressMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const writingQuietly = useMutation(actMutation(ACT_KIND.VIEW_CHOICE_WRITE));
   const rows = read.data ?? NO_CHOICES;
-  // Note that a workspace's choice asks that workspace's experiment, and the account's own, which names none, asks whether any of its workspaces has it on.
-  const instantAccount = useInstantAccountWrites();
-  const instantWorkspace = useInstantWorkspaceWrites(workspaceId ?? undefined);
-  const sayRefused = workspaceId === null ? instantAccount : instantWorkspace;
 
   // Note that choices the device kept from an earlier launch are drawn at once but are not the account's answer: a change made over them waits for the service's, as one made before any read does, so a kept choice another device has since changed is never written back.
   const client = useQueryClient();
@@ -226,7 +221,7 @@ export function useViewChoice<Key extends ViewChoiceKey>(
           (answer) => {
             if (!("failure" in answer)) return true;
 
-            if (sayRefused && !quietly) {
+            if (!quietly) {
               showToast({
                 replayUnmasked: true,
                 words: CHOICE_REFUSED,

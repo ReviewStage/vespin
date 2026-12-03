@@ -131,6 +131,20 @@ export function isTaskSettled(status: TaskStatus | undefined): status is TaskSet
   return TASK_SETTLED.some((settled) => settled === status);
 }
 
+/**
+ * When a settled task was finished: its `completedAt`, else its last save,
+ * for one finished before the service kept that. The service orders a
+ * settled page by the same rule in SQL (`FINISHED_AT`,
+ * `packages/service/src/live/reads/tasks.ts`), which a cursor this answers
+ * is read against.
+ */
+export function taskFinishedAt(task: {
+  readonly completedAt?: number | null | undefined;
+  readonly updatedAt: number;
+}): number {
+  return task.completedAt ?? task.updatedAt;
+}
+
 /** The order a menu lists the statuses in: the order work moves through them, the settled last. */
 export const TASK_STATUS_ORDER: readonly TaskStatus[] = [
   TASK_STATUS.BACKLOG,

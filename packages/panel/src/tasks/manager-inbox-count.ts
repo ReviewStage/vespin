@@ -41,19 +41,16 @@ export function useManagerNeedsYouCount({
   inbox,
   holder,
   managerId,
-  workspaceId,
 }: {
   on: boolean;
   readerId: string | undefined;
   inbox: Pick<HeldTaskInboxControl, "board">;
   holder: InboxAnyHolder;
   managerId: string;
-  /** The Manager's workspace, which the count's threads are gated on as its feed's are. */
-  workspaceId: string;
 }): number {
   const now = useMinute();
   // Note that the threads are read every workspace's, as the tab reads them, since narrowing to the Manager keeps its own alone.
-  const { threads } = useFeedThreads(on ? readerId : undefined, undefined, workspaceId);
+  const { threads } = useFeedThreads(on ? readerId : undefined, undefined);
   const groups = useManagerFeedGroups(holder, inbox.board.open, inbox.board.settled);
 
   return useMemo(

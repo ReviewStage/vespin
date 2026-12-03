@@ -67,6 +67,7 @@ import {
   type TaskPullRequestLine,
   type TaskPullRequests,
   type TaskSummary,
+  taskFinishedAt,
   taskPriorityReadSchema,
   taskStatusReadSchema,
   taskSummarySchema,
@@ -497,7 +498,7 @@ export function settledPageCursorOf(
   let last: SettledPageCursor | undefined;
 
   for (const plan of plans) {
-    const finishedAt = plan.completedAt ?? plan.updatedAt;
+    const finishedAt = taskFinishedAt(plan);
 
     if (
       last === undefined ||

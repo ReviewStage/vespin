@@ -568,13 +568,13 @@ export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnC
 /** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
-/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread (Instant surfaces). */
+/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread. */
 export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
 
 /** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
-/** A person's page as the host holds it under Instant surfaces: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
+/** A person's page as the host holds it: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
 export interface AppPersonPage {
   readonly counts: {
     readonly assigned: number;

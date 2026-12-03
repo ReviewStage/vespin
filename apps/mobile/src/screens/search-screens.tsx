@@ -110,7 +110,7 @@ import {
 import { SEARCH_FOCUS_PARAM, useRefilledSearchField } from "../search-field.js";
 import { SettingsBarButton, useOpenSettings, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
-import { showPickedPage, TabColumns } from "../split-columns.js";
+import { showPickedPage, TabColumns, useListOverEmptyPage } from "../split-columns.js";
 import { OwnTabContext, tabGroupOf, useOnTab } from "../tab-route.js";
 import { type TasksListing, useListingAsks, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -962,6 +962,8 @@ function SearchPageScreen({ query, pick }: SearchHeld) {
     dropStalePick(navigation);
     searchRoot = navigation;
   }, [navigation]);
+
+  useListOverEmptyPage(true);
 
   return (
     <TabColumns

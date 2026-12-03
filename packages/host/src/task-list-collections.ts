@@ -58,13 +58,11 @@
  * the follow comes to answer, as one edited or reopened does, is the list's
  * again and no longer cold.
  *
- * Behind Instant surfaces in a task's workspace, the cold tasks read most
- * recently (`KEPT_COLD_TASKS`) are kept across a launch too, with their
+ * The cold tasks read most recently (`KEPT_COLD_TASKS`) are kept across a launch too, with their
  * agents, in kept lists of their own (`KEPT_LIST.COLD_PLANS`,
  * `KEPT_LIST.COLD_AGENTS`), so a pinned tab, a mention chip, or a task
  * opened by link draws its name at once on the next launch. What a launch
- * before stands in the pool, where Instant surfaces is on in its workspace
- * as the list stands, but is drawn only once a window holds it, as a
+ * before kept stands in the pool, but is drawn only once a window holds it, as a
  * pinned tab, a chip, or an open page asks for a task the list draws not:
  * the ask draws it at once from what was kept (`restore`) and reads it
  * again, so only the tasks a window holds cost a read, and a kept task no
@@ -245,10 +243,6 @@ export interface TaskListDependencies {
   readonly readAgain: (id: string) => Effect.Effect<TaskListLiveRows | undefined>;
   /** The kinds the follow's plans and agents stand in (`taskListKinds`); in memory where none is named. Note that a task read outside the list stands in memory always. */
   readonly kinds?: TaskListKinds;
-  /** Whether the rows the local database kept are drawn tasks and agents together, the list said drawn only once both are, as Instant surfaces draws them; tasks first, their agents filling behind, where none is named. */
-  readonly keptTogether?: () => boolean;
-  /** Whether Instant surfaces is on in `workspaceId`, so its cold tasks are kept across a launch; none keeps none. */
-  readonly instantIn?: (workspaceId: string) => boolean;
 }
 
 /** The account's task list standing in the pool, for as long as its scope stands. */
@@ -273,7 +267,7 @@ export interface TaskListCollections {
    * held neither its plans nor its agents.
    */
   readonly stored: () => StoredTaskList | undefined;
-  /** Ends once the tasks the local database kept are drawn, their agents still filling behind, which they are just after the list stands, or with them where they are drawn together (`keptTogether`); at once where it kept none. */
+  /** Ends once the tasks the local database kept are drawn with their agents, the list said drawn only once both are; at once where it kept none. */
   readonly keptDrawn: Effect.Effect<void>;
   /** Whether the list draws the task or the agent `id` names, from its follow or as a cold one a read answered this launch, so a cold one only kept from a launch before is read again. */
   readonly holds: (id: string) => boolean;
@@ -295,8 +289,6 @@ export interface TaskListCollections {
    * is drawn back by a read asked before.
    */
   readonly coldGone: (ids: readonly string[]) => Effect.Effect<void>;
-  /** Lets go of the cold tasks a launch before kept that no read has answered since, in each workspace Instant surfaces is no longer on in, as `instantIn` now says, and keeps no other cold task of it. */
-  readonly instantMoved: Effect.Effect<void>;
   /**
    * Draws the cold task a launch before kept that `id` names, a task or an
    * agent of it, as a window first holds it, answering the task's id where
@@ -690,25 +682,8 @@ export function taskListCollections(
      */
     const answering = (yield* Semaphore.make(1)).withPermits(1);
 
-    /** Whether Instant surfaces is on in the workspace of the cold task `id`, as `answered` names it, or its row where it does not. */
-    const instantFor = (id: string, answered?: ReadonlyMap<string, PlanRow>): boolean => {
-      const workspaceId = (answered?.get(id) ?? coldPlans.row(id))?.workspaceId;
-
-      return workspaceId !== undefined && dependencies.instantIn?.(workspaceId) === true;
-    };
-
-    /** The cold tasks to keep across a launch: the newest read, in workspaces Instant surfaces is on in. */
-    const keptNow = (answered?: ReadonlyMap<string, PlanRow>): ReadonlySet<string> => {
-      const keep = new Set<string>();
-
-      for (const id of coldPlanKeys) {
-        if (keep.size === KEPT_COLD_TASKS) break;
-
-        if (instantFor(id, answered)) keep.add(id);
-      }
-
-      return keep;
-    };
+    /** The cold tasks to keep across a launch: the newest read. */
+    const keptNow = (): ReadonlySet<string> => new Set(coldPlanKeys.slice(0, KEPT_COLD_TASKS));
 
     /** Takes the cold tasks as `coldPlanKeys` and `coldAgentKeys` now hold them, with `planRows` and `agentRows` answered, each the list holds left to the list; under `answering`, held by its caller. */
     const coldTaken = (
@@ -716,7 +691,7 @@ export function taskListCollections(
       agentRows: readonly AgentRow[],
     ): Effect.Effect<void> =>
       Effect.gen(function* () {
-        keptCold = keptNow(new Map(planRows.map((row) => [row.id, row])));
+        keptCold = keptNow();
         // Note that each row is checked against the list's as it commits, since the plans' commit may wait on its store, during which the list may take an agent.
         const plansLeft = planRows.filter((row) => !plans.holds(row.id));
         yield* coldPlans.answer(plansLeft, { held: coldPlanKeys });
@@ -730,18 +705,6 @@ export function taskListCollections(
 
     let coldPlanKeys: readonly string[] = coldPlans.synced().map((row) => row.id);
     let coldAgentKeys: readonly string[] = coldAgents.synced().map((row) => row.id);
-
-    // Note that a cold task a launch before kept stands only where Instant surfaces is on in its workspace as the list stands, the workspaces kept being drawn before it; each other is let go, on disk too.
-    const restoredOff = new Set(coldPlanKeys.filter((id) => !instantFor(id)));
-
-    if (restoredOff.size > 0) {
-      coldPlanKeys = coldPlanKeys.filter((id) => !restoredOff.has(id));
-      const standing = new Set(coldPlanKeys);
-
-      coldAgentKeys = coldAgentKeys.filter((id) => standing.has(coldAgents.row(id)?.taskId ?? ""));
-
-      yield* coldAnswered([], []);
-    }
 
     /** The cold tasks a launch before kept that no read has answered since, and those of them no window has held yet, which the list draws not (`restore`). */
     const unverified = new Set(coldPlanKeys);
@@ -924,19 +887,7 @@ export function taskListCollections(
       // Note that the kept agents are said undrawn until their last chunk is, so no drawing between, an answer's among them, says the list holds agents it has yet to draw.
       agentsListed = false;
 
-      yield* Effect.forkScoped(
-        dependencies.keptTogether?.() === true
-          ? together
-          : Effect.gen(function* () {
-              yield* inChunks(planIds(), plansDrawn);
-              // Note that the tasks are drawn and said before their agents, because a task's row and the Inbox's threads under it need the task alone, and an account's agents are most of the work: their marks fill in behind.
-              yield* ticks.drawn;
-              yield* Deferred.succeed(keptDrawn, undefined);
-              yield* inChunks(agentIds(), agentsDrawn);
-              agentsListed = true;
-              yield* ticks.drawn;
-            }),
-      );
+      yield* Effect.forkScoped(together);
     }
 
     const mark = (): ColdMark => {
@@ -1217,17 +1168,6 @@ export function taskListCollections(
       mark,
       cold: (rows, at) => drawnCold(rows, at, 0),
       coldGone,
-      // Note that what is kept is taken again too, so a task read this launch in a workspace now off leaves the disk, though it stays drawn as it would without the experiment.
-      instantMoved: Effect.suspend(() => {
-        const off = [...unverified].filter((id) => !instantFor(id));
-        const kept = keptNow();
-        const moved = kept.size !== keptCold.size || [...kept].some((id) => !keptCold.has(id));
-
-        return Effect.andThen(
-          coldGone(off),
-          off.length === 0 && moved ? coldAnswered([], []) : Effect.void,
-        );
-      }),
       restore: (id) =>
         Effect.suspend(() => {
           const taskId = coldPlans.holds(id) ? id : (coldAgents.row(id)?.taskId ?? undefined);

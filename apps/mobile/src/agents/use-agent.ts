@@ -841,19 +841,16 @@ export interface PageHtml {
 }
 
 /**
- * A page's HTML at `version`, as the host answers it. Where it keeps what
- * it drew (`keeps`, Instant surfaces), a later version, or another read of
- * the same page, leaves the one standing drawn until its own lands, and one
- * that fails leaves it standing, so the page never gives way to a blank
- * read, and a read of the newest draws the version kept on the phone at
- * once, the newest taking its place when it lands; else every new read
- * starts from nothing, as it always did.
+ * A page's HTML at `version`, as the host answers it. A later version, or
+ * another read of the same page, leaves the one standing drawn until its own
+ * lands, and one that fails leaves it standing, so the page never gives way
+ * to a blank read, and a read of the newest draws the version kept on the
+ * phone at once, the newest taking its place when it lands.
  */
 export function usePageHtml(
   taskId: string | undefined,
   pageId: string,
   version: number | typeof PAGE_NEWEST | undefined,
-  keeps = false,
 ): PageHtml {
   const acts = useHostActs();
   const [read, setRead] = useState<PageRead>({ reading: true });
@@ -862,18 +859,18 @@ export function usePageHtml(
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
-  // The page open now and whether it keeps what it drew, which a newest read asked before a version was named still lands on.
-  const opened = useRef({ taskId, pageId, keeps });
+  // The page open now, which a newest read asked before a version was named still lands on.
+  const opened = useRef({ taskId, pageId });
   // The version a newest read drew after a version was named, which no read of an older version the pages follow named before it draws over.
   const newestDrawn = useRef<number | undefined>(undefined);
   useEffect(() => {
-    opened.current = { taskId, pageId, keeps };
-  }, [taskId, pageId, keeps]);
+    opened.current = { taskId, pageId };
+  }, [taskId, pageId]);
   useEffect(() => {
     let current = true;
 
     if (version !== PAGE_NEWEST && version !== undefined && version === standing.current) return;
-    const kept = keeps && drawnPage.current === pageId;
+    const kept = drawnPage.current === pageId;
 
     if (!kept) {
       setRead({ reading: true });
@@ -898,8 +895,8 @@ export function usePageHtml(
       setRead({ html: page.html, title: page.title, version: page.version });
     };
 
-    // Note that a newest read draws the version kept on the phone at once, where the page's task's workspace keeps one, and the newest takes its place at the reader's scroll when it lands.
-    if (keeps && !kept && version === PAGE_NEWEST) {
+    // Note that a newest read draws the version kept on the phone at once, where one is kept, and the newest takes its place at the reader's scroll when it lands.
+    if (!kept && version === PAGE_NEWEST) {
       acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, kept: true }).then((answer) => {
         if (!current || landed || !("page" in answer)) return;
         keptDrawn = true;
@@ -907,11 +904,9 @@ export function usePageHtml(
       }, refused("The kept page"));
     }
 
-    // Note that where it keeps what it drew, a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
+    // Note that a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
     const outlives = () =>
-      keeps &&
       version === PAGE_NEWEST &&
-      opened.current.keeps &&
       opened.current.taskId === taskId &&
       opened.current.pageId === pageId;
 
@@ -938,7 +933,7 @@ export function usePageHtml(
         // Note that an older version than the newest already drawn stays undrawn, so the page never steps back while the pages follow catches up.
         if (answer.page.version < (newestDrawn.current ?? 0)) return;
 
-        if (keeps && version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
+        if (version === PAGE_NEWEST) newestDrawn.current = answer.page.version;
         draw(answer.page);
       },
       (cause: unknown) => {
@@ -952,7 +947,7 @@ export function usePageHtml(
     return () => {
       current = false;
     };
-  }, [acts, taskId, pageId, version, asked, keeps]);
+  }, [acts, taskId, pageId, version, asked]);
 
   return { read, again };
 }

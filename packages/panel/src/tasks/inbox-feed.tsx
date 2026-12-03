@@ -290,13 +290,13 @@ type ThreadWriteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
   | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
 
-/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread (`marksDrawn`); elsewhere the page read again puts it back, as before. */
-function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: string) {
+/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread. */
+function threadWriteRefused(words: string) {
   return (
     answer: ThreadWriteAnswer,
     asked: { readonly agentId: string; readonly thread?: string | undefined },
   ) => {
-    if (asked.thread === undefined || !marksDrawn(asked.agentId) || !("failure" in answer)) return;
+    if (asked.thread === undefined || !("failure" in answer)) return;
 
     showToast({
       replayUnmasked: true,
@@ -307,15 +307,15 @@ function threadWriteRefused(marksDrawn: (agentId: string) => boolean, words: str
   };
 }
 
-function useFeedActs(marks: InboxReadMarks, marksDrawn: (agentId: string) => boolean): FeedActs {
+function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
-    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.MARK_REFUSED),
+    onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
 
   const { mutate: remindThread } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_REMIND_THREAD),
-    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.REMIND_REFUSED),
+    onSuccess: threadWriteRefused(FEED_WORDS.REMIND_REFUSED),
   });
 
   const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
@@ -2191,8 +2191,6 @@ export interface InboxFeedProps {
   onRetry?: (() => void) | undefined;
   shown: boolean;
   managerId?: string | undefined;
-  /** The workspace of the Manager `managerId` names, which a Manager's feed is gated on. */
-  managerWorkspaceId?: string | undefined;
   focus?: string | undefined;
   workspaceId?: string | undefined;
   head?: ((actions: ReactNode) => ReactNode) | undefined;
@@ -2240,7 +2238,6 @@ function OpenedFeed({
   failed: readFailed = false,
   onRetry,
   managerId,
-  managerWorkspaceId,
   workspaceId,
   focus,
   head,
@@ -2257,14 +2254,12 @@ function OpenedFeed({
   const {
     threads,
     pending: threadsPending,
-    marksDrawn,
-    instant,
     older: olderThreads,
     olderFailed,
-  } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
+  } = useFeedThreads(readerId, workspaceId);
 
   const allFailed = useFailedAgents();
-  const acts = useFeedActs(marks, marksDrawn);
+  const acts = useFeedActs(marks);
 
   const failed = useMemo(
     () =>
@@ -2280,14 +2275,9 @@ function OpenedFeed({
   );
 
   const landed = !reading && !threadsPending;
-  // Note that with Instant surfaces on, the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
-  const holds = landed || instant;
+  // Note that the order is held from the first card drawn rather than from the moment every read landed, so threads that land after cards stand are laid among them by their time and move none of them.
   const held = useRef<FeedOrder | undefined>(undefined);
-
-  const ordered = useMemo(
-    () => feedOrder(holds ? held.current : undefined, entries),
-    [holds, entries],
-  );
+  const ordered = useMemo(() => feedOrder(held.current, entries), [entries]);
 
   const [list, chooseList] = useKept(KEPT_LIST, FEED_LIST.NEEDS_YOU);
 
@@ -2305,7 +2295,7 @@ function OpenedFeed({
   }, [list, ordered, focusKey]);
 
   useLayoutEffect(() => {
-    held.current = holds ? ordered.order : undefined;
+    held.current = ordered.order;
     heldListed.current = { list, keys: listed.held };
   });
 
@@ -2647,7 +2637,6 @@ export function ManagerInboxFeed({
       reading={inbox.reading}
       shown={shown}
       managerId={managerId}
-      managerWorkspaceId={workspaceId}
       focus={focus}
       keysAside={keysAside}
       onFeedKeys={onFeedKeys}

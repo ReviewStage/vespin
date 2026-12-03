@@ -1,5 +1,5 @@
 /**
- * pending-managers.ts -- a New Manager still on its way behind Instant surfaces, on the phone: the sheet closes on Create, and the Manager stands in DMs as Starting until the list carries the Manager the service made, which takes its slot (`@repo/features/pending-managers-model`).
+ * pending-managers.ts -- a New Manager still on its way, on the phone: the sheet closes on Create, and the Manager stands in DMs as Starting until the list carries the Manager the service made, which takes its slot (`@repo/features/pending-managers-model`).
  */
 
 import type { ListedAgent } from "@repo/features/agent-wire";

@@ -1,7 +1,7 @@
 /**
- * pull-request-conversation.ts -- a pull request's conversation as a paged log under Instant surfaces: its newest page joined by id onto the entries held, and the entries past its cursor laid after them.
+ * pull-request-conversation.ts -- a pull request's conversation as a paged log: its newest page joined by id onto the entries held, and the entries past its cursor laid after them.
  *
- * Under Instant surfaces a Pull request tab reads its conversation in pages
+ * A Pull request tab reads its conversation in pages
  * (`conversation-pages.ts` on the service): each entry with its id, and the
  * newest page with a cursor, past which the next ask is answered only the
  * entries newer than the newest held, where every entry it names still

@@ -13,10 +13,9 @@
  * they moved. The pool holds the rows from the read's start, before its
  * first answer, and through each seal again.
  *
- * With Instant surfaces on in the workspace (`instant`) the read is
- * followed by sync id, so a change to one member moves that member's row
- * alone, and the follow starts past the sync id its kept rows were read at;
- * off, every answer is whole, as before. Kept rows that do not read as
+ * The read is followed by sync id, so a change to one member moves that
+ * member's row alone, and the follow starts past the sync id its kept rows
+ * were read at. Kept rows that do not read as
  * today's rows are neither drawn nor read past: the read is asked whole,
  * as it is again every `WHOLE_EVERY`, since some writes that move who left
  * reach no delta.
@@ -149,8 +148,6 @@ export interface WorkspaceMembersDependencies {
   readonly tell: (held: AppWorkspaceMembers) => void;
   /** The sync engine's pool, which each held workspace's people stand in while it is followed. */
   readonly pool: EntityPool;
-  /** Whether Instant surfaces stand on in the workspace, so its people are followed by sync id. */
-  readonly instant: (workspaceId: string) => boolean;
 }
 
 /** The workspaces' people the windows hold, and the member writes drawn over them. */
@@ -241,7 +238,7 @@ function answeredAs(
 function followPeople(
   workspaceId: string,
   answers: HeldAnswers<WorkspaceMembersAnswer>,
-  dependencies: Pick<WorkspaceMembersDependencies, "seal" | "pool" | "instant"> & {
+  dependencies: Pick<WorkspaceMembersDependencies, "seal" | "pool"> & {
     readonly stand: (people: StandingPeople) => Effect.Effect<void, never, Scope.Scope>;
     /** The workspace's own kind its former members stand on. */
     readonly former: RowKind<FormerRow, FieldChange<FormerRow>>;
@@ -303,26 +300,17 @@ function followPeople(
       const seal = dependencies.seal(workspaceId);
       /** When the people are next asked whole by a follow by sync id: `WHOLE_EVERY` past its start or its last whole answer. */
       let wholeAt = 0;
-      /** Whether the people were ever read past a sync id, this follow or the one their kept copy was read at: what a delta withholds from a reader who left is then let go here, whatever the experiment reads once the workspace has left the account's list. */
-      let byDelta = kept.at !== undefined;
 
       const attempt = Effect.gen(function* () {
         wholeAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(WHOLE_EVERY);
 
-        // Note that a follow by sync id starts past the id the kept rows were read at, and whole where none stands; off, it names none, so each answer is whole as before.
-        const sync = dependencies.instant(workspaceId) ? (kept.at ?? "") : undefined;
-
-        if (sync !== undefined) byDelta = true;
+        // Note that a follow by sync id starts past the id the kept rows were read at, and whole where none stands.
+        const sync = kept.at ?? "";
         const first = yield* seal(false, undefined, sync);
 
         if ("failure" in first) {
-          // Note that a workspace the account no longer reaches lets the people a follow by sync id drew go, kept copy and sync id too, as a snapshot answered with none of them did, since a delta withholds what moved from a reader who left (`withheldUnreached`); a sign-out keeps them for the account's next session, and a follow that never read by sync id stands on a refusal as before.
-          if (
-            answered &&
-            byDelta &&
-            first.gone === true &&
-            first.failure !== LIVE_SIGNED_OUT.failure
-          ) {
+          // Note that a workspace the account no longer reaches lets the people a follow by sync id drew go, kept copy and sync id too, as a snapshot answered with none of them did, since a delta withholds what moved from a reader who left (`withheldUnreached`); a sign-out keeps them for the account's next session.
+          if (answered && first.gone === true && first.failure !== LIVE_SIGNED_OUT.failure) {
             yield* members.answer([], {});
             yield* former.answer([], {});
             answered = true;
@@ -337,11 +325,10 @@ function followPeople(
 
         yield* followTakingRows(
           {
-            // Note that a sync id asked past once `WHOLE_EVERY` has run is asked whole instead, with the id to read past next, and none is named once Instant surfaces goes off, so each answer is whole as before.
+            // Note that a sync id asked past once `WHOLE_EVERY` has run is asked whole instead, with the id to read past next.
             poll: (after, _cursor, sync) =>
               Effect.flatMap(Clock.currentTimeMillis, (now) => {
-                if (sync === undefined || !dependencies.instant(workspaceId))
-                  return seal(true, after, undefined);
+                if (sync === undefined) return seal(true, after, undefined);
 
                 return seal(true, after, now >= wholeAt ? "" : sync);
               }),
@@ -413,7 +400,6 @@ export function workspaceMembersReads(
         followPeople(workspaceId, answers, {
           seal: dependencies.seal,
           pool: dependencies.pool,
-          instant: dependencies.instant,
           stand: stand(workspaceId),
           former: formerOf(workspaceId),
         }),

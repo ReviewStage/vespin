@@ -245,10 +245,9 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
 /**
  * The failures the service settles a turn with itself, each read as the
  * wire's word for it whatever the turn's detail says: the sweep's
- * (`reconcile.ts`), a runner a newer launch replaced, a session that
- * ended for good, and a Manager's turn that said nothing to the person
- * whose message opened it (`manager-turn-end.ts`). A turn past its cap
- * reads as one that ran out of time, as an abandoned one does. Every failure word neither here nor the
+ * (`reconcile.ts`), a runner a newer launch replaced, and a session that
+ * ended for good. A turn past its cap reads as one that ran out of time,
+ * as an abandoned one does. Every failure word neither here nor the
  * model's reads as `other`.
  */
 const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
@@ -260,7 +259,6 @@ const SETTLED_FAILURES: readonly (readonly [TurnFailure, AgentFailure])[] = [
   [TURN_FAILURE.LINE_UNTAKEN, AGENT_FAILURE.LINE_UNTAKEN],
   [TURN_FAILURE.PLAN_LIMIT, AGENT_FAILURE.PLAN_LIMIT],
   [TURN_FAILURE.REFUSAL, AGENT_FAILURE.REFUSAL],
-  [TURN_FAILURE.NO_REPLY, AGENT_FAILURE.NO_REPLY],
 ];
 
 /** The host that lost a failed turn's run, by the name its turn records; nothing for any other turn. */

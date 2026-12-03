@@ -43,12 +43,8 @@ import {
 } from "@repo/database/models/writer";
 import { type ConversationRuntime, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { runsGoal } from "@repo/features/agent-goal-model";
-import {
-  AGENT_KIND,
-  AGENT_MACHINE,
-  AGENT_STATUS,
-  type AgentAttachment,
-} from "@repo/features/agent-wire";
+import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
+import { AGENT_KIND, AGENT_MACHINE, type AgentAttachment } from "@repo/features/agent-wire";
 import { MENTION_KIND, withoutMemberLinks } from "@repo/features/mention-link";
 import { agentName } from "@repo/features/model-label";
 import { leadingCommand, SLASH_COMMAND } from "@repo/features/slash-command";
@@ -92,7 +88,6 @@ import { ManagerFirstBoot } from "./manager-first-boot.js";
 import { harnessOf, nativeRuntimeOfSession } from "./native-runtime.js";
 import { reconciledBeforeWrite } from "./reconcile.js";
 import { failedCallRefusal, NativeAgentSessions, routedSessions } from "./runtime-sessions.js";
-import { agentStatusOf } from "./status.js";
 import { TURN_PUBLISH, TurnQueue } from "./turn-delivery.js";
 
 /**
@@ -278,7 +273,8 @@ const opensUnclaimed = (agent: Agent) =>
     Clock.currentTimeMillis,
     (now) =>
       (agent.descriptionSnapshot === null && agent.prompt === null) ||
-      agentStatusOf(undefined, { createdAt: agent.createdAt, now }) === AGENT_STATUS.FAILED,
+      // The Start's grace alone, never the agent's status: a booting agent's lines queue before this, and its queue's hand-off must not wait on the boot.
+      now - agent.createdAt.getTime() > STARTING_GRACE_MILLIS,
   );
 
 /** A runtime the client never reached reads as an outage, said in the log by its kind alone. */
@@ -704,16 +700,9 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     if (queued !== undefined) return queued;
 
-    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
-    // Note that the words are queued with the boot itself, so no line sent meanwhile goes ahead of them.
-    if (
-      (yield* Effect.fromResult(read.sessionId)) === undefined &&
-      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent, {
-        userId,
-        ...queuedLineOf(steered),
-      }))
-    ) {
-      return { outcome: STEER_OUTCOME.QUEUED };
+    // A Manager's first words fill its workspace's drive past the answer, never waiting on it (`manager-first-boot.ts`).
+    if ((yield* Effect.fromResult(read.sessionId)) === undefined) {
+      yield* (yield* ManagerFirstBoot).driveFilled(agent);
     }
 
     // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a

@@ -11,7 +11,6 @@
  * the same bytes.
  */
 
-import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   keepConversationPictures,
@@ -32,6 +31,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
+import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import {
@@ -57,10 +57,6 @@ export type DescriptionFileBytes = DescriptionFile & {
 };
 
 /** The hex SHA-256 of the bytes, which a conversation keeps one picture of. */
-export function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
 /** The copy for a phone of bytes of the type, as an upload takes it; none where none was made. */
 function phoneOf(contentType: string, mp4Bytes: Uint8Array | undefined) {
   const copyType = phoneCopyType(contentType);

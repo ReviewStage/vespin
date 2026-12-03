@@ -48,7 +48,7 @@ import type {
   AppTranscriptRead,
 } from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, turningOf } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import {
   keptRun,
   type LogPage,
@@ -603,7 +603,7 @@ function pastHeld(
 /** How many agents' own transcripts keep their newest messages across a launch, the oldest opened let go first. */
 const KEPT_TRANSCRIPTS = 40;
 
-/** How many workers' transcripts keep theirs across a launch behind Instant surfaces, the oldest opened let go first. */
+/** How many workers' transcripts keep theirs across a launch, the oldest opened let go first. */
 const KEPT_WORKER_TRANSCRIPTS = 20;
 
 /** The most one worker's kept transcript may come to, in characters of JSON, one past it kept not at all: half an agent's own, so the workers kept together come to no more than about 5 MB of the store's one total, and never crowd out the reads a window draws first. */
@@ -619,8 +619,8 @@ const KEPT_WORKER_CHARACTERS = 256 * 1024;
 const KEPT_TRANSCRIPT_CHARACTERS = 512 * 1024;
 
 /**
- * How far the older pages a reader scrolled to are kept behind Instant
- * surfaces, in characters of JSON of the messages kept: older pages are
+ * How far the older pages a reader scrolled to are kept, in characters of
+ * JSON of the messages kept: older pages are
  * kept while the newest page and they come to no more, so a median newest
  * page keeps about one more page, and every kept transcript together stays
  * near what the newest pages alone came to.
@@ -632,24 +632,6 @@ function keptSize(message: AgentTranscriptMessage): number {
   return JSON.stringify(message).length;
 }
 
-/**
- * What an agent's own transcript keeps across a launch: its newest page
- * whole and the messages told after it, and where older than them is read
- * below, never its cursor, its word on the agent, or the messages on their
- * way, which the local database keeps apart (`keptRun` with no room for
- * older pages). Note that it keeps from the newest page's first message, so
- * what it keeps runs unbroken, above every gap, and names the very place
- * older than it is read, so a launch after that lays a newest page past it
- * can still read back past it; and that a window past a kept answer's room
- * is kept not at all (`KEPT_TRANSCRIPT_CHARACTERS`), so a launch then draws
- * the page whole as it lands rather than part of it first.
- */
-function keptMessages(transcript: AppTranscript): AgentOlderAnswer {
-  const { rows, before } = keptRun(logOf(transcript), 0, keptSize);
-
-  return { messages: rows, ...(before === undefined ? undefined : { before }) };
-}
-
 // Note that the voice calls standing on the agent are left out, since nothing of a call is kept past its end (`AGENTS.md`).
 const {
   messages: _messages,
@@ -658,7 +640,7 @@ const {
   ...wordFields
 } = agentMessagesAnswerSchema.fields;
 
-/** What a transcript keeps across a launch behind Instant surfaces (`keptLog`). */
+/** What a transcript keeps across a launch (`keptLog`). */
 const keptLogSchema = Schema.Struct({
   messages: agentOlderAnswerSchema.fields.messages,
   before: agentOlderAnswerSchema.fields.before,
@@ -673,9 +655,10 @@ const keptLogSchema = Schema.Struct({
 type KeptLog = typeof keptLogSchema.Type;
 
 /**
- * What a transcript keeps across a launch behind Instant surfaces: its run
- * as `keptMessages` keeps it and the older pages under it as far as
- * `KEPT_OLDER_CHARACTERS` allows (`keptRun`), with where each page in it
+ * What a transcript keeps across a launch: its newest page whole and the
+ * messages told after it, and the older pages under it as far as
+ * `KEPT_OLDER_CHARACTERS` allows (`keptRun`), unbroken from the newest
+ * page's first message, above every gap, with where each page in it
  * began, and its word on the agent, its status, queue, and usage among it,
  * as the service last answered them, so a launch draws them with the
  * messages. Note that it keeps no cursor, so a launch reads the newest page
@@ -705,7 +688,7 @@ function keptWord({
   return said;
 }
 
-/** A transcript kept behind Instant surfaces laid back as a window that read no page, its word not yet caught up, which the newest page read joins onto (`toldTranscript`). */
+/** A transcript kept laid back as a window that read no page, its word not yet caught up, which the newest page read joins onto (`toldTranscript`). */
 function loggedTranscript({ messages, before, starts, word }: KeptLog): AppTranscript {
   return {
     messages,
@@ -722,37 +705,12 @@ function keptWorkerKeyOf({ agentId, callId }: TranscriptKey): string {
 }
 
 /**
- * Each transcript a window opened, its newest messages kept in `store`
- * across a launch and laid back as a window that read no page, which the
- * newest page read joins onto (`toldTranscript`). Note that while Instant
- * surfaces is off where the transcript is kept (`instant`), the workspace of
- * its agent's task or, for a worker of an agent with no task, the agent's
- * own, an agent's own transcript keeps its messages alone and a worker's
- * keeps nothing, as before it, and that while it is on
- * each keeps its cursor, its word, and its older pages too (`keptLog`),
- * under reads of their own, so turning it either way never draws one the
- * other kept; a copy let go goes from both.
+ * Each transcript a window opened, its newest messages, its word, and its
+ * older pages kept in `store` across a launch (`keptLog`), an agent's own
+ * and a worker's under reads of their own, and laid back as a window that
+ * read no page, which the newest page read joins onto (`toldTranscript`).
  */
-export function keptTranscripts(
-  store: HeldKeptStore,
-  instant: (key: TranscriptKey) => boolean,
-): HeldKept<TranscriptKey, AppTranscript> {
-  const kept = keptHeld(store, {
-    read: "transcript",
-    // Note that version 3 lets go of a window an earlier build kept without where older than it is read, which a gap laid over it would leave unreadable.
-    version: 3,
-    entries: KEPT_TRANSCRIPTS,
-    characters: KEPT_TRANSCRIPT_CHARACTERS,
-    keyOf: (agentId: string) => agentId,
-    schema: agentOlderAnswerSchema,
-    keptOf: keptMessages,
-    rowsOf: ({ messages, before }): AppTranscript => ({
-      messages,
-      pages: 0,
-      ...(before === undefined ? undefined : { before }),
-    }),
-  });
-
+export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, AppTranscript> {
   const logged = (
     read: string,
     entries: number,
@@ -787,26 +745,9 @@ export function keptTranscripts(
   const loggedOf = (key: TranscriptKey) => (key.callId === undefined ? own : worker);
 
   return {
-    loaded: (key) =>
-      Effect.suspend(() => {
-        if (instant(key)) return loggedOf(key).loaded(key);
-
-        return key.callId === undefined ? kept.loaded(key.agentId) : Effect.undefined;
-      }),
-    keep: (key, rows) =>
-      Effect.suspend(() => {
-        if (instant(key)) return loggedOf(key).keep(key, rows);
-
-        return key.callId === undefined ? kept.keep(key.agentId, rows) : Effect.void;
-      }),
-    forget: (key) =>
-      Effect.andThen(
-        loggedOf(key).forget(key),
-        key.callId === undefined ? kept.forget(key.agentId) : Effect.void,
-      ),
-    // Note that the log and a worker's transcript kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
-    ...turningOf(kept),
-    behindExperiment: true,
+    loaded: (key) => Effect.suspend(() => loggedOf(key).loaded(key)),
+    keep: (key, rows) => Effect.suspend(() => loggedOf(key).keep(key, rows)),
+    forget: (key) => Effect.suspend(() => loggedOf(key).forget(key)),
   };
 }
 

@@ -16,9 +16,12 @@ import {
   pollHostPairing,
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, hostsOf, registerHost } from "@repo/database/models/host-store";
+import { storeWriter } from "@repo/database/models/writer";
 import {
+  DEVICE_AGENT_BOUNDS,
   DEVICE_LAUNCH_STEP,
   type DeviceAgentRelease,
+  type DeviceLaunchStep,
   type DevicePlatform,
 } from "@repo/features/device-agent-wire";
 import { DEVICE_PLATFORM_NAME } from "@repo/features/device-platform";
@@ -32,6 +35,7 @@ import {
   shownHostUserCode,
 } from "@repo/features/host-wire";
 import { cleanMachineName } from "@repo/features/machine-name";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration, Effect, Option } from "effect";
 import {
   admittedHostVersion,
@@ -61,6 +65,7 @@ import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { bootBecameReady } from "./coder-host/boot.js";
 import { hostWriteCarriedOn } from "./coder-host/carry-on.js";
 import { routedSessions } from "./coder-host/runtime-sessions.js";
+import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import {
   claimedDeviceAgentLine,
   deviceAgentDeviceOf,
@@ -126,6 +131,30 @@ const followed = (caller: DeviceCaller, deviceId: string) =>
     if (!(yield* hostedStoreOrUnavailable(deviceAgentDeviceOf(userId, deviceId)))) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }
+  });
+
+/**
+ * How long past a step its Mac reports of a launch the agent's queued turn
+ * may still await its runner: the Mac's whole bound on making the worktree
+ * and a pickup past it while it fetches, and a pickup once it starts the
+ * runner, so a first clone slower than a pickup is not failed as a line no
+ * runner took while the Mac still makes it.
+ */
+const STEP_PICKUP_MS: Partial<Record<DeviceLaunchStep, number>> = {
+  [DEVICE_LAUNCH_STEP.FETCHING]: DEVICE_AGENT_BOUNDS.WORKTREE_MS + TURN_DEADLINE.PICKUP_MS,
+  [DEVICE_LAUNCH_STEP.STARTING]: TURN_DEADLINE.PICKUP_MS,
+};
+
+const pickupPushed = (userId: string, agentId: string, step: DeviceLaunchStep) =>
+  Effect.gen(function* () {
+    const within = STEP_PICKUP_MS[step];
+
+    if (within === undefined) return;
+    const agent = yield* readAgent(userId, agentId);
+
+    if (Option.isNone(agent)) return;
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* writer.pushQueuedPickup({ userId, conversationId: agent.value.conversationId }, within);
   });
 
 const macRunnerStarted = (userId: string, agentId: string) =>
@@ -346,10 +375,17 @@ export function deviceAgentsProcedures(seams: DeviceAgentsProcedureSeams) {
         stepDeviceAgentLaunch(context.userId, input.deviceId, input.id, input.step),
       );
 
+      // Note that only a step that moved the launch on pushes its turn's pickup, and before the report is answered, so a late or repeated report renews nothing.
+      if (Option.isSome(stepped) && stepped.value.advanced) {
+        yield* hostedStoreOrUnavailable(
+          pickupPushed(context.userId, stepped.value.agentId, input.step),
+        );
+      }
+
       if (Option.isSome(stepped) && input.step === DEVICE_LAUNCH_STEP.STARTING) {
         yield* afterResponse(
           "a Mac's first launch up",
-          macRunnerStarted(context.userId, stepped.value),
+          macRunnerStarted(context.userId, stepped.value.agentId),
         );
       }
 

@@ -1,7 +1,7 @@
 {
   "name": "@repo/desktop",
   "productName": "Vespin",
-  "version": "0.49.0",
+  "version": "0.50.0",
   "private": true,
   "description": "Vespin desktop application",
   "main": "dist/main.js",
@@ -12,7 +12,7 @@
     "package:dir": "pnpm build:native && pnpm build && node scripts/package-host.mjs && node scripts/prepare-builder-assets.mjs && electron-builder --config electron-builder.ts --mac --arm64 --dir --publish never",
     "release": "APP_ELECTRON_BUILDER_NOTARIZE=1 pnpm package",
     "start": "pnpm build:native && pnpm build && electron .",
-    "test:vitest": "vitest run",
+    "test:vitest": "tu-select-js vitest",
     "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --project tsconfig.json"
   },
   "devDependencies": {

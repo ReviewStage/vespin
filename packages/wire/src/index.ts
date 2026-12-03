@@ -54,6 +54,8 @@ export {
 
 export { keepIdentity } from "./keep-identity.js";
 
+export { sha256Hex } from "./sha256-hex.js";
+
 export { LEGACY_APP_WORD, literalsReadingLegacy } from "./legacy-app-word.js";
 
 export {

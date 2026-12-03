@@ -21,7 +21,7 @@ import {
 } from "@repo/sync";
 import { Data, Deferred, Effect, Schema, SchemaTransformation, type Scope } from "effect";
 import { type AppAgentFollowers, NO_KEYS_HELD } from "./app-state.js";
-import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, keptWhile, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import {
   confirmWrite,
@@ -33,7 +33,7 @@ import {
 import type { LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
- * agent-followers-follow.ts -- each Manager's followers the windows hold, followed over the service's held poll into the sync engine's pool, kept across a launch under Instant surfaces, and a follow, an unfollow, a machines switch, an add, or a removal drawn over them the moment it is asked.
+ * agent-followers-follow.ts -- each Manager's followers the windows hold, followed over the service's held poll into the sync engine's pool, kept across a launch, and a follow, an unfollow, a machines switch, an add, or a removal drawn over them the moment it is asked.
  *
  * A Manager's Settings › People holds its followers by its workspace and
  * the Manager's id, and the host follows them while any window holds them and a while after
@@ -44,9 +44,8 @@ import type { LiveReadUnanswered } from "./live-read-follow.js";
  * by their account alone, as a workspace's people stand
  * (`workspace-members-read.ts`). Each write is drawn over that row at once,
  * stands until the read carries the transaction the service wrote it in,
- * and is taken back where the service refused it. With Instant surfaces on
- * in the Manager's workspace, each Manager's followers last read are kept on
- * the account's disk (`held-kept.ts`), so the section draws them at once on
+ * and is taken back where the service refused it. Each Manager's followers
+ * last read are kept on the account's disk (`held-kept.ts`), so the section draws them at once on
  * a launch while the read asks again; and the pool row stands on them from
  * the start, before the service first answers, so a write asked meanwhile
  * draws over what the section shows. A Manager the account no longer
@@ -128,7 +127,7 @@ function followersOf(rows: readonly FollowersRow[]): readonly AgentFollowerWire[
     .map(({ userId, owner, machines }) => ({ userId, owner, machines }));
 }
 
-/** Whose followers one held read is: a Manager's, in the workspace it stands in, whose Instant surfaces gates keeping them and drawing writes at once. */
+/** Whose followers one held read is: a Manager's, in the workspace it stands in. */
 export class AgentFollowersKey extends Data.Class<{
   readonly workspaceId: string;
   readonly agentId: string;
@@ -176,8 +175,8 @@ export interface AgentFollowersDependencies {
   readonly tell: (held: AppAgentFollowers) => void;
   /** Where the account keeps each Manager's followers last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in the workspace named, behind which the kept followers are drawn and written; none keeps none. */
-  readonly instantIn?: ((workspaceId: string) => boolean) | undefined;
+  /** Whether the account still reaches a workspace, whose Managers' followers are kept on disk only while it does. */
+  readonly reachesWorkspace: (workspaceId: string) => boolean;
 }
 
 /**
@@ -354,10 +353,12 @@ export function heldAgentFollowers(
             }),
         ),
       tell: dependencies.tell,
-      kept: gatedKept(
-        dependencies.held === undefined ? NOT_STORED : keptFollowers(dependencies.held),
-        (key) => dependencies.instantIn?.(key.workspaceId) === true,
-      ),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptWhile(keptFollowers(dependencies.held), (key) =>
+              dependencies.reachesWorkspace(key.workspaceId),
+            ),
     });
 
     return { ...slice, workspaceOf: (agentId) => following.get(agentId) };

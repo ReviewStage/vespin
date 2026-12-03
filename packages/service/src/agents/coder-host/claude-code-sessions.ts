@@ -5,10 +5,10 @@
  * (`sessions/agent-sessions.ts`), on the launch machinery every native
  * harness shares (`runner-sessions.ts`). What is Claude Code's own: the
  * runner's config names the image's `claude` and appends our coder
- * instructions to Claude Code's prompt; a local agent's launch runs on its
- * machine's own login and carries no credential (`AGENT_PAYER.MAC_SIGN_IN`);
- * a cloud agent's chooses who pays for
- * the agent's turns and records it on its row (`launchPayerOf`): the first of
+ * instructions to Claude Code's prompt; each launch chooses who pays for
+ * the agent's turns and records it on its row (`launchPayerOf`): a local
+ * agent's machine's own login first, which carries no credential
+ * (`AGENT_PAYER.MAC_SIGN_IN`), and past it, as a cloud agent's: the first of
  * the account's subscriptions with room, whose token, opened from its sealed
  * `claude_setup_token` row, is the launch's credential, or, where none has
  * room, the account's API key opened as `ANTHROPIC_API_KEY`, never both, since
@@ -17,7 +17,9 @@
  * refused, unreadable, or at a limit whose named reset is still ahead; the
  * launch declares the credential, which the agent's machine
  * hands over (`launchCredential`): held at a sandbox's firewall, the CLI's
- * variable carrying a placeholder minted for the launch; and every message to a running runner
+ * variable carrying a placeholder minted for the launch, and on a machine
+ * handed to its runner for that launch alone, sealed in its launch line
+ * (`device-machine.ts`); and every message to a running runner
  * goes behind a `model` line with the agent's model, effort, and fast mode
  * as they stand: a fast version runs its base model with Claude Code's own
  * fast mode on, which Anthropic bills to the account's usage credits. The
@@ -36,11 +38,11 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { openProviderKey, PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import { ownApiKeyOf } from "../../accounts/own-api-key.js";
+import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
@@ -128,11 +130,14 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
    * The account's Anthropic API key the launch chose opened, as the CLI's documented
    * `ANTHROPIC_API_KEY` (https://code.claude.com/docs/en/agent-sdk/quickstart),
    * for a launch the starter's key pays for, or a Preview's stand-in where
-   * that key is gone or unreadable (`accounts/own-api-key.ts`); refused
-   * where neither is.
+   * that key is gone or unreadable (`accounts/own-api-key.ts`), never on a
+   * member's machine (`keyEnvironmentOn`); refused where neither is.
    */
-  const apiKeyCredential = Effect.fnUntraced(function* (keyId: string | undefined) {
-    const environment = yield* HostedEnvironment;
+  const apiKeyCredential = Effect.fnUntraced(function* (
+    keyId: string | undefined,
+    machine: AgentMachineKind | undefined,
+  ) {
+    const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
     const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.ANTHROPIC, environment, keyId);
 
     if (key === undefined) {
@@ -211,6 +216,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         ...(layout.installedSkills === undefined
           ? undefined
@@ -257,7 +263,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return ON_MACHINE_LOGIN;
 
         return yield* turn.payer === AGENT_PAYER.API_KEY
-          ? apiKeyCredential(turn.subscriptionId)
+          ? apiKeyCredential(turn.subscriptionId, agent.machine)
           : planCredential(turn.subscriptionId);
       }),
     config,

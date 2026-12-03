@@ -1,5 +1,5 @@
 /**
- * pending-skills.ts -- a new skill still on its way behind Instant surfaces, on the phone: the sheet closes on Create, and the skill stands in Settings' Skills as Saving… until the list carries the skill the service made, which takes its slot (`@repo/features/pending-skills-model`); one refused keeps its fields for the next Create skill in its workspace.
+ * pending-skills.ts -- a new skill still on its way, on the phone: the sheet closes on Create, and the skill stands in Settings' Skills as Saving… until the list carries the skill the service made, which takes its slot (`@repo/features/pending-skills-model`); one refused keeps its fields for the next Create skill in its workspace.
  *
  * Note that both are held in memory alone, never written to disk, and gone
  * with the app, and each is the account's that asked: another signed in
