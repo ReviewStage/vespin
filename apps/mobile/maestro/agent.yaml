@@ -721,12 +721,13 @@ env:
     file: subflows/dismiss-ask.yaml
     env:
       QUESTION: "Rewind conversation to this message.*"
-# Note that on the folded Duo's short window the message the turn answered
-# stands above the window once the turn's words stand under the bar, so it is
-# scrolled to clear under the bar to be read, and the turn's words are then
-# put back where Fork's More is pressed: swiped off the window's top, and
-# scrolled to under the bar as before (run 46962114116, light and dark). The
-# choice is made once, since the message stands in view again by the end.
+# Note that on the folded Duo's short window the teammate's line that follows
+# the turn stands below the window once the turn's words stand under the
+# bar, so it is scrolled to above the dock to be read (`scroll-to.yaml`'s
+# ABOVE, down the transcript), and the turn's words are then scrolled back to
+# under the bar for Fork's More (run 46962114116; a scroll up in run
+# 47041583909 ran to the transcript's top without it, both themes). The choice
+# is made once, since the line stands in view again by the end.
 - evalScript: ${output.digestScrolled = false}
 - runFlow:
     when:
@@ -737,28 +738,16 @@ env:
           file: subflows/scroll-to.yaml
           env:
             ELEMENT: "The digest should count pending invites separately from members."
-            BELOW: "Build teammate invitations"
-            BESIDE: ${FLOATING_TABS}
+            ABOVE: "composer-field"
 - assertVisible: "The digest should count pending invites separately from members."
 - runFlow:
     when:
       true: ${output.digestScrolled}
-    commands:
-      - repeat:
-          times: 6
-          while:
-            visible: ".*71 of the 120 invites sent were accepted.*"
-          commands:
-            - swipe:
-                start: "50%, 70%"
-                end: "50%, 35%"
-                duration: 2000
-      - runFlow:
-          file: subflows/scroll-to.yaml
-          env:
-            ELEMENT: ".*71 of the 120 invites sent were accepted.*"
-            BELOW: "Build teammate invitations"
-            BESIDE: ${FLOATING_TABS}
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*71 of the 120 invites sent were accepted.*"
+      BELOW: "Build teammate invitations"
+      BESIDE: ${FLOATING_TABS}
 # Fork opens New agent as the panel's forked draft: headed by the agent and
 # the message's opening words, Start in its bar lit with the field empty,
 # which the fixture answers with a new agent starting.
