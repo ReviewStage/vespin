@@ -9,15 +9,23 @@
  * the call's own key, so a call run again makes one. Its model and effort
  * are the ones named or else that member's own default, as New Manager
  * draws it (`acceptedAgentChoice`); like every Manager, it works in the
- * workspace's repositories. It is handed no first message: like one made
- * at New Manager, it introduces itself to the member as it is made, and a
- * caller with work for it messages it after (`message_agent`). The answer
- * names the new Manager by its id and its mention link.
+ * workspace's repositories. A starter template (`MANAGER_TEMPLATE`), where
+ * one is named, fills in its name, face, and instructions, as picking it
+ * at New Manager does, and each of them passed overrides the template's.
+ * It is handed no first message: like one made at New Manager, it
+ * introduces itself to the member as it is made, and a caller with work for
+ * it messages it after (`message_agent`). The answer names the new Manager
+ * by its id and its mention link.
  */
 
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, managerInstructionsSchema } from "@repo/features/agent-wire";
 import { managerFacePickSchema } from "@repo/features/manager-face";
+import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
 import { managerCreateRequestSchema } from "@repo/features/manager-wire";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { type ModelChoice, modelChoiceSchema } from "@repo/features/models-wire";
@@ -45,22 +53,40 @@ import { acceptedAgentChoice } from "./start.js";
 /** Why `create_manager` made nothing, in words the model can act on. */
 const CREATE_MANAGER_REFUSAL = {
   UNREADABLE:
-    "Not made: pass a name, and optionally a face and a model with its " +
-    "effort; nothing else is read.",
+    "Not made: pass a name or a template, and optionally a face, " +
+    "instructions, and a model with its effort; nothing else is read.",
   NOT_MANAGER: "Not made: only a Manager makes another Manager.",
-  MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
+  MESSAGE_GONE: `Not made: ${AGENT_TOOL.CREATE_MANAGER} takes no message. Make the Manager without it, with what it should own as its instructions, then hand it the work with ${AGENT_TOOL.MESSAGE_AGENT}.`,
   NO_DEFAULT: `Not made: the default model of the member who asked is not offered to them; name a model and effort ${AGENT_TOOL.LIST_MODELS} lists.`,
 } as const;
 
+function templateWords(template: ManagerTemplate): string {
+  return `${template} (${MANAGER_TEMPLATE_DRAFT[template].name})`;
+}
+
 const CREATE_MANAGER_INPUT = Schema.Struct({
-  name: describeWire(
-    managerCreateRequestSchema.fields.name,
-    "The new Manager's name, its title from the start.",
+  name: Schema.optionalKey(
+    describeWire(
+      managerCreateRequestSchema.fields.name,
+      "The new Manager's name, its title from the start; left out, the template's.",
+    ),
+  ),
+  template: Schema.optionalKey(
+    describeWire(
+      Schema.Literals(MANAGER_TEMPLATES),
+      `A starter template to make it from, which fills in its name, face, and instructions: ${MANAGER_TEMPLATES.map(templateWords).join(", ")}. Each of those you pass overrides the template's.`,
+    ),
   ),
   face: Schema.optionalKey(
     describeWire(
       managerFacePickSchema,
       "The face it wears: a character and a color, and one emoji or one Lucide icon, by its kebab-case name, in the character's place if you like; left out, one is picked.",
+    ),
+  ),
+  instructions: Schema.optionalKey(
+    describeWire(
+      managerInstructionsSchema,
+      "Its standing instructions, carried on its every turn: what it owns and how it works; left out, the template's, or none. An empty string makes it with none, the template's included.",
     ),
   ),
   model: Schema.optionalKey(
@@ -84,6 +110,7 @@ export const CREATE_MANAGER_TOOL = {
   name: AGENT_TOOL.CREATE_MANAGER,
   description:
     "Make a new Manager in your workspace, owned by the member who asked this turn, only when a member asks you for one. " +
+    "A Manager such as the Chief of Staff may make one from a starter template, as when it suggests a team; the template fills in what you leave out. " +
     "It introduces itself to the member when made; to hand it work, message it with message_agent after. " +
     "It answers the new Manager's id and mention link.",
   inputSchema: CREATE_MANAGER_INPUT,
@@ -111,6 +138,23 @@ const acceptedAgentChoiceOf = (asker: string, named: ModelChoice | undefined) =>
     ),
   );
 
+/** What the call asks, each field it left out filled in from the template it names, if any; none where it names neither a name nor a template. */
+function filledFromTemplate(asked: typeof CREATE_MANAGER_INPUT.Type) {
+  const draft = asked.template === undefined ? undefined : MANAGER_TEMPLATE_DRAFT[asked.template];
+  const name = asked.name ?? draft?.name;
+  const face = asked.face ?? draft?.face;
+  const instructions = asked.instructions ?? draft?.instructions;
+
+  if (name === undefined) return undefined;
+
+  return {
+    ...asked,
+    name,
+    ...(face === undefined ? undefined : { face }),
+    ...(instructions === undefined ? undefined : { instructions }),
+  };
+}
+
 /** One call of `create_manager`: a Manager made in the caller's workspace as the member who asked, or why nothing was made. */
 export function runCreateManager(
   call: AgentCall,
@@ -131,7 +175,12 @@ export function runCreateManager(
     return Effect.succeed(agentToolRejected(CREATE_MANAGER_REFUSAL.UNREADABLE));
   }
 
-  const made = asked.success;
+  const made = filledFromTemplate(asked.success);
+
+  if (made === undefined) {
+    return Effect.succeed(agentToolRejected(CREATE_MANAGER_REFUSAL.UNREADABLE));
+  }
+
   const calling = callerAgent(call.caller);
 
   if (calling?.kind !== AGENT_KIND.MANAGER) {
@@ -165,6 +214,7 @@ export function runCreateManager(
         model: choice.success.model,
         effort: choice.success.effort,
         ...(made.face === undefined ? undefined : { face: made.face }),
+        ...(made.instructions === undefined ? undefined : { instructions: made.instructions }),
       }).pipe(Effect.result);
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
