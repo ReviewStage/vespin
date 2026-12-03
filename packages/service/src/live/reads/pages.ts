@@ -1,5 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
+import { readPagesAgentWorkspace } from "@repo/database/models/task-pages";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { pageReadableBy } from "@repo/database/models/workspace-store";
 import { taskPageVersion } from "@repo/database/schemas/task-page";
@@ -96,7 +96,7 @@ export const agentPagesRead = bindLiveRead(AGENT_PAGES_READ, {
   ],
   statements: ({ userId, id }) => ({ pages: newestPages(agentPagesNewest(userId, id)) }),
   admit: ({ userId, id }) =>
-    Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>
-      Option.isNone(agent) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
+    Effect.flatMap(hostedStoreOrUnavailable(readPagesAgentWorkspace(userId, id)), (workspace) =>
+      Option.isNone(workspace) ? Effect.fail(HOSTED_REFUSAL.NOT_FOUND) : Effect.void,
     ),
 });

@@ -123,7 +123,7 @@ import { MACHINE_COMMAND_KIND } from "@repo/features/machine-command-wire";
 import { MANAGER_CHAT_AUTHOR, MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { memoriesOfLiveRows, WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
+import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import {
   PULL_REQUEST_CHAPTERS_READ,
   pullRequestChaptersOfLive,
@@ -136,7 +136,7 @@ import {
 import { SOUND_CLIP_SLOT, SOUND_CLIP_TYPE } from "@repo/features/sound-clip-wire";
 import { TASK_HISTORY_READ } from "@repo/features/task-history-live";
 import { TASK_LIST_READ } from "@repo/features/task-list-live";
-import { TASK_PAGES_READ } from "@repo/features/task-pages-live";
+import { AGENT_PAGES_READ, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import {
@@ -521,6 +521,47 @@ it.layer(getTestDB())("a task's live reads", (it) => {
 
         assert.deepEqual(yield* ask(eli), notFound);
         assert.deepEqual(yield* askTask({ bearer: dana, taskId: "not-a-task" }), notFound);
+      }),
+  );
+
+  it.effect(
+    "an agent's pages on no task are answered polled to every member of its workspace, a teammate's Chief of Staff's included, and not found for an outsider",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const outsider = yield* openUser;
+        const workspace = yield* openWorkspace(dana);
+        yield* joinWorkspace(workspace, eli);
+        yield* openWorkspace(outsider);
+        const chief = yield* openChiefOfStaff(dana, workspace);
+
+        const shown = Option.getOrThrow(
+          yield* writePage(
+            dana,
+            agentPageOwner(chief.id),
+            { title: "Week ahead", html: "<p>Week</p>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: chief.id },
+          ),
+        );
+
+        const path = "/api/live/agent-pages";
+
+        assert.deepEqual(yield* askTask({ bearer: outsider, taskId: chief.id, path }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+
+        // The Chief of Staff serves Dana alone, so no list names it to Eli, but its page reads to every member.
+        const polled = yield* askTask({ bearer: eli, taskId: chief.id, path });
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(polled.body));
+        const rows = Schema.decodeUnknownSync(AGENT_PAGES_READ.answer)(polled.body);
+        assert.deepEqual(
+          Schema.decodeUnknownSync(AGENT_PAGES_READ.rows)({
+            pages: rows.queries.pages.rows,
+          }).pages.map((page) => [page.id, page.title]),
+          [[shown.id, "Week ahead"]],
+        );
       }),
   );
 

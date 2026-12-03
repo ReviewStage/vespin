@@ -11,6 +11,7 @@ export const FIXTURE_IDS = {
   TASK: "0f6a2c4e-8b1d-4e3f-9a57-1c2b3d4e5f60",
   AGENT: "4c8e2a6b-1d3f-4e5a-9b7c-2d4e6f8a0b1c",
   PAGE: "7a1c3e5b-9d2f-4a6c-8e0b-5f7a9c1e3b5d",
+  MANAGER_PAGE: "2b8d4f6a-0c1e-4d3b-9a5f-7e9c1b3d5f7a",
 } as const;
 
 export const FIXTURE_TASK_NAME = "Teammate invitations";
@@ -51,10 +52,30 @@ export const FIXTURE_PAGE: PageVersion = funnelPage(2, "2026-10-07T16:51:00Z", [
   ["Expired", 9],
 ]);
 
+export const FIXTURE_MANAGER_PAGE: PageVersion = {
+  id: FIXTURE_IDS.MANAGER_PAGE,
+  title: "Release plan",
+  version: 1,
+  at: Date.parse("2026-10-07T17:05:00Z"),
+  shownBy: { kind: PAGE_SHOWER.AGENT, agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8" },
+  html: [
+    "<!doctype html><html><head><meta charset='utf-8'><title>Release plan</title><style>",
+    "body{font:var(--app-text-size) / var(--app-text-leading) var(--app-font-sans);color:var(--app-foreground)}",
+    "ol{padding-left:20px}li{margin:6px 0}.done{color:var(--app-muted-foreground);text-decoration:line-through}",
+    "</style></head><body>",
+    "<p>What ships in the invitations release, in the order it lands.</p><ol>",
+    "<li class='done'>Invite a teammate by email</li>",
+    "<li>Resend button on pending invites</li>",
+    "<li>Audit log line for each invite</li>",
+    "</ol></body></html>",
+  ].join(""),
+};
+
 const FIXTURE_PAGE_VERSIONS: readonly PageVersion[] = [
   FIXTURE_PAGE_FIRST,
   FIXTURE_PAGE,
   FIXTURE_FALLBACKS_PAGE,
+  FIXTURE_MANAGER_PAGE,
 ];
 
 export function fixturePage(page: TasksPageParams): TasksPageAnswer {

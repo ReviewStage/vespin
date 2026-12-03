@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { isGithubRepositoryName } from "@repo/wire";
 import { Result, Schema } from "effect";
 import { describe, it } from "vitest";
-import { githubRepositoryFullNameSchema, LINK_DESTINATION, readLink } from "./link-grammar.js";
+import {
+  githubRepositoryFullNameSchema,
+  LINK_DESTINATION,
+  mentionMarkdownLink,
+  readLink,
+  readMarkdownLink,
+} from "./link-grammar.js";
 
 /** A repository's full name, `owner/name`, as GitHub allows it; a name of `.` or `..` is none. */
 
@@ -20,6 +26,18 @@ describe("a GitHub repository's full name", () => {
         [false, false],
       ],
     );
+  });
+});
+
+describe("words that are one Markdown link alone", () => {
+  it("read back a label with brackets as it was written, and are none with words around the link", () => {
+    const target = "https://vespin.dev/acme/agent/81e2a425/page/5d1c3f9a";
+
+    assert.deepEqual(readMarkdownLink(mentionMarkdownLink("Plan [Draft]", target)), {
+      label: "@Plan [Draft]",
+      target,
+    });
+    assert.equal(readMarkdownLink(`See ${mentionMarkdownLink("Plan", target)}`), undefined);
   });
 });
 
