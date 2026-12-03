@@ -1,7 +1,8 @@
-// input-lag.ts -- counts how far the JS thread stood behind the finger and the keyboard: each tap as `tap:lag`, each stretch of keys in a composer as `key:lag`, and each row's menu as `menu:shown`, on rungs; never what was tapped, typed, or held.
+// input-lag.ts -- counts how far the JS thread stood behind the finger and the keyboard: each tap as `tap:lag`, each stretch of keys in a composer as `key:lag` with which composer it was, and each row's menu as `menu:shown`, on rungs; never what was tapped, typed, or held.
 
 import {
   PRODUCT_SURFACE_EVENT,
+  type ProductKeySurface,
   type ProductLagMilliseconds,
   productLagMilliseconds,
   productLoadCount,
@@ -53,6 +54,7 @@ type HeardCount =
       readonly keys: number;
       readonly p95: number;
       readonly longest: number;
+      readonly surface: ProductKeySurface | undefined;
     }
   | { readonly name: typeof PRODUCT_SURFACE_EVENT.MENU_SHOWN; readonly ms: number };
 
@@ -87,14 +89,15 @@ let hostCount: HostCount | undefined;
 /** Whether a hand-over to the host is set to run. */
 let handing = false;
 
-/** The keys of a stretch under way: each one's lag, in milliseconds, and when the last was heard, on the performance clock. */
+/** The keys of a stretch under way: each one's lag, in milliseconds, when the last was heard, on the performance clock, and the composer they were typed in. */
 interface KeyStretch {
   readonly lags: number[];
   lastAt: number;
+  surface: ProductKeySurface | undefined;
 }
 
 /** The stretch of keys under way. */
-const stretch: KeyStretch = { lags: [], lastAt: 0 };
+const stretch: KeyStretch = { lags: [], lastAt: 0, surface: undefined };
 
 /** When the screens mounted, on the performance clock, after which the rig's heartbeat keeps its longest hold; none before. */
 let screensMountedAt: number | undefined;
@@ -138,6 +141,7 @@ function handToHost(): void {
         keys: productLoadCount(heard.keys),
         lag_ms: productLagMilliseconds(heard.p95),
         longest_lag_ms: productLagMilliseconds(heard.longest),
+        ...(heard.surface === undefined ? undefined : { key_surface: heard.surface }),
         ...build,
       });
     } else {
@@ -176,6 +180,7 @@ function endStretch(): void {
     keys: lags.length,
     p95: percentile95(lags),
     longest: Math.max(...lags),
+    surface: stretch.surface,
   });
 }
 
@@ -214,15 +219,22 @@ function menuShown(ms: number): void {
 }
 
 /**
- * Notes a key typed in a composer at `typedAt`, on the performance clock,
- * as `KeyHeardContext` is told of it: its lag joins the stretch under way,
- * which is counted once the keys stop for a gap. Note that recording is a
- * subtraction and a push, so a key held behind a busy thread pays nothing
- * more for being counted.
+ * Notes a key typed in the composer `surface` at `typedAt`, on the
+ * performance clock, as `KeyHeardContext` is told of it: its lag joins the
+ * stretch under way, which is counted once the keys stop for a gap, or once
+ * a key lands in another composer, so each stretch names the one it was
+ * typed in. Note that recording is a subtraction and a push, so a key held
+ * behind a busy thread pays nothing more for being counted.
  */
-export function noteKey(typedAt: number): void {
+export function noteKey(typedAt: number, surface: ProductKeySurface | undefined): void {
   const heardAt = performance.now();
   const lag = heardAt - typedAt;
+
+  if (surface !== stretch.surface) {
+    endStretch();
+    stretch.surface = surface;
+  }
+
   stretch.lags.push(lag);
   stretch.lastAt = heardAt;
   rig?.key_lag.push(productLagMilliseconds(lag));

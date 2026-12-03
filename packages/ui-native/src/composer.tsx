@@ -28,6 +28,7 @@ import {
   padding,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { ProductKeySurface } from "@repo/features/analytics";
 import { longPasteIn } from "@repo/features/long-paste";
 import { TALK_LABEL } from "@repo/features/voice-call-words";
 import {
@@ -265,6 +266,8 @@ export interface ComposerPills {
   readonly onPicturePress?: ((name: string) => void) | undefined;
   /** What an `@` offers, drawn by the field's own native list, opened on the keystroke with no round trip (`FieldOffer`); none where the composer offers it otherwise. */
   readonly offer?: FieldOffer | undefined;
+  /** Which composer this is, told with each key's lag (`PillField`'s `keySurface`); none where the composer names none. */
+  readonly keySurface?: ProductKeySurface | undefined;
 }
 
 /**
@@ -994,6 +997,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onAtWord={pills?.onAtWord}
           onFocusChange={pills?.onFocusChange}
           offer={pills?.offer}
+          keySurface={pills?.keySurface}
           autoFocus={props.autoFocus === true}
           testID={testIds?.field ?? "composer-field"}
         />

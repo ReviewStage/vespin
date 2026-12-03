@@ -1,5 +1,6 @@
 // pill-field.tsx -- the app's one field of words that draws mentions and files' markers as pills inside them, as the panel's box draws its chips, while its value stays the Markdown the wire carries.
 
+import type { ProductKeySurface } from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { writtenMarkers } from "@repo/features/file-marker";
 import {
@@ -104,6 +105,8 @@ interface PillFieldProps {
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   /** What an `@` offers, as the trees the field's native list draws, and where its presses go; none where the field offers nothing natively. */
   readonly offer?: FieldOffer | undefined;
+  /** Which composer the field stands in, told with each key's time (`KeyHeardContext`); none where no composer names one. */
+  readonly keySurface?: ProductKeySurface | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -138,6 +141,7 @@ export function PillField({
   onAtWord,
   onFocusChange,
   offer,
+  keySurface,
   testID,
 }: PillFieldProps) {
   const colors = useColors();
@@ -197,7 +201,7 @@ export function PillField({
     setSeen(words.changes);
 
     // Note that a key's time is told before the holder hears its words, so what the holder's change costs never counts in the key's wait, and whether or not its words were new, since UIKit tells a key's caret move, with its words, before the change itself.
-    if (words.typedAt !== undefined) keyHeard?.(words.typedAt);
+    if (words.typedAt !== undefined) keyHeard?.(words.typedAt, keySurface);
 
     if (changed) onChange(markdown);
     const word = caretAtWord(words);
