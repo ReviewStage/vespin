@@ -58,9 +58,11 @@ env:
     id: "description-words"
 - assertVisible: "Bold"
 # Putting the keyboard away puts the words back to rest and saves what is
-# typed: the bar and the ✓ go, the field standing where it stood. Note that
-# the fixture answers the save without changing the description it serves,
-# so the placeholder stands again once the words are read anew.
+# typed: the bar and the ✓ go, the field standing where it stood, the words
+# typed in it. Note that the fixture answers the save without changing the
+# description it serves, and the one view never takes the words back to the
+# description it opened on, which a page still reading it from before a
+# save would show, so the typed words stand at rest.
 # The keyboard is put away as a person does, by a slow drag down the page
 # into it, as Notes and Mail lower theirs: the page's list lowers it
 # interactively (#11838), so Maestro's hideKeyboard, a short drag up at the
@@ -75,8 +77,6 @@ env:
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
-- extendedWaitUntil:
-    visible: "Write the description"
-    timeout: 10000
+- assertVisible: "Spec"
 - waitForAnimationToEnd
 - takeScreenshot: description-blank-left

@@ -736,14 +736,34 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     return tap
   }()
 
-  /// Stands the words editable where the field takes keys, and, where it stands read-only until a press, only while the keyboard stands.
-  private func standEditable() {
-    textView.isEditable = editable && (!tapsToEdit || textView.isFirstResponder)
+  /// Whether the words are being typed: the text view holds the keyboard, and, where the words stand read-only until a press, stands editable. Note that a selection made at rest, such as a long press that offers Copy and Comment, makes the read-only text view first responder with no keyboard, which is no typing: a press after it still takes the keyboard, and the words still rest.
+  private var typing: Bool {
+    textView.isFirstResponder && (!tapsToEdit || keyboardTaken)
   }
 
-  /// Takes the keyboard, the words made editable first where they stand read-only at rest.
+  /// Whether the words took the keyboard to be typed, from a press or `focus` until editing ends, which a selection made at rest never sets; it holds while a save in flight stands the words read-only for a moment.
+  private var keyboardTaken = false
+
+  /// Stands the words editable where the field takes keys, and, where it stands read-only until a press, only while they are typed; the bar over the keyboard stands only with the keyboard, never over a selection made at rest.
+  private func standEditable() {
+    textView.isEditable = editable && (!tapsToEdit || typing)
+    standBar()
+  }
+
+  /// Stands the bar as the text view's accessory where the words take keys, and none where they rest read-only.
+  private func standBar() {
+    let shown: UIView? = !tapsToEdit || keyboardTaken ? bar : nil
+    guard textView.inputAccessoryView !== shown else { return }
+    textView.inputAccessoryView = shown
+    textView.reloadInputViews()
+  }
+
+  /// Takes the keyboard, the words made editable first where they stand read-only at rest. Note that a text view holding a selection made at rest is first responder already, with no keyboard, so it lets go first and takes the keyboard anew, editable.
   private func takeKeyboard() {
+    if tapsToEdit, textView.isFirstResponder, !keyboardTaken { textView.resignFirstResponder() }
+    keyboardTaken = true
     textView.isEditable = editable
+    standBar()
     textView.becomeFirstResponder()
   }
 
@@ -761,7 +781,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   /// A press on the words at rest: a link or a mention opens its address, a picture opens in the app's viewer and a file in Quick Look, and anything else takes the keyboard with the caret where the press landed.
   @objc private func pressedAtRest(_ tap: UITapGestureRecognizer) {
-    guard tapsToEdit, tap.state == .ended, !textView.isFirstResponder else { return }
+    guard tapsToEdit, tap.state == .ended, !typing else { return }
     let point = tap.location(in: textView)
     if let at = pressedCharacter(point), openedAtRest(at, point: point) { return }
     guard editable else { return }
@@ -990,7 +1010,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     // Note that a field grown to its words keeps the caret's line in sight as it grows around it, because a press opens the field at words low on the page before its height, and each picture's size, reaches the page: the caret's line was revealed in a field still short, then pushed below the keyboard as it grew. The page lays out the new height first, so the caret is brought back once this layout ends.
     let resized = bounds.height != laidHeight
     laidHeight = bounds.height
-    if resized, fitsWords, textView.isFirstResponder {
+    if resized, fitsWords, typing {
       DispatchQueue.main.async { [weak self] in self?.keepCaretClear() }
     }
     tellHeight()
@@ -1033,7 +1053,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let covered = fitsWords ? 0 : keyboardTop.map { max(0, min(mine.height, mine.maxY - $0)) } ?? 0
     textView.contentInset.bottom = covered
     textView.verticalScrollIndicatorInsets.bottom = covered
-    guard textView.isFirstResponder, let end = textView.selectedTextRange?.end else { return }
+    guard typing, let end = textView.selectedTextRange?.end else { return }
     textView.scrollRangeToVisible(textView.selectedRange)
     let caret = textView.convert(textView.caretRect(for: end), to: window)
     guard let page = holdingScrollView() else { return }
@@ -1144,7 +1164,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     get {
       let standing: [UIView] = standingViews().filter { $0.window != nil }
       let placed = standing.map { (view: $0 as Any, top: convert($0.bounds, from: $0).minY) }
-      guard tapsToEdit, !textView.isFirstResponder else {
+      guard tapsToEdit, !typing else {
         return [textView] + placed.sorted { $0.top < $1.top }.map { $0.view }
       }
       let paragraphs = restParagraphs().map { (view: $0 as Any, top: $0.accessibilityFrameInContainerSpace.minY) }
@@ -1307,7 +1327,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   private func followCaret() {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
-      let at = self.textView.isFirstResponder && self.blockComment != nil ? self.blockAtCaret() : nil
+      let at = self.typing && self.blockComment != nil ? self.blockAtCaret() : nil
       let next = at.flatMap { self.commentable.contains($0) ? $0 : nil }
       // Note that words the keyboard holds as marked, mid-composition, are never laid again under it; the next move of the caret follows it.
       guard next != self.caretBlock, self.textView.markedTextRange == nil else {
@@ -1517,6 +1537,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   func textViewDidBeginEditing(_ textView: UITextView) {
     // Note that the words being typed stand as the text view alone, so VoiceOver is told the field's elements changed.
+    keyboardTaken = true
     if tapsToEdit { UIAccessibility.post(notification: .layoutChanged, argument: textView) }
     onFocusChange(["focused": true])
     layMarks()
@@ -1525,8 +1546,10 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   func textViewDidEndEditing(_ textView: UITextView) {
     // Note that words at rest stand read-only again once the keyboard goes, so a press on a link opens it rather than placing the caret.
+    keyboardTaken = false
     if tapsToEdit {
       textView.isEditable = false
+      standBar()
       restKept = nil
       UIAccessibility.post(notification: .layoutChanged, argument: nil)
     }
@@ -1663,7 +1686,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     let whole = content.documentRange
     layout.removeRenderingAttribute(.underlineStyle, for: whole)
     layout.removeRenderingAttribute(.underlineColor, for: whole)
-    guard tapsToEdit, !textView.isFirstResponder else { return }
+    guard tapsToEdit, !typing else { return }
     let length = textView.textStorage.length
 
     for span in marked where NSMaxRange(span.range) <= length && span.range.length > 0 {
@@ -2091,8 +2114,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
     bar = toolbar
     layBar(inList: caretInList())
-    textView.inputAccessoryView = toolbar
-    textView.reloadInputViews()
+    standBar()
     updateBar()
   }
 
@@ -2671,7 +2693,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
 
   /// The marks' and the link's chords, the desktop's own (`@repo/settings`' `WRITING_SHORTCUTS`), which a hardware keyboard answers while the field has the caret.
   override var keyCommands: [UIKeyCommand]? {
-    guard textView.isFirstResponder, let formats else { return nil }
+    guard typing, let formats else { return nil }
     let chords: [String: (String, UIKeyModifierFlags)] = [
       MarkStyle.strong.rawValue: ("b", .command),
       MarkStyle.emphasis.rawValue: ("i", .command),

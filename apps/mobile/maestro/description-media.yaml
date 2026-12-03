@@ -132,30 +132,28 @@ env:
     notVisible: "Bold"
     timeout: 10000
 # The picture, under the checks, is drawn as the picture, heard by its
-# words. Note that the page is drawn up until the picture stands high in the
-# window, so the keyboard the press raises leaves it in sight, and the press
-# lands on the words of the check right over it, toward their end, clear of
-# its box.
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "The invite page"
-      BESIDE: ${FLOATING_TABS}
+# words. Note that the press lands on the words of the check right over it,
+# toward their end, clear of its box, the check drawn to the screen's middle
+# as Checks is, so the picture under it stands in sight over the keyboard.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          start: "50%, 70%"
-          end: "50%, 40%"
-          duration: 1200
+      - scrollUntilVisible:
+          element: "A withdrawn link grants nothing"
+          centerElement: true
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "A withdrawn link grants nothing"
+            BESIDE: "true"
       - swipe:
-          start: "85%, 70%"
-          end: "85%, 40%"
+          start: "85%, 65%"
+          end: "85%, 45%"
           duration: 1200
 - waitForAnimationToEnd
 - tapOn:
