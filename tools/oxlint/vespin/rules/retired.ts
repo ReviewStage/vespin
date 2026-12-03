@@ -55,7 +55,7 @@ function specifierName(node: ESTree.Node): string {
   return node.type === "Literal" ? String(node.value) : "";
 }
 
-export function retiredRuleFor(retirements: readonly Retirement[]) {
+function retiredRuleFor(retirements: readonly Retirement[]) {
   return defineRule({
     meta: {
       type: "problem",

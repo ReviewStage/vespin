@@ -54,6 +54,7 @@ import {
   launchSetupOwed,
   launchStreamTurn,
   launchStubsAuthServer,
+  launchSuggestion,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -287,6 +288,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureSetupOwed: launchSetupOwed(),
     fixtureInboxOff: launchInboxOff(),
     fixtureInboxFeed: launchInboxFeed(),
+    fixtureSuggestion: launchSuggestion(),
     fixtureDueReminder: launchDueReminder(),
     fixtureLandThreads: launchLandThreads(),
     fixtureLandManagerChat: launchLandManagerChat(),

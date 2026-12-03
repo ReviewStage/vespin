@@ -12,7 +12,7 @@ import type {
 import { Effect, Layer } from "effect";
 import { type CursorAgentHandle, type CursorRun, CursorSdk } from "../cursor-sdk.js";
 
-export interface FakeDelta {
+interface FakeDelta {
   readonly delta: InteractionUpdate;
 }
 
@@ -41,7 +41,7 @@ interface CursorRecord {
   closed: boolean;
 }
 
-export function fakeBlobOf(run: number, bytes?: number) {
+function fakeBlobOf(run: number, bytes?: number) {
   const words = new TextEncoder().encode(`conversation through run ${run}`);
 
   return {

@@ -8,7 +8,7 @@ import { readAccountPerson } from "../accounts/account-person.js";
 import { type DeletionServices, withDeletionServices } from "../accounts/deletion-hooks.js";
 import { inviteAcceptReported, signUpReported } from "../accounts/onboarding-events.js";
 import { WelcomeMail } from "../accounts/welcome-mail.js";
-import { chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
+import { type ChiefOfStaffServices, chiefOfStaffEnsured } from "../agents/chief-of-staff.js";
 import { SERVER_EVENT } from "../events/server-events.js";
 import { hostedNotFoundRoute } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
@@ -53,7 +53,7 @@ function bodylessAnswer(answer: Response): HttpServerResponse.HttpServerResponse
 function workspaceOfSignUp(
   count: AuthCount,
   workspaces: WorkspaceSeams,
-): Effect.Effect<void, never, DatabaseServices> {
+): Effect.Effect<void, never, ChiefOfStaffServices> {
   if (count.name !== SERVER_EVENT.ACCOUNT_SIGN_UP) return Effect.void;
   const { userId } = count.actor;
 
@@ -65,7 +65,7 @@ function workspaceOfSignUp(
   );
 }
 
-function chiefOfStaffOfJoin(count: AuthCount): Effect.Effect<void, never, DatabaseServices> {
+function chiefOfStaffOfJoin(count: AuthCount): Effect.Effect<void, never, ChiefOfStaffServices> {
   if (count.name !== SERVER_EVENT.WORKSPACE_INVITE_ACCEPT) return Effect.void;
 
   return chiefOfStaffEnsured(count.actor);
@@ -105,7 +105,7 @@ const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(functio
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   never,
-  HttpServerRequest.HttpServerRequest | DatabaseServices | DeletionServices
+  HttpServerRequest.HttpServerRequest | ChiefOfStaffServices | DeletionServices
 > {
   const incoming = yield* HttpServerRequest.HttpServerRequest;
   const request = yield* Effect.orDie(HttpServerRequest.toWeb(incoming));
@@ -131,7 +131,7 @@ const authPassthrough = /* @__PURE__ */ Effect.fn("web/authPassthrough")(functio
 export function authApp(
   handle: WebRequestHandler,
   workspaces: WorkspaceSeams,
-): WebRoutes<DatabaseServices | DeletionServices> {
+): WebRoutes<ChiefOfStaffServices | DeletionServices> {
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, AUTH_PATH_SET, authPassthrough(handle, workspaces)),
     hostedNotFoundRoute,

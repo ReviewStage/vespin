@@ -13,8 +13,10 @@ import {
   MODEL_PROVIDER,
 } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
+import { memorySandbox } from "@repo/sandbox/testing";
+import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { chiefOfStaffEnsured } from "./chief-of-staff.js";
 
@@ -26,7 +28,10 @@ import { chiefOfStaffEnsured } from "./chief-of-staff.js";
  * Synthetic accounts.
  */
 
-it.layer(getTestDB())("a member's Chief of Staff as a join makes it", (it) => {
+// Note that making one sends its introduction, which reaches the agent's sandbox and the network, so the test holds both.
+const SUITE = Layer.mergeAll(getTestDB(), memorySandbox().layer, noNetwork);
+
+it.layer(SUITE)("a member's Chief of Staff as a join makes it", (it) => {
   it.effect(
     "starts on the member's Default permissions, on a provider a credential of theirs pays for, and with starter instructions naming them",
     () =>

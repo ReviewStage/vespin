@@ -42,12 +42,10 @@ import { appStateQuery, selectAppSettingsView } from "./use-app-state.js";
 
 /**
  * What each page's intro draws: its glyph, its one sentence, and the docs
- * page Learn more opens, where the docs have one. Note that the Overview's
- * card offers none, because it stands only while the workspace has Task
- * descriptions on, and the docs cover no experiment. Note that each glyph is drawn as the card draws,
+ * page Learn more opens. Note that each glyph is drawn as the card draws,
  * because the tab looks import the pages that mount these cards.
  */
-const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string; learnMore?: string }> = {
+const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string; learnMore: string }> = {
   [INTRO.AUTOMATIONS]: {
     glyph: () => <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
     words:
@@ -64,6 +62,7 @@ const INTRO_PAGE: Record<Intro, { glyph: () => ReactNode; words: string; learnMo
     glyph: () => tabLook({ kind: TAB_KIND.OVERVIEW }).icon,
     words:
       "You and the task's agents keep this description current: edit it, or comment and mention an agent to steer them.",
+    learnMore: `${LINK_PAGE.DOCS}/tasks#description`,
   },
   [INTRO.BROWSER]: {
     glyph: () => tabLook({ kind: TAB_KIND.BROWSER, title: undefined }).icon,

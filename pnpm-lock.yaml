@@ -278,7 +278,7 @@ patchedDependencies:
     hash: 829d8b0fcf544927826d479c0c77414f4f9340bba16c1080ecf961587bbc971f
     path: patches/@better-auth__oauth-provider@1.7.7.patch
   '@expo/ui@58.0.27':
-    hash: 0244dad98fa2ddea4febf3940d724abb58c09e95143ed5982c062a163b8486f4
+    hash: 5adc4918104a69311144554838705dc85600117cf3893f8d5c379ba33e59e592
     path: patches/@expo__ui@58.0.27.patch
   '@formatjs/intl-datetimeformat@8.0.3':
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
@@ -409,9 +409,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 5.1.2(vite@7.3.8)
-      jsdom:
-        specifier: 'catalog:'
-        version: 30.1.3(@noble/hashes@2.4.0)
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5
@@ -421,9 +418,6 @@ importers:
       vite:
         specifier: 'catalog:'
         version: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   apps/cli:
     dependencies:
@@ -637,7 +631,7 @@ importers:
         version: 0.10.1
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=0244dad98fa2ddea4febf3940d724abb58c09e95143ed5982c062a163b8486f4)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=5adc4918104a69311144554838705dc85600117cf3893f8d5c379ba33e59e592)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@formatjs/intl-datetimeformat':
         specifier: 8.0.3
         version: 8.0.3(patch_hash=03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3)
@@ -1224,18 +1218,12 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4
     devDependencies:
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   packages/github:
     dependencies:
@@ -1886,7 +1874,7 @@ importers:
     dependencies:
       '@expo/ui':
         specifier: 'catalog:'
-        version: 58.0.27(patch_hash=0244dad98fa2ddea4febf3940d724abb58c09e95143ed5982c062a163b8486f4)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+        version: 58.0.27(patch_hash=5adc4918104a69311144554838705dc85600117cf3893f8d5c379ba33e59e592)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       '@repo/features':
         specifier: workspace:*
         version: link:../features
@@ -2022,9 +2010,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   tools/demo-postgres:
     dependencies:
@@ -2038,18 +2023,12 @@ importers:
         specifier: 'catalog:'
         version: 4.0.4
     devDependencies:
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
     optionalDependencies:
       '@embedded-postgres/darwin-arm64':
         specifier: 18.7.0-beta.19
@@ -2094,13 +2073,6 @@ importers:
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
-    devDependencies:
-      jsdom:
-        specifier: 'catalog:'
-        version: 30.1.3(@noble/hashes@2.4.0)
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
   tools/strip-comments:
     dependencies:
@@ -2135,9 +2107,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(jsdom@30.1.3)(msw@3.0.8)(vite@7.3.8)
 
 packages:
 
@@ -12851,7 +12820,7 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
-  '@expo/ui@58.0.27(patch_hash=0244dad98fa2ddea4febf3940d724abb58c09e95143ed5982c062a163b8486f4)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
+  '@expo/ui@58.0.27(patch_hash=5adc4918104a69311144554838705dc85600117cf3893f8d5c379ba33e59e592)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)':
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.2.8)(react-native-webview@14.0.1)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)(typescript@7.0.2)
       react: 19.3.0
@@ -17131,7 +17100,7 @@ snapshots:
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
     optionalDependencies:
-      '@expo/ui': 58.0.27(patch_hash=0244dad98fa2ddea4febf3940d724abb58c09e95143ed5982c062a163b8486f4)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
+      '@expo/ui': 58.0.27(patch_hash=5adc4918104a69311144554838705dc85600117cf3893f8d5c379ba33e59e592)(@babel/core@7.29.7)(expo@58.0.23)(react-dom@19.2.8)(react-native-worklets@0.13.1)(react-native@0.88.1)(react@19.3.0)
       expo-symbols: 58.0.4(patch_hash=3e021b5b48de4d77b2c561684810f503c93394e081747073961e42e036be882c)(expo-font@58.0.11)(expo@58.0.23)(react-native@0.88.1)(react@19.3.0)
       react-dom: 19.2.8(react@19.3.0)
       react-native-gesture-handler: 3.5.0(react-native@0.88.1)(react@19.3.0)

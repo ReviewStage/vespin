@@ -59,7 +59,7 @@ function runnerFields(job: Record<string, unknown>): readonly { place: string; v
     .map(([input, value]) => ({ place: `with.${input}`, value }));
 }
 
-export function runnerProblems(workflow: string): readonly string[] {
+function runnerProblems(workflow: string): readonly string[] {
   const jobs = entriesOf(entriesOf(parse(workflow)).jobs);
   return Object.entries(jobs).flatMap(([name, value]) => {
     const job = entriesOf(value);

@@ -73,6 +73,7 @@ import {
   FILE_NOTE_LINE,
 } from "../diff-view/contract.js";
 import { failureShown, unreadShown } from "../failure-report.js";
+import { readHeld, repositoryFileQuery } from "../live-reads.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useRegained } from "../use-regained.js";
 import {
@@ -149,7 +150,6 @@ import { useOpenFileTab } from "./open-file-tab.js";
 import type { GitHubPictureScope } from "./pull-request-pictures.js";
 import { type PullRequestSource, usePullRequestSource } from "./pull-request-source.js";
 import { PullRequestWriteNote, type ReadAgain } from "./pull-request-writes.js";
-import { refusedAnswer, taskFileQueryOptions } from "./repository-reads.js";
 import { landable, type ThreadLanding, ThreadLandingProvider } from "./thread-reveal.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { useViewedFiles, type ViewedFiles } from "./viewed-files.js";
@@ -1235,26 +1235,13 @@ function useFileTexts(
       }));
 
     const rawAt = (ref: string, path: string): Promise<RawRead> =>
-      queryClient
-        .fetchQuery(
-          taskFileQueryOptions({ taskId }, { path, firstLine: 1, lastLine: 1, raw: true, ref }),
-        )
-        .then(
-          (answer) =>
-            "text" in answer
-              ? { text: answer.text.text }
-              : { refused: EXPANSION_REFUSAL.UNAVAILABLE },
-          (cause: unknown) => {
-            const refused = refusedAnswer(cause);
-
-            return {
-              refused:
-                "refusal" in refused
-                  ? expansionRefusalOf(refused.refusal)
-                  : EXPANSION_REFUSAL.UNAVAILABLE,
-            };
-          },
-        );
+      readHeld(queryClient, repositoryFileQuery({ taskId, repository }, path, ref)).then(
+        (answer) =>
+          "text" in answer
+            ? { text: answer.text.text }
+            : { refused: expansionRefusalOf(answer.refusal) },
+        () => ({ refused: EXPANSION_REFUSAL.UNAVAILABLE }),
+      );
 
     const textsAt = async (file: AgentChangedFile): Promise<TextsRead> => {
       if (!tooLargeToDiff(file)) {

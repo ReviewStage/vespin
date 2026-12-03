@@ -1,7 +1,7 @@
 import type { AgentGitHubImageView, AgentInboxAttachmentView } from "@repo/features/agent-view";
 import { PAGE_OWNER, type PageOwner } from "@repo/features/page-wire";
 import type {
-  TasksFileAnswer,
+  RepositoryFileAnswer,
   TasksPageAnswer,
   TasksPictureAnswer,
 } from "@repo/features/tasks-view";
@@ -82,8 +82,8 @@ export class PageVersionKey extends Data.TaggedClass(KEPT_KIND.PAGE_VERSION)<{
 
 /**
  * A file of a repository read at a commit, by the task whose repository it
- * is, or by the workspace and the repository where no task names it: a
- * window of its lines, or none where it was read raw, whole.
+ * is, or by the workspace where no task names it, then the repository, its
+ * path, and the commit: its whole text.
  */
 export class FileAtCommitKey extends Data.TaggedClass(KEPT_KIND.FILE_AT_COMMIT)<{
   readonly taskId: string | undefined;
@@ -91,9 +91,6 @@ export class FileAtCommitKey extends Data.TaggedClass(KEPT_KIND.FILE_AT_COMMIT)<
   readonly repository: string | undefined;
   readonly path: string;
   readonly ref: string;
-  readonly raw: boolean;
-  readonly firstLine: number | undefined;
-  readonly lastLine: number | undefined;
 }> {}
 
 /** An image of an agent's pull request, by the address GitHub's rendering spelled, where it names an upload or a file at a commit. */
@@ -130,7 +127,7 @@ interface KeptAnswers {
   readonly [KEPT_KIND.INBOX_ATTACHMENT]: Carrying<AgentInboxAttachmentView>;
   readonly [KEPT_KIND.DESCRIPTION_PICTURE]: Carrying<TasksPictureAnswer>;
   readonly [KEPT_KIND.PAGE_VERSION]: Carrying<TasksPageAnswer>;
-  readonly [KEPT_KIND.FILE_AT_COMMIT]: Carrying<TasksFileAnswer>;
+  readonly [KEPT_KIND.FILE_AT_COMMIT]: Carrying<RepositoryFileAnswer>;
   readonly [KEPT_KIND.GITHUB_IMAGE]: Carrying<AgentGitHubImageView>;
   readonly [KEPT_KIND.REPOSITORY_GITHUB_IMAGE]: Carrying<AgentGitHubImageView>;
 }

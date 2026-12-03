@@ -12,7 +12,6 @@ import {
   RowList,
   Screen,
   ThreadPage,
-  useMinute,
 } from "@repo/ui-native";
 import { type Href, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo } from "react";
@@ -199,7 +198,6 @@ function NewPageComment({
 export function PageThreadsScreen() {
   const { task = "", page = "" } = useLocalSearchParams<{ task: string; page: string }>();
   const half = useSheetAtHalf();
-  const now = useMinute();
   const overview = useTaskOverview(task);
   const comments = useTaskCommentsRead(overview?.task.id, page);
   const threads = heldValue(comments) ?? NO_THREADS;
@@ -245,7 +243,6 @@ export function PageThreadsScreen() {
             {(thread) => (
               <CommentRow
                 thread={thread}
-                now={now}
                 agents={agents}
                 pictureOf={pictureOf}
                 onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}

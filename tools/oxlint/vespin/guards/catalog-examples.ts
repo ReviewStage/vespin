@@ -13,7 +13,7 @@ const PASCAL_CASE = /^[A-Z][a-z0-9]/u;
 
 const GLYPH_SUFFIX = "Icon";
 
-export function exportedValues(
+function exportedValues(
   barrel: string,
   read: (file: string) => ModuleRecord,
   resolve: (from: string, specifier: string) => string | undefined,
@@ -39,11 +39,11 @@ export function exportedValues(
   return names;
 }
 
-export function componentsOf(names: ReadonlySet<string>): readonly string[] {
+function componentsOf(names: ReadonlySet<string>): readonly string[] {
   return [...names].filter((name) => PASCAL_CASE.test(name) && !name.endsWith(GLYPH_SUFFIX)).sort();
 }
 
-export function drawnFrom(module: ModuleRecord): ReadonlySet<string> {
+function drawnFrom(module: ModuleRecord): ReadonlySet<string> {
   const used = namesUsed(module.program);
   const drawn = new Set<string>();
   for (const edge of module.imports) {
@@ -72,7 +72,7 @@ function exampleFiles(registry: string, examples: string): readonly string[] {
   return [...seen];
 }
 
-export function catalogProblems(
+function catalogProblems(
   components: readonly string[],
   drawn: ReadonlySet<string>,
   exempt: {
