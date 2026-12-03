@@ -84,7 +84,7 @@ it.effect(
       );
       assert.ok(
         overrides.includes(
-          'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "OPENAI_API_KEY"]',
+          'shell_environment_policy.exclude=["APP_RUNNER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CURSOR_API_KEY", "GEMINI_API_KEY"]',
         ),
       );
       assert.ok(overrides.includes("features.fast_mode=true"));

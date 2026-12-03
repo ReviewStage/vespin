@@ -75,6 +75,7 @@ import {
   type LaunchOutcome,
   runsOnHost,
   toolEnvOf,
+  withheldExcept,
 } from "./launch.js";
 import { MCP_STARTUP, type McpServer, mcpServersOf } from "./mcp-servers.js";
 import { codexMemoryWatch } from "./out-of-memory.js";
@@ -477,10 +478,8 @@ function appServerArgs(
   permissions: CodexPermissions,
   toolEnv: Readonly<Record<string, string>>,
 ): string[] {
-  const excluded = [
-    RUNNER_ENV.BEARER,
-    ...(auth.kind === CODEX_AUTH.API_KEY ? [RUNNER_ENV.OPENAI_API_KEY] : []),
-  ];
+  // Note that the shell hides the key codex itself reads from its own process.
+  const excluded = Object.keys(withheldExcept([]));
 
   const overrides: (readonly [string, string])[] = [
     ...providerOverrides(auth),
@@ -862,8 +861,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       env: {
         ...env,
         PATH: pathWithCodexTools(config.executable, env.PATH),
-        [RUNNER_ENV.CLAUDE_TOKEN]: undefined,
-        [RUNNER_ENV.API_KEY]: undefined,
+        ...withheldExcept([RUNNER_ENV.OPENAI_API_KEY]),
       },
       inRunnerGroup: runsOnHost(env),
     },

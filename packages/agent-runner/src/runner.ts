@@ -51,6 +51,7 @@ import {
   RunnerUnconfigured,
   runsOnHost,
   toolEnvOf,
+  withheldExcept,
   withUserGateway,
 } from "./launch.js";
 import { readLines } from "./lines.js";
@@ -79,6 +80,7 @@ import {
   InputLineSchema,
   PERMISSION_MODE,
   type PermissionMode,
+  PROVIDER_CREDENTIALS,
   RUNNER_CONFIG,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -299,7 +301,7 @@ function queryOptions(
     env: {
       ...env,
       ...toolEnvOf(env),
-      [RUNNER_ENV.BEARER]: undefined,
+      ...withheldExcept([RUNNER_ENV.CLAUDE_TOKEN, RUNNER_ENV.API_KEY]),
       [CLAUDE_CODE_MCP_STARTUP_WAIT]: "0",
       [PROMPT_CACHE_TTL.MAIN]: config.promptCacheHour === true ? "1h" : undefined,
       [PROMPT_CACHE_TTL.ALL]: undefined,
@@ -1045,13 +1047,7 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, [
-    RUNNER_ENV.CLAUDE_TOKEN,
-    RUNNER_ENV.API_KEY,
-    RUNNER_ENV.OPENAI_API_KEY,
-    RUNNER_ENV.CURSOR_API_KEY,
-    RUNNER_ENV.GEMINI_API_KEY,
-  ]);
+  const tokens = valuesOf(input.env, PROVIDER_CREDENTIALS);
 
   const secrets = [bearer, ...tokens];
 

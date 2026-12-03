@@ -37,7 +37,13 @@ import {
   permissionAnswer,
   subjectOf,
 } from "./gemini-permissions.js";
-import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
+import {
+  type LaunchContext,
+  type LaunchOutcome,
+  runsOnHost,
+  toolEnvOf,
+  withheldExcept,
+} from "./launch.js";
 import { MCP_SERVER, mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
@@ -197,14 +203,6 @@ const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
 const PLAN_SIGNED_OUT = /Authentication required|invalid_grant|Token has been expired or revoked/i;
 
 const PLAN_AGY_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } as const;
-
-const WITHHELD_FROM_AGY = [
-  RUNNER_ENV.BEARER,
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-] as const;
 
 const BASH_ENV = "BASH_ENV";
 
@@ -475,11 +473,9 @@ function agyEnvironment(
   bashEnv: string,
   bearer: Redacted.Redacted,
 ) {
-  const withheld = Object.fromEntries(WITHHELD_FROM_AGY.map((name) => [name, undefined]));
-
   return {
     ...env,
-    ...withheld,
+    ...withheldExcept([RUNNER_ENV.GEMINI_API_KEY]),
     ...toolEnvOf(env),
     ...AGY_ENV,
     ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),

@@ -6,6 +6,7 @@ import type { EventSink } from "./events.js";
 import { SANDBOX_TOOL_ENV } from "./pins.js";
 import {
   GATEWAY_ENV,
+  PROVIDER_CREDENTIALS,
   RUNNER_ENV,
   RUNNER_PLACE,
   type RunnerEnd,
@@ -31,22 +32,21 @@ export function runsOnHost(env: Readonly<Record<string, string | undefined>>): b
   return env[RUNNER_ENV.PLACE] === RUNNER_PLACE.HOST;
 }
 
-const ACCOUNT_CREDENTIALS: readonly string[] = [
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-  RUNNER_ENV.GEMINI_API_KEY,
-];
-
 export function harnessEnvOf(
   env: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, string | undefined>> {
   if (!runsOnHost(env)) return env;
 
   return Object.fromEntries(
-    Object.entries(env).filter(([name]) => !ACCOUNT_CREDENTIALS.includes(name)),
+    Object.entries(env).filter(([name]) => !PROVIDER_CREDENTIALS.includes(name)),
   );
+}
+
+// Note that the runner's own bearer is withheld from every harness, whatever `own` names.
+export function withheldExcept(own: readonly string[]): Record<string, undefined> {
+  const names = [RUNNER_ENV.BEARER, ...PROVIDER_CREDENTIALS.filter((name) => !own.includes(name))];
+
+  return Object.fromEntries(names.map((name) => [name, undefined]));
 }
 
 export function withUserGateway(env: Readonly<Record<string, string | undefined>>) {

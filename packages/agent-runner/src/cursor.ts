@@ -28,7 +28,13 @@ import { type CursorAgentHandle, type CursorRun, CursorSdk } from "./cursor-sdk.
 import { linkInstalledSkills } from "./cursor-skills.js";
 import { type CursorStore, cursorStore, restoredEntries } from "./cursor-store.js";
 import { type CursorTools, openCursorTools } from "./cursor-tools.js";
-import { type LaunchContext, type LaunchOutcome, runsOnHost, toolEnvOf } from "./launch.js";
+import {
+  type LaunchContext,
+  type LaunchOutcome,
+  runsOnHost,
+  toolEnvOf,
+  withheldExcept,
+} from "./launch.js";
 import { mcpServersOf } from "./mcp-servers.js";
 import {
   type CheckoutSnapshot,
@@ -57,14 +63,6 @@ import { RUNNER_SPAN } from "./trace.js";
 import { transcriptStore } from "./transcripts.js";
 
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(InputLineSchema));
-
-const WITHHELD_FROM_SHELL = [
-  RUNNER_ENV.BEARER,
-  RUNNER_ENV.CLAUDE_TOKEN,
-  RUNNER_ENV.API_KEY,
-  RUNNER_ENV.OPENAI_API_KEY,
-  RUNNER_ENV.CURSOR_API_KEY,
-] as const;
 
 const SETTING_SOURCES = ["project"] as const;
 
@@ -188,9 +186,8 @@ function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
 }
 
 function shellEnvironment(env: Readonly<Record<string, string | undefined>>) {
-  const withheld = Object.fromEntries(WITHHELD_FROM_SHELL.map((name) => [name, undefined]));
-
-  return { ...toolEnvOf(env), ...withheld };
+  // Note that the SDK reads the Cursor key in the runner's process, so no shell needs it.
+  return { ...toolEnvOf(env), ...withheldExcept([]) };
 }
 
 function modelSelectionOf(selection: CursorModelSelection): ModelSelection {
