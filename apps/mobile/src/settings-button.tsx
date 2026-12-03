@@ -2,12 +2,18 @@
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { selectAccount } from "@repo/host/app-state-reads";
-import { AccountButton, type BarAccount, useColors, useSideRail } from "@repo/ui-native";
+import {
+  AccountButton,
+  type BarAccount,
+  useColors,
+  useSideRail,
+  WorkspaceSwitcher,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useCallback } from "react";
+import { type ReactElement, useCallback } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { stackBarSwitcher } from "./stack-bar-menu.js";
+import { railSwitcher } from "./stack-bar-menu.js";
 import type { SwitcherProps } from "./workspace-switcher.js";
 
 /** What the photo is heard as: where it goes, as the gear it replaced was. */
@@ -98,26 +104,43 @@ export function useSettingsAccount(): BarAccount | undefined {
  * opens Settings, as Notion's one workspace button does, on every tab, since
  * each acts on the chosen workspace; the account's photo, opening Settings,
  * only before the account's workspaces are read. Where the window stands
- * a side rail, as the folded iPhone Duo's, the switcher is the bar's own
- * menu, which the rail keeps (`stackBarSwitcher`). A split view
- * stands the switcher in its list column's bar instead
+ * a side rail, as the folded iPhone Duo's, the switcher stands in the bar's
+ * trailing items instead (`useRailSwitcher`), so it draws nothing here. A
+ * split view stands the switcher in its list column's bar instead
  * (`screens/app-sidebar.tsx`).
  */
 export function SettingsBarButton({ switcher }: { readonly switcher?: SwitcherProps | undefined }) {
   const account = useSettingsAccount();
   const rail = useSideRail();
-  const colors = useColors();
 
   const lead =
     switcher !== undefined ? (
-      stackBarSwitcher(switcher, rail, colors.ATTENTION)
+      rail ? undefined : (
+        <WorkspaceSwitcher {...switcher} />
+      )
     ) : account !== undefined ? (
-      <Stack.Toolbar.View>
-        <AccountButton {...account} />
-      </Stack.Toolbar.View>
+      <AccountButton {...account} />
     ) : undefined;
 
   if (lead === undefined) return null;
 
-  return <Stack.Toolbar placement="left">{lead}</Stack.Toolbar>;
+  return (
+    <Stack.Toolbar placement="left">
+      <Stack.Toolbar.View>{lead}</Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+/**
+ * The workspace switcher as the bar's own menu, for a tab root's trailing
+ * `Stack.Toolbar` to lead with where the window stands a side rail, as the
+ * folded iPhone Duo's, whose rail keeps a bar's trailing items alone
+ * (`railSwitcher`); none in every other window, where `SettingsBarButton`
+ * leads the bar with it, or before the workspaces are read.
+ */
+export function useRailSwitcher(switcher: SwitcherProps | undefined): ReactElement | null {
+  const rail = useSideRail();
+  const colors = useColors();
+
+  return rail && switcher !== undefined ? railSwitcher(switcher, colors.ATTENTION) : null;
 }

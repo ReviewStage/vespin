@@ -244,7 +244,7 @@ import { openInSafari, useOpenLink } from "../open-link.js";
 import { usePushStarted, usePushStood } from "../push-stood.js";
 import { useNoteOpened } from "../search/recent-opened.js";
 import { TAB_ROOT_SEARCH, useListSearchField } from "../search-field.js";
-import { SettingsBarButton } from "../settings-button.js";
+import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SidebarTasksContext } from "../sidebar-tasks.js";
 import { TabColumns } from "../split-columns.js";
@@ -3341,6 +3341,7 @@ function TasksStackList({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const switcher = useWorkspaceSwitcher();
+  const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const compose = useComposeAction();
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
@@ -3360,6 +3361,7 @@ function TasksStackList({
       </Stack.Screen>
       <SettingsBarButton switcher={switcher} />
       <Stack.Toolbar placement="right">
+        {railSwitcher}
         {stackBarMenu(viewMenu, rail)}
         {COMPOSE_FLOATS ? null : (
           <Stack.Toolbar.Button

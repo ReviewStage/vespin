@@ -403,6 +403,36 @@ index c7d2db75965d2cd661d9a56922d4d201a89564c1..3a54822a1dc9c230fee88237bb4582d1
    __weak auto weakSelf = self;
    void (^notifyColumnPositioningDidChange)(void) = ^{
      auto strongSelf = weakSelf;
+diff --git a/ios/helpers/image/RNSImageLoadingHelper.mm b/ios/helpers/image/RNSImageLoadingHelper.mm
+index c979ad3bc8cac1a82f291cef1aabfdd2bbbcba4b..1b8dfcbf9c0c55f2f3ee9c861e9b542aa219edf5 100644
+--- a/ios/helpers/image/RNSImageLoadingHelper.mm
++++ b/ios/helpers/image/RNSImageLoadingHelper.mm
+@@ -13,6 +13,25 @@
+   RCTImageSource *imageSource = [RCTConvert RCTImageSource:jsonImageSource];
+   RCTAssert(imageSource != nil, @"[RNScreens] Expected nonnil image source");
+ 
++  // Vespin: a picture already on this device is read at once, at the size its source asks, rather than through the
++  // image loader's callback, because a bar menu's action takes its image only before UIKit builds the menu around it,
++  // so an image set later never drew there (a workspace's photo in the folded iPhone Duo's switcher).
++  NSURL *url = imageSource.request.URL;
++  if (url.isFileURL) {
++    UIImage *image = [UIImage imageWithContentsOfFile:url.path];
++    CGSize size = imageSource.size;
++    if (image != nil && size.width > 0 && size.height > 0) {
++      UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
++      format.scale = imageSource.scale > 0 ? imageSource.scale : UIScreen.mainScreen.scale;
++      UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
++      image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *_Nonnull context) {
++        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
++      }];
++    }
++    imageLoadingCompletionBlock([RNSImageLoadingHelper handleRenderingModeForImage:image isTemplate:isTemplate]);
++    return;
++  }
++
+ #if !defined(NDEBUG) // We're in debug mode here
+   if (imageSource.packagerAsset) {
+     // We use `+ [RCTConvert UIImage:]` only in debug mode, because it is deprecated, however
 diff --git a/ios/tabs/host/RNSTabsHostComponentView.mm b/ios/tabs/host/RNSTabsHostComponentView.mm
 index 84181aa79b089582453669d2382519435aeb37b0..f2435b9d781cbe235d43b73bffa06105bab2f655 100644
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm

@@ -19,7 +19,7 @@ import {
   type SwitcherWorkspace,
   switcherHeard,
   switcherLetterGlyph,
-  WorkspaceSwitcher,
+  type WorkspaceSwitcher,
 } from "@repo/ui-native";
 import {
   type NativeStackHeaderItem,
@@ -310,27 +310,17 @@ function nativeSwitcher(switcher: Switcher, attention: string): ReactElement {
 }
 
 /**
- * A tab root's workspace switcher as `Stack.Toolbar`'s child, chosen as
- * `stackBarMenu` chooses a menu: SwiftUI's switcher hosted in the bar, its
- * tile in its hue and its waiting mark, or, where the window stands a side
- * rail, the bar's own menu, led by the chosen workspace's photo or its
- * letter in the system's filled square, the nearest the bar's own button
- * draws to its tile, and marked as the tile is in `attention`, the waiting
- * mark's ink. Note that the folded iPhone Duo folds a tab root's bar
- * into its rail once the large title folds away, and the rail drops a
- * hosted item, so the switcher stood nowhere there (run 46791156367). A
- * call, since the bar reads its children by their type.
+ * A tab root's workspace switcher as the bar's own menu, for a window that
+ * stands a side rail, as the folded iPhone Duo's: a child of the tab root's
+ * trailing `Stack.Toolbar`, led by the chosen workspace's photo or its letter
+ * in the system's filled square, the nearest the bar's own button draws to
+ * the hosted switcher's tile, and marked as that tile is, in `attention`, the
+ * waiting mark's ink. Note that the Duo folds a tab root's bar into its rail
+ * once the large title folds away, and the rail keeps the bar's trailing
+ * items alone, dropping a leading one even as the bar's own menu, so the
+ * switcher stood nowhere there (runs 46791156367 and 47036110090). A call,
+ * since the bar reads its children by their type.
  */
-export function stackBarSwitcher(
-  switcher: Switcher,
-  rail: boolean,
-  attention: string,
-): ReactElement {
-  if (rail) return nativeSwitcher(switcher, attention);
-
-  return (
-    <Stack.Toolbar.View>
-      <WorkspaceSwitcher {...switcher} />
-    </Stack.Toolbar.View>
-  );
+export function railSwitcher(switcher: Switcher, attention: string): ReactElement {
+  return nativeSwitcher(switcher, attention);
 }
