@@ -158,14 +158,13 @@
     transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
   }
 
-  .ui-nav-item-frame:is(:where(:root[data-keyboard="true"]) :focus-within) > .ui-nav-item-actions,
+  .ui-nav-item-frame:focus-within > .ui-nav-item-actions,
   .ui-nav-item-actions:has([aria-expanded="true"]) {
     opacity: 1;
     pointer-events: auto;
   }
 
-  .ui-nav-item-frame[data-actions="true"]:is(:where(:root[data-keyboard="true"]) :focus-within)
-    .ui-nav-item-rest,
+  .ui-nav-item-frame[data-actions="true"]:focus-within .ui-nav-item-rest,
   .ui-nav-item-frame:has(.ui-nav-item-actions [aria-expanded="true"]) .ui-nav-item-rest {
     opacity: 0;
   }
