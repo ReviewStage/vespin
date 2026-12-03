@@ -16,7 +16,9 @@
  * service refuses it, may close its question as it is pressed (`atOnce`):
  * the send goes on apart from the question, which stands busy on none, and
  * a refusal, the row already back, is said where `atOnce` says it, a toast,
- * since the question that asked has gone.
+ * since the question that asked has gone. Until a press waits again, the
+ * question reads that send as gone, its answer said, even where what said
+ * so has gone with the write, a row and the workspace read off it.
  */
 
 import type { ConfirmAct } from "@repo/ui/confirm-state";
@@ -76,6 +78,8 @@ export function useConfirmAct<Answer, Sent>(
   atOnce?: ConfirmAtOnce<Sent>,
 ): ConfirmAct {
   const [first, setFirst] = useState<ActionResult | undefined>(undefined);
+  // Whether the newest press went at once. Note that until a press waits again, the question reads none of the mutation's state, because the write drawn may take with it what said it goes at once (its row, and the workspace read off it), and its answer was said in a toast.
+  const [wentAtOnce, setWentAtOnce] = useState(false);
   const { isPending, data, error, reset } = mutation;
 
   const answer =
@@ -91,6 +95,7 @@ export function useConfirmAct<Answer, Sent>(
 
         // Note that the send is heard apart from the question, which has gone by the time it answers.
         const sent = async (): Promise<Sent | undefined> => (await act.send()) ?? undefined;
+        setWentAtOnce(true);
 
         void sent().then(
           (heard) => atOnce.said(atOnce.answered(heard)),
@@ -109,11 +114,12 @@ export function useConfirmAct<Answer, Sent>(
     run: () => {
       const refusal = act.refusedFirst?.();
       setFirst(refusal);
+      setWentAtOnce(false);
 
       return refusal === undefined ? act.send().then(() => undefined) : Promise.resolve();
     },
-    busy: isPending,
-    refused: isPending ? undefined : (first ?? answer),
+    busy: !wentAtOnce && isPending,
+    refused: wentAtOnce ? first : isPending ? undefined : (first ?? answer),
     reset: () => {
       setFirst(undefined);
       reset();

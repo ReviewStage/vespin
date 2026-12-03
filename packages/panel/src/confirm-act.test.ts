@@ -63,3 +63,49 @@ test("a question drawn at once goes as it is pressed, and says a later refusal o
   assert.equal(held?.refused, undefined);
   act(() => root.unmount());
 });
+
+test("a question drawn at once stays gone once pressed, though what said so went with the write", async () => {
+  let answer: (result: ActionResult) => void = () => undefined;
+  const service = new Promise<ActionResult>((resolve) => (answer = resolve));
+  const said: ActionResult[] = [];
+  let held: ConfirmAct | undefined;
+
+  function Question({ on }: { on: boolean }) {
+    const mutation = useMutation({ mutationFn: () => service });
+
+    held = useConfirmAct(
+      mutation,
+      { send: () => mutation.mutateAsync(), answered: sameAnswer },
+      { on, answered: (sent) => sent ?? ANSWER_ACCEPTED, said: (each) => said.push(each) },
+    );
+
+    return null;
+  }
+
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+
+  const draw = (on: boolean) =>
+    root.render(createElement(QueryClientProvider, { client }, createElement(Question, { on })));
+
+  act(() => draw(true));
+  await act(async () => {
+    await held?.run();
+  });
+
+  // The row the write took, and the workspace read off it, are gone.
+  act(() => draw(false));
+
+  assert.equal(held?.busy, false);
+  assert.equal(held?.refused, undefined);
+
+  await act(async () => {
+    answer(REFUSED);
+    await service;
+  });
+
+  assert.deepEqual(said, [REFUSED]);
+  // Note that the refusal, already said, never comes back as the question's own.
+  assert.equal(held?.refused, undefined);
+  act(() => root.unmount());
+});
