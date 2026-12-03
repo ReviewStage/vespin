@@ -23,6 +23,7 @@ import {
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   SkillSuggestions,
   shownFiles,
   shownMediaIds,
@@ -400,6 +401,13 @@ export function ManagerThread({
   });
 
   const sending = chatPage?.sending;
+  const [openedAt] = useState(Date.now);
+
+  const ownSending = useMemo(
+    () =>
+      new Set([...(sending ?? []).map((line) => line.clientKey), ...ownLinesSince(rows, openedAt)]),
+    [sending, rows, openedAt],
+  );
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
@@ -476,6 +484,7 @@ export function ManagerThread({
           empty={empty}
           reveal={reveal}
           older={lacksRoot ? older : undefined}
+          sending={ownSending}
           repository={agent?.repository}
           onOpenLink={openLink}
           onToggle={(item) => setToggles((was) => toggledAt(was, item))}

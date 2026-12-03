@@ -231,7 +231,11 @@ import {
   FIXTURE_VIDEO_MP4,
   FIXTURE_VIDEO_WEBM,
 } from "./fixture-inbox-media.js";
-import { fixtureLongManagerChat, fixtureLongManagerTranscript } from "./fixture-long-manager.js";
+import {
+  fixtureGapManagerChat,
+  fixtureLongManagerChat,
+  fixtureLongManagerTranscript,
+} from "./fixture-long-manager.js";
 import {
   FIXTURE_NOTICES_AGENT_ID,
   fixtureNoticesAgent,
@@ -298,6 +302,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX,
   RUN_PROFILE.INBOX_LARGE,
   RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
@@ -2549,6 +2554,13 @@ const LONG_MANAGER_TRANSCRIPT = fixtureLongManagerTranscript(
 
 const LONG_MANAGER_CHAT = fixtureLongManagerChat(LONG_MANAGER_STARTED, ADA, "Release manager");
 
+const GAP_MANAGER_CHAT = fixtureGapManagerChat(LONG_MANAGER_CHAT);
+
+const LONG_MANAGER_PROFILES: ReadonlySet<string> = new Set<string>([
+  RUN_PROFILE.INBOX_MANAGER_LONG,
+  RUN_PROFILE.INBOX_MANAGER_GAP,
+]);
+
 const FALLBACKS_AGENT_AGO = 7 * DAY;
 
 const FALLBACKS_AGENT = fixtureFallbacksAgent(
@@ -2852,8 +2864,7 @@ function stagedTranscripts(
     [AGENT.MANAGER]: {
       ...held[AGENT.MANAGER],
       [OWN_TRANSCRIPT]: {
-        rows:
-          profile === RUN_PROFILE.INBOX_MANAGER_LONG ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
+        rows: LONG_MANAGER_PROFILES.has(profile) ? LONG_MANAGER_TRANSCRIPT : MANAGER_TRANSCRIPT,
       },
     },
     [FIXTURE_DESCRIPTION_AGENT_ID]: {
@@ -2983,6 +2994,30 @@ export function olderPageAnswer(
   if (!STAGED_PROFILES.has(profile) || params.agentId !== AGENT.INVITES) return undefined;
 
   return asks >= OLDER_LANDS_ON ? { landed: true } : { failure: AGENT_CALL_FAILURE.UNANSWERED };
+}
+
+export function managerGapAppState(state: AppStateSnapshot, read: boolean): AppStateSnapshot {
+  if (!read || state.run.profile !== RUN_PROFILE.INBOX_MANAGER_GAP) return state;
+  const held = state[LIVE_READ.MANAGER_CHAT];
+
+  if (held[AGENT.MANAGER]?.rows === LONG_MANAGER_CHAT) return state;
+
+  return {
+    ...state,
+    [LIVE_READ.MANAGER_CHAT]: { ...held, [AGENT.MANAGER]: { rows: LONG_MANAGER_CHAT } },
+  };
+}
+
+export function managerGapAnswer(
+  profile: string,
+  params: { readonly agentId: string; readonly before: number },
+): AgentTranscriptOlderAnswer | undefined {
+  const gap = GAP_MANAGER_CHAT.gaps?.[0];
+
+  if (profile !== RUN_PROFILE.INBOX_MANAGER_GAP || params.agentId !== AGENT.MANAGER)
+    return undefined;
+
+  return gap?.above === params.before ? { landed: true } : undefined;
 }
 
 export type KeptQueues = ReadonlyMap<string, AgentQueue>;
@@ -3276,9 +3311,11 @@ export function inboxAppState(
       ...state[LIVE_READ.MANAGER_CHAT],
       [AGENT.MANAGER]: {
         rows:
-          state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
-            ? LONG_MANAGER_CHAT
-            : reactedManagerChat(),
+          state.run.profile === RUN_PROFILE.INBOX_MANAGER_GAP
+            ? GAP_MANAGER_CHAT
+            : state.run.profile === RUN_PROFILE.INBOX_MANAGER_LONG
+              ? LONG_MANAGER_CHAT
+              : reactedManagerChat(),
       },
       [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
     },

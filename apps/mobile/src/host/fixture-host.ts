@@ -61,6 +61,8 @@ import {
   landedThreadsAppState,
   MEMORY_SAVE_REFUSED,
   machineAskAppState,
+  managerGapAnswer,
+  managerGapAppState,
   NEW_MEMORY_ID,
   olderPageAnswer,
   olderPageAppState,
@@ -131,6 +133,8 @@ function stagedTasks(
 const MOVES = new WeakMap<object, PullRequestMoves>();
 
 const OLDER_ASKS = new WeakMap<object, number>();
+
+const GAPS_READ = new WeakSet<object>();
 
 const NO_MOVES: PullRequestMoves = new Map();
 
@@ -663,10 +667,12 @@ export function stageFixture(
     QUEUES.get(state) ?? NO_QUEUES,
   );
 
+  const gapRead = managerGapAppState(parts, GAPS_READ.has(state));
+
   const saved = savedMemoriesAppState(
     inboxReadMarksAppState(
       inboxRemindersAppState(
-        inboxSentRepliesAppState(parts, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
+        inboxSentRepliesAppState(gapRead, SENT_REPLIES.get(state) ?? NO_SENT_REPLIES),
         REMINDERS.get(state) ?? NO_REMINDERS,
       ),
       INBOX_READ_MARKS.get(state) ?? NO_INBOX_READ_MARKS,
@@ -1077,6 +1083,27 @@ function olderRead(
   return answer;
 }
 
+const GAP_LANDS_AFTER = 20_000;
+
+function gapRead(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  profile: RunProfile,
+  act: PortActCall,
+): Promise<PortActResult<typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER>> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_MANAGER_CHAT_OLDER) return undefined;
+  const answer = managerGapAnswer(profile, act.payload);
+
+  if (answer === undefined) return undefined;
+
+  return new Promise((landed) => {
+    setTimeout(() => {
+      GAPS_READ.add(state);
+      stageFixture(state);
+      landed(answer);
+    }, GAP_LANDS_AFTER);
+  });
+}
+
 function keepInboxPastFeed(
   state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
   kind: PortActKind,
@@ -1190,6 +1217,9 @@ export function fixtureActs(
         const older = olderRead(state, profile, act);
 
         if (older !== undefined) return Promise.resolve(older);
+        const gap = gapRead(state, profile, act);
+
+        if (gap !== undefined) return gap;
 
         if (keepReadMark(state, act)) return Promise.resolve(true);
 
