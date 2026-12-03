@@ -572,6 +572,9 @@ export function agentsProcedures(
 
         if (agent.userId !== userId) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
+        if (disabledServers === undefined)
+          return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
         return yield* committedAgent(
           userId,
           yield* hostedChange(changedAgent(userId, agent, { disabledServers })),
