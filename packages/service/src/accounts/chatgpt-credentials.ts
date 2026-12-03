@@ -216,10 +216,6 @@ export type ChatGptAccess =
       >;
     };
 
-export function chatGptPlanOf(access: ChatGptAccess): ChatGptPlanIdentity | undefined {
-  return access.outcome === CHATGPT_ACCESS.READY ? access.plan : undefined;
-}
-
 function planOf(credentials: SealedCredentials): ChatGptPlanIdentity {
   return { chatgptAccountId: credentials.chatgptAccountId };
 }

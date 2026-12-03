@@ -1,4 +1,4 @@
-import { type Experiment, type ExperimentChoices, NO_EXPERIMENTS } from "./experiments.js";
+import { NO_EXPERIMENTS } from "./experiments.js";
 import {
   APP_SETTING_DEFAULTS,
   APP_SETTING_FIELDS,
@@ -31,8 +31,4 @@ export function appSettingsWire(settings: AppSettingsView): AppSettings {
   const stored = storedEntries as StoredAppSettings;
 
   return { stored, experiments: settings.experiments, accountRead: settings.accountRead };
-}
-
-export function experimentsOn(...experiments: readonly Experiment[]): ExperimentChoices {
-  return Object.fromEntries(experiments.map((experiment) => [experiment, true]));
 }

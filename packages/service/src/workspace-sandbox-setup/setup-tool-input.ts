@@ -1,14 +1,3 @@
-/**
- * setup-tool-input.ts -- what a tool that edits a repository's run actions takes and how its edit reads, shared by the member MCP server's `edit_run_action` and a cloud agent's.
- *
- * Both tools take one edit of one action, an add, a change, or a remove,
- * as a union under `edit`, and hand it to the one operation Settings'
- * own procedure runs (`workspace-sandbox-setup.ts`'s `editRunAction`), so
- * the schema a model is shown is declared once here and each tool names
- * only what stands around it: the workspace and the repository a member's
- * names, and none for an agent, which edits its own repository's.
- */
-
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   WORKSPACE_SANDBOX_SETUP_BOUNDS,
@@ -20,7 +9,6 @@ import { Schema } from "effect";
 
 const RUN_ACTION_FIELDS = workspaceRunActionEditRequestSchema.fields;
 
-/** What an edit of a run action does, which names the fields it takes. */
 const RUN_ACTION_OPERATION = {
   ADD: "add",
   CHANGE: "change",
@@ -38,7 +26,6 @@ const RUN_ACTION_COMMAND_WORDS =
   "The bash it runs from the repository's checkout, with the workspace's environment " +
   "variables, such as pnpm dev.";
 
-/** The fields an add sets and a change may change; each left out is the menu's own on an add and unchanged on a change. */
 const RUN_ACTION_SETTINGS = {
   icon: Schema.optionalKey(
     describeWire(
@@ -63,7 +50,6 @@ const RUN_ACTION_SETTINGS = {
   ),
 };
 
-/** One edit, by its operation, with only the fields that operation takes. */
 const RunActionEditSchema = Schema.Union([
   Schema.Struct({
     operation: Schema.Literal(RUN_ACTION_OPERATION.ADD),
@@ -86,7 +72,6 @@ const RunActionEditSchema = Schema.Union([
   }),
 ]);
 
-/** The edit as a tool takes it, under `edit`, its operation naming the fields it takes. */
 export const RUN_ACTION_EDIT_INPUT = describeWire(
   RunActionEditSchema,
   "The edit, by its operation, with only the fields it takes: add (label, command, and " +
@@ -94,12 +79,10 @@ export const RUN_ACTION_EDIT_INPUT = describeWire(
     "icon, isDefault, and position, each left out unchanged); or remove (actionId).",
 );
 
-/** Why an add saved nothing: the repository holds as many actions as it may. */
 export const RUN_ACTIONS_FULL =
   `Not saved: a repository keeps at most ${WORKSPACE_SANDBOX_SETUP_BOUNDS.MAX_RUN_ACTIONS} ` +
   "run actions, so remove one before adding another.";
 
-/** An edit as the hosted operation reads it: a remove its flag, a change and an add their fields. */
 export function runActionEdit(
   edit: typeof RunActionEditSchema.Type,
 ): Omit<WorkspaceRunActionEdit, "workspaceId" | "repository"> {

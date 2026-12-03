@@ -37,7 +37,7 @@ const ACTION_WORDS =
   'optionally title} or {kind: "send", agentId, text}, ' +
   "and no other field.";
 
-export const ADD_SUGGESTION_REFUSAL = {
+const ADD_SUGGESTION_REFUSAL = {
   NOT_AGENT: "Not added: only a coding agent puts a suggestion in its reply.",
   NO_AGENT: "Not added: no agent of your workspace has that id.",
   SELF: "Not added: a suggestion never sends to you; suggest a new agent instead, or say it yourself.",

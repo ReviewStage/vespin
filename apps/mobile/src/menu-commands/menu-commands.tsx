@@ -330,7 +330,9 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
   const navigation = useNavigationContainerRef();
   const tabs = tabsInFront(root);
 
-  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs);
+  // Note that an iPad's regular window stands the detail beside the list, whose Search result Back never pops to the empty detail under it (`tabStackFloor`).
+  const detailBeside = APP_SIDEBAR && regular;
+  const backs = signedIn && tabs !== undefined && tabStackBacks(tabs, detailBeside);
 
   // Note that K and J step from the thread in front through what its screen draws, which stands its own steps (`useStandFrontSteps`), so the menu keeps no list or scope of its own.
   const steps = useFrontSteps();
@@ -453,7 +455,7 @@ export function MenuCommands({ signedIn }: { readonly signedIn: boolean }) {
         const liveRoot: NavigatorState | undefined = navigation.getRootState();
         const live = tabsInFront(liveRoot);
 
-        if (live !== undefined && tabStackBacks(live)) router.back();
+        if (live !== undefined && tabStackBacks(live, detailBeside)) router.back();
 
         return;
       }

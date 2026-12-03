@@ -109,11 +109,11 @@ const answerChapterSchema = Schema.Struct({
 
 type AnswerChapter = typeof answerChapterSchema.Type;
 
-export const chaptersAnswerSchema = Schema.Struct({
+const chaptersAnswerSchema = Schema.Struct({
   chapters: Schema.Array(answerChapterSchema),
 });
 
-export const repairAnswerSchema = Schema.Struct({
+const repairAnswerSchema = Schema.Struct({
   placements: describeWire(
     Schema.Array(
       Schema.Struct({

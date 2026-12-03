@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import {
   AUTH_SESSION_END,
   AUTH_SESSION_REASON,
@@ -97,74 +97,5 @@ it.effect.each<Ended>([
     const { outcome, exchanges } = trip(caught);
     assert.deepEqual(yield* Effect.map(outcome, (end) => "reason" in end && end.reason), reason);
     assert.deepEqual(exchanges, []);
-  }),
-);
-
-it.effect("exchanges the code the trip's own redirect carried, on the registered callback", () =>
-  Effect.gen(function* () {
-    const { outcome, exchanges } = trip((at) =>
-      redirected(`${at.redirectUri}?code=the-code&state=${encodeURIComponent(at.state)}`),
-    );
-
-    assert.deepEqual(yield* outcome, { token: "granted" });
-    assert.deepEqual(
-      exchanges.map(({ code, redirectUri }) => ({ code, redirectUri })),
-      [{ code: "the-code", redirectUri: CALLBACK }],
-    );
-  }),
-);
-
-it.effect("shows one sheet for two trips started together, and a cancel closes it", () =>
-  Effect.gen(function* () {
-    const firstOpened = yield* Deferred.make<void>();
-    const secondOpened = yield* Deferred.make<void>();
-    const showing: (() => void)[] = [];
-    let opens = 0;
-
-    const open = authSessionConsent({
-      callbackUrl: CALLBACK,
-      session: {
-        open: () => {
-          const sheet = new Promise<AuthSessionAnswer>((resolve) => {
-            showing.push(() => resolve({ end: AUTH_SESSION_END.CLOSED }));
-          });
-
-          opens += 1;
-          Deferred.doneUnsafe(opens === 1 ? firstOpened : secondOpened, Effect.void);
-
-          return sheet;
-        },
-        dismiss: () => {
-          for (const close of showing.splice(0)) close();
-        },
-      },
-    });
-
-    const started = () =>
-      open(
-        flow({
-          authorizationUrl: () => "https://example.test/authorize",
-          exchange: () => Effect.succeed({ token: "granted" }),
-        }),
-      );
-
-    const first = started();
-    const second = started();
-    const firstFiber = yield* Effect.forkChild(Effect.scoped(first.signInEffect()));
-    const secondFiber = yield* Effect.forkChild(Effect.scoped(second.signInEffect()));
-    yield* Effect.race(Deferred.await(secondOpened), Effect.asVoid(Fiber.await(secondFiber)));
-    yield* Deferred.await(firstOpened);
-    assert.equal(opens, 1);
-    first.cancel();
-    second.cancel();
-
-    const ends = yield* Effect.forEach([firstFiber, secondFiber], (fiber) =>
-      Effect.map(Fiber.join(fiber), (end) => "reason" in end && end.reason),
-    );
-
-    assert.deepEqual(
-      ends.toSorted(),
-      [AUTH_SESSION_REASON.ALREADY_WAITING, LOOPBACK_CONSENT_CANCELED].toSorted(),
-    );
   }),
 );

@@ -3,58 +3,22 @@
  */
 
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import {
-  type AccountPreferencesLive,
-  accountPreferencesOfLiveRows,
-  accountSoundsOfLiveRows,
-} from "@repo/features/account-preferences-live";
-import {
-  type AgentBrowserTab,
-  type BrowserTabsPlace,
-  browserTabsPlaceId,
-  browserTabsPlaceKind,
-} from "@repo/features/agent-browser-tab-wire";
-import {
-  AGENT_CALL_FAILURE,
-  type AgentPullRequestAnswerView,
-  type AgentTranscriptKey,
-  INBOX_SCOPE_KIND,
-  PULL_REQUEST_PART,
-  type PullRequestPart,
-} from "@repo/features/agent-view";
-import { MAC_PRESENCE } from "@repo/features/agent-wire";
+import type { AccountPreferencesLive } from "@repo/features/account-preferences-live";
+import { type AgentTranscriptKey, INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { AUTOMATION_FOLLOW, type AutomationFollow } from "@repo/features/automation-view";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
-import type { HostLine } from "@repo/features/host-live";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
-import type { IntegrationToolsView } from "@repo/features/integration-view";
-import type { IntegrationToolsAnswer } from "@repo/features/integration-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { ModelsAnswer } from "@repo/features/models-wire";
-import { PAGE_OWNER, type PagePlace } from "@repo/features/page-wire";
 import type { PullRequestChaptersAnswer } from "@repo/features/pull-request-chapters-wire";
-import type {
-  RepositoryPullRequestParams,
-  RepositoryPullRequestPartParams,
-} from "@repo/features/pull-request-view";
-import {
-  IDLE_TASKS_VIEW,
-  type TASK_CALL_FAILURE,
-  type TaskListParts,
-  type TasksView,
-} from "@repo/features/tasks-view";
+import { IDLE_TASKS_VIEW, type TaskListParts, type TasksView } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
   type AppAllowedCommandList,
   type AppAutomationReads,
   type AppBrowserTabs,
   type AppDescriptionComments,
-  type AppGitHubToken,
   type AppHolderInboxes,
-  type AppHolderPages,
   type AppHostRead,
-  type AppHostReads,
-  type AppHostsHeld,
   type AppInboxFoundPlaces,
   type AppInboxItems,
   type AppInboxSlice,
@@ -74,9 +38,7 @@ import {
   type AppWorkspaceIntegrations,
   type AppWorkspaceInvitations,
   type AppWorkspaceMembers,
-  type AppWorkspaceMembersRead,
   type AppWorkspaceTools,
-  EVERY_WORKSPACE,
   NO_AGENT_ORIGINS,
   NO_BROWSER_TABS,
   NO_DESCRIPTION_COMMENTS,
@@ -86,19 +48,9 @@ import {
   NO_PAGES,
   NO_TRANSCRIPTS,
   OWN_TRANSCRIPT,
-  REPOSITORY_PULL_REQUEST_PART_READ,
   UNREAD,
 } from "@repo/host/app-state";
-import {
-  ACCOUNT_ASK_ACT_KIND,
-  AGENT_ACT_KIND,
-  AUTOMATION_ACT_KIND,
-  INTEGRATION_ACT_KIND,
-  PULL_REQUEST_ACT_KIND,
-  SETTINGS_ACT_KIND,
-  TASKS_ACT_KIND,
-  WORKSPACE_ACT_KIND,
-} from "@repo/host/contract";
+import { AGENT_ACT_KIND, AUTOMATION_ACT_KIND, INTEGRATION_ACT_KIND } from "@repo/host/contract";
 import {
   type ExperimentChoices,
   HOST_CAPABILITY,
@@ -109,11 +61,6 @@ import { MICROPHONE_STATUS } from "@repo/settings/microphone";
 import { NOTIFICATIONS_STATUS } from "@repo/settings/settings-controls";
 import { appSettingsWire, settingsView } from "@repo/settings/testing";
 import { UPDATE_STATUS } from "@repo/settings/update";
-import type { AppSettingsView } from "@repo/settings/wire";
-import { ACTION_RESULT_STATUS } from "@repo/wire";
-import type { ReactElement, ReactNode } from "react";
-import type { IntegrationServer } from "../live-reads.js";
-import { appStateQuery } from "../use-app-state.js";
 import {
   fakeActPort,
   fakeActPortCalls,
@@ -122,12 +69,7 @@ import {
   heldUntilClosed,
   quietHold,
 } from "./app-bridge.js";
-import {
-  holdAppStateForFile,
-  testQueryClientNow,
-  withQueryClient,
-  writeAppState,
-} from "./copy-feedback.js";
+import { writeAppState } from "./copy-feedback.js";
 import { onOutbox, resetOutbox, withOutbox } from "./outbox.js";
 
 /**
@@ -141,7 +83,7 @@ export type ListedAppState = Omit<AppStateSnapshot, "tasks"> & { tasks: WrittenT
 export type WrittenTasksView = TasksView & Partial<TaskListParts>;
 
 /** What the desktop offers: every capability there is. */
-export const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
+const DESKTOP_CAPABILITIES: readonly HostCapability[] = Object.values(HOST_CAPABILITY);
 
 /**
  * The workspaces the panel's test builders file their tasks under, by the ids
@@ -234,6 +176,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     inbox: { waiting: [], tasks: [], failedRuns: [] },
     [LIVE_READ.ACCOUNT_PREFERENCES]: NO_KEYS_HELD,
     [LIVE_READ.AGENT_ORIGINS]: NO_AGENT_ORIGINS,
+    [LIVE_READ.AGENT_FOLLOWERS]: NO_KEYS_HELD,
     [LIVE_READ.INBOX_ITEMS]: UNREAD,
     [LIVE_READ.INBOX_OLDER]: UNREAD,
     [LIVE_READ.INBOX_FOUND]: NO_INBOX_FOUND,
@@ -242,11 +185,15 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.INTEGRATIONS]: NO_KEYS_HELD,
     [LIVE_READ.INTEGRATION_TOOLS]: NO_KEYS_HELD,
     [LIVE_READ.LINK_STANDINGS]: NO_KEYS_HELD,
+    [LIVE_READ.REPLY_BUTTONS]: NO_KEYS_HELD,
     [LIVE_READ.MEMORIES]: NO_KEYS_HELD,
     [LIVE_READ.MODELS]: NO_KEYS_HELD,
     [LIVE_READ.PAGES]: NO_PAGES,
     [LIVE_READ.PROVIDER_KEYS]: NO_KEYS_HELD,
     [LIVE_READ.REPOSITORY_LISTS]: NO_KEYS_HELD,
+    [LIVE_READ.REPOSITORY_FILE]: NO_KEYS_HELD,
+    [LIVE_READ.REPOSITORY_FOLDER]: NO_KEYS_HELD,
+    [LIVE_READ.REPOSITORY_PATHS]: NO_KEYS_HELD,
     [LIVE_READ.GITHUB_TOKEN]: NO_KEYS_HELD,
     [LIVE_READ.ALLOWED_COMMANDS]: NO_KEYS_HELD,
     [LIVE_READ.BROWSER_TABS]: NO_BROWSER_TABS,
@@ -256,6 +203,7 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: NO_KEYS_HELD,
     [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: NO_KEYS_HELD,
     [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: NO_KEYS_HELD,
+    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES]: NO_KEYS_HELD,
     [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: NO_KEYS_HELD,
     [LIVE_READ.REPOSITORY_PULL_REQUEST_CHAPTERS]: NO_KEYS_HELD,
     [LIVE_READ.DEVICE_PRESENCE]: NO_KEYS_HELD,
@@ -268,8 +216,11 @@ function idleDocument(experiments: ExperimentChoices): AppStateSnapshot {
     [LIVE_READ.TRANSCRIPT]: NO_TRANSCRIPTS,
     [LIVE_READ.WORKSPACE_MEMBERS]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_INTEGRATIONS]: NO_KEYS_HELD,
+    [LIVE_READ.WORKSPACE_ENVIRONMENT]: NO_KEYS_HELD,
     [LIVE_READ.SLACK_CHANNELS]: NO_KEYS_HELD,
     [LIVE_READ.TOKEN_REPOSITORIES]: NO_KEYS_HELD,
+    [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: NO_KEYS_HELD,
+    [LIVE_READ.WORKSPACE_SANDBOX_SIZE]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_PHOTOS]: NO_KEYS_HELD,
     [LIVE_READ.WORKSPACE_TOOLS]: NO_KEYS_HELD,
     [LIVE_READ.SHOWN_AGENTS]: NO_KEYS_HELD,
@@ -345,76 +296,6 @@ export function stateWith(
   return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch);
 }
 
-/** Main's document as `stateWith` makes it, the workspaces the cases file tasks under listed whatever workspace experiment is on, as a mention's place reads them. */
-export function stateWithCaseWorkspaces(
-  experiments: ExperimentChoices,
-  patch: Partial<ListedAppState>,
-): AppStateSnapshot {
-  return inCaseWorkspaces({ ...idleDocument(experiments), ...patch }, experiments, patch, true);
-}
-
-/**
- * Patches the task list of main's document, as the window's bridge hands it
- * and as the test's Query client holds it, or an idle one: the sidebar's
- * pins and sections, which a surface reads off the list
- * (`use-pin-writes.ts`), standing in the first frame.
- */
-export function writeListedTasks(listed: Partial<WrittenTasksView>): void {
-  const patched = (snapshot: AppStateSnapshot): AppStateSnapshot => ({
-    ...snapshot,
-    tasks: { ...snapshot.tasks, ...listed },
-  });
-
-  const calls = fakeAppBridgeCalls();
-  const handed = calls.requestAppState;
-  fakeAppBridge({
-    ...calls,
-    requestAppState: () =>
-      (handed === undefined ? Promise.resolve(stateWith({}, {})) : handed()).then(patched),
-  });
-  writeAppState(
-    patched(
-      testQueryClientNow().getQueryData<AppStateSnapshot>(appStateQuery.queryKey) ??
-        stateWith({}, {}),
-    ),
-  );
-}
-
-/**
- * Patches the task list of main's document as `writeListedTasks` does, and
- * has the window's follow hear it, so the task list's collections stand on
- * its rows as the window's do. Answers how to hand the next list, patched
- * over the one held as main's push delivers it, inside the caller's `act`.
- */
-export function followListedTasks(
-  listed: Partial<WrittenTasksView>,
-): (next: Partial<WrittenTasksView>) => void {
-  writeListedTasks(listed);
-  const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    onAppState: (heard) => {
-      listeners.add(heard);
-
-      return () => listeners.delete(heard);
-    },
-  });
-
-  return (next) => {
-    const held =
-      testQueryClientNow().getQueryData<AppStateSnapshot>(appStateQuery.queryKey) ??
-      stateWith({}, {});
-
-    const delivered = deliveryOf({
-      ...held,
-      version: held.version + 1,
-      tasks: { ...held.tasks, ...next },
-    });
-
-    for (const heard of listeners) heard(delivered);
-  };
-}
-
 /** Main's document for the account signed in as given, no experiment on. */
 export function signedInAs(account: {
   readonly id: string;
@@ -435,23 +316,12 @@ export function handState(
 }
 
 /** Hands the window main's document as given, as `handState` does. */
-export function handDocument(snapshot: AppStateSnapshot): void {
+function handDocument(snapshot: AppStateSnapshot): void {
   fakeAppBridge({
     ...fakeAppBridgeCalls(),
     onAppState: () => () => undefined,
     requestAppState: () => Promise.resolve(snapshot),
   });
-}
-
-/**
- * Hands the window main's document with the account's experiments as given,
- * as `handState` does, and starts every test's Query client of this file on
- * that document: for a suite whose draws are synchronous, so a surface an
- * experiment gates stands in its first frame.
- */
-export function readExperiments(experiments: ExperimentChoices): void {
-  handState(experiments);
-  holdAppStateForFile(stateWith(experiments, {}));
 }
 
 /**
@@ -466,62 +336,6 @@ export function writeExperiments(
   patch: Partial<ListedAppState> = {},
 ): void {
   writeAppState(stateWith(experiments, patch));
-}
-
-/** `element` on the test's Query client (`withQueryClient`), its document holding these experiments from the first frame (`writeExperiments`). */
-export function withExperiments(experiments: ExperimentChoices, element: ReactNode): ReactElement {
-  writeExperiments(experiments);
-
-  return withQueryClient(element);
-}
-
-/** Hands the window main's document on a platform offering `capabilities`, the experiments given on and no other, beside whatever else the bridge already holds. */
-export function handCapabilities(
-  capabilities: readonly HostCapability[],
-  experiments: ExperimentChoices = {},
-): void {
-  const snapshot = snapshotWith({});
-  handState(experiments, { run: { ...snapshot.run, capabilities } });
-}
-
-/**
- * Hands the window main's document with its settings as given, its other
- * slices patched, and answers each settings write as main does: stored,
- * then the document delivered again to every listener, so a surface draws
- * the setting it wrote and the next surface drawn reads it. Every other act
- * and procedure is answered as the window's fakes answered it before. The
- * write is answered as accepted.
- */
-export function handSettings(
-  settings: Partial<AppSettingsView> = {},
-  patch: Partial<ListedAppState> = {},
-): void {
-  let view: AppSettingsView = Object.assign(settingsView(), settings);
-  const listeners = new Set<(delivery: AppStateDelivery) => void>();
-  const snapshot = () => stateWith({}, { ...patch, settings: appSettingsWire(view) });
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    requestAppState: () => Promise.resolve(snapshot()),
-    onAppState: (listener: (delivery: AppStateDelivery) => void) => {
-      listeners.add(listener);
-
-      return () => listeners.delete(listener);
-    },
-  });
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [SETTINGS_ACT_KIND.SETTING_UPDATE]: (payload) => {
-      view = Object.assign({ ...view }, { [payload.field]: payload.value });
-      const next = deliveryOf(snapshot());
-
-      for (const listener of listeners) listener(next);
-
-      return Promise.resolve({
-        status: ACTION_RESULT_STATUS.ACCEPTED,
-        settings: appSettingsWire(view),
-      });
-    },
-  });
 }
 
 /** How the host's reads are delivered again as each moves, as the host tells them. */
@@ -571,15 +385,6 @@ function withAccountId(snapshot: AppStateSnapshot): AppStateSnapshot {
   if (account.status !== ACCOUNT_STATUS.SIGNED_IN || account.id !== undefined) return snapshot;
 
   return { ...snapshot, account: { ...account, id: HELD_ACCOUNT_ID } };
-}
-
-/** The account's preferences as the host holds them once read: nothing chosen, as an account that stored no row reads, beside what `chosen` names. */
-export function heldPreferences(
-  chosen: Partial<AccountPreferencesLive> = {},
-): AppHostRead<AccountPreferencesLive> {
-  return {
-    rows: { ...accountPreferencesOfLiveRows([], accountSoundsOfLiveRows([], [])), ...chosen },
-  };
 }
 
 /**
@@ -726,7 +531,7 @@ export type AutomationReadsOf = {
 };
 
 /** One hold the window asked of the automations' reads, and whether it has let it go. */
-export interface AutomationsHold {
+interface AutomationsHold {
   readonly held: AutomationFollow;
   closed: boolean;
 }
@@ -813,403 +618,8 @@ export function holdAutomations(
   };
 }
 
-/**
- * Answers the window's holds on what an agent published, and its Try again,
- * as the host does, beside whatever acts the test answers by now: each
- * agent asked of `answer` as it is first held and again on Try again, which
- * settles once its answer is laid, and laid on the document through
- * `deliver`; an answer that is a failure, or one that rejects, keeps an
- * answer the agent held. Answers with every agent asked, in order.
- */
-export function holdAgentPullRequests(
-  deliver: HostReadsHanded["deliverParts"],
-  answer: (agentId: string) => Promise<AgentPullRequestAnswerView>,
-): readonly string[] {
-  const asked: string[] = [];
-  let held: AppState[typeof LIVE_READ.PULL_REQUEST_PUBLISHED] = NO_KEYS_HELD;
-
-  const ask = async ({ agentId }: { readonly agentId: string }) => {
-    asked.push(agentId);
-
-    const landed: AgentPullRequestAnswerView = await answer(agentId).catch(() => ({
-      failure: AGENT_CALL_FAILURE.UNANSWERED,
-    }));
-
-    const was = held[agentId]?.rows;
-
-    if ("failure" in landed && was !== undefined && !("failure" in was)) return;
-    held = { ...held, [agentId]: { rows: landed } };
-    deliver({ [LIVE_READ.PULL_REQUEST_PUBLISHED]: held });
-  };
-
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [AGENT_ACT_KIND.AGENTS_PULL_REQUEST_FOLLOW]: (params) => {
-      // Note that the host lays what it read once the hold is taken, never inside it.
-      void Promise.resolve().then(() => ask(params));
-
-      return quietHold();
-    },
-    [AGENT_ACT_KIND.AGENTS_PULL_REQUEST_RETRY]: (params) => ask(params),
-  });
-
-  return asked;
-}
-
 /** The chapters of each pull request held by its repository and number, as the host holds them for the Pull request tabs. */
 export type AppRepositoryChapters = AppRepositoryPullRequestHeld<PullRequestChaptersAnswer>;
-
-/** What a test's service answers one part of a pull request named by its repository and number with, by the part, as the read it replaces did. */
-type RepositoryPartAnswerOf<Part extends PullRequestPart> =
-  AppHostReads[(typeof REPOSITORY_PULL_REQUEST_PART_READ)[Part]];
-
-/** How a test's service answers each part of a pull request named by its repository and number, by the part, for the pull request the tab names; a part it does not answer is held quietly. */
-export type RepositoryPullRequestPartAnswers = {
-  readonly [Part in PullRequestPart]?: (
-    pullRequest: RepositoryPullRequestParams,
-  ) => Promise<RepositoryPartAnswerOf<Part>>;
-};
-
-/**
- * Answers the window's holds on the parts of a pull request named by its
- * repository and number, and its Try again on one, as the host does,
- * beside whatever acts the test answers by now: each part asked of
- * `answers` as it is first held and again on Try again, which settles once
- * its answer is laid, and laid on the document through `deliver` at the
- * workspace, the repository, and the number; an answer that is a failure
- * keeps an answer the part held, but for the viewed marks, which hold every
- * answer as the host's do, and one that rejects is a failure. Answers with
- * every ask made, in order.
- */
-export function holdRepositoryPullRequestParts(
-  deliver: HostReadsHanded["deliverParts"],
-  answers: RepositoryPullRequestPartAnswers,
-): readonly RepositoryPullRequestPartParams[] {
-  const asked: RepositoryPullRequestPartParams[] = [];
-
-  let held: AppRepositoryPullRequestParts = {
-    [LIVE_READ.REPOSITORY_PULL_REQUEST]: NO_KEYS_HELD,
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS]: NO_KEYS_HELD,
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION]: NO_KEYS_HELD,
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED]: NO_KEYS_HELD,
-    [LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED]: NO_KEYS_HELD,
-    [LIVE_READ.REPOSITORY_REVIEW_OPTIONS]: NO_KEYS_HELD,
-  };
-
-  const ask = async (params: RepositoryPullRequestPartParams) => {
-    const answer = answers[params.part];
-
-    if (answer === undefined) return;
-    asked.push(params);
-    const read = REPOSITORY_PULL_REQUEST_PART_READ[params.part];
-    const { part: _part, ...pullRequest } = params;
-    const { workspaceId, repository } = pullRequest;
-    const number = String(pullRequest.number);
-
-    const landed: object = await answer(pullRequest).catch(() => ({
-      failure: AGENT_CALL_FAILURE.UNANSWERED,
-    }));
-
-    const slice: Readonly<
-      Record<string, Readonly<Record<string, Readonly<Record<string, AppHostRead<object>>>>>>
-    > = held[read];
-
-    const ofWorkspace = slice[workspaceId];
-    const ofRepository = ofWorkspace?.[repository];
-    const was = ofRepository?.[number]?.rows;
-
-    const kept =
-      params.part !== PULL_REQUEST_PART.VIEWED &&
-      "failure" in landed &&
-      was !== undefined &&
-      !("failure" in was);
-
-    if (kept) return;
-    // SAFETY: what lands for a part is that part's read (`RepositoryPartAnswerOf`), laid at its key's path.
-    held = {
-      ...held,
-      [read]: {
-        ...slice,
-        [workspaceId]: {
-          ...ofWorkspace,
-          [repository]: { ...ofRepository, [number]: { rows: landed } },
-        },
-      },
-    } as AppRepositoryPullRequestParts;
-    deliver(held);
-  };
-
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [PULL_REQUEST_ACT_KIND.PULL_REQUESTS_PART_FOLLOW]: (params) => {
-      // Note that the host lays what it read once the hold is taken, never inside it.
-      void Promise.resolve().then(() => ask(params));
-
-      return quietHold();
-    },
-    [PULL_REQUEST_ACT_KIND.PULL_REQUESTS_PART_RETRY]: (params) => ask(params),
-  });
-
-  return asked;
-}
-
-/** What a test's service answers a server's tools read with, as the act it replaces did; nothing for a read that never answers. */
-type ToolsAnswer = (
-  server: IntegrationServer,
-) => IntegrationToolsView | Promise<IntegrationToolsView> | undefined;
-
-/**
- * Answers the window's holds on each server's tools, and its Try again on
- * one, as the host does, beside whatever acts the test answers by now: each
- * server asked of `toolsOf` as it is first held and again on Try again, and
- * laid on the document through `deliver`; an answer that is no list keeps
- * what the server held, and fails one that never answered. Answers with
- * every server asked, by its name, in order.
- */
-export function holdIntegrationTools(
-  deliver: HostReadsHanded["deliverTools"],
-  toolsOf: ToolsAnswer,
-): readonly string[] {
-  const asked: string[] = [];
-  let held: AppIntegrationTools = NO_KEYS_HELD;
-
-  const ask = async (server: IntegrationServer) => {
-    const name = server.connection ?? server.provider;
-    asked.push(name);
-    const answering = toolsOf(server);
-
-    if (answering === undefined) return;
-    const answer = await Promise.resolve(answering).catch(() => undefined);
-    const was = held[name];
-
-    const read: AppHostRead<IntegrationToolsAnswer> =
-      answer !== undefined && !("failure" in answer)
-        ? { rows: answer }
-        : was?.rows !== undefined
-          ? was
-          : { failed: true };
-
-    held = { ...held, [name]: read };
-    deliver(held);
-  };
-
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [INTEGRATION_ACT_KIND.INTEGRATIONS_TOOLS_FOLLOW]: (server) => {
-      // Note that the host lays what it read once the hold is taken, never inside it.
-      void Promise.resolve().then(() => ask(server));
-
-      return quietHold();
-    },
-    [INTEGRATION_ACT_KIND.INTEGRATIONS_TOOLS_RETRY]: async (server) => {
-      const name = server.connection ?? server.provider;
-
-      if (held[name]?.failed === true) {
-        held = { ...held, [name]: UNREAD };
-        deliver(held);
-      }
-
-      await ask(server);
-    },
-  });
-
-  return asked;
-}
-
-/** What a test's service answers a workspace's repositories read with: the list whole, or that it did not answer. */
-export type RepositoriesRead =
-  | { readonly repositories: GitHubRepositoriesAnswer }
-  | { readonly failure: typeof TASK_CALL_FAILURE.UNANSWERED };
-
-/** What a test's service answers each list's read with, by the list's key; nothing for a read that never answers. */
-type RepositoriesAnswer = (
-  workspace: string,
-) => RepositoriesRead | Promise<RepositoriesRead> | undefined;
-
-type HoldRepositoryListsResult = {
-  readonly asked: readonly string[];
-  readonly again: () => Promise<void>;
-};
-
-/**
- * Answers the window's holds on each workspace's repositories, and its Try
- * again on one, as the host does, beside whatever acts the test answers by
- * now: each list asked of `listOf` by the workspace it names, or
- * `EVERY_WORKSPACE` where it names none, as it is first held, again on Try
- * again, and again with every list held as `again` asks, as the host asks
- * as a window comes forward, and laid on the document through `deliver`;
- * an answer that is no list keeps what the list held, and fails one that
- * never answered. Answers with every list asked, by its key, in order.
- */
-export function holdRepositoryLists(
-  deliver: HostReadsHanded["deliverRepositoryLists"],
-  listOf: RepositoriesAnswer,
-): HoldRepositoryListsResult {
-  const asked: string[] = [];
-  const scopes = new Map<string, { readonly workspaceId?: string }>();
-  let held: AppRepositoryLists = NO_KEYS_HELD;
-
-  const ask = async ({ workspaceId }: { readonly workspaceId?: string }) => {
-    const key = workspaceId ?? EVERY_WORKSPACE;
-    asked.push(key);
-    const answering = listOf(key);
-
-    if (answering === undefined) return;
-    const answer = await Promise.resolve(answering).catch(() => undefined);
-    const was = held[key];
-
-    const read: AppHostRead<GitHubRepositoriesAnswer> =
-      answer !== undefined && "repositories" in answer
-        ? { rows: answer.repositories }
-        : was?.rows !== undefined
-          ? was
-          : { failed: true };
-
-    held = { ...held, [key]: read };
-    deliver(held);
-  };
-
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [TASKS_ACT_KIND.TASKS_REPOSITORIES_FOLLOW]: (scope) => {
-      scopes.set(scope.workspaceId ?? EVERY_WORKSPACE, scope);
-      // Note that the host lays what it read once the hold is taken, never inside it.
-      void Promise.resolve().then(() => ask(scope));
-
-      return quietHold();
-    },
-    [TASKS_ACT_KIND.TASKS_REPOSITORIES_RETRY]: async (scope) => {
-      const key = scope.workspaceId ?? EVERY_WORKSPACE;
-
-      if (held[key]?.failed === true) {
-        held = { ...held, [key]: UNREAD };
-        deliver(held);
-      }
-
-      await ask(scope);
-    },
-  });
-
-  return {
-    asked,
-    again: async () => {
-      for (const scope of scopes.values()) await ask(scope);
-    },
-  };
-}
-
-/**
- * Answers the window's holds on a workspace's people as the host does,
- * beside whatever acts the test answers by now: where `membersOf` holds
- * them, their read laid on the document through `deliver` as they are first
- * held, and staying there once let go, as `holdPages` lays pages. Answers
- * with every workspace held, in order.
- */
-export function holdMembers(
-  deliver: HostReadsHanded["deliverMembers"],
-  membersOf: (workspaceId: string) => AppWorkspaceMembersRead | undefined,
-): readonly string[] {
-  const asked: string[] = [];
-  let held: AppWorkspaceMembers = NO_KEYS_HELD;
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [WORKSPACE_ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]: ({ workspaceId }) => {
-      asked.push(workspaceId);
-      const read = membersOf(workspaceId);
-
-      // Note that the host pushes what it read once the hold is taken, never inside it.
-      if (read !== undefined && held[workspaceId] === undefined) {
-        held = { ...held, [workspaceId]: read };
-        const laid = held;
-        void Promise.resolve().then(() => deliver(laid));
-      }
-
-      return quietHold();
-    },
-  });
-
-  return asked;
-}
-
-/**
- * Lays each workspace's people as `membersOf` holds them, as the host lays
- * them once the window holds them (`holdMembers`), over whatever document
- * and acts the test handed the window by now. Answers with every workspace
- * held, in order.
- */
-export function handMembers(
-  membersOf: (workspaceId: string) => AppWorkspaceMembersRead | undefined,
-): readonly string[] {
-  return holdMembers(handHostReads({}).deliverMembers, membersOf);
-}
-
-/**
- * Answers the window's holds on a task's or an agent's pages as the host
- * does, beside whatever acts the test answers by now: where `pagesOf` holds
- * each, its rows or that the host was refused them, laid on the document
- * through `deliver` as it is first held, and staying there once let go.
- * Answers with every hold asked for, in order.
- */
-export function holdPages(
-  deliver: HostReadsHanded["deliverPages"],
-  pagesOf: (place: PagePlace) => AppHolderPages | undefined,
-): readonly PagePlace[] {
-  const asked: PagePlace[] = [];
-  let held: AppPages = NO_PAGES;
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [TASKS_ACT_KIND.TASKS_PAGES_FOLLOW]: (place) => {
-      asked.push(place);
-      const read = pagesOf(place);
-      const kind = PAGE_OWNER.TASK;
-      const id = place.taskId;
-
-      // Note that the host pushes what it read once the hold is taken, never inside it.
-      if (read !== undefined && held[kind][id] === undefined) {
-        held = { ...held, [kind]: { ...held[kind], [id]: read } };
-        const laid = held;
-        void Promise.resolve().then(() => deliver(laid));
-      }
-
-      return quietHold();
-    },
-  });
-
-  return asked;
-}
-
-/**
- * Answers the window's holds on a task's or an agent's cloud Browser tabs
- * as the host does, beside whatever acts the test answers by now: where
- * `tabsOf` names a place's tabs, laid on the document through `deliver` as
- * it is first held, and staying there once let go. Answers with how the
- * test's host lays a place's tabs anew, as the host does when they move.
- */
-export function holdBrowserTabs(
-  deliver: HostReadsHanded["deliverBrowserTabs"],
-  tabsOf: (place: BrowserTabsPlace) => readonly AgentBrowserTab[],
-): (place: BrowserTabsPlace, tabs: readonly AgentBrowserTab[]) => void {
-  let held: AppBrowserTabs = NO_BROWSER_TABS;
-
-  const lay = (place: BrowserTabsPlace, tabs: readonly AgentBrowserTab[]) => {
-    const kind = browserTabsPlaceKind(place);
-    held = { ...held, [kind]: { ...held[kind], [browserTabsPlaceId(place)]: { rows: tabs } } };
-    deliver(held);
-  };
-
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [TASKS_ACT_KIND.TASKS_BROWSER_TABS_FOLLOW]: (place) => {
-      const tabs = tabsOf(place);
-      // Note that the host lays what it read once the hold is taken, never inside it.
-      void Promise.resolve().then(() => lay(place, tabs));
-
-      return quietHold();
-    },
-  });
-
-  return lay;
-}
 
 /** How a test's host lays one transcript anew, as the host does as its read moves, every hold the window asked, and every hold it let go, each in order. */
 export interface TranscriptsHeld {
@@ -1279,55 +689,6 @@ export function holdTranscripts(
   return { lay, asked, closed };
 }
 
-/** Lays the account's feed of every item as given over the window's document, and answers with how it is delivered again as it moves. */
-export function handInboxItems(
-  first: AppHostRead<AppInboxItems>,
-): (next: AppHostRead<AppInboxItems>) => void {
-  return handHostReads({ items: first }).deliverItems;
-}
-
-/** The id the account a test's beats are held for goes by, where the document handed names none. */
-const BEATING_ACCOUNT_ID = "user-beating";
-
-/**
- * Lays the signed-in account's hosts as the host holds them over whatever
- * document the window was handed: each device named having beat `ageMs`
- * ago, marked away where that is past fresh, as the scheduled sweep marks
- * it, beside the hosts given, which stand over them, or, where no ages are
- * given, the read failed before it ever answered. The account is given an
- * id where the document names none, since the hosts are held by it.
- */
-export function handBeats(
-  ages: Readonly<Record<string, number>> | undefined,
-  { hosts = [] }: { readonly hosts?: readonly HostLine[] } = {},
-): void {
-  const handed = fakeAppBridgeCalls().requestAppState;
-  const given = new Set(hosts.map((host) => host.id));
-
-  const beating = Object.entries(ages ?? {}).flatMap(([id, ageMs]): HostLine[] =>
-    given.has(id) ? [] : [{ id, name: id, away: ageMs > MAC_PRESENCE.FRESH_MS }],
-  );
-
-  const read: AppHostRead<AppHostsHeld> =
-    ages === undefined
-      ? { failed: true }
-      : { rows: { hosts: [...beating, ...hosts], installScriptUrl: "" } };
-
-  fakeAppBridge({
-    ...fakeAppBridgeCalls(),
-    onAppState: fakeAppBridgeCalls().onAppState ?? (() => () => undefined),
-    requestAppState: async () => {
-      const snapshot = handed === undefined ? snapshotWith({}) : await handed();
-      const { account } = snapshot;
-
-      if (account.status !== ACCOUNT_STATUS.SIGNED_IN) return snapshot;
-      const id = account.id ?? BEATING_ACCOUNT_ID;
-
-      return { ...snapshot, account: { ...account, id }, [LIVE_READ.HOSTS]: { [id]: read } };
-    },
-  });
-}
-
 /** The id the account a test's own reads are held for goes by, where the document handed names none. */
 const HELD_FOR_ACCOUNT_ID = "user-integrations";
 
@@ -1340,9 +701,6 @@ export interface IntegrationsHeld {
   /** How many Try agains the window asked. */
   readonly retries: () => number;
 }
-
-/** A read keyed by the account signed in, as a test's host holds it. */
-export type AccountReadHeld = IntegrationsHeld;
 
 /**
  * Lays the read `readOf` answers on the document under the account signed
@@ -1422,37 +780,6 @@ export function holdIntegrations(
       return quietHold();
     },
     [INTEGRATION_ACT_KIND.INTEGRATIONS_RETRY]: () => {
-      retries += 1;
-      lay();
-
-      return Promise.resolve();
-    },
-  });
-
-  return { lay, holds: () => holds, retries: () => retries };
-}
-
-/**
- * Answers the window's hold on the account's GitHub token as the host does,
- * beside whatever acts the test answers by now: the read `readOf` answers
- * laid on the document under the account signed in (`heldForAccount`), as
- * the window first asks for the document, again as Try again asks, and
- * again as `lay` asks, as the host lays a save's or a removal's answer.
- */
-export function holdGitHubToken(
-  readOf: () => AppHostRead<AppGitHubToken> | undefined,
-): AccountReadHeld {
-  let holds = 0;
-  let retries = 0;
-  const lay = heldForAccount((held) => ({ [LIVE_READ.GITHUB_TOKEN]: held }), readOf);
-  fakeActPort({
-    ...fakeActPortCalls(),
-    [ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_FOLLOW]: () => {
-      holds += 1;
-
-      return quietHold();
-    },
-    [ACCOUNT_ASK_ACT_KIND.GITHUB_TOKEN_RETRY]: () => {
       retries += 1;
       lay();
 

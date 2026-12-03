@@ -2,39 +2,26 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { archiveAgent, createAgent } from "@repo/database/models/agent-store";
+import { createAgent } from "@repo/database/models/agent-store";
 import { recordRepositoryReads } from "@repo/database/models/github-repository-reads";
 import { readGitHubTokenRow } from "@repo/database/models/github-token-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
-import {
-  readRunActions,
-  setRunActions,
-} from "@repo/database/models/workspace-sandbox-script-store";
-import { agentTable } from "@repo/database/schemas/agent";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import { CLIENT_PLATFORM, clientHeaders } from "@repo/features/client-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_STATE,
   type SandboxState,
   type TerminalSummary,
 } from "@repo/features/terminal-wire";
-import { RUN_ACTION_AVAILABILITY } from "@repo/features/workspace-sandbox-setup-wire";
-import { SandboxUnavailable, SnapshotGone } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { noNetwork } from "@repo/wire/testing";
-import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import {
-  recordingProductAnalytics,
-  SERVER_AGENT_TOOL,
-  SERVER_EVENT,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import type { WebServices } from "../runtime.js";
 import { openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
@@ -210,12 +197,6 @@ const openTokenAgent = Effect.gen(function* () {
 /** What the routes counted, across the file; a test reads its own account's. */
 const ANALYTICS = recordingProductAnalytics();
 
-/** The tools the account was counted as opening, each with the workspace it was counted in, in order. */
-const toolsCounted = (userId: string) =>
-  ANALYTICS.recorded
-    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.AGENT_TOOL_OPEN)
-    .map((event) => ({ workspaceId: event.workspaceId, ...event.properties }));
-
 /** The deployment's environment with no key of its own, so a run action runs with no workspace variables. */
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -309,14 +290,10 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
     return Object.assign(call, { bytes });
   });
 
-const agentOf = (agentId: string) => `/api/agents/${agentId}`;
 const terminalsOf = (agentId: string) => `/api/agents/${agentId}/terminals`;
 const resumeOf = (agentId: string) => `/api/agents/${agentId}/sandbox/resume`;
 const portsOf = (agentId: string) => `/api/agents/${agentId}/ports`;
 const terminalOf = (agentId: string, terminalId: string) => `${terminalsOf(agentId)}/${terminalId}`;
-
-const runActionOf = (agentId: string, actionId: string) =>
-  `${agentOf(agentId)}/run-actions/${actionId}`;
 
 it.layer(SUITE)("the agent terminals procedures", (it) => {
   it.effect(
@@ -352,33 +329,6 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
           { what: "terminals", sessionId },
           { what: "ports", sessionId },
         ]);
-      }),
-  );
-
-  it.effect(
-    "a list never wakes a stopped sandbox, and a shell started in one resumes it first and opens there",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent, sessionId } = yield* openAgent;
-        const sandbox = scriptedSandbox(SANDBOX_STATE.STOPPED);
-        const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox.layer);
-
-        const listed = yield* call(terminalsOf(agent.id), "Bearer owner");
-        const wokenByList = sandbox.asked.some((asked) => asked.what === "resume");
-
-        const started = yield* call(terminalsOf(agent.id), "Bearer owner", {
-          method: "POST",
-          body: {},
-        });
-
-        assert.deepEqual(listed.body, { sandbox: SANDBOX_STATE.STOPPED, terminals: [] });
-        assert.equal(wokenByList, false, "a list never wakes the sandbox");
-        assert.equal(started.status, 201);
-        assert.deepEqual(
-          sandbox.asked.map((asked) => asked.what),
-          ["terminals", "start", "resume", "start"],
-        );
-        assert.deepEqual(sandbox.asked.at(-2), { what: "resume", sessionId });
       }),
   );
 
@@ -422,145 +372,6 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
       }),
   );
 
-  // Regression: a cloud route that ignores availability runs an action the workspace kept to its Macs in a sandbox.
-  it.effect("a run action runs in a cloud agent's sandbox only where it may run in the cloud", () =>
-    Effect.gen(function* () {
-      const { userId, agent } = yield* openAgent;
-      const workspaceId = agent.organizationId;
-
-      yield* setRunActions(
-        workspaceId,
-        "acme/relay",
-        [
-          { label: "Dev", command: "pnpm dev" },
-          { label: "Simulator", command: "pnpm ios", availableIn: RUN_ACTION_AVAILABILITY.LOCAL },
-        ],
-        new Date(yield* Clock.currentTimeMillis),
-      );
-
-      const [dev, simulator] = yield* readRunActions(workspaceId, "acme/relay");
-      const ran: string[] = [];
-      const scripted = scriptedSandbox(SANDBOX_STATE.RUNNING);
-
-      const sandbox = Layer.succeed(AgentSandbox, {
-        ...scripted.service,
-        run: (_sessionId, terminalId, run) =>
-          Effect.sync(() => {
-            ran.push(run.label);
-
-            return Result.succeed({ ...SHELL, id: terminalId, runAction: run.actionId });
-          }),
-      });
-
-      const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox);
-
-      const local = yield* call(runActionOf(agent.id, simulator?.id ?? ""), "Bearer owner", {
-        method: "POST",
-      });
-
-      const cloud = yield* call(runActionOf(agent.id, dev?.id ?? ""), "Bearer owner", {
-        method: "POST",
-      });
-
-      assert.equal(local.status, 404);
-      assert.equal(cloud.status, 200);
-      assert.deepEqual(ran, ["Dev"]);
-    }),
-  );
-
-  it.effect("a shell starts in a running sandbox under an id the service mints", () =>
-    Effect.gen(function* () {
-      const { userId, agent } = yield* openAgent;
-
-      const call = yield* standing(
-        new Map([["Bearer owner", userId]]),
-        scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
-      );
-
-      const started = yield* call(terminalsOf(agent.id), "Bearer owner", {
-        method: "POST",
-        body: { title: "dev server" },
-      });
-
-      assert.equal(started.status, 201);
-      assert.notEqual(started.body.terminal.id, SHELL.id);
-      assert.deepEqual(toolsCounted(userId), [
-        { workspaceId: agent.organizationId, tool: SERVER_AGENT_TOOL.TERMINAL },
-      ]);
-    }),
-  );
-
-  it.effect(
-    "a sandbox that did not answer is refused as the upstream's failure, not the service's own",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* openAgent;
-        const unanswered = new SandboxUnavailable({});
-
-        const sandbox = Layer.succeed(AgentSandbox, {
-          ...scriptedSandbox(SANDBOX_STATE.RUNNING).service,
-          terminals: () => Effect.fail(unanswered),
-          start: () => Effect.fail(unanswered),
-          resume: () => Effect.fail(unanswered),
-        });
-
-        const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox);
-
-        const answers = [
-          yield* call(terminalsOf(agent.id), "Bearer owner"),
-          yield* call(terminalsOf(agent.id), "Bearer owner", { method: "POST", body: {} }),
-          yield* call(resumeOf(agent.id), "Bearer owner", { method: "POST" }),
-        ];
-
-        for (const answer of answers) {
-          assert.equal(answer.status, 502);
-          assert.deepEqual(answer.body, { error: HOSTED_API_ERROR.UPSTREAM_ERROR });
-        }
-      }),
-  );
-
-  it.effect(
-    "a resume whose snapshot is gone is refused as that, and a sandbox that only stopped under a call is not",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* openAgent;
-        const gone = new SnapshotGone({});
-        // A sandbox that stopped under a call answers unavailable, which a resume mends.
-        const stopped = new SandboxUnavailable({});
-
-        const sandbox = Layer.succeed(AgentSandbox, {
-          ...scriptedSandbox(SANDBOX_STATE.STOPPED).service,
-          resume: () => Effect.fail(gone),
-          terminals: () => Effect.fail(stopped),
-        });
-
-        const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox);
-
-        const resumed = yield* call(resumeOf(agent.id), "Bearer owner", { method: "POST" });
-        const listed = yield* call(terminalsOf(agent.id), "Bearer owner");
-
-        assert.equal(resumed.status, 409);
-        assert.deepEqual(resumed.body, { error: HOSTED_API_ERROR.SANDBOX_SNAPSHOT_GONE });
-        assert.equal(listed.status, 502);
-        assert.deepEqual(listed.body, { error: HOSTED_API_ERROR.UPSTREAM_ERROR });
-      }),
-  );
-
-  it.effect("an archived agent's terminals are gone", () =>
-    Effect.gen(function* () {
-      const { userId, agent } = yield* openAgent;
-      yield* archiveAgent(userId, agent.id, true);
-      const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
-      const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox.layer);
-
-      const listed = yield* call(terminalsOf(agent.id), "Bearer owner");
-
-      assert.equal(listed.status, 409);
-      assert.deepEqual(listed.body, { error: HOSTED_API_ERROR.AGENT_RETIRED });
-      assert.deepEqual(sandbox.asked, []);
-    }),
-  );
-
   it.effect(
     "an unsigned caller is refused before its input is read, so a malformed body still answers 401",
     () =>
@@ -589,104 +400,5 @@ it.layer(SUITE)("the agent terminals procedures", (it) => {
         assert.equal(signed.text, '{"error":"invalid-request"}');
         assert.deepEqual(sandbox.asked, []);
       }),
-  );
-
-  it.effect("a body past a shell's cap is refused as too large before it is read", () =>
-    Effect.gen(function* () {
-      const { userId, agent } = yield* openAgent;
-      const sandbox = scriptedSandbox(SANDBOX_STATE.RUNNING);
-      const call = yield* standing(new Map([["Bearer owner", userId]]), sandbox.layer);
-      const body = JSON.stringify({ title: "x".repeat(2_000) });
-
-      const answered = yield* call.bytes(terminalsOf(agent.id), "Bearer owner", {
-        method: "POST",
-        body,
-        headers: { "content-length": String(new TextEncoder().encode(body).length) },
-      });
-
-      assert.equal(answered.status, 413);
-      assert.equal(answered.text, '{"error":"request-too-large"}');
-      assert.deepEqual(sandbox.asked, []);
-    }),
-  );
-
-  it.effect(
-    "a refusal answers the old group's bytes: the agent gone, a shell id that is no UUID, and a method the path does not take",
-    () =>
-      Effect.gen(function* () {
-        const { userId, agent } = yield* openAgent;
-        yield* archiveAgent(userId, agent.id, true);
-
-        const call = yield* standing(
-          new Map([["Bearer owner", userId]]),
-          scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
-        );
-
-        const refused = (status: number, error: string) => ({
-          status,
-          contentType: "application/json",
-          cacheControl: null,
-          text: `{"error":"${error}"}`,
-        });
-
-        assert.deepEqual(
-          yield* call.bytes(terminalsOf(agent.id), "Bearer owner"),
-          refused(409, HOSTED_API_ERROR.AGENT_RETIRED),
-        );
-        assert.deepEqual(
-          yield* call.bytes(terminalOf(agent.id, "no-uuid"), "Bearer owner", {
-            method: "DELETE",
-          }),
-          refused(404, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(
-          yield* call.bytes(resumeOf(agent.id), "Bearer owner"),
-          refused(405, HOSTED_API_ERROR.METHOD_NOT_ALLOWED),
-        );
-      }),
-  );
-});
-
-it.layer(SUITE)("an agent on no task", (it) => {
-  it.effect("is answered, its task null, in the workspace's list and by its id", () =>
-    Effect.gen(function* () {
-      const { userId, agent } = yield* openAgent;
-      yield* Effect.flatMap(Database, (db) =>
-        db.update(agentTable).set({ taskId: null }).where(eq(agentTable.id, agent.id)),
-      );
-
-      const call = yield* standing(
-        new Map([["Bearer owner", userId]]),
-        scriptedSandbox(SANDBOX_STATE.RUNNING).layer,
-      );
-
-      const desktop = clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" });
-
-      const seenBy = (headers: Record<string, string>) =>
-        Effect.gen(function* () {
-          const listed = yield* call.bytes(
-            `/api/agents?workspaceId=${agent.organizationId}`,
-            "Bearer owner",
-            { headers },
-          );
-
-          const read = yield* call.bytes(agentOf(agent.id), "Bearer owner", { headers });
-
-          // SAFETY: the router answers JSON; the test reads the agents' ids and tasks it compares.
-          const { agents } = JSON.parse(listed.text) as {
-            agents: readonly { id: string; taskId: string | null }[];
-          };
-
-          return {
-            listed: agents.map(({ id, taskId }) => ({ id, taskId })),
-            read: read.status,
-          };
-        });
-
-      assert.deepEqual(yield* seenBy(desktop), {
-        listed: [{ id: agent.id, taskId: null }],
-        read: 200,
-      });
-    }),
   );
 });

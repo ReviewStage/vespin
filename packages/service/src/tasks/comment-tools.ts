@@ -328,4 +328,4 @@ export function openThreadsText(threads: readonly DescriptionCommentThread[]): r
 }
 
 /** The marker the open threads ride behind in an agent's standing context. */
-export const OPEN_THREADS_MARKER = "[open comment threads]";
+const OPEN_THREADS_MARKER = "[open comment threads]";

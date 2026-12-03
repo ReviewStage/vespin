@@ -49,6 +49,7 @@ import {
   GEMINI_CLOUD_ONLY_DETAIL,
   GEMINI_EFFORT,
   GEMINI_EVENT,
+  GEMINI_PLAN_SIGNED_OUT_DETAIL,
   GEMINI_SESSION_LOST_DETAIL,
   GEMINI_SESSION_UPDATE,
   GEMINI_SILENT_DETAIL,
@@ -99,6 +100,13 @@ const CALL_UNDER_WAY: ReadonlySet<string> = new Set(["pending", "in_progress"]);
 
 const STOP_CANCELED = "cancelled";
 
+/**
+ * How agy opens the words it writes as the agent's own when its model call
+ * failed (a provider's quota or rate refusal, a key it refused), then ends
+ * the prompt as if the agent had answered.
+ */
+const EXECUTOR_ERROR = "⚠ agent executor error:";
+
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
   REJECT_ONCE: "reject_once",
@@ -121,13 +129,24 @@ const INSTALL_TIMEOUT = Duration.minutes(5);
 
 const SETTINGS = { FOLDER: AGY_FOLDER.IN_HOME, FILE: "settings.json" } as const;
 
-const GEMINI_LOGIN = { API_KEY: "api_key" } as const;
+const GEMINI_LOGIN = { API_KEY: "api_key", PLAN: "plan" } as const;
 
 type GeminiLogin = (typeof GEMINI_LOGIN)[keyof typeof GEMINI_LOGIN];
 
+type Login =
+  | { readonly kind: typeof GEMINI_LOGIN.API_KEY; readonly apiKey: string }
+  | { readonly kind: typeof GEMINI_LOGIN.PLAN };
+
+const PROVIDER_SETTING = "modelProvider";
+
 const LOGIN_SETTINGS: Record<GeminiLogin, Record<string, string>> = {
-  [GEMINI_LOGIN.API_KEY]: { modelProvider: "gemini" },
+  [GEMINI_LOGIN.API_KEY]: { [PROVIDER_SETTING]: "gemini" },
+  [GEMINI_LOGIN.PLAN]: {},
 };
+
+const PLAN_SIGNED_OUT = /Authentication required|invalid_grant|Token has been expired or revoked/i;
+
+const PLAN_AGY_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true" } as const;
 
 const WITHHELD_FROM_AGY = [
   RUNNER_ENV.BEARER,
@@ -181,6 +200,7 @@ const HeardUpdateSchema = Schema.Struct({
   sessionUpdate: Schema.String,
   toolCallId: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  content: Schema.optionalKey(Schema.Struct({ text: Schema.optionalKey(Schema.String) })),
 });
 
 const decodeSettings = Schema.decodeUnknownOption(
@@ -197,6 +217,8 @@ const decodeHeardUpdate = Schema.decodeUnknownOption(HeardUpdateSchema);
 interface Heard {
   at: number;
   readonly calls: Set<string>;
+  /** The agent's words in this prompt so far, read for agy's own executor error. */
+  said: string;
 }
 
 interface Prompt {
@@ -325,7 +347,7 @@ function withInstructions(instructions: string, text: string): string {
 
 function agyEnvironment(
   env: Readonly<Record<string, string | undefined>>,
-  apiKey: string,
+  login: Login,
   bashEnv: string,
 ) {
   const withheld = Object.fromEntries(WITHHELD_FROM_AGY.map((name) => [name, undefined]));
@@ -335,7 +357,8 @@ function agyEnvironment(
     ...withheld,
     ...toolEnvOf(env),
     ...AGY_ENV,
-    [RUNNER_ENV.GEMINI_API_KEY]: apiKey,
+    ...(login.kind === GEMINI_LOGIN.PLAN ? PLAN_AGY_ENV : undefined),
+    [RUNNER_ENV.GEMINI_API_KEY]: login.kind === GEMINI_LOGIN.API_KEY ? login.apiKey : undefined,
     [BASH_ENV]: bashEnv,
   };
 }
@@ -353,9 +376,14 @@ function writeSettings(home: string, login: GeminiLogin): void {
   const path = join(folder, SETTINGS.FILE);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
 
-  const kept = existsSync(path)
+  const read = existsSync(path)
     ? Option.getOrUndefined(decodeSettings(readFileSync(path, "utf8")))
     : undefined;
+
+  const kept =
+    login === GEMINI_LOGIN.PLAN && read !== undefined
+      ? Object.fromEntries(Object.entries(read).filter(([name]) => name !== PROVIDER_SETTING))
+      : read;
 
   writeFileSync(path, `${JSON.stringify({ ...kept, ...LOGIN_SETTINGS[login] }, null, 2)}\n`, {
     mode: 0o600,
@@ -384,7 +412,7 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   const read = decodeHeardUpdate(update);
 
   if (Option.isNone(read)) return;
-  const { sessionUpdate, toolCallId, status } = read.value;
+  const { sessionUpdate, toolCallId, status, content } = read.value;
 
   if (
     sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK ||
@@ -392,6 +420,8 @@ function hear(heard: Heard, update: Schema.Json, now: number) {
   ) {
     heard.calls.clear();
   }
+
+  if (sessionUpdate === UPDATE.AGENT_MESSAGE_CHUNK) heard.said += content?.text ?? "";
 
   const isCall = sessionUpdate === UPDATE.TOOL_CALL || sessionUpdate === UPDATE.TOOL_CALL_UPDATE;
 
@@ -529,12 +559,28 @@ const applyModel = Effect.fn("agent-runner/gemini/applyModel")(function* (launch
   launch.modelId = modelId;
 });
 
+/**
+ * The error agy wrote in the agent's place, where it is the whole of the
+ * agent's words in the prompt; none where the agent said anything of its
+ * own, so a reply quoting such an error (explaining a 429, say) is never
+ * read as one, and a working key is never marked refused. Note that agy
+ * ends such a prompt as answered, so the turn would settle with the refusal
+ * as the agent's reply, and the service, which reads a provider's refusal
+ * off a failed end (`gemini-moments.ts`), would never see it.
+ */
+function executorErrorOf(said: string): string | undefined {
+  const words = said.trim();
+
+  return words.startsWith(EXECUTOR_ERROR) ? words : undefined;
+}
+
 const follow = Effect.fn("agent-runner/gemini/follow")(function* (
   launch: GeminiLaunch,
   prompt: Prompt,
   content: readonly Schema.Json[],
 ) {
   const { agent, sessionId, context, signals } = launch;
+  const { heard } = prompt;
 
   const answered = agent.request(ACP.PROMPT, { sessionId, prompt: [...content] }, undefined).pipe(
     Effect.matchEffect({
@@ -551,6 +597,8 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
         }
 
         const { stopReason, usage } = read.value;
+        // Note that a canceled prompt's words are let be, since the stop is the member's.
+        const refused = stopReason === STOP_CANCELED ? undefined : executorErrorOf(heard.said);
 
         return context.sink
           .emit({
@@ -561,7 +609,7 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
             ...(prompt.compact ? { compact: true } : undefined),
           })
           .pipe(
-            Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: undefined }),
+            Effect.as<Signal>({ kind: SIGNAL.PROMPT_ENDED, prompt, stopReason, error: refused }),
           );
       },
       onFailure: (failure) =>
@@ -617,7 +665,8 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
 
   launch.instructionsDue = compact;
   launch.conversed = true;
-  const prompt: Prompt = { heard: { at: yield* monotonicMillis, calls: new Set() }, compact };
+  const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
+  const prompt: Prompt = { heard, compact };
   launch.seen.heard = prompt.heard;
   launch.state = { kind: LAUNCH_STATE.PROMPT, prompt, stopping: false };
   yield* follow(launch, prompt, [{ type: "text", text }, ...pictures]);
@@ -992,7 +1041,7 @@ function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue
 
 const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   context: LaunchContext<GeminiConfig>,
-  apiKey: string,
+  login: Login,
   home: string,
   approvals: Approvals,
 ) {
@@ -1038,7 +1087,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const executable = yield* installAgy(env);
 
       yield* Effect.try({
-        try: () => writeSettings(home, GEMINI_LOGIN.API_KEY),
+        try: () => writeSettings(home, login.kind),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's settings could not be written: ${detailOf(cause)}` }),
       });
@@ -1054,7 +1103,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       );
 
       const agent = yield* spawnAcpAgent(
-        { executable, args: AGY_ARGS, cwd: config.cwd, env: agyEnvironment(env, apiKey, bashEnv) },
+        { executable, args: AGY_ARGS, cwd: config.cwd, env: agyEnvironment(env, login, bashEnv) },
         {
           onNotification: ({ method, message }) => takeNotification(seen, method, message),
           onRequest: (request) =>
@@ -1187,19 +1236,26 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
 export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
   context: LaunchContext<GeminiConfig>,
 ) {
-  const { env } = context;
+  const { env, config } = context;
 
   if (runsOnHost(env)) return ended(RUNNER_END.FAILED, GEMINI_CLOUD_ONLY_DETAIL);
   const apiKey = env[RUNNER_ENV.GEMINI_API_KEY];
 
-  if (apiKey === undefined || apiKey === "") return ended(RUNNER_END.FAILED, NO_KEY);
+  const login: Login | undefined =
+    config.plan === true
+      ? { kind: GEMINI_LOGIN.PLAN }
+      : apiKey === undefined || apiKey === ""
+        ? undefined
+        : { kind: GEMINI_LOGIN.API_KEY, apiKey };
+
+  if (login === undefined) return ended(RUNNER_END.FAILED, NO_KEY);
   const home = env.HOME;
 
   if (home === undefined || home === "") return ended(RUNNER_END.FAILED, NO_HOME);
   const approvals = yield* openApprovals(context.sink);
 
   const outcome = yield* Effect.gen(function* () {
-    const opened = yield* openLaunch(context, apiKey, home, approvals).pipe(Effect.result);
+    const opened = yield* openLaunch(context, login, home, approvals).pipe(Effect.result);
 
     if (Result.isFailure(opened)) return ended(RUNNER_END.FAILED, opened.failure.detail);
     const done = yield* control(opened.success);
@@ -1209,5 +1265,9 @@ export const runGemini = Effect.fn("agent-runner/runGemini")(function* (
 
   yield* denyWaiting(approvals, APPROVAL_BY.ENDED);
 
-  return outcome;
+  return login.kind === GEMINI_LOGIN.PLAN &&
+    outcome.end === RUNNER_END.FAILED &&
+    PLAN_SIGNED_OUT.test(outcome.failure)
+    ? { ...outcome, failure: GEMINI_PLAN_SIGNED_OUT_DETAIL }
+    : outcome;
 });

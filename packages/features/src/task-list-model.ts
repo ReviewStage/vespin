@@ -134,7 +134,7 @@ export function tasksHeadOf(
 }
 
 /** The statuses the list shows: the work to do and under way, the backlog and the settled left out. */
-export const SHOWN_STATUSES: readonly TaskStatus[] = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
+const SHOWN_STATUSES: readonly TaskStatus[] = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS];
 
 export const DEFAULT_TASK_LIST_VIEW: TaskListView = {
   grouping: TASK_GROUPING.REPOSITORY,
@@ -240,7 +240,7 @@ function nameOf(repository: string): string {
  * nothing here sorts a task, because the sidebar regroups on every delivery
  * and a sort of every task by its time is what that cost.
  */
-export function repositoryGroups(ordered: readonly TaskSummary[]): readonly RepositoryGroup[] {
+function repositoryGroups(ordered: readonly TaskSummary[]): readonly RepositoryGroup[] {
   const groups = [...grouped(ordered, (task) => task.repository)].map(([repository, members]) => ({
     repository,
     tasks: members,
@@ -357,14 +357,6 @@ function taskInStatuses(task: TaskSummary, statuses: readonly TaskStatus[]): boo
   const status = task.status;
 
   return status === undefined || statuses.includes(status);
-}
-
-/** The tasks the view draws by status (`taskInStatuses`). */
-export function tasksInStatuses(
-  tasks: readonly TaskSummary[],
-  statuses: readonly TaskStatus[],
-): readonly TaskSummary[] {
-  return tasks.filter((task) => taskInStatuses(task, statuses));
 }
 
 /** Whether Following and Tasks draw a task on their own: one of a status they show (`SHOWN_STATUSES`), or one with no status to leave it out by. */

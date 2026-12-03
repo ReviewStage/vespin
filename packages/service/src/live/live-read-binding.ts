@@ -3,8 +3,7 @@
  *
  * A read is declared once in features, which can name no table, and bound
  * once here, in its own file under `reads/`, which holds its statements and
- * its binding and nothing else. The registry (`../sync/live-queries.ts`)
- * holds every binding, and one handler answers every bound read
+ * its binding and nothing else. One handler answers every bound read
  * (`answerBoundRead`, `live-procedures.ts`): the caller admitted, the params
  * bound, the parts sealed as the read's mode answers them, and the fields
  * beside them read.
@@ -39,9 +38,11 @@
  * write the reader's topics reach moved, and the narrowed read no longer
  * finds, is answered gone. A write to one of its `whole`
  * tables that names the reader's account, what admits it to the rows,
- * answers it whole, as a reader too far behind is; one that names no sync
+ * answers it whole, as a write its `lost` statement finds took that away
+ * does, and as a reader too far behind is; one that names no sync
  * id is answered as a snapshot's reader is. Every table such a read reads
- * is logged. Where it binds pages (`page`), a whole answer to a build that
+ * is logged, but one it names unlogged (`unlogged`), whose writes no window
+ * would take. Where it binds pages (`page`), a whole answer to a build that
  * reads them comes a few parents at a time, newest first (`./live-pages.ts`).
  *
  * Each part's statement is built through `liveRowsStatement`, whose
@@ -60,6 +61,7 @@ import {
   liveStatementOf,
 } from "@repo/database/core/live-statement";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import type { TopicKind } from "@repo/database/sync/notification";
 import type { SyncTable } from "@repo/database/sync/sync-table";
 import {
   type AnyLiveRead,
@@ -69,7 +71,7 @@ import {
   type LiveReadParams,
   ORDER,
 } from "@repo/features/live-read";
-import type { SealedLiveQueryWire } from "@repo/features/live-wire";
+import { LIVE_POLL, type SealedLiveQueryWire } from "@repo/features/live-wire";
 import {
   asc,
   type Column,
@@ -257,14 +259,21 @@ interface LiveCursorBinding<Read extends AnyLiveRead> {
   ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
 }
 
-/** A table whose moved rows name a part's own rows: the part's own table, or another with the column its log rows name the part's key under. */
-type OwnSource = SyncTable | { readonly table: SyncTable; readonly column: PgColumn };
+/**
+ * A table whose moved rows name a part's own rows: the part's own table,
+ * another with the column its log rows name the part's key under, or
+ * another with the topic kind its rows name the part's key under, such as a
+ * membership's account.
+ */
+type OwnSource =
+  | SyncTable
+  | { readonly table: SyncTable; readonly column: PgColumn }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
 
-/** A table whose moved rows name a part's own rows, with the column of its log rows that names them. */
-interface OwnKeyed {
-  readonly table: SyncTable;
-  readonly column: string;
-}
+/** A table whose moved rows name a part's own rows, with the column of its log rows, or the topic kind of their topics, that names them. */
+type OwnKeyed =
+  | { readonly table: SyncTable; readonly column: string }
+  | { readonly table: SyncTable; readonly topic: TopicKind };
 
 /** A part's own rows as a delta read answers them gone: the key its rows are named by, and the tables whose moved rows name them. */
 interface OwnPart {
@@ -278,6 +287,13 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
   readonly whole: readonly SyncTable[];
   /** The tables whose moved rows are taken whatever topics they name, since they name none of a reader's; their keys only narrow statements that keep their own rule of who reads them. */
   readonly anyTopic: readonly SyncTable[];
+  /**
+   * The tables it reads that the log does not see, each named on no topic
+   * the read is woken on, so no window would take its writes even were they
+   * logged: a write to one shows only in a whole answer, as such a write
+   * shows a snapshot's reader only at its hold's end. None where left out.
+   */
+  readonly unlogged?: readonly SyncTable[];
   /** The topics a moved row must name to be taken, where they are wider than those the read is woken on; those where left out. */
   reach?(params: LiveReadParams<Read>): LiveTopics;
   /**
@@ -298,6 +314,14 @@ interface LiveDeltaBinding<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     moved: SyncMoved,
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  /**
+   * Where what moved can take the reader's admission to the rows away with
+   * no row of a `whole` table naming its account, such as the task a read
+   * is of, whose access is its own: a statement selecting, as `id`, a row
+   * that says it did, which answers the read whole; none where nothing
+   * moved that could.
+   */
+  lost?(params: LiveReadParams<Read>, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
   /** The read's statements, each narrowed to the rows what moved could move. */
   statements(params: LiveReadParams<Read>, moved: SyncMoved): PartStatements<Read>;
   /** How its whole answer comes in pages to a build that reads them (`./live-pages.ts`); in one answer where left out. */
@@ -355,6 +379,7 @@ interface BoundDelta<Read extends AnyLiveRead> {
     params: LiveReadParams<Read>,
     moved: SyncMoved,
   ): Readonly<Partial<Record<PartOf<Read>, Option.Option<LiveStatement>>>>;
+  lost?(params: LiveReadParams<Read>, moved: SyncMoved): Option.Option<LiveStatement> | undefined;
   statements(
     params: LiveReadParams<Read>,
     moved: SyncMoved,
@@ -385,30 +410,6 @@ export interface BoundLiveRead<
   readonly delta?: BoundDelta<Read>;
 }
 
-/** Any bound read, as the registry holds it and its tests read it: what Sync wakes it on and its statements, whatever its declaration names. */
-export interface AnyBoundRead {
-  readonly declaration: AnyLiveRead;
-  readonly name: LiveReadName;
-  readonly params: readonly string[];
-  readonly reads: readonly SyncTable[];
-  topics(params: Readonly<Record<string, string>>): LiveTopics;
-  statements(
-    params: Readonly<Record<string, string>>,
-    past?: string,
-  ): Option.Option<Readonly<Record<string, LiveStatement>>>;
-  readonly cursor?: {
-    standing(
-      params: Readonly<Record<string, string>>,
-    ): Effect.Effect<LiveCursorStanding, StoreFailure, DatabaseServices>;
-  };
-  readonly delta?: {
-    statements(
-      params: Readonly<Record<string, string>>,
-      moved: SyncMoved,
-    ): Option.Option<Readonly<Record<string, LiveStatement>>>;
-  };
-}
-
 /** Every part's statement built, or none where one can't be. */
 function allBuilt<Read extends AnyLiveRead>(
   statements: PartStatements<Read>,
@@ -435,6 +436,16 @@ function ownParts<Read extends AnyLiveRead>(
     const sources: readonly OwnSource[] = Array.isArray(named) ? named : [named as OwnSource];
 
     const keyed = sources.map((source): OwnKeyed => {
+      if ("topic" in source) {
+        if (!source.table.topics.some((topic) => topic.kind === source.topic)) {
+          throw new Error(
+            `the live read ${read.name}'s ${part} is keyed by ${source.topic}, which ${source.table.name}'s rows name no topic of`,
+          );
+        }
+
+        return source;
+      }
+
       const table = "table" in source ? source.table : source;
       const column = "table" in source ? source.column.name : key;
 
@@ -458,9 +469,10 @@ function ownParts<Read extends AnyLiveRead>(
  * Sync wakes under the declaration's name, params, and mode. Fails where it
  * reads no table, since nothing could wake it, where its mode and its
  * cursor or delta binding disagree, where it serves a param it binds
- * nowhere, and where it answers deltas but reads a table the log does not
+ * nowhere, where it answers deltas but reads a table the log does not
  * see, since a write to one the log never saw would move a row no delta
- * carries.
+ * carries, and where it names a param under the key a delta reader asks
+ * its sync id by, or, where its whole answer comes in pages, its page by.
  */
 export function bindLiveRead<
   Read extends AnyLiveRead & { readonly name: LiveReadName },
@@ -474,12 +486,24 @@ export function bindLiveRead<
 
   if ((binding.delta !== undefined) !== (read.mode === LIVE_MODE.DELTA))
     throw new Error(`the live read ${read.name} answers deltas only in delta mode`);
-  const unlogged = binding.reads.find((table) => table.log === undefined);
+
+  const unlogged = binding.reads.find(
+    (table) => table.log === undefined && !(binding.delta?.unlogged ?? []).includes(table),
+  );
 
   if (binding.delta !== undefined && unlogged !== undefined) {
     throw new Error(
       `the live read ${read.name} answers deltas but reads ${unlogged.name}, which no log row records`,
     );
+  }
+
+  const asks = (key: string) => Object.hasOwn(read.params, key);
+
+  if (
+    binding.delta !== undefined &&
+    (asks(LIVE_POLL.SYNC) || (binding.delta.page !== undefined && asks(LIVE_POLL.PAGE)))
+  ) {
+    throw new Error(`the live read ${read.name} names a param its delta answers are asked by`);
   }
 
   const served = Object.values(read.params).includes(LIVE_PARAM.SERVED);
@@ -501,7 +525,7 @@ export function bindLiveRead<
 /** A delta read's binding as the procedures read it: its own parts keyed, and its statements, a page's among them, each built or none. */
 function boundDelta<Read extends AnyLiveRead>(
   read: Read,
-  { page, statements, own, ...delta }: LiveDeltaBinding<Read>,
+  { page, statements, own, unlogged: _unlogged, ...delta }: LiveDeltaBinding<Read>,
 ): BoundDelta<Read> {
   return {
     ...delta,
@@ -517,18 +541,4 @@ function boundDelta<Read extends AnyLiveRead>(
           },
         }),
   };
-}
-
-/** The bound reads by the name each answers. Fails where two bind one read. */
-export function liveReadRegistry(
-  reads: readonly AnyBoundRead[],
-): ReadonlyMap<LiveReadName, AnyBoundRead> {
-  const registry = new Map<LiveReadName, AnyBoundRead>();
-
-  for (const read of reads) {
-    if (registry.has(read.name)) throw new Error(`the live read ${read.name} is bound twice`);
-    registry.set(read.name, read);
-  }
-
-  return registry;
 }

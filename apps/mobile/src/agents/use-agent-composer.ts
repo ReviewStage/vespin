@@ -67,6 +67,7 @@ import { usePillField } from "../use-pill-field.js";
 import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
+import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
 
@@ -189,7 +190,7 @@ export function useAgentComposer(
   transcript: AppTranscript | undefined,
   status: AgentStatus | undefined,
   onMessage?: (taken: Promise<boolean>) => void,
-  suggested?: SuggestedSend | undefined,
+  offered?: SuggestedSend | undefined,
   thread?: string | undefined,
 ): AgentComposer {
   const acts = useHostActs();
@@ -218,10 +219,15 @@ export function useAgentComposer(
     );
   }, [agentId, thread, ownWords, laidFor]);
 
-  if (suggested !== undefined && suggested.key !== laidFor) {
-    setLaidFor(suggested.key);
-    setWords((typed) => suggestedWords(typed, suggested.words));
+  if (offered !== undefined && offered.key !== laidFor) {
+    setLaidFor(offered.key);
+    setWords((typed) => suggestedWords(typed, offered.words));
   }
+
+  const [droppedSuggestion, dropSuggestion] = useState<string | undefined>(undefined);
+
+  const suggested =
+    offered !== undefined && offered.key !== droppedSuggestion ? offered : undefined;
 
   const [suggestionOut, setSuggestionOut] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -367,7 +373,13 @@ export function useAgentComposer(
       setSuggestionOut(true);
       write(() => suggested.send(text, attachments?.attachments ?? []), {
         ...saying,
-        refused: (result) => ("failure" in result ? result.failure.text : undefined),
+        refused: (result) => {
+          if (!("failure" in result)) return undefined;
+
+          if (suggestionGone(result)) dropSuggestion(suggested.key);
+
+          return result.failure.text;
+        },
         unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
       }).then(() => {
         setSuggestionOut(false);

@@ -82,7 +82,7 @@ export const BROWSER_TOOL = {
   inputSchema: BROWSER_INPUT,
 } as const;
 
-export const BROWSER_TOOL_STATUS = {
+const BROWSER_TOOL_STATUS = {
   RAN: "ran",
   NOT_RUN: "not-run",
 } as const;

@@ -6,6 +6,8 @@ import {
   automationFollowSchema,
   automationIdParamsSchema,
   automationRunParamsSchema,
+  automationRunsOlderParamsSchema,
+  automationRunsOlderViewSchema,
   automationRunViewSchema,
   automationViewSchema,
 } from "@repo/features/automation-view";
@@ -55,6 +57,14 @@ export const AUTOMATION_ACTS = declaredActs({
     refusal: "Could not make a new webhook secret on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  AUTOMATIONS_RUNS_OLDER: hostAct({
+    input: automationRunsOlderParamsSchema,
+    output: automationRunsOlderViewSchema,
+    refusal: "Could not read the automation's earlier runs on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
 });

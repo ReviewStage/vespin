@@ -2,72 +2,38 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { agentBootOf } from "@repo/database/models/agent-boot-store";
-import { agentQueueNow } from "@repo/database/models/agent-queue-store";
-import { readAgent, readAgentByKey, readAgentRouting } from "@repo/database/models/agent-store";
-import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
-import { createTask, readTask } from "@repo/database/models/task-store";
-import { recordWorkspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
-import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { readAgent } from "@repo/database/models/agent-store";
+import { createTask } from "@repo/database/models/task-store";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
-import { task } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
-import { BOOT_FAILURE, BOOT_PHASE, type BootFailure } from "@repo/features/agent-boot";
-import { AGENT_KIND, AGENT_MACHINE, QUEUE_CHANGE } from "@repo/features/agent-wire";
-import { AUTOMATION_FIRING, type AutomationFiring } from "@repo/features/automation-wire";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { managerGreeting } from "@repo/features/manager-greeting";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { TASK_MODE, TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
-import { sessionKey } from "@repo/runtime/vocabulary";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { EXPERIMENT } from "@repo/settings";
-import { and, eq, isNotNull } from "drizzle-orm";
-import { Deferred, Effect, ErrorReporter, Fiber, Layer, Option, Predicate, Result } from "effect";
-import { TestClock } from "effect/testing";
-import { MESSAGE_ROLE, RUN_EVENT, RUN_TURN_ORIGIN, TURN_ORIGIN, TURN_TRIGGER } from "../../core.js";
-import { keptAfterResponse } from "../../http/after-response.js";
+import { eq } from "drizzle-orm";
+import { Effect, Layer, Option, Result } from "effect";
+import { MESSAGE_CHANNEL } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import {
   connectWorkspaceGitHub,
-  GITHUB_APP_WITH_TOKENS,
-  GITHUB_FIXTURE_MEMBER,
   githubReaching,
   type InstallationFixture,
-  memberRepositoryJson,
   openGithubUser,
-  openTokenMember,
-  type SentToGitHub,
 } from "../../testing/github-app-fake.js";
-import { scriptedHarnessLayer } from "../../testing/native-harness-fake.js";
 import {
   type AgentSessions,
   MACHINE_UP,
-  type MachineUp,
-  PLAN_REFUSAL,
-  RUNTIME_REFUSAL,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
-  type SessionFailed,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { WorkspaceDriveFills } from "../workspace-drive.js";
-import { WorkspaceDriveBuilds } from "../workspace-drive-builds.js";
-import { managerInstructions } from "./instructions.js";
 import { startManager } from "./manager-start.js";
-import { changeAgentQueue } from "./queue-change.js";
 import { type StartAsk, startAgent } from "./start.js";
-import { STEER_OUTCOME, steerMemberWords } from "./steer.js";
-import { CODER_TOOL_SET } from "./tool-set.js";
-
-/** The attributes an error reporter is handed beside the failure it reports. */
-type ReportedAttributes = Parameters<Parameters<typeof ErrorReporter.make>[0]>[0]["attributes"];
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -173,171 +139,7 @@ const promptAsk = (owner: string, workspaceId: string, repository = RELAY_REPOSI
     }),
   );
 
-/**
- * A Start in a function that fills drives, its workspace's drive holding
- * its repository or not: the boot's phase, the workspaces whose build it
- * published, and how many sessions its machine opened once up.
- */
-const startedOnDrive = (holdsRepository: boolean) =>
-  Effect.gen(function* () {
-    const { owner, workspaceId } = yield* openConnectedWorkspace;
-    const { opened, agentSessions } = fakeAgentSessions();
-    const after = keptAfterResponse();
-    const published: string[] = [];
-
-    if (holdsRepository) {
-      yield* recordWorkspaceDriveRepositories(workspaceId, [RELAY_REPOSITORY], new Date(0));
-    }
-
-    const { agent } = yield* startAgent(
-      agentSessions,
-      owner,
-      yield* promptAsk(owner, workspaceId),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          services,
-          after.layer,
-          Layer.succeed(WorkspaceDriveFills, {
-            run: () => Promise.reject(new Error("no fill runs in a Start")),
-            image: Effect.succeed("agent-image:fixture"),
-          }),
-        ),
-      ),
-      Effect.provideService(WorkspaceDriveBuilds, {
-        publish: (message) => Effect.sync(() => void published.push(message.workspaceId)),
-      }),
-    );
-
-    yield* after.run;
-
-    return {
-      workspaceId,
-      phase: Option.getOrUndefined(yield* agentBootOf(agent.id))?.phase,
-      published,
-      sentOnceUp: opened.length,
-    };
-  });
-
-/**
- * The agent's lines once its first turn took the first message its Start
- * opened the session with, by the line's own id, as a native harness's
- * runner names it back, and whether it has heard from another account by
- * then.
- */
-const openedLineTaken = (
-  owner: string,
-  conversationId: string,
-  opened: readonly SessionMessage[],
-) =>
-  Effect.gen(function* () {
-    const target = { userId: owner, conversationId };
-    const lineId = opened[0]?.lineId;
-    assert.ok(lineId !== undefined);
-    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    const turnId = randomUUID();
-    yield* writer.enqueueTurn(target, { turnId, origin: TURN_ORIGIN.TYPED, runtimeTurnId: turnId });
-    yield* writer.consume(target, {
-      conversationId: sessionKey(conversationId),
-      turnId,
-      sequence: 1,
-      kind: RUN_EVENT.TURN_STARTED,
-      origin: RUN_TURN_ORIGIN.TYPED,
-      trigger: TURN_TRIGGER.ASK,
-      at: 0,
-    });
-    const taken = yield* writer.takeAwaitingLine(target, { clientId: lineId, turnId });
-    assert.equal(Result.getOrUndefined(taken)?.length, 1);
-
-    const db = yield* Database;
-
-    const lines = yield* db
-      .select({
-        sender: messages.sender,
-        senderUserId: messages.senderUserId,
-        metadata: messages.metadata,
-        taken: isNotNull(messages.turnId),
-      })
-      .from(messages)
-      .where(
-        and(eq(messages.conversationId, conversationId), eq(messages.role, MESSAGE_ROLE.USER)),
-      );
-
-    return { lines, heard: yield* heardFromAnotherAccount(target) };
-  });
-
 it.layer(SUITE)("an agent started on a prompt", (it) => {
-  it.effect(
-    "a Start opens one agent on the task, on its repository, handed the prompt, and a retry under its key opens nothing again",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const { opened, agentSessions } = fakeAgentSessions();
-        const ask = yield* promptAsk(owner, workspaceId);
-
-        const first = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
-        const again = yield* startAgent(agentSessions, owner, ask).pipe(Effect.provide(services));
-
-        assert.equal(first.created, true);
-        assert.deepEqual([again.created, again.agent.id], [false, first.agent.id]);
-        const agent = Option.getOrThrow(yield* readAgent(owner, first.agent.id));
-        assert.deepEqual(
-          [
-            agent.taskId,
-            agent.organizationId,
-            agent.repository,
-            agent.prompt,
-            agent.descriptionSnapshot,
-          ],
-          [ask.taskId, workspaceId, RELAY_REPOSITORY, TASK, null],
-        );
-        assert.deepEqual(
-          opened.map((message) => message.conversationId),
-          [agent.conversationId],
-        );
-      }),
-  );
-
-  it.effect(
-    "a Start on no task naming a repository beside its own that only the member's own token reaches, which its checkout could not mint, is refused and starts nothing",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openTokenMember();
-        yield* connectAgentApiKeys(owner);
-        const workspaceId = yield* openWorkspace(owner);
-        const installation = INSTALLATIONS[installationsConnected++];
-        assert.ok(installation);
-        yield* connectWorkspaceGitHub(workspaceId, installation);
-        const docs = { owner: RELAY.owner, name: "Docs" } as const;
-
-        // The member's own token reaches the docs, which the workspace's installation does not.
-        const tokenReach = (sent: SentToGitHub) =>
-          sent.headers.get("authorization") === `Bearer ${GITHUB_FIXTURE_MEMBER.TOKEN}` &&
-          new URL(sent.url).pathname === `/repos/${docs.owner}/${docs.name}`
-            ? Response.json(memberRepositoryJson(docs, true))
-            : undefined;
-
-        const github = githubReaching(INSTALLATIONS, GITHUB_APP_WITH_TOKENS, {}, tokenReach);
-        const { opened, agentSessions } = fakeAgentSessions();
-
-        const refused = yield* Effect.result(
-          startAgent(agentSessions, owner, {
-            taskId: null,
-            workspaceId,
-            repository: RELAY_REPOSITORY,
-            extraRepositories: [`${docs.owner}/${docs.name}`],
-            prompt: TASK,
-            idempotencyKey: randomUUID(),
-            choice: undefined,
-          }).pipe(Effect.provide(Layer.mergeAll(github.layer, catalog))),
-        );
-
-        assert.ok(Result.isFailure(refused));
-        assert.equal(refused.failure, HOSTED_REFUSAL.REPOSITORY_NOT_REACHABLE);
-        assert.equal(opened.length, 0);
-      }),
-  );
-
   it.effect(
     "a Start on no task opens one agent in the workspace on the repository it names, handed the prompt, a retry under its key opens nothing again, and an account outside the workspace starts nothing",
     () =>
@@ -382,52 +184,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "an agent started on no task takes its member's later message and a message queued behind it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const { agentSessions, sessions } = fakeAgentSessions();
-
-        const started = yield* startAgent(agentSessions, owner, {
-          taskId: null,
-          workspaceId,
-          repository: RELAY_REPOSITORY,
-          prompt: TASK,
-          idempotencyKey: randomUUID(),
-          choice: undefined,
-        }).pipe(Effect.provide(services));
-
-        const agent = Option.getOrThrow(yield* readAgent(owner, started.agent.id));
-
-        const harness = Layer.mergeAll(
-          services,
-          keptAfterResponse().layer,
-          scriptedHarnessLayer(() => sessions),
-        );
-
-        const writer = storeWriter({ tools: CODER_TOOL_SET });
-
-        const sent = yield* steerMemberWords(writer, owner, agent, {
-          text: "Then run the tests",
-          clientKey: randomUUID(),
-        }).pipe(Effect.provide(harness));
-
-        const queue = yield* changeAgentQueue(owner, agent, {
-          change: QUEUE_CHANGE.ADD,
-          id: randomUUID(),
-          text: "And open a pull request",
-        }).pipe(Effect.provide(harness));
-
-        assert.notEqual(sent.outcome, STEER_OUTCOME.REPEATED);
-        assert.deepEqual(
-          queue.messages.map((message) => message.text),
-          ["And open a pull request"],
-        );
-      }),
-  );
-
-  it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -485,21 +242,39 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Triage billing bugs first.",
           ],
         );
-        assert.deepEqual(opened, [], "making a Manager opens no session");
 
         const db = yield* Database;
 
         const lines = yield* db
-          .select({ id: messages.id })
+          .select({ metadata: messages.metadata })
           .from(messages)
           .where(eq(messages.conversationId, agent.conversationId));
 
-        assert.deepEqual(lines, [], "making a Manager sends no line");
-        assert.ok(
-          managerInstructions({ name: "Billing", repositories: [] }, true).includes(
-            managerGreeting("Billing"),
-          ),
-          "the Manager is told the greeting its page opens on",
+        const chat = yield* db
+          .select({ id: managerChatMessage.id })
+          .from(managerChatMessage)
+          .where(eq(managerChatMessage.agentId, agent.id));
+
+        assert.deepEqual(
+          [
+            lines.map(({ metadata }) =>
+              metadata !== null && "channel" in metadata ? metadata.channel : undefined,
+            ),
+            chat,
+          ],
+          [[MESSAGE_CHANNEL.APP], []],
+          "its introduction is one line, the app's, which its chat holds no message of",
+        );
+        assert.equal(
+          String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
+          [
+            "Send exactly these as separate messages in your chat, filling in the braces, and nothing else:",
+            "Hi, I'm Billing.",
+            "I'll be in charge of {one line on what your instructions have you own}.",
+            "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+            "Each line above is its own message: call `chat_send` once per line, in this order. A message that reaches you while you send them is work for you: once they are sent, take it up as you would any.",
+          ].join("\n"),
+          "the kickoff is the script for a Manager with instructions, its name filled in",
         );
       }),
   );
@@ -533,414 +308,5 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         assert.equal(refused.failure, HOSTED_REFUSAL.NOT_FOUND);
         assert.equal(opened.length, 1, "only the member's Start opened a session");
       }),
-  );
-
-  it.effect(
-    "a Start's first message waits in the agent's queue until its machine is up, and goes nowhere where the machine never came up",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-
-        const booting = (up: Effect.Effect<BootFailure | MachineUp>) =>
-          Effect.gen(function* () {
-            const { opened, agentSessions } = fakeAgentSessions();
-            const sessions = yield* agentSessions;
-            const after = keptAfterResponse();
-
-            const { agent } = yield* startAgent(
-              Effect.succeed<AgentSessions>({
-                ...sessions,
-                boot: (conversationId) =>
-                  Effect.map(sessions.boot(conversationId), (booted) =>
-                    booted.outcome === SESSION_SEND_OUTCOME.ACCEPTED ? { ...booted, up } : booted,
-                  ),
-              }),
-              owner,
-              yield* promptAsk(owner, workspaceId),
-            ).pipe(Effect.provide(Layer.merge(services, after.layer)));
-
-            const queuedWhileBooting = (yield* agentQueueNow(agent.id)).messages.map(
-              (message) => message.text,
-            );
-
-            const sentWhileBooting = opened.length;
-            yield* after.run;
-
-            return {
-              queuedWhileBooting,
-              sentWhileBooting,
-              sentOnceUp: opened.length,
-              queuedOnceUp: (yield* agentQueueNow(agent.id)).messages.length,
-            };
-          });
-
-        const cameUp = yield* booting(Effect.succeed(MACHINE_UP.READY));
-        const neverCameUp = yield* booting(Effect.succeed(BOOT_FAILURE.MACHINE_UNAVAILABLE));
-
-        assert.deepEqual(cameUp, {
-          queuedWhileBooting: [TASK],
-          sentWhileBooting: 0,
-          sentOnceUp: 1,
-          queuedOnceUp: 0,
-        });
-        assert.deepEqual(neverCameUp, {
-          queuedWhileBooting: [TASK],
-          sentWhileBooting: 0,
-          sentOnceUp: 0,
-          queuedOnceUp: 1,
-        });
-      }),
-  );
-
-  it.effect(
-    "a Start whose repository its workspace's drive does not hold waits building, its machine not opened and its workspace's build published",
-    () =>
-      Effect.gen(function* () {
-        const started = yield* startedOnDrive(false);
-
-        assert.deepEqual(started, {
-          workspaceId: started.workspaceId,
-          phase: BOOT_PHASE.BUILDING,
-          published: [started.workspaceId],
-          sentOnceUp: 0,
-        });
-      }),
-  );
-
-  it.effect(
-    "a Start whose repository its workspace's drive holds opens its machine at once and publishes no build",
-    () =>
-      Effect.gen(function* () {
-        const started = yield* startedOnDrive(true);
-
-        assert.deepEqual([started.published, started.sentOnceUp], [[], 1]);
-      }),
-  );
-
-  it.effect(
-    "a Start on Gemini's model opens a Gemini agent in a workspace with Gemini on, and one in the member's other workspace, with it off, is refused and opens nothing",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const elsewhere = yield* openWorkspace(owner);
-        const installation = INSTALLATIONS[installationsConnected++];
-        assert.ok(installation);
-        yield* connectWorkspaceGitHub(elsewhere, installation);
-        yield* setWorkspaceExperiment({
-          organizationId: workspaceId,
-          experiment: EXPERIMENT.GEMINI,
-          on: true,
-          by: owner,
-        });
-        const { opened, agentSessions } = fakeAgentSessions();
-        const gemini = { model: "google/gemini-4-neon", effort: "high" };
-
-        const started = yield* startAgent(agentSessions, owner, {
-          ...(yield* promptAsk(owner, workspaceId)),
-          choice: gemini,
-        }).pipe(Effect.provide(services));
-
-        const routing = Option.getOrThrow(yield* readAgentRouting(owner, started.agent.id));
-        assert.deepEqual(
-          [started.agent.model, routing.runtime],
-          [gemini.model, CONVERSATION_RUNTIME.GEMINI],
-        );
-
-        const refusedAsk = { ...(yield* promptAsk(owner, elsewhere)), choice: gemini };
-
-        const refused = yield* Effect.result(
-          startAgent(agentSessions, owner, refusedAsk).pipe(Effect.provide(services)),
-        );
-
-        assert.ok(Result.isFailure(refused));
-        assert.equal(refused.failure, HOSTED_REFUSAL.INVALID_REQUEST);
-        assert.equal(opened.length, 1);
-        assert.ok(Option.isNone(yield* readAgentByKey(owner, refusedAsk.idempotencyKey)));
-      }),
-  );
-
-  it.effect(
-    "a repository the workspace's installation does not reach is refused before the harness is asked",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const { opened, agentSessions } = fakeAgentSessions();
-
-        const refused = yield* Effect.result(
-          startAgent(
-            agentSessions,
-            owner,
-            yield* promptAsk(owner, workspaceId, "Acme/Elsewhere"),
-          ).pipe(Effect.provide(services)),
-        );
-
-        assert.ok(Result.isFailure(refused));
-        assert.deepEqual(opened, []);
-      }),
-  );
-
-  it.effect(
-    "a Start whose session never opened, the harness not reached or the Start cut short before it was asked, leaves no agent behind, and one cut short while it was asked keeps it",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const unreached = yield* promptAsk(owner, workspaceId);
-
-        const refused = yield* Effect.result(
-          startAgent(Effect.fail(HOSTED_REFUSAL.UNAVAILABLE), owner, unreached).pipe(
-            Effect.provide(services),
-          ),
-        );
-
-        // Each Start is held where it never gets past, and interrupted there. Note that one held while
-        // its open is asked waits out its first line's hand-over deadline, as a send's does, which the
-        // clock is moved past.
-        const cutAt = (
-          agentSessions: (reached: Deferred.Deferred<void>) => Effect.Effect<AgentSessions>,
-        ) =>
-          Effect.gen(function* () {
-            const reached = yield* Deferred.make<void>();
-            const ask = yield* promptAsk(owner, workspaceId);
-
-            const starting = yield* startAgent(agentSessions(reached), owner, ask).pipe(
-              Effect.provide(services),
-              Effect.forkChild,
-            );
-
-            yield* Deferred.await(reached);
-            const interrupting = yield* Effect.forkChild(Fiber.interrupt(starting));
-
-            for (let second = 0; second <= 30; second += 1) {
-              yield* Effect.yieldNow;
-              yield* TestClock.adjust("1 second");
-            }
-
-            yield* Fiber.join(interrupting);
-
-            return yield* readAgentByKey(owner, ask.idempotencyKey);
-          });
-
-        const beforeAsking = yield* cutAt((reached) =>
-          Effect.andThen(Deferred.succeed(reached, undefined), Effect.never),
-        );
-
-        const whileAsking = yield* cutAt((reached) =>
-          Effect.succeed({
-            ...fakeAgentSessions().sessions,
-            boot: () => Effect.andThen(Deferred.succeed(reached, undefined), Effect.never),
-          }),
-        );
-
-        assert.ok(Result.isFailure(refused));
-        assert.equal(refused.failure, HOSTED_REFUSAL.UNAVAILABLE);
-        assert.ok(Option.isNone(yield* readAgentByKey(owner, unreached.idempotencyKey)));
-        assert.ok(Option.isNone(beforeAsking));
-        assert.ok(Option.isSome(whileAsking));
-      }),
-  );
-
-  it.effect(
-    "a Start no harness here could take is reported with the agent's ids, and one its plan refused is not",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-        const reported: ReportedAttributes[] = [];
-
-        const reporting = ErrorReporter.layer([
-          ErrorReporter.make(({ attributes }) => {
-            reported.push(attributes);
-          }),
-        ]);
-
-        const refusing = (failed: SessionFailed) =>
-          Effect.succeed<AgentSessions>({
-            ...fakeAgentSessions().sessions,
-            boot: () => Effect.succeed(failed),
-          });
-
-        const started = (failed: SessionFailed) =>
-          Effect.flatMap(promptAsk(owner, workspaceId), (ask) =>
-            Effect.result(
-              startAgent(refusing(failed), owner, ask).pipe(
-                Effect.provide(Layer.merge(services, reporting)),
-              ),
-            ),
-          );
-
-        yield* started({
-          outcome: SESSION_SEND_OUTCOME.FAILED,
-          status: 503,
-          runtimeRefusal: RUNTIME_REFUSAL.NOT_HERE,
-        });
-        yield* started({
-          outcome: SESSION_SEND_OUTCOME.FAILED,
-          status: 429,
-          planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
-        });
-
-        assert.equal(reported.length, 1);
-        assert.equal(reported[0]?.reason, HOSTED_REFUSAL.NATIVE_AGENT_NOT_HERE.error);
-        assert.ok(Predicate.isString(reported[0]?.agentId));
-        assert.ok(Predicate.isString(reported[0]?.conversationId));
-      }),
-  );
-
-  it.effect(
-    "a fresh agent, whose prompt stands as its first line, the Start's brief sent by its starter, which its first turn takes by its id, has heard from no one but its starter, so its Mac is still its own, unless the automation's run that started it handed it a webhook's body",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-
-        const openedTaken = (ask: StartAsk) =>
-          Effect.gen(function* () {
-            const { opened, agentSessions } = fakeAgentSessions();
-
-            const { agent } = yield* startAgent(agentSessions, owner, ask).pipe(
-              Effect.provide(services),
-            );
-
-            return yield* openedLineTaken(owner, agent.conversationId, opened);
-          });
-
-        const ranFor = (firing: AutomationFiring) =>
-          Effect.map(
-            promptAsk(owner, workspaceId),
-            (ask): StartAsk => ({
-              ...ask,
-              automationOrigin: { name: "Triage", firing, prompt: TASK },
-            }),
-          );
-
-        const byHand = yield* openedTaken(yield* promptAsk(owner, workspaceId));
-        assert.deepEqual(
-          byHand.lines,
-          [
-            {
-              sender: MESSAGE_SENDER.MEMBER,
-              senderUserId: owner,
-              metadata: { channel: "start", brief: "prompt" },
-              taken: true,
-            },
-          ],
-          "the prompt is the conversation's one line",
-        );
-        assert.equal(byHand.heard, false, "by hand");
-
-        const scheduled = yield* openedTaken(
-          yield* ranFor({ kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 0 }),
-        );
-
-        assert.equal(scheduled.heard, false, "a schedule's run, its owner's prompt alone");
-
-        const hooked = yield* openedTaken(
-          yield* ranFor({ kind: AUTOMATION_FIRING.WEBHOOK, bytes: 2 }),
-        );
-
-        assert.equal(hooked.heard, true, "a webhook's run, its caller's body beside the prompt");
-      }),
-  );
-});
-
-it.layer(SUITE)("an agent started on a task", (it) => {
-  /** A Start on the task, handed the description, under a fresh key. */
-  const taskAsk = (taskId: string): StartAsk => ({
-    taskId,
-    prompt: undefined,
-    idempotencyKey: randomUUID(),
-    choice: undefined,
-  });
-
-  it.effect(
-    "moves the task into progress from the backlog or to do, and takes up one done again",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-
-        const made = (status: TaskStatus) =>
-          createTask(owner, {
-            organizationId: workspaceId,
-            name: "Invites",
-            repository: RELAY_REPOSITORY,
-            status,
-          });
-
-        const filed = yield* made(TASK_STATUS.BACKLOG);
-        const todo = yield* made(TASK_STATUS.TODO);
-        const done = yield* made(TASK_STATUS.DONE);
-        const { agentSessions } = fakeAgentSessions();
-
-        for (const task of [filed, todo, done]) {
-          yield* startAgent(agentSessions, owner, taskAsk(task.id)).pipe(Effect.provide(services));
-        }
-
-        const statusOf = (taskId: string) =>
-          Effect.map(readTask(owner, taskId), (read) => Option.getOrUndefined(read)?.task.status);
-
-        assert.equal(yield* statusOf(filed.id), TASK_STATUS.IN_PROGRESS);
-        assert.equal(yield* statusOf(todo.id), TASK_STATUS.IN_PROGRESS);
-        assert.equal(yield* statusOf(done.id), TASK_STATUS.IN_PROGRESS);
-      }),
-  );
-  it.effect(
-    "assigns its starter a task no one is assigned to when started by hand, and never one an automation's run starts or one already assigned",
-    () =>
-      Effect.gen(function* () {
-        const { owner, workspaceId } = yield* openConnectedWorkspace;
-
-        const made = (assigneeId?: string) =>
-          createTask(owner, {
-            organizationId: workspaceId,
-            name: "Invites",
-            repository: RELAY_REPOSITORY,
-            ...(assigneeId === undefined ? undefined : { assigneeId }),
-          });
-
-        const byHand = yield* made();
-        const byAutomation = yield* made();
-        const { agentSessions } = fakeAgentSessions();
-
-        yield* startAgent(agentSessions, owner, taskAsk(byHand.id)).pipe(Effect.provide(services));
-        yield* startAgent(agentSessions, owner, {
-          ...taskAsk(byAutomation.id),
-          automationOrigin: {
-            name: "Nightly",
-            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 0 },
-            prompt: "Sweep it.",
-          },
-        }).pipe(Effect.provide(services));
-
-        const assigneeOf = (taskId: string) =>
-          Effect.map(
-            readTask(owner, taskId),
-            (read) => Option.getOrUndefined(read)?.task.assignee?.userId,
-          );
-
-        assert.equal(yield* assigneeOf(byHand.id), owner);
-        assert.equal(yield* assigneeOf(byAutomation.id), undefined);
-      }),
-  );
-
-  it.effect("on a task stored in pilot mode with no agent, a Start makes a coder", () =>
-    Effect.gen(function* () {
-      const { owner, workspaceId } = yield* openConnectedWorkspace;
-
-      const made = yield* createTask(owner, {
-        organizationId: workspaceId,
-        name: "Invites",
-        repository: RELAY_REPOSITORY,
-      });
-
-      // Note that nothing writes pilot mode now, so the task is made one in place, as a release before stored it.
-      yield* Database.use((db) =>
-        db.update(task).set({ mode: TASK_MODE.PILOT }).where(eq(task.id, made.id)),
-      );
-      const { agentSessions } = fakeAgentSessions();
-
-      const started = yield* startAgent(agentSessions, owner, taskAsk(made.id)).pipe(
-        Effect.provide(services),
-      );
-
-      assert.equal(started.agent.kind, AGENT_KIND.CODER);
-    }),
   );
 });

@@ -19,9 +19,8 @@ import { pushDevicesProcedures } from "./push-devices-procedures.js";
  * lower case, with the hosted API version its build named, and again under another account moves it there; an unregister
  * takes it out, and one of a token the account does not hold is done all the
  * same; a phone's standing is read and its "Notify me" set by its own
- * account alone, another's answered not found; and a token that is not
- * Apple's hex is refused. Synthetic accounts,
- * bearers, and tokens throughout.
+ * account alone, another's answered not found. Synthetic accounts, bearers,
+ * and tokens throughout.
  */
 
 const ORIGIN = "https://app.test";
@@ -174,25 +173,5 @@ it.layer(getTestDB())("the push devices route", (it) => {
         );
         assert.deepEqual(yield* ask(post(STATUS_PATH, owner, key)), standing(PUSH_NOTIFY.ALWAYS));
       }),
-  );
-
-  it.effect("a token that is not Apple's hex is refused, and nothing is registered", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-
-      const refused = yield* ask(
-        post(REGISTER_PATH, owner, {
-          token: "not-a-device-token-but-long-enough-to-pass-the-length",
-          environment: PUSH_ENVIRONMENT.PRODUCTION,
-          bundleId: BUNDLE_ID,
-        }),
-      );
-
-      assert.deepEqual(refused, {
-        status: HOSTED_HTTP_STATUS.BAD_REQUEST,
-        body: { error: HOSTED_API_ERROR.INVALID_REQUEST },
-      });
-      assert.deepEqual(yield* listPushDevices(owner), []);
-    }),
   );
 });

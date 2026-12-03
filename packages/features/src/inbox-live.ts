@@ -206,6 +206,18 @@ export function accountInboxOfLiveRows(
   return { ...answer, cursor: liveCursorOf(answer), readAt: now };
 }
 
+/** `answer` as it stands at `now`: its failed runs past the window let go, and its cursor taken again where any were, as an answer kept on an earlier day is drawn. */
+export function accountInboxAt(answer: AccountInboxAnswer, now: number): AccountInboxAnswer {
+  const failedRuns = answer.failedRuns?.filter(
+    (run) => run.failedAt >= now - FAILED_RUN_WINDOW_MILLIS,
+  );
+
+  if (failedRuns === undefined || failedRuns.length === answer.failedRuns?.length) return answer;
+  const aged = { ...answer, failedRuns };
+
+  return { ...aged, cursor: liveCursorOf(aged) };
+}
+
 export function nextFailedRunExpiry(
   failedRuns: readonly AccountFailedRun[],
   now: number,
@@ -285,11 +297,12 @@ export const SCOPE_INBOX_PARTS = {
   }),
 } as const;
 
+/** A task's inbox: past a sync id it answers the items that moved alone (`LIVE_MODE.DELTA`), and a reader that names none, as a build from before it did, is answered whole as a snapshot's. */
 export const TASK_INBOX_READ = liveRead({
   name: "taskInbox",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_INBOX,
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
-  mode: LIVE_MODE.SNAPSHOT,
+  mode: LIVE_MODE.DELTA,
   parts: SCOPE_INBOX_PARTS,
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });

@@ -46,7 +46,7 @@ import {
 
 const WAIT_POLL = Duration.millis(250);
 
-export const BROWSER_CURSOR_BEAT = Duration.millis(250);
+const BROWSER_CURSOR_BEAT = Duration.millis(250);
 
 export const BROWSER_RECORDING_POINTER_MARK = "agent.recordingCursor";
 

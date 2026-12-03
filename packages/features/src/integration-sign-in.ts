@@ -40,7 +40,7 @@ export type SignIn =
       readonly since: number;
     };
 
-export const SIGN_IN_WAIT = Duration.minutes(3);
+const SIGN_IN_WAIT = Duration.minutes(3);
 
 export const SIGN_IN_ACTION = {
   CANCEL: "Cancel",
@@ -48,7 +48,7 @@ export const SIGN_IN_ACTION = {
   TRY_AGAIN: "Retry",
 } as const;
 
-export interface SignInRead {
+interface SignInRead {
   readonly status: IntegrationStatus | undefined;
   readonly failure?: SignInFailure | undefined;
   readonly mark: number;
@@ -64,7 +64,7 @@ export function signInBegun(mark: number, at: number, seenPending: boolean): Sig
   };
 }
 
-export function signInAfterRead(signIn: SignIn | undefined, read: SignInRead): SignIn | undefined {
+function signInAfterRead(signIn: SignIn | undefined, read: SignInRead): SignIn | undefined {
   if (read.status === INTEGRATION_STATUS.CONNECTED) return undefined;
 
   if (signIn !== undefined && read.mark <= signIn.since) return signIn;

@@ -258,6 +258,10 @@ export const HOSTED_SERVICE_PATH = {
   LIVE_WORKSPACE_MEMORIES: "/api/live/workspace-memories",
   /** One workspace's Sentry installations and Slack bot under `?workspaceId=`, sealed for following over Neon Realtime (GET), with whether this deployment holds each integration, or `not-found`, or their rows inline where polled. `workspace-integrations-live.ts` declares the answer. */
   LIVE_WORKSPACE_INTEGRATIONS: "/api/live/workspace-integrations",
+  /** When one workspace's sandbox setup or size last moved under `?workspaceId=`, sealed for following over Neon Realtime (GET), or `not-found`. `workspace-sandbox-moved-live.ts` declares the answer. */
+  LIVE_WORKSPACE_SANDBOX_MOVED: "/api/live/workspace-sandbox-moved",
+  /** One workspace's environment variables under `?workspaceId=`, sealed for following over Neon Realtime (GET), each with when and by whom it was added and last changed, a config's value beside them and never a secret's, or `not-found`, or their rows inline where polled. `workspace-environment-live.ts` declares the answer. */
+  LIVE_WORKSPACE_ENVIRONMENT: "/api/live/workspace-environment",
   /** The account's hosts, sealed for following over Neon Realtime (GET), with the install script's address on the service's own origin, or their rows inline where polled. `host-live.ts` declares the answer. */
   LIVE_HOSTS: "/api/live/hosts",
   /** The account's machines with their settings for agents' commands and apps, sealed for following over Neon Realtime (GET), or their rows inline where polled. `machine-live.ts` declares the answer. */

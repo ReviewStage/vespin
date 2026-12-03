@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { CALL_FAULT } from "@repo/features";
-import type { AccountInboxEntry } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { APPROVAL_STATUS_OF_ANSWER } from "@repo/features/agent-approval-wire";
+import { AGENT_FOLLOWERS_READ } from "@repo/features/agent-followers-live";
+import type { AgentFollowersAnswerView } from "@repo/features/agent-followers-view";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
 import { AGENT_TRANSCRIPT_READ } from "@repo/features/agent-transcript-live";
 import {
@@ -18,6 +19,8 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
+  type ReplyButtonAnswerView,
+  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -32,7 +35,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -62,7 +65,6 @@ import {
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import type { MemorySummary } from "@repo/features/memory-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_PROVIDER,
@@ -81,11 +83,12 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Exit, Predicate, Scope } from "effect";
+import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
   type AppManagerThreads,
+  type AppState,
   type AppTranscript,
   type AppTranscripts,
   OWN_TRANSCRIPT,
@@ -107,6 +110,15 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+
+/** The parts a Manager chat's read answers: its messages, and the Inbox items asked on them with their threads and files. */
+const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
+
+type ChatPart = (typeof CHAT_PARTS)[number];
+
+/** No asks on a chat page, as the service answers a page whose messages carry none. */
+const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
+
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
 
@@ -121,7 +133,7 @@ export const AGENT: AgentSummary = {
   turnId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
 };
 
-export const PAGE: AgentPage = {
+const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
   origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
@@ -171,7 +183,7 @@ const CHANGES = {
   },
 };
 
-export const TURN_CHANGES = {
+const TURN_CHANGES = {
   files: CHANGES.pullRequest === null ? [] : CHANGES.pullRequest.files.slice(0, 1),
   truncated: false,
 } as const;
@@ -191,18 +203,6 @@ export const SAVED_TOKEN: GitHubTokenSummary = {
   expiresAt: null,
 };
 
-export const MEMORY: MemorySummary = {
-  id: "8a1f2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
-  text: "Deployments go out from the release branch.",
-  keptBy: { userId: "user-1", name: "Dean" },
-  forgettable: true,
-  createdAt: 1,
-  updatedAt: 2,
-  source: null,
-  recalls30d: 0,
-  lastRecalledAt: null,
-};
-
 export const KEPT: ProviderKeySummary = {
   provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
   hint: "sk-ant-…wxyz",
@@ -211,9 +211,7 @@ export const KEPT: ProviderKeySummary = {
   statusAt: 1,
 };
 
-export const ATTACHMENT_ID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-export const PICTURE_ID = "4fb17055-c16e-4293-bea5-7a8b9cadbec5";
-export const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
+const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
 
 export const ITEM: InboxItem = {
   id: "5e2d7c3a-1b4f-4e6a-8c9d-0f1e2d3c4b5a",
@@ -226,18 +224,6 @@ export const ITEM: InboxItem = {
   status: INBOX_STATUS.OPEN,
   postedAt: 1_800_000_000_000,
   updatedAt: 1_800_000_060_000,
-};
-
-export const WAITING: AccountInboxEntry = {
-  id: ITEM.id,
-  taskId: TASK_ID,
-  agentId: AGENT_ID,
-  agentTitle: null,
-  agentModel: AGENT.model,
-  title: ITEM.title,
-  revision: ITEM.revision,
-  postedAt: ITEM.postedAt,
-  updatedAt: ITEM.updatedAt,
 };
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
@@ -257,6 +243,8 @@ function fakeService() {
   const itemsAsked: (string | undefined)[] = [];
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
+  /** How a plan's inbox read by sync id is answered past the id named; none answers it as one read whole. */
+  let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
   let cursor = AGENT_CURSOR_START;
 
   let transcript:
@@ -283,14 +271,20 @@ function fakeService() {
       MEMORIES_PARTS,
     ),
     origin: polledLive(["origin"]),
-    managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
-      ["messages"],
+    followers: polledLive<"owner" | "followers", { readonly failure: string }>([
+      "owner",
+      "followers",
+    ]),
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+      CHAT_PARTS,
+      noAsks,
     ),
-    managerChatOlder: polledLive(["messages"]),
+    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
       "messages",
     ]),
+    managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
@@ -329,6 +323,8 @@ function fakeService() {
   let changeGate: Effect.Effect<void> = Effect.void;
   let queueAnswer: AgentQueueAnswerView = { queue: { messages: [], revision: 1 } };
   let queueGate: Effect.Effect<void> = Effect.void;
+  let followAnswer: AgentFollowersAnswerView = UNANSWERED_CALL;
+  let followGate: Effect.Effect<void> = Effect.void;
   let messageAnswer: AgentMessageAnswerView | undefined;
   let messageSendGate: Effect.Effect<void> = Effect.void;
   let chatAnswer: AgentChatSendAnswerView | undefined;
@@ -344,6 +340,8 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
+  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
   let commandAddGate: Effect.Effect<void> = Effect.void;
@@ -483,6 +481,8 @@ function fakeService() {
             if (poll === undefined) asked.push("preferences-live");
 
             return answered(live.preferences);
+          case AGENT_FOLLOWERS_READ.name:
+            return answered(live.followers);
           case AGENT_ORIGIN_READ.name:
             if (poll === undefined) asked.push(`agent-origin-live:${params.id}`);
 
@@ -498,6 +498,12 @@ function fakeService() {
 
             return answered(live.managerChat);
           case MANAGER_THREADS_READ.name:
+            if (params.before !== undefined) {
+              asked.push(`manager-threads-older:${params.before}`);
+
+              return answered(live.managerThreadsOlder);
+            }
+
             if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
 
             return answered(live.managerThreads);
@@ -511,6 +517,12 @@ function fakeService() {
             return transcriptLive(params.id, params.call, poll !== undefined, poll?.after);
           case TASK_INBOX_READ.name:
             if (poll === undefined) asked.push(`description-inbox-live:${params.id}`);
+
+            if (params.sync !== undefined && scopeBySync !== undefined) {
+              asked.push(`task-inbox-sync:${params.sync}`);
+
+              return scopeBySync(params.sync);
+            }
 
             return scopeLive(poll !== undefined, poll?.after);
           case ACCOUNT_INBOX_READ.name:
@@ -718,7 +730,12 @@ function fakeService() {
         return { agent: AGENT };
       }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
-    follow: () => Effect.succeed(UNANSWERED_CALL),
+    follow: (agentId, following) =>
+      Effect.map(followGate, () => {
+        asked.push(`follow:${agentId}:${following}`);
+
+        return followAnswer;
+      }),
     setFollowerMachines: () => Effect.succeed(UNANSWERED_CALL),
     changeFollower: () => Effect.succeed(UNANSWERED_CALL),
     answerApproval: (agentId, approvalId, request) =>
@@ -764,8 +781,8 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    pressReplyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    replyButton: () => Effect.sync(() => buttonAnswer),
+    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1154,8 +1171,17 @@ function fakeService() {
       chatAnswer = answer;
       chatSendGate = gate;
     },
+    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
+      buttonAnswer = read;
+
+      if (press !== undefined) pressAnswer = press;
+    },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
+    },
+    answerFollow: (answer: AgentFollowersAnswerView, gate: Effect.Effect<void> = Effect.void) => {
+      followAnswer = answer;
+      followGate = gate;
     },
     answerQueue: (answer: AgentQueueAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       queueAnswer = answer;
@@ -1163,6 +1189,9 @@ function fakeService() {
     },
     sealScope: (next: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined) => {
       scope = next;
+    },
+    answerScopeBySync: (answer: (sync: string) => Effect.Effect<unknown>) => {
+      scopeBySync = answer;
     },
     commitIn: (txid: string | undefined) => {
       committedIn = txid === undefined ? {} : { txid };
@@ -1243,11 +1272,6 @@ export const OFFLINE = {
   cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
 } as const;
 
-export const GATE_CLOSED_SIGNED_OUT = {
-  failure: AGENT_CALL_FAILURE.UNANSWERED,
-  cause: { _tag: FAILURE_FACT.GATE_CLOSED, code: GATE_CLOSED_BY.NO_ACCOUNT },
-};
-
 const TRANSCRIPT_PARTS = [
   "messages",
   "turns",
@@ -1262,7 +1286,7 @@ const TRANSCRIPT_PARTS = [
 ] as const;
 
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
-export const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
+const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
 const MEMORIES_PARTS = ["memories"] as const;
 
@@ -1406,23 +1430,31 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
+/** The account's kept held reads in memory, as the local database keeps them, each read's JSON by its name and then its key; one store outlives the subjects a test builds on it, as the disk outlives a launch. */
+export function heldInMemory(): HeldKeptStore & {
+  readonly json: (read: string, key: string) => string | undefined;
+} {
+  const reads = new Map<string, Map<string, string>>();
+
+  return {
+    loaded: ({ read, key }) => Effect.sync(() => reads.get(read)?.get(key)),
+    kept: ({ read, key }, json) =>
+      Effect.sync(() => {
+        const keys = reads.get(read) ?? new Map<string, string>();
+        keys.set(key, json);
+        reads.set(read, keys);
+      }),
+    forgotten: ({ read, key }) => Effect.sync(() => void reads.get(read)?.delete(key)),
+    json: (read, key) => reads.get(read)?.get(key),
+  };
+}
+
 export const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
 export const nextPoll = Effect.andThen(
   settled,
   Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
 );
-
-export function holding(
-  hold: Effect.Effect<void, never, Scope.Scope>,
-): Effect.Effect<Effect.Effect<void>> {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    yield* Scope.provide(hold, scope);
-
-    return Scope.close(scope, Exit.void);
-  });
-}
 
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
@@ -1437,12 +1469,24 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
+    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
+    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
+    instant?: boolean;
+    /** Whether Instant surfaces is on in the workspace named, which an agent's transcript keeps more behind; none reads `instant`. */
+    instantIn?: (workspaceId: string) => boolean;
+    /** The pull requests' reads by repository and number; none answers. */
+    pullRequests?: Partial<PullRequestClient>;
+    /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
+    keptPullRequests?: HeldKeptStore;
+    /** Whether Instant surfaces is on in any of the account's workspaces, which the account's Manager threads are held behind; off where none is said. */
+    instantSurfaces?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1455,6 +1499,15 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
@@ -1466,6 +1519,7 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
+      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
@@ -1477,7 +1531,8 @@ export function subject(
       kept: yield* keptContent(KEPT_CONTENT_CHARACTERS),
       focus,
       client: service.client,
-      pullRequests: NO_PULL_REQUESTS,
+      pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
+      keptPullRequests: options.keptPullRequests,
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
@@ -1487,6 +1542,8 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      instantIn: options.instantIn ?? (() => options.instant === true),
+      instantSurfaces: () => (options.instantSurfaces ?? options.instant) === true,
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1510,6 +1567,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1551,6 +1609,8 @@ export function subject(
       call,
       focus,
       acts: { ...composer.acts, ...accountAsks.acts },
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,
@@ -1583,12 +1643,15 @@ export function subject(
       holdChanges: service.holdChanges,
       holdMessages: service.holdMessages,
       answerQueue: service.answerQueue,
+      answerFollow: service.answerFollow,
       answerMessage: service.answerMessage,
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
+      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
+      answerScopeBySync: service.answerScopeBySync,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
       answerOlder: service.answerOlder,
@@ -1626,7 +1689,9 @@ export function subject(
       memories: () => toldLive(LIVE_READ.MEMORIES),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
+      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
+      followers: () => toldLive(LIVE_READ.AGENT_FOLLOWERS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
@@ -1634,9 +1699,15 @@ export function subject(
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
+      pullRequestConversations: () =>
+        // SAFETY: the held conversations are the host's own, told as built.
+        toldLive(LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION).map(
+          (held) => held as AppState[typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
+        ),
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
+      instantMoved: composer.instantMoved,
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };

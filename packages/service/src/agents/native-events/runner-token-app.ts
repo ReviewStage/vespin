@@ -31,7 +31,7 @@ import { admitRunnerRequest } from "../workspace-mcp/bearer.js";
 
 export const RUNNER_TOKEN_PATH = HOSTED_SERVICE_PATH.RUNNER_TOKEN;
 
-export const RUNNER_TOKEN_BRAKE = {
+const RUNNER_TOKEN_BRAKE = {
   windowMs: Duration.toMillis(Duration.minutes(10)),
   maxRequestsPerWindow: 20,
   maxTrackedUsers: 10_000,

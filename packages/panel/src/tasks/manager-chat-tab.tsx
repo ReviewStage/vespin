@@ -7,9 +7,10 @@
  * them and reads older pages of as the reader nears the top, and the page
  * draws them as a chat app does (`managerChatView`): oldest first, in runs
  * by sender, the reader's own at the column's right and everyone else's at
- * its left, the Manager's beside its face and under its name. The greeting
- * the Manager opens on stands above its first message once the chat's start
- * is read, since nothing stores it. Each message is a row of the log's run
+ * its left, the Manager's beside its face and under its name. A Manager
+ * opens its own chat with a first turn of its own (`manager-intro.ts`), so
+ * nothing stands above its first message but, in the reader's Chief of
+ * Staff's, the setup left. Each message is a row of the log's run
  * (`ConversationRows`), drawn only near the view, which opens at the chat's
  * end and keeps to it as messages land, and which ⌘F reads by its words.
  *
@@ -77,7 +78,6 @@ import {
   managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { managerGreeting } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
 import {
   type NewLineMark,
@@ -88,6 +88,7 @@ import {
 } from "@repo/features/new-line-model";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import type { ManagerChatGap } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ChannelMessage,
@@ -102,6 +103,7 @@ import {
 } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import {
+  CONVERSATION_ALIGN,
   Conversation,
   ConversationContent,
   type ConversationPlace,
@@ -175,6 +177,7 @@ import { useChiefComposerAsks } from "./chief-composer.js";
 import { agentLeftOf, ChiefSetupCards, isOwnChiefOfStaff } from "./chief-setup.js";
 import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
+import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
   ChatThreadBox,
@@ -196,7 +199,6 @@ import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
-import { TranscriptWords } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
 import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
 import {
@@ -265,7 +267,7 @@ interface RowThread {
  * none, since no read would show the reminder set there.
  */
 function useChatReminders(agentId: string, readerId: string | undefined): ChatReminders {
-  const threads = useQuery(managerThreadsQuery(readerId)).data?.threads;
+  const threads = heldValue(useHeld(managerThreadsQuery(readerId)))?.threads;
   const now = useMinute();
   const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
 
@@ -361,26 +363,6 @@ function useWorkToggle(): ChatWorkToggle {
   const [shown, setShown] = useState(false);
 
   return { shown, onToggle: () => setShown((was) => !was), onShow: () => setShown(true) };
-}
-
-/** The Manager's greeting, drawn as its first message though no one sent it and nothing stores it (`@repo/features/manager-greeting`). */
-function ManagerGreeting({
-  manager,
-  words,
-}: {
-  manager: ChatManagerLook;
-  words: string;
-}): ReactNode {
-  return (
-    <div data-manager-greeting="">
-      <ChannelMessage
-        avatar={<ChatFace face={manager.face} />}
-        name={<ManagerName manager={manager} />}
-      >
-        <TranscriptWords text={words} />
-      </ChannelMessage>
-    </div>
-  );
 }
 
 /**
@@ -695,11 +677,10 @@ function sendingLinesOf(
   });
 }
 
-/** What a row of the chat's log, or of a thread's, draws: the setup the reader's Chief of Staff still waits on, the Manager's greeting, a message of the chat, the rule counting a thread's replies, or one of the reader's on its way. */
+/** What a row of the chat's log, or of a thread's, draws: the setup the reader's Chief of Staff still waits on, a message of the chat, the rule counting a thread's replies, or one of the reader's on its way. */
 const CHAT_ROW = {
   /** The cards heading the reader's Chief of Staff's chat while setup is left (`chief-setup.tsx`). */
   SETUP: "setup",
-  GREETING: "greeting",
   MESSAGE: "message",
   /** A member's answer on the Inbox thread of an ask the thread's messages carry, laid among them where it was written (`chatThreadLines`). */
   ANSWER: "answer",
@@ -707,12 +688,13 @@ const CHAT_ROW = {
   RESOLVED: "resolved",
   RULE: "rule",
   SENDING: "sending",
+  /** Where messages not read stand between those held, read as the reader reaches it (`ChatGap`). */
+  GAP: "gap",
 } as const;
 
 /** One row of the chat's log, or of a thread's, under the key the log keeps it by. */
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
-  | { readonly kind: typeof CHAT_ROW.GREETING; readonly key: string; readonly words: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
       readonly kind: typeof CHAT_ROW.ANSWER;
@@ -727,6 +709,7 @@ type ChatRow =
       readonly resolve: ChatAskResolve;
     }
   | { readonly kind: typeof CHAT_ROW.RULE; readonly key: string; readonly count: number }
+  | { readonly kind: typeof CHAT_ROW.GAP; readonly key: string; readonly gap: ManagerChatGap }
   | {
       readonly kind: typeof CHAT_ROW.SENDING;
       readonly key: string;
@@ -736,9 +719,6 @@ type ChatRow =
 
 /** The key the setup's row stands under, which no message's id is. */
 const SETUP_KEY = "setup";
-
-/** The key the greeting's row stands under, which no message's id is. */
-const GREETING_KEY = "greeting";
 
 /** The key a thread's rule stands under, which no message's id is. */
 const RULE_KEY = "rule";
@@ -764,23 +744,78 @@ function sendingRowsOf(
   }));
 }
 
-/** The chat's log as rows: where the chat's start is read, the setup heading it where `setup` says, then the greeting; its messages oldest first, and the reader's on their way after them. */
+/**
+ * The chat's messages as rows, oldest first, each gap where its messages
+ * stand between them, under the key of the message under it, and the
+ * message over a gap opening a run of its own, as no run reads across
+ * messages not drawn.
+ */
+function messageRowsOf(
+  lines: readonly ManagerChatLine[],
+  gaps: readonly ManagerChatGap[],
+  headed: Set<string>,
+): readonly ChatRow[] {
+  const waiting = gaps.toSorted((one, other) => one.below - other.below);
+
+  const rows = lines.flatMap((line): readonly ChatRow[] => {
+    const over = waiting.filter((gap) => gap.below < line.message.seq);
+    waiting.splice(0, over.length);
+    // Note that a message once drawn opening a run keeps its head while the chat stands, so a gap closing over it, or a neighbor changing, never folds a row drawn under its sender's name.
+    const opens = line.place.opens || over.length > 0 || headed.has(line.message.id);
+
+    if (opens) headed.add(line.message.id);
+
+    const row = messageRowOf(
+      opens === line.place.opens ? line : { ...line, place: { ...line.place, opens } },
+    );
+
+    return [...over.map(gapRowOf), row];
+  });
+
+  // Note that a gap whose newer messages are all replies in threads has no message of the chat over it, so it stands after the chat's newest, where the reader still reaches it.
+  return [...rows, ...waiting.map(gapRowOf)];
+}
+
+/** A gap's row, under the key of the message under it, which no message's key is. */
+function gapRowOf(gap: ManagerChatGap): ChatRow {
+  return { kind: CHAT_ROW.GAP, key: String(gap.below), gap };
+}
+
+/** The chat's log as rows: the setup heading it where `setup` says and the chat's start is read (`start`); its messages oldest first, its gaps among them, and the reader's on their way after them. */
 function chatRowsOf(
-  greeting: string | undefined,
+  start: boolean,
   setup: boolean,
   lines: readonly ManagerChatLine[],
+  gaps: readonly ManagerChatGap[],
+  headed: Set<string>,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
   return [
-    ...(greeting === undefined || !setup
-      ? []
-      : [{ kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const]),
-    ...(greeting === undefined
-      ? []
-      : [{ kind: CHAT_ROW.GREETING, key: GREETING_KEY, words: greeting } as const]),
-    ...lines.map(messageRowOf),
+    ...(start && setup ? [{ kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const] : []),
+    ...messageRowsOf(lines, gaps, headed),
     ...sent,
   ];
+}
+
+const NO_GAPS: readonly ManagerChatGap[] = [];
+
+/** A gap of the chat, read before the oldest message held over it as the reader reaches it (`LogGap`), which the host lays inside it. */
+function ChatGap({ agentId, gap }: { agentId: string; gap: ManagerChatGap }): ReactNode {
+  const { mutate, isPending, isError, data } = useMutation(
+    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER),
+  );
+
+  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same.
+  const unanswered = data !== undefined && "failure" in data;
+
+  return (
+    <LogGap
+      at={String(gap.above)}
+      onRead={() => mutate({ agentId, before: gap.above })}
+      reading={isPending}
+      failed={isError || unanswered}
+    />
+  );
 }
 
 /** Each message's row key by the message's id, as a log keeps its rows (`messageRowOf`), but for `but`, a thread's own root. */
@@ -904,9 +939,8 @@ function useChatRowClass(
 
 /** A row as ⌘F reads it before it is drawn: its words; a thread's rule has none. */
 function findRowOf(row: ChatRow): FindRow {
-  if (row.kind === CHAT_ROW.GREETING) return { key: row.key, words: row.words };
-
-  if (row.kind === CHAT_ROW.RULE || row.kind === CHAT_ROW.SETUP) return { key: row.key, words: "" };
+  if (row.kind === CHAT_ROW.RULE || row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.GAP)
+    return { key: row.key, words: "" };
 
   if (row.kind === CHAT_ROW.ANSWER) return { key: row.key, words: row.message.text };
 
@@ -1286,7 +1320,7 @@ export function ManagerChatTab({
   });
 
   const { transcript, read, chat, starter, approvals, composer, box, pictures, ends } = chatBox;
-  const { marks, standing, manager, name, view, delegation, drawLine } = chatBox;
+  const { marks, standing, name, view, delegation, drawLine } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const liveWork = useLiveWorkToggle(
@@ -1344,15 +1378,20 @@ export function ManagerChatTab({
   useChiefComposerAsks(boxRef, chief && shown);
   const phone = usePhoneRoom();
 
+  // The messages drawn opening a run of their own while the chat stands, which keep their heads (`messageRowsOf`).
+  const headed = useRef(new Set<string>());
+
   const rows = useMemo(
     () =>
       chatRowsOf(
-        before === undefined ? managerGreeting(agent.title, agent.managerRole) : undefined,
+        before === undefined,
         chief,
         view.top,
+        chat?.gaps ?? NO_GAPS,
+        headed.current,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, agent.title, agent.managerRole, chief, view.top, composer.sent, view.sending],
+    [before, chief, view.top, chat?.gaps, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1507,14 +1546,13 @@ export function ManagerChatTab({
     if (row.kind === CHAT_ROW.SETUP)
       return <ChiefSetupCards agent={agent} models={control.models} />;
 
-    if (row.kind === CHAT_ROW.GREETING)
-      return <ManagerGreeting manager={manager} words={row.words} />;
-
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
     }
 
     if (row.kind === CHAT_ROW.RULE) return <ThreadRule count={row.count} />;
+
+    if (row.kind === CHAT_ROW.GAP) return <ChatGap agentId={agent.id} gap={row.gap} />;
 
     // Note that the chat's own log lays no answer, which a thread's alone lays (`threadRowsOf`).
     if (row.kind === CHAT_ROW.ANSWER || row.kind === CHAT_ROW.RESOLVED) return null;
@@ -1547,7 +1585,7 @@ export function ManagerChatTab({
     return (
       <Conversation list={list} onNearTop={onNearTop} place={place}>
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
-        <ConversationContent>
+        <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
             keys={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}
@@ -1569,6 +1607,8 @@ export function ManagerChatTab({
               );
             }}
           </ConversationRows>
+          {/* Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages alone. */}
+          {rows.length === 0 ? trailing : null}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
@@ -1756,9 +1796,14 @@ export function ManagerThreadTab({
   const { read, chat, composer, box, pictures, marks, view, drawLine, doors } = chatBox;
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
-  const { mutate: readOlder, isError: olderFailed } = useMutation(
-    actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER),
-  );
+  const {
+    mutate: readOlder,
+    isError: olderErred,
+    data: olderAnswer,
+  } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
+
+  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same.
+  const olderFailed = olderErred || (olderAnswer !== undefined && "failure" in olderAnswer);
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
@@ -1772,8 +1817,8 @@ export function ManagerThreadTab({
     (line) => line.message.id === root && line.message.threadRoot === null,
   );
 
-  // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read.
-  const before = chat?.before;
+  // Note that a root older than the pages read is read for, a page at a time, until it stands or the chat's start is read, and then inside each gap, which may hold it too.
+  const before = chat?.before ?? chat?.gaps?.[0]?.above;
   const lacksRoot = chat !== undefined && rootLine === undefined && before !== undefined;
   useEffect(() => {
     if (lacksRoot && before !== undefined) readOlder({ agentId: agent.id, before });
@@ -1870,8 +1915,8 @@ export function ManagerThreadTab({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    // Note that a thread's log lays neither the chat's greeting nor its setup.
-    if (row.kind === CHAT_ROW.GREETING || row.kind === CHAT_ROW.SETUP) return null;
+    // Note that a thread's log lays neither the chat's setup nor its gaps.
+    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.GAP) return null;
 
     if (row.kind === CHAT_ROW.ANSWER) {
       return asks === undefined ? null : (

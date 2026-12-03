@@ -16,6 +16,7 @@ import { Effect, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { type AccountCallEffects, accountCall, type HostedServiceOptions } from "./account-call.js";
 import { AGENT_CALL_FAILURE, type AgentGitHubImageView } from "./agent-view.js";
+import type { ConversationPage } from "./agent-wire.js";
 import { hostedCall } from "./hosted-call.js";
 import { HOSTED_DEADLINE, type HostedClient, hostedClient } from "./hosted-link.js";
 import {
@@ -41,6 +42,12 @@ import { servedGitHubImage } from "./served-bytes.js";
 import { pullRequestGitHubImagePath } from "./service-paths.js";
 
 const UNANSWERED = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
+
+/** Which page of a conversation a client reads, and the cursor it is read past (the newest) or the entry it is read below (an older one). */
+export interface ConversationPaging {
+  readonly page: ConversationPage;
+  readonly cursor?: string | undefined;
+}
 
 /** A pull request as the procedures' query names it, the number as the query spells it. */
 function numberedQuery(key: RepositoryPullRequestParams) {
@@ -94,11 +101,23 @@ export class HostedPullRequestClient {
     return hostedCall(this.#hosted.pullRequests.overviewChecks, numberedQuery(key));
   }
 
-  /** The pull request's conversation and where its reviewers stand, as GitHub holds them now. */
+  /** The pull request's conversation and where its reviewers stand, as GitHub holds them now: its newest entries up to the bound, or, where `paging` names one, the page it names. */
   overviewConversation(
     key: RepositoryPullRequestParams,
+    paging?: ConversationPaging,
   ): Effect.Effect<RepositoryOverviewConversationAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.pullRequests.overviewConversation, numberedQuery(key));
+    const paged =
+      paging === undefined
+        ? undefined
+        : {
+            page: paging.page,
+            ...(paging.cursor === undefined ? undefined : { cursor: paging.cursor }),
+          };
+
+    return hostedCall(this.#hosted.pullRequests.overviewConversation, {
+      ...numberedQuery(key),
+      ...paged,
+    });
   }
 
   /** What the reviewer and label pickers offer of the pull request's repository: its labels, assignable users, and teams as GitHub holds them now. */

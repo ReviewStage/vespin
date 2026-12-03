@@ -415,6 +415,8 @@ export const MEMBER_MCP_EXCLUSIONS = {
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
+    workspaceSandboxMoved: SCREEN_ONLY,
+    workspaceEnvironment: SCREEN_ONLY,
     pullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestChapters: SCREEN_ONLY,
     repositoryPullRequestMoved: SCREEN_ONLY,

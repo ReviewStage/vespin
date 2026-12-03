@@ -35,6 +35,7 @@ import {
   Time,
   Tooltip,
   useMinute,
+  useNearView,
   useResizeEdge,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -212,12 +213,30 @@ export function RunsSkeleton(): React.JSX.Element {
   );
 }
 
+/**
+ * The foot of a run history that reads its older runs as it comes within a
+ * screenful of the reader. Note that it stands under the oldest run drawn,
+ * keyed by it, so each page laid under it places a foot anew, and a foot
+ * still near once a page lands asks for the next.
+ */
+function OlderRunsFoot({ onNear }: { onNear: () => void }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear();
+  }, [near, onNear]);
+
+  return <div ref={place} className="automation-runs-foot" aria-hidden />;
+}
+
 interface RunsShown {
   mine: boolean;
   created: boolean;
   automationId: string | undefined;
   linkedRun?: string | undefined;
   runs: RunsRead;
+  /** Reads the runs older than those drawn, none where the history is not paged. */
+  onOlder?: (() => void) | undefined;
   onRetry: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenSetup: () => void;
@@ -230,11 +249,21 @@ function RunsBody({
   automationId,
   linkedRun,
   runs,
+  onOlder,
   onRetry,
   onOpenAgent,
   onOpenSetup,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
+  const reached = runs !== undefined && "runs" in runs ? runs.runs.at(-1)?.id : undefined;
+
+  const linkedDrawn =
+    runs !== undefined && "runs" in runs && runs.runs.some((run) => run.id === linkedRun);
+
+  // Note that a run linked to that the runs drawn do not reach yet is paged to, a page at a time, as a reader scrolling to it would, until it is drawn or the history's start is.
+  useEffect(() => {
+    if (linkedRun !== undefined && reached !== undefined && !linkedDrawn) onOlder?.();
+  }, [linkedRun, reached, linkedDrawn, onOlder]);
 
   return (
     <ScrollArea>
@@ -261,20 +290,25 @@ function RunsBody({
         ) : runs.runs.length === 0 ? (
           <EmptyState icon={<ClockIcon />}>{NO_RUNS_LINE}</EmptyState>
         ) : (
-          <List label="Runs">
-            {runs.runs.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                keyHolder={mine ? undefined : CREATOR}
-                automationId={automationId}
-                linked={run.id === linkedRun}
-                now={now}
-                onOpenAgent={onOpenAgent}
-                onOpenAutomation={onOpenSetup}
-              />
-            ))}
-          </List>
+          <>
+            <List label="Runs">
+              {runs.runs.map((run) => (
+                <RunRow
+                  key={run.id}
+                  run={run}
+                  keyHolder={mine ? undefined : CREATOR}
+                  automationId={runs.starting?.has(run.id) === true ? undefined : automationId}
+                  linked={run.id === linkedRun}
+                  now={now}
+                  onOpenAgent={onOpenAgent}
+                  onOpenAutomation={onOpenSetup}
+                />
+              ))}
+            </List>
+            {onOlder === undefined ? null : (
+              <OlderRunsFoot key={runs.runs.at(-1)?.id} onNear={onOlder} />
+            )}
+          </>
         )}
       </div>
     </ScrollArea>
@@ -347,7 +381,8 @@ export function AutomationRunsScreen({
         end={<PhoneFindButton />}
       />
       <ReplayUnmask>
-        <RunsBody headed={false} {...shown} />
+        {/* Note that a hidden screen stands at no size, which reads as near, so it pages nothing until it is shown. */}
+        <RunsBody headed={false} {...shown} onOlder={hidden ? undefined : shown.onOlder} />
       </ReplayUnmask>
     </Fill>
   );

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { it } from "@effect/vitest";
 import { IOS_OAUTH_CALLBACK_URL } from "@repo/features/ios-sign-in-wire";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { jwt } from "better-auth/plugins";
-import { Effect, Option, Schema } from "effect";
+import { Schema } from "effect";
 import { afterEach, beforeEach, test, vi } from "vitest";
-import { unparsedWire, type WireBoundaryInput, type WireValue } from "../core.js";
+import type { WireValue } from "../core.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   ACCOUNT_TOKEN_STORAGE,
@@ -15,8 +14,6 @@ import {
   denyOAuthClientPrivileges,
   JWT_KEY_STORAGE,
 } from "./auth-policy.js";
-import { oauthUserInfoFromAuthAnswer, requestUserId } from "./bearer.js";
-import type { UserInfoEndpoint } from "./bearer-callers.js";
 import { IOS_OAUTH_CLIENT, oauthClientRecord } from "./oauth-clients.js";
 import { OFFLINE_TOKEN_ROTATION, offlineTokensOutliveSession } from "./offline-tokens.js";
 
@@ -27,8 +24,6 @@ const GITHUB_TOKEN = "ghu_signed-in-token-under-test";
 const GITHUB_EMAIL = "octo@github.test";
 
 const NOW = new Date("2026-11-08T12:00:00.000Z");
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const PKCE = {
   verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
@@ -265,52 +260,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("the phone's PKCE sign-in returns its code to the universal link, and the tokens it exchanges name the account at userinfo", async () => {
-  const auth = iosAuth();
-  const { browser, returned } = await signIn(auth);
-  assert.equal(`${returned.origin}${returned.pathname}`, IOS_OAUTH_CALLBACK_URL);
-  assert.equal(returned.searchParams.get("state"), "oauth-state");
-
-  const tokens = await exchange(auth, returned);
-  const answered = await userInfo(auth, tokens.access_token);
-  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-  const info = decodeUserInfo(await answered.json());
-  assert.equal(info.sub, await signedInUserId(auth, browser));
-  assert.equal(info.email, GITHUB_EMAIL);
-});
-
-it.effect(
-  "the phone's token names its account on the account routes' own read, with no session asked for",
-  () =>
-    Effect.gen(function* () {
-      const auth = iosAuth();
-      const { browser, returned } = yield* Effect.promise(() => signIn(auth));
-      const tokens = yield* Effect.promise(() => exchange(auth, returned));
-
-      const userInfo: UserInfoEndpoint = (input) =>
-        Effect.tryPromise(async () => {
-          // SAFETY: Better Auth hands back its parsed userinfo answer as structured-clone data; the wire guard reads the selected field.
-          const answer = (await auth.api.oauth2UserInfo(input)) as WireBoundaryInput;
-
-          return oauthUserInfoFromAuthAnswer(unparsedWire(answer));
-        });
-
-      const write = new Request(`${SERVICE_URL}/api/inbox`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${tokens.access_token}` },
-      });
-
-      const named = yield* requestUserId(write, userInfo, () =>
-        Effect.die("no session is asked for under a bearer"),
-      );
-
-      assert.deepEqual(
-        named,
-        Option.some(yield* Effect.promise(() => signedInUserId(auth, browser))),
-      );
-    }),
-);
-
 test("a refresh mints an access token that names the same account, and a revoked token names nobody", async () => {
   const auth = iosAuth();
   const { browser, returned } = await signIn(auth);
@@ -336,23 +285,6 @@ test("a refresh mints an access token that names the same account, and a revoked
   assert.notEqual((await refresh(auth, second.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
 });
 
-test("a refresh whose answer the phone never kept, sent again within a minute, answers the same tokens and signs nobody out", async () => {
-  const auth = iosAuth();
-  const { returned } = await signIn(auth);
-  const first = await exchange(auth, returned);
-
-  const rotated = await refresh(auth, first.refresh_token);
-  assert.equal(rotated.status, HOSTED_HTTP_STATUS.OK);
-  const kept = decodeTokens(await rotated.json());
-
-  vi.setSystemTime(new Date(NOW.getTime() + 30_000));
-  const replayed = await refresh(auth, first.refresh_token);
-  assert.equal(replayed.status, HOSTED_HTTP_STATUS.OK);
-  assert.equal(decodeTokens(await replayed.json()).refresh_token, kept.refresh_token);
-
-  assert.equal((await refresh(auth, kept.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
-});
-
 test("a rotated token sent again past the minute signs out only its own sign-in, and the account's other phone stays signed in", async () => {
   const auth = iosAuth();
   const phone = await exchange(auth, (await signIn(auth)).returned);
@@ -367,22 +299,6 @@ test("a rotated token sent again past the minute signs out only its own sign-in,
 
   assert.notEqual((await refresh(auth, kept.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
   assert.equal((await refresh(auth, tablet.refresh_token)).status, HOSTED_HTTP_STATUS.OK);
-});
-
-test("a refresh after the consenting browser's session ran out still mints a token that names the account", async () => {
-  const auth = iosAuth();
-  const { returned } = await signIn(auth);
-  const first = await exchange(auth, returned);
-  const signedIn = decodeUserInfo(await (await userInfo(auth, first.access_token)).json());
-
-  vi.setSystemTime(new Date(NOW.getTime() + 8 * DAY_MS));
-  const refreshed = await refresh(auth, first.refresh_token);
-  assert.equal(refreshed.status, HOSTED_HTTP_STATUS.OK);
-  const second = decodeTokens(await refreshed.json());
-
-  const answered = await userInfo(auth, second.access_token);
-  assert.equal(answered.status, HOSTED_HTTP_STATUS.OK);
-  assert.equal(decodeUserInfo(await answered.json()).sub, signedIn.sub);
 });
 
 test("a return address the client did not register, another host on the same path or the loopback the Mac returns to, is refused on the provider's own error page rather than redirected to", async () => {

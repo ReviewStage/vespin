@@ -2035,7 +2035,7 @@ function InboxFeedPage({ held }: { readonly held: InboxHeld }) {
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} large />
+      <StackColumnBar bar={{ title: INBOX_TITLE, menu: screen.menu, lead }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );

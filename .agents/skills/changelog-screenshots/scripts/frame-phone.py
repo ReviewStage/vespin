@@ -1,11 +1,3 @@
-# frame-phone.py <screen.png> <out.png> [cut] -- frames a simulator screen
-# (phone.sh's alpha-masked capture) on the Golden Gate wallpaper at the
-# changelog's height, the phone rising from the picture's foot.
-#
-# `cut` is the share of the screen cut from its foot, 0.114 by default, which
-# is Safari's toolbar on an iPhone 17, so the browser's own address never
-# shows. The wallpaper is the one scripts/changelog-screenshot.sh caches; run
-# that once first. Needs Pillow.
 import sys
 from pathlib import Path
 

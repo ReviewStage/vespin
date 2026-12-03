@@ -13,7 +13,7 @@ import { type ActSender, actPortFor, type PlatformActProcedures } from "./base.j
 
 type BrowserLiveActKind = (typeof BROWSER_LIVE_ACT_KIND)[keyof typeof BROWSER_LIVE_ACT_KIND];
 
-export interface MainBrowserLivePort {
+interface MainBrowserLivePort {
   post(message: BrowserLivePortOutbound): void;
   onMessage(listener: (message: WireBoundaryInput) => void): void;
   close(): void;

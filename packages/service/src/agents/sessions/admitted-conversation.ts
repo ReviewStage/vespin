@@ -8,7 +8,7 @@ export interface AdmittedConversation {
   readonly timeZone: string | undefined;
 }
 
-export const ADMISSION_REFUSAL = {
+const ADMISSION_REFUSAL = {
   NOT_OWNER: "Not run: this conversation belongs to another account.",
 } as const;
 

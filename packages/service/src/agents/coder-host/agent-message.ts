@@ -253,7 +253,7 @@ function messageLine(sender: Agent, senderMention: string, text: string): string
  * starter, whose principal its turn runs under, under the sender's name and
  * mention link, keyed by the call's own id, so a call run again sends once.
  */
-export const steerAgentMessage = (
+const steerAgentMessage = (
   call: AgentCall,
   sender: Agent,
   target: Agent,

@@ -374,6 +374,8 @@ export interface TasksControl {
   listRead: boolean;
   /** Where the list stands as a surface draws it (`taskListStanding`): the rows the device kept, the service's, or never read on this device, failed where its read failed. */
   listStanding: HeldStanding;
+  /** Whether the host is drawing a list the device kept (`TasksView.listKept`), so a surface draws no reading line or skeleton for the moment it takes. */
+  listKept: boolean;
   region: TaskRegion;
   /** Copies the description drawn as Markdown, answered with a toast, since its press stands in a menu. */
   copy: { onPress: () => void };
@@ -521,7 +523,7 @@ export interface TasksControl {
   /** The same move, as a question asking it first holds its own mutation over it. */
   moveTask: TaskMoveMutation;
   onRetryList: () => void;
-  /** New task: the presses that open it, its dialog, and a start under way (`use-new-task.ts`). */
+  /** What a start reads beside its task: the workspaces, their repositories, and the models (`use-new-task.ts`). */
   newTask: NewTask;
   /** Leaves the open task for the workspace's root, which opens on the reader's Chief of Staff (`ChiefOfStaffHome`); a call on it stands, as opening another task leaves one. */
   onLeaveTask: () => void;
@@ -710,7 +712,7 @@ function readInboxItemHome(
 /**
  * The Tasks tab as the window holds it: the control handed to its parts,
  * steady while what they read holds, and what of New task moves, which the
- * window provides apart (`NewTaskShownContext`) so a press of New task draws
+ * window provides apart (`NewTaskShownContext`) so a read of the models draws
  * its readers alone.
  */
 export interface TasksTab {
@@ -2259,35 +2261,11 @@ export function useTasksTab(input: {
     mainTabs.onShow(taskId, MAIN_TAB.OVERVIEW);
   };
 
-  // New task's flow, handed where the window stands and the moves a start makes there, each read as it stands at the call.
+  // New task's reads: the workspaces, their repositories, and the models, which other starts read.
   const { newTask, shown: newTaskShown } = useNewTask({
-    shown,
     workspaceId: listedWorkspace?.id,
-    typedNames: drafts,
-    // The open document stands for its task where the list read did not land, as its menu reads it.
-    taskOf: (taskId) =>
-      listedRows.task(taskId) ??
-      (region.kind === TASK_REGION.READY && region.task.id === taskId ? region.task : undefined),
-    place: {
-      arrivals,
-      keepPressedOver: (moved) => pressedOverNow.current(true, moved),
-      standStartPage: () => {
-        const moved = standTask.current(homeNow.current.boundFor);
-
-        if (moved) input.startStands();
-
-        return moved;
-      },
-      standBound: () => {
-        standTask.current(homeNow.current.boundFor);
-      },
-      // Note that Open goes to the task first, which asks while a page stands unsaved work, as the sidebar's press does.
-      openStarted: (taskId) => arriveAt(taskId, () => openUnpinned(taskId)),
-      showMention: (mention) => arriveOnMention(mention),
-    },
     agents,
     modelsRead,
-    showTab: mainTabs.onShow,
   });
 
   // A description's version history opens over the task, so another task opens first.
@@ -3521,6 +3499,7 @@ export function useTasksTab(input: {
       : undefined),
     listRead: viewed.listStatus === TASKS_READ.READY,
     listStanding: taskListStanding(viewed),
+    listKept: viewed.listKept === true && viewed.listStatus !== TASKS_READ.READY,
     region,
     copy: { onPress: pressCopy },
     mainTabs: { ...mainTabs, onClose: closeColumnTab },

@@ -26,8 +26,14 @@
  */
 
 import type { LIVE_READ } from "@repo/features/live-wire";
-import type { TasksWorkspaceInvitationCancelParams } from "@repo/features/tasks-view";
-import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
+import type {
+  TasksWorkspaceInvitationCancelParams,
+  TasksWorkspaceInviteParams,
+} from "@repo/features/tasks-view";
+import {
+  INVITATION_EXPIRES_IN_MS,
+  type WorkspaceInvitation,
+} from "@repo/features/workspace-invitation-wire";
 import {
   nextInvitationExpiry,
   WORKSPACE_INVITATIONS_READ,
@@ -36,16 +42,22 @@ import {
 } from "@repo/features/workspace-live";
 import {
   type EntityPool,
+  ephemeral,
   type FieldChange,
   fieldKind,
   type HeldRows,
+  NOT_KEPT,
   type Refused,
   ROW_GONE,
   type WriteDeclaration,
   type Written,
 } from "@repo/sync";
 import { Effect, Equal, MutableHashMap, Option, Schema, type Scope } from "effect";
-import { type AppWorkspaceInvitations, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type AppWorkspaceInvitation,
+  type AppWorkspaceInvitations,
+  NO_KEYS_HELD,
+} from "./app-state.js";
 import { KEPT_LIST } from "./kept-lists.js";
 import {
   type CarriedWaits,
@@ -60,9 +72,10 @@ import { followTakingRows, type LiveFailure, restarting } from "./live-follow.js
 /** An invitation's row as the read's statement answers it: the plugin's role text, and when it expires in epoch milliseconds. */
 type InvitationRow = (typeof WORKSPACE_INVITATIONS_READ.rows.Type)["invitations"][number];
 
-/** An invitation as the pool holds it, by its id, with the workspace it invites to. */
+/** An invitation as the pool holds it, by its id, with the workspace it invites to; `sending` while an invite drawn at once waits on the service. */
 interface PooledInvitation extends InvitationRow {
   readonly workspaceId: string;
+  readonly sending?: true;
 }
 
 /** A pending invitation as the pool holds it, by its id, a cancel its deletion and an invite its making. */
@@ -115,7 +128,26 @@ export interface WorkspaceInvitationsReads {
   >;
   /** Draws the invitation an invite's service answered over the workspace's invitations, until the read carries it; answers once it is drawn. */
   readonly made: (workspaceId: string, made: WorkspaceInvitation) => Effect.Effect<void>;
+  /**
+   * An invite drawn at once as a pending invitation still sending, under the
+   * id it was asked with, sent as `send` asks; the invitation the service
+   * made takes its place as it answers, and a refusal takes it back.
+   */
+  readonly invite: <Answer>(
+    send: (invite: TasksWorkspaceInviteParams) => Effect.Effect<InvitationMade<Answer>>,
+  ) => WriteDeclaration<PooledInvitation, FieldChange<PooledInvitation>, InvitationAsked, Answer>;
 }
+
+/** An invite as it is drawn at once: what was asked, the id its pending row is drawn under, and when it was asked. */
+interface InvitationAsked extends TasksWorkspaceInviteParams {
+  readonly drawnId: string;
+  readonly askedAt: number;
+}
+
+/** What an invite's service answered: the caller's answer and the invitation it made, or the caller's answer for a refusal. */
+type InvitationMade<Answer> =
+  | { readonly answer: Answer; readonly made: WorkspaceInvitation }
+  | { readonly refused: Answer };
 
 /** The invitation an invite answered, as the pool holds the read's row of it. */
 function rowOfInvitation(workspaceId: string, made: WorkspaceInvitation): PooledInvitation {
@@ -126,6 +158,18 @@ function rowOfInvitation(workspaceId: string, made: WorkspaceInvitation): Pooled
     role: made.role,
     expiresAt: Date.parse(made.expiresAt),
   };
+}
+
+/** `pending` with each an invite drawn at once still sends marked so, by the rows it was built from. */
+function sendingMarked(
+  pending: readonly WorkspaceInvitation[],
+  rows: readonly PooledInvitation[],
+): readonly AppWorkspaceInvitation[] {
+  const sending = new Set(rows.flatMap((row) => (row.sending === true ? [row.id] : [])));
+
+  return sending.size === 0
+    ? pending
+    : pending.map((one) => (sending.has(one.id) ? { ...one, sending: true } : one));
 }
 
 /**
@@ -139,7 +183,7 @@ function rowOfInvitation(workspaceId: string, made: WorkspaceInvitation): Pooled
  */
 function followInvitations(
   workspaceId: string,
-  answers: HeldAnswers<readonly WorkspaceInvitation[]>,
+  answers: HeldAnswers<readonly AppWorkspaceInvitation[]>,
   dependencies: Pick<WorkspaceInvitationsDependencies, "seal" | "pool"> & {
     readonly stand: (
       waits: CarriedWaits<PooledInvitation>,
@@ -152,12 +196,16 @@ function followInvitations(
       let open = true;
       /** The service's own origin the last seal answered, which each accept link is built on; none before one answered. */
       let origin: string | undefined;
-      let told: readonly WorkspaceInvitation[] | undefined;
+      let told: readonly AppWorkspaceInvitation[] | undefined;
 
       const drawn = yield* drawnAtEdges((now) => {
         if (origin === undefined || !open) return undefined;
         const rows = { invitations: invitations.rows() };
-        const pending = workspaceInvitationsOfLiveRows(rows, origin, now);
+
+        const pending = sendingMarked(
+          workspaceInvitationsOfLiveRows(rows, origin, now),
+          rows.invitations,
+        );
 
         if (told === undefined || !Equal.equals(told, pending)) {
           told = pending;
@@ -248,6 +296,7 @@ export function workspaceInvitationsReads(
       );
 
     const held = yield* heldSlice<typeof LIVE_READ.WORKSPACE_INVITATIONS, string>({
+      kept: ephemeral(NOT_KEPT.POOL),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate: dependencies.gate,
@@ -313,6 +362,43 @@ export function workspaceInvitationsReads(
         undefined,
       );
 
-    return { held, cancel, made };
+    const invite = <Answer>(
+      send: (invite: TasksWorkspaceInviteParams) => Effect.Effect<InvitationMade<Answer>>,
+    ): WriteDeclaration<
+      PooledInvitation,
+      FieldChange<PooledInvitation>,
+      InvitationAsked,
+      Answer
+    > => ({
+      kind: WORKSPACE_INVITATION,
+      keys: ({ drawnId }) => [drawnId],
+      change: ({ workspaceId, drawnId, email, role, askedAt }) => ({
+        made: {
+          workspaceId,
+          id: drawnId,
+          email,
+          role,
+          expiresAt: askedAt + INVITATION_EXPIRES_IN_MS,
+          sending: true,
+        },
+      }),
+      send: ({ workspaceId, email, role }) =>
+        Effect.gen(function* () {
+          const sent = yield* send({ workspaceId, email, role });
+
+          if ("refused" in sent) return sent;
+          // Note that the invitation the service made is drawn before the pending one stands down, so the list never draws neither.
+          yield* made(workspaceId, sent.made);
+
+          return {
+            answer: sent.answer,
+            txid: undefined,
+            // Note that the pending row was never the read's, so it goes with its write and nothing is taken in its place.
+            taken: () => ROW_GONE,
+          };
+        }),
+    });
+
+    return { held, cancel, made, invite };
   });
 }

@@ -20,6 +20,7 @@ import { HostedInstalledSkillClient } from "@repo/features/installed-skill-clien
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { agentName } from "@repo/features/model-label";
+import type { TasksView } from "@repo/features/tasks-view";
 import {
   carried,
   GATEWAY_EVENT,
@@ -36,6 +37,7 @@ import {
   EXPERIMENT,
   experimentOn,
   NO_EXPERIMENTS,
+  type WorkspaceExperiment,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -44,6 +46,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Path from "effect/Path";
 import type { ChildProcessSpawner } from "effect/process";
+import { experimentInAnyWorkspace, workspaceExperimentChoices } from "./app-state-reads.js";
 import { composeAccount } from "./compose-account.js";
 import { composeAccountAsks } from "./compose-account-asks.js";
 import { composeAgents, type KeptModels } from "./compose-agents.js";
@@ -64,6 +67,7 @@ import { composeThisMacHost } from "./compose-this-mac-host.js";
 import { composeWorkspaces } from "./compose-workspaces.js";
 import type { Composer, DuplicateGatewayMethod, DuplicateHostAct } from "./composer.js";
 import type { ComputerUseHelperSeam } from "./computer-use-helper.js";
+import { DrawsGaps } from "./draws-gaps.js";
 import { mergedActs, mergedMethods } from "./effect/composer.js";
 import { type HostAssembly, HostAssemblyTag, hostDrain } from "./effect/host.js";
 import { HostKernelTag, HostService } from "./effect/kernel.js";
@@ -81,6 +85,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
+import { type ExperimentOn, heldKeptDrawnWhen } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -97,7 +102,7 @@ import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
-import { LocalStoreBackend, localCopy } from "./local-copy.js";
+import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
@@ -140,6 +145,20 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+/** Whether `experiment` is on in the workspace named among those `workspaces` draws, or in any of them where none is named; off while none is drawn. */
+function workspaceExperimentOn(
+  workspaces: () => TasksView["workspaces"],
+  experiment: WorkspaceExperiment,
+): ExperimentOn {
+  return (workspaceId) =>
+    experimentInAnyWorkspace(
+      workspaceId === undefined
+        ? workspaces()
+        : workspaces().filter((workspace) => workspace.id === workspaceId),
+      experiment,
+    );
+}
 
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
@@ -352,7 +371,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, carried({ count })),
     );
 
-    const backend = Option.isSome(localBackend)
+    const backend: LocalStoreBackendSeam | undefined = Option.isSome(localBackend)
       ? localBackend.value
       : Option.isSome(localDriver)
         ? yield* sqliteBackend(kernel.stateRoot).pipe(
@@ -361,9 +380,17 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           )
         : undefined;
 
+    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off.
+    let workspacesNow: () => TasksView["workspaces"] = () => [];
+    const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
+
+    // Note that a write asked before the workspaces are drawn reads Instant surfaces as off, so it is held in memory alone, as a browser tab held every write before it kept any.
     const local =
       backend !== undefined && kernel.runMode.requiresAccount
-        ? yield* localCopy(backend)
+        ? yield* localCopy(
+            backend,
+            backend.queuesKeptBehindExperiment === true ? () => instant() : undefined,
+          )
         : undefined;
 
     const memoryWords = keptWordsInMemory();
@@ -381,14 +408,28 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : undefined,
     );
 
+    // Note that a sign-out drops the tasks' view, so a held read loaded after it never draws behind the last account's workspaces.
+    const held =
+      local !== undefined && backend?.heldDrawnBehindExperiment === true
+        ? heldKeptDrawnWhen(local.held, () => instant())
+        : local?.held;
+
+    /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
+    const instantIn = (workspaceId: string) =>
+      experimentOn(
+        workspaceExperimentChoices(workspacesNow(), workspaceId),
+        EXPERIMENT.INSTANT_SURFACES,
+      );
+
     const integrations = yield* served(
       composeIntegrations({
+        instant,
         kernel,
         account,
         accountId,
         focus,
         pool,
-        held: local?.held,
+        held,
         client: new HostedIntegrationsClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -420,7 +461,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
         taskListKinds: listKinds,
-        held: local?.held,
+        held,
+        keptPageVersions: held,
+        instant,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -473,6 +516,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const agents = yield* served(
       composeAgents({
         kernel,
+        drawsGaps: yield* DrawsGaps,
         inboxKeeping: local?.keepsCollections === true ? INBOX_KEEPING.LEAN : INBOX_KEEPING.WHOLE,
         taskListKinds: listKinds,
         keptWords,
@@ -482,9 +526,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
-        held: local?.held,
-        keptManagerThreads: local?.keepsCollections === true ? local.held : undefined,
-        keptPullRequests: local?.keepsCollections === true ? local.held : undefined,
+        held,
+        keptManagerThreads: held,
+        keptPullRequests: held,
+        instantIn,
         reader: () => {
           const signedIn = account.session.snapshot();
 
@@ -501,14 +546,19 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         inboxNamed: tasks.inboxNamed,
         coldMarked: tasks.coldMarked,
         tasksListed,
+        instantSurfaces: instant,
         pool,
         agentListed,
       }),
     );
 
+    workspacesNow = () => tasks.workspaces.view().workspaces;
+
     const workspaces = yield* served(
       composeWorkspaces({
         kernel,
+        instant,
+        held,
         account,
         accountId,
         member,
@@ -517,6 +567,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         githubMoved: integrations.githubMoved,
         modelsMoved: agents.modelsMoved,
+        workspacesDrawn: Effect.andThen(agents.instantMoved, tasks.instantMoved),
         recordProductEvent: settings.recordProductEvent,
         tasks: tasks.workspaces,
         client: {
@@ -544,7 +595,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
-        held: local?.held,
+        held,
+        instant,
       }),
     );
 
@@ -554,7 +606,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
-        held: local?.held,
+        held,
+        instant,
         client: new HostedAutomationClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -568,7 +621,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
-        held: local?.held,
+        held,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,

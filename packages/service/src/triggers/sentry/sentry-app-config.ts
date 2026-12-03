@@ -15,7 +15,7 @@ import { text } from "../../core.js";
  */
 
 /** The variables the Sentry integration is read from; a blank value is absent. */
-export const SENTRY_APP_ENVIRONMENT = {
+const SENTRY_APP_ENVIRONMENT = {
   /** The integration's slug, which its install address names. */
   SLUG: "SENTRY_APP_SLUG",
   CLIENT_ID: "SENTRY_APP_CLIENT_ID",

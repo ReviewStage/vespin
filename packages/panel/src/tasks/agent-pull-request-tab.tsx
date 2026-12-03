@@ -35,6 +35,7 @@ import {
 import { type LinkStanding, PULL_REQUEST_MOMENT } from "@repo/features/link-standing-model";
 import { formatCount } from "@repo/features/number-format";
 import { pendingThreadsOf } from "@repo/features/pending-review";
+import { chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import { CHAPTERS_SHOWN, chaptersShown } from "@repo/features/pull-request-chapters-shown";
 import {
   CHECK_WORDS,
@@ -52,6 +53,7 @@ import type { RepositoryPullRequestParams } from "@repo/features/pull-request-vi
 import type { FailureSurface } from "@repo/features/shown-failure";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { workingTime } from "@repo/features/time-format";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { INLINE_DIFF } from "@repo/settings/diff-view";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
@@ -122,6 +124,7 @@ import {
   Tooltip,
   useMenu,
   useMinute,
+  useNearView,
   VisuallyHidden,
 } from "@repo/ui";
 import { actorName } from "@repo/ui/actor-model";
@@ -146,7 +149,7 @@ import {
   VirtualRows,
   type VirtualRowsHandle,
 } from "@repo/ui/virtual-rows";
-import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import {
   type ComponentProps,
   createContext,
@@ -173,7 +176,7 @@ import {
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
-import { failureShown, pictureUnread } from "../failure-report.js";
+import { failureShown, pictureUnread, unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
 import {
   repositoryPullRequestChecksQuery,
@@ -181,6 +184,7 @@ import {
   repositoryPullRequestPartRetryMutation,
   repositoryPullRequestPublishedQuery,
   repositoryPullRequestQuery,
+  useHeld,
 } from "../live-reads.js";
 import { ofRepository } from "../places/pull-request-beside.js";
 import { scrollerOf } from "../scroll-within.js";
@@ -213,7 +217,6 @@ import {
   type AnnotationReply,
 } from "./annotation-card.js";
 import { threadPreview } from "./changes-model.js";
-import { chapterPaths, chapterViewed } from "./chapters-model.js";
 import { type ChaptersRead, useChaptersRead } from "./chapters-read.js";
 import { CommentTools } from "./comment-menu.js";
 import {
@@ -302,6 +305,7 @@ import {
 } from "./thread-reveal.js";
 import { type GitHubPictureDrawer, GitHubWords } from "./transcript-blocks.js";
 import type { AgentsControl } from "./use-agents.js";
+import { type ConversationOlder, useConversationOlder } from "./use-conversation-older.js";
 import { usePlaceStanding } from "./use-link-standing.js";
 import { linkPressOf, type OpenHere, OpenHereFirst, useOpenLink } from "./use-open-link.js";
 
@@ -336,6 +340,9 @@ const PULL_REQUEST_WORDS = {
   NO_CHECKS: PULL_REQUEST_READ_WORDS.NO_CHECKS,
   NO_CONVERSATION: PULL_REQUEST_READ_WORDS.NO_CONVERSATION,
   NO_MATCHING: "No matching comments.",
+  READING_EARLIER: PULL_REQUEST_READ_WORDS.READING_EARLIER,
+  EARLIER_FAILED: PULL_REQUEST_READ_WORDS.EARLIER_FAILED,
+  earlierToRead: PULL_REQUEST_READ_WORDS.earlierToRead,
   HIDE_BOTS: "Hide bots",
   HIDE_RESOLVED: "Hide resolved",
   VIEW_OPTIONS: "View options",
@@ -388,7 +395,7 @@ interface PartRead<A> {
 }
 
 function usePartRead<Answer>(
-  held: UseQueryResult<Answer>,
+  held: HeldRead<Answer>,
   part: PullRequestPart,
   asked: RepositoryPullRequestParams | undefined,
 ) {
@@ -407,9 +414,10 @@ function usePartRead<Answer>(
       .finally(() => setAsking((count) => count - 1));
   }, [retry, part, asked]);
 
-  const answer = held.data ?? (held.isError ? UNANSWERED : undefined);
+  const answer =
+    heldValue(held) ?? (held.standing === HELD_STANDING.NEVER_FAILED ? UNANSWERED : undefined);
 
-  return { answer, out: asking > 0 || held.isPending, ask };
+  return { answer, out: asking > 0 || held.standing === HELD_STANDING.NEVER, ask };
 }
 
 function partOf<A>(read: PartRead<A>): Part<A> {
@@ -1468,6 +1476,8 @@ interface OverviewParts {
   readonly pullRequest: Part<AgentOverviewPullRequest>;
   readonly checks: Part<AgentOverviewChecks>;
   readonly conversation: Part<AgentOverviewConversation>;
+  /** The conversation's older page, read as the reader nears its top; none where it offers none, as with Instant surfaces off. */
+  readonly older?: ConversationOlder | undefined;
   readonly ask: {
     readonly pullRequest: ReadAgain;
     readonly checks: () => void;
@@ -1938,6 +1948,53 @@ function DescriptionPart({
   );
 }
 
+/**
+ * The line over a conversation's entries saying how many earlier ones
+ * GitHub holds, which asks for the page of them as it nears the view, so
+ * they are laid over the entries drawn as the reader scrolls up to them;
+ * where its last ask failed, that failure with Try again. Note that the
+ * entries' run is anchored at its start, so the page laid between this line
+ * and the entry the reader is on moves no entry drawn.
+ */
+function ConversationOlderLine({
+  older,
+  earlier,
+}: {
+  older: ConversationOlder;
+  earlier: number;
+}): React.JSX.Element {
+  const [place, { near }] = useNearView();
+  const { load } = older;
+
+  useEffect(() => {
+    if (near) load();
+  }, [near, load]);
+
+  if (older.failed) {
+    return (
+      <div className="pull-request-failure px-row-inset">
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.PULL_REQUEST_CONVERSATION_READ)}
+          onRetry={older.retry}
+        >
+          {PULL_REQUEST_WORDS.EARLIER_FAILED}
+        </ErrorState>
+      </div>
+    );
+  }
+
+  return (
+    <p
+      ref={place}
+      className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground"
+    >
+      {older.loading
+        ? PULL_REQUEST_WORDS.READING_EARLIER
+        : PULL_REQUEST_WORDS.earlierToRead(earlier)}
+    </p>
+  );
+}
+
 function ConversationPart({
   parts,
   shown,
@@ -1991,7 +2048,9 @@ function ConversationPart({
       fold={fold}
       end={filterControls}
     >
-      {earlier === 0 || url === undefined ? null : (
+      {parts.older !== undefined ? (
+        <ConversationOlderLine older={parts.older} earlier={earlier} />
+      ) : earlier === 0 || url === undefined ? null : (
         <p className="pull-request-earlier mx-0 mt-0 mb-control-gap px-row-inset self-start max-w-full text-caption text-muted-foreground">
           <OnGitHubLink href={url}>{PULL_REQUEST_WORDS.earlier(earlier)}</OnGitHubLink>
         </p>
@@ -2843,25 +2902,25 @@ function PullRequestTabBody({
   const asked = shown ? pullRequest : undefined;
 
   const pullRequestRead = usePartRead(
-    useQuery(repositoryPullRequestQuery(asked)),
+    useHeld(repositoryPullRequestQuery(asked)),
     PULL_REQUEST_PART.PULL_REQUEST,
     asked,
   );
 
   const conversationRead = usePartRead(
-    useQuery(repositoryPullRequestConversationQuery(asked)),
+    useHeld(repositoryPullRequestConversationQuery(asked)),
     PULL_REQUEST_PART.CONVERSATION,
     asked,
   );
 
   const checksRead = usePartRead(
-    useQuery(repositoryPullRequestChecksQuery(asked)),
+    useHeld(repositoryPullRequestChecksQuery(asked)),
     PULL_REQUEST_PART.CHECKS,
     asked,
   );
 
   const publishedRead = usePartRead(
-    useQuery(repositoryPullRequestPublishedQuery(asked)),
+    useHeld(repositoryPullRequestPublishedQuery(asked)),
     PULL_REQUEST_PART.PUBLISHED,
     asked,
   );
@@ -2879,10 +2938,14 @@ function PullRequestTabBody({
     return header.then(() => undefined);
   };
 
+  const conversationPart = partOf(conversationRead);
+  const older = useConversationOlder(asked, landed(conversationPart));
+
   const parts: OverviewParts = {
     pullRequest: partOf(pullRequestRead),
     checks: partOf(checksRead),
-    conversation: partOf(conversationRead),
+    conversation: conversationPart,
+    older,
     ask,
   };
 
@@ -2977,7 +3040,7 @@ function PullRequestTabBody({
 
     if (was === undefined || head === undefined || was === head) return;
 
-    if (askedYet(changesNow.current)) changesNow.current.ask();
+    if (askedYet(changesNow.current) && !changesNow.current.headFollowed) changesNow.current.ask();
   }, [head]);
 
   const chapters = useChaptersRead(

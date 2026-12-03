@@ -23,7 +23,7 @@ import {
 import type { HeldSlice } from "./live-collection.js";
 import type { RunMode } from "./run-mode.js";
 
-export type InstalledSkillsClient = Pick<
+type InstalledSkillsClient = Pick<
   HostedInstalledSkillClient,
   | "liveRead"
   | "read"

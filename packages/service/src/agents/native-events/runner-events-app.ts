@@ -191,6 +191,18 @@ const PLAN_ROW: Partial<
   },
 };
 
+const GEMINI_PLAN_LIMIT_RETRY = Duration.hours(1);
+
+function unnamedPlanReset(
+  payer: AgentPayer | undefined,
+  status: string,
+  now: number,
+): number | undefined {
+  return payer === AGENT_PAYER.GEMINI_SUBSCRIPTION && status === PROVIDER_KEY_STATUS.LIMIT_REACHED
+    ? now + Duration.toMillis(GEMINI_PLAN_LIMIT_RETRY)
+    : undefined;
+}
+
 function apiKeyRowOf(
   model: string,
 ): { readonly provider: ProviderKeyProvider; readonly kind: ProviderKeyKind } | undefined {
@@ -501,6 +513,7 @@ function landWrite(
           : PLAN_ROW[applying.payer];
 
       if (row === undefined || subscriptionId === undefined) return Effect.void;
+      const resetsAt = write.resetsAt ?? unnamedPlanReset(applying.payer, write.status, now);
 
       return setPlanStatus(
         target.userId,
@@ -509,7 +522,7 @@ function landWrite(
         ownKey && write.status === PROVIDER_KEY_STATUS.LIMIT_REACHED
           ? PROVIDER_KEY_STATUS.QUOTA_EXCEEDED
           : write.status,
-        write.resetsAt === undefined ? undefined : new Date(write.resetsAt),
+        resetsAt === undefined ? undefined : new Date(resetsAt),
         new Date(write.turnOpenedAt ?? now),
         new Date(now),
         subscriptionId,

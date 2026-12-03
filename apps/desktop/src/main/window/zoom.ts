@@ -24,17 +24,17 @@ export function trafficLightsAt(factor: number): Point {
   return { x: TRAFFIC_LIGHTS.X, y: Math.round(middle * factor - TRAFFIC_LIGHTS.SIZE / 2) };
 }
 
-export const applyZoomPreference = /* @__PURE__ */ Effect.fn("desktop/applyZoomPreference")(
-  function* (preference: ZoomPercent | undefined) {
-    const panels = yield* PanelWindows;
-    const factor = zoomFactorOf(preference);
+const applyZoomPreference = /* @__PURE__ */ Effect.fn("desktop/applyZoomPreference")(function* (
+  preference: ZoomPercent | undefined,
+) {
+  const panels = yield* PanelWindows;
+  const factor = zoomFactorOf(preference);
 
-    for (const window of panels.standing()) {
-      window.webContents.setZoomFactor(factor);
-      window.setWindowButtonPosition?.(trafficLightsAt(factor));
-    }
-  },
-);
+  for (const window of panels.standing()) {
+    window.webContents.setZoomFactor(factor);
+    window.setWindowButtonPosition?.(trafficLightsAt(factor));
+  }
+});
 
 export function zoomSteer(): (
   preference: ZoomPercent | undefined,

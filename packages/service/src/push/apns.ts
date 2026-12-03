@@ -80,7 +80,7 @@ import {
 import { present } from "../environment.js";
 
 /** The deployment's variables the sender is read from: the APNs key's id, the team that owns it, the key itself as its `.p8` PEM, and the app the pushes are for. */
-export const APNS_ENVIRONMENT = {
+const APNS_ENVIRONMENT = {
   KEY_ID: "APNS_KEY_ID",
   TEAM_ID: "APNS_TEAM_ID",
   /** The PEM of the `.p8` key; one whose newlines a dashboard paste flattened to `\n` is read all the same. */
@@ -89,7 +89,7 @@ export const APNS_ENVIRONMENT = {
 } as const;
 
 /** Apple's two gateways, one per token environment. */
-export const APNS_HOST = {
+const APNS_HOST = {
   [PUSH_ENVIRONMENT.PRODUCTION]: "api.push.apple.com",
   [PUSH_ENVIRONMENT.SANDBOX]: "api.sandbox.push.apple.com",
 } as const satisfies Record<PushEnvironment, string>;

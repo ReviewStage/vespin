@@ -112,7 +112,7 @@ import {
 
 const SEED_AUTH_SECRET = "demo-seed-better-auth-signs-nothing-with-this";
 
-export class DemoSeedRefused extends Data.TaggedError("DemoSeedRefused")<{
+class DemoSeedRefused extends Data.TaggedError("DemoSeedRefused")<{
   readonly step: string;
 }> {
   override get message(): string {
@@ -187,10 +187,9 @@ function countedIds(): (kind: DemoIdKind) => string {
   };
 }
 
-export function demoAuth(
-  database: DB,
-  mintId: (kind: DemoIdKind) => string = countedIds(),
-): DemoAuth {
+export function demoAuth(database: DB): DemoAuth {
+  const mintId = countedIds();
+
   const generateId = ({ model }: { readonly model: string }) =>
     mintId(AUTH_ID_KIND.get(model) ?? DEMO_ID_KIND.AUTH_ROW);
 
@@ -862,7 +861,7 @@ function seedThreads(agents: ReadonlyMap<DemoAgent, Agent>, clock: SeedClock, ke
   });
 }
 
-export function sealedCredential(credential: DemoCredential, userId: string) {
+function sealedCredential(credential: DemoCredential, userId: string) {
   const ring = parseKeyRing(credential.ring);
 
   if (Result.isFailure(ring)) {
@@ -882,7 +881,7 @@ export function sealedCredential(credential: DemoCredential, userId: string) {
   });
 }
 
-export function seedCredential({
+function seedCredential({
   owner,
   sealed,
   hint,

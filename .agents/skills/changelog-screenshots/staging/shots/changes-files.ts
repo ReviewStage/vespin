@@ -1,24 +1,12 @@
-/**
- * changes-files.ts -- #214's files as GitHub would list them: each file before and after the agent's change, and the unified diff between them.
- *
- * Throwaway (`README.md`). Each file is written out whole on both sides
- * and its patch is the diff jsdiff finds between them, three lines of
- * context, headed as git heads a hunk, so every hunk's counts and every
- * file's added and removed lines agree with what it shows. The files sum
- * to the totals #214 names (`coding-agent.ts`): 9 files, +412 −38.
- */
-
 import type { CodingAgentChangedFile } from "@repo/features/coding-agent-wire";
 import { structuredPatch } from "diff";
 
-/** One changed file as written: its path, and its text before (none where it is new) and after. */
 interface WrittenFile {
   readonly path: string;
   readonly before?: string;
   readonly after: string;
 }
 
-/** A hunk's header as git writes it: a side with no lines counts from the line before it. */
 function hunkHeader(hunk: {
   oldStart: number;
   oldLines: number;
@@ -30,7 +18,6 @@ function hunkHeader(hunk: {
   return `@@ -${oldStart},${hunk.oldLines} +${newStart},${hunk.newLines} @@`;
 }
 
-/** One written file as the changes answer carries it: its patch, and the lines that adds and removes. */
 function changedFile(file: WrittenFile): CodingAgentChangedFile {
   const before = file.before ?? "";
   const diff = structuredPatch(file.path, file.path, before, file.after, "", "", { context: 3 });
@@ -634,7 +621,6 @@ describe('invites', () => {
 });
 `;
 
-/** #214's files in the order GitHub lists them, the schema first so the tab opens on it. */
 const WRITTEN: readonly WrittenFile[] = [
   { path: "src/db/schema/memberships.ts", before: SCHEMA_BEFORE, after: SCHEMA_AFTER },
   { path: "src/db/migrations/20261013_memberships_state.sql", after: MIGRATION },
@@ -647,7 +633,6 @@ const WRITTEN: readonly WrittenFile[] = [
   { path: "src/members/invite.test.ts", after: TEST },
 ];
 
-/** #214's changed files, each with its patch. */
 export function pullRequestFiles(): CodingAgentChangedFile[] {
   return WRITTEN.map(changedFile);
 }
