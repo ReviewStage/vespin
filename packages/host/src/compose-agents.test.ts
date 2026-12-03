@@ -1234,6 +1234,7 @@ it.effect(
 
       assert.equal(asked[0], undefined);
     }),
+);
 
 /** A task of the account's settled long ago, whose items only a page of older items answers. */
 const OLDER_TASK_ID = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70";

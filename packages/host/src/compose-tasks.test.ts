@@ -479,6 +479,7 @@ it.effect(
         );
       }),
     ),
+);
 
 /** A task under way, which the list's own read holds. */
 const OPEN_TASK = task(INVITES, "Teammate invitations", "# Invites", 10);
