@@ -26,7 +26,7 @@ import { Data, Effect, Equal, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { firstOfEachId, followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
+import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * memory-follow.ts -- each workspace's memories the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a forget drawn gone over them the moment it is asked.
@@ -94,6 +94,24 @@ export interface MemoriesFollowDependencies {
  * drawn, and the entry goes as the save is sent.
  */
 export type MemoriesMade = Map<string, MemoriesKey>;
+
+/**
+ * `rows` with only the first row of each id, as the pool shows them: a read's
+ * own rows before those a write made. Note that a new memory drawn under a
+ * minted key stands as the memory the service kept once it answers, so it
+ * names the id the read carries too until the save stands down, and is
+ * drawn once.
+ */
+function firstOfEachId(rows: readonly MemoryLiveRow[]): readonly MemoryLiveRow[] {
+  const seen = new Set<string>();
+
+  return rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+
+    return true;
+  });
+}
 
 /** How many workspaces keep their memories across a launch, the oldest kept let go first. */
 const KEPT_MEMORIES = 10;
@@ -190,7 +208,13 @@ export function memoryForget(
   };
 }
 
-/** A memory a member keeps, as it is drawn before the service answers: under `id`, a key minted for it, kept by `keeper`, at `now`. */
+/**
+ * A memory a member keeps, as it is drawn before the service answers: under
+ * `id`, a key minted for it, kept by `keeper`, at `now`. Note that it is
+ * drawn as one the reader may not change, so no Edit or Delete opens on a
+ * key the service never knew; the memory the service kept takes its place
+ * with its own id as it answers.
+ */
 export function memoryDrawn(
   save: MemorySaveParams,
   id: string,
@@ -202,7 +226,7 @@ export function memoryDrawn(
     text: save.text,
     keeperId: keeper?.userId ?? null,
     keeperName: keeper?.name ?? null,
-    forgettable: true,
+    forgettable: false,
     createdAt: now,
     updatedAt: now,
     sourceAgentId: null,

@@ -24,8 +24,6 @@ import {
   drawsAtOnce,
   heldInstalledSkills,
   SKILL_MADE,
-  skillCreated,
-  skillDrawn,
   skillRemoved,
   skillRowOf,
   skillUpdated,
@@ -49,9 +47,7 @@ type InstalledSkillsClient = Pick<
 >;
 
 export interface InstalledSkillsDependencies {
-  kernel: Pick<HostKernel, "emit" | "now" | "createId"> & {
-    runMode: Pick<RunMode, "sendsNetwork">;
-  };
+  kernel: Pick<HostKernel, "emit"> & { runMode: Pick<RunMode, "sendsNetwork"> };
   account: Pick<AccountComposer, "capabilitiesActive">;
   accountId: () => string | undefined;
   client: InstalledSkillsClient;
@@ -59,7 +55,7 @@ export interface InstalledSkillsDependencies {
   held?: HeldKeptStore | undefined;
   /** The windows coming forward, on which each skill View holds is read again. */
   focus: WindowFocus;
-  /** Whether Instant surfaces is on in the workspace named, or in any of the account's, behind which a form's create and save are drawn at once; none reads it as off. */
+  /** Whether Instant surfaces is on in the workspace named, or in any of the account's, behind which a form's save is drawn over its skill at once; none reads it as off. */
   instant?: ExperimentOn | undefined;
 }
 
@@ -164,7 +160,7 @@ function composed(
   skills: HeldSlice<string>,
   contents: HeldFetch<SkillContentKey, InstalledSkillContentView>,
 ): InstalledSkillsComposer {
-  const { client, pool, kernel } = dependencies;
+  const { client, pool } = dependencies;
 
   const asked = <Answer>(
     call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
@@ -199,11 +195,6 @@ function composed(
 
   const instantIn: ExperimentOn = (workspaceId) => dependencies.instant?.(workspaceId) === true;
 
-  const created = skillCreated(
-    (made) => asked(client.create(made)),
-    (row, txid) => pool.write(SKILL_MADE, { row, txid }),
-  );
-
   const updated = skillUpdated(({ skillId, form }) => asked(client.update(skillId, form)));
 
   // Note that a skill of the reader's own belongs to no workspace, so its save is drawn at once where Instant surfaces is on in any of the account's, as the page it is saved from asks of its own; one no read holds has nothing to draw over.
@@ -219,16 +210,7 @@ function composed(
     INSTALLED_SKILLS_READ: ({ skillId }) => asked(client.read(skillId)),
     INSTALLED_SKILLS_PREVIEW: ({ workspaceId, text }) => asked(client.preview(workspaceId, text)),
     INSTALLED_SKILLS_DRAFT: (draft) => asked(client.draft(draft)),
-    // Note that under Instant surfaces in its workspace a skill created is drawn at once under a key minted for it, which the service's answer stands in for.
-    INSTALLED_SKILLS_CREATE: (made) =>
-      Effect.suspend(() =>
-        gate() && instantIn(made.workspaceId) && drawsAtOnce(made.form)
-          ? pool.write(created, {
-              made,
-              drawn: skillDrawn(made, kernel.createId(), dependencies.accountId(), kernel.now()),
-            })
-          : drawnWritten(asked(client.create(made))),
-      ),
+    INSTALLED_SKILLS_CREATE: (made) => drawnWritten(asked(client.create(made))),
     // Note that a skill saved is read whole again wherever View holds it, so its words are never the ones from before the save.
     INSTALLED_SKILLS_UPDATE: (update) =>
       Effect.tap(

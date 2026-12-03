@@ -3,8 +3,8 @@
  *
  * Under the experiment, Invite, a provider key's save, removal and
  * reorder, an MCP client's revoke, an always-allowed command's write, a
- * memory's save, and a skill's create and save are drawn by the host the
- * moment they are asked
+ * memory's save, and a skill's save are drawn by the host the moment they
+ * are asked
  * (`@repo/host`'s `settings-writes.ts`), so the card or question that asked
  * goes at once rather than standing busy until the service answers. One the
  * service refuses is taken back by the host, and said here in a toast, in

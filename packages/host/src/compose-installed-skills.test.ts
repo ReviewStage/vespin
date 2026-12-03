@@ -18,25 +18,44 @@ import { windowFocus } from "./window-focus.js";
 
 const INSTANT = "3f8a2c1d-6e4b-4a7c-9d0e-1b2c3d4e5f60";
 const OFF = "9e7d6c5b-4a3f-4e2d-8c1b-0a9f8e7d6c5b";
-const MADE = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
 const NOW = 1_800_000_100_000;
 
-const FORM: SkillForm = {
-  name: "release-notes",
-  description: "Writes the release notes.",
+/** A workspace's skill as its read answers it, named `name`. */
+function skillIn(workspaceId: string, id: string, name: string) {
+  return {
+    id,
+    scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
+    name,
+    description: "Writes the release notes.",
+    userInvocable: true,
+    source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+    enabled: true as const,
+    workspaceId,
+    installedBy: "user-dana",
+    manageable: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+const IN_INSTANT = skillIn(INSTANT, "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6", "release-notes");
+const IN_OFF = skillIn(OFF, "6e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7", "release-notes");
+
+const RENAMED: SkillForm = {
+  name: "changelog",
+  description: "Writes the changelog.",
   modelInvocable: true,
-  instructions: "Read the changelog.",
+  instructions: "Read the merged pull requests.",
 };
 
 it.effect(
-  "under Instant surfaces in its workspace a skill the form creates draws at once, stands as the skill the service made, and goes where the service refuses it",
+  "under Instant surfaces in its workspace a skill's save draws its new name and description at once, and a refusal puts the old ones back",
   () =>
     Effect.gen(function* () {
       const events: { kind: string; payload: WireValue }[] = [];
       const live = polledLive(["skills"]);
-      const created = yield* Deferred.make<void>();
+      const answered = yield* Deferred.make<void>();
       let refuses = false;
-      const minted = { count: 0 };
 
       const unanswered = () =>
         Effect.succeed({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const);
@@ -53,35 +72,24 @@ it.effect(
             : live.poll(poll.after)) as InstalledSkillsDependencies["client"]["liveRead"],
         read: unanswered,
         draft: unanswered,
-        update: unanswered,
+        create: unanswered,
         preview: unanswered,
         install: unanswered,
         importFolder: unanswered,
         remove: unanswered,
-        create: () =>
+        update: (skillId, form) =>
           Effect.andThen(
-            Deferred.await(created),
-            Effect.sync(() =>
-              refuses
+            Deferred.await(answered),
+            Effect.sync(() => {
+              const was = skillId === IN_INSTANT.id ? IN_INSTANT : IN_OFF;
+
+              return refuses
                 ? { failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }
                 : {
-                    skill: {
-                      id: MADE,
-                      scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-                      name: FORM.name,
-                      description: FORM.description,
-                      userInvocable: true,
-                      source: { type: INSTALLED_SKILL_SOURCE.TEXT },
-                      enabled: true as const,
-                      workspaceId: INSTANT,
-                      installedBy: "user-dana",
-                      manageable: true,
-                      createdAt: NOW,
-                      updatedAt: NOW,
-                    },
+                    skill: { ...was, name: form.name, description: form.description },
                     txid: "41",
-                  },
-            ),
+                  };
+            }),
           ),
       };
 
@@ -89,12 +97,6 @@ it.effect(
         kernel: {
           runMode: { sendsNetwork: true },
           emit: (kind, payload) => void events.push({ kind, payload }),
-          now: () => NOW,
-          createId: () => {
-            minted.count += 1;
-
-            return `made-${minted.count}`;
-          },
         },
         account: { capabilitiesActive: () => true },
         accountId: () => "user-dana",
@@ -115,40 +117,52 @@ it.effect(
         return held.rows.map((skill) => {
           assert.ok(isRecord(skill));
 
-          return [skill.id, skill.name, skill.description];
+          return [skill.name, skill.description];
         });
       };
 
-      const create = (workspaceId: string) =>
-        skills.acts.INSTALLED_SKILLS_CREATE({
-          workspaceId,
-          scope: INSTALLED_SKILL_SCOPE.WORKSPACE,
-          form: FORM,
-        });
+      const save = (skillId: string) =>
+        skills.acts.INSTALLED_SKILLS_UPDATE({ skillId, form: RENAMED });
 
-      live.set({ skills: [] });
+      live.set({ skills: [IN_INSTANT, IN_OFF] });
       yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: INSTANT });
       yield* skills.acts.INSTALLED_SKILLS_FOLLOW.hold({ workspaceId: OFF });
       yield* settled;
 
-      const creating = yield* Effect.forkChild(create(INSTANT));
-      const waiting = yield* Effect.forkChild(create(OFF));
+      const saving = yield* Effect.forkChild(save(IN_INSTANT.id));
+      const waiting = yield* Effect.forkChild(save(IN_OFF.id));
       yield* settled;
       const drawn = shown(INSTANT);
       const offDrawn = shown(OFF);
-      yield* Deferred.succeed(created, undefined);
-      yield* Fiber.join(creating);
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(saving);
       yield* Fiber.join(waiting);
+
+      live.set({
+        skills: [
+          { ...IN_INSTANT, name: RENAMED.name, description: RENAMED.description },
+          { ...IN_OFF, name: RENAMED.name, description: RENAMED.description },
+        ],
+      });
+
       yield* settled;
       const taken = shown(INSTANT);
 
       refuses = true;
-      yield* create(INSTANT);
+      yield* skills.acts.INSTALLED_SKILLS_UPDATE({
+        skillId: IN_INSTANT.id,
+        form: { ...RENAMED, name: "release-log", description: "Logs the release." },
+      });
+
       yield* settled;
 
-      assert.deepEqual(drawn, [["made-1", FORM.name, FORM.description]]);
-      assert.deepEqual(offDrawn, [], "a workspace with Instant surfaces off waits on the service");
-      assert.deepEqual(taken, [[MADE, FORM.name, FORM.description]]);
-      assert.deepEqual(shown(INSTANT), [[MADE, FORM.name, FORM.description]], "a refusal goes");
+      assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(
+        offDrawn,
+        [[IN_OFF.name, IN_OFF.description]],
+        "a workspace with Instant surfaces off waits on the service",
+      );
+      assert.deepEqual(taken, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(shown(INSTANT), [[RENAMED.name, RENAMED.description]], "a refusal goes");
     }),
 );

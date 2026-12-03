@@ -227,7 +227,7 @@ it.effect(
 );
 
 it.effect(
-  "under Instant surfaces in its workspace a new memory draws at once on that workspace's read alone, stands as the memory the service kept, and goes where the service refuses it",
+  "under Instant surfaces in its workspace a new memory draws at once on that workspace's read alone, unchangeable until it stands as the memory the service kept, and goes where the service refuses it",
   () =>
     Effect.gen(function* () {
       const kept = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
@@ -249,7 +249,7 @@ it.effect(
         return own.rows.map((memory) => {
           assert.ok(isRecord(memory));
 
-          return [memory.id, memory.text];
+          return [memory.id, memory.text, memory.forgettable];
         });
       };
 
@@ -299,9 +299,17 @@ it.effect(
       yield* acts.MEMORIES_SAVE({ workspaceId: instantIn, text: "Never push on a Friday." });
       yield* settled;
 
-      assert.deepEqual(drawn, [["made-1", "Run pnpm before a push."]]);
+      assert.deepEqual(
+        drawn,
+        [["made-1", "Run pnpm before a push.", false]],
+        "drawn at once, but with no Edit or Delete on a key the service never knew",
+      );
       assert.deepEqual(offDrawn, [], "a workspace with Instant surfaces off waits on the service");
-      assert.deepEqual(taken, [[kept, "Run pnpm before a push."]]);
-      assert.deepEqual(shown(instantIn), [[kept, "Run pnpm before a push."]], "a refusal goes");
+      assert.deepEqual(taken, [[kept, "Run pnpm before a push.", true]]);
+      assert.deepEqual(
+        shown(instantIn),
+        [[kept, "Run pnpm before a push.", true]],
+        "a refusal goes",
+      );
     }),
 );

@@ -90,8 +90,8 @@ import { replayMaskedError } from "./marks.js";
  * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
  * Preview. Create or Save waits for a name by the rule and some
  * instructions, and a refusal is said under the instructions in words;
- * under Instant surfaces in the workspace the card goes at once, the host
- * drawing the skill, and a refusal is said in a toast.
+ * under Instant surfaces in the workspace Save puts the card away at once,
+ * the host drawing the skill's new fields, and a refusal is said in a toast.
  */
 
 /** Whether the instructions are being written or read as drawn. */
@@ -379,14 +379,10 @@ export function SkillFormDialog({
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
 
-    // Note that under Instant surfaces the host draws the skill at once, so the card goes as Create or Save is pressed, and a refusal, the skill taken back, is said in a toast in the app's own words, never the skill's.
-    if (instant) {
+    // Note that under Instant surfaces the host draws a save over its skill at once, so the card goes as Save is pressed, and a refusal, the old fields back, is said in a toast in the app's own words, never the skill's; a create waits, since the service mints the skill's id.
+    if (instant && editing !== undefined) {
       onClose();
-      void (
-        editing === undefined
-          ? sendCreate({ workspaceId: workspace.id, scope, form: sent })
-          : sendUpdate({ skillId: editing.id, form: sent })
-      )
+      void sendUpdate({ skillId: editing.id, form: sent })
         .then(
           (answer) => {
             if ("failure" in answer) return rejectedWith(failureLine({ failure: answer.failure }));
