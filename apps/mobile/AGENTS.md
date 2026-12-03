@@ -86,9 +86,10 @@ Revyl or any other cloud device service, and never dispatch
   then. A draft runs none until it is marked ready for review, unless it
   carries the `simulators` label (a mockup not to merge, which is only ever
   looked at), which runs it on the label and each push after. A pull request
-  that closes, merges, or goes back to draft cancels its run, even one in
-  conflict with `main` (from the base's side, `pull_request_target`, which
-  runs no code of the pull request), and a push by
+  that closes, merges, or goes back to draft cancels its run, but for one
+  closed unmerged while in conflict with `main`, for which GitHub sends no
+  `pull_request` event (`pull_request_target`, which would, is refused on a
+  public repository by GitHub's default Actions policy), and a push by
   a review bot (any bot but `vespin-agent[bot]`, whose pushes are the
   coding agents' work) starts none. A push to `main` runs no flow: it builds
   and keeps the app for pull requests (below), and every flow runs on all
