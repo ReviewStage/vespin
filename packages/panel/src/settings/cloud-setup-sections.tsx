@@ -1108,7 +1108,11 @@ function RunActionRow({
         : // Note that a saved action's Save writes its command alone, since its name, icon, and the rest are saved as they change and may still be out.
           standing().map((each) => (each.id === action.id ? { ...each, command } : each));
 
-    saving.mutate({ repository, actions: next }, { onSuccess: () => added?.onCancel() });
+    // Note that the draft goes on this save's own answer rather than the mutation's per-call callback, which another repository's save out meanwhile would detach; a refusal is said under the repository's row.
+    saving.mutateAsync({ repository, actions: next }).then(
+      () => added?.onCancel(),
+      () => undefined,
+    );
   };
 
   const discard = () => {
