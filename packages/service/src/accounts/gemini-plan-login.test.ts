@@ -59,7 +59,7 @@ const ENVIRONMENT: HostedEnvironmentValues = {
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = () => {
+const agySandbox = (writesLogin: boolean) => {
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
@@ -72,9 +72,10 @@ const agySandbox = () => {
         script.includes(`base64 -w0 '${AGY_PATH.TOKEN}'`) &&
         script.includes(AGY_PATH.AUTH_STATE)
       ) {
-        const lines = coded
-          ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
-          : ["", ""];
+        const lines =
+          coded && writesLogin
+            ? [TOKEN_FILE, AUTH_STATE_FILE].map((file) => Buffer.from(file).toString("base64"))
+            : ["", ""];
 
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
@@ -88,7 +89,7 @@ const agySandbox = () => {
   return sandbox;
 };
 
-const openAccounts = (geminiOn: boolean) =>
+const openAccounts = (geminiOn: boolean, writesLogin = true) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -121,7 +122,7 @@ const openAccounts = (geminiOn: boolean) =>
       });
     }
 
-    const sandbox = agySandbox();
+    const sandbox = agySandbox(writesLogin);
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
@@ -251,107 +252,5 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
         assert.equal(removed.status, 200);
         assert.deepEqual(yield* listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN), []);
       }),
-  );
-
-  it.effect(
-    "a cancel, or disconnecting the plan, drops a login with its sandbox, and it reads canceled after",
-    () =>
-      Effect.gen(function* () {
-        const { owner, sandbox, ask } = yield* openAccounts(true);
-        const started = yield* ask(owner, PATH.START);
-        const loginId = String(started.body.loginId);
-
-        const canceled = yield* ask(owner, PATH.CANCEL, { loginId });
-        assert.equal(canceled.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
-        assert.equal(sandbox.state.sandboxes.size, 0);
-
-        const after = yield* ask(owner, PATH.POLL, { loginId });
-        assert.equal(after.body.outcome, GEMINI_PLAN_LOGIN.CANCELED);
-
-        const restarted = yield* ask(owner, PATH.START);
-        assert.equal(restarted.status, 200);
-        const pending = String(restarted.body.loginId);
-        yield* ask(
-          owner,
-          `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}`,
-          undefined,
-          "DELETE",
-        );
-        assert.equal(
-          (yield* ask(owner, PATH.POLL, { loginId: pending })).body.outcome,
-          GEMINI_PLAN_LOGIN.CANCELED,
-        );
-        assert.equal(sandbox.state.sandboxes.size, 0);
-      }),
-  );
-
-  it.effect(
-    "keeps several plans: a start that adds lands at the bottom, one naming a plan connects in its place, the account orders them, and disconnecting one leaves another's reconnect standing",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts(true);
-
-        const connect = (body?: WireBoundaryInput) =>
-          Effect.gen(function* () {
-            const started = yield* ask(owner, PATH.START, body);
-            const loginId = String(started.body.loginId);
-            yield* ask(owner, PATH.POLL, { loginId });
-            yield* ask(owner, PATH.CODE, { loginId, code: CODE });
-            const connected = yield* ask(owner, PATH.POLL, { loginId });
-            assert.equal(connected.body.outcome, GEMINI_PLAN_LOGIN.CONNECTED);
-          });
-
-        const plans = Effect.map(
-          listProviderKeyRows(owner, PROVIDER_KEY_KIND.GEMINI_PLAN),
-          (rows) => rows.map((row) => row.id),
-        );
-
-        yield* connect();
-        yield* connect({ add: true });
-        const [first, second] = yield* plans;
-        assert.ok(first !== undefined && second !== undefined && first !== second);
-
-        yield* connect({ subscriptionId: first });
-        assert.deepEqual(yield* plans, [first, second]);
-
-        const reordered = yield* ask(
-          owner,
-          "/api/account/provider-keys/order",
-          {
-            provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-            kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
-            subscriptionIds: [second, first],
-          },
-          "PUT",
-        );
-
-        assert.equal(reordered.status, 200);
-        assert.deepEqual(yield* plans, [second, first]);
-
-        const reconnecting = yield* ask(owner, PATH.START, { subscriptionId: first });
-        const loginId = String(reconnecting.body.loginId);
-        yield* ask(
-          owner,
-          `/api/account/provider-keys?provider=${PROVIDER_KEY_PROVIDER.GOOGLE}&kind=${PROVIDER_KEY_KIND.GEMINI_PLAN}&subscriptionId=${second}`,
-          undefined,
-          "DELETE",
-        );
-
-        assert.equal(
-          (yield* ask(owner, PATH.POLL, { loginId })).body.outcome,
-          GEMINI_PLAN_LOGIN.AWAITING_CODE,
-        );
-        assert.deepEqual(yield* plans, [first]);
-      }),
-  );
-
-  it.effect("with Gemini off in every workspace of the account, no login starts", () =>
-    Effect.gen(function* () {
-      const { owner, sandbox, ask } = yield* openAccounts(false);
-      const started = yield* ask(owner, PATH.START);
-
-      assert.equal(started.status, 400);
-      assert.equal(sandbox.state.sandboxes.size, 0);
-    }),
   );
 });

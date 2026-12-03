@@ -124,6 +124,17 @@ log a saved credential or include it in analytics, error reports, or screen
 recordings. We never send one to your devices, except to run an agent on your
 own machine (see Agents on your own machines below).
 
+If you connect your Google AI plan for Gemini agents, we keep the sign-in
+Google's Antigravity CLI wrote as you signed in, sealed the same way, until
+you disconnect the plan or delete your account. When your plan pays for one
+of your agent's turns, we write it into that agent's own sandbox, readable
+only by the sandbox's agent user, for the Antigravity CLI to use and renew
+there. We never use it ourselves. That copy is kept outside the agent's
+checkout and drive, so it goes when the sandbox stops (Section 7 says when).
+The agent's commands run as that user, so they can read it, and what they
+print reaches the agent's model and its transcript. A member of your
+workspace who can open that agent's Terminal can read it there too.
+
 A workspace's owners and admins can save environment variables for the
 workspace, which we store sealed the same way. Each of the workspace's cloud
 agents is handed them as environment variables in its sandbox as it starts a
@@ -566,13 +577,15 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them; up to 40 agents you
+and tools an agent ran and what they answered among them, and the Inbox threads
+a Manager asked on those messages, with their messages' words and the names of
+their files; up to 40 agents you
 opened that are not in your task list, such as a teammate's or an archived one,
 with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
 comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
 versions of its description and when, up to 20, and the comment threads of the pages
-you opened most recently, up to 20; and (on the iPhone) the newest page of the
+you opened most recently, up to 20; and the newest page of the
 Manager chat threads you are in, each thread's Manager, its first message and
 latest replies, and your read marks and reminders on it; all as they last showed
 them, so one opens at once while the app asks for what changed, and the view choices
@@ -592,18 +605,22 @@ It keeps, the same way, what Settings last showed of your workspaces' memories
 and skills, your machines, and the apps you let in over MCP, so those pages open
 at once too. It also
 keeps the GitHub repositories and App installations each workspace reaches, as
-last read, up to 20 workspaces, so New task and New Manager offer them at once. All
+last read, up to 20 workspaces, so New task and New Manager offer them at once. It also
+keeps the suggestions in agents' replies you saw most recently, up to 200, each
+its label and what it would start or send, so a reply draws them at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is
 protected by your Mac's disk encryption (FileVault) where you turn it on. The
 app deletes it when you sign out. The Vespin iOS app keeps the same database
 on your iPhone, in its own storage, protected by the iPhone's Data
-Protection, and deletes it when you sign out. In it the iOS app also keeps, of the
-pull requests you opened most recently, up to 20, each one's title,
+Protection, and deletes it when you sign out. In it the app also keeps, on the
+Mac as on the iPhone, of the pull requests you opened most recently, up to 20, each one's title,
 description, state, checks, chapters, and conversation (its newest comments,
 reviews, and review threads, with who wrote them) as GitHub last answered
-them, so one opens at once; it lets go of a pull request's copy as soon as
+them, and, where its workspace turned on Instant surfaces, its changed files
+and their diffs, unless together they come to more than about 256 KB, so one
+opens at once; it lets go of a pull request's copy as soon as
 GitHub or Vespin says you may no longer read it. On the Mac your sign-in tokens
 are kept encrypted under a key in the macOS Keychain. That key stays in the
 Keychain, and a build of Vespin signed by another Apple developer team than

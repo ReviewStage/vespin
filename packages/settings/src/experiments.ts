@@ -10,6 +10,7 @@ export const EXPERIMENT = {
   INBOX_FEED: "inbox-feed",
   HARNESS_SWITCH: "harness-switch",
   GEMINI: "gemini",
+  INSTANT_SURFACES: "instant-surfaces",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT];
@@ -54,6 +55,16 @@ export interface ExperimentEntry {
 
 export const EXPERIMENTS = [
   {
+    key: EXPERIMENT.INSTANT_SURFACES,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: true,
+    name: "Instant surfaces",
+    detail:
+      "Every list and page draws at once from what the device kept, takes only what changed, and shows your changes before the server answers.",
+    owner: "Charles",
+    since: "2026-12-02",
+  },
+  {
     key: EXPERIMENT.GEMINI,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
@@ -66,9 +77,9 @@ export const EXPERIMENTS = [
     key: EXPERIMENT.HARNESS_SWITCH,
     scope: EXPERIMENT_SCOPE.WORKSPACE,
     listed: true,
-    name: "Switch harness mid-chat",
+    name: "Switch providers mid-chat",
     detail:
-      "Move an agent to another provider's model mid-chat; it goes on in a fresh session with the chat so far as history.",
+      "Move an agent to another provider's model; it continues in a new session that carries the chat so far.",
     owner: "Charles",
     since: "2026-12-01",
   },

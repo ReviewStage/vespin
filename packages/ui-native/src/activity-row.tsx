@@ -18,7 +18,7 @@ import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { dueText, sinceHeard } from "@repo/features/time-format";
 import { useContext, useState } from "react";
-import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
+import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import { AskNote } from "./ask-card.js";
 import { CHIP_LOOK, Chip } from "./button.js";
 import { font } from "./font.js";
@@ -26,7 +26,7 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { INBOX_LINE_LOOK } from "./inbox-line-model.js";
 import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
 import { AgentTile, Avatar, type Face, TaskStatusMark, UnreadDot } from "./marks.js";
-import { useMinute } from "./minute.js";
+import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { ReminderDue } from "./reminder-mark.js";
 import { RowChoosingContext } from "./row-open.js";
 import { Text } from "./text.js";
@@ -92,8 +92,6 @@ type ActivityRowProps = RowActs & {
   readonly at?: number | undefined;
   /** When a reminder the reader set comes back, said in the time's place. */
   readonly due?: number | undefined;
-  /** What `at` counts from; the minute, moved on as it turns (`useMinute`), where none is given. */
-  readonly now?: number | undefined;
   /** The open decide's options, each answered in one press; none where nothing is answered in place. */
   readonly options?: readonly ActivityOption[] | undefined;
   /** What the last press's answer did not do, standing under the options. */
@@ -232,9 +230,11 @@ export function ActivityRow(props: ActivityRowProps) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const ink = wordsInk(colors, unread, done);
-  // Note that the row reads the minute itself, so its time and what VoiceOver hears of it move on with no draw of the list that holds it.
-  const minute = useMinute();
-  const now = props.now ?? minute;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns, and otherwise never draws again as the minute turns; a reminder's words, which turn with the day, read the minute instead.
+  const voiceOver = useVoiceOver();
+  const minute = useMinuteWhile(voiceOver && due !== undefined);
+  const aged = useAgeWhile(at, voiceOver && due === undefined);
+  const now = due === undefined ? aged : minute;
   const lines = large ? LINE_LINES.ACCESSIBILITY : LINE_LINES.STANDARD;
   const faceSize = useScaledSize(MARK_SIZE.MESSAGE_FACE);
 
@@ -248,11 +248,7 @@ export function ActivityRow(props: ActivityRowProps) {
           size={MARK_SIZE.FACE}
         />
       )}
-      {due !== undefined ? (
-        <ReminderDue at={due} now={now} />
-      ) : at === undefined ? null : (
-        <RowTime at={at} now={now} />
-      )}
+      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
     </HStack>
   );
 
@@ -330,7 +326,6 @@ export function ActivityRow(props: ActivityRowProps) {
       heard={options.length > 0 ? undefined : (props.heard ?? activityHeard(props, now))}
       vertical={ROW_INSET.ACTIVITY_VERTICAL}
       rule={false}
-      now={now}
     />
   );
 }

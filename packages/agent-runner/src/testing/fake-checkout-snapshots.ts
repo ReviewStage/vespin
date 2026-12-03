@@ -6,7 +6,7 @@ export function fakeSnapshotOf(cwd: string, lineId: string): CheckoutSnapshot {
   return { commit: `snapshot-of-${lineId}`, head: `head-of-${cwd}`, branch: "main" };
 }
 
-export function fakeFilesOf(from: string): TurnFilesSummary {
+function fakeFilesOf(from: string): TurnFilesSummary {
   return {
     total: 1,
     additions: [...from].reduce((sum, character) => sum + character.charCodeAt(0), 0),

@@ -1,6 +1,6 @@
 import { parseSync } from "oxc-parser";
 
-export const STYLE_RULE = {
+const STYLE_RULE = {
   COLOR: "literal-color",
   TYPE: "literal-type",
   RADIUS: "literal-radius",

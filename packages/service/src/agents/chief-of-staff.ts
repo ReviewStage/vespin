@@ -1,27 +1,11 @@
-/**
- * chief-of-staff.ts -- a member's Chief of Staff made as they sign up, join a workspace, or make one.
- *
- * A member's Chief of Staff is made blank in the store
- * (`@repo/database/models/chief-of-staff`), on the member's own default
- * model where it is one of Anthropic's or OpenAI's, and on the app's
- * default otherwise. Note that it is not made through a Start
- * (`startManager`), because a Start refuses a member no credential pays
- * for yet, as one who just signed up, and a blank Manager runs nothing:
- * its payer is chosen at its first turn, as every launch chooses one, so
- * making it costs nothing until its member writes to it.
- *
- * A make hangs off another flow (a sign-up, an accepted invitation, a new
- * workspace) and never fails it: a failure is logged by its kind alone.
- * Every member who stood before there were any was made one by migration
- * (`20261202040817_chief_of_staff_backfill`).
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import {
   type ChiefOfStaffChoice,
   ensureChiefOfStaff,
+  hasChiefOfStaff,
   type WorkspaceMembership,
+  workspacesWithoutChiefOfStaff,
 } from "@repo/database/models/chief-of-staff";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
@@ -33,30 +17,25 @@ import {
   type ModelChoice,
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import { Duration, Effect, Schedule } from "effect";
+import type { Sandbox } from "@repo/sandbox";
+import { Duration, Effect, Option, Schedule } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { providerModelOf } from "../providers/model-catalog.js";
+import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
+import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
+import type { TypedTurn } from "./sessions/agent-sessions.js";
 
-/** How a make that failed is tried again: a few times, soon, as the flow it hangs off still answers. */
 const MAKE_RETRY = {
   TIMES: 3,
   FIRST: Duration.millis(100),
 } as const;
 
-/** The providers whose models a Chief of Staff is made on as its member's default: those every workspace runs. */
 const MADE_ON_PROVIDERS: ReadonlySet<string> = new Set([
   MODEL_PROVIDER.ANTHROPIC,
   MODEL_PROVIDER.OPENAI,
 ]);
 
-/**
- * The choice a member's Chief of Staff is made on: their stored default
- * where every workspace runs its provider and a credential of theirs still
- * pays for it; else OpenAI's own where only OpenAI is connected; else the
- * app's default, as a new account's agent falls back (`agentFallbackChoice`).
- * With its runtime, and their Default permissions as that runtime takes
- * them, as any Start of theirs starts on (`startingPermissionMode`).
- */
 function madeOn(
   stored: ModelChoice | undefined,
   connected: ReadonlySet<string>,
@@ -86,16 +65,18 @@ function madeOn(
   };
 }
 
-/**
- * The member's Chief of Staff in the workspace made where they have none:
- * whether this made it. Note that the member's defaults are read with the
- * make and tried again with it, a few times, because the flow it hangs off
- * has already committed and nothing makes it later, and a guess in their
- * place could start it on a harness no credential of theirs runs.
- */
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
   Effect.gen(function* () {
     const preferences = yield* readAccountPreferences(membership.userId);
+
+    // Note that nothing is made before setup is behind the member, since one made then could not run its introduction.
+    if (
+      preferences?.preferences.setupFinished !== true &&
+      !(yield* hasChiefOfStaff(membership.userId))
+    ) {
+      return Option.none<string>();
+    }
+
     const keys = yield* listAccountProviderKeyRows(membership.userId);
     const connected = new Set<string>(keys.map((key) => key.provider));
 
@@ -110,16 +91,45 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
     }),
   );
 
-/**
- * The member's Chief of Staff in the workspace made where they have none,
- * as a flow they just went through asks (a sign-up, an accepted
- * invitation, a new workspace); a failure is logged, never failing that
- * flow.
- */
+export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
+
 export function chiefOfStaffEnsured(
   membership: WorkspaceMembership,
-): Effect.Effect<void, never, DatabaseServices> {
-  return catchAllButInterrupt(Effect.asVoid(madeChiefOfStaff(membership)), (cause) =>
-    Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
+): Effect.Effect<void, never, ChiefOfStaffServices> {
+  const { userId } = membership;
+
+  return catchAllButInterrupt(
+    Effect.flatMap(madeChiefOfStaff(membership), (made) =>
+      Option.isNone(made)
+        ? Effect.void
+        : introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+    ),
+    (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
+  );
+}
+
+/**
+ * The member's Chief of Staff ensured in every workspace they are in that
+ * has none yet (`chiefOfStaffEnsured`), one after another; a failure is
+ * logged. Note that the workspaces missing one are found in a single read
+ * before anything else is, because every client's workspaces read asks
+ * this on each poll, and a member with one everywhere is then asked nothing
+ * more.
+ */
+export function chiefsOfStaffEnsured(
+  userId: string,
+): Effect.Effect<void, never, ChiefOfStaffServices> {
+  const ensured = Effect.flatMap(workspacesWithoutChiefOfStaff(userId), (workspaceIds) =>
+    Effect.forEach(workspaceIds, (workspaceId) => chiefOfStaffEnsured({ userId, workspaceId }), {
+      discard: true,
+    }),
+  );
+
+  // Note that a runtime holding no agent sessions, as the live socket's, makes none, since one made there could never be introduced; an ask over HTTP makes it.
+  return catchAllButInterrupt(
+    Effect.flatMap(Effect.serviceOption(NativeAgentSessions), (sessions) =>
+      Option.isNone(sessions) ? Effect.void : ensured,
+    ),
+    (cause) => Effect.logWarning(`Chiefs of Staff not ensured: ${causeKind(cause)}`),
   );
 }

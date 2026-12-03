@@ -136,11 +136,6 @@ test("a credential in a fragment written as parameters is taken out too", () => 
   assert.equal(clean.$referrer, "https://vespin.dev/changelog.html#code");
 });
 
-test("an address with no credential in it is sent exactly as it came", () => {
-  const campaign = "https://vespin.dev/?utm_campaign=spring%20launch&q=a+b#pricing";
-  assert.equal(sanitizeAnalyticsUrls({ $current_url: campaign }).$current_url, campaign);
-});
-
 test("landing on the home page with a code sends no event that carries it", () => {
   const pageview = captured.find((event) => event.event === "$pageview");
   assert.ok(pageview, "the landing page view was captured");

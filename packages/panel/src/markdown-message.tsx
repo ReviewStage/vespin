@@ -47,7 +47,7 @@ export const MARKDOWN_MARK = {
 type MarkdownMarkKind = (typeof MARKDOWN_MARK)[keyof typeof MARKDOWN_MARK];
 
 /** A stretch of the words marked as a change, or as a comment's words, which names its thread and whether it is the one open. */
-export interface MarkdownMark extends MarkdownSpan {
+interface MarkdownMark extends MarkdownSpan {
   kind: MarkdownMarkKind;
   thread?: string | undefined;
   active?: boolean | undefined;

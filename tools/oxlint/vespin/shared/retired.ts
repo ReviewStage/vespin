@@ -69,7 +69,7 @@ export interface Retirement {
   readonly instead: string;
 }
 
-export function parseRetiredFile(file: string, text: string): readonly Retirement[] {
+function parseRetiredFile(file: string, text: string): readonly Retirement[] {
   let decoded: typeof RetiredFileSchema.Type;
   try {
     decoded = decodeRetiredFile(text);
@@ -107,7 +107,7 @@ export function parseRetiredFile(file: string, text: string): readonly Retiremen
   ];
 }
 
-export function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
+function readRetired(directory: string = RETIRED_DIRECTORY): readonly Retirement[] {
   return readdirSync(directory)
     .filter((name) => name.endsWith(".json"))
     .sort()

@@ -1,20 +1,3 @@
-/**
- * agent-boot-line.tsx -- what an agent's empty transcript says while its first launch stands: where it is starting and how long, Building… while it waits on its workspace's drive, the agent starting once its machine is up, or a machine that never came up, with Retry.
- *
- * An agent's first launch boots its machine before any turn opens, its
- * first message waiting in its queue (`@repo/features/agent-boot`), so its
- * transcript stands empty meanwhile, and says how the boot stands
- * (`bootLineOf`). While it is under way, that is the transcript's own
- * working line at the log's top, where the first line will land: a cloud
- * sandbox or the agent's Mac starting, counting from when the boot began,
- * or Building… in its place while the start waits on its workspace's drive
- * (the boot's `building`), which an older app reads as starting; then the
- * agent itself once the machine is up, uncounted, or ready, standing still,
- * while an edit holds the first message. A boot that failed says why in the
- * transcript's centered line, with Retry where the reader may message the
- * agent.
- */
-
 import { type AgentBoot, BOOT_PHASE, type BootFailure } from "@repo/features/agent-boot";
 import {
   BOOT_WORDS,
@@ -40,17 +23,11 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { OnMachine } from "./transcript-blocks.js";
 import { WorkingLine } from "./working-time.js";
 
-/** What the empty transcript says of a first launch. */
 export const BOOT_LINE = {
-  /** The machine boots, since when. */
   STARTING: "starting",
-  /** The start waits on its workspace's drive being built, since when. */
   BUILDING: "building",
-  /** The machine is up and the first message is on its way, uncounted: a moment, unless an edit held it, whose wait is no start. */
   HANDING_OFF: "handing-off",
-  /** The machine is up and waits on an edit to the first message, which the hand-off stops at. */
   READY: "ready",
-  /** The machine never came up. */
   FAILED: "failed",
 } as const;
 
@@ -61,17 +38,10 @@ export type BootLine =
   | { readonly kind: typeof BOOT_LINE.READY; readonly byReader: boolean }
   | { readonly kind: typeof BOOT_LINE.FAILED; readonly failure: BootFailure | undefined };
 
-/** An edit the queue's first message stands held for, and whether the reader's own box makes it. */
 export interface FirstHeld {
   readonly byReader: boolean;
 }
 
-/**
- * What the empty transcript says of the boot the page carries; none where
- * it carries none or the boot's first message went. A machine up whose
- * first message is held for an edit reads as ready rather than starting,
- * since nothing moves until the edit ends.
- */
 export function bootLineOf(
   boot: AgentBoot | undefined,
   held: FirstHeld | undefined,
@@ -85,7 +55,6 @@ export function bootLineOf(
         since: boot.since,
       };
     case BOOT_PHASE.HANDING_OFF:
-      // Note that the hand-off is not counted, since the boot keeps when it began and an edit that held its first message would be counted as starting.
       return held === undefined
         ? { kind: BOOT_LINE.HANDING_OFF }
         : { kind: BOOT_LINE.READY, byReader: held.byReader };
@@ -98,11 +67,6 @@ export function bootLineOf(
   }
 }
 
-/**
- * The ready line, standing still while an edit holds the first message, and
- * said politely as it is drawn, since it takes the place of a working line
- * that said itself and says nothing of its own.
- */
 function ReadyLine({ byReader }: { byReader: boolean }): ReactNode {
   const words = bootReadyWords(!byReader);
   useAnnounceShown(ANNOUNCE.POLITE, words);
@@ -110,16 +74,8 @@ function ReadyLine({ byReader }: { byReader: boolean }): ReactNode {
   return <Text tone={TEXT_TONE.MUTED}>{words}</Text>;
 }
 
-/** What the working line is handed while the machine boots: all but when it began. */
 type StartingSaid = Omit<ComponentProps<typeof WorkingLine>, "startedAt">;
 
-/**
- * What the line says while the machine boots: a local agent's Mac by its
- * chip where its device is known, as a call's row ends in it, else in words.
- * Note that it answers the working line's props rather than a line of its
- * own, so the one working line stays mounted from starting to building to
- * handing off, and says each change aloud.
- */
 function startingSaid(
   machine: AgentMachineKind,
   host: { readonly name: string; readonly deviceId?: string | undefined } | undefined,
@@ -135,7 +91,6 @@ function startingSaid(
   };
 }
 
-/** The empty transcript's line while the agent's first launch stands, as `line` says it. */
 export function AgentBootLine({
   line,
   machine,
@@ -143,11 +98,8 @@ export function AgentBootLine({
   retry,
 }: {
   line: BootLine;
-  /** Where the agent's machine boots, which the line names while it does. */
   machine: AgentMachineKind;
-  /** The Mac a local agent boots on, by its own name and, where the summary names it, its device; none for a sandbox, and where the summary does not name it. */
   host: { readonly name: string; readonly deviceId?: string | undefined } | undefined;
-  /** The agent Retry boots again, where the reader may, as only one who may message it may; none where they may not, and before the agent is made. */
   retry: string | undefined;
 }): ReactNode {
   const { mutate: boot, isPending } = useMutation(pressMutation(ACT_KIND.AGENTS_BOOT));
@@ -156,11 +108,11 @@ export function AgentBootLine({
     case BOOT_LINE.STARTING:
       return <WorkingLine startedAt={line.since} {...startingSaid(machine, host)} />;
     case BOOT_LINE.BUILDING:
-      return <WorkingLine startedAt={line.since} words={BOOT_WORDS.BUILDING} />;
+      return <WorkingLine startedAt={line.since} words={BOOT_WORDS.PREPARING} />;
     case BOOT_LINE.HANDING_OFF:
-      return <WorkingLine startedAt={undefined} words={BOOT_WORDS.HANDING_OFF} />;
+      // Note that the hand-off says what the start said, "Preparing…" in the cloud and the Mac's own name on a Mac.
+      return <WorkingLine startedAt={undefined} {...startingSaid(machine, host)} />;
     case BOOT_LINE.READY:
-      // Note that it does not count, because nothing runs until the edit ends.
       return <ReadyLine byReader={line.byReader} />;
     case BOOT_LINE.FAILED:
       return (

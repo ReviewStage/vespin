@@ -289,7 +289,9 @@ function queryOptions(
     cwd: config.cwd,
     pathToClaudeCodeExecutable: config.executable,
     model: config.model,
-    systemPrompt: { type: "preset", preset: "claude_code", append: config.append },
+    // Note that the prompt is rendered afresh on every request rather than recorded once (`snapshot`), because a
+    // resumed session would otherwise keep the instructions it opened with until it compacts, whatever `append` says now.
+    systemPrompt: { type: "preset", preset: "claude_code", append: config.append, snapshot: false },
     settingSources: ["project"],
     ...permissionsOf(mode, listed, approvals, config.allowedCommands ?? []),
     includePartialMessages: true,

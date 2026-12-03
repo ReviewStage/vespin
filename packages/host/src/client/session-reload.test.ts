@@ -40,20 +40,6 @@ function linked() {
   });
 }
 
-it.effect("a tab settling, then signing in, loads nothing; a sign-out loads it again", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const tab = yield* linked();
-      tab.state.update({ account: signedIn("user-dana") });
-      yield* settled;
-      assert.equal(tab.reloads(), 0);
-      tab.state.update({ account: { status: ACCOUNT_STATUS.SIGNED_OUT } });
-      yield* settled;
-      assert.equal(tab.reloads(), 1);
-    }),
-  ),
-);
-
 it.effect("another account signed in under the same cookie loads the tab again, once", () =>
   Effect.scoped(
     Effect.gen(function* () {

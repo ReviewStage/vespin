@@ -106,10 +106,32 @@ interface Marks extends PullRequestViewed {
   readonly mutationKey: readonly unknown[];
 }
 
+/** Reads the member's marks on the files of the pull request `key` names again, as a pull to refresh asks, so a read that failed or went stale is read anew; answers once that read has landed or was refused. */
+export function usePullRequestViewedRefresh(key: PullRequestKey): () => Promise<void> {
+  const acts = useHostActs();
+  const { workspaceId, repository, number } = key;
+
+  return useCallback(
+    () =>
+      acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
+        part: PULL_REQUEST_PART.VIEWED,
+        workspaceId,
+        repository,
+        number,
+      }).then(
+        () => undefined,
+        // Note that a read the host refused is said on the console, since the marks then stand as last read and the note under Files changed says why.
+        (cause: unknown) => console.error("The viewed marks' read did not land.", cause),
+      ),
+    [acts, workspaceId, repository, number],
+  );
+}
+
 /** The member's marks on the files of the pull request `key` names, read while the calling screen is in focus, with every press on them still standing over the read. */
 function useMarks(key: PullRequestKey): Marks {
   const acts = useHostActs();
   const follow = useHostFollow();
+  const reread = usePullRequestViewedRefresh(key);
   const { workspaceId, repository, number } = key;
 
   useFocusEffect(
@@ -193,13 +215,7 @@ function useMarks(key: PullRequestKey): Marks {
     note:
       refusal?.words ??
       (rows !== undefined && files === undefined ? pullRequestWriteWords(rows)?.words : undefined),
-    refresh: () =>
-      void acts[ACT_KIND.PULL_REQUESTS_PART_RETRY]({
-        part: PULL_REQUEST_PART.VIEWED,
-        workspaceId,
-        repository,
-        number,
-      }),
+    refresh: () => void reread(),
     readable: files !== undefined,
     mutationKey,
   };

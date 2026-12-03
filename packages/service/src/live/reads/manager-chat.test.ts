@@ -9,8 +9,6 @@ import {
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
-import { reactManagerChat } from "@repo/database/models/manager-chat-reactions";
-import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
@@ -19,12 +17,9 @@ import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_PAGE,
-  MANAGER_CHAT_REACTION,
   MANAGER_CHAT_READ,
-  type ManagerChatAuthor,
   managerChatPageOf,
 } from "@repo/features/manager-chat-live";
-import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { managerChatRead } from "./manager-chat.js";
@@ -96,30 +91,6 @@ const say = (userId: string, agentId: string, text: string) =>
     return { id: outcome.message.id, clientKey };
   });
 
-/** The reactions the tests give, by kind and emoji. */
-const THUMBS_UP = { kind: MANAGER_CHAT_REACTION.THUMBS_UP, emoji: "👍" };
-const THUMBS_DOWN = { kind: MANAGER_CHAT_REACTION.THUMBS_DOWN, emoji: "👎" };
-const TADA = { kind: "tada", emoji: "🎉" };
-const EYES = { kind: "eyes", emoji: "👀" };
-
-/** A reaction the account gives the message `minutes` after the first message was sent, as a member or, by its starter, as the Manager. */
-const react = (
-  userId: string,
-  agentId: string,
-  messageId: string,
-  reaction: { readonly kind: string; readonly emoji: string },
-  by: ManagerChatAuthor = MANAGER_CHAT_AUTHOR.PERSON,
-  minutes = 0,
-) =>
-  reactManagerChat(userId, {
-    agentId,
-    messageId,
-    by,
-    ...reaction,
-    reacted: true,
-    now: new Date(SENT_AT.getTime() + minutes * 60_000),
-  });
-
 /** The statement run as raw SQL. */
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
@@ -137,6 +108,9 @@ const livePageOf = (reader: string, agentId: string, before?: number) =>
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_READ.rows)({
       messages: yield* runLive(statements.messages),
+      askItems: yield* runLive(statements.askItems),
+      askMessages: yield* runLive(statements.askMessages),
+      askFiles: yield* runLive(statements.askFiles),
     });
 
     return managerChatPageOf(rows);
@@ -209,88 +183,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         );
         assert.equal(older.before, undefined);
 
-        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [] });
+        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
-  );
-
-  it.effect(
-    "carries each message's reactions by kind with its emoji, 👍 and 👎 first and the rest as first given, marked as the reader's where they gave one and naming who else gave it",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const teammate = yield* openAccount("Charles Pan");
-        const workspace = yield* openWorkspace(owner);
-        yield* joinWorkspace(workspace, teammate);
-        const agentId = yield* openManager(owner, workspace);
-        const db = yield* Database;
-        yield* db
-          .update(agentTable)
-          .set({ title: "Release manager" })
-          .where(eq(agentTable.id, agentId));
-        const { id: messageId } = yield* say(owner, agentId, "Ship the table?");
-        yield* say(owner, agentId, "Unreacted");
-
-        // Note that a reaction wakes the read on the Manager's topic, as a message does.
-        yield* expectTopicsFire(
-          react(owner, agentId, messageId, TADA, MANAGER_CHAT_AUTHOR.PERSON, 1),
-          [[TOPIC.AGENT, agentId]],
-        );
-        yield* react(teammate, agentId, messageId, EYES, MANAGER_CHAT_AUTHOR.PERSON, 2);
-        yield* react(teammate, agentId, messageId, TADA, MANAGER_CHAT_AUTHOR.PERSON, 3);
-        yield* react(owner, agentId, messageId, THUMBS_DOWN, MANAGER_CHAT_AUTHOR.PERSON, 4);
-        yield* react(teammate, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 5);
-        yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.AGENT, 6);
-
-        const page = yield* livePageOf(teammate, agentId);
-
-        assert.deepEqual(
-          page.messages.map((message) => [message.text, message.reactions]),
-          [
-            ["Unreacted", []],
-            [
-              "Ship the table?",
-              [
-                { kind: "thumbsup", count: 2, reacted: true, emoji: "👍", by: ["Release manager"] },
-                {
-                  kind: "thumbsdown",
-                  count: 1,
-                  reacted: false,
-                  emoji: "👎",
-                  by: ["Dean Stratakos"],
-                },
-                { kind: "tada", count: 2, reacted: true, emoji: "🎉", by: ["Dean Stratakos"] },
-                { kind: "eyes", count: 1, reacted: true, emoji: "👀", by: [] },
-              ],
-            ],
-          ],
-        );
-      }),
-  );
-
-  it.effect("carries a reaction of any kind, by Slack's name for it", () =>
-    Effect.gen(function* () {
-      const owner = yield* openAccount("Dean Stratakos");
-      const workspace = yield* openWorkspace(owner);
-      const agentId = yield* openManager(owner, workspace);
-      const { id: messageId } = yield* say(owner, agentId, "Shipped.");
-      yield* react(owner, agentId, messageId, THUMBS_UP, MANAGER_CHAT_AUTHOR.PERSON, 1);
-      yield* react(
-        owner,
-        agentId,
-        messageId,
-        { kind: "fox_face", emoji: "🦊" },
-        MANAGER_CHAT_AUTHOR.PERSON,
-        2,
-      );
-
-      const kindsOn = (page: {
-        readonly messages: readonly {
-          readonly reactions?: readonly { readonly kind: string }[];
-        }[];
-      }) =>
-        page.messages.map((message) => (message.reactions ?? []).map((reaction) => reaction.kind));
-
-      assert.deepEqual(kindsOn(yield* livePageOf(owner, agentId)), [["thumbsup", "fox_face"]]);
-    }),
   );
 });

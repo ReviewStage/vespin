@@ -21,21 +21,19 @@ import { Option, Schema } from "effect";
 /** A harness by its id, as the switch names the one it goes to. */
 const HarnessSchema = Schema.Literals(Object.values(RUNNER_HARNESS));
 
-/** The summary of the oldest steps the switch measured as not fitting the new window, where the account's API key wrote one. */
-const SummarySchema = Schema.Struct({ text: Schema.String, steps: Schema.Number });
-
 /**
  * A switch waiting on the turn under way: the harness it goes to, the
- * model, effort, and window picked there, the account that picked it, which
- * it is counted under, and the history it measured as it was picked
- * (`switchHistoryOf`), which the switch hands on as it applies.
+ * model, effort, and window picked there, and the account that picked it,
+ * which it is counted under. Note that its history is measured as it
+ * applies (`switch.ts`), so a compaction during that turn is handed on;
+ * `olderSteps` is written as 0 and read by nothing here, kept only so a
+ * service rolled back to a build that requires it still reads the pick.
  */
 export const PendingSwitchSchema = Schema.Struct({
   to: HarnessSchema,
   choice: modelChoiceSchema,
   account: Schema.String,
   olderSteps: Schema.Number,
-  summary: Schema.optionalKey(SummarySchema),
 });
 
 export type PendingSwitch = typeof PendingSwitchSchema.Type;

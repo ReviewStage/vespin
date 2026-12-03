@@ -7,7 +7,7 @@ import { ACT_ERROR, type ActPortClient, type PortActKind } from "../contract/ind
 import type { ActPortContext, ActSender } from "./base.js";
 import { actPortHandlerOf, type PlatformActProcedures } from "./index.js";
 
-export type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
+type SettledAct<Answer> = { readonly answer: Answer } | { readonly refused: string };
 
 export interface TestActPort<Sender> {
   as(actor: ActSender<Sender>, options?: { readonly trusted?: boolean }): ActPortClient;
@@ -73,7 +73,7 @@ export function testActPort<Sender>(
   return port;
 }
 
-export async function settledAct<Answer>(call: Promise<Answer>): Promise<SettledAct<Answer>> {
+async function settledAct<Answer>(call: Promise<Answer>): Promise<SettledAct<Answer>> {
   try {
     return { answer: await call };
   } catch (error) {

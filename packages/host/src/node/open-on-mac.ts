@@ -181,7 +181,7 @@ export function agentSnapshotScript(input: {
   ].join("\n");
 }
 
-export function mirrorPrefetchScript(input: {
+function mirrorPrefetchScript(input: {
   readonly repository: string;
   readonly clone: string;
   readonly worktree: string;
@@ -211,7 +211,7 @@ export function mirrorPrefetchScript(input: {
   ].join("\n");
 }
 
-export function mirrorWorktreeScript(input: {
+function mirrorWorktreeScript(input: {
   readonly repository: string;
   readonly clone: string;
   readonly worktree: string;

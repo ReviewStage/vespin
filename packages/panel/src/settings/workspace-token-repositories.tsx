@@ -443,7 +443,7 @@ function TokenOwnerRow({
         confirm={removal}
         question={{
           title: `Remove ${asked?.fullName ?? ""}?`,
-          body: "Agents in this workspace stop reaching it until someone adds it again.",
+          body: "Agents in this workspace can't use it until someone adds it again.",
           verb: "Remove repository",
           running: WORDS.REMOVING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,

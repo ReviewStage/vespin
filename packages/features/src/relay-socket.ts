@@ -16,7 +16,7 @@ export type TerminalSocketArrival =
   | { readonly close: number };
 
 /** What the host sends on a relay socket: typed bytes, or a text frame. */
-export type TerminalSocketFrame = { readonly bytes: Uint8Array } | { readonly text: string };
+type TerminalSocketFrame = { readonly bytes: Uint8Array } | { readonly text: string };
 
 /** An open relay socket: what arrives on it, ending with its close, and what the host does with it. */
 export interface TerminalSocket {

@@ -41,7 +41,7 @@ import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import { inboxInOrder } from "@repo/features/inbox-live";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import { type EntityPool, ROW_GONE, type RowKind } from "@repo/sync";
+import { type EntityPool, ephemeral, NOT_KEPT, ROW_GONE, type RowKind } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import {
   type AppHostRead,
@@ -204,6 +204,7 @@ export function olderInboxItems(dependencies: OlderInboxItemsDependencies): Olde
   /** Stands the items beside `kind`, so each write declared on it is drawn over them while it stands. */
   const standBeside = <Row extends object>(kind: RowKind<Row, InboxChange>) =>
     dependencies.pool.stand(kind, {
+      kept: ephemeral(NOT_KEPT.HOLDER),
       redraw: () => Effect.sync(toldNow),
       // Note that the items follow nothing, so a write over one is taken into its copy once the service answers it.
       confirmation: () => undefined,

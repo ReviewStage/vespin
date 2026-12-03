@@ -1,43 +1,23 @@
-// markdown-nesting.ts -- a linear read of how deep Markdown nests its quotes, lists, and emphasis, so a renderer can draw a message too deep to parse safely as plain words.
-
-/**
- * How many levels of quote, list, or emphasis words may nest before they are
- * drawn as plain text. The parser overflows its stack near 4,000 quotes or
- * 2,000 list markers, and a list nested 400 deep takes over a second, since
- * its cost grows with the square of its depth; no one writes past a dozen.
- */
 const MARKDOWN_NESTING_LIMIT = 64;
 
-/**
- * How much more emphasis a fenced block's lines may leave open, since code
- * opens `**` and `*.ts` without closing them. A fence the scan misreads, which
- * a list item or a quote can make it do, so hides at most this much, not the
- * thousands that take the parser seconds.
- */
 const FENCE_NESTING_LIMIT = MARKDOWN_NESTING_LIMIT * 16;
 
-/** A tab stands for this many columns of indent. */
 const TAB_COLUMNS = 4;
 
-/** How many digits an ordered list's number may have (CommonMark's). */
 const ORDERED_DIGITS = 9;
 
-/** Whether a character is a space or a tab. */
 function isSpace(code: number): boolean {
   return code === 32 || code === 9;
 }
 
-/** Whether a character is an ASCII digit. */
 function isDigit(code: number): boolean {
   return code >= 48 && code <= 57;
 }
 
-/** Whether a character is a letter, a digit, or beyond ASCII, which emphasis does not open or close beside. */
 function isWordCode(code: number): boolean {
   return isDigit(code) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code > 127;
 }
 
-/** The place after a line's quote and list markers, counting each as a level beside its indent. */
 function containers(text: string, from: number, end: number, indent: number): [number, number] {
   let depth = Math.floor(indent / 2);
   let at = from;
@@ -74,12 +54,6 @@ function containers(text: string, from: number, end: number, indent: number): [n
   return [at, depth];
 }
 
-/**
- * The emphasis still open after a line's words, given what stood open before
- * it: each run of `*` or `_` that can open adds its length, and each that can
- * close takes it away, by the flanking rule alone, so intraword underscores
- * and a bullet or a rule add nothing.
- */
 function emphasisAfter(
   text: string,
   from: number,
@@ -112,7 +86,6 @@ function emphasisAfter(
   return depth;
 }
 
-/** How long the run of one character is at a place on a line. */
 function runLength(text: string, at: number, end: number, code: number): number {
   let run = at;
 
@@ -121,7 +94,6 @@ function runLength(text: string, at: number, end: number, code: number): number 
   return run - at;
 }
 
-/** Whether any character of a line, from a place on, is one the test accepts. */
 function lineHas(
   text: string,
   from: number,
@@ -133,25 +105,10 @@ function lineHas(
   return false;
 }
 
-/**
- * Whether Markdown nests quotes, list items, or emphasis past
- * `MARKDOWN_NESTING_LIMIT`. One pass over the words, a line at a time (a line
- * ends at a line feed, a carriage return, or both, as the parser's does), so
- * its cost is the words' length, whatever they hold: a quote or a list is
- * read from the markers and indent that open it, on every line, since the
- * parser overflows on those wherever they stand; emphasis from a count of the
- * runs left open since the last blank line, a fenced block's lines allowed
- * more (`FENCE_NESTING_LIMIT`) since code leaves marks open. A fence opens and
- * closes as CommonMark's does at the top level and after a line's markers, and
- * the larger limit bounds what a fence read wrongly beyond that can hide. It
- * reads a little more than the parser nests, so a false answer means the
- * parser holds.
- */
 export function markdownTooDeep(text: string): boolean {
   let fence = 0;
   let fenceLength = 0;
   let open = 0;
-  // Note that a fenced block's marks are tallied apart, so the words after it start from what stood open before it.
   let fencedOpen = 0;
   let start = 0;
 
@@ -177,7 +134,6 @@ export function markdownTooDeep(text: string): boolean {
       const [words, depth] = containers(text, at, end, indent);
 
       if (depth > MARKDOWN_NESTING_LIMIT) return true;
-      // Note that a fence inside a quote or a list item opens after its markers, as it does for the parser.
       const code = text.charCodeAt(words);
       const fenced = (code === 96 || code === 126) && (words !== at || indent < TAB_COLUMNS);
       const run = fenced ? runLength(text, words, end, code) : 0;

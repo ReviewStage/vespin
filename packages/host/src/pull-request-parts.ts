@@ -16,18 +16,28 @@
  * answered holds the failure, so its card says why.
  *
  * A Pull request tab that names its pull request by its repository and
- * number, with no agent, holds the same six parts by the workspace whose
+ * number, with no agent, holds the same parts, and its changed files, by the workspace whose
  * installation reaches the repository, the repository, and the number
  * (`repositoryPullRequestParts`). Nothing of it is tied to an agent: while
  * a window holds any of its parts, the host follows when GitHub last said
  * the pull request moved (`REPOSITORY_PULL_REQUEST_MOVED_READ`), which every
  * delivery about it, its reviews, its comments, its review threads, or its
  * checks moves, whoever opened it. Its first four parts are asked again
- * together as that moves; its viewed marks as the head GitHub names moves
- * too; and its pickers' options on focus and Try again alone. A follow the
+ * together as that moves, but under Instant surfaces, where the follow says
+ * its checks alone moved since it was last heard (`overviewMovedAt` stood
+ * still at the same head), all but its conversation, since the pull request
+ * and the published line carry the checks' summary and the merge state they
+ * move, unless a move before it asked the conversation and no read of it
+ * has answered since, and its checks are merged by their app and name over
+ * those held;
+ * its viewed marks and changed files as the head
+ * GitHub names moves too, the changed files on focus only while they hold
+ * no answer, since a diff may be large; and its pickers' options on focus
+ * and Try again alone. A follow the
  * service refused for good, a workspace the reader is no member of, stops,
  * and its parts are asked again on focus and Try again alone. The pull
- * request, its checks, and its conversation keep their last answer on the
+ * request, its checks, its conversation, and its changed files (read under
+ * Instant surfaces alone) keep their last answer on the
  * account's disk across a launch (`keptParts`, `held-kept.ts`), so a tab
  * opened after one draws them at once while they are asked again.
  */
@@ -39,6 +49,7 @@ import {
 } from "@repo/features/agent-view";
 import {
   type AgentPullRequest,
+  agentChangesAnswerSchema,
   agentOverviewChecksAnswerSchema,
   agentOverviewConversationAnswerSchema,
   agentOverviewPullRequestAnswerSchema,
@@ -52,6 +63,7 @@ import {
 } from "@repo/features/pull-request-moved-live";
 import {
   REPOSITORY_PULL_REQUEST_CALL_FAILURE,
+  type RepositoryChangesAnswerView,
   type RepositoryOverviewChecksAnswerView,
   type RepositoryOverviewConversationAnswerView,
   type RepositoryOverviewPullRequestAnswerView,
@@ -62,12 +74,14 @@ import {
   type RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import type { ListedPullRequest } from "@repo/features/task-wire";
+import { ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Data,
   Effect,
   Equal,
   FiberMap,
   MutableHashMap,
+  MutableHashSet,
   Option,
   type Schema,
   type Scope,
@@ -80,6 +94,7 @@ import {
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
+  NOT_STORED,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -178,6 +193,7 @@ export interface RepositoryPullRequestPartsDependencies {
     readonly viewed: (
       key: RepositoryPullRequestKey,
     ) => Effect.Effect<RepositoryPullRequestViewedAnswerView>;
+    readonly changes: (key: RepositoryPullRequestKey) => Effect.Effect<RepositoryChangesAnswerView>;
   };
   /** When GitHub last said a pull request moved, followed for each pull request a window holds. */
   readonly moved: {
@@ -193,6 +209,8 @@ export interface RepositoryPullRequestPartsDependencies {
   };
   /** The pull requests refused this session, and where their parts are kept (`pullRequestRefusals`); none stands its own, keeping nothing. */
   readonly refusals?: PullRequestRefusals | undefined;
+  /** Whether Instant surfaces is on in the workspace named, which asks again only what a move of its checks moved; off where none is handed. */
+  readonly instantIn?: ((workspaceId: string) => boolean) | undefined;
   /** How each part's slice is told, whole, each time any of its keys moves. */
   readonly tell: {
     readonly [Slice in keyof AppRepositoryPullRequestParts]: (
@@ -216,21 +234,37 @@ export function repositoryKeyOf(params: RepositoryPullRequestParams): Repository
   return new RepositoryPullRequestKey({ workspaceId, repository, number });
 }
 
-/** Which of a pull request's parts a move asks again: the four that move with it, and its viewed marks. */
+/** Which of a pull request's parts a move asks again: the four that move with it, or those its checks move where they alone did, and its viewed marks. */
 interface MoveAsks {
   readonly moved: boolean;
+  readonly checksAlone: boolean;
   readonly pushed: boolean;
 }
 
-/** What a move GitHub said asks again of a pull request's parts: all four that move with it where it moved, and its viewed marks where its head did too; nothing at the first answer, which stands where the parts were just asked. */
+/**
+ * What a move GitHub said asks again of a pull request's parts: all four
+ * that move with it where it moved, and its viewed marks where its head did
+ * too; nothing at the first answer, which stands where the parts were just
+ * asked. Its checks alone moved where both answers say when more than its
+ * checks last moved, and that stood still at the same head; a service that
+ * says none, or a row no such delivery moved yet, asks all four.
+ */
 function movedSince(
   was: PullRequestMoved | null | undefined,
   now: PullRequestMoved | null,
 ): MoveAsks {
-  if (was === undefined || now === null) return { moved: false, pushed: false };
+  if (was === undefined || now === null) return { moved: false, checksAlone: false, pushed: false };
   const moved = was === null || now.movedAt !== was.movedAt;
+  const pushed = moved && now.headSha !== null && now.headSha !== was?.headSha;
 
-  return { moved, pushed: moved && now.headSha !== null && now.headSha !== was?.headSha };
+  const checksAlone =
+    moved &&
+    was !== null &&
+    now.overviewMovedAt !== null &&
+    now.overviewMovedAt === was.overviewMovedAt &&
+    now.headSha === was.headSha;
+
+  return { moved, checksAlone, pushed };
 }
 
 /** What a part holds after an ask: the answer, but where it failed over an answer the part already held, nothing, so that answer stands. */
@@ -271,6 +305,67 @@ function deniedOrKeptOver<Answer extends object>(
   return isDenied(answer) ? Option.some(answer) : keptOver(answer, held);
 }
 
+type Check = NonNullable<
+  Answered<RepositoryOverviewChecksAnswerView>["pullRequest"]
+>["checks"][number];
+
+/** Each check by its app, then its name; none where two share both, which no merge can tell apart. */
+function checksByKey(checks: readonly Check[]): Map<string | null, Map<string, Check>> | undefined {
+  const byApp = new Map<string | null, Map<string, Check>>();
+
+  for (const check of checks) {
+    const byName = byApp.get(check.app) ?? new Map<string, Check>();
+
+    if (byName.has(check.name)) return undefined;
+    byApp.set(check.app, byName.set(check.name, check));
+  }
+
+  return byApp;
+}
+
+/**
+ * What the checks hold after an ask under Instant surfaces: as
+ * `deniedOrKeptOver` lays it, but merged by each check's app and name over
+ * those held, so a check that did not move stands as the one held and only
+ * those that moved are new; the answer whole where either side names two
+ * checks alike, which no merge can tell apart.
+ */
+function checksMergedOver(
+  answer: RepositoryOverviewChecksAnswerView,
+  held: RepositoryOverviewChecksAnswerView | undefined,
+): Option.Option<RepositoryOverviewChecksAnswerView> {
+  const laid = deniedOrKeptOver(answer, held);
+
+  if (
+    Option.isNone(laid) ||
+    "failure" in laid.value ||
+    held === undefined ||
+    "failure" in held ||
+    held.pullRequest === null
+  ) {
+    return laid;
+  }
+
+  const { pullRequest } = laid.value;
+  const before = checksByKey(held.pullRequest.checks);
+
+  if (
+    pullRequest === null ||
+    before === undefined ||
+    checksByKey(pullRequest.checks) === undefined
+  ) {
+    return laid;
+  }
+
+  const checks = pullRequest.checks.map((check) => {
+    const was = before.get(check.app)?.get(check.name);
+
+    return was !== undefined && JSON.stringify(was) === JSON.stringify(check) ? was : check;
+  });
+
+  return Option.some({ ...laid.value, pullRequest: { ...pullRequest, checks } });
+}
+
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
 const KEPT_PULL_REQUESTS = 20;
 
@@ -286,6 +381,7 @@ export const KEPT_PULL_REQUEST_READ = {
   CHECKS: "pullRequestChecks",
   CONVERSATION: "pullRequestConversation",
   CHAPTERS: "pullRequestChapters",
+  CHANGES: "pullRequestChanges",
 } as const;
 
 /** Where a pull request's kept read stands in the store (`held-kept.ts`): its workspace, repository, and number, as one JSON key. */
@@ -305,7 +401,7 @@ export interface PullRequestRefusals {
   readonly asked: (key: RepositoryPullRequestKey) => void;
   /** Lets go of every mark, as the session ends, so the next account signed in reads every pull request anew. */
   readonly ended: () => void;
-  /** Sets what a pull request first marked refused tells, as the parts ask every part a window holds again. */
+  /** Adds what a pull request first marked refused tells, as the parts and the chapters let go of the answers they hold of it. */
   readonly heard: (marked: (key: RepositoryPullRequestKey) => Effect.Effect<void>) => void;
 }
 
@@ -323,7 +419,8 @@ export interface PullRequestRefusals {
 export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals {
   /** The keys of the pull requests refused this session, as the store names them. */
   const refused = new Set<string>();
-  let marked: (key: RepositoryPullRequestKey) => Effect.Effect<void> = () => Effect.void;
+  /** What a pull request first marked refused tells, each read holding it adding its own. */
+  const marked: ((key: RepositoryPullRequestKey) => Effect.Effect<void>)[] = [];
 
   return {
     store:
@@ -349,15 +446,13 @@ export function pullRequestRefusals(store?: HeldKeptStore): PullRequestRefusals 
                 (read) => store.forgotten({ read, key: keyOf }),
                 { discard: true },
               ),
-          first ? marked(key) : Effect.void,
+          first ? Effect.forEach(marked, (told) => told(key), { discard: true }) : Effect.void,
         );
       }),
     refused: (key) => refused.has(keptKeyOf(key)),
     asked: (key) => void refused.delete(keptKeyOf(key)),
     ended: () => refused.clear(),
-    heard: (told) => {
-      marked = told;
-    },
+    heard: (told) => void marked.push(told),
   };
 }
 
@@ -452,8 +547,29 @@ function keptParts(store: HeldKeptStore) {
       agentOverviewConversationAnswerSchema,
       keptConversation,
     ),
+    changes: keptPart<RepositoryChangesAnswerView>(
+      store,
+      KEPT_PULL_REQUEST_READ.CHANGES,
+      agentChangesAnswerSchema,
+    ),
   };
 }
+
+/** The head a pull request's changed files were read at, where they answered and said it. */
+function changesHeadOf(answer: RepositoryChangesAnswerView | undefined): string | undefined {
+  return answer === undefined || "failure" in answer ? undefined : answer.pullRequest?.headSha;
+}
+
+/** The head a pull request's overview names, where it answered and said it. */
+function overviewHeadOf(answer: RepositoryOverviewPullRequestAnswerView): string | undefined {
+  return "failure" in answer ? undefined : answer.pullRequest?.merging?.headSha;
+}
+
+/** A focus no read hears, for a part asked again on its own causes alone. */
+const UNHEARD_FOCUS: WindowFocus = {
+  raise: Effect.void,
+  heard: Effect.succeed(Stream.never),
+};
 
 /** Whether the list says a pull request moved: its state, checks, merge queue, or head. */
 function lineMoved(before: AgentPullRequest, after: AgentPullRequest | undefined): boolean {
@@ -537,6 +653,7 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -599,13 +716,19 @@ export function repositoryPullRequestParts(
   return Effect.gen(function* () {
     const { gate, focus, ask, tell } = dependencies;
     const refusals = dependencies.refusals ?? pullRequestRefusals();
+    const instantIn = (workspaceId: string) => dependencies.instantIn?.(workspaceId) === true;
     const kept = refusals.store === undefined ? undefined : keptParts(refusals.store);
 
     // Note that a pull request first refused, whichever part, follow, or the chapters heard it, asks every part a window holds again, so what each draws stands as the refusal; `fetches` is read as one lands, once every part stands.
+    // Note that each part lets go of the service's last answer too, as its kept copy was let go, so an ask still out as a Try again lets go of the refusal, and a window let go before it lands, keeps nothing read before it.
     refusals.heard((key) =>
       Effect.forEach(
         Object.values(fetches),
-        (fetch) => fetch.wake((other) => Equal.equals(other, key)),
+        (fetch) =>
+          Effect.andThen(
+            Effect.sync(() => fetch.unserve(key)),
+            fetch.wake((other) => Equal.equals(other, key)),
+          ),
         { discard: true },
       ),
     );
@@ -628,6 +751,91 @@ export function repositoryPullRequestParts(
           return Effect.succeed(over(answer, held));
         });
 
+    /** The head each pull request a window holds last named, by its follow or its overview's answer, which its changed files are read at. */
+    const heads = MutableHashMap.empty<RepositoryPullRequestKey, string>();
+    /** The pull requests whose changed files a Try again or a Refresh asks again whatever head they were read at. */
+    const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
+    /** The pull requests whose conversation a move asked again and no read since has answered, each by the move that asked it last, so a move of the checks alone asks it again rather than leaving a comment it missed undrawn. */
+    const conversationOwed = MutableHashMap.empty<RepositoryPullRequestKey, number>();
+    let moves = 0;
+
+    /** One ask of the conversation, which settles what a move owed of it where it answered, unless another move asked it again while it was out. */
+    const askConversation = (key: RepositoryPullRequestKey) =>
+      Effect.suspend(() => {
+        const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+        return Effect.tap(ask.conversation(key), (answer) =>
+          Effect.sync(() => {
+            const owed = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
+            if (!("failure" in answer) && owed === due)
+              MutableHashMap.remove(conversationOwed, key);
+          }),
+        );
+      });
+
+    /**
+     * One ask of the changed files, but none where they already stand
+     * answered at the head the pull request last named, unless a Try again
+     * asked or it stands refused, so a window holding them again, or a head
+     * heard twice for one push, reads no diff it holds. Note that a head
+     * not yet heard this session asks, as a launch's kept copy does.
+     */
+    const askChanges = (
+      key: RepositoryPullRequestKey,
+      held: RepositoryChangesAnswerView | undefined,
+    ): Effect.Effect<Option.Option<RepositoryChangesAnswerView>> =>
+      Effect.suspend(() => {
+        const asked = MutableHashSet.has(forced, key);
+        MutableHashSet.remove(forced, key);
+        const known = Option.getOrUndefined(MutableHashMap.get(heads, key));
+        const read = changesHeadOf(held);
+
+        if (!asked && !refusals.refused(key) && read !== undefined && read === known) {
+          return Effect.succeed(Option.none());
+        }
+
+        return askedOver(ask.changes)(key, held);
+      });
+
+    // Note that the changed files, which may be large, are asked as a window holds them, as a head heard moves past the one they were read at, on Try again, and on focus only while they hold no answer.
+    const changes = yield* heldFetch<
+      typeof LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
+      RepositoryPullRequestKey
+    >({
+      empty: NO_KEYS_HELD,
+      path: repositoryPathOf,
+      gate,
+      focus: UNHEARD_FOCUS,
+      fetch: askChanges,
+      denied: isDenied,
+      kept: kept?.changes ?? NOT_STORED,
+      tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
+    });
+
+    yield* Effect.forkScoped(
+      Stream.runForEach(yield* focus.heard, () =>
+        changes.wake((key) => {
+          const held = changes.rowsOf(key);
+
+          return held === undefined || "failure" in held;
+        }),
+      ),
+    );
+
+    /** `head` heard as `key`'s, asking its changed files again where it is new and they are not known to stand at it; a head heard again asks nothing, so an answer that lags GitHub's head is asked once for it, not on every poll. */
+    const headHeard = (key: RepositoryPullRequestKey, head: string) =>
+      Effect.suspend(() => {
+        if (Option.getOrUndefined(MutableHashMap.get(heads, key)) === head) return Effect.void;
+        MutableHashMap.set(heads, key, head);
+        const held = changes.rowsOf(key);
+
+        // Note that an answer that cannot say its head, as one read while GitHub's metadata failed, is asked again too, since it cannot confirm it stands at this one.
+        return held === undefined || changesHeadOf(held) === head
+          ? Effect.void
+          : changes.wake((other) => Equal.equals(other, key));
+      });
+
     const pullRequest = yield* heldFetch<
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST,
       RepositoryPullRequestKey
@@ -636,9 +844,14 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.pullRequest),
+      fetch: (key, held) =>
+        Effect.tap(askedOver(ask.pullRequest)(key, held), (answer) => {
+          const head = Option.isSome(answer) ? overviewHeadOf(answer.value) : undefined;
+
+          return head === undefined ? Effect.void : headHeard(key, head);
+        }),
       denied: isDenied,
-      kept: kept?.pullRequest,
+      kept: kept?.pullRequest ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
     });
 
@@ -650,9 +863,13 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.checks),
+      fetch: (key, held) =>
+        askedOver(ask.checks, instantIn(key.workspaceId) ? checksMergedOver : deniedOrKeptOver)(
+          key,
+          held,
+        ),
       denied: isDenied,
-      kept: kept?.checks,
+      kept: kept?.checks ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
 
@@ -664,9 +881,9 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.conversation),
+      fetch: askedOver(askConversation),
       denied: isDenied,
-      kept: kept?.conversation,
+      kept: kept?.conversation ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
     });
 
@@ -674,6 +891,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -686,6 +904,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -698,6 +917,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -714,6 +934,7 @@ export function repositoryPullRequestParts(
       [PULL_REQUEST_PART.PUBLISHED]: published,
       [PULL_REQUEST_PART.REVIEW_OPTIONS]: reviewOptions,
       [PULL_REQUEST_PART.VIEWED]: viewed,
+      [PULL_REQUEST_PART.CHANGES]: changes,
     };
 
     const every = Object.values(fetches);
@@ -723,6 +944,13 @@ export function repositoryPullRequestParts(
       pullRequest,
       checks,
       conversation,
+      published,
+    ];
+
+    /** The parts a move of its checks alone asks again under Instant surfaces: all but the conversation, since the pull request and the published line carry the checks' summary and the merge state they move. */
+    const checksMoving: readonly PartFetchOf<RepositoryPullRequestKey>[] = [
+      pullRequest,
+      checks,
       published,
     ];
 
@@ -760,14 +988,26 @@ export function repositoryPullRequestParts(
         publish: (now) =>
           Effect.suspend(() => {
             if (now === undefined) return Effect.void;
-            const { moved, pushed } = movedSince(last, now);
+            const { moved, checksAlone, pushed } = movedSince(last, now);
             last = now;
+            const owed = MutableHashMap.has(conversationOwed, key);
 
-            if (!moved) return Effect.void;
+            const asking =
+              checksAlone && instantIn(key.workspaceId) && !owed ? checksMoving : moving;
+
+            const heard =
+              now === null || now.headSha === null ? Effect.void : headHeard(key, now.headSha);
+
+            if (!moved) return heard;
+
+            if (asking === moving) {
+              moves += 1;
+              MutableHashMap.set(conversationOwed, key, moves);
+            }
 
             return Effect.andThen(
-              Effect.forEach(moving, (fetch) => fetch.wake(named), { discard: true }),
-              pushed ? viewed.wake(named) : Effect.void,
+              Effect.forEach(asking, (fetch) => fetch.wake(named), { discard: true }),
+              Effect.andThen(pushed ? viewed.wake(named) : Effect.void, heard),
             );
           }),
       });
@@ -789,6 +1029,7 @@ export function repositoryPullRequestParts(
             }
 
             MutableHashMap.remove(holders, key);
+            MutableHashMap.remove(conversationOwed, key);
 
             return FiberMap.remove(follows, key);
           }),
@@ -815,6 +1056,8 @@ export function repositoryPullRequestParts(
           const key = repositoryKeyOf(params);
           refusals.asked(key);
 
+          if (params.part === PULL_REQUEST_PART.CHANGES) MutableHashSet.add(forced, key);
+
           return fetches[params.part].retry(key);
         }),
       open: Effect.andThen(
@@ -822,7 +1065,12 @@ export function repositoryPullRequestParts(
         reopen,
       ),
       end: Effect.andThen(
-        Effect.sync(() => refusals.ended()),
+        Effect.sync(() => {
+          refusals.ended();
+          MutableHashMap.clear(heads);
+          MutableHashSet.clear(forced);
+          MutableHashMap.clear(conversationOwed);
+        }),
         Effect.andThen(
           FiberMap.clear(follows),
           Effect.forEach(every, (fetch) => fetch.end, { discard: true }),
