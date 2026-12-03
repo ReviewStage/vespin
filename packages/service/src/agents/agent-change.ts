@@ -24,8 +24,11 @@ import {
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
-import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
-import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
+import {
+  type RuntimeChoiceRefusal,
+  runtimeChoiceRefusal,
+} from "@repo/features/agent-runtime-models";
+import { AGENT_ARCHIVER, type AgentPayer, type AgentRuntime } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
@@ -39,6 +42,7 @@ import {
 } from "../http/http-effect.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
+import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
 import { discardedOrLogged } from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
@@ -51,7 +55,6 @@ export type AutomaticArchiveReason =
 
 export interface AgentChanges {
   readonly title?: string | undefined;
-  readonly choice?: ModelChoice | undefined;
   readonly pinned?: boolean | undefined;
   readonly position?: string | undefined;
   readonly disabledServers?: readonly string[] | undefined;
@@ -62,7 +65,29 @@ export interface AgentChanges {
 
 class AgentChangeLost extends Data.TaggedError("AgentChangeLost") {}
 
+/** A pick its caller read as one of the agent's own harness, whose harness a switch moved before the pick's lock was taken; nothing written. */
 export class ChoiceOffHarness extends Data.TaggedError("ChoiceOffHarness") {}
+
+/** A choice no harness the agent may move to runs, as `runtimeChoiceRefusal` names it on the harness it runs on; nothing written. */
+export class ChoiceRefused extends Data.TaggedError("ChoiceRefused")<{
+  readonly runtime: AgentRuntime | undefined;
+  readonly refusal: RuntimeChoiceRefusal;
+}> {}
+
+/** How a choice of model reaches the agent: written on the harness it runs on, or by a switch to the harness the model runs on. */
+export const CHOICE_ROUTE = {
+  PICK: "pick",
+  SWITCH: "switch",
+} as const;
+
+/** A choice's way to the agent, with the harness that will run it and, for a pick, the payer that harness runs on. */
+type ChoiceRoute =
+  | {
+      readonly kind: typeof CHOICE_ROUTE.PICK;
+      readonly runtime: AgentRuntime | undefined;
+      readonly payer: AgentPayer | null | undefined;
+    }
+  | { readonly kind: typeof CHOICE_ROUTE.SWITCH; readonly runtime: AgentRuntime };
 
 const choiceStandsOnHarness = (agent: Agent, choice: ModelChoice) =>
   Effect.gen(function* () {
@@ -97,20 +122,14 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
             ? Effect.succeed(changed.value)
             : Effect.fail(new AgentChangeLost());
 
-        const { title, choice, pinned, position, disabledServers, permissionMode, face } = changes;
+        const { title, pinned, position, disabledServers, permissionMode, face } = changes;
         const { instructions } = changes;
         let last: AgentCommitted = { agent };
-
-        if (choice !== undefined) yield* choiceStandsOnHarness(agent, choice);
 
         if (title !== undefined) {
           last = yield* kept(
             yield* renameAgentCommitted(userId, agent.id, title.length === 0 ? null : title),
           );
-        }
-
-        if (choice !== undefined) {
-          last = yield* kept(yield* updateAgentChoiceCommitted(userId, agent.id, choice));
         }
 
         if (pinned !== undefined) {
@@ -146,19 +165,65 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
     ),
   );
 
-export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  agent: Agent,
-  changes: AgentChanges,
-) {
-  const written = yield* writtenChanges(userId, agent, changes).pipe(
+/** The agent's changes but its model written, in one transaction, as above; none where the agent is gone. A model goes through `agentChoiceWritten`. */
+export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
+  writtenChanges(userId, agent, changes).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
   );
 
-  const { choice } = changes;
+/**
+ * The way a choice of model reaches the agent, read off its conversation's
+ * route: a pick where the harness it runs on runs the model
+ * (`runtimeChoiceRefusal`), a switch where another provider's harness runs
+ * it and the agent's workspace has the switch on for that harness, and
+ * refused otherwise, with what the harness it runs on refuses it for.
+ */
+export const choiceRouteOf = /* @__PURE__ */ Effect.fnUntraced(function* (
+  agent: Agent,
+  choice: Pick<ModelChoice, "model" | "contextWindow">,
+): Effect.fn.Return<ChoiceRoute, StoreFailure | ChoiceRefused, DatabaseServices> {
+  const route = Option.getOrUndefined(yield* nativeRouteOfReached(agent.conversationId));
+  const refusal = runtimeChoiceRefusal(route?.runtime, choice, route?.payer);
 
-  if (choice === undefined || Option.isNone(written)) return written;
+  if (refusal === undefined) {
+    return { kind: CHOICE_ROUTE.PICK, runtime: route?.runtime, payer: route?.payer };
+  }
+
+  const to = harnessOfModel(choice.model);
+
+  const switching =
+    route !== undefined &&
+    to !== undefined &&
+    to !== route.runtime &&
+    runtimeChoiceRefusal(to, choice) === undefined &&
+    (yield* harnessSwitchOn(agent, to));
+
+  if (switching) return { kind: CHOICE_ROUTE.SWITCH, runtime: to };
+
+  return yield* new ChoiceRefused({ runtime: route?.runtime, refusal });
+});
+
+/**
+ * The pick written on the harness the agent runs on, under its
+ * conversation's lock (`choiceStandsOnHarness`), handed to its runner, and
+ * counted; none where the agent is gone.
+ */
+const pickedChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  agent: Agent,
+  choice: ModelChoice,
+) {
+  const written = yield* Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        choiceStandsOnHarness(agent, choice),
+        updateAgentChoiceCommitted(userId, agent.id, choice),
+      ),
+    ),
+  );
+
+  if (Option.isNone(written)) return written;
   yield* runnerChoiceApplied(written.value.agent);
 
   for (const changed of settingsMoved(agent, choice)) {
@@ -172,15 +237,45 @@ export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   return written;
 });
 
+/**
+ * The agent given the model chosen, by the one way any caller writes an
+ * agent's model, so its model and its conversation's harness never
+ * disagree (`switch.ts`): written as a pick where the harness it runs on
+ * runs it, re-checked under the conversation's lock; moved by a switch to
+ * the model's harness where another provider's runs it, at once or at the
+ * end of the turn under way; refused otherwise, as `choiceRouteOf` reads
+ * it. Answers the agent as it then stands, none where it is gone.
+ * `[check: scripts/repository-checks.sh]` nothing outside this module and
+ * `switch.ts` imports the store's writes of an agent's model or its
+ * conversation's harness.
+ */
+export const agentChoiceWritten = /* @__PURE__ */ Effect.fnUntraced(function* (
+  account: string,
+  agent: Agent,
+  choice: ModelChoice,
+) {
+  const route = yield* choiceRouteOf(agent, choice);
+
+  if (route.kind === CHOICE_ROUTE.PICK) return yield* pickedChoice(account, agent, choice);
+
+  return Option.some<AgentCommitted>({ agent: yield* switchedAgent(account, agent, choice) });
+});
+
+/** A change answered in the hosted vocabulary: a choice refused or overtaken by a switch as an invalid request, a store failure as an outage, and a refusal of the switch's as it is. */
 export function hostedChange<A, R>(
-  change: Effect.Effect<A, StoreFailure | ChoiceOffHarness, R>,
+  change: Effect.Effect<A, StoreFailure | ChoiceOffHarness | ChoiceRefused | HostedRefusal, R>,
 ): Effect.Effect<A, HostedRefusal, R> {
   return Effect.flatMap(Effect.result(change), (result) => {
     if (Result.isSuccess(result)) return Effect.succeed(result.success);
+    const { failure } = result;
 
-    return result.failure instanceof ChoiceOffHarness
-      ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
-      : hostedStoreOrUnavailable(Effect.fail(result.failure));
+    if (failure instanceof ChoiceOffHarness || failure instanceof ChoiceRefused) {
+      return Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
+    return "_tag" in failure
+      ? hostedStoreOrUnavailable(Effect.fail(failure))
+      : Effect.fail(failure);
   });
 }
 
