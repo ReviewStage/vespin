@@ -122,7 +122,7 @@ export function ThreadReplies({
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
-  // Note that the row reaches back over its own start padding (`-ms-ui-8` against `px-ui-8`), and edges its hover in a ring drawn inside rather than a border, so its first face stands on the message's words' edge; and its box stops at `max-w-thread-replies` however wide the channel runs, as Slack's replies do.
+  // Note that the row reaches back into the gap beside the avatar by its own start padding, and draws its hover edge inside its box, so its first face stands on the message's words' edge; its box stops at Slack's width however wide the channel runs, as Slack's replies bar does.
   return (
     <ButtonPrimitive
       type="button"
