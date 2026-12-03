@@ -37,5 +37,7 @@ describe("Gemini's models against Google's pages", () => {
     expect(geminiLaunchEffort(modelId, "xhigh")).toBe(efforts.at(-1));
     // A choice saved at xhigh is lowered the same way before a start validates it.
     expect(geminiChoiceTaken({ model: id, effort: "xhigh" }).effort).toBe(efforts.at(-1));
+    // Any other effort stays for the catalog to refuse.
+    expect(geminiChoiceTaken({ model: id, effort: "max" }).effort).toBe("max");
   });
 });

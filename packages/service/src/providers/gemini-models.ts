@@ -101,11 +101,12 @@ export function geminiChoiceTaken<
   const spec = GEMINI_MODEL_SPECS.find((candidate) => candidate.id === choice.model);
   const taken: readonly string[] | undefined = spec?.efforts;
 
-  if (spec === undefined || taken?.includes(choice.effort)) return choice;
+  // Note that only the retired `xhigh` is lowered; any other effort the model does not take stays for the catalog to refuse.
+  if (choice.effort !== "xhigh" || taken === undefined || taken.includes(choice.effort)) {
+    return choice;
+  }
 
-  const effort = geminiLaunchEffort(choice.model.replace("google/", ""), choice.effort);
-
-  return effort === undefined ? choice : { ...choice, effort };
+  return { ...choice, effort: taken.at(-1) ?? choice.effort };
 }
 
 /** Whether the client asking reads Google as a provider: one that names a hosted API version from Gemini's on. */
