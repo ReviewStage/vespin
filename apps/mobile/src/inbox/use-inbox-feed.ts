@@ -31,7 +31,7 @@ import { useAgentWindow } from "../tasks/task-windows.js";
 import { useInboxShown } from "./inbox-shown.js";
 import { useInboxStanding } from "./inbox-standing.js";
 import { useChosenInbox, useInboxBadge } from "./use-inbox.js";
-import { useManagerThreads } from "./use-manager-threads.js";
+import { useManagerThreads, useManagerThreadsAtEnd } from "./use-manager-threads.js";
 
 export type PhoneFeedEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
 
@@ -60,6 +60,8 @@ export interface InboxFeedShown {
   readonly retry: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
+  /** Told whether the feed's last card stands on the screen, which reads older Manager threads in; none where none are read. */
+  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
 }
 
 interface FeedEntriesRead {
@@ -69,6 +71,7 @@ interface FeedEntriesRead {
   readonly retryThreads: () => void;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
+  readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
 }
 
 function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
@@ -76,6 +79,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const workspaceId = chosen?.id;
   const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
+  const onAtEnd = useManagerThreadsAtEnd(on ? page : undefined, workspaceId);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -105,7 +109,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
     [on, failures, groups, workspaceThreads, agents, readerId, now],
   );
 
-  return { entries, groupsRead: read, threads, retryThreads, readerId, workspaceId };
+  return { entries, groupsRead: read, threads, retryThreads, readerId, workspaceId, onAtEnd };
 }
 
 export function useInboxTabBadge(): number {
@@ -152,6 +156,7 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
     retryThreads,
     readerId,
     workspaceId,
+    onAtEnd,
   } = useFeedEntries(true, true);
 
   const acts = useHostActs();
@@ -189,7 +194,8 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       retry,
       readerId,
       workspaceId,
+      onAtEnd,
     }),
-    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId],
+    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId, onAtEnd],
   );
 }

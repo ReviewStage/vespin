@@ -30,6 +30,7 @@ import {
   type ManagerChatLiveMessage,
   type ManagerChatPageView,
   type ManagerChatThreadSummary,
+  type ManagerChatThreadView,
 } from "./manager-chat-live.js";
 
 const CHAT_MESSAGE_ID = /^[0-9a-f]{8}$/u;
@@ -472,4 +473,26 @@ export function askSeededChat<Page extends ManagerChatPageView>(
     page: { ...page, messages: [seeded, ...page.messages] },
     root: threadRoot ?? ask.id,
   };
+}
+
+/**
+ * `page` with a thread read on its own laid among its messages: the thread's
+ * root and its replies, each once, newest first as a page holds them, so a
+ * chat whose pages hold its replies among its messages draws a thread whose
+ * root stands below its newest page without reading the pages above it. A
+ * message the page holds keeps the page's copy, the newer read of it.
+ */
+export function threadSeededChat<Page extends ManagerChatPageView>(
+  page: Page,
+  thread: Pick<ManagerChatThreadView, "messages" | "root">,
+): Page {
+  const held = new Set(page.messages.map((message) => message.id));
+
+  const laid = [...(thread.root === undefined ? [] : [thread.root]), ...thread.messages].filter(
+    (message) => !held.has(message.id),
+  );
+
+  if (laid.length === 0) return page;
+
+  return { ...page, messages: [...page.messages, ...laid].toSorted((a, b) => b.seq - a.seq) };
 }

@@ -2013,6 +2013,7 @@ function feedView(
       messageMenu={held.remind.messageMenu}
       removeDue={held.remind.removeDue}
       empty={shown.entries.length === 0 ? <FeedEmpty screen={screen} /> : undefined}
+      onAtEnd={shown.onAtEnd}
     />
   );
 }
