@@ -168,6 +168,36 @@ env:
 - extendedWaitUntil:
     notVisible: "Bold"
     timeout: 10000
+# The diagram's heading stands its count at rest, just over the diagram's
+# head. Note that it is read before the press, with the heading drawn to the
+# screen's middle, since a folded Duo's window holds the caret's line over the
+# keyboard and the diagram above it, but not the heading over a diagram that
+# tall (run 47171440740); Context's count is read while typed below.
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Flow"
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    commands:
+      - runFlow:
+          file: subflows/scroll-in.yaml
+          env:
+            ELEMENT: "Flow"
+            BESIDE: "true"
+      - swipe:
+          start: "85%, 65%"
+          end: "85%, 45%"
+          duration: 1200
+- waitForAnimationToEnd
+- assertVisible:
+    text: "1 comment"
+    above: "Diagram"
 # The diagram stands under its Flow head as the picture the app's Mermaid
 # renderer drew, where it once drew a card saying to edit it on the desktop.
 # Note that the press lands on the line of words under the diagram, so the
@@ -204,10 +234,6 @@ env:
 - extendedWaitUntil:
     visible: "Diagram"
     timeout: 10000
-# The diagram's heading still stands its count, just over the diagram's head.
-- assertVisible:
-    text: "1 comment"
-    above: "Diagram"
 - takeScreenshot: description-media-diagram
 - tapOn: "Done editing description"
 - extendedWaitUntil:

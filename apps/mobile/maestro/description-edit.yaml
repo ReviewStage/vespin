@@ -221,7 +221,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
-          file: subflows/scroll-in.yaml
+          file: subflows/scroll-to.yaml
           env:
             ELEMENT: "The teammate joins the workspace.*"
             DIRECTION: UP
@@ -253,7 +253,11 @@ env:
 # that a phone's next page stands the rest of the menu in a list that scrolls
 # in place, Format at its foot below the list's edge, where a tap falls
 # through onto the bar over the keyboard (the iPhone 18 Pro's Link), so the
-# list is dragged up from Look Up, inside it, until Format is drawn.
+# list is dragged up from Look Up, inside it, until Format is drawn. Note
+# that an iPad scrolls up to the paragraph through `scroll-to.yaml`, which
+# draws it on past the detail column's bar, since a scroll that stops once it
+# shows left it under the bar, where the press scrolled the page to its top
+# rather than taking the keyboard (run 47171440740).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -267,7 +271,7 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - runFlow:
-          file: subflows/scroll-in.yaml
+          file: subflows/scroll-to.yaml
           env:
             ELEMENT: "Only an admin can add.*"
             DIRECTION: UP

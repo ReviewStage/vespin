@@ -775,29 +775,34 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
   @objc private func pressedAtRest(_ tap: UITapGestureRecognizer) {
     guard tapsToEdit, tap.state == .ended, !typing else { return }
     let point = tap.location(in: textView)
+    if openedViewAtRest(point) { return }
     if let at = pressedCharacter(point), openedAtRest(at, point: point) { return }
     guard editable else { return }
     let landed = textView.closestPosition(to: point) ?? textView.endOfDocument
     editAt(textView.offset(from: textView.beginningOfDocument, to: landed))
   }
 
-  /// The character a press at `point` landed on, where it landed on one rather than beside the words. Note that an attachment drawn by a view of its own, a chip or a picture, answers no character range for a point on it, so the press fell beside it and took the keyboard (run 47116532665, pull-request's #128 chip and markdown's picture); the characters either side of the closest position are tried by their own frames.
+  /// The character a press at `point` landed on, where it landed on one rather than beside the words.
   private func pressedCharacter(_ point: CGPoint) -> Int? {
-    let length = textView.textStorage.length
-    if let range = textView.characterRange(at: point) {
-      let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
-      if at < length { return at }
+    guard let range = textView.characterRange(at: point) else { return nil }
+    let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
+    return at < textView.textStorage.length ? at : nil
+  }
+
+  /// Opens the chip or the picture a press at `point` landed on, found by its own view's frame, since an attachment drawn by a view of its own answers no character for a point on it, nor for the characters beside it, so the press fell beside it and took the keyboard (runs 47116532665 and 47171440740: pull-request's #128 chip and markdown's picture). Answers whether it opened anything.
+  private func openedViewAtRest(_ point: CGPoint) -> Bool {
+    let shown: [UIView] = pills.allObjects + media.shownViews()
+    guard let pressed = shown.first(where: { $0.window != nil && !$0.isHidden && $0.convert($0.bounds, to: textView).contains(point) })
+    else { return false }
+
+    if let pill = pressed as? PillView { return pill.activates?() ?? false }
+
+    if let picture = pressed as? MediaView, media.opensAtRest(picture.run.address) {
+      onOpenMedia(["address": picture.run.address, "alt": picture.run.alt])
+      return true
     }
-    guard let near = textView.closestPosition(to: point) else { return nil }
-    let base = textView.offset(from: textView.beginningOfDocument, to: near)
-    for at in [base, base - 1] where at >= 0 && at < length {
-      guard let start = textView.position(from: textView.beginningOfDocument, offset: at),
-        let end = textView.position(from: start, offset: 1),
-        let range = textView.textRange(from: start, to: end)
-      else { continue }
-      if textView.firstRect(for: range).contains(point) { return at }
-    }
-    return nil
+
+    return false
   }
 
   /// Opens what the character at `at` is, told to JavaScript: a link's address or a mention's, which it opens as a link the app reads, or a picture's or a file's, which it opens in the app's viewer or in Quick Look, as the read rows' picture and file chip open. Answers whether it opened anything.
