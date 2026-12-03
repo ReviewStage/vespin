@@ -448,12 +448,14 @@ export function PullRequestLineCommentScreen() {
   const quoted = patch === null ? undefined : diffLineText(patch, lineNumber, diffSide);
   const { name } = folderAndName(path);
   const headSha = head === "" ? changes.headSha : head;
-  const moved = head !== "" && changes.headSha !== undefined && changes.headSha !== head;
+  const matched = headSha !== undefined && changes.headSha === headSha;
+  const moved = !matched && changes.files !== undefined;
 
   const send = (typed: string) => {
     const body = typed.trim();
 
-    if (headSha === undefined || moved || body === "" || writes.pending !== undefined) return false;
+    if (headSha === undefined || !matched || body === "" || writes.pending !== undefined)
+      return false;
 
     void writes
       .write({
@@ -519,11 +521,7 @@ export function PullRequestLineCommentScreen() {
             words={words}
             onWords={setWords}
             sendable={
-              words.trim() !== "" &&
-              quoted !== undefined &&
-              !moved &&
-              headSha !== undefined &&
-              writes.pending === undefined
+              words.trim() !== "" && quoted !== undefined && matched && writes.pending === undefined
             }
             onSend={send}
             trailing={modeChip}
