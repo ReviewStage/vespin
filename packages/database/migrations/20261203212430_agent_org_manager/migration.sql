@@ -1,0 +1,1 @@
+CREATE INDEX "agent_org_manager" ON "agent" ("organization_id") WHERE "kind" = 'manager';
