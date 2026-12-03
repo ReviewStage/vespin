@@ -794,6 +794,11 @@ export function usePageHtml(
   const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
+  // The page open now and whether it keeps what it drew, which a newest read asked before a version was named still lands on.
+  const opened = useRef({ taskId, pageId, keeps });
+  useEffect(() => {
+    opened.current = { taskId, pageId, keeps };
+  }, [taskId, pageId, keeps]);
   useEffect(() => {
     let current = true;
 
@@ -831,10 +836,25 @@ export function usePageHtml(
       }, refused("The kept page"));
     }
 
+    // Note that where it keeps what it drew, a newest read outlives a version named while it was asked, as the pages follow's kept rows name the kept version, and lands unless a later version already stands, so the newest is never dropped for the kept copy.
+    const outlives = () =>
+      keeps &&
+      version === PAGE_NEWEST &&
+      opened.current.keeps &&
+      opened.current.taskId === taskId &&
+      opened.current.pageId === pageId;
+
     const named = version === PAGE_NEWEST ? {} : { version };
     acts[ACT_KIND.TASKS_PAGE_HTML]({ taskId, pageId, ...named }).then(
       (answer) => {
-        if (!current) return;
+        if (!current) {
+          if (outlives() && "page" in answer && answer.page.version >= (standing.current ?? 0)) {
+            draw(answer.page);
+          }
+
+          return;
+        }
+
         landed = true;
 
         if ("page" in answer) draw(answer.page);
