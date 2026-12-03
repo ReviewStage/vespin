@@ -13,6 +13,8 @@ import { managesWorkspace } from "@repo/features/workspace-role";
 import { WORKSPACE_READ_FAILED } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { HELD_STANDING } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import type { SettingsSubPage } from "@repo/settings/settings-views";
 import {
   BUTTON_VARIANT,
@@ -37,9 +39,12 @@ import { confirmFailure, refusedShown } from "../failure-report.js";
 import {
   repositoryListsQuery,
   slackChannelsQuery,
+  slackChannelsRetryMutation,
+  useHeld,
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
@@ -385,6 +390,9 @@ function useSlackConnect(workspaceId: string) {
   return useConnect(() => mutateAsync({ workspaceId }).then(() => undefined));
 }
 
+/** What the Slack page says where the team's channels could not be read. */
+const SLACK_CHANNELS_READ_FAILED = "Could not read the Slack team's channels.";
+
 /** The team's channels the bot may be in, which Slack lists to an owner or an admin of a connected bot alone. */
 function useSlackChannels(
   workspace: Workspace,
@@ -393,6 +401,29 @@ function useSlackChannels(
   const listed = managesWorkspace(workspace) && slack.team !== undefined;
 
   return useQuery(slackChannelsQuery(listed ? workspace.id : undefined)).data;
+}
+
+/**
+ * Why the team's channels could not be read, in words with Try again, where
+ * Instant surfaces is on in the workspace and the read failed with nothing
+ * kept to draw; none otherwise, as before, where no channels draw.
+ */
+function SlackChannelsFailed({ workspace }: { workspace: Workspace }): React.JSX.Element | null {
+  const instant = useWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES);
+  const held = useHeld(slackChannelsQuery(instant ? workspace.id : undefined));
+  const { mutate: retry } = useMutation(slackChannelsRetryMutation());
+
+  if (held.standing !== HELD_STANDING.NEVER_FAILED) return null;
+
+  return (
+    <ReadFailed
+      line={SLACK_CHANNELS_READ_FAILED}
+      surface={FAILURE_SURFACE.WORKSPACE_SLACK_BOT_READ}
+      about={{ workspaceId: workspace.id }}
+      error={{ cause: held.cause }}
+      onRetry={() => retry({ workspaceId: workspace.id })}
+    />
+  );
 }
 
 /** What a connected bot's row says: its Slack workspace, and to one Slack lists them to, how many channels the bot is in. */
@@ -572,6 +603,7 @@ function SlackPage({
               )
             }
           >
+            <SlackChannelsFailed workspace={workspace} />
             <SlackBotChannelRows workspace={workspace} slack={slack} channels={channels} />
           </SettingsSection>
           <SlackDisconnect workspace={workspace} />

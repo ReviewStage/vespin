@@ -1,12 +1,15 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { AGENT_BOUNDS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, type AgentPage, type AgentSummary } from "@repo/features/agent-wire";
 import { DEFAULT_AUTOMATIONS_ORDER } from "@repo/features/automation-list-model";
 import { AUTOMATION_TARGET, type AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { FailureFacts } from "@repo/features/failure-facts";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import { MEMORY_SCOPE } from "@repo/features/memory-settings-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   BUTTON_VARIANT,
   Button,
@@ -33,6 +36,7 @@ import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { shownAgentQuery, shownAgentRetryMutation, useHeld } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
 import { replayMaskedError } from "../settings/marks.js";
 import { MemorySection } from "../settings/memory-page.js";
@@ -44,6 +48,7 @@ import { agentPageFailure, agentPageQueryOptions } from "../tasks/agent-reads.js
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
 import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import type { MenuAction } from "./action-menu.js";
 import { AutomationRows } from "./automations-page.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
@@ -461,6 +466,44 @@ function MemoryOfManager({ agent }: { agent: SettingsManager }): React.JSX.Eleme
   );
 }
 
+/** The Manager's page as its Settings reads it: its agent where read, whether the read failed and why, and how to ask it again. */
+interface ManagerPage {
+  readonly agent: AgentPage | undefined;
+  readonly failed: boolean;
+  readonly cause: FailureFacts | undefined;
+  readonly retry: () => void;
+}
+
+/**
+ * The Manager's page, read while `reading`: under Instant surfaces in its
+ * workspace, the shown agent's held read, kept across a launch, so its
+ * instructions draw at once; otherwise the one-shot read of its page, as
+ * before.
+ */
+function useManagerPage(agentId: string, reading: boolean, instant: boolean): ManagerPage {
+  const read = useQuery({ ...agentPageQueryOptions(agentId), enabled: reading && !instant });
+  const held = useHeld(shownAgentQuery(reading && instant ? agentId : undefined));
+  const { mutate: retryHeld } = useMutation(shownAgentRetryMutation());
+
+  if (instant) {
+    return {
+      agent: heldValue(held),
+      failed: held.standing === HELD_STANDING.NEVER_FAILED,
+      cause: held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined,
+      retry: () => retryHeld({ agentId }),
+    };
+  }
+
+  const answer = read.data;
+
+  return {
+    agent: answer === undefined || "failure" in answer ? undefined : answer.agent,
+    failed: read.isError || (answer !== undefined && "failure" in answer),
+    cause: agentPageFailure(read),
+    retry: () => void read.refetch(),
+  };
+}
+
 export function useManagerSettingsDialog(
   agent: ManagerSettingsSubject,
   agents: ManagerSettingsDoors,
@@ -471,16 +514,12 @@ export function useManagerSettingsDialog(
   const [section, setSection] = useState<Section>(SECTION.GENERAL);
   const close = () => setOpen(false);
 
-  const read = useQuery({ ...agentPageQueryOptions(agent.id), enabled: open && shown });
-  const answer = read.data;
+  const instant = useWorkspaceExperiment(agent.workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  const page = useManagerPage(agent.id, open && shown, instant);
+  const workspaceId = agent.workspaceId ?? page.agent?.workspaceId;
+  const unread = workspaceId === undefined && page.failed;
 
-  const page = answer === undefined || "failure" in answer ? undefined : answer.agent;
-  const workspaceId = agent.workspaceId ?? page?.workspaceId;
-
-  const unread =
-    workspaceId === undefined && (read.isError || (answer !== undefined && "failure" in answer));
-
-  const instructions = page === undefined ? undefined : (page.instructions ?? "");
+  const instructions = page.agent === undefined ? undefined : (page.agent.instructions ?? "");
 
   const manager: SettingsManager = { ...agent, workspaceId, instructions };
 
@@ -496,8 +535,8 @@ export function useManagerSettingsDialog(
     >
       {section !== SECTION.GENERAL && unread ? (
         <ErrorState
-          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, agentPageFailure(read))}
-          onRetry={() => void read.refetch()}
+          failure={readFailedShown(FAILURE_SURFACE.AGENTS_READ, page.cause)}
+          onRetry={page.retry}
         >
           {WORDS.MANAGER_UNREAD}
         </ErrorState>
@@ -508,7 +547,7 @@ export function useManagerSettingsDialog(
           agents={agents}
           acts={acts}
           onClose={close}
-          onInstructionsSaved={() => void read.refetch()}
+          onInstructionsSaved={page.retry}
         />
       ) : null}
       {section === SECTION.PEOPLE && !unread ? (
