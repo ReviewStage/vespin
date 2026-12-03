@@ -730,6 +730,60 @@ let acmeVariables: readonly WorkspaceVariable[] = [
 ];
 
 /** The variables a write leaves, in name order as the service answers them. */
+/** Each Acme member's share of a staged month, in micro-dollars, and how it rises and falls over the days: Maya's busy weeks, Ada's steady use, Theo's few, and a drive's one fill. */
+const STAGED_USAGE_SHARES = [
+  {
+    userId: FIXTURE_PERSON.MAYA.userId,
+    amountMicroUsd: 6_100_000,
+    weights: [3, 5, 8, 2, 0, 0, 6, 9, 7],
+  },
+  { userId: FIXTURE_PERSON.ADA.userId, amountMicroUsd: 4_250_000, weights: [4, 3, 4, 5, 1, 1, 4] },
+  {
+    userId: FIXTURE_PERSON.THEO.userId,
+    amountMicroUsd: 1_800_000,
+    weights: [0, 0, 6, 0, 0, 3, 0, 2],
+  },
+  { userId: null, amountMicroUsd: 250_000, weights: [0, 0, 0, 0, 1] },
+] as const;
+
+/**
+ * A staged month of Acme's usage by day: each member's share of `scale` of
+ * the month's $12.40 spread over the month's days up to `through`, the last
+ * day taking what rounding leaves, so a member's days add up to their row
+ * of the usage by member.
+ */
+function stagedDailyUsage(month: string, through: number, scale: number) {
+  const first = Date.parse(`${month}-01T00:00:00Z`);
+  const days = Math.floor((through - first) / DAY) + 1;
+
+  return STAGED_USAGE_SHARES.flatMap(({ userId, amountMicroUsd, weights }) => {
+    const total = Math.round(amountMicroUsd * scale);
+
+    const shares = Array.from(
+      { length: days },
+      (_, at): number => weights[at % weights.length] ?? 0,
+    );
+
+    const sum = shares.reduce((all, share) => all + share, 0);
+    const amounts = shares.map((share) => Math.floor((total * share) / sum));
+    const last = shares.findLastIndex((share) => share > 0);
+
+    amounts[last] = (amounts[last] ?? 0) + total - amounts.reduce((all, each) => all + each, 0);
+
+    return amounts.flatMap((amount, at) =>
+      amount === 0
+        ? []
+        : [
+            {
+              day: new Date(first + at * DAY).toISOString().slice(0, 10),
+              userId,
+              amountMicroUsd: amount,
+            },
+          ],
+    );
+  });
+}
+
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
 
@@ -1006,6 +1060,17 @@ const ANSWERS: StagedAnswers = {
       { userId: FIXTURE_PERSON.THEO.userId, amountMicroUsd: 1_800_000 },
       { userId: null, amountMicroUsd: 250_000 },
     ],
+  }),
+  // The same members' October day by day through today, and the two months before it, whole and larger.
+  [ACT_KIND.WORKSPACE_BILLING_DAILY]: ({ month = "2026-10" }) => ({
+    live: true,
+    month,
+    months: ["2026-10", "2026-09", "2026-08"],
+    generatedAt: NOW,
+    days:
+      month === "2026-10"
+        ? stagedDailyUsage(month, NOW, 1)
+        : stagedDailyUsage(month, Date.parse(`${month}-01T00:00:00Z`) + 29 * DAY, 2.6),
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {

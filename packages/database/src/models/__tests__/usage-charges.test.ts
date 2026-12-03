@@ -17,8 +17,10 @@ import {
   unsentChargeIdsOf,
   unsentSandboxChargeIds,
   unsentUsageChargesOf,
+  workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthTotals,
+  workspaceUsageMonths,
 } from "../usage-charges.js";
 
 const NOVEMBER = new Date("2026-11-16T12:00:00Z");
@@ -127,6 +129,45 @@ it.layer(getTestDB())("the usage ledger", (it) => {
         ]),
       );
     }),
+  );
+
+  it.effect(
+    "totals a month of the workspace's charges by UTC day and member, or one member's alone, and lists the months charged",
+    () =>
+      Effect.gen(function* () {
+        const [ada, grace] = [yield* openAccount, yield* openAccount];
+        const [acme, globex] = [yield* openWorkspace(ada), yield* openWorkspace(ada)];
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, ada, 1_000, "2026-11-02T00:00:00Z"),
+          sessionCharge(acme, ada, 500, "2026-11-02T23:59:59Z"),
+          sessionCharge(acme, grace, 300, "2026-11-02T12:00:00Z"),
+          sessionCharge(acme, ada, 40, "2026-11-03T00:00:00Z"),
+          sessionCharge(acme, null, 70, "2026-11-03T08:00:00Z"),
+          sessionCharge(acme, grace, 9_000, "2026-09-30T23:59:59Z"),
+          sessionCharge(acme, ada, 8_000, "2026-12-01T00:00:00Z"),
+          sessionCharge(globex, grace, 900_000, "2026-11-02T00:00:00Z"),
+        ]);
+
+        assert.deepEqual(
+          new Set(yield* workspaceMonthDayTotals(acme, NOVEMBER, null)),
+          new Set([
+            { day: "2026-11-02", userId: ada, amountMicroUsd: 1_500 },
+            { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
+            { day: "2026-11-03", userId: ada, amountMicroUsd: 40 },
+            { day: "2026-11-03", userId: null, amountMicroUsd: 70 },
+          ]),
+        );
+        assert.deepEqual(yield* workspaceMonthDayTotals(acme, NOVEMBER, grace), [
+          { day: "2026-11-02", userId: grace, amountMicroUsd: 300 },
+        ]);
+        assert.deepEqual(yield* workspaceUsageMonths(acme, null), [
+          "2026-12",
+          "2026-11",
+          "2026-09",
+        ]);
+        assert.deepEqual(yield* workspaceUsageMonths(acme, grace), ["2026-11", "2026-09"]);
+      }),
   );
 
   it.effect(

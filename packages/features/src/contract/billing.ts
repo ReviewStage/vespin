@@ -7,7 +7,7 @@
  * Each declares the refusals its handler answers
  * (`packages/service/src/billing/billing-procedures.ts`): a workspace the
  * account is not a member of is not found, a member who is no owner or admin
- * is not permitted but for the usage by member, which answers any member, setting up or managing billing while it is off is
+ * is not permitted but for the usage by member and by day, which answer any member, setting up or managing billing while it is off is
  * unavailable, and a refusal of Stripe's is an upstream error.
  */
 
@@ -16,7 +16,9 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   BILLING_QUERY,
+  billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
+  billingMonthRequestSchema,
   billingSessionAnswerSchema,
   billingSessionRequestSchema,
   billingStatusAnswerSchema,
@@ -51,6 +53,11 @@ export const billingContract = {
     .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.BILLING_MEMBERS }))
     .input(billingQuerySchema)
     .output(EffectSchema.flip(billingMemberUsageAnswerSchema)),
+  daily: declaredProcedure
+    .errors(refuses(HOSTED_API_ERROR.NOT_FOUND))
+    .meta(openapi({ method: HTTP_METHOD.GET, path: HOSTED_SERVICE_PATH.BILLING_DAILY }))
+    .input(billingMonthRequestSchema)
+    .output(EffectSchema.flip(billingDailyUsageAnswerSchema)),
   setup: declaredProcedure
     .errors(refuses(...SESSION_REFUSALS))
     .meta(bodyCap(SESSION_BODY_BYTES))
