@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { openLocalDatabase } from "./local-database.js";
 import { localOutbox, localRefused } from "./local-queues.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
@@ -39,6 +40,48 @@ it.effect("reads the waiting writes back oldest first after a reopen, less those
     );
 
     assert.deepEqual(waiting, [RENAME, MOVE]);
+  }).pipe(Effect.scoped, Effect.provide(platform)),
+);
+
+it.effect("lets go of a write kept past the bound unsent, and lays a newer one back", () =>
+  Effect.gen(function* () {
+    const root = yield* temporaryDirectoryScoped();
+
+    const open = Effect.map(openLocalDatabase(root, ACCOUNT), (database) => ({
+      database,
+      outbox: localOutbox(database),
+    }));
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { database, outbox } = yield* open;
+
+        yield* outbox.added(RENAME);
+        // A row a build from before `kept_at` kept, which reads as kept now.
+        database
+          .prepare("INSERT INTO outbox (name, idempotency_key, input) VALUES (?, ?, ?)")
+          .run(MOVE.name, MOVE.key, JSON.stringify(MOVE.input));
+      }),
+    );
+
+    yield* TestClock.adjust(Duration.days(6));
+    yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.added(PIN)));
+    yield* TestClock.adjust(Duration.days(2));
+
+    const waiting = yield* Effect.scoped(Effect.flatMap(open, ({ outbox }) => outbox.restored));
+
+    assert.deepEqual(waiting, [MOVE, PIN]);
+
+    const left = yield* Effect.scoped(
+      Effect.map(open, ({ database }) =>
+        database.prepare("SELECT idempotency_key FROM outbox ORDER BY seq").all(),
+      ),
+    );
+
+    assert.deepEqual(
+      left.map((row) => row.idempotency_key),
+      [MOVE.key, PIN.key],
+    );
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
