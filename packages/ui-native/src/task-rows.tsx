@@ -50,8 +50,14 @@ import {
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
 import type { TaskPriority, TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
-import { type ReactElement, type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import {
+  type GestureResponderEvent,
+  type HostInstance,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useAccessibilitySize, useScaledSize, useVoiceOver } from "./accessibility.js";
 import type { RowQuestion } from "./asks.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button, type ReactionPill, ReactionPills } from "./button.js";
@@ -1121,6 +1127,37 @@ const STRUCK_OPACITY = 0.62;
 /** How wide a changed section's bar stands, in points. */
 const CHANGE_BAR_WIDTH = 3;
 
+/** Whether a box was never laid out, as a run of words nested in a paragraph is not, its words measured from the paragraph. */
+function unlaid(box: DOMRect): boolean {
+  return box.width === 0 && box.height === 0;
+}
+
+/**
+ * Where a press landed in `frame`, the view whose press it fired, in points
+ * from its top left. Note that React Native measures a press's place from
+ * the native view under the finger, such as a list item's own words, never
+ * from the view that took the press, so a press on a list's second item
+ * read as one on its first. So the view under the finger is found as laid
+ * out, the nearest box from the press's target up (a nested run of words
+ * standing in its paragraph's), and its offset in `frame` is added, both
+ * read from the one layout, which stands true inside hosted views wherever
+ * SwiftUI scrolled them.
+ */
+function pressWithin(event: GestureResponderEvent, frame: HostInstance | null) {
+  const { locationX, locationY } = event.nativeEvent;
+  // Note that the new architecture hands a press's target as its element, where the old handed its tag.
+  let under: HostInstance["parentElement"] = event.target instanceof Object ? event.target : null;
+
+  while (under !== null && unlaid(under.getBoundingClientRect())) under = under.parentElement;
+
+  if (frame === null || under === null) return { x: locationX, y: locationY };
+
+  const from = frame.getBoundingClientRect();
+  const at = under.getBoundingClientRect();
+
+  return { x: at.left - from.left + locationX, y: at.top - from.top + locationY };
+}
+
 /**
  * A changed section: its words in the page's own column, set in by the
  * bar's room, and the bar standing in that room the words' whole height.
@@ -1245,6 +1282,7 @@ export function WordsRow({
   const colors = useColors();
   const inset = useRowInset();
   const foldedHeight = useScaledSize(FOLDED_HEIGHT);
+  const pressed = useRef<HostInstance>(null);
 
   // Note that blank words stand their placeholder, muted as a field's, which VoiceOver hears as the button it is.
   const blank = placeholder !== undefined && words.trim() === "";
@@ -1253,11 +1291,15 @@ export function WordsRow({
   const host = (
     <HostedViews matchContents={{ vertical: true }}>
       <Pressable
+        ref={pressed}
         accessible={blank}
         accessibilityRole={blank ? "button" : undefined}
         accessibilityLabel={blank ? placeholder : undefined}
         disabled={onPressAt === undefined}
-        onPress={({ nativeEvent }) => onPressAt?.(nativeEvent.locationX, nativeEvent.locationY)}
+        onPress={(event) => {
+          const { x, y } = pressWithin(event, pressed.current);
+          onPressAt?.(x, y);
+        }}
         // Note that the row stands its words with its insets above and below them, and never under the list's least row height.
         onLayout={
           onRoom === undefined
