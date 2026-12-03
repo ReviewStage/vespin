@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { it } from "@effect/vitest";
 import { Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { agyToolPlanFor, agyToolPlanOf, agyTrimNoteOf, runAgyMcpRelay } from "./agy-mcp.js";
+import {
+  agyToolPlanFor,
+  agyToolPlanOf,
+  agyTrimNoteOf,
+  runAgyMcpRelay,
+  writeAgyMcpConfig,
+} from "./agy-mcp.js";
 import { mcpServersOf } from "./mcp-servers.js";
 
 /**
@@ -291,4 +300,20 @@ it("declares only our answering tools upfront and hands agy the integrations' to
     "- big: 2181 of its 2500 tools",
     "- down: none of its tools, since it could not be reached as you started",
   ]);
+
+  // Note that an earlier launch's entry for "down" would hand agy all of its names past the allowance, so it is taken out.
+  const home = mkdtempSync(join(tmpdir(), "agy-mcp-"));
+  const config = join(home, ".gemini", "config", "mcp_config.json");
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(
+    config,
+    JSON.stringify({ mcpServers: { down: { command: "old" }, mine: { command: "kept" } } }),
+  );
+
+  if (plan !== undefined) writeAgyMcpConfig(home, plan, { command: "node", script: "runner.mjs" });
+
+  const written = Object.keys(JSON.parse(readFileSync(config, "utf8")).mcpServers);
+  rmSync(home, { recursive: true, force: true });
+
+  assert.deepEqual(written.sort(), ["big", "mine", "small", "team"]);
 });

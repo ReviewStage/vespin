@@ -8,10 +8,12 @@
  * server named in agy's `mcp_config.json` loads its tools lazily, as Google's
  * docs set out (https://antigravity.google/docs/mcp/): each tool's schema is
  * cached on disk and called through agy's `call_mcp_tool`, and only the tools
- * the entry marks `eager` are declared to the model upfront. So the runner
- * writes our servers there, marking eager the tools the service marks to
- * load always (`anthropic/alwaysLoad`, read off the server's own
- * `tools/list`), which fit the budget.
+ * the entry marks `eager` are declared to the model upfront. agy spends one
+ * budget on every lazy tool name it lists and each tool it declares upfront,
+ * and deletes upfront tools past it whole, so the runner writes our servers
+ * there as one plan (`agyToolPlanOf`): only our answering tools upfront
+ * (`AGY_EAGER_TOOL`), and the integrations' names cut to one allowance through
+ * the entries' documented `enabledTools`.
  *
  * agy expands no variable in an entry's headers, so a header would put the
  * runner's bearer in a file the agent's shell reads. Each entry instead runs
@@ -76,7 +78,7 @@ const UNREACHABLE = "The service could not be reached";
 
 const UNANSWERED = "The service refused this request";
 
-/** Who the eager listing says it is to our server. */
+/** Who the launch's listings say they are to our servers. */
 const CLIENT_INFO = { name: "vespin-agent-runner", version: "1" } as const;
 
 const decodeConfig = Schema.decodeUnknownOption(
@@ -189,6 +191,8 @@ export interface AgyServerPlan {
 /** What agy is handed of our servers, and what of the integrations it is not, for the agent's instructions and the log. */
 export interface AgyToolPlan {
   readonly servers: readonly AgyServerPlan[];
+  /** The integrations agy is handed none of, left out of its config whatever stood there. */
+  readonly omitted: readonly string[];
   readonly trimmed: readonly {
     readonly server: string;
     readonly kept: number;
@@ -253,34 +257,42 @@ export function agyToolPlanOf(
   const integrations = listed
     .filter(([server]) => server.name !== MCP_SERVER)
     .flatMap(([server, tools]) =>
-      tools === undefined ? [] : [{ server, names: agyNamesInKeepOrder(server.name, tools) }],
+      tools === undefined
+        ? []
+        : [{ server, of: tools.length, names: agyNamesInKeepOrder(server.name, tools) }],
     )
     .sort((one, other) => sumChars(one.names) - sumChars(other.names));
 
   let left = AGY_INTEGRATION_NAME_CHARS;
 
-  const cut = integrations.map(({ server, names }, index) => {
+  const cut = integrations.map(({ server, of, names }, index) => {
     const kept = keptWithin(names, left / (integrations.length - index));
     left -= sumChars(kept);
 
-    return { server, names, kept };
+    return { server, of, kept, whole: kept.length === of };
   });
+
+  // Note that an integration that keeps none is left out, since agy reads no empty `enabledTools` as a cut.
+  const handed = cut.filter(({ kept }) => kept.length > 0);
+  const unlisted = listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : []));
 
   return {
     servers: [
       { server: ours[0], eager, enabled: undefined },
-      ...cut.map(({ server, names, kept }) => ({
+      ...handed.map(({ server, kept, whole }) => ({
         server,
         eager: [],
-        enabled: kept.length === names.length ? undefined : kept,
+        enabled: whole ? undefined : kept,
       })),
     ],
-    trimmed: cut.flatMap(({ server, names, kept }) =>
-      kept.length === names.length
-        ? []
-        : [{ server: server.name, kept: kept.length, of: names.length }],
+    omitted: [
+      ...unlisted,
+      ...cut.flatMap(({ server, kept }) => (kept.length === 0 ? [server.name] : [])),
+    ],
+    trimmed: cut.flatMap(({ server, of, kept, whole }) =>
+      whole ? [] : [{ server: server.name, kept: kept.length, of }],
     ),
-    unlisted: listed.flatMap(([server, tools]) => (tools === undefined ? [server.name] : [])),
+    unlisted,
   };
 }
 
@@ -349,14 +361,10 @@ function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand)
 
 /**
  * agy's `mcp_config.json` under the home given, our servers written as the
- * plan hands them over whatever stood under their names, and every other
- * entry kept. Holds no credential.
+ * plan hands them over whatever stood under their names, the integrations it
+ * hands none of taken out, and every other entry kept. Holds no credential.
  */
-export function writeAgyMcpConfig(
-  home: string,
-  servers: readonly AgyServerPlan[],
-  relay: RelayCommand,
-): void {
+export function writeAgyMcpConfig(home: string, plan: AgyToolPlan, relay: RelayCommand): void {
   const path = join(home, AGY_MCP_CONFIG);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 
@@ -368,11 +376,19 @@ export function writeAgyMcpConfig(
     }
   })();
 
-  const ours = Object.fromEntries(servers.map((plan) => [plan.server.name, entryOf(plan, relay)]));
+  const ours = Object.fromEntries(
+    plan.servers.map((each) => [each.server.name, entryOf(each, relay)]),
+  );
 
-  writeFileSync(path, `${JSON.stringify({ mcpServers: { ...standing, ...ours } }, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  const kept = Object.entries(standing ?? {}).filter(([name]) => !plan.omitted.includes(name));
+
+  writeFileSync(
+    path,
+    `${JSON.stringify({ mcpServers: { ...Object.fromEntries(kept), ...ours } }, null, 2)}\n`,
+    {
+      mode: 0o600,
+    },
+  );
 }
 
 /** A listing's tools, renamed for agy through `names`, a tool it cannot name left out and reported. */

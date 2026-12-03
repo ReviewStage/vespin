@@ -378,8 +378,9 @@ interface GeminiLaunch {
   modelId: string;
   /** agy's session pickers as it last answered them; none where it offers none. */
   configOptions: readonly ConfigOption[] | undefined;
-  /** The agent's instructions, with what of its integrations agy does not hold (`agyTrimNoteOf`). */
-  readonly instructions: string;
+  /** What of its integrations agy does not hold this launch (`agyTrimNoteOf`), told with the launch's first prompt, its instructions or not. */
+  readonly toolNote: string | undefined;
+  toolNoteDue: boolean;
   instructionsDue: boolean;
   conversed: boolean;
   readonly accepted: Set<string>;
@@ -849,10 +850,14 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
   if (!compact) launch.open = true;
   yield* accepted(launch, outgoing.lines, snapshot);
 
+  const note = launch.toolNoteDue ? launch.toolNote : undefined;
+  const told = launch.instructionsDue ? launch.context.config.instructions : undefined;
+  const instructions = [told, note].filter((words) => words !== undefined).join("\n\n");
+
   const text = compact
     ? COMPACT_COMMAND
-    : launch.instructionsDue
-      ? withInstructions(launch.instructions, outgoing.text)
+    : instructions.length > 0
+      ? withInstructions(instructions, outgoing.text)
       : outgoing.text;
 
   if (!launch.images && outgoing.images.length > 0) {
@@ -868,6 +873,7 @@ const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
     : [];
 
   launch.instructionsDue = compact;
+  launch.toolNoteDue = compact && launch.toolNoteDue;
   launch.conversed = true;
   const heard: Heard = { at: yield* monotonicMillis, calls: new Set(), said: "" };
   const prompt: Prompt = { heard, compact };
@@ -1306,7 +1312,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       });
 
       yield* Effect.try({
-        try: () => writeAgyMcpConfig(home, plan.servers, AGY_RELAY),
+        try: () => writeAgyMcpConfig(home, plan, AGY_RELAY),
         catch: (cause) =>
           new GeminiFailed({ detail: `agy's MCP config could not be written: ${detailOf(cause)}` }),
       });
@@ -1385,7 +1391,8 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
     effort: config.effort,
     modelId: "",
     configOptions: opened.session.configOptions,
-    instructions: [config.instructions, agyTrimNoteOf(plan)].filter(Boolean).join("\n\n"),
+    toolNote: agyTrimNoteOf(plan),
+    toolNoteDue: true,
     instructionsDue: opened.session.made || !seen.replayedMember,
     conversed: !opened.session.made && seen.replayedMember,
     accepted: new Set(),
