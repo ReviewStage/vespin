@@ -144,8 +144,6 @@ jobs:
           provenance: false
           tags: ${{ steps.stage.outputs.image }}
           outputs: type=image,push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Wait for Vercel to prepare it
         uses: vercel/vcr-action/wait-for-optimized-image@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1
         with:
