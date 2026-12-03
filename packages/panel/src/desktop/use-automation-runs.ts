@@ -47,11 +47,9 @@ const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
 const NO_RUNS: readonly AutomationRunSummary[] = [];
 
-const NO_KEYS: ReadonlySet<string> = new Set();
-
 /** `read` as its newest page of runs alone, the very read where it holds no more. */
-function withinPage(read: { readonly runs: readonly AutomationRunSummary[] }): {
-  readonly runs: readonly AutomationRunSummary[];
+function withinPage<Run>(read: { readonly runs: readonly Run[] }): {
+  readonly runs: readonly Run[];
 } {
   return read.runs.length > AUTOMATION_BOUNDS.RUNS_PAGE
     ? { runs: read.runs.slice(0, AUTOMATION_BOUNDS.RUNS_PAGE) }
@@ -101,8 +99,6 @@ function useRunsRead<Run>(
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
   const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
-  // The keys of this page's presses still out, whose runs the host draws under them.
-  const [pressed, setPressed] = useState<ReadonlySet<string>>(NO_KEYS);
 
   const held = useRunsRead(
     AUTOMATION_FOLLOW.RUNS,
@@ -119,33 +115,23 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
     [instant, held.read],
   );
 
-  // Note that a press's run names no run the service holds until it answers, so it is told apart to link nowhere.
+  // Note that a Run now's run, whoever pressed it, names no run the service holds until it answers, so the host marks it pending and it links nowhere.
   const read = useMemo((): RunsRead => {
-    if (pressed.size === 0 || heldRead === undefined || !("runs" in heldRead)) return heldRead;
-    const keys = new Set(heldRead.runs.filter((run) => pressed.has(run.id)).map((run) => run.id));
+    if (heldRead === undefined || !("runs" in heldRead)) return heldRead;
+    const keys = new Set(heldRead.runs.filter((run) => run.pending === true).map((run) => run.id));
 
     return keys.size === 0 ? heldRead : { runs: heldRead.runs, starting: keys };
-  }, [heldRead, pressed]);
+  }, [heldRead]);
 
   /** Runs it now under a key of the press's own; the run it made is laid on the held runs as it lands. */
   const runNow = useCallback((): Promise<AutomationRunView> => {
     if (automationId === undefined) return Promise.resolve(UNANSWERED);
     const idempotencyKey = crypto.randomUUID();
 
-    if (instant) setPressed((was) => new Set(was).add(idempotencyKey));
-
-    return runAutomation({ automationId, idempotencyKey })
-      .catch((): AutomationRunView => UNANSWERED)
-      .finally(() => {
-        if (!instant) return;
-        setPressed((was) => {
-          const left = new Set(was);
-          left.delete(idempotencyKey);
-
-          return left.size === 0 ? NO_KEYS : left;
-        });
-      });
-  }, [runAutomation, automationId, instant]);
+    return runAutomation({ automationId, idempotencyKey }).catch(
+      (): AutomationRunView => UNANSWERED,
+    );
+  }, [runAutomation, automationId]);
 
   const drawn = heldRead !== undefined && "runs" in heldRead ? heldRead.runs : NO_RUNS;
   const older = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);

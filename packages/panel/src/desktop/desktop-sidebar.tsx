@@ -3,6 +3,7 @@ import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { LINK_DESTINATION, type LinkDestination, linkOf } from "@repo/features/link-grammar";
+import { isPendingManager } from "@repo/features/pending-managers-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type DrawnSection,
@@ -695,7 +696,8 @@ function SidebarColumn({
     () =>
       walkedAgents(
         { pinned: pinnedAgents, sections: sectionsDrawn, other, groups },
-        managerTops.sorted,
+        // Note that a Manager still on its way names no Manager yet, so the walk passes it by.
+        managerTops.sorted.filter((agent) => !isPendingManager(agent)),
         folds,
       ),
     [pinnedAgents, sectionsDrawn, other, groups, managerTops.sorted, folds],

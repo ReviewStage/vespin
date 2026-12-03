@@ -547,6 +547,11 @@ it.effect(
       assert.equal(lastRun(instant)?.id, KEY);
       assert.equal(lastRun(instant)?.status, AUTOMATION_RUN_STATUS.QUEUED);
       assert.deepEqual(drawn(instant), [KEY, runAt(5).summary.id]);
+      assert.equal(
+        instant.toldOf(LIVE_READ.AUTOMATION_RUNS).at(-1)?.[AUTOMATION_ID]?.rows?.[0]?.pending,
+        true,
+        "the queued run is marked pending, so nothing links to the press's key",
+      );
       assert.equal(lastRun(off), null);
       assert.deepEqual(drawn(off), [runAt(5).summary.id]);
 

@@ -33,7 +33,7 @@ import {
   type WriteDeclaration,
 } from "@repo/sync";
 import { Deferred, Effect, Option, Schema, type Scope, Stream } from "effect";
-import type { AppInboxStartOut } from "./app-state.js";
+import type { AppInboxStartOut, AppInboxStartRefused } from "./app-state.js";
 
 /** The name a start waiting for the service is kept under on disk, which a launch lays it back by. */
 const INBOX_START_QUEUED = "agents.inboxStart";
@@ -57,14 +57,20 @@ const NO_ROW = fieldKind((row: { readonly id: string }) => row.id);
 /** A start still out, as a window draws it at the end of the thread it was pressed from. */
 type InboxStartOut = AppInboxStartOut;
 
+/** What the windows are told of the starts. */
+interface AppInboxStartsTold {
+  readonly starts: readonly InboxStartOut[];
+  readonly refused: readonly AppInboxStartRefused[];
+}
+
 export interface InboxStartsDependencies {
   readonly pool: EntityPool;
   /** Sends the service's request, answering what it answered. */
   readonly send: (request: AgentInboxStartParams) => Effect.Effect<AgentInboxMessagedView>;
   /** Waits for the account's reads to carry a start the service took. */
   readonly confirm: (txid: string | undefined) => Effect.Effect<void>;
-  /** Tells the windows the starts out now, oldest pressed first. */
-  readonly tell: (starts: readonly InboxStartOut[]) => void;
+  /** Tells the windows the starts out now, oldest pressed first, and those laid back that the service refused since launch. */
+  readonly tell: (starts: AppInboxStartsTold) => void;
   readonly now: () => number;
 }
 
@@ -77,6 +83,8 @@ export interface InboxStarts {
   readonly queueable: AnyWrite;
   /** Tells the starts out each time the waiting writes move, for the caller's scope. */
   readonly watch: Effect.Effect<void, never, Scope.Scope>;
+  /** Lets go of the refused starts told, as a sign-out does, so none reaches the next account. */
+  readonly reset: Effect.Effect<void>;
 }
 
 function outOf(asked: StartAsked): InboxStartOut {
@@ -99,6 +107,9 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     { readonly out: InboxStartOut; readonly answer: Deferred.Deferred<AgentInboxMessagedView> }
   >();
 
+  // Each start laid back from a launch before that the service refused, by its client key, which no caller is left to hear.
+  const refused = new Map<string, AppInboxStartRefused>();
+
   let told = "";
 
   /** The starts out now: those asked since launch, and those still waiting that a launch before kept. */
@@ -115,12 +126,13 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     }
 
     const starts = [...out.values()].toSorted((one, other) => one.at - other.at);
-    const keys = JSON.stringify(starts.map((each) => each.key));
+    const refusedNow = [...refused.values()];
+    const keys = JSON.stringify([starts.map((each) => each.key), [...refused.keys()]]);
 
     // Note that the windows are told only as the starts out move, not each time another write waits or goes.
     if (keys === told) return;
     told = keys;
-    dependencies.tell(starts);
+    dependencies.tell({ starts, refused: refusedNow });
   };
 
   const declaration: WriteDeclaration<
@@ -132,14 +144,25 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     kind: NO_ROW,
     keys: () => [],
     change: () => () => ({}),
-    send: ({ from: _from, at: _at, ...request }) =>
-      Effect.map(dependencies.send(request), (answer) => {
+    send: (input) => {
+      const { from: _from, at: _at, ...request } = input;
+
+      return Effect.map(dependencies.send(request), (answer) => {
         if (!("failure" in answer)) return { answer, txid: answer.txid };
 
-        return writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED
-          ? { refused: answer, unanswered: true as const }
-          : { refused: answer };
-      }),
+        if (writeUntakenOf(answer.cause) === WRITE_UNTAKEN.UNANSWERED) {
+          return { refused: answer, unanswered: true as const };
+        }
+
+        // Note that a start laid back from a launch before has no caller to keep it as Not delivered, so the windows are told it, its words with it.
+        if (!asked.has(input.clientKey)) {
+          refused.set(input.clientKey, { ...outOf(input), failure: answer.failure });
+          tellNow();
+        }
+
+        return { refused: answer };
+      });
+    },
     queue: {
       name: INBOX_START_QUEUED,
       input: startOutSchema,
@@ -155,6 +178,8 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
 
       // Note that a second ask under a key still out joins the first, so it is sent once.
       if (standing !== undefined) return yield* Deferred.await(standing.answer);
+      // Note that one refused before and asked again, as Retry asks it, is out again rather than refused.
+      refused.delete(key);
       const input: StartAsked = { ...params, at: dependencies.now() };
       const answer = yield* Deferred.make<AgentInboxMessagedView>();
       asked.set(key, { out: outOf(input), answer });
@@ -183,5 +208,10 @@ export function inboxStarts(dependencies: InboxStartsDependencies): InboxStarts 
     Effect.forkScoped(Stream.runForEach(pool.queueMoves, () => Effect.sync(tellNow))),
   );
 
-  return { start, queueable: anyWrite(declaration), watch };
+  const reset = Effect.sync(() => {
+    refused.clear();
+    tellNow();
+  });
+
+  return { start, queueable: anyWrite(declaration), watch, reset };
 }

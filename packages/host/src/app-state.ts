@@ -8,6 +8,7 @@ import {
 } from "@repo/features/agent-browser-tab-wire";
 import type { AgentFollowerWire } from "@repo/features/agent-followers-wire";
 import {
+  type AgentCallFailure,
   type AgentPullRequestAnswerView,
   type AgentTranscriptPage,
   INBOX_SCOPE_KIND,
@@ -223,6 +224,9 @@ export interface AppInboxSlice {
   failedRuns: readonly AccountFailedRun[];
 }
 
+/** An automation's run as its runs are drawn: one a Run now still out is drawn as, under the press's key, says it is `pending`, so nothing links to an id the service holds no run under. */
+export type AppAutomationRun = AutomationRunSummary & { readonly pending?: true };
+
 /** A new Inbox thread still on its way, as a window draws it at the end of the thread it was started from (`inbox-starts.ts`). */
 export interface AppInboxStartOut {
   /** The start's client key, which its line is known by. */
@@ -235,9 +239,13 @@ export interface AppInboxStartOut {
   readonly at: number;
 }
 
-/** The Inbox thread starts still on their way, oldest pressed first. */
+/** A start a launch before left waiting that the service refused as it was sent again, with nobody left to hear why, which a window keeps as Not delivered on the item it was started from. */
+export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
+
+/** The Inbox thread starts still on their way, oldest pressed first, and those laid back from a launch before that the service refused since this one began. */
 export interface AppInboxStarts {
   readonly starts: readonly AppInboxStartOut[];
+  readonly refused?: readonly AppInboxStartRefused[];
 }
 
 export const NO_INBOX_STARTS: AppInboxStarts = { starts: [] };
@@ -715,7 +723,7 @@ export interface AppHostReads {
   [LIVE_READ.MCP_CLIENTS]: McpClientsAnswer;
   [LIVE_READ.AUTOMATIONS]: readonly AutomationSummary[];
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: readonly AutomationWorkspaceRun[];
-  [LIVE_READ.AUTOMATION_RUNS]: readonly AutomationRunSummary[];
+  [LIVE_READ.AUTOMATION_RUNS]: readonly AppAutomationRun[];
   [LIVE_READ.DESCRIPTION_COMMENTS]: readonly DescriptionCommentThread[];
   [LIVE_READ.HISTORY]: DescriptionRevisionsAnswer;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChat;
@@ -821,7 +829,7 @@ export interface AppState {
   [LIVE_READ.MCP_CLIENTS]: AppMcpClients;
   [LIVE_READ.AUTOMATIONS]: AppHeldById<readonly AutomationSummary[]>;
   [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: AppHeldById<readonly AutomationWorkspaceRun[]>;
-  [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AutomationRunSummary[]>;
+  [LIVE_READ.AUTOMATION_RUNS]: AppHeldById<readonly AppAutomationRun[]>;
   [LIVE_READ.DESCRIPTION_COMMENTS]: AppDescriptionComments;
   [LIVE_READ.HISTORY]: AppHistories;
   [LIVE_READ.MANAGER_CHAT]: AppManagerChats;

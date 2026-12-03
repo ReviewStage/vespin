@@ -2010,7 +2010,7 @@ function composed(
     pool: dependencies.pool,
     send: (request) => asked(client.startInboxThread(request)),
     confirm: accountWide.confirm,
-    tell: (starts) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried({ starts })),
+    tell: (told) => kernel.emit(GATEWAY_EVENT.INBOX_STARTS_CHANGED, carried(told)),
     now: () => kernel.now(),
   });
 
@@ -2431,6 +2431,7 @@ function composed(
   };
 
   const reset = Effect.gen(function* () {
+    yield* threadStarts.reset;
     yield* transcriptSlice.end;
     yield* holders.end;
     yield* repositoryChapters.end;

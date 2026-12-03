@@ -1252,7 +1252,52 @@ it.effect(
         relaunched.asked.filter((each) => each.startsWith("inbox-start:")),
         [`inbox-start:${AGENT_ID}:undefined:Split this out:start-1`],
       );
-      assert.deepEqual(relaunched.inboxStarts().at(-1), { starts: [] });
+      assert.deepEqual(relaunched.inboxStarts().at(-1), { starts: [], refused: [] });
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a thread start a launch before left waiting that the service refuses as it is sent again is told refused with why, beside the item it was pressed from, so its words are not lost",
+  () =>
+    Effect.gen(function* () {
+      const start = {
+        agentId: AGENT_ID,
+        text: "Split this out",
+        clientKey: "start-1",
+        from: { itemId: ITEM.id, workspaceId: WORKSPACE_ID },
+      };
+
+      const instantIn = (workspaceId: string) => workspaceId === WORKSPACE_ID;
+      const before = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const first = yield* subject({ pool: before, instantIn });
+      first.leaveWritesUnanswered(true);
+      yield* Effect.forkChild(first.acts.AGENTS_INBOX_START(start));
+      yield* settled;
+
+      const after = yield* entityPool({ mintKey: () => "write-key", replayRefused: Effect.void });
+      const relaunched = yield* subject({ pool: after, instantIn });
+
+      vi.spyOn(relaunched.client, "startInboxThread").mockReturnValue(
+        Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_PERMITTED }),
+      );
+
+      yield* Effect.forkChild(Effect.scoped(Effect.andThen(relaunched.lifetime, Effect.never)));
+      yield* settled;
+      yield* after.requeue(before.queued(), relaunched.queueable);
+      yield* after.resend;
+      yield* settled;
+
+      const told = relaunched.inboxStarts().at(-1);
+
+      assert.deepEqual(
+        isRecord(told) && Array.isArray(told.refused)
+          ? told.refused.map((each) =>
+              isRecord(each) ? [each.key, each.itemId, each.text, each.failure] : [],
+            )
+          : [],
+        [["start-1", ITEM.id, "Split this out", AGENT_CALL_FAILURE.NOT_PERMITTED]],
+      );
+      assert.deepEqual(isRecord(told) ? told.starts : undefined, []);
     }),
 );
 

@@ -336,6 +336,7 @@ export function useSendsDrawnOnRows<Group extends { readonly items: readonly Inb
   const store = useHeldValue(sends);
   const starts = useStartsOut();
   const reader = useReader();
+  useRefusedStartsKept(reader?.userId);
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
     letGoCarriedCloses(items);
@@ -398,6 +399,39 @@ function useStartsOut(): ReadonlyMap<string, readonly StartSending[]> {
   }, [data]);
 }
 
+/** The refused starts this app kept as Not delivered, by key, so one deleted since is never kept again. */
+const refusedStartsKept = new Set<string>();
+
+/**
+ * Keeps each start the host says the service refused as it was sent again
+ * from a launch before as Not delivered on the item it was started from,
+ * with why, once, since no box is left waiting on its answer.
+ */
+function useRefusedStartsKept(readerId: string | undefined): void {
+  const { data } = useQuery({ ...appStateQuery, select: selectInboxStarts });
+  const refused = data?.refused;
+
+  useEffect(() => {
+    if (readerId === undefined) return;
+
+    for (const { key, itemId, text, attachments, at, failure } of refused ?? []) {
+      if (refusedStartsKept.has(key)) continue;
+      refusedStartsKept.add(key);
+      keepUndelivered(readerId, {
+        key,
+        taskId: null,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at,
+        why: refusedWords(failure),
+        startsThread: true,
+      });
+    }
+  }, [readerId, refused]);
+}
+
 /** What `itemId` has on its way: the sends this app holds for it, then the thread starts the host holds. */
 function sendingOn(
   store: ReturnType<typeof sends.read>,
@@ -416,6 +450,7 @@ export function useSendsDrawn<Group extends { readonly items: readonly InboxItem
   const store = useHeldValue(sends);
   const starts = useStartsOut();
   const reader = useReader();
+  useRefusedStartsKept(reader?.userId);
   useEffect(() => {
     const items = groups.flatMap((group) => group.items);
     letGoCarriedCloses(items);

@@ -29,7 +29,7 @@ import {
   type InboxAnswers,
   type InboxItem,
 } from "@repo/features/inbox-wire";
-import type { AppInboxItems, AppInboxStartOut } from "@repo/host/app-state";
+import type { AppInboxItems, AppInboxStartOut, AppInboxStartRefused } from "@repo/host/app-state";
 import { HELD_STANDING } from "@repo/host/held-read";
 import { useMinute } from "@repo/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -185,6 +185,38 @@ export interface PendingInboxReply {
 const NO_REPLIES: readonly PendingInboxReply[] = [];
 
 const NO_STARTS: ReadonlyMap<string, readonly PendingInboxReply[]> = new Map();
+
+/** The refused starts this window kept as Not delivered, by key, so one deleted since is never kept again. */
+const refusedStartsKept = new Set<string>();
+
+/**
+ * Keeps each start the host says the service refused as it was sent again
+ * from a launch before as Not delivered on the item it was started from,
+ * with why, once, since no box is left waiting on its answer.
+ */
+function useRefusedStartsKept(refused: readonly AppInboxStartRefused[] | undefined): void {
+  useEffect(() => {
+    const fresh = (refused ?? []).filter((start) => !refusedStartsKept.has(start.key));
+
+    if (fresh.length === 0) return;
+
+    for (const start of fresh) refusedStartsKept.add(start.key);
+    undeliveredReplies.set((now) => [
+      ...now.filter((line) => !fresh.some((start) => start.key === line.key)),
+      ...fresh.map(({ key, itemId, text, attachments, at, failure }) => ({
+        key,
+        taskId: null,
+        itemId,
+        text,
+        attachments,
+        files: attachments.length,
+        at,
+        why: messageFailureWords(failure),
+        startsThread: true as const,
+      })),
+    ]);
+  }, [refused]);
+}
 
 /** The thread starts the host holds on their way, by the item each was started from, oldest pressed first. */
 function startsByItem(
@@ -622,6 +654,7 @@ export function useHeldTaskInbox(input: {
   // Each item's thread starts on their way, by the item they were started from, drawn after its replies on their way; the host holds them, so a relaunch keeps them.
   const { data: inboxStarts } = useQuery({ ...appStateQuery, select: selectInboxStarts });
   const startsOut = useMemo(() => startsByItem(inboxStarts?.starts), [inboxStarts]);
+  useRefusedStartsKept(inboxStarts?.refused);
 
   const pendingShown = useMemo(() => {
     if (startsOut.size === 0) return pendingReplies;

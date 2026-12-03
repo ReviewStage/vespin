@@ -369,7 +369,7 @@ export function useNewManagerDialog({
   const [template, setTemplate] = useState<ManagerTemplate | undefined>(undefined);
 
   const field = useRef<HTMLInputElement | null>(null);
-  const key = useRef(crypto.randomUUID());
+  const key = useRef<string>(crypto.randomUUID());
   const sentOn = useRef<TaskRunsOnRequest | undefined>(undefined);
 
   const drawnDefault = useAgentDefault();
@@ -390,17 +390,26 @@ export function useNewManagerDialog({
     [newTask.models, device, geminiOn],
   );
 
-  /** Reopens the form as it was left, under a key of its own, so the words of a refused create are there to change. */
-  const editAgain = () => {
-    key.current = crypto.randomUUID();
-    sentOn.current = undefined;
+  /**
+   * Reopens the form as the refused create left it, whatever the dialog was
+   * asked since, under the key it went under, so the same words sent again
+   * land once where an answer was lost; a change to any field takes a key of
+   * its own (`changed`).
+   */
+  const editAgain = (sent: ManagerCreateRequest, sentChoice: ModelChoice) => {
+    key.current = sent.idempotencyKey;
+    sentOn.current = sent.runsOn;
+    setName(sent.name);
+    setFace(sent.face);
+    setInstructions(sent.instructions ?? "");
+    setPicked(sentChoice);
     setStep(MANAGER_STEP.FORM);
     confirm.ask();
   };
 
   const { mutateAsync: createManager } = useMutation(actMutation(ACT_KIND.AGENTS_CREATE_MANAGER));
 
-  const createAtOnce = (request: ManagerCreateRequest) => {
+  const createAtOnce = (request: ManagerCreateRequest, sentChoice: ModelChoice) => {
     const { idempotencyKey } = request;
 
     managerAsked({
@@ -427,7 +436,11 @@ export function useNewManagerDialog({
           words: createFailureWords(answer.failure),
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.MANAGER_CREATE, cause: answer },
-          action: { label: EDIT_AGAIN, onPress: editAgain, replayUnmasked: true },
+          action: {
+            label: EDIT_AGAIN,
+            onPress: () => editAgain(request, sentChoice),
+            replayUnmasked: true,
+          },
           persists: true,
         });
       });
@@ -465,7 +478,7 @@ export function useNewManagerDialog({
 
       // Note that with Instant surfaces on, the dialog closes at once and the Manager stands in the sidebar as Starting until the service answers (`pending-managers.tsx`).
       if (instant) {
-        createAtOnce(request);
+        createAtOnce(request, choice);
 
         return { status: ACTION_RESULT_STATUS.ACCEPTED };
       }

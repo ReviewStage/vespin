@@ -43,7 +43,7 @@ import {
 import { Data, Effect, Result, Schema, type Scope } from "effect";
 import { Base64Url, Hex } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
-import { type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
+import { type AppAutomationRun, type AppHostReads, NO_KEYS_HELD } from "./app-state.js";
 import {
   AUTOMATION,
   type AutomationListCollections,
@@ -123,7 +123,7 @@ interface Held {
   readonly waits: Waits;
   readonly lists: Map<string, AutomationListCollections>;
   /** Each automation's Run now presses still standing, by the press's key: the run drawn queued until the service answers, then the run it made until its runs' read carries it. */
-  readonly runsOut: Map<string, Map<string, AutomationRunSummary>>;
+  readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
 }
 
 interface AutomationFollows {
@@ -204,9 +204,9 @@ function runsPage(
 
 /** `runs` with each run a Run now still stands as atop them, newest pressed first, but where they carry it already, so a read that lands first never takes a pressed run away. */
 function withRunsOut(
-  runs: readonly AutomationRunSummary[],
-  out: ReadonlyMap<string, AutomationRunSummary> | undefined,
-): readonly AutomationRunSummary[] {
+  runs: readonly AppAutomationRun[],
+  out: ReadonlyMap<string, AppAutomationRun> | undefined,
+): readonly AppAutomationRun[] {
   if (out === undefined || out.size === 0) return runs;
   const carried = new Set(runs.map((run) => run.id));
   const standing = [...out.values()].filter((run) => !carried.has(run.id)).toReversed();
@@ -739,10 +739,10 @@ function composed(
   const standRun = (
     automationId: string,
     key: string,
-    run: AutomationRunSummary | undefined,
+    run: AppAutomationRun | undefined,
     dropping: ReadonlySet<string>,
   ) => {
-    const out = runsOut.get(automationId) ?? new Map<string, AutomationRunSummary>();
+    const out = runsOut.get(automationId) ?? new Map<string, AppAutomationRun>();
 
     if (run === undefined) out.delete(key);
     else out.set(key, run);
@@ -762,7 +762,7 @@ function composed(
     Effect.gen(function* () {
       const { automationId, idempotencyKey: key } = run;
       const at = kernel.now();
-      standRun(automationId, key, startingRun(key, at), NONE_DROPPED);
+      standRun(automationId, key, { ...startingRun(key, at), pending: true }, NONE_DROPPED);
       const answer = yield* dependencies.pool.write(ran, { ...run, at });
 
       if (!("run" in answer)) {
