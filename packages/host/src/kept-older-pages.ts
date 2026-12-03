@@ -108,17 +108,20 @@ export function reconciled<Row extends LogRow, Cursor>(
 /**
  * `stood`'s span read again fresh through `read`, from its newest page
  * down, each page below the cursor the fresh page before it named, until a
- * page reaches when the oldest row it held last moved, or the list's
- * end, or as many pages as it held and one more were read; none where a page
- * was not answered. What it says of the rows `stood` held is `reconciled`'s.
+ * page reaches when the oldest of the rows `drawn` last moved, or the list's
+ * end, or as many pages as `stood` held and one more were read; none where a
+ * page was not answered. What it says of `drawn`, the rows the windows draw
+ * of it, `stood`'s and those a launch before kept still unverified, is
+ * `reconciled`'s.
  */
 export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
   stood: LogWindow<Row, Cursor>,
+  drawn: readonly Row[],
   read: (before: Cursor | undefined) => Effect.Effect<LogPage<Row, Cursor> | undefined, E, R>,
   timeOf: RowTime<Row>,
 ): Effect.Effect<SpanRead<Row, Cursor> | undefined, E, R> {
   return Effect.gen(function* () {
-    const oldest = Math.min(...stood.rows.map((row) => timeOf(row)));
+    const oldest = Math.min(...drawn.map((row) => timeOf(row)));
     // Note that an older page's start is the row the page above it began at, so the pages held are one more than their starts.
     const most = (stood.starts?.length ?? 0) + 1 + SPAN_PAGES_BEYOND;
     let window: LogWindow<Row, Cursor> | undefined;
@@ -135,8 +138,18 @@ export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
 
     if (window === undefined) return undefined;
 
-    return { window, ...reconciled(stood.rows, window, timeOf) };
+    return { window, ...reconciled(drawn, window, timeOf) };
   });
+}
+
+/** `first`'s rows, then each of `second`'s whose id `first` holds not. */
+export function rowsJoined<Row extends LogRow>(
+  first: readonly Row[],
+  second: readonly Row[],
+): readonly Row[] {
+  const ids = new Set(first.map((row) => row.id));
+
+  return [...first, ...second.filter((row) => !ids.has(row.id))];
 }
 
 /** The run of `window` a launch keeps: its newest pages, as far back as `room` characters of each row's JSON allow, cut where a page began. */

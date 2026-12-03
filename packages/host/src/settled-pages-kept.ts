@@ -27,7 +27,13 @@ import {
 import { Effect, Schema } from "effect";
 import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
-import { keptPages, reconciled, spanReadAgain, withPageRead } from "./kept-older-pages.js";
+import {
+  keptPages,
+  reconciled,
+  rowsJoined,
+  spanReadAgain,
+  withPageRead,
+} from "./kept-older-pages.js";
 
 /** How many workspaces' settled pages are kept, the most recently kept first. */
 const KEPT_WORKSPACES = 8;
@@ -205,10 +211,13 @@ export function settledPagesKeep(
     Effect.gen(function* () {
       const held = holdingOf(workspaceId);
 
-      /** Reads the page below `at`, its agents taken beside those held. */
+      /** Reads the page below `at`, its agents taken beside those held, and each of its tasks the service's again, no longer unverified. */
       const read = (at: SettledPageCursor | undefined) =>
         Effect.map(io.read(at), (landed) => {
-          if (landed !== undefined) withAgents(held, landed.rows);
+          if (landed === undefined) return landed;
+          withAgents(held, landed.rows);
+          const answered = new Set(landed.rows.tasks.map((task) => task.id));
+          held.unverified = held.unverified.filter((task) => !answered.has(task.id));
 
           return landed;
         });
@@ -258,6 +267,7 @@ export function settledPagesKeep(
 
       const span = yield* spanReadAgain(
         stood,
+        rowsJoined(stood.rows, held.unverified),
         (at) =>
           Effect.map(read(at), (landed) => (landed === undefined ? undefined : pageOf(landed))),
         finishedAt,
@@ -265,7 +275,7 @@ export function settledPagesKeep(
 
       if (span === undefined || holdings.get(workspaceId) !== held)
         return { failed: true } as const;
-      // Note that a task the span did not reach stays drawn but unverified, said of as the list pages down to it.
+      // Note that a task the span did not reach stays drawn but unverified, said of as the list pages down to it, or by the next span.
       const unverified = new Set(held.unverified.map((task) => task.id));
       yield* io.gone(span.gone);
       held.unverified = span.unverified.filter((task) => unverified.has(task.id));

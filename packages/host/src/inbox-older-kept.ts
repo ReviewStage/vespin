@@ -28,7 +28,13 @@ import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import { type PlacedInboxItem, placedInboxItemSchema } from "./inbox-collections.js";
 import type { OlderInboxItems } from "./inbox-older-items.js";
 import type { LogPage, LogWindow } from "./kept-log.js";
-import { keptPages, reconciled, spanReadAgain, withPageRead } from "./kept-older-pages.js";
+import {
+  keptPages,
+  reconciled,
+  rowsJoined,
+  spanReadAgain,
+  withPageRead,
+} from "./kept-older-pages.js";
 
 /** The most characters of item JSON the older pages keep beyond their newest page, which stands whole. */
 const KEPT_ITEMS_ROOM = 192 * 1024;
@@ -231,7 +237,11 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
     before: string | undefined,
   ) =>
     Effect.map(read(before), (landed) => {
-      if (landed !== undefined) held.holders = holdersWith(held.holders, landed.holders);
+      if (landed === undefined) return landed;
+      held.holders = holdersWith(held.holders, landed.holders);
+      // Note that an item a page answered is the service's again as it lands, so a workspace turned off lets go of none of them.
+      const answered = new Set(landed.items.map((item) => item.id));
+      held.unverified = held.unverified.filter((item) => !answered.has(item.id));
 
       return landed;
     });
@@ -286,6 +296,7 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
 
       const span = yield* spanReadAgain(
         stood,
+        rowsJoined(stood.rows, held.unverified),
         (at) =>
           Effect.map(readInto(held, read, at), (landed) =>
             landed === undefined ? undefined : pageOf(landed),
