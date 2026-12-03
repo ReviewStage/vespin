@@ -31,8 +31,10 @@ export const CUSTOM_MCP_BOUNDS = {
   MAX_HEADER_NAME_CHARS: 128,
   /** The longest header value taken: 8 KB of characters. */
   MAX_HEADER_VALUE_CHARS: 8 * 1024,
-  /** The most servers one member keeps. */
+  /** The most servers one member keeps, drafts left out. */
   MAX_SERVERS: 20,
+  /** The most drafts agents may leave for one member, apart from their servers. */
+  MAX_DRAFTS: 3,
   /** The longest OAuth client ID or secret taken. */
   MAX_CLIENT_CHARS: 2048,
 } as const;
@@ -57,6 +59,8 @@ export const CUSTOM_MCP_STATUS = {
   SIGN_IN: "sign-in",
   /** Its OAuth grant no longer refreshes; the member signs in again, and no agent is handed it meanwhile. */
   EXPIRED: "expired",
+  /** An agent drafted it, by its name and address alone, for its member to set up and add; no agent is handed it. */
+  DRAFT: "draft",
 } as const;
 
 export type CustomMcpStatus = (typeof CUSTOM_MCP_STATUS)[keyof typeof CUSTOM_MCP_STATUS];
@@ -148,6 +152,9 @@ const customMcpUrlSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_URL_CHARS),
   EffectSchema.makeFilter(isHttpsAddress, { message: "an https address with no credential in it" }),
 );
+
+/** Whether an address is one a member's own server may stand at, as an agent's draft is checked. */
+export const isCustomMcpUrl = EffectSchema.is(customMcpUrlSchema);
 
 const customMcpServerSchema = EffectSchema.Struct({
   name: EffectSchema.String,

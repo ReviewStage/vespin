@@ -10,6 +10,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@rep
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Exit, Option, Schema } from "effect";
 import type { HttpClient } from "effect/http";
+import { DRAFT_MCP_SERVER_TOOL, runDraftMcpServer } from "../../custom-mcp/draft-tool.js";
 import type { HostedEnvironment } from "../../environment.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
@@ -591,6 +592,9 @@ const CATALOG = [
   }),
   agentTool(READ_SLACK_TOOL, runReadSlack, SLACK_BOT),
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
+  agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer, {
+    gates: [TOOL_GATE.CUSTOM_MCP_SERVERS],
+  }),
   agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
