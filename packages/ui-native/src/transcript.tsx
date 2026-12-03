@@ -173,8 +173,15 @@ const FOLLOWING_END = {
   animateAutoScrollToBottom: false,
 } as const;
 
-/** The same without scrolling to the end as rows land, while a row the reader opened stands where they pressed it. */
-const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
+/**
+ * The same without scrolling to the end as rows land, while a row the reader
+ * opened or a link revealed stands where it was put. Note that a scroll to
+ * the end FlashList queued while the list followed it still runs once the
+ * list lets go, reading whether to animate only then, so it never animates:
+ * an animated one ends in a momentum's end, which settles the list at its end
+ * as though the reader had (`onScrollSettled`).
+ */
+const HOLDING_PLACE = { startRenderingFromBottom: true, animateAutoScrollToBottom: false } as const;
 
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
@@ -3239,6 +3246,8 @@ export function AgentTranscript({
   }, [items]);
   // The row the reader last opened or closed, held where they pressed it until they move the list themselves or it is moved for them (a send, Jump to latest, a reveal), and how far the list stood scrolled as it last moved.
   const opened = useRef<OpenedRow | undefined>(undefined);
+  // The row a reveal scrolls to, by its key, which is held as an opened row is once the scroll settles (`holdRevealed`); none once held, or once the reader or a send moves the list.
+  const revealing = useRef<string | undefined>(undefined);
   const scrolledTo = useRef(0);
   // How far the list stood from its end as it last moved, none known before it first moves, and how tall its view stood, so a reveal whose row already stands whole in view at the end keeps following it.
   const endsAt = useRef(Number.POSITIVE_INFINITY);
@@ -3309,6 +3318,7 @@ export function AgentTranscript({
   const letGo = useCallback(
     (item: TranscriptItem) => {
       anchored.current = false;
+      revealing.current = undefined;
       setFollowsEnd(false);
       const key = itemKey(item);
       const top = rowTop(key);
@@ -3353,6 +3363,7 @@ export function AgentTranscript({
   // Note that a line the reader sends brings the end into view, wherever they stood, as Messages' does, and anchors it there.
   useOwnSend(items, sending, () => {
     opened.current = undefined;
+    revealing.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3361,6 +3372,7 @@ export function AgentTranscript({
   // Note that Jump to latest anchors the list at its end again and scrolls there, at once where the reader asked for less motion.
   const jumpToLatest = useCallback(() => {
     opened.current = undefined;
+    revealing.current = undefined;
     anchored.current = true;
     setFollowsEnd(true);
     list.current?.scrollToEnd({ animated: !reduceMotion });
@@ -3414,9 +3426,32 @@ export function AgentTranscript({
     else holdOpened();
   }, [holdOpened]);
 
+  // Note that a row a reveal scrolled to is held where it stands once the scroll settles, as a row the reader opens is, so neither the rows over it measured as they draw nor a scroll to the end FlashList or the list queued before the reveal carries it off; where one already has, the hold puts it back where the reveal stands a row. It is let go as an opened row is, by the reader's own scroll.
+  const holdRevealed = useCallback(() => {
+    const key = revealing.current;
+
+    if (key === undefined) return;
+    revealing.current = undefined;
+    const index = itemsNow.current.findIndex((item) => itemKey(item) === key);
+    const height = index < 0 ? undefined : list.current?.getLayout(index)?.height;
+    const top = rowTop(key);
+
+    if (height === undefined || top === undefined) return;
+    const at = top - scrolledTo.current;
+    const shown = at >= 0 && at + height <= viewHeight.current - footNow.current;
+    anchored.current = false;
+    setFollowsEnd(false);
+    opened.current = {
+      key,
+      at: shown ? at : Math.max(0, (viewHeight.current - height) * REVEAL_POSITION),
+    };
+    holdOpened();
+  }, [rowTop, holdOpened]);
+
   // Note that only the reader's own scroll moves the anchor, never the list's own: a drag lets it go, and where the scroll settles sets it again.
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
+    revealing.current = undefined;
     anchored.current = false;
     setFollowsEnd(true);
     setReached(true);
@@ -3501,9 +3536,12 @@ export function AgentTranscript({
       top >= scrolledTo.current &&
       top + height <= scrolledTo.current + viewHeight.current - footNow.current;
 
-    // Note that any other reveal takes the reader off the end, so the list lets its following go, but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end, as a scroll settling there would.
+    // Note that any other reveal takes the reader off the end, so the list lets its following go and holds the row once its scroll settles (`holdRevealed`), but for the newest message or a row past it, which a list opened at it stands at its end with; one that needs no scroll leaves the list anchored at its end, as a scroll settling there would.
+    const holds = !wholeAtEnd && index < newest;
+    revealing.current = holds ? itemKey(row) : undefined;
+
     if (wholeAtEnd) anchored.current = true;
-    else if (index < newest) setFollowsEnd(false);
+    else if (holds) setFollowsEnd(false);
 
     if ("callId" in reveal) {
       sentTo.current = reveal.callId;
@@ -3520,14 +3558,20 @@ export function AgentTranscript({
           });
         });
 
-    // Note that a scroll that moves the list ends in its momentum's end, which sends the focus and anchors a list it leaves at its end, while one that has nowhere to go, the row already in view, ends at once, so the focus is also sent once the scroll would have settled.
-    const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
+    // Note that a scroll that moves the list ends in its momentum's end, which holds the row, sends the focus, and anchors a list it leaves at its end, while one that has nowhere to go, the row already in view, ends at once, so the row is also held and the focus sent once the scroll would have settled.
+    const settling = setTimeout(
+      () => {
+        holdRevealed();
+        focusSentTo();
+      },
+      reduceMotion ? 0 : REVEAL_SETTLE_MS,
+    );
 
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(settling);
     };
-  }, [reveal, measured, reduceMotion, focusSentTo, rowTop]);
+  }, [reveal, measured, reduceMotion, focusSentTo, holdRevealed, rowTop]);
 
   // Note that the keyboard rising under a reader at the newest row brings the row up with it, as Messages' does, rather than leaving it behind the keyboard; the list's inset has already grown for it, so its end is the row clear of the bar.
   useEffect(() => {
@@ -3610,6 +3654,7 @@ export function AgentTranscript({
               onScrollEndDrag={onDragEnd}
               onMomentumScrollEnd={(event) => {
                 onScrollSettled(event);
+                holdRevealed();
                 focusSentTo();
               }}
               scrollEventThrottle={64}
