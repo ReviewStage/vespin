@@ -6,12 +6,12 @@ import { text } from "../core.js";
 import { HOSTED_REFUSAL, hostedNotFoundRoute, hostedRefusing } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 
-export const APPLE_APP_ENVIRONMENT = {
+const APPLE_APP_ENVIRONMENT = {
   TEAM_ID: "APPLE_TEAM_ID",
   IOS_BUNDLE_ID: "IOS_BUNDLE_ID",
 } as const;
 
-export const IOS_BUNDLE_ID_DEFAULT = "dev.vespin.ios";
+const IOS_BUNDLE_ID_DEFAULT = "dev.vespin.ios";
 
 export const APPLE_APP_SITE_ASSOCIATION = {
   PATH: "/.well-known/apple-app-site-association",

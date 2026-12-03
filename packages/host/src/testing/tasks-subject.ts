@@ -64,6 +64,7 @@ import {
   type TaskAgentsSummary,
   type TaskCreateRequest,
   type TaskFileAnswer,
+  type TaskFileRequest,
   type TaskSkillsAnswer,
   type TaskTreeAnswer,
 } from "@repo/features/task-wire";
@@ -127,7 +128,6 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 type TasksActName = keyof typeof TASKS_ACTS;
 
 export const INVITES = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
-export const SECTION_ID = "3c9e1a2b-4d5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 export const INVITES_TEXT = "# Teammate invitations";
 export const BILLING = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
@@ -147,9 +147,9 @@ export function task(id: string, name: string, body: string, updatedAt: number):
   };
 }
 
-export const MARKED_AT = 5_000;
+const MARKED_AT = 5_000;
 
-export const FAKE_MANAGER = {
+const FAKE_MANAGER = {
   name: "Rollout",
   face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
 } as const;
@@ -213,6 +213,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   pinTxid: string | undefined;
   markTxid: string | undefined;
   markFails: boolean;
+  markUntaken: WriteUntaken | undefined;
+  markKeys: (string | undefined)[];
   repositoryTxid: string | undefined;
   markAnswered: Effect.Effect<void>;
   pinAnswered: Effect.Effect<void>;
@@ -285,9 +287,7 @@ export const ACME: Workspace = {
   memberCount: 3,
 };
 
-export const PHOTO_URL = "data:image/webp;base64,UklGRgAAAABXRUJQ";
-
-export const RELAY: Workspace = {
+const RELAY: Workspace = {
   id: "workspace-relay",
   name: "Relay Labs",
   slug: "relay-labs",
@@ -299,7 +299,7 @@ export const RELAY: Workspace = {
 
 export type RecordPart = "description" | "pages" | "calls" | "code";
 
-export type CommentPart = "threads" | "entries" | "files";
+type CommentPart = "threads" | "entries" | "files";
 
 export const NOT_FOUND_LIVE = { failure: TASK_CALL_FAILURE.NOT_FOUND } as const;
 
@@ -326,7 +326,7 @@ function sidebarLiveRows(sections: TaskSections | undefined, pins: readonly Repo
   };
 }
 
-export function workspacesLiveRows(workspaces: readonly Workspace[]) {
+function workspacesLiveRows(workspaces: readonly Workspace[]) {
   return {
     workspaces: workspaces.map((each) => ({
       id: each.id,
@@ -357,21 +357,7 @@ export function workspacesLiveRows(workspaces: readonly Workspace[]) {
   };
 }
 
-export const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
-
-export const ADA: WorkspaceMember = {
-  userId: "user-ada",
-  name: "Ada Lovelace",
-  email: "ada@app.test",
-  role: WORKSPACE_ROLE.ADMIN,
-};
-
-export const GRACE: WorkspaceMember = {
-  userId: "user-grace",
-  name: "Grace Hopper",
-  email: "grace@app.test",
-  role: WORKSPACE_ROLE.MEMBER,
-};
+const INSTALL_URL = "https://github.com/apps/luke/installations/new?state=intent-1";
 
 const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
@@ -388,6 +374,16 @@ type ListAnswer = Exclude<
 >;
 
 type ListAt = Map<string, ReadonlyMap<"tasks" | "agents", ReadonlyMap<string, string>>>;
+
+function answeredTo(
+  answer: TaskFileAnswer | undefined,
+  window: TaskFileRequest,
+): TaskFileAnswer | undefined {
+  if (answer === undefined || window.raw !== true || !("file" in answer)) return answer;
+  const { path, repository, branch, lines } = answer.file;
+
+  return { text: { path, repository, branch: window.ref ?? branch, text: lines.join("\n") } };
+}
 
 function rowIdOf<Row>(row: Row): string | undefined {
   return Predicate.isObjectOrArray(row) && "id" in row && Predicate.isString(row.id)
@@ -675,6 +671,8 @@ export function fakeService(tasks: Task[]): FakeService {
     pinTxid: undefined,
     markTxid: undefined,
     markFails: false,
+    markUntaken: undefined,
+    markKeys: [],
     repositoryTxid: undefined,
     markAnswered: Effect.void,
     pinAnswered: Effect.void,
@@ -1132,7 +1130,8 @@ export function fakeService(tasks: Task[]): FakeService {
           answer: { task: edited, ...(txid === undefined ? undefined : { txid }) },
         };
       }),
-    readFile: (_taskId, window) => Effect.sync(() => service.files[window.path]),
+    readFile: (_taskId, window) =>
+      Effect.sync(() => answeredTo(service.files[window.path], window)),
     readTree: (_taskId, folder) => Effect.sync(() => service.folders[folder.path]),
     readSkills: (taskId) =>
       Effect.sync(() => {
@@ -1142,7 +1141,12 @@ export function fakeService(tasks: Task[]): FakeService {
       }),
     linkPreview: () => Effect.succeed(LINK_PREVIEW_UNANSWERED),
     readRepositoryFile: (place, window) =>
-      Effect.sync(() => service.places[place.workspaceId]?.[place.repository]?.files[window.path]),
+      Effect.sync(() =>
+        answeredTo(
+          service.places[place.workspaceId]?.[place.repository]?.files[window.path],
+          window,
+        ),
+      ),
     readRepositoryTree: (place, folder) =>
       Effect.sync(
         () => service.places[place.workspaceId]?.[place.repository]?.folders[folder.path],
@@ -1285,9 +1289,12 @@ export function fakeService(tasks: Task[]): FakeService {
 
         if (followed !== undefined) return followed;
 
-        return Effect.succeed(
-          read.name === TASK_RECORD_READ.name ? NOT_FOUND_LIVE : UNANSWERED_LIVE,
-        );
+        // Note that a task's record no test follows is not found only where the service no longer holds the task, as a deleted task's is.
+        const gone =
+          read.name === TASK_RECORD_READ.name &&
+          !service.tasks.some((each) => each.id === params.id);
+
+        return Effect.succeed(gone ? NOT_FOUND_LIVE : UNANSWERED_LIVE);
       })) as TasksClient["liveRead"],
     listLive: (_userId, sync) =>
       Effect.suspend((): Effect.Effect<unknown> => {
@@ -1489,8 +1496,11 @@ export function fakeService(tasks: Task[]): FakeService {
 
         return { ok: true, answer: { task: changed } };
       }),
-    mark: (taskId, { pinned }) =>
+    mark: (taskId, { pinned }, key) =>
       Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
+        service.markKeys.push(key);
+
+        if (service.markUntaken !== undefined) return { ok: false, failure: service.markUntaken };
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined || service.markFails) {
@@ -1529,23 +1539,8 @@ export function fakeService(tasks: Task[]): FakeService {
 
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
-export const nextPoll = (settled: Effect.Effect<void>) =>
+const nextPoll = (settled: Effect.Effect<void>) =>
   Effect.andThen(settled, Effect.andThen(TestClock.adjust(Duration.millis(500)), settled));
-
-const settledTurns = Effect.repeat(Effect.yieldNow, { times: 200 });
-
-export const listAnswers = (
-  service: FakeService,
-  parts: {
-    readonly tasks?: readonly unknown[];
-    readonly agents?: readonly unknown[];
-    readonly issues?: readonly unknown[];
-  },
-) =>
-  Effect.andThen(
-    Effect.sync(() => service.live.list.set(parts)),
-    nextPoll(settledTurns),
-  );
 
 export function subject(
   service: FakeService,
@@ -1556,6 +1551,7 @@ export function subject(
     pool?: EntityPool;
     modelsMoved?: Effect.Effect<void>;
     held?: HeldKeptStore;
+    instant?: () => boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1620,6 +1616,7 @@ export function subject(
       pool,
       offlineRefused: { clear: () => undefined },
       held: options.held,
+      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     const workspaces = yield* composeWorkspaces({
@@ -1828,7 +1825,7 @@ export const answered = (set: () => void) =>
     ),
   );
 
-export function planRow(id: string, name: string) {
+function planRow(id: string, name: string) {
   return {
     id,
     workspaceId: "workspace-personal",
@@ -1849,7 +1846,7 @@ export function planRow(id: string, name: string) {
   };
 }
 
-export function rowOfTask(each: Task) {
+function rowOfTask(each: Task) {
   return {
     ...planRow(each.id, each.name),
     workspaceId: each.workspaceId,

@@ -5,7 +5,7 @@ import { isRecord, type UnparsedWireValue, type WireBoundaryInput } from "@repo/
 import type { Effect } from "effect";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
-export const NATIVE_CALL_KEY_WINDOW_MS = 10 * 60_000;
+const NATIVE_CALL_KEY_WINDOW_MS = 10 * 60_000;
 
 function ordered(value: UnparsedWireValue): WireBoundaryInput {
   if (Array.isArray(value)) return value.map(ordered);

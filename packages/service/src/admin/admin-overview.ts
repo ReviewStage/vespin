@@ -53,24 +53,6 @@ export interface AdminOverviewSource {
   retention: AdminMetricsSource["retention"];
 }
 
-export function emptyOverviewSource(): AdminOverviewSource {
-  return {
-    activeDevelopers: { recent: 0, prior: 0 },
-    daily: new Map(),
-    prsOpened: { opened: 0, merged: 0 },
-    funnel: new Map(),
-    reach: new Map(),
-    topAccounts: [],
-    accountCounts: {
-      tasks: new Map(),
-      agents: new Map(),
-      prsMerged: new Map(),
-      lastSeenAt: new Map(),
-    },
-    retention: { cohortSizes: new Map(), activeByCohortWeek: new Map() },
-  };
-}
-
 function shareOf(part: number, whole: number): number | null {
   return whole === 0 ? null : part / whole;
 }

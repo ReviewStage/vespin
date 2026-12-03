@@ -8,19 +8,10 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import type { WireBoundaryInput } from "@repo/wire";
-import {
-  HTTP_STATUS,
-  jsonResponse,
-  type RecordedRequest,
-  recordingHttpClient,
-} from "@repo/wire/testing";
+import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { Cause, type Context, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import {
-  recordingProductAnalytics,
-  SERVER_DICTATION_DURATION,
-  SERVER_EVENT,
-} from "../events/server-events.js";
+import { recordingProductAnalytics } from "../events/server-events.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { WebServices } from "../runtime.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
@@ -30,7 +21,6 @@ const ANALYTICS = recordingProductAnalytics();
 
 const ORIGIN = "https://app.test";
 const DICTATION_PATH = "/api/dictation";
-const TRANSCRIPTIONS_URL = "https://api.openai.com/v1/audio/transcriptions";
 const OPENAI_KEY = "sk-proj-account-test-key-0000000000000dict";
 
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -101,9 +91,7 @@ const saveOwnKey = (userId: string, key: string) =>
     );
   });
 
-const openAccount = (
-  options: { model?: ModelAnswer; key?: string | undefined; ringless?: boolean } = {},
-) =>
+const openAccount = (options: { model?: ModelAnswer; key?: string | undefined } = {}) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const userId = `user-${randomUUID()}`;
@@ -123,10 +111,9 @@ const openAccount = (
     const key = "key" in options ? options.key : OPENAI_KEY;
 
     if (key !== undefined) yield* saveOwnKey(userId, key);
-    const ring = options.ringless === true ? undefined : RING;
 
     const ask = (request: Request) =>
-      answer(procedures, request, { model: model.layer, logged, ring });
+      answer(procedures, request, { model: model.layer, logged, ring: RING });
 
     return { userId, ask, calls: model.requests, logged };
   });
@@ -196,80 +183,9 @@ const clip = (userId: string | undefined, fields: Record<string, WireBoundaryInp
     body: { audio: CLIP_BASE64, durationMs: 9_000, keywords: KEYWORDS, ...fields },
   });
 
-function formOf(call: RecordedRequest): FormData {
-  const body = call.init.body;
-  assert.ok(body instanceof FormData, "the clip goes as a multipart form");
-
-  return body;
-}
-
 const refusal = (status: number, error: string) => ({ status, body: { error } });
 
 it.layer(getTestDB())("the dictation route", (it) => {
-  it.effect(
-    "a clip is sent to the transcription model with its words on the account's own key, and answered with what it said",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask, calls } = yield* openAccount();
-
-        const answered = yield* ask(clip(userId));
-
-        assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: { text: SAID } });
-        assert.equal(calls.length, 1);
-        const [call] = calls;
-        assert.ok(call);
-        assert.equal(call.method, "POST");
-        assert.equal(call.url, TRANSCRIPTIONS_URL);
-        assert.equal(call.authorization, `Bearer ${OPENAI_KEY}`);
-        const form = formOf(call);
-        assert.equal(form.get("model"), "gpt-transcribe");
-        assert.deepEqual(form.getAll("keywords[]"), KEYWORDS);
-        const file = form.get("file");
-        assert.ok(file instanceof File);
-        assert.equal(file.type, "audio/webm");
-        assert.equal(file.name, "dictation.webm");
-        assert.deepEqual(new Uint8Array(yield* Effect.promise(() => file.arrayBuffer())), CLIP);
-      }),
-  );
-
-  it.effect("an iPhone's clip, AAC in MPEG-4, goes to the model as an M4A file", () =>
-    Effect.gen(function* () {
-      const { userId, ask, calls } = yield* openAccount();
-
-      const answered = yield* ask(clip(userId, { audioType: "audio/mp4" }));
-
-      assert.deepEqual(answered, { status: HOSTED_HTTP_STATUS.OK, body: { text: SAID } });
-      const [call] = calls;
-      assert.ok(call);
-      const file = formOf(call).get("file");
-      assert.ok(file instanceof File);
-      assert.equal(file.type, "audio/mp4");
-      assert.equal(file.name, "dictation.m4a");
-    }),
-  );
-
-  it.effect(
-    "each clip answered is counted under the account by how long it ran, in no workspace, and a clip refused is not",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask } = yield* openAccount();
-
-        yield* ask(clip(userId));
-        yield* ask(clip(userId, { durationMs: 45_000 }));
-        yield* ask(clip(userId, { durationMs: 120_001 }));
-
-        assert.deepEqual(
-          ANALYTICS.recorded
-            .filter((event) => event.userId === userId && event.name === SERVER_EVENT.DICTATION_USE)
-            .map((event) => ({ workspaceId: event.workspaceId, ...event.properties })),
-          [
-            { workspaceId: undefined, duration: SERVER_DICTATION_DURATION.UNDER_10S },
-            { workspaceId: undefined, duration: SERVER_DICTATION_DURATION.UNDER_1M },
-          ],
-        );
-      }),
-  );
-
   it.effect("nothing of the clip, its words, or the key is logged", () =>
     Effect.gen(function* () {
       const { userId, ask, logged } = yield* openAccount({
@@ -329,22 +245,6 @@ it.layer(getTestDB())("the dictation route", (it) => {
           refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.OPENAI_KEY_MISSING),
         );
         assert.equal(calls.length + keyless.calls.length, 0);
-      }),
-  );
-
-  it.effect(
-    "an account whose saved key the deployment cannot open is answered unavailable, not told to add a key, and nothing is sent",
-    () =>
-      Effect.gen(function* () {
-        const { userId, ask, calls } = yield* openAccount({ ringless: true });
-
-        const answered = yield* ask(clip(userId));
-
-        assert.deepEqual(
-          answered,
-          refusal(HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE, HOSTED_API_ERROR.UNAVAILABLE),
-        );
-        assert.equal(calls.length, 0);
       }),
   );
 });

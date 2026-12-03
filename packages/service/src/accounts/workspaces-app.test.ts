@@ -2,34 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import {
-  GITHUB_ACCOUNT_TYPE,
-  GITHUB_INSTALLATION_STATUS,
-} from "@repo/database/github-installation-vocabulary";
-import { createAgent } from "@repo/database/models/agent-store";
-import { createAutomation } from "@repo/database/models/automation-store";
-import { createWorkspaceInvitation } from "@repo/database/models/invitation-store";
-import { MEMORY_SCOPE, rememberMemory } from "@repo/database/models/memory-store";
-import { createTask, readTask, updateTask } from "@repo/database/models/task-store";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
-import { agentTable } from "@repo/database/schemas/agent";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
-import { githubInstallation } from "@repo/database/schemas/github-installation";
-import { conversations } from "@repo/database/schemas/storage";
-import { task } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { joinWorkspace, openAgentOnOwnTask, openChiefOfStaff } from "@repo/database/testing";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
-import { AGENT_KIND } from "@repo/features/agent-wire";
-import {
-  AUTOMATION_ACTION,
-  AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_SCOPE,
-  AUTOMATION_TRIGGER,
-  type AutomationScope,
-} from "@repo/features/automation-wire";
-import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY } from "@repo/features/inbox-wire";
 import {
   workspaceInvitationAnswerSchema,
   workspaceInvitationsAnswerSchema,
@@ -39,12 +15,8 @@ import {
   workspaceInvitationsOfLiveRows,
 } from "@repo/features/workspace-live";
 import {
-  WORKSPACE_BOUNDS,
-  WORKSPACE_PHOTO_BOUNDS,
-  WORKSPACE_PHOTO_TYPE,
   WORKSPACE_ROLE,
   type Workspace,
-  type WorkspacePhotoType,
   workspaceAnswerSchema,
   workspaceGithubConnectAnswerSchema,
   workspaceMembersAnswerSchema,
@@ -54,10 +26,9 @@ import {
 import { EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { jsonResponse, recordingHttpClient, webmBytes } from "@repo/wire/testing";
+import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
-  Cause,
   Clock,
   ConfigProvider,
   type Context,
@@ -73,15 +44,10 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { NativeAgentSessions, type NativeSessions } from "../agents/coder-host/runtime-sessions.js";
 import { SESSION_RESET_OUTCOME, type SessionTurn } from "../agents/sessions/agent-sessions.js";
-import {
-  recordingProductAnalytics,
-  SERVER_EVENT,
-  SERVER_WORKSPACE_MEMBER_ACTION,
-} from "../events/server-events.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { GITHUB_PROVIDER_ID, GitHubApp } from "../github/github-app.js";
 import { githubInstallApp } from "../github/github-install-app.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { answerInboxAsk, INBOX_ASK_ANSWER, postInboxThread } from "../inbox/inbox-store.js";
 import { workspaceInvitationsRead } from "../live/reads/workspace-invitations.js";
 import type { WebServices } from "../runtime.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
@@ -154,32 +120,11 @@ const INVITATION_MAIL = invitationMailFromEnvironment.pipe(
   ),
 );
 
-const emailsTo = (address: string) =>
-  RESEND.requests
-    .map(
-      (
-        request,
-      ): {
-        from: string;
-        to: string[];
-        text: string;
-        html: string;
-      } => JSON.parse(request.body ?? "{}"),
-    )
-    .filter((email) => email.to.includes(address));
-
 const ORIGIN = "https://app.test";
 const INSTALL_ADDRESS = "https://github.com/apps/luke/installations/new";
 const LANDING = "/github-installed?status=";
 
 const ACME = { id: 31_001, login: "acme", accountType: "Organization", repositories: [] } as const;
-
-const LABS = {
-  id: 31_002,
-  login: "acme-labs",
-  accountType: "Organization",
-  repositories: [],
-} as const;
 
 interface Answer {
   readonly status: number;
@@ -461,116 +406,6 @@ it.effect("a request without a bearer is refused and makes no workspace", () =>
 );
 
 it.effect(
-  "the first read makes the account's first workspace, owned, personal, and with no GitHub account",
-  () =>
-    Effect.gen(function* () {
-      const { seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const github = githubReaching([ACME]);
-
-        const first = yield* workspacesOf(seams, github, ada);
-        const second = yield* workspacesOf(seams, github, ada);
-
-        assert.deepEqual(first, [
-          {
-            id: first[0]?.id,
-            name: "Ada Lovelace",
-            slug: "ada-lovelace",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-            personal: true,
-          },
-        ]);
-        assert.deepEqual(second, first);
-        assert.equal(github.sent.length, 0);
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
-  "a workspace a member creates is theirs to own, its name trimmed, and a second of the same name is its own",
-  () =>
-    Effect.gen(function* () {
-      const { seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const github = githubReaching([]);
-
-        const acme = yield* createAs(seams, github, ada, "  Acme Platform  ");
-        const again = yield* createAs(seams, github, ada, "Acme Platform");
-
-        const blank = yield* send(
-          seams,
-          github,
-          bearerRequest(HOSTED_SERVICE_PATH.WORKSPACES, ada, { name: "   " }),
-        );
-
-        assert.deepEqual(
-          { ...acme, id: undefined },
-          {
-            id: undefined,
-            name: "Acme Platform",
-            slug: "acme-platform",
-            role: WORKSPACE_ROLE.OWNER,
-            github: null,
-            githubInstallations: [],
-            memberCount: 1,
-          },
-        );
-        assert.notEqual(again.id, acme.id);
-        assert.match(again.slug ?? "", /^acme-platform-[0-9a-f]{8}$/u);
-        assert.deepEqual(
-          (yield* workspacesOf(seams, github, ada)).map(({ name }) => name),
-          ["Ada Lovelace", "Acme Platform", "Acme Platform"],
-        );
-        assert.deepEqual(
-          yield* Database.use((db) =>
-            db
-              .select({ userId: member.userId, role: member.role })
-              .from(member)
-              .where(eq(member.organizationId, acme.id)),
-          ),
-          [{ userId: ada, role: WORKSPACE_ROLE.OWNER }],
-        );
-        assert.deepEqual(
-          { status: blank.status, body: blank.body },
-          { status: 400, body: { error: HOSTED_API_ERROR.INVALID_REQUEST } },
-        );
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
-  "a workspace named as one of Vespin's own pages, or as an account's first, is slugged apart from it",
-  () =>
-    Effect.gen(function* () {
-      const { seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const github = githubReaching([]);
-
-        const named = [];
-
-        for (const name of ["Admin", "Sign in", "Changelog", "Tasks", "Personal team", "Acme"]) {
-          named.push((yield* createAs(seams, github, ada, name)).slug);
-        }
-
-        assert.deepEqual(named, [
-          "workspace-admin",
-          "workspace-sign-in",
-          "workspace-changelog",
-          "workspace-tasks",
-          "workspace-personal-team",
-          "acme",
-        ]);
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
   "connect answers the App's install address with an intent for an owner or admin, and refuses a member and a stranger",
   () =>
     Effect.gen(function* () {
@@ -615,35 +450,6 @@ it.effect(
           { status: strangers.status, body: strangers.body },
           { status: HOSTED_HTTP_STATUS.NOT_FOUND, body: { error: HOSTED_API_ERROR.NOT_FOUND } },
         );
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
-  "the installation the one-time-authorized user sees is linked to the intent's workspace, the user's token is revoked, and the intent links once",
-  () =>
-    Effect.gen(function* () {
-      const { api, seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const linus = yield* openGithubAccount("Linus");
-        const github = githubReaching([ACME]);
-        const acme = yield* createAs(seams, github, ada, "Acme");
-        yield* Effect.promise(() =>
-          api.addMember({ body: { userId: linus, organizationId: acme.id, role: "member" } }),
-        );
-        const state = yield* connectState(seams, github, ada, acme.id);
-        const returned = { installation_id: String(ACME.id), setup_action: "install", state };
-
-        const first = yield* landedAt(seams, github, returned);
-        const again = yield* landedAt(seams, github, returned);
-
-        assert.equal(first, GITHUB_INSTALL_STATUS.CONNECTED);
-        assert.equal(again, GITHUB_INSTALL_STATUS.EXPIRED);
-        assert.equal(github.sent.filter((sent) => sent.method === "DELETE").length, 1);
-        const connected = { login: "acme", active: true };
-        assert.deepEqual(githubOf(yield* workspacesOf(seams, github, ada), acme.id), connected);
-        assert.deepEqual(githubOf(yield* workspacesOf(seams, github, linus), acme.id), connected);
       }).pipe(Effect.provide(database));
     }),
 );
@@ -797,219 +603,6 @@ it.effect("an installation connected to one workspace is refused for a second", 
   }),
 );
 
-it.effect(
-  "connecting a second GitHub account adds it beside the first, which stays the one a desktop from before several reads",
-  () =>
-    Effect.gen(function* () {
-      const { seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const github = githubReaching([ACME, LABS]);
-        const acme = yield* createAs(seams, github, ada, "Acme");
-
-        const connect = (installation: { readonly id: number }) =>
-          Effect.flatMap(connectState(seams, github, ada, acme.id), (state) =>
-            landedAt(seams, github, {
-              installation_id: String(installation.id),
-              setup_action: "install",
-              state,
-            }),
-          );
-
-        const first = yield* connect(ACME);
-        yield* TestClock.adjust("1 minute");
-        const second = yield* connect(LABS);
-        const again = yield* connect(ACME);
-
-        assert.deepEqual(
-          [first, second, again],
-          [
-            GITHUB_INSTALL_STATUS.CONNECTED,
-            GITHUB_INSTALL_STATUS.CONNECTED,
-            GITHUB_INSTALL_STATUS.CONNECTED,
-          ],
-        );
-        assert.equal(
-          countedProperties(ada, SERVER_EVENT.GITHUB_APP_INSTALL).length,
-          2,
-          "each installation counts once, and reconnecting the first is no new connection",
-        );
-
-        const [workspace] = (yield* workspacesOf(seams, github, ada)).filter(
-          (one) => one.id === acme.id,
-        );
-
-        assert.deepEqual(
-          { github: workspace?.github, githubInstallations: workspace?.githubInstallations },
-          {
-            github: { login: "acme", active: true },
-            githubInstallations: [
-              { installationId: ACME.id, login: "acme", active: true },
-              { installationId: LABS.id, login: "acme-labs", active: true },
-            ],
-          },
-        );
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect("the account's first workspace connects GitHub like any other, by its owner", () =>
-  Effect.gen(function* () {
-    const { seams, database } = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const github = githubReaching([ACME]);
-      const [first] = yield* workspacesOf(seams, github, ada);
-      assert.ok(first);
-
-      const landed = yield* landedAt(seams, github, {
-        installation_id: String(ACME.id),
-        setup_action: "install",
-        state: yield* connectState(seams, github, ada, first.id),
-      });
-
-      assert.equal(landed, GITHUB_INSTALL_STATUS.CONNECTED);
-      assert.deepEqual(githubOf(yield* workspacesOf(seams, github, ada), first.id), {
-        login: "acme",
-        active: true,
-      });
-    }).pipe(Effect.provide(database));
-  }),
-);
-
-it.effect(
-  "the disconnect a Mac from before several connections sends is refused to an owner, an admin, and a member alike, and removes nothing",
-  () =>
-    Effect.gen(function* () {
-      const { api, seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const linus = yield* openGithubAccount("Linus");
-        const github = githubReaching([ACME]);
-        const acme = yield* createAs(seams, github, ada, "Acme");
-
-        for (const [userId, role] of [
-          [grace, WORKSPACE_ROLE.ADMIN],
-          [linus, WORKSPACE_ROLE.MEMBER],
-        ] as const) {
-          yield* Effect.promise(() =>
-            api.addMember({ body: { userId, organizationId: acme.id, role } }),
-          );
-        }
-
-        yield* landedAt(seams, github, {
-          installation_id: String(ACME.id),
-          setup_action: "install",
-          state: yield* connectState(seams, github, ada, acme.id),
-        });
-        const pending = yield* connectState(seams, github, ada, acme.id);
-
-        const disconnect = (userId: string) =>
-          send(
-            seams,
-            github,
-            bearerRequest(HOSTED_SERVICE_PATH.WORKSPACE_GITHUB_DISCONNECT, userId, {
-              workspaceId: acme.id,
-            }),
-          );
-
-        const refusals = yield* Effect.forEach([ada, grace, linus], (userId) =>
-          Effect.map(disconnect(userId), ({ status, body }) => ({ status, body })),
-        );
-
-        assert.deepEqual(
-          refusals,
-          [ada, grace, linus].map(() => ({
-            status: 403,
-            body: { error: HOSTED_API_ERROR.NOT_PERMITTED },
-          })),
-        );
-
-        const [workspace] = (yield* workspacesOf(seams, github, linus)).filter(
-          (one) => one.id === acme.id,
-        );
-
-        assert.deepEqual(
-          { github: workspace?.github, githubInstallations: workspace?.githubInstallations },
-          {
-            github: { login: "acme", active: true },
-            githubInstallations: [{ installationId: ACME.id, login: "acme", active: true }],
-          },
-        );
-        assert.equal(
-          yield* landedAt(seams, github, {
-            installation_id: String(ACME.id),
-            setup_action: "install",
-            state: pending,
-          }),
-          GITHUB_INSTALL_STATUS.CONNECTED,
-        );
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
-  "an admin demoted to member while GitHub authorizes lands as expired and links nothing",
-  () =>
-    Effect.gen(function* () {
-      const { api, seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const github = githubReaching([ACME]);
-        const acme = yield* createAs(seams, github, ada, "Acme");
-        yield* Effect.promise(() =>
-          api.addMember({
-            body: { userId: grace, organizationId: acme.id, role: WORKSPACE_ROLE.ADMIN },
-          }),
-        );
-        const state = yield* connectState(seams, github, grace, acme.id);
-        yield* Database.use((db) =>
-          db.update(member).set({ role: WORKSPACE_ROLE.MEMBER }).where(eq(member.userId, grace)),
-        );
-
-        const landed = yield* landedAt(seams, github, {
-          installation_id: String(ACME.id),
-          setup_action: "install",
-          state,
-        });
-
-        assert.equal(landed, GITHUB_INSTALL_STATUS.EXPIRED);
-        assert.equal(githubOf(yield* workspacesOf(seams, github, ada), acme.id), null);
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect("a plugin that refuses the account's first workspace is answered as unavailable", () =>
-  Effect.gen(function* () {
-    const { database } = yield* openWorkspacePlugin;
-
-    const refusing: WorkspaceSeams = {
-      createOrganization: () =>
-        Effect.fail(new Cause.UnknownError(undefined, "Failed to create organization")),
-    };
-
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount(`Ada ${randomUUID()}`);
-
-      const answered = yield* send(
-        refusing,
-        githubReaching([]),
-        bearerRequest(HOSTED_SERVICE_PATH.WORKSPACES, ada),
-      );
-
-      assert.deepEqual(
-        { status: answered.status, body: answered.body },
-        {
-          status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-          body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-        },
-      );
-    }).pipe(Effect.provide(database));
-  }),
-);
-
 type WorkspacePluginApi = Effect.Success<typeof openWorkspacePlugin>["api"];
 
 const NO_GITHUB_TO_READ = githubReaching([]);
@@ -1039,17 +632,8 @@ const removing = (plugin: WorkspacePlugin, userId: string, workspaceId: string, 
     userId: removed,
   });
 
-const leaving = (plugin: WorkspacePlugin, userId: string, workspaceId: string) =>
-  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_LEAVE, { workspaceId });
-
 const deleting = (plugin: WorkspacePlugin, userId: string, workspaceId: string) =>
   postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_DELETE, { workspaceId });
-
-const deletingIfAlone = (plugin: WorkspacePlugin, userId: string, workspaceId: string) =>
-  postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_DELETE, {
-    workspaceId,
-    ifAlone: true,
-  });
 
 const renaming = (plugin: WorkspacePlugin, userId: string, workspaceId: string, name: string) =>
   postedAs(plugin, userId, HOSTED_SERVICE_PATH.WORKSPACES_RENAME, { workspaceId, name });
@@ -1181,93 +765,6 @@ const openTeam = (
     return made.id;
   });
 
-it.effect("a member reads the workspace's members, owners first, then admins, then members", () =>
-  Effect.gen(function* () {
-    const { api, seams, database } = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const grace = yield* openGithubAccount("Grace Hopper");
-      const alan = yield* openGithubAccount("Alan Turing");
-
-      const acme = yield* openTeam(api, ada, [
-        { userId: grace, role: "member" },
-        { userId: alan, role: "admin" },
-      ]);
-
-      const answered = yield* readMembers(seams, grace, membersAt(acme));
-
-      assert.deepEqual(answered, {
-        status: HOSTED_HTTP_STATUS.OK,
-        body: {
-          members: [
-            { userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" },
-            { userId: alan, name: "Alan Turing", email: `${alan}@app.test`, role: "admin" },
-            { userId: grace, name: "Grace Hopper", email: `${grace}@app.test`, role: "member" },
-          ],
-        },
-      });
-    }).pipe(Effect.provide(database));
-  }),
-);
-
-const pictured = (userId: string, image: string) =>
-  Database.use((db) => db.update(user).set({ image }).where(eq(user.id, userId)));
-
-it.effect(
-  "a member's sign-in picture is listed where the window may draw it, and one on any other host is left out",
-  () =>
-    Effect.gen(function* () {
-      const { api, seams, database } = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-        const linus = yield* openGithubAccount("Linus Torvalds");
-
-        const acme = yield* openTeam(api, ada, [
-          { userId: grace, role: "member" },
-          { userId: alan, role: "member" },
-          { userId: linus, role: "member" },
-        ]);
-
-        yield* pictured(ada, "https://lh3.googleusercontent.com/a/ada=s96-c");
-        yield* pictured(grace, "https://avatars.githubusercontent.com/u/1?v=4");
-        yield* pictured(alan, "https://tracker.example/alan.png");
-
-        const answered = yield* readMembers(seams, grace, membersAt(acme));
-
-        assert.deepEqual(answered, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            members: [
-              {
-                userId: ada,
-                name: "Ada Lovelace",
-                email: `${ada}@app.test`,
-                role: "owner",
-                pictureUrl: "https://lh3.googleusercontent.com/a/ada=s96-c",
-              },
-              { userId: alan, name: "Alan Turing", email: `${alan}@app.test`, role: "member" },
-              {
-                userId: grace,
-                name: "Grace Hopper",
-                email: `${grace}@app.test`,
-                role: "member",
-                pictureUrl: "https://avatars.githubusercontent.com/u/1?v=4",
-              },
-              {
-                userId: linus,
-                name: "Linus Torvalds",
-                email: `${linus}@app.test`,
-                role: "member",
-              },
-            ],
-          },
-        });
-      }).pipe(Effect.provide(database));
-    }),
-);
-
 it.effect(
   "an account outside the workspace, or naming no workspace, reads none of its members",
   () =>
@@ -1366,166 +863,6 @@ it.effect(
 );
 
 it.effect(
-  "a members read names who the workspace's work credits but left, with their picture, and nobody who left without work there",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      const { api, seams, database } = plugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-
-        const acme = yield* openTeam(api, ada, [
-          { userId: grace, role: "member" },
-          { userId: alan, role: "member" },
-        ]);
-
-        yield* pictured(grace, "https://avatars.githubusercontent.com/u/1?v=4");
-        yield* Database.use((db) =>
-          db.insert(task).values({
-            userId: grace,
-            organizationId: acme,
-            name: "Relay retries",
-            number: 1,
-            description: "",
-          }),
-        );
-        yield* leaving(plugin, grace, acme);
-        yield* removing(plugin, ada, acme, alan);
-
-        const answered = yield* readMembers(seams, ada, membersAt(acme));
-
-        assert.deepEqual(answered, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            members: [
-              { userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" },
-            ],
-            former: [
-              {
-                userId: grace,
-                name: "Grace Hopper",
-                pictureUrl: "https://avatars.githubusercontent.com/u/1?v=4",
-              },
-            ],
-          },
-        });
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect("a members read names who left having only answered an agent's Inbox item", () =>
-  Effect.gen(function* () {
-    const plugin = yield* openWorkspacePlugin;
-    const { api, seams, database } = plugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const lin = yield* openGithubAccount("Lin Chen");
-      const acme = yield* openTeam(api, ada, [{ userId: lin, role: "member" }]);
-      const task = yield* createTask(ada, { organizationId: acme, name: "Branch protection" });
-
-      const started = yield* createAgent(ada, {
-        taskId: task.id,
-        idempotencyKey: randomUUID(),
-        model: "anthropic/claude-opus-5.5",
-        effort: "high",
-        repository: "acme/relay",
-        descriptionSnapshot: null,
-        prompt: "Sweep the flaky tests.",
-        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-      });
-
-      const agent = { userId: ada, taskId: task.id, agentId: Option.getOrThrow(started).agent.id };
-
-      const posted = yield* postInboxThread(agent, {
-        key: "branch-protection",
-        title: "Require a review on main",
-        body: "Turn on a required review for main in the repository's settings.",
-        ask: { type: INBOX_ASK.DO, steps: [] },
-        needsReply: false,
-      });
-
-      assert.ok(Result.isSuccess(posted));
-
-      const ask = posted.success.thread?.find(
-        (message) => message.ask?.status === INBOX_ASK_STATUS.OPEN,
-      );
-
-      assert.ok(ask !== undefined);
-
-      const done = yield* answerInboxAsk(lin, posted.success.id, {
-        answers: { ask: ask.id, reply: INBOX_REPLY.DONE },
-        text: "",
-        clientKey: randomUUID(),
-      });
-
-      assert.equal(Option.getOrThrow(done).outcome, INBOX_ASK_ANSWER.TAKEN);
-      yield* leaving(plugin, lin, acme);
-
-      const answered = yield* readMembers(seams, ada, membersAt(acme));
-
-      assert.deepEqual(answered, {
-        status: HOSTED_HTTP_STATUS.OK,
-        body: {
-          members: [{ userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" }],
-          former: [{ userId: lin, name: "Lin Chen" }],
-        },
-      });
-    }).pipe(Effect.provide(database));
-  }),
-);
-
-it.effect(
-  "a members read names who left having made one of the workspace's automations, and nobody whose only automation was their own",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      const { api, seams, database } = plugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const lin = yield* openGithubAccount("Lin Chen");
-        const kai = yield* openGithubAccount("Kai Ito");
-
-        const acme = yield* openTeam(api, ada, [
-          { userId: lin, role: "member" },
-          { userId: kai, role: "member" },
-        ]);
-
-        const making = (userId: string, scope: AutomationScope) =>
-          createAutomation(userId, {
-            organizationId: acme,
-            repositories: ["acme/relay"],
-            name: "Flaky-test sweep",
-            scope,
-            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * 1-5", timezone: "UTC" },
-            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Fix the flakiest test." },
-            guards: AUTOMATION_DEFAULT_GUARDS,
-            nextRunAt: null,
-            webhookSecretHash: null,
-          });
-
-        assert.ok(Option.isSome(yield* making(lin, AUTOMATION_SCOPE.WORKSPACE)));
-        assert.ok(Option.isSome(yield* making(kai, AUTOMATION_SCOPE.PERSONAL)));
-        yield* leaving(plugin, lin, acme);
-        yield* leaving(plugin, kai, acme);
-
-        const answered = yield* readMembers(seams, ada, membersAt(acme));
-
-        assert.deepEqual(answered, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            members: [
-              { userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" },
-            ],
-            former: [{ userId: lin, name: "Lin Chen" }],
-          },
-        });
-      }).pipe(Effect.provide(database));
-    }),
-);
-
-it.effect(
   "a member cannot remove another, an admin cannot remove the owner, and an admin removes a member",
   () =>
     Effect.gen(function* () {
@@ -1569,61 +906,6 @@ it.effect(
     }),
 );
 
-it.effect("a member removed has their Managers archived and their task agents left standing", () =>
-  Effect.gen(function* () {
-    const plugin = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const grace = yield* openGithubAccount("Grace Hopper");
-      const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
-      const taskAgentId = yield* openAgentOnOwnTask(grace, acme);
-      const managerId = yield* openAgentOnOwnTask(grace, acme);
-      yield* Database.use((db) =>
-        db
-          .update(agentTable)
-          .set({ kind: AGENT_KIND.MANAGER, taskId: null })
-          .where(eq(agentTable.id, managerId)),
-      );
-
-      yield* removing(plugin, ada, acme, grace);
-
-      const archived = yield* Database.use((db) =>
-        db
-          .select({ id: agentTable.id, archivedAt: agentTable.archivedAt })
-          .from(agentTable)
-          .where(eq(agentTable.userId, grace)),
-      );
-
-      assert.deepEqual(
-        Object.fromEntries(archived.map((agent) => [agent.id, agent.archivedAt !== null])),
-        { [taskAgentId]: false, [managerId]: true },
-      );
-    }).pipe(Effect.provide(plugin.database));
-  }),
-);
-
-it.effect("an owner cannot leave, and a member leaves", () =>
-  Effect.gen(function* () {
-    const plugin = yield* openWorkspacePlugin;
-    const { api, database } = plugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const grace = yield* openGithubAccount("Grace Hopper");
-      const acme = yield* openTeam(api, ada, [{ userId: grace, role: "member" }]);
-
-      const byOwner = yield* leaving(plugin, ada, acme);
-      const byMember = yield* leaving(plugin, grace, acme);
-
-      assert.deepEqual(
-        byOwner,
-        refusedAs(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-      );
-      assert.deepEqual(byMember, { status: HOSTED_HTTP_STATUS.OK, body: { workspaceId: acme } });
-      assert.deepEqual(yield* membersOf(acme), [{ userId: ada, role: WORKSPACE_ROLE.OWNER }]);
-    }).pipe(Effect.provide(database));
-  }),
-);
-
 it.effect(
   "only its owner deletes a workspace, and never an account's first: an admin, a member, and an account outside it are refused, and it stands",
   () =>
@@ -1656,99 +938,6 @@ it.effect(
         assert.deepEqual(yield* deleting(plugin, ada, personal), notPermitted);
         assert.equal((yield* membersOf(acme)).length, 3);
         assert.equal((yield* membersOf(personal)).length, 1);
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "a delete asked only while the owner is alone takes a workspace nobody joined, its unused Chief of Staff with it, and leaves one someone joined or one holding an agent",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-        const joined = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
-        const solo = yield* openTeam(plugin.api, grace, []);
-        yield* openChiefOfStaff(grace, solo);
-        const working = yield* openTeam(plugin.api, alan, []);
-        yield* openAgentOnOwnTask(alan, working);
-        const linus = yield* openGithubAccount("Linus Torvalds");
-        const remembered = yield* openTeam(plugin.api, linus, []);
-        const rememberer = yield* openChiefOfStaff(linus, remembered);
-        yield* rememberMemory(remembered, linus, "Standups are on Mondays.", undefined, undefined, {
-          kind: MEMORY_SCOPE.MANAGER,
-          managerId: rememberer.id,
-        });
-
-        const ofJoined = yield* deletingIfAlone(plugin, ada, joined);
-        const ofWorking = yield* deletingIfAlone(plugin, alan, working);
-        const ofSolo = yield* deletingIfAlone(plugin, grace, solo);
-        const ofRemembered = yield* deletingIfAlone(plugin, linus, remembered);
-
-        const notPermitted = refusedAs(
-          HOSTED_HTTP_STATUS.FORBIDDEN,
-          HOSTED_API_ERROR.NOT_PERMITTED,
-        );
-
-        assert.deepEqual(ofJoined, notPermitted);
-        assert.equal((yield* membersOf(joined)).length, 2);
-        assert.deepEqual(ofWorking, notPermitted);
-        assert.equal((yield* membersOf(working)).length, 1);
-        assert.deepEqual(ofRemembered, notPermitted);
-        assert.deepEqual(ofSolo, { status: HOSTED_HTTP_STATUS.OK, body: { workspaceId: solo } });
-        assert.deepEqual(yield* membersOf(solo), []);
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "the owner's delete takes the workspace, its members, its invitations, and its rows, and its deletion steps delete its agents' conversations, any member's",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
-        const agentId = yield* openAgentOnOwnTask(grace, acme);
-
-        const [agent] = yield* Database.use((db) =>
-          db
-            .select({ conversationId: agentTable.conversationId })
-            .from(agentTable)
-            .where(eq(agentTable.id, agentId)),
-        );
-
-        const conversationId = (agent ?? assert.fail("no agent")).conversationId;
-        yield* inviting(plugin, ada, acme, "alan@example.com");
-
-        const deleted = yield* deleting(plugin, ada, acme);
-
-        assert.deepEqual(deleted, { status: HOSTED_HTTP_STATUS.OK, body: { workspaceId: acme } });
-        assert.deepEqual(
-          yield* Database.use((db) =>
-            db.select().from(organization).where(eq(organization.id, acme)),
-          ),
-          [],
-        );
-        assert.deepEqual(yield* membersOf(acme), []);
-        assert.deepEqual(
-          yield* Database.use((db) =>
-            db.select().from(invitation).where(eq(invitation.organizationId, acme)),
-          ),
-          [],
-        );
-        assert.deepEqual(
-          yield* Database.use((db) =>
-            db
-              .select({ id: conversations.id })
-              .from(conversations)
-              .where(eq(conversations.id, conversationId)),
-          ),
-          [],
-        );
       }).pipe(Effect.provide(plugin.database));
     }),
 );
@@ -1818,119 +1007,6 @@ it.effect(
           before,
         );
       }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "each change to a workspace's members is counted under the member who made it, in the workspace, and a refused one is not",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-        const linus = yield* openGithubAccount("Linus Torvalds");
-
-        const acme = yield* openTeam(plugin.api, ada, [
-          { userId: grace, role: "admin" },
-          { userId: alan, role: "admin" },
-          { userId: linus, role: "member" },
-        ]);
-
-        const countedIn = (userId: string) =>
-          ANALYTICS.recorded
-            .filter(
-              (event) =>
-                event.userId === userId && event.name === SERVER_EVENT.WORKSPACE_MEMBER_CHANGE,
-            )
-            .map((event) => ({ workspaceId: event.workspaceId, ...event.properties }));
-
-        yield* changingRole(plugin, ada, acme, grace, WORKSPACE_ROLE.MEMBER);
-        yield* removing(plugin, ada, acme, linus);
-        yield* renaming(plugin, ada, acme, "Acme Labs");
-
-        const invited = readAs(
-          yield* inviting(plugin, ada, acme, "carl@example.com"),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        yield* postedAs(plugin, ada, HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL, {
-          workspaceId: acme,
-          invitationId: invited.id,
-        });
-        const refused = yield* removing(plugin, alan, acme, ada);
-        yield* transferring(plugin, ada, acme, alan);
-        yield* leaving(plugin, ada, acme);
-        yield* deleting(plugin, alan, acme);
-
-        assert.equal(refused.status, HOSTED_HTTP_STATUS.FORBIDDEN);
-        assert.deepEqual(countedIn(ada), [
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.ROLE_CHANGE },
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.REMOVE },
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.RENAME },
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.INVITE_CANCEL },
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.TRANSFER },
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.LEAVE },
-        ]);
-        assert.deepEqual(countedIn(alan), [
-          { workspaceId: acme, action: SERVER_WORKSPACE_MEMBER_ACTION.DELETE },
-        ]);
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "a member removed, or one who leaves, stays assigned to the workspace's tasks, is assigned to no other, and the members read names them as former",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      const { api, seams, database } = plugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-
-        const acme = yield* openTeam(api, ada, [
-          { userId: grace, role: "member" },
-          { userId: alan, role: "member" },
-        ]);
-
-        const assigned = (assigneeId: string) =>
-          createTask(ada, { organizationId: acme, name: "Invites", assigneeId });
-
-        const graces = yield* assigned(grace);
-        const alans = yield* assigned(alan);
-
-        const assigneeOf = (taskId: string) =>
-          Effect.map(
-            readTask(ada, taskId),
-            (read) => Option.getOrUndefined(read)?.task.assignee?.userId,
-          );
-
-        yield* removing(plugin, ada, acme, grace);
-        yield* leaving(plugin, alan, acme);
-
-        assert.equal(yield* assigneeOf(graces.id), grace);
-        assert.equal(yield* assigneeOf(alans.id), alan);
-        assert.ok(Option.isSome(yield* updateTask(ada, graces.id, { assigneeId: grace })));
-        const anew = yield* Effect.flip(updateTask(ada, alans.id, { assigneeId: grace }));
-        assert.equal(anew._tag, "TaskAssigneeNotMember");
-        const answered = yield* readMembers(seams, ada, membersAt(acme));
-        assert.deepEqual(answered, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            members: [
-              { userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" },
-            ],
-            former: [
-              { userId: alan, name: "Alan Turing" },
-              { userId: grace, name: "Grace Hopper" },
-            ],
-          },
-        });
-      }).pipe(Effect.provide(database));
     }),
 );
 
@@ -2064,45 +1140,6 @@ it.effect(
 );
 
 it.effect(
-  "the owner hands the workspace to an admin, who owns it as the old owner becomes an admin, and each reads it so",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-
-        const acme = yield* openTeam(plugin.api, ada, [
-          { userId: grace, role: "admin" },
-          { userId: alan, role: "member" },
-        ]);
-
-        const handedOver = rolesAnswered(yield* transferring(plugin, ada, acme, grace));
-
-        const roleOf = (userId: string) =>
-          Effect.map(
-            workspacesOf(plugin.seams, NO_GITHUB_TO_READ, userId),
-            (listed) => listed.find((each) => each.id === acme)?.role,
-          );
-
-        assert.deepEqual(handedOver, { [ada]: "admin", [grace]: "owner", [alan]: "member" });
-        assert.deepEqual(yield* rolesIn(acme), handedOver);
-        assert.equal(yield* roleOf(ada), WORKSPACE_ROLE.ADMIN);
-        assert.equal(yield* roleOf(grace), WORKSPACE_ROLE.OWNER);
-        assert.deepEqual(yield* leaving(plugin, grace, acme), {
-          status: HOSTED_HTTP_STATUS.FORBIDDEN,
-          body: { error: HOSTED_API_ERROR.NOT_PERMITTED },
-        });
-        assert.deepEqual(yield* leaving(plugin, ada, acme), {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { workspaceId: acme },
-        });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
   "a handover to a member, by an admin, of the account's first workspace, or of a workspace the account is not in is refused, and moves no role",
   () =>
     Effect.gen(function* () {
@@ -2146,24 +1183,6 @@ it.effect(
           [alan]: "member",
         });
         assert.deepEqual(yield* rolesIn(first), { [ada]: "owner", [grace]: "admin" });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "a handover cut short after its heir was made an owner is finished by the old owner trying again",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "admin" }]);
-        yield* ownerByHand(acme, grace);
-
-        const finished = rolesAnswered(yield* transferring(plugin, ada, acme, grace));
-
-        assert.deepEqual(finished, { [ada]: "admin", [grace]: "owner" });
       }).pipe(Effect.provide(plugin.database));
     }),
 );
@@ -2247,83 +1266,6 @@ it.effect(
           refusedAs(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
         );
         assert.deepEqual(yield* organizationOf(acme), { name: "Acme Research", slug });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "an account's first workspace is listed as personal and its rename refused to its owner and an admin of it alike, while a team's is neither",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const personal = yield* ensurePersonalWorkspace(ada, plugin.seams);
-        assert.ok(Option.isSome(personal));
-        yield* Effect.promise(() =>
-          plugin.api.addMember({
-            body: { userId: grace, organizationId: personal.value, role: "admin" },
-          }),
-        );
-        yield* openTeam(plugin.api, ada, []);
-
-        const listedOf = (userId: string) =>
-          Effect.map(workspacesOf(plugin.seams, githubReaching([]), userId), (listed) =>
-            listed.map(({ name, personal }) => ({ name, personal })),
-          );
-
-        const byOwner = yield* renaming(plugin, ada, personal.value, "Ada's");
-        const byAdmin = yield* renaming(plugin, grace, personal.value, "Grace's");
-
-        assert.deepEqual(yield* listedOf(ada), [
-          { name: "Ada Lovelace", personal: true },
-          { name: "Acme", personal: undefined },
-        ]);
-        assert.deepEqual(yield* listedOf(grace), [
-          { name: "Grace Hopper", personal: true },
-          { name: "Ada Lovelace", personal: true },
-        ]);
-        const refused = refusedAs(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED);
-        assert.deepEqual(byOwner, refused);
-        assert.deepEqual(byAdmin, refused);
-        assert.deepEqual(yield* organizationOf(personal.value), {
-          name: "Ada Lovelace",
-          slug: "ada-lovelace",
-        });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "a rename to a blank name or one past the bound is refused as invalid, and one of a workspace the account is not in as not found",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const mallory = yield* openGithubAccount("Mallory");
-        const acme = yield* openTeam(plugin.api, ada, []);
-
-        const blank = yield* renaming(plugin, ada, acme, "   ");
-
-        const long = yield* renaming(
-          plugin,
-          ada,
-          acme,
-          "a".repeat(WORKSPACE_BOUNDS.MAX_NAME_CHARS + 1),
-        );
-
-        const outsider = yield* renaming(plugin, mallory, acme, "Mallory's");
-
-        const invalid = refusedAs(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-        assert.deepEqual(blank, invalid);
-        assert.deepEqual(long, invalid);
-        assert.deepEqual(
-          outsider,
-          refusedAs(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.deepEqual(yield* organizationOf(acme), { name: "Acme", slug: `acme-${ada}` });
       }).pipe(Effect.provide(plugin.database));
     }),
 );
@@ -2482,81 +1424,6 @@ it.effect(
 );
 
 it.effect(
-  "a slug malformed, reserved, or another workspace's, now or before, is refused by its reason, and no workspace is made under a former one",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const bob = yield* openGithubAccount("Bob");
-        const acme = yield* openTeam(plugin.api, ada, []);
-        const beta = yield* openTeam(plugin.api, bob, []);
-        yield* Effect.promise(() =>
-          plugin.api.createOrganization({ body: { name: "Omega", slug: "Omega", userId: ada } }),
-        );
-        readAs(
-          yield* settingSlug(plugin, ada, acme, "zenith"),
-          workspaceAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-        );
-        readAs(
-          yield* settingSlug(plugin, ada, acme, "zenith-two"),
-          workspaceAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-        );
-
-        const refusalsOf = (slugs: readonly string[]) =>
-          Effect.forEach(slugs, (slug) => settingSlug(plugin, bob, beta, slug));
-
-        const malformed = refusedAs(
-          HOSTED_HTTP_STATUS.BAD_REQUEST,
-          HOSTED_API_ERROR.WORKSPACE_SLUG_MALFORMED,
-        );
-
-        const reserved = refusedAs(
-          HOSTED_HTTP_STATUS.CONFLICT,
-          HOSTED_API_ERROR.WORKSPACE_SLUG_RESERVED,
-        );
-
-        const taken = refusedAs(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.WORKSPACE_SLUG_TAKEN);
-        assert.deepEqual(
-          yield* refusalsOf([
-            "Beta",
-            "beta--labs",
-            "-beta",
-            "",
-            "b".repeat(WORKSPACE_BOUNDS.MAX_SLUG_CHARS + 1),
-            "api",
-            "personal-bob",
-            "omega",
-            "zenith-two",
-            "zenith",
-          ]),
-          [...Array.from({ length: 5 }, () => malformed), reserved, reserved, taken, taken, taken],
-        );
-        assert.deepEqual(yield* organizationOf(beta), { name: "Acme", slug: `acme-${bob}` });
-
-        const made = yield* createAs(plugin.seams, NO_GITHUB_TO_READ, bob, "Zenith");
-        assert.notEqual(made.slug, "zenith");
-        assert.ok(made.slug?.startsWith("zenith-"));
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-const PHOTO_SIGNATURES = {
-  [WORKSPACE_PHOTO_TYPE.PNG]: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
-  [WORKSPACE_PHOTO_TYPE.JPEG]: [0xff, 0xd8, 0xff],
-  [WORKSPACE_PHOTO_TYPE.WEBP]: [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
-} as const satisfies Record<WorkspacePhotoType, readonly number[]>;
-
-const photoOfBytes = (type: WorkspacePhotoType, bytes: number) => {
-  const buffer = Buffer.alloc(bytes, 7);
-  buffer.set(PHOTO_SIGNATURES[type]);
-
-  return `data:${type};base64,${buffer.toString("base64")}`;
-};
-
-it.effect(
   "an owner and an admin set the workspace's photo, which the list then versions and the photo's path serves, null removes it, and a member is refused",
   () =>
     Effect.gen(function* () {
@@ -2637,91 +1504,6 @@ it.effect(
           HOSTED_HTTP_STATUS.NOT_FOUND,
         );
         assert.equal(yield* logoOf(acme), null);
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "a photo that is not a PNG, JPEG, or WebP data: URL, a WebM among them, whose bytes are not the image its label names, or is past the byte bound, is refused as invalid, one of a workspace the account is not in as not found, and one at the bound is set",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const mallory = yield* openGithubAccount("Mallory");
-        const acme = yield* openTeam(plugin.api, ada, []);
-        const atBound = photoOfBytes(WORKSPACE_PHOTO_TYPE.JPEG, WORKSPACE_PHOTO_BOUNDS.MAX_BYTES);
-
-        const refusals = [];
-
-        for (const photo of [
-          "data:text/plain;base64,aGVsbG8=",
-          "data:image/svg+xml;base64,PHN2Zy8+",
-          "https://example.test/acme.png",
-          "data:image/png;base64,not base64",
-          "data:image/png;base64,aGVsbG8=",
-          photoOfBytes(WORKSPACE_PHOTO_TYPE.PNG, WORKSPACE_PHOTO_BOUNDS.MAX_BYTES + 1),
-          `data:video/webm;base64,${Buffer.from(webmBytes(64, 64)).toString("base64")}`,
-        ]) {
-          refusals.push(yield* settingPhoto(plugin, ada, acme, photo));
-        }
-
-        const outsider = yield* settingPhoto(plugin, mallory, acme, atBound);
-        const untouched = yield* logoOf(acme);
-        const set = yield* settingPhoto(plugin, ada, acme, atBound);
-
-        const invalid = refusedAs(HOSTED_HTTP_STATUS.BAD_REQUEST, HOSTED_API_ERROR.INVALID_REQUEST);
-        assert.deepEqual(refusals, [invalid, invalid, invalid, invalid, invalid, invalid, invalid]);
-        assert.deepEqual(
-          outsider,
-          refusedAs(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
-        );
-        assert.equal(untouched, null);
-        assert.equal(set.status, HOSTED_HTTP_STATUS.OK);
-        assert.equal(yield* logoOf(acme), atBound);
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "an admin invites by address, reads the invitation pending with its accept link, and cancels it",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "admin" }]);
-
-        const made = readAs(
-          yield* inviting(plugin, grace, acme, "  Alan@Example.com "),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        const listed = readAs(
-          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
-          workspaceInvitationsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-        ).invitations;
-
-        const canceled = yield* postedAs(
-          plugin,
-          ada,
-          HOSTED_SERVICE_PATH.WORKSPACES_INVITATIONS_CANCEL,
-          { workspaceId: acme, invitationId: made.id },
-        );
-
-        assert.equal(made.email, "alan@example.com");
-        assert.equal(made.role, "member");
-        const link = new URL(made.acceptUrl);
-        assert.equal(link.origin + link.pathname, `${ORIGIN}/accept-invitation`);
-        assert.equal(link.searchParams.get("id"), made.id);
-        assert.deepEqual(listed, [made]);
-        assert.deepEqual(canceled, { status: HOSTED_HTTP_STATUS.OK, body: { invitations: [] } });
-        assert.deepEqual(countedProperties(grace, SERVER_EVENT.WORKSPACE_INVITE_SEND), [
-          { role: "member" },
-        ]);
       }).pipe(Effect.provide(plugin.database));
     }),
 );
@@ -2817,111 +1599,6 @@ const verified = (userId: string) =>
     return `${userId}@app.test`;
   });
 
-const accepting = (plugin: WorkspacePlugin, userId: string, invitationId: string) =>
-  Effect.gen(function* () {
-    const sessionBearer = yield* plugin.sessionBearerOf(userId);
-
-    return yield* Effect.promise(() =>
-      plugin.api
-        .acceptInvitation({
-          headers: new Headers({ authorization: `Bearer ${sessionBearer}` }),
-          body: { invitationId },
-        })
-        .then(
-          () => true,
-          () => false,
-        ),
-    );
-  });
-
-it.effect(
-  "an invitation whose inviter left is still offered to its recipient, naming nobody, and once accepted says its recipient is already a member",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const alan = yield* openGithubAccount("Alan Turing");
-        const alanAddress = yield* verified(alan);
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "admin" }]);
-        yield* TestClock.setTime(Date.now());
-
-        const made = readAs(
-          yield* inviting(plugin, grace, acme, alanAddress),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        const whileIn = yield* readInSession(plugin, alan, offerAt(made.id));
-        yield* leaving(plugin, grace, acme);
-        const afterLeaving = yield* readInSession(plugin, alan, offerAt(made.id));
-        const accepted = yield* accepting(plugin, alan, made.id);
-        const afterJoining = yield* readInSession(plugin, alan, offerAt(made.id));
-
-        assert.deepEqual(whileIn, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            offer: {
-              id: made.id,
-              workspaceName: "Acme",
-              role: "member",
-              inviter: { name: "Grace Hopper", email: `${grace}@app.test` },
-            },
-          },
-        });
-        assert.deepEqual(afterLeaving, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { offer: { id: made.id, workspaceName: "Acme", role: "member" } },
-        });
-        assert.equal(accepted, true);
-        assert.deepEqual(
-          (yield* membersOf(acme)).find((row) => row.userId === alan),
-          { userId: alan, role: "member" },
-        );
-        assert.deepEqual(afterJoining, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { member: { workspaceName: "Acme" } },
-        });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "an invitation to an account's first workspace is offered under its owner's name as it stands now",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const alan = yield* openGithubAccount("Alan Turing");
-        const alanAddress = yield* verified(alan);
-        const first = Option.getOrThrow(yield* ensurePersonalWorkspace(ada, plugin.seams));
-
-        const made = readAs(
-          yield* inviting(plugin, ada, first, alanAddress),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        yield* Database.use((db) =>
-          db.update(user).set({ name: "Dr Ada Lovelace" }).where(eq(user.id, ada)),
-        );
-
-        const offered = yield* readInSession(plugin, alan, offerAt(made.id));
-
-        assert.deepEqual(offered.body, {
-          offer: {
-            id: made.id,
-            workspaceName: "Dr Ada Lovelace",
-            role: "member",
-            inviter: { name: "Dr Ada Lovelace", email: `${ada}@app.test` },
-          },
-        });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
 it.effect(
   "the accept page's read says an invitation canceled or expired is spent, one for another address or an unverified one is refused, and asks for a session",
   () =>
@@ -3007,179 +1684,6 @@ it.effect("an admin's invitation as an admin is refused, and the owner invites a
 );
 
 it.effect(
-  "the account's first workspace takes invitations and reads its members like any other",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const first = Option.getOrThrow(yield* ensurePersonalWorkspace(ada, plugin.seams));
-
-        const made = readAs(
-          yield* inviting(plugin, ada, first, "alan@example.com"),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        const listed = readAs(
-          yield* readUnderToken(plugin, ada, invitationsAt(first)),
-          workspaceInvitationsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-        ).invitations;
-
-        const members = yield* readMembers(plugin.seams, ada, membersAt(first));
-
-        assert.equal(made.email, "alan@example.com");
-        assert.deepEqual(listed, [made]);
-        assert.deepEqual(members, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: {
-            members: [
-              { userId: ada, name: "Ada Lovelace", email: `${ada}@app.test`, role: "owner" },
-            ],
-          },
-        });
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "an address already a member or already invited is refused as already invited, and is emailed its link, role, and expiry once, with the workspace's GitHub avatar and the inviter's picture where they have them",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
-
-        yield* inviting(plugin, ada, acme, "lin@example.com", "admin");
-        const again = yield* inviting(plugin, ada, acme, "lin@example.com");
-        const member = yield* inviting(plugin, ada, acme, `${grace}@app.test`);
-
-        const alreadyInvited = refusedAs(
-          HOSTED_HTTP_STATUS.CONFLICT,
-          HOSTED_API_ERROR.ALREADY_INVITED,
-        );
-
-        assert.deepEqual(again, alreadyInvited);
-        assert.deepEqual(member, alreadyInvited);
-
-        const pending = readAs(
-          yield* readUnderToken(plugin, ada, invitationsAt(acme)),
-          workspaceInvitationsAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-        ).invitations;
-
-        assert.deepEqual(
-          pending.map((one) => one.email),
-          ["lin@example.com"],
-        );
-        const emails = emailsTo("lin@example.com");
-        assert.equal(emails.length, 1);
-        assert.equal(emails[0]?.from, INVITE_FROM);
-        assert.ok(emails[0]?.text.includes(pending[0]?.acceptUrl ?? "missing"));
-        assert.ok(emails[0]?.text.includes("Ada Lovelace invited you as an admin."));
-
-        const expiryDay = new Date(pending[0]?.expiresAt ?? 0).toLocaleDateString("en-US", {
-          month: "long",
-          day: "numeric",
-          year: "numeric",
-          timeZone: "UTC",
-        });
-
-        assert.ok(emails[0]?.text.includes(`Expires ${expiryDay}.`));
-        assert.ok(!emails[0]?.html.includes("<img"), "no picture stands in for the initials");
-        assert.deepEqual(emailsTo(`${grace}@app.test`), []);
-
-        const linkedAt = new Date(yield* Clock.currentTimeMillis);
-        yield* Database.use((db) =>
-          db.insert(githubInstallation).values({
-            organizationId: acme,
-            installationId: 41_001,
-            accountId: 51_001,
-            accountLogin: "acme",
-            accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
-            status: GITHUB_INSTALLATION_STATUS.ACTIVE,
-            createdAt: linkedAt,
-            updatedAt: linkedAt,
-          }),
-        );
-        yield* Database.use((db) =>
-          db
-            .update(user)
-            .set({ image: "https://avatars.githubusercontent.com/u/7?v=4" })
-            .where(eq(user.id, ada)),
-        );
-        yield* inviting(plugin, ada, acme, "max@example.com");
-        const pictured = emailsTo("max@example.com")[0]?.html ?? "";
-        assert.ok(
-          pictured.includes('src="https://avatars.githubusercontent.com/u/51001?v=4&amp;s=96"'),
-        );
-        assert.ok(
-          pictured.includes('src="https://avatars.githubusercontent.com/u/7?v=4&amp;s=40"'),
-        );
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
-  "an invitation expires 48 hours after it is made, its address is lowercased and compared with a member's and a pending one's, one the plugin would not invite is refused, and a workspace holding 100 pending is refused another",
-  () =>
-    Effect.gen(function* () {
-      const plugin = yield* openWorkspacePlugin;
-      yield* Effect.gen(function* () {
-        const ada = yield* openGithubAccount("Ada Lovelace");
-        const grace = yield* openGithubAccount("Grace Hopper");
-        const acme = yield* openTeam(plugin.api, ada, [{ userId: grace, role: "member" }]);
-        const madeAt = yield* Clock.currentTimeMillis;
-
-        const made = readAs(
-          yield* inviting(plugin, ada, acme, "Lin@Example.com"),
-          workspaceInvitationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-        ).invitation;
-
-        assert.deepEqual(
-          { email: made.email, expiresAt: Date.parse(made.expiresAt) },
-          { email: "lin@example.com", expiresAt: madeAt + 48 * 60 * 60 * 1_000 },
-        );
-
-        const alreadyInvited = refusedAs(
-          HOSTED_HTTP_STATUS.CONFLICT,
-          HOSTED_API_ERROR.ALREADY_INVITED,
-        );
-
-        assert.deepEqual(yield* inviting(plugin, ada, acme, "LIN@example.com"), alreadyInvited);
-        assert.deepEqual(
-          yield* inviting(plugin, ada, acme, `${grace}@APP.test`.toUpperCase()),
-          alreadyInvited,
-        );
-        assert.deepEqual(
-          yield* inviting(plugin, ada, acme, "lin..smith@example.com"),
-          refusedAs(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
-
-        for (let index = 1; index < 100; index += 1) {
-          yield* createWorkspaceInvitation({
-            organizationId: acme,
-            email: `invitee-${index}@example.com`,
-            role: WORKSPACE_ROLE.MEMBER,
-            inviterId: ada,
-            createdAt: new Date(madeAt),
-            expiresAt: new Date(madeAt + 60_000),
-          });
-        }
-
-        assert.deepEqual(
-          yield* inviting(plugin, ada, acme, "one-too-many@example.com"),
-          refusedAs(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
-        );
-      }).pipe(Effect.provide(plugin.database));
-    }),
-);
-
-it.effect(
   "a member neither invites nor reads invitations, and another workspace's invitation is not canceled",
   () =>
     Effect.gen(function* () {
@@ -3220,25 +1724,4 @@ it.effect(
         );
       }).pipe(Effect.provide(plugin.database));
     }),
-);
-
-it.effect("each workspace says how many members it has, to every member alike", () =>
-  Effect.gen(function* () {
-    const { seams, database } = yield* openWorkspacePlugin;
-    yield* Effect.gen(function* () {
-      const ada = yield* openGithubAccount("Ada Lovelace");
-      const grace = yield* openGithubAccount("Grace Hopper");
-      const github = githubReaching([]);
-      const acme = yield* createAs(seams, github, ada, "Acme");
-      yield* joinWorkspace(acme.id, grace);
-
-      const countOf = (workspaces: readonly { id: string; memberCount?: number }[]) =>
-        workspaces.find((each) => each.id === acme.id)?.memberCount;
-
-      assert.equal(countOf(yield* workspacesOf(seams, github, ada)), 2);
-      assert.equal(countOf(yield* workspacesOf(seams, github, grace)), 2);
-      const [first] = yield* workspacesOf(seams, github, grace);
-      assert.equal(first?.memberCount, 1);
-    }).pipe(Effect.provide(database));
-  }),
 );

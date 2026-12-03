@@ -769,21 +769,37 @@ export interface PageHtml {
   readonly again: () => void;
 }
 
+/**
+ * A page's HTML at `version`, as the host answers it. Where it keeps what
+ * it drew (`keeps`, Instant surfaces), a later version, or another read of
+ * the same page, leaves the one standing drawn until its own lands, and one
+ * that fails leaves it standing, so the page never gives way to a blank
+ * read; else every new read starts from nothing, as it always did.
+ */
 export function usePageHtml(
   taskId: string | undefined,
   pageId: string,
   version: number | typeof PAGE_NEWEST | undefined,
+  keeps = false,
 ): PageHtml {
   const acts = useHostActs();
   const [read, setRead] = useState<PageRead>({ reading: true });
   const standing = useRef<number | undefined>(undefined);
+  // The page whose HTML stands drawn, which a later read of it leaves standing where it keeps what it drew.
+  const drawnPage = useRef<string | undefined>(undefined);
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((was) => was + 1), []);
   useEffect(() => {
     let current = true;
 
     if (version !== PAGE_NEWEST && version !== undefined && version === standing.current) return;
-    setRead({ reading: true });
+    const kept = keeps && drawnPage.current === pageId;
+
+    if (!kept) {
+      setRead({ reading: true });
+      drawnPage.current = undefined;
+    }
+
     standing.current = undefined;
 
     if (taskId === undefined || version === undefined) return;
@@ -792,24 +808,27 @@ export function usePageHtml(
       (answer) => {
         if (!current) return;
 
-        if ("page" in answer) standing.current = answer.page.version;
-        setRead(
-          "page" in answer
-            ? { html: answer.page.html, title: answer.page.title, version: answer.page.version }
-            : { failed: true },
-        );
+        if ("page" in answer) {
+          standing.current = answer.page.version;
+          drawnPage.current = pageId;
+          setRead({
+            html: answer.page.html,
+            title: answer.page.title,
+            version: answer.page.version,
+          });
+        } else if (!kept) setRead({ failed: true });
       },
       (cause: unknown) => {
         refused("The page")(cause);
 
-        if (current) setRead({ failed: true });
+        if (current && !kept) setRead({ failed: true });
       },
     );
 
     return () => {
       current = false;
     };
-  }, [acts, taskId, pageId, version, asked]);
+  }, [acts, taskId, pageId, version, asked, keeps]);
 
   return { read, again };
 }

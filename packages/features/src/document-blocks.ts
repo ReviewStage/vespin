@@ -570,7 +570,7 @@ function printCode(language: string, text: string): string {
   return `${fence}${language}\n${text}\n${fence}`;
 }
 
-export function printBlock(block: BlockContent): string {
+function printBlock(block: BlockContent): string {
   const lines = block.lines.map((line) => printRuns(line.runs));
 
   switch (block.kind) {

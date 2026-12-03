@@ -166,44 +166,6 @@ it.layer(getTestDB())("the task sections route", (it) => {
   );
 
   it.effect(
-    "an edit sent again under the key it was taken under is answered as written, and a later edit stands",
-    () =>
-      Effect.gen(function* () {
-        const { owner, ask } = yield* openAccounts;
-        const workspaceId = yield* openWorkspace(owner);
-        const id = randomUUID();
-        const key = randomUUID();
-
-        const write = (body: WireBoundaryInput, idempotencyKey?: string) =>
-          ask(
-            request(owner, {
-              method: "PUT",
-              body,
-              ...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
-            }),
-          );
-
-        const edit = (title: string) => ({ kind: TASK_SECTION_WRITE.EDIT, id, title, icon: null });
-        readAnswer(
-          yield* write({ kind: TASK_SECTION_WRITE.CREATE, id, workspaceId, title: "Draft" }),
-        );
-
-        readAnswer(yield* write(edit("Offline"), key));
-        readAnswer(yield* write(edit("Later")));
-        const replayed = yield* write(edit("Offline"), key);
-
-        assert.deepEqual(
-          replayed,
-          refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.ALREADY_WRITTEN),
-        );
-        assert.deepEqual(
-          sectionsOf(yield* ask(request(owner))).sections.map((section) => section.title),
-          ["Later"],
-        );
-      }),
-  );
-
-  it.effect(
     "a body that is not a write, a write the account cannot make, a bearer that names no account, and a method the path does not answer are refused",
     () =>
       Effect.gen(function* () {

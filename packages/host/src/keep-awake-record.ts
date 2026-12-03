@@ -28,7 +28,7 @@ const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(KeepAwakeR
 const encodeRecord = Schema.encodeSync(Schema.fromJsonString(KeepAwakeRecordSchema));
 
 /** The choice the host's state holds, the default where none was handed or it does not read. */
-export const readKeepAwake = Effect.fnUntraced(function* (stateRoot: string) {
+const readKeepAwake = Effect.fnUntraced(function* (stateRoot: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 

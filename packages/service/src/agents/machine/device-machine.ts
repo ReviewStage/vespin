@@ -84,7 +84,7 @@ import {
   type RunnerLaunch,
 } from "./agent-machine.js";
 
-export const MAC_MACHINE = {
+const MAC_MACHINE = {
   ANSWER_WAIT: Duration.seconds(30),
   POLL: Duration.millis(250),
   EXIT_WAIT: Duration.seconds(2),
@@ -449,6 +449,8 @@ function deviceMachineOver(
     stop: () => Effect.void,
 
     discard: () => Effect.void,
+
+    writeHomeFiles: () => Effect.fail(new LaunchRefused({ reason: "no home files on a device" })),
 
     writeFiles: (place, files: readonly SandboxFile[]) =>
       Effect.flatMap(pinOfPlace(place), (pin) =>

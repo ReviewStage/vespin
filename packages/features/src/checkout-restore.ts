@@ -1,6 +1,6 @@
 import { Schema as EffectSchema } from "effect";
 
-export const CHECKOUT_RESTORE_VARIABLE = {
+const CHECKOUT_RESTORE_VARIABLE = {
   COMMIT: "APP_SNAPSHOT_COMMIT",
   HEAD: "APP_SNAPSHOT_HEAD",
   BRANCH: "APP_SNAPSHOT_BRANCH",

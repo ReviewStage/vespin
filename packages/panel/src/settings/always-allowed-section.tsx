@@ -15,6 +15,7 @@ import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppSending } from "@repo/host/app-state";
 import {
   BUTTON_VARIANT,
   Button,
@@ -50,6 +51,7 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentActor } from "../tasks/agent-model.js";
 import { pressWrite, type RowDoors, type UndoWrite } from "../undo-stack.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
+import { rejectedWith, useInstantAccountWrites, useRefusalToast } from "./instant-writes.js";
 import { ReadFailed } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -135,7 +137,7 @@ interface Removed {
 }
 
 /** The commands as the section reads them, for an Undo that lands renders later. */
-type CommandRows = readonly AllowedCommand[];
+type CommandRows = readonly AppSending<AllowedCommand>[];
 
 /** Whether `rows` hold a command of `prefix`. */
 function holds(rows: CommandRows, prefix: readonly string[]): boolean {
@@ -326,7 +328,7 @@ function CommandRow({
   onEdit,
   onRemove,
 }: {
-  command: AllowedCommand;
+  command: AppSending<AllowedCommand>;
   /** The edit of its words, while one stands. */
   edit: EditDoors | undefined;
   /** Whether it was just added or edited here, which lights it once. */
@@ -339,9 +341,9 @@ function CommandRow({
   return (
     <MenuRow
       thing={words}
-      // Note that a row being edited drops its ⋯, as Cancel and Save are all it offers then.
+      // Note that a row being edited drops its ⋯, as Cancel and Save are all it offers then, and so does one drawn at once, until the service has made it.
       actions={
-        edit === undefined
+        edit === undefined && command.sending !== true
           ? [
               { label: SECTION.EDIT, icon: <GLYPH.RENAME />, onSelect: onEdit },
               { label: SECTION.REMOVE, onSelect: onRemove },
@@ -402,6 +404,8 @@ function CommandRows({
   onEdit: (edit: CommandEdit | undefined) => void;
 }): React.JSX.Element {
   const { mutateAsync: send } = useMutation(actMutation(ACT_KIND.ALLOWED_COMMANDS_WRITE));
+  const instant = useInstantAccountWrites();
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE);
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<ShownError | undefined>(undefined);
   const [saving, setSaving] = useState(false);
@@ -452,28 +456,42 @@ function CommandRows({
     const { prefix } = typedPrefix;
     const otherwise = edited === undefined ? WRITE_FAILED.ADD : WRITE_FAILED.EDIT;
     const sent = editing;
-    setSaving(true);
-    void doors
-      .send(
-        edited === undefined ? { add: [...prefix] } : { edit: [...edited.prefix], to: [...prefix] },
-      )
-      .then((answer) => {
-        setSaving(false);
+
+    const write =
+      edited === undefined ? { add: [...prefix] } : { edit: [...edited.prefix], to: [...prefix] };
+
+    // Note that the host draws the command as it is asked, so the row closes at once and a refusal, the list put back, is said in a toast.
+    if (instant) {
+      setProblem(undefined);
+      onEdit(undefined);
+      setLanded(prefix);
+      void doors.send(write).then((answer) => {
         const refusal = writeRefusal(answer, otherwise);
-        const still = current.current === sent;
 
-        if (refusal !== undefined) {
-          if (still) setProblem(refusedShown(refusal, FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE));
-
-          return;
-        }
-
-        setLanded(prefix);
-
-        if (!still) return;
-        setProblem(undefined);
-        onEdit(undefined);
+        if (refusal !== undefined) refusalToast(rejectedWith(refusal));
       });
+
+      return;
+    }
+
+    setSaving(true);
+    void doors.send(write).then((answer) => {
+      setSaving(false);
+      const refusal = writeRefusal(answer, otherwise);
+      const still = current.current === sent;
+
+      if (refusal !== undefined) {
+        if (still) setProblem(refusedShown(refusal, FAILURE_SURFACE.ALLOWED_COMMANDS_WRITE));
+
+        return;
+      }
+
+      setLanded(prefix);
+
+      if (!still) return;
+      setProblem(undefined);
+      onEdit(undefined);
+    });
   };
 
   const editDoors = (current: CommandEdit): EditDoors => ({

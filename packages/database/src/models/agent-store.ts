@@ -3304,18 +3304,6 @@ export function updateAgentChoiceCommitted(
   );
 }
 
-/** The MCP servers switched off for the agent, the whole list, which its next turn on is not handed; nothing for an agent of a workspace the account is not in. */
-export function updateAgentServers(
-  userId: string,
-  agentId: string,
-  disabledServers: readonly string[],
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(
-    updateAgentServersCommitted(userId, agentId, disabledServers),
-    Option.map(agentOf),
-  );
-}
-
 /** The agent's MCP servers switched, as `updateAgentServers` switches them, and the transaction its row was written in. */
 export function updateAgentServersCommitted(
   userId: string,
@@ -3878,6 +3866,17 @@ export function openSandboxesOfReached(
 
 /** A native agent's runtime and who pays for it, which together decide the models it may move to (`runtimeModelRule`). */
 export type NativeRoute = typeof NativeRouteSchema.Type;
+
+/**
+ * The agent's conversation row locked for the rest of the caller's
+ * transaction, the lock a switch to another harness takes before it moves
+ * the conversation's runtime and the agent's model (`switch.ts`), so a read
+ * of the runtime after it stands until the transaction ends; answers
+ * whether the conversation stands. Only inside a transaction.
+ */
+export function lockedConversation(conversationId: string): AgentStoreEffect<boolean> {
+  return Effect.map(lockAgentConversation({ conversationId }), Option.isSome);
+}
 
 /**
  * The native runtime of the agent of the conversation named and its payer;

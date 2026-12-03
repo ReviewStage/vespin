@@ -195,7 +195,7 @@ function secondsRows(
   return rows.map((row) => ({ ...row, source, seconds: row.seconds ?? 0 }));
 }
 
-export function readAdminCostUsage(input: {
+function readAdminCostUsage(input: {
   now: number;
   windowDays: AdminMetricsWindow;
   scope: AdminMetricsScope;

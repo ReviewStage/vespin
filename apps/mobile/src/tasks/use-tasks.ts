@@ -1014,6 +1014,10 @@ function documentRetryLost(cause: unknown): void {
 
 const listedOnce = new Set<string>();
 
+export function taskListedOnce(taskId: string): boolean {
+  return listedOnce.has(taskId);
+}
+
 function idNamed(named: string | undefined): string | undefined {
   if (named === undefined) return undefined;
 
@@ -1212,6 +1216,16 @@ export function useTasksReadStatus() {
   });
 
   return status;
+}
+
+/** Whether the host is drawing a list the phone kept (`TasksView.listKept`), so the list draws no reading state for the moment it takes. */
+export function useTasksListKept(): boolean {
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) => state.tasks.listKept === true && state.tasks.listStatus !== TASKS_READ.READY,
+  });
+
+  return kept;
 }
 
 export function useTaskReadOnOpen(taskId: string | undefined): void {

@@ -937,16 +937,21 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
           key={one.id}
           thing={one.email}
           alone
-          actions={[
-            {
-              label: INVITATION_WORDS.CANCEL,
-              danger: true,
-              onSelect: () => {
-                setCanceling(one);
-                cancellation.ask();
-              },
-            },
-          ]}
+          // Note that an invitation still sending has no link or id of the service's yet, so it offers neither Cancel nor Copy link until it is made.
+          actions={
+            one.sending === true
+              ? []
+              : [
+                  {
+                    label: INVITATION_WORDS.CANCEL,
+                    danger: true,
+                    onSelect: () => {
+                      setCanceling(one);
+                      cancellation.ask();
+                    },
+                  },
+                ]
+          }
           row={{
             leading: <ActorMark actor={INVITED_ACTOR} size={ACTOR_SIZE.CARD} />,
             label: (
@@ -964,6 +969,7 @@ function Invitations({ workspaceId }: { workspaceId: string }): React.JSX.Elemen
             control: (
               <Button
                 variant={BUTTON_VARIANT.OUTLINE}
+                disabled={one.sending === true}
                 onClick={() => copy(one.acceptUrl, INVITE_LINK_COPIED)}
               >
                 Copy link

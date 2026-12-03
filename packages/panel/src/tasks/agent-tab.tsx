@@ -136,6 +136,7 @@ import {
 } from "@repo/features/voice-call-lines";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { replyFromWords } from "@repo/features/words";
+import type { AppTranscriptGap } from "@repo/host/app-state";
 import { EXPERIMENT } from "@repo/settings";
 import {
   ANNOUNCE,
@@ -191,7 +192,7 @@ import {
   type WireValue,
 } from "@repo/wire";
 import type { AgentMovedMark } from "@repo/wire/ui-messages";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { WebhookIcon, ZapIcon } from "lucide-react";
 import {
   createContext,
@@ -326,6 +327,7 @@ import {
   ThreadLineHead,
   TranscriptAgent,
 } from "./line-cards.js";
+import { LogGap } from "./log-gap.js";
 import { useMachineAskHeld } from "./machine-ask-waiting.js";
 import { MachineRefusalCard } from "./machine-refusal-card.js";
 import { CHIP_OR_LINK_FRAME, ChipOrLink, linkChip } from "./mention-chip.js";
@@ -401,7 +403,7 @@ interface TranscriptLead {
   startingLine: string;
 }
 
-export const AGENT_LEAD: TranscriptLead = {
+const AGENT_LEAD: TranscriptLead = {
   label: BRIEF_LABEL.DESCRIPTION,
   icon: <DocumentIcon />,
   description: true,
@@ -436,7 +438,7 @@ const WEBHOOK_BODY_LABEL = "Webhook body";
 
 const WEBHOOK_BODY_KIND = "body";
 
-export interface TranscriptOrigin {
+interface TranscriptOrigin {
   readonly sender: ReactNode;
   readonly lead?: TranscriptLead | undefined;
   readonly text?: string | undefined;
@@ -1513,7 +1515,7 @@ function WakeupHead({ delay }: { delay: number | undefined }): React.JSX.Element
   );
 }
 
-export interface ArrivedLine {
+interface ArrivedLine {
   readonly message: AgentTranscriptMessage;
   readonly sender: Actor | undefined;
 }
@@ -1576,7 +1578,7 @@ function turnStretchesOf(
   );
 }
 
-export function AgentMessage({
+function AgentMessage({
   message,
   description,
   lead,
@@ -2213,18 +2215,21 @@ function useArrivals(
 function useReplySaid({
   messages,
   status,
+  statusKept,
   name,
   tab,
 }: {
   messages: readonly AgentTranscriptMessage[];
   status: AgentStatus | undefined;
+  statusKept: boolean;
   name: string;
   tab: RefObject<HTMLElement | null>;
 }): void {
   const writing = useRef<boolean | undefined>(undefined);
   const said = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (status === undefined) return;
+    // Note that a status a launch before kept is how the agent stood then, so a turn it says was running and the first page says ended may have ended long ago, and is not announced.
+    if (status === undefined || statusKept) return;
     const was = writing.current;
     writing.current = agentStillWriting(status);
 
@@ -2236,7 +2241,7 @@ function useReplySaid({
     const log = tab.current?.querySelector('[role="log"]');
     const reading = log?.contains(document.activeElement) === true;
     announce(ANNOUNCE.POLITE, replyFromWords(name, reading ? undefined : reply.lead));
-  }, [messages, status, name, tab]);
+  }, [messages, status, statusKept, name, tab]);
 }
 
 function transcriptPlacing(
@@ -2271,6 +2276,42 @@ function transcriptPlacing(
   return { todos, first, opening, placed, writing, calls, delegated };
 }
 
+/** Each gap of a transcript by the message past it, oldest first, over which it is drawn. */
+function gapsOverOf(
+  messages: readonly AgentTranscriptMessage[],
+  gaps: readonly AppTranscriptGap[] | undefined,
+): ReadonlyMap<string, AppTranscriptGap> {
+  return new Map(
+    (gaps ?? []).flatMap((gap) => {
+      const past = messages[messages.findIndex((message) => message.id === gap.below) + 1];
+
+      return past === undefined ? [] : [[past.id, gap] as const];
+    }),
+  );
+}
+
+/** A transcript's gap over the message past it, where one stands there and a read of it is offered. */
+function TranscriptGapOver({
+  gap,
+  onGap,
+}: {
+  gap: AppTranscriptGap | undefined;
+  onGap: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
+}): ReactNode {
+  const { mutate, isPending, isError } = useMutation({
+    mutationFn: (read: AppTranscriptGap) =>
+      (onGap?.(read) ?? Promise.resolve({})).then((answer) => {
+        if ("failure" in answer) throw new Error(String(answer.failure));
+
+        return answer;
+      }),
+  });
+
+  if (gap === undefined || onGap === undefined) return null;
+
+  return <LogGap at={gap.before} onRead={() => mutate(gap)} reading={isPending} failed={isError} />;
+}
+
 function AgentTranscriptView({
   messages,
   standingCalls = NO_STANDING_CALLS,
@@ -2293,6 +2334,8 @@ function AgentTranscriptView({
   onRetry,
   onOlder,
   olderFailed = false,
+  gaps,
+  onGap,
   fromStart,
   overComposer = false,
   overEnd,
@@ -2339,6 +2382,10 @@ function AgentTranscriptView({
   onRetry: () => void;
   onOlder?: (() => void) | undefined;
   olderFailed?: boolean;
+  /** The runs of messages not read between those held, each drawn over the message past it and read as the reader reaches it; none while the messages held run unbroken. */
+  gaps?: readonly AppTranscriptGap[] | undefined;
+  /** Reads a gap's next page, which the host lays inside it. */
+  onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
   overComposer?: boolean;
   overEnd?: number | undefined;
@@ -2514,6 +2561,8 @@ function AgentTranscriptView({
     sameRailLines,
   );
 
+  const gapsOver = useMemo(() => gapsOverOf(messages, gaps), [messages, gaps]);
+
   if (messages.length > 0) {
     const { todos, first, opening, placed, writing, calls, delegated } = placing;
 
@@ -2618,6 +2667,9 @@ function AgentTranscriptView({
 
                     return (
                       <>
+                        {heads ? (
+                          <TranscriptGapOver gap={gapsOver.get(message.id)} onGap={onGap} />
+                        ) : null}
                         {heads ? (
                           <CallStarts spans={calls.opens.get(message.id)} callerOf={callerOf} />
                         ) : null}
@@ -2987,6 +3039,7 @@ function AgentTabView({
   useReplySaid({
     messages: transcript.messages,
     status: transcript.pageStatus,
+    statusKept: transcript.statusKept,
     name,
     tab,
   });
@@ -3162,6 +3215,8 @@ function AgentTabView({
                                 onRetry={transcript.onRetry}
                                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                                 olderFailed={transcript.olderFailed}
+                                gaps={transcript.gaps}
+                                onGap={transcript.readGap}
                                 fromStart={transcript.pages > 0 && !transcript.hasOlder}
                                 overComposer
                                 overEnd={appsRoom}
@@ -3547,7 +3602,7 @@ export function AgentSubagentTab({
   }, [onHeld, callId, messages, pageStatus, runStartedAt, pageTitle]);
   const name = cardTitle(task, usePlainLinkNames());
   const tab = useRef<HTMLElement>(null);
-  useReplySaid({ messages, status: pageStatus, name, tab });
+  useReplySaid({ messages, status: pageStatus, statusKept: transcript.statusKept, name, tab });
 
   return (
     <AgentTabFrame ref={tab} label={name}>
@@ -3573,6 +3628,8 @@ export function AgentSubagentTab({
                 onRetry={transcript.onRetry}
                 onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
                 olderFailed={transcript.olderFailed}
+                gaps={transcript.gaps}
+                onGap={transcript.readGap}
                 fromStart
               />
             </WholePartsProvider>

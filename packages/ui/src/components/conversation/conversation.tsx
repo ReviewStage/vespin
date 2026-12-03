@@ -154,18 +154,45 @@ export function Conversation({
   const nearTop = useRef(onNearTop);
   nearTop.current = onNearTop;
 
-  const askOlder = useCallback(() => {
-    const element = list.current;
+  const keepsToEnd = useRef(stuck);
+  keepsToEnd.current = stuck;
 
-    if (element === null) return;
-    const top = element.scrollTop;
+  const askOlder = useCallback(
+    (scrolled = false) => {
+      const element = list.current;
 
-    if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
-  }, [list]);
+      if (element === null) return;
+
+      const top =
+        keepsToEnd.current && !scrolled
+          ? element.scrollHeight - element.clientHeight
+          : element.scrollTop;
+
+      if (top >= 0 && top <= element.clientHeight * NEAR_TOP_SCREENS) nearTop.current?.();
+    },
+    [list],
+  );
 
   useLayoutEffect(() => {
     askOlder();
   }, [askOlder]);
+
+  useEffect(() => {
+    const box = list.current;
+
+    if (box === null || typeof ResizeObserver === "undefined") return undefined;
+
+    const heard = new ResizeObserver(() => {
+      if (box.clientHeight > 0) askOlder();
+    });
+
+    heard.observe(box);
+    const inside = log.current;
+
+    if (inside !== null) heard.observe(inside, { box: "border-box" });
+
+    return () => heard.disconnect();
+  }, [list, askOlder]);
 
   const onScroll = useCallback(
     (event: UIEvent<HTMLDivElement>) => {
@@ -173,7 +200,7 @@ export function Conversation({
       const up = element.scrollTop < lastTop.current;
       lastTop.current = element.scrollTop;
 
-      if (up) askOlder();
+      if (up) askOlder(true);
     },
     [askOlder],
   );
@@ -228,15 +255,29 @@ export function Conversation({
   );
 }
 
+export const CONVERSATION_ALIGN = {
+  START: "start",
+  END: "end",
+} as const;
+
+type ConversationAlign = (typeof CONVERSATION_ALIGN)[keyof typeof CONVERSATION_ALIGN];
+
+const ALIGN_CLASS = {
+  [CONVERSATION_ALIGN.START]: "",
+  [CONVERSATION_ALIGN.END]: "flex min-h-full flex-col justify-end",
+} as const satisfies Record<ConversationAlign, string>;
+
 export interface ConversationContentProps {
   className?: string | undefined;
   streams?: boolean | undefined;
+  align?: ConversationAlign | undefined;
   children?: ReactNode;
 }
 
 export function ConversationContent({
   className,
   streams = false,
+  align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
   const { list, log, onScroll, sayLogEnd } = useConversation();
@@ -250,7 +291,14 @@ export function ConversationContent({
 
   return (
     <ScrollArea ref={list} role="log" aria-live={streams ? "off" : undefined} onScroll={onScroll}>
-      <div ref={log} className={cn("conversation-log px-content-inset pt-section-gap", className)}>
+      <div
+        ref={log}
+        className={cn(
+          "conversation-log px-content-inset pt-section-gap",
+          ALIGN_CLASS[align],
+          className,
+        )}
+      >
         {children}
       </div>
     </ScrollArea>
@@ -408,6 +456,60 @@ export function ConversationLead({
 }
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+export function ConversationGap({
+  at,
+  onReach,
+  children,
+}: {
+  at: string;
+  onReach: () => void;
+  children: ReactNode;
+}): ReactNode {
+  const { list } = useConversation();
+  const gap = useRef<HTMLDivElement>(null);
+  const reach = useRef(onReach);
+  reach.current = onReach;
+  const reader = useRef(false);
+
+  useEffect(() => {
+    const box = list.current;
+    const element = gap.current;
+
+    if (box === null || element === null) return undefined;
+    let asked = false;
+
+    const near = () => {
+      if (!reader.current || asked) return;
+      const view = box.getBoundingClientRect();
+      const stands = element.getBoundingClientRect();
+
+      if (stands.bottom < view.top - view.height || stands.top > view.bottom + view.height) return;
+      asked = true;
+      reach.current();
+    };
+
+    const moved = () => {
+      reader.current = true;
+      near();
+    };
+
+    for (const kind of READER_SCROLLS) box.addEventListener(kind, moved, { passive: true });
+    box.addEventListener("scroll", near, { passive: true });
+    near();
+
+    return () => {
+      for (const kind of READER_SCROLLS) box.removeEventListener(kind, moved);
+      box.removeEventListener("scroll", near);
+    };
+  }, [list, at]);
+
+  return (
+    <div ref={gap} className="ui-conversation-gap flex justify-center py-tight-gap">
+      {children}
+    </div>
+  );
+}
 
 export function ConversationLanding({ children }: { children: ReactNode }): ReactNode {
   const { list, log, release } = useConversation();

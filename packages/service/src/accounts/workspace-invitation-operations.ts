@@ -10,6 +10,7 @@ import {
 import { workspaceGitHubAccountId } from "@repo/database/models/workspace-store";
 import { githubAccountAvatarUrl } from "@repo/features/account-picture";
 import {
+  INVITATION_EXPIRES_IN_MS,
   INVITATION_ROLE,
   invitationAcceptUrl,
   type WorkspaceInvitation,
@@ -26,8 +27,6 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { readAccountPerson, readAccountPicture } from "./account-person.js";
 import { InvitationMail } from "./invitation-mail.js";
 import { managedWorkspace } from "./workspace-access.js";
-
-const INVITATION_EXPIRES_IN_MS = 48 * 60 * 60 * 1_000;
 
 const PENDING_INVITATION_LIMIT = 100;
 

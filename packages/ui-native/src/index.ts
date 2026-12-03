@@ -169,6 +169,7 @@ export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
   FailureNoticeBars,
+  FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
   type FailureNotices,
@@ -581,7 +582,6 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
-  useListColumnWidth,
 } from "./split-view.js";
 
 export {

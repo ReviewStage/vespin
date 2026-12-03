@@ -1,24 +1,3 @@
-/**
- * compose-workspaces.ts -- the account's workspaces, their people, invitations, integrations, and token repositories, GitHub's connection, and the admin dashboard's asks, read from and written to the service.
- *
- * The workspaces the account is a member of are carried on the tasks' view
- * beside the tasks (`TasksForWorkspaces`) and followed apart from them over
- * Neon Realtime, so the tasks never wait on them: from the account gate
- * opening, at a launch or a sign-in, until a sign-out, each change drawn as
- * it lands, a teammate's and the browser's among them. Whether the account's
- * GitHub is connected is read once beside them, and again when the panel
- * comes forward, at most once a minute, since it is measured against the
- * clock and cannot be followed. A workspace made, renamed, or given a photo,
- * a GitHub organization connected or disconnected, a removal of a member, a
- * member's role changed, a handover, and a leave are carried to the service
- * on the developer's word, and a connection's install address is answered
- * to the caller that asked and held nowhere here. Each workspace's people,
- * invitations, integrations, Slack channels, and token repositories are held
- * for the windows that draw them and told on the app state.
- *
- * Behind a closed account gate, or on a run that sends nothing, nothing is
- * read.
- */
 import {
   type HostedAdminClient,
   type HostedGitHubConnectionClient,
@@ -34,6 +13,10 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import {
+  type WorkspaceTokenRepository,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type {
   SlackBotChannel,
@@ -48,6 +31,7 @@ import {
   type TasksWorkspaceAnswer,
   type TasksWorkspaceExperimentSetParams,
   type TasksWorkspaceInvitationsAnswer,
+  type TasksWorkspaceInviteParams,
   type TasksWorkspaceMemberRemoveParams,
   type TasksWorkspaceMemberRoleParams,
   type TasksWorkspaceMembersAnswer,
@@ -59,6 +43,7 @@ import {
   type TasksWorkspaceTokenRepositorySetParams,
 } from "@repo/features/tasks-view";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
+import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
@@ -71,12 +56,14 @@ import {
 } from "@repo/features/workspace-wire";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
+  EXPERIMENT,
   EXPERIMENT_COUNTED_AS,
   EXPERIMENT_SCOPE_COUNTED_AS,
+  experimentOn,
   experimentScope,
   isExperiment,
 } from "@repo/settings";
-import { declaredWrite, type EntityPool } from "@repo/sync";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Clock,
   Duration,
@@ -86,6 +73,7 @@ import {
   FiberMap,
   Option,
   Predicate,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -98,11 +86,20 @@ import {
   WORKSPACE_SLUG_REFUSAL,
 } from "./acts.js";
 import { type AppTokenRepositories, type AppWorkspacePhotos, NO_KEYS_HELD } from "./app-state.js";
+import { workspaceExperimentChoices } from "./app-state-reads.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
@@ -133,21 +130,12 @@ import {
 } from "./workspace-rows.js";
 import { workspacesMoves } from "./workspaces-follow.js";
 
-/**
- * How long a read of whether the account's GitHub is connected stands
- * before a refresh or the panel coming forward reads it again. Note that a
- * connection made in the browser reaches this Mac only on a read, and a
- * panel brought forward over and over is not a reason to read each time.
- */
 const GITHUB_READ_EVERY = Duration.minutes(1);
 
-/** A GitHub page asked behind a closed gate, or of a service that did not answer, which opens nothing. */
 const GITHUB_PAGE_UNANSWERED = { failure: TASK_CALL_FAILURE.UNANSWERED } as const;
 
-/** A workspace call behind a closed gate, which never reaches the service. */
 const WORKSPACE_UNANSWERED = { failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
-/** The sentence a workspace act is refused in for a failure that says why, each other failure refused in the act's own. */
 const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.NOT_PERMITTED]: WORKSPACE_NOT_PERMITTED_REFUSAL,
   [WORKSPACE_CALL_FAILURE.ALREADY_INVITED]: ALREADY_INVITED_REFUSAL,
@@ -156,7 +144,6 @@ const WORKSPACE_REFUSAL: Partial<Record<WorkspaceCallFailure, string>> = {
   [WORKSPACE_CALL_FAILURE.SLUG_TAKEN]: WORKSPACE_SLUG_REFUSAL[WORKSPACE_SLUG_PROBLEM.TAKEN],
 };
 
-/** The acts of `TASKS_ACTS` this composer answers: GitHub's connection and the admin dashboard's asks. */
 const WORKSPACES_TASKS_ACT = {
   GITHUB_CONNECT: "GITHUB_CONNECT",
   GITHUB_DISCONNECT: "GITHUB_DISCONNECT",
@@ -166,9 +153,7 @@ const WORKSPACES_TASKS_ACT = {
 
 export type WorkspacesTasksAct = (typeof WORKSPACES_TASKS_ACT)[keyof typeof WORKSPACES_TASKS_ACT];
 
-/** The service's side of the workspaces, GitHub's connection, and the admin dashboard, as this concern asks it. */
 export interface WorkspacesClient {
-  /** The account's workspaces, the ones it may join, and their members. */
   workspaces: Pick<
     HostedWorkspaceClient,
     | "liveRead"
@@ -213,82 +198,63 @@ export interface WorkspacesClient {
     | "invite"
     | "cancelInvitation"
   >;
-  /** Whether the account has GitHub connected, and the pages that connect and disconnect it. */
   github: Pick<HostedGitHubConnectionClient, "status" | "connect" | "disconnect">;
-  /** The admin dashboard's reads and its star, under the account's session; the service's gate decides each. */
   admin: Pick<HostedAdminClient, "read" | "favorite">;
 }
 
-/** The task open as a leave was asked: the workspace it is in, and its close, which closes it only while it is still the one open. */
 export interface OpenTaskLeaving {
   readonly workspaceId: string | undefined;
   readonly close: Effect.Effect<void>;
 }
 
-/** The parts of the tasks' view the workspaces are drawn on, and what a workspace's move asks of the tasks (`compose-tasks.ts`). */
 export interface TasksForWorkspaces {
-  /** The view as it stands now, whose workspaces are read as the follow and the photos move. */
   view: () => Pick<TasksView, "workspaces" | "workspacesStatus">;
-  /** Draws the workspaces, how far their read got, or GitHub's connection on the view, and tells every window. */
   draw: (next: Partial<Pick<TasksView, "workspaces" | "workspacesStatus" | "github">>) => void;
-  /** The repository lists of the workspaces named asked again, and every workspace's, which a change in any of them moves too. */
   repositoriesMovedIn: (workspaceIds: ReadonlySet<string>) => Effect.Effect<void>;
-  /** The task open now, read as a leave is asked. */
   openTaskLeaving: () => OpenTaskLeaving;
 }
 
 export interface WorkspacesDependencies {
-  kernel: Pick<HostKernel, "emit" | "now"> & {
+  kernel: Pick<HostKernel, "emit" | "now" | "createId"> & {
     runMode: Pick<RunMode, "sendsNetwork">;
   };
   account: Pick<AccountComposer, "capabilitiesActive">;
   client: WorkspacesClient;
-  /** The account signed in now, by its id, which every live read names; none where nobody is. */
   accountId: () => string | undefined;
-  /** The member signed in, by id and name, whose change an experiment's write draws before the service answers; none where nobody is. */
   member: () => { readonly userId: string; readonly name: string } | undefined;
-  /** The content this host keeps, all let go as a workspace leaves the list (`kept-content.ts`). */
   kept: Pick<KeptContent, "clear">;
-  /** The windows coming forward, raised here as the panel comes forward and heard by every read asked again on it. */
   focus: WindowFocus;
-  /** The sync engine's pool, which the workspaces, their people, invitations, and integrations stand in. */
   pool: EntityPool;
-  /** GitHub's standing as an integration asked again, as a GitHub disconnect that answered asks; done once each ask has landed (`compose-integrations.ts`). */
   githubMoved: Effect.Effect<void>;
-  /** The account's models asked again, as a workspace's experiments moving moves which models the service offers (`AgentsComposer.modelsMoved`). */
   modelsMoved: Effect.Effect<void>;
-  /** Counts a product event, as a workspace experiment an admin turned on or off is counted once the service takes it. */
+  /** Told after the workspaces are drawn, by the follow's answer or by a write such as an experiment set in Settings, so a read gated on an experiment reads the gate again, as the kept Inbox counts do. */
+  workspacesDrawn?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
-  /** The tasks' view the workspaces are drawn on, and the tasks a workspace's move reaches. */
   tasks: TasksForWorkspaces;
+  /** Where the account keeps the workspaces' Settings reads across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, behind which its Settings reads are kept; none keeps none of them. */
+  instant?: ExperimentOn | undefined;
 }
 
 export interface WorkspacesComposer extends Composer {
-  /** The workspaces' plain acts, and GitHub's connection's and the admin dashboard's, answered directly as the panel's port asks them. */
   readonly acts: HostActTable<typeof WORKSPACE_ACTS> &
     HostActTable<typeof WORKSPACE_FOLLOWS> &
     Pick<HostActTable<typeof TASKS_ACTS>, WorkspacesTasksAct>;
-  /** Lays what the account's local database kept of the workspaces, and of the people and invitations a window holds, as the account gate opening asks before the task list stands; their follows start with it. */
   laid: Effect.Effect<void>;
-  /** Follows the workspaces, and every other read a window holds anew, as the account gate opening asks once the task list stands; GitHub's connection is read beside them where the last read is stale. */
   open: Effect.Effect<void>;
-  /** Drops everything held, for a sign-out. */
   reset: Effect.Effect<void>;
-  /** The Tasks tab's Try again: the workspaces followed where nothing follows them, and GitHub's connection read where the last read is stale. */
   refreshed: Effect.Effect<void>;
 }
 
-/** What every builder below reaches: its dependencies, the service over the host's own HTTP client, and whether the gate stands open. */
 interface WorkspacesReach {
   readonly dependencies: WorkspacesDependencies;
-  /** One ask of the service, over the host's own HTTP client. */
   readonly served: <Answer, Failure>(
     call: Effect.Effect<Answer, Failure, HttpClient.HttpClient>,
   ) => Effect.Effect<Answer, Failure>;
   readonly gate: () => boolean;
 }
 
-/** A workspace's read sealed or polled, as a held read's follow reads it: its answer, or why not, with what failed beneath it, and whether it is gone for good. */
 type WorkspaceSealed<Answer> = (
   poll: boolean,
   after?: string,
@@ -296,11 +262,6 @@ type WorkspaceSealed<Answer> = (
   Answer | { readonly failure: string; readonly cause?: FailureFacts; readonly gone: boolean }
 >;
 
-/**
- * A workspace act refused for `failure`: in words that say why where the
- * failure says it, and in the act's own sentence otherwise, with the facts
- * of what failed beneath it where the call reached no answer (`cause`).
- */
 function workspaceRefused(
   failure: WorkspaceCallFailure,
   cause?: FailureFacts,
@@ -315,18 +276,20 @@ function workspaceRefused(
   );
 }
 
-/** Whether a live read's seal failed, rather than answered. */
+/** Whether the workspace draws its writes at once, as its Instant surfaces experiment asks; each waits on the service where not. */
+function instantIn(dependencies: WorkspacesDependencies, workspaceId: string): boolean {
+  return experimentOn(
+    workspaceExperimentChoices(dependencies.tasks.view().workspaces, workspaceId),
+    EXPERIMENT.INSTANT_SURFACES,
+  );
+}
+
 function isFailed<Answer>(
   sealed: Answer | { readonly failure: string },
 ): sealed is { readonly failure: string } {
   return Predicate.isObjectOrArray(sealed) && "failure" in sealed;
 }
 
-/**
- * A workspace answer as its act answers the panel: the value under `field`,
- * or refused for the failure it carries (`workspaceRefused`), as the act
- * port refused it before the act was declared.
- */
 function workspaceAnswered<const Field extends string>(field: Field) {
   return <Value>(
     answer: { readonly [Key in Field]: Value } | { readonly failure: WorkspaceCallFailure },
@@ -335,7 +298,6 @@ function workspaceAnswered<const Field extends string>(field: Field) {
     "failure" in answer ? workspaceRefused(answer.failure) : Effect.succeed(answer[field]);
 }
 
-/** A channel of a workspace's Slack team as the held list keeps it, with no repository, which is the workspace's held integrations'. */
 function listedChannel({
   repository: _repository,
   ...channel
@@ -343,12 +305,42 @@ function listedChannel({
   return channel;
 }
 
-/** A workspace's Slack bot as the window hears it from the service's answer, or why there is none. */
+/** The workspaces whose Settings reads a device keeps, the most recently read first. */
+const KEPT_WORKSPACES = 16;
+
+/**
+ * One of a workspace's Settings reads kept in `store` under `read`, by the
+ * workspace, behind Instant surfaces in that workspace (`gatedKept`).
+ */
+function keptWorkspaceRead<Rows, Kept>(
+  dependencies: Pick<WorkspacesDependencies, "held" | "instant">,
+  read: string,
+  schema: Schema.Codec<Kept, unknown>,
+  keptOf: (rows: Rows) => Kept,
+  rowsOf: (kept: Kept) => Rows,
+): HeldKeeping<string, Rows> {
+  const store = dependencies.held;
+
+  return gatedKept(
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read,
+          version: 1,
+          entries: KEPT_WORKSPACES,
+          keyOf: (workspaceId: string) => workspaceId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+    (workspaceId) => dependencies.instant?.(workspaceId) === true,
+  );
+}
+
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
   return answer.ok ? { slackBot: answer.answer } : { failure: answer.failure };
 }
 
-/** What a member write's answer says of each of `userIds`: the role it answers them with, or gone where it names them no more. */
 function membersMoved(
   answered: readonly WorkspaceMember[],
   userIds: readonly (string | undefined)[],
@@ -361,13 +353,6 @@ function membersMoved(
   });
 }
 
-/**
- * One workspace's read sealed for following, or polled past `after`, for
- * the account the follow starts for, which every seal names, so one under
- * another's session is refused as signed out. A workspace the account no
- * longer reaches as the read asks is `gone`, and followed no longer, until
- * every window lets it go and one holds it anew.
- */
 function workspaceSeal<Answer>(
   { dependencies, served, gate }: WorkspacesReach,
   seal: (
@@ -399,22 +384,11 @@ function workspaceSeal<Answer>(
       : Effect.succeed({ ...LIVE_SIGNED_OUT, gone: true });
 }
 
-/**
- * Each listed workspace's photo, by the workspace, told on the app state
- * every window draws its tiles from (`LIVE_READ.WORKSPACE_PHOTOS`): its
- * bytes as a `data:` URL under the version the workspaces carry, fetched
- * once per version as the version the view lists moves, a newer version's
- * fetch taking the place of one still out, and let go where a workspace
- * lists another version, none, or leaves the list. A fetch that did not
- * land is asked again as the workspaces next move.
- */
 function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   return Effect.gen(function* () {
     const { kernel, client, tasks } = dependencies;
     let photos: AppWorkspacePhotos = NO_KEYS_HELD;
-    /** Each workspace's photo fetch out, by the workspace. */
     const photoFetches = yield* FiberMap.make<string>();
-    /** The version each photo fetch out asks for, by the workspace. */
     const photosAsked = new Map<string, string>();
 
     const tellPhotos = (next: AppWorkspacePhotos) => {
@@ -422,7 +396,6 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
       kernel.emit(GATEWAY_EVENT.WORKSPACE_PHOTOS_CHANGED, carried(photos));
     };
 
-    /** `workspaceId`'s photo at `version` fetched and laid; nothing is laid where it did not land, and it is asked again as the workspaces next move, the list is refreshed, or the app comes forward. */
     const photoFetched = (workspaceId: string, version: string) =>
       Effect.gen(function* () {
         const photo = yield* served(client.workspaces.photo(workspaceId));
@@ -434,7 +407,6 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
         tellPhotos({ ...photos, [workspaceId]: { rows: { version, url } } });
       });
 
-    /** The photos of the workspaces the view lists now: each version neither held nor asked for fetched, and each no workspace lists at its version let go. */
     const photosListed = Effect.suspend(() => {
       if (!gate()) return Effect.void;
       const listed = new Map<string, string>();
@@ -476,16 +448,10 @@ function workspacePhotos({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
-/** The experiments the follow last answered on, by workspace, which a session's first answer sets; none before it. */
 interface ExperimentsAnswered {
   last: string | undefined;
 }
 
-/**
- * The experiments each of `workspaces` has on, as one value two answers are
- * compared by: a choice turned off reads as one never made, and who made it
- * when is left out, since neither moves what the service offers.
- */
 function experimentsOn(workspaces: readonly Workspace[]): string {
   const on = workspaces
     .map((each) => ({
@@ -500,15 +466,6 @@ function experimentsOn(workspaces: readonly Workspace[]): string {
   return JSON.stringify(on);
 }
 
-/**
- * The workspaces one answer of the follow lists, drawn: a list of none said
- * failed and broken off; otherwise taken whole, kept on disk, the
- * repository lists of each workspace whose GitHub installations moved asked
- * again, and the models asked again where the experiments on moved since the
- * follow last answered. Note that this compares with the last answer rather
- * than the view, because the view draws an experiment's write the moment it
- * is asked, before the service holds it and offers what it gates.
- */
 function workspacesAnswered(
   { dependencies }: WorkspacesReach,
   rows: WorkspaceRows,
@@ -518,7 +475,6 @@ function workspacesAnswered(
   return Effect.gen(function* () {
     const { tasks, kept } = dependencies;
 
-    // Note that a list of none is said before anything is drawn or let go, so the last good list and its kept content stay.
     if (workspaces.length === 0) {
       tasks.draw({ workspacesStatus: TASKS_READ.FAILED });
 
@@ -532,7 +488,6 @@ function workspacesAnswered(
       view.workspaces.map((each) => [each.id, JSON.stringify(each.githubInstallations ?? [])]),
     );
 
-    // Note that a workspace whose GitHub installations moved reaches other repositories now, so its list is asked again.
     const reinstalled = new Set(
       workspaces.flatMap((each) => {
         const was = installed.get(each.id);
@@ -546,9 +501,7 @@ function workspacesAnswered(
     const listed = new Set(workspaces.map((each) => each.id));
     const gone = new Set([...drawn].filter((id) => !listed.has(id)));
 
-    // Note that a workspace leaving the list lets go of all content kept, since what was read in it is no longer the account's to read.
     if (gone.size > 0) yield* kept.clear;
-    // A workspace another member deleted, or left the account out of, closes its task open here, as the act that leaves it does.
     const open = tasks.openTaskLeaving();
 
     if (open.workspaceId !== undefined && gone.has(open.workspaceId)) yield* open.close;
@@ -566,17 +519,6 @@ function workspacesAnswered(
   });
 }
 
-/**
- * Follows the account's workspaces over Realtime where nothing follows
- * them yet (`workspaces-follow.ts`), polled while Realtime fails them, and
- * draws each change as it lands, a teammate's and the browser's among
- * them. Note that there is no other read of them: a seal the service did
- * not answer, or a follow that stopped, is sealed again on
- * `FOLLOW_BACKOFF` while the gate stands open, and what was drawn stays meanwhile.
- * Every account holds its own workspace, which this read makes where none
- * stands, so a list of none is a failed read: said as failed, so each
- * surface shows its failure and reports it, and sealed again on the backoff.
- */
 function workspacesFollowed(
   reach: WorkspacesReach,
   rows: () => WorkspaceRows,
@@ -587,14 +529,12 @@ function workspacesFollowed(
   const { client, tasks } = dependencies;
 
   return Effect.gen(function* () {
-    // Note that a list that answered none is sealed again at once on Retry, rather than after the backoff.
     const failed = tasks.view().workspacesStatus === TASKS_READ.FAILED;
 
     if (tasks.view().workspacesStatus !== TASKS_READ.READY) {
       tasks.draw({ workspacesStatus: TASKS_READ.READING });
     }
 
-    // The account the follow starts for, which every seal names, so one under another's session is refused as signed out.
     const userId = dependencies.accountId();
 
     const seal = (poll: boolean, after?: string) =>
@@ -604,14 +544,12 @@ function workspacesFollowed(
             client.workspaces.liveRead(WORKSPACES_READ, { userId }, poll ? { after } : undefined),
           );
 
-    /** One seal followed until it stops, which fails it so the backoff seals it again. */
     const attempt = Effect.gen(function* () {
       const sealed = yield* seal(false);
 
       if ("failure" in sealed) return yield* Effect.fail(sealed.failure);
       const moves = workspacesMoves({ poll: (after) => seal(true, after) }, sealed);
 
-      // A follow gone mid-way was refused as signed out by a poll, which no read mends either.
       const gone = yield* Stream.runForEach(moves, (workspaces) =>
         workspacesAnswered(reach, rows(), experiments, workspaces),
       ).pipe(
@@ -622,7 +560,6 @@ function workspacesFollowed(
       return yield* Effect.fail(gone ? LIVE_SIGNED_OUT.failure : WORKSPACE_CALL_FAILURE.UNANSWERED);
     });
 
-    // A session that is no longer the account's is signed out, which no seal mends.
     const retried = attempt.pipe(
       Effect.retry({
         schedule: FOLLOW_BACKOFF,
@@ -635,19 +572,11 @@ function workspacesFollowed(
   });
 }
 
-/**
- * The account's workspaces in the sync engine's pool (`workspace-rows.ts`),
- * drawn on the view with every write standing over them, from a launch or a
- * sign-in until a sign-out closes their scope, so a rename still out for the
- * account signed out draws on nothing the next account sees; and their
- * follow, from the account gate opening until a sign-out.
- */
 function workspaceList(reach: WorkspacesReach) {
   return Effect.gen(function* () {
     const { dependencies } = reach;
     const { tasks } = dependencies;
     const photos = yield* workspacePhotos(reach);
-    /** The one follow of the account's workspaces, from the account gate opening, at a launch or a sign-in, until a sign-out. */
     const workspacesFollow = yield* FiberHandle.make<void>();
 
     const openWorkspaces = Effect.gen(function* () {
@@ -657,9 +586,13 @@ function workspaceList(reach: WorkspacesReach) {
         workspaceRows({
           pool: dependencies.pool,
           draw: (workspaces) =>
-            Effect.andThen(
-              Effect.sync(() => tasks.draw({ workspaces })),
-              photos.photosListed,
+            Effect.all(
+              [
+                Effect.sync(() => tasks.draw({ workspaces })),
+                dependencies.workspacesDrawn ?? Effect.void,
+                photos.photosListed,
+              ],
+              { discard: true },
             ),
         }),
       );
@@ -670,15 +603,9 @@ function workspaceList(reach: WorkspacesReach) {
     let list = yield* openWorkspaces;
     yield* Effect.addFinalizer(() => Scope.close(list.scope, Exit.void));
 
-    /** The experiments the follow last answered on, let go with the session so the next account's first answer asks nothing again. */
     const experiments: ExperimentsAnswered = { last: undefined };
     const followed = workspacesFollowed(reach, () => list.rows, experiments, workspacesFollow);
 
-    /**
-     * The workspaces stood again on the local database the gate just
-     * opened, since they first stood before it was, only where nothing has
-     * answered them since, and drawn as the service last answered them.
-     */
     const standOnLocal = Effect.gen(function* () {
       if (tasks.view().workspacesStatus === TASKS_READ.READY) return;
       yield* Scope.close(list.scope, Exit.void);
@@ -688,14 +615,11 @@ function workspaceList(reach: WorkspacesReach) {
     });
 
     return {
-      /** The session's workspaces, which a write is drawn and sent through. */
       rows: () => list.rows,
       followed,
       standOnLocal,
-      /** Each listed photo neither held nor asked for fetched again, such as one whose fetches gave out before the account could renew. */
       photosListed: photos.photosListed,
       photosReset: photos.reset,
-      /** The follow let go and the session's workspaces closed, a new session's opened in their place. */
       reset: Effect.gen(function* () {
         yield* FiberHandle.clear(workspacesFollow);
         experiments.last = undefined;
@@ -706,18 +630,6 @@ function workspaceList(reach: WorkspacesReach) {
   });
 }
 
-/**
- * Each workspace's people the windows draw, and the few drawn latest, told
- * on the app state every window draws (`LIVE_READ.WORKSPACE_MEMBERS`):
- * followed from the first window's hold, so a surface drawn again draws
- * them from where they stand, in the sync engine's pool, where a member
- * write is drawn over them until the read carries it
- * (`workspace-members-read.ts`). A workspace the account no longer
- * reaches is followed no longer, until every window lets it go and one
- * holds it anew. Its pending invitations an owner's or an admin's windows
- * draw are held on the same terms, built again as each expires
- * (`workspace-invitations-read.ts`), as `LIVE_READ.WORKSPACE_INVITATIONS`.
- */
 function workspacePeople(reach: WorkspacesReach) {
   return Effect.gen(function* () {
     const { dependencies, gate } = reach;
@@ -755,17 +667,9 @@ function workspacePeople(reach: WorkspacesReach) {
   });
 }
 
-/**
- * Each workspace's token repositories the windows draw, told on the app
- * state every window draws (`LIVE_READ.TOKEN_REPOSITORIES`): asked of the
- * service as a window first holds them, again as a window comes forward
- * and on Try again, and laid from each addition's or removal's own
- * answer, since nothing wakes them as a live read is woken.
- */
 function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesReach) {
   return Effect.gen(function* () {
     const { kernel, client, tasks } = dependencies;
-    /** The token repositories as the fetch last told them, which every addition or removal standing is drawn over as they are told. */
     let tokenRepositoriesFetched: AppTokenRepositories = NO_KEYS_HELD;
 
     const toldTokenRepositories = liveTold(
@@ -777,6 +681,13 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      kept: keptWorkspaceRead(
+        dependencies,
+        "tokenRepositories",
+        Schema.Array(workspaceTokenRepositorySchema),
+        (repositories: readonly WorkspaceTokenRepository[]) => repositories,
+        (kept): readonly WorkspaceTokenRepository[] => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -791,16 +702,10 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       },
     });
 
-    /**
-     * Each token repository added or removed, drawn over its workspace's
-     * list at once and kept until the service answers the list
-     * (`token-repository-writes.ts`).
-     */
     const tokenRepositoryWritten: TokenRepositoryWrites = yield* tokenRepositoryWrites({
       pool: dependencies.pool,
       fetched: () => tokenRepositoriesFetched,
       tell: Effect.sync(() => tellTokenRepositories()),
-      // Note that the workspace reaches other repositories once the service took the change, so its lists are woken with the answer, and only for the session it was asked in.
       answered: (workspaceId, repositories) =>
         Effect.andThen(
           tokenRepositories.answered(workspaceId, repositories),
@@ -808,7 +713,6 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
         ),
     });
 
-    /** A token repository added or removed, sent where the gate stands open. */
     const tokenRepositorySet = tokenRepositoryWritten.set<TasksWorkspaceTokenRepositoriesAnswer>(
       ({ workspaceId, repository, added }) =>
         gate()
@@ -842,30 +746,13 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
   });
 }
 
-/**
- * Each workspace's own integrations the windows draw, and the few drawn
- * latest, its Sentry installations and its Slack bot, told on the app state
- * every window draws (`LIVE_READ.WORKSPACE_INTEGRATIONS`): followed from
- * the first window's hold into the sync engine's pool, every write to them
- * drawn there the moment it is asked (`workspace-integrations-follow.ts`).
- * A workspace the account no longer reaches is followed no longer, until
- * every window lets it go and one holds it anew.
- *
- * The channels of each workspace's Slack team an owner's or an admin's
- * window lists, and the few listed latest, as Slack last listed them, are
- * told on the app state every window draws (`LIVE_READ.SLACK_CHANNELS`).
- * They are Slack's own, which no row carries, so the host asks for them
- * (`held-fetch.ts`): as a window holds them, as one comes forward, as the
- * workspace's bot is connected or disconnected, and on Try again; a
- * channel write lays the channels its answer carries. Each channel's
- * repository is the workspace's held integrations', so none is kept here,
- * and an ask that did not land keeps the channels last listed.
- */
 function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) {
   return Effect.gen(function* () {
     const { kernel, client } = dependencies;
 
     const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
+      // Note that the team's channels, private ones among them, are answered only to an owner or admin, a role a launch cannot confirm before the service answers, so none is kept.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -875,7 +762,6 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
           ? Effect.map(served(client.workspaces.slackBot(workspaceId)), (read) => {
               if (!read.ok) return Option.none();
 
-              // Note that a bot not connected is in no channel, and one whose channels Slack did not list keeps those it last listed.
               if (read.answer.team === undefined) return Option.some([]);
 
               return Option.fromNullishOr(read.answer.channels).pipe(
@@ -915,26 +801,20 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       pool: dependencies.pool,
       slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     return { slackChannels, integrations };
   });
 }
 
-/**
- * Whether the account's GitHub is connected, drawn on the view: read as the
- * gate opens, and again where the last read is older than its bound
- * (`GITHUB_READ_EVERY`). When it was last asked, none since a sign-out; and
- * the latest read started, which a sign-out and a disconnection also move
- * past, so a read that answers after either is dropped.
- */
 function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
   return Effect.gen(function* () {
     const { client, tasks } = dependencies;
     let githubAskedAt: number | undefined;
     let githubRead = 0;
 
-    /** Reads whether the account's GitHub is connected; a failed read keeps what it last read. */
     const readGithub = Effect.gen(function* () {
       githubRead += 1;
       const read = githubRead;
@@ -944,7 +824,6 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
       if (read === githubRead && !("failure" in status)) tasks.draw({ github: status });
     });
 
-    /** Reads the connection where none was asked for since a sign-out, or the last ask is older than its bound. */
     const readGithubWhenStale = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
 
@@ -954,12 +833,9 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
       if (!fresh) yield* readGithub;
     });
 
-    /** The read of GitHub's connection the gate opening starts beside the follows, so a sign-in waits on none of it. */
     const githubOpened = yield* FiberHandle.make<void>();
 
     const acts: Pick<HostActTable<typeof TASKS_ACTS>, "GITHUB_CONNECT" | "GITHUB_DISCONNECT"> = {
-      // The browser connects or disconnects GitHub, so the panel coming
-      // forward again reads the connection whatever the bound says.
       GITHUB_CONNECT: () =>
         Effect.gen(function* () {
           if (!gate()) return GITHUB_PAGE_UNANSWERED;
@@ -968,15 +844,11 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
 
           return "failure" in page ? GITHUB_PAGE_UNANSWERED : { url: page.url };
         }),
-      // The view takes the connection the service answers at once, so Settings
-      // reads disconnected without waiting for the next read of it. Note that
-      // GitHub as the last way to sign in is refused in words that say so.
       GITHUB_DISCONNECT: () =>
         Effect.gen(function* () {
           if (!gate()) return yield* new ActRefused({});
           const disconnected = yield* served(client.github.disconnect());
           githubAskedAt = undefined;
-          // Note that GitHub's standing as an integration is asked again before the answer, so the window draws it from the held read as the answer lands.
           yield* dependencies.githubMoved;
 
           if ("failure" in disconnected) {
@@ -987,8 +859,6 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
             );
           }
 
-          // Note that a read started before the answer is made stale, because
-          // the status it read may predate the unlink.
           githubRead += 1;
           tasks.draw({ github: disconnected });
         }),
@@ -1001,7 +871,6 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
       reset: Effect.gen(function* () {
         yield* FiberHandle.clear(githubOpened);
       }),
-      /** The reads asked so far let go, so the next is asked anew and none still out lands. */
       forgotten: Effect.sync(() => {
         githubAskedAt = undefined;
         githubRead += 1;
@@ -1010,7 +879,6 @@ function githubStanding({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
-/** The admin dashboard's asks. */
 function adminActs({
   dependencies,
   served,
@@ -1019,8 +887,6 @@ function adminActs({
   const { client } = dependencies;
 
   return {
-    // An admin read is answered to the caller as the service answered it and
-    // held nowhere, since it is other accounts' data, which no view keeps.
     ADMIN_READ: (read) =>
       gate() ? served(client.admin.read(read)) : Effect.succeed({ refused: ADMIN_UNANSWERED }),
     ADMIN_FAVORITE: (read) =>
@@ -1028,7 +894,6 @@ function adminActs({
   };
 }
 
-/** Every read and write a workspace's acts and held reads reach. */
 interface WorkspaceParts {
   readonly list: Effect.Success<ReturnType<typeof workspaceList>>;
   readonly people: Effect.Success<ReturnType<typeof workspacePeople>>;
@@ -1036,10 +901,6 @@ interface WorkspaceParts {
   readonly integrated: Effect.Success<ReturnType<typeof workspaceIntegrations>>;
 }
 
-/**
- * A workspace write's call carried to the service where the gate stands
- * open: the workspace as it then stands, or why it refused.
- */
 function workspaceWritten(
   { served, gate }: WorkspacesReach,
   call: Effect.Effect<WorkspaceCallResult<Workspace>, never, HttpClient.HttpClient>,
@@ -1058,11 +919,6 @@ function workspaceWritten(
   );
 }
 
-/**
- * A member write's call carried to the service where the gate stands open:
- * the members it answers, and what it says of each of `userIds`, or why it
- * refused.
- */
 function memberWritten(
   { served, gate }: WorkspacesReach,
   call: Effect.Effect<
@@ -1088,13 +944,6 @@ function memberWritten(
   );
 }
 
-/**
- * The workspace's own acts: one made, renamed, given a slug, an experiment,
- * or a photo, handed over, or left. Note that a rename, a slug, and an
- * experiment are drawn at once and kept until the follow moves them
- * (`workspace-rows.ts`), a slug another workspace holds refused and taken
- * back.
- */
 function workspaceRowActs(
   reach: WorkspacesReach,
   { list, people }: WorkspaceParts,
@@ -1112,7 +961,6 @@ function workspaceRowActs(
   const { dependencies, served, gate } = reach;
   const { client } = dependencies;
 
-  /** A workspace renamed, its name drawn at once and kept until the follow moves it. */
   const workspaceRenamed = workspaceWrite<
     TasksWorkspaceRenameParams & AskedOver,
     TasksWorkspaceAnswer
@@ -1126,7 +974,6 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
-  /** A workspace's slug changed, drawn at once and kept until the follow moves it; a slug another workspace holds is refused and taken back. */
   const workspaceSlugSet = workspaceWrite<
     TasksWorkspaceSlugSetParams & AskedOver,
     TasksWorkspaceAnswer
@@ -1140,13 +987,6 @@ function workspaceRowActs(
     unsent: WORKSPACE_UNANSWERED,
   });
 
-  /**
-   * One experiment turned on or off for everyone in a workspace, drawn at once
-   * as the member's own change, now, and kept until the follow moves the
-   * workspace; one the service refuses, as it refuses a member who is no
-   * admin, is taken back. Note that the drawn choices stay in the order the
-   * live row lists them, by key, so the row the follow carries reads the same.
-   */
   const workspaceExperimentSet = workspaceWrite<
     TasksWorkspaceExperimentSetParams & AskedOver,
     TasksWorkspaceAnswer
@@ -1193,31 +1033,21 @@ function workspaceRowActs(
           made.ok ? { workspace: made.answer } : { failure: made.failure },
         );
       }),
-    // A rename moves no task: its name is drawn at once, and the follow
-    // carries the same name a moment later.
     WORKSPACE_RENAME: declaredWrite(dependencies.pool, workspaceRenamed, {
       read: (rename: TasksWorkspaceRenameParams) =>
         Effect.succeed({ ...rename, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
-    // A slug moves no task either: links resolve by id, or by a former
-    // slug the workspace keeps, so it is drawn at once as a rename is.
     WORKSPACE_SLUG_SET: declaredWrite(dependencies.pool, workspaceSlugSet, {
       read: (slugSet: TasksWorkspaceSlugSetParams) =>
         Effect.succeed({ ...slugSet, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
-    // An experiment moves no task: the choice is drawn on its workspace at
-    // once, and the follow carries the same choice a moment later.
     WORKSPACE_EXPERIMENT_SET: declaredWrite(dependencies.pool, workspaceExperimentSet, {
       read: (set: TasksWorkspaceExperimentSetParams) =>
         Effect.succeed({ ...set, rows: list.rows() }),
       answered: workspaceAnswered("workspace"),
     }),
-    // A photo moves no task either, but it uploads, so its workspace is
-    // drawn once the service answers it, its photo's new version or none,
-    // and the photo at that version is fetched for the windows' tiles
-    // (`photosListed`).
     WORKSPACE_PHOTO_SET: ({ workspaceId, photo }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1228,11 +1058,6 @@ function workspaceRowActs(
 
         return written.answer;
       }),
-    // Note that a handover changes the account's own role in the workspace,
-    // which the view's workspaces carry and every owner's and admin's act is
-    // drawn from, and which the follow carries; it moves no task. The heir's
-    // role and the account's own are drawn from its answer until the
-    // people's read carries them.
     WORKSPACE_TRANSFER: ({ workspaceId, userId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1246,11 +1071,6 @@ function workspaceRowActs(
 
         return handedOver.answer;
       }),
-    // Note that a leave closes the open task where it is that workspace's, as
-    // a delete of it does, because the account can no longer read or write a
-    // task of a workspace it left; a refused leave closes nothing. The
-    // account is drawn gone from the workspace's people, which its read,
-    // ended as the account no longer reaches it, never takes back.
     WORKSPACE_LEAVE: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1269,10 +1089,6 @@ function workspaceRowActs(
           yield* people.membersReads.moved(workspaceId, [{ userId: readerId, gone: true }]);
         }
       }),
-    // Note that a delete closes the open task where it is that workspace's,
-    // as a leave does, because the task is deleted with it; a refused delete
-    // closes nothing. The workspace and its tasks leave the view over the
-    // follow, as every other member's window hears it.
     WORKSPACE_DELETE: ({ workspaceId, ifAlone }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1289,7 +1105,6 @@ function workspaceRowActs(
   };
 }
 
-/** A workspace's people's acts: a member's role changed or removed, and an invitation made or canceled. */
 function workspacePeopleActs(
   reach: WorkspacesReach,
   { people }: WorkspaceParts,
@@ -1304,7 +1119,6 @@ function workspacePeopleActs(
   const { client } = dependencies;
   const { membersReads, invitationsReads } = people;
 
-  /** A member's role changed, drawn on their row at once, kept until the people's read carries it. */
   const memberRoleChanged = membersReads.write<
     TasksWorkspaceMemberRoleParams,
     TasksWorkspaceMembersAnswer
@@ -1315,7 +1129,6 @@ function workspacePeopleActs(
       memberWritten(reach, client.workspaces.changeRole(workspaceId, userId, role), [userId]),
   });
 
-  /** A member removed, drawn gone at once, kept until the people's read no longer carries them. */
   const memberRemoved = membersReads.write<
     TasksWorkspaceMemberRemoveParams,
     TasksWorkspaceMembersAnswer
@@ -1326,11 +1139,6 @@ function workspacePeopleActs(
       memberWritten(reach, client.workspaces.removeMember(workspaceId, userId), [userId]),
   });
 
-  /**
-   * An invitation canceled, drawn gone at once, kept until the invitations'
-   * read no longer carries it. Note that the list it answers is never laid
-   * whole, since the read alone says what stands.
-   */
   const invitationCanceled = invitationsReads.cancel<TasksWorkspaceInvitationsAnswer>(
     ({ workspaceId, invitationId }) =>
       gate()
@@ -1346,35 +1154,58 @@ function workspacePeopleActs(
         : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
   );
 
+  const invited = invitationsReads.invite<
+    { readonly invitation: WorkspaceInvitation } | { readonly failure: WorkspaceCallFailure }
+  >(({ workspaceId, email, role }) =>
+    gate()
+      ? Effect.map(served(client.workspaces.invite(workspaceId, email, role)), (made) =>
+          made.ok
+            ? { answer: { invitation: made.answer }, made: made.answer }
+            : { refused: { failure: made.failure } },
+        )
+      : Effect.succeed({ refused: WORKSPACE_UNANSWERED }),
+  );
+
+  // Note that the pending invitation is drawn under an id minted as it is asked, and the instant it was asked, which its expiry is drawn from.
+  const invitedAtOnce = declaredWrite(dependencies.pool, invited, {
+    read: (invite: TasksWorkspaceInviteParams) =>
+      Effect.sync(() => ({
+        ...invite,
+        drawnId: dependencies.kernel.createId(),
+        askedAt: dependencies.kernel.now(),
+      })),
+    answered: workspaceAnswered("invitation"),
+  });
+
   return {
     WORKSPACE_MEMBER_REMOVE: declaredWrite(dependencies.pool, memberRemoved, {
       answered: workspaceAnswered("members"),
     }),
-    // A role changed moves no task; the people's read carries it, as a
-    // removal's, drawn at once until then.
     WORKSPACE_MEMBER_ROLE: declaredWrite(dependencies.pool, memberRoleChanged, {
       answered: workspaceAnswered("members"),
     }),
-    // An invitation made or canceled moves no workspace or task, so nothing
-    // else is read with it; the invitations' read carries it, an invitation
-    // made drawn from its answer until then where a window holds them.
-    WORKSPACE_INVITE: ({ workspaceId, email, role }) =>
-      Effect.gen(function* () {
-        if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
-        const made = yield* served(client.workspaces.invite(workspaceId, email, role));
+    WORKSPACE_INVITE: (invite) =>
+      Effect.suspend(() =>
+        instantIn(dependencies, invite.workspaceId)
+          ? invitedAtOnce(invite)
+          : Effect.gen(function* () {
+              const { workspaceId, email, role } = invite;
 
-        if (!made.ok) return yield* workspaceRefused(made.failure);
-        yield* invitationsReads.made(workspaceId, made.answer);
+              if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
+              const made = yield* served(client.workspaces.invite(workspaceId, email, role));
 
-        return made.answer;
-      }),
+              if (!made.ok) return yield* workspaceRefused(made.failure);
+              yield* invitationsReads.made(workspaceId, made.answer);
+
+              return made.answer;
+            }),
+      ),
     WORKSPACE_INVITATION_CANCEL: declaredWrite(dependencies.pool, invitationCanceled, {
       answered: workspaceAnswered("invitations"),
     }),
   };
 }
 
-/** A workspace's connections' acts: GitHub's organization, Sentry, and the Slack bot. */
 function workspaceConnectionActs(
   { dependencies, served, gate }: WorkspacesReach,
   { integrated }: WorkspaceParts,
@@ -1391,9 +1222,6 @@ function workspaceConnectionActs(
   const { client } = dependencies;
 
   return {
-    // The install address is answered to the procedure that opens it and
-    // held nowhere: the connection lands in the browser, and the follow
-    // carries the organization.
     WORKSPACE_GITHUB_CONNECT: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1410,8 +1238,6 @@ function workspaceConnectionActs(
 
         if (!disconnected.ok) return yield* workspaceRefused(disconnected.failure);
       }),
-    // Sentry's install address is answered to the procedure that opens it
-    // and held nowhere: the install lands in the browser.
     WORKSPACE_SENTRY_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1439,15 +1265,11 @@ function workspaceConnectionActs(
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
         const connected = yield* served(client.workspaces.slackBotConnect(workspaceId));
 
-        // Note that the bot's row is known only once Slack named its team, so the answer waits for the held read to carry it, and the window draws the team as the answer lands.
         if (connected.ok)
           yield* integrated.integrations.confirmed(workspaceId, connected.answer.txid);
 
         return yield* workspaceAnswered("slackBot")(slackBotAnswered(slackBotOf(connected)));
       }),
-    // Slack's authorize address is answered to the procedure that opens it
-    // and held nowhere: the install lands in the browser, and the held read
-    // of the workspace's integrations carries the team once it does.
     WORKSPACE_SLACK_BOT_INSTALL: ({ workspaceId }) =>
       Effect.gen(function* () {
         if (!gate()) return yield* workspaceRefused(WORKSPACE_UNANSWERED.failure);
@@ -1469,7 +1291,6 @@ function workspaceConnectionActs(
   };
 }
 
-/** A workspace's settings' acts: the Slack bot's notifications, repository, and channels, and a token repository added or removed. */
 function workspaceSettingActs(
   { dependencies, served, gate }: WorkspacesReach,
   { integrated, tokens }: WorkspaceParts,
@@ -1484,7 +1305,6 @@ function workspaceSettingActs(
   const { slackChannels } = integrated;
 
   return {
-    // Note that the switch lives on the account's preferences row, so it is drawn over that row at once, whichever workspace's Settings turned it.
     WORKSPACE_SLACK_BOT_NOTIFICATIONS: declaredWrite(
       dependencies.pool,
       slackNotificationsWritten(
@@ -1510,7 +1330,6 @@ function workspaceSettingActs(
       ),
       { answered: workspaceAnswered("slackBot") },
     ),
-    // Note that whether the bot is in a channel is Slack's own, so the channels a write's answer carries are laid on the held list, and asked again where it carries none.
     WORKSPACE_SLACK_BOT_CHANNEL: declaredWrite(
       dependencies.pool,
       slackBotChannel(
@@ -1529,8 +1348,6 @@ function workspaceSettingActs(
       ),
       { answered: workspaceAnswered("slackBot") },
     ),
-    // An addition is drawn as the reader's own, newest first and removable,
-    // until the service answers the list as it then stands.
     WORKSPACE_TOKEN_REPOSITORY_SET: declaredWrite(dependencies.pool, tokens.tokenRepositorySet, {
       read: (set: TasksWorkspaceTokenRepositorySetParams) =>
         Effect.map(Clock.currentTimeMillis, (addedAt) => ({
@@ -1544,7 +1361,6 @@ function workspaceSettingActs(
   };
 }
 
-/** A workspace call asked where the gate stands open, answering its answer or refused for why not, with what failed beneath it (`workspaceRefused`). */
 function workspaceAsked<Answer>(
   { served, gate }: WorkspacesReach,
   call: Effect.Effect<WorkspaceCallResult<Answer>, never, HttpClient.HttpClient>,
@@ -1559,7 +1375,6 @@ function workspaceAsked<Answer>(
   });
 }
 
-/** A workspace's environment's acts: its variables listed, one put, several saved, or one deleted. */
 function workspaceEnvironmentActs(
   reach: WorkspacesReach,
 ): Pick<
@@ -1571,9 +1386,6 @@ function workspaceEnvironmentActs(
 > {
   const { client } = reach.dependencies;
 
-  // Note that the environment is asked of the service on each act and held
-  // nowhere here, because a config's value is in its answers and Settings
-  // reads the variables again after each write.
   return {
     WORKSPACE_ENVIRONMENT_LIST: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.environment(workspaceId)),
@@ -1586,20 +1398,17 @@ function workspaceEnvironmentActs(
   };
 }
 
-/** A workspace's machines' act: its members' machines read, or one member's. */
 function workspaceMachinesActs(
   reach: WorkspacesReach,
 ): Pick<HostActTable<typeof WORKSPACE_ACTS>, "WORKSPACE_MACHINES_READ"> {
   const { client } = reach.dependencies;
 
-  // Note that the machines are asked of the service on each act and held nowhere here, since a place drawing them reads them again as it opens.
   return {
     WORKSPACE_MACHINES_READ: ({ workspaceId, userId }) =>
       workspaceAsked(reach, client.workspaces.machines(workspaceId, userId)),
   };
 }
 
-/** A workspace's cloud sandbox setup's acts: read, and its install script, a repository's setup script, or a repository's run actions saved. */
 function workspaceSandboxSetupActs(
   reach: WorkspacesReach,
 ): Pick<
@@ -1611,8 +1420,6 @@ function workspaceSandboxSetupActs(
 > {
   const { client } = reach.dependencies;
 
-  // Note that the setup is asked of the service on each act and held nowhere
-  // here, because Settings reads it as it opens and lays each save's answer.
   return {
     WORKSPACE_SANDBOX_SETUP_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSetup(workspaceId)),
@@ -1625,7 +1432,6 @@ function workspaceSandboxSetupActs(
   };
 }
 
-/** A workspace's cloud sandbox size's acts: read, and chosen by an owner or admin. */
 function workspaceSandboxSizeActs(
   reach: WorkspacesReach,
 ): Pick<
@@ -1634,8 +1440,6 @@ function workspaceSandboxSizeActs(
 > {
   const { client } = reach.dependencies;
 
-  // Note that the size is asked of the service on each act and held nowhere
-  // here, because Settings reads it as it opens and lays each choice's answer.
   return {
     WORKSPACE_SANDBOX_SIZE_READ: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.sandboxSize(workspaceId)),
@@ -1644,7 +1448,6 @@ function workspaceSandboxSizeActs(
   };
 }
 
-/** A workspace's billing's acts: read as Settings opens it, and the Stripe pages that set it up and manage it, whose addresses are answered to the procedures that open them. */
 function workspaceBillingActs(
   reach: WorkspacesReach,
 ): Pick<
@@ -1653,7 +1456,6 @@ function workspaceBillingActs(
 > {
   const { client } = reach.dependencies;
 
-  // Note that nothing of billing is held here, because the status is asked on each open and an address opens once.
   return {
     WORKSPACE_BILLING_STATUS: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingStatus(workspaceId)),
@@ -1664,7 +1466,6 @@ function workspaceBillingActs(
   };
 }
 
-/** The per-workspace reads the windows hold (`WORKSPACE_FOLLOWS`), each by the workspace its key names. */
 function workspaceFollowActs({
   people,
   tokens,
@@ -1675,27 +1476,22 @@ function workspaceFollowActs({
   const { tokenRepositories } = tokens;
 
   return {
-    // A workspace's people.
     WORKSPACE_MEMBERS_FOLLOW: {
       hold: ({ workspaceId }) => membersReads.held.hold(workspaceId),
       retry: ({ workspaceId }) => membersReads.held.retry(workspaceId),
     },
-    // A workspace's invitations, held for an owner's or an admin's window while it draws them, as its people are.
     WORKSPACE_INVITATIONS_FOLLOW: {
       hold: ({ workspaceId }) => invitationsReads.held.hold(workspaceId),
       retry: ({ workspaceId }) => invitationsReads.held.retry(workspaceId),
     },
-    // A workspace's own integrations.
     WORKSPACE_INTEGRATIONS_FOLLOW: {
       hold: ({ workspaceId }) => integrations.hold(workspaceId),
       retry: ({ workspaceId }) => integrations.retry(workspaceId),
     },
-    // A workspace's Slack channels, held for an owner's or an admin's windows while they list them, on the terms its integrations are held.
     WORKSPACE_SLACK_CHANNELS_FOLLOW: {
       hold: ({ workspaceId }) => slackChannels.hold(workspaceId),
       retry: ({ workspaceId }) => slackChannels.retry(workspaceId),
     },
-    // A workspace's token repositories; each change's own answer is laid there too.
     WORKSPACE_TOKEN_REPOSITORIES_FOLLOW: {
       hold: ({ workspaceId }) => tokenRepositories.hold(workspaceId),
       retry: ({ workspaceId }) => tokenRepositories.retry(workspaceId),
@@ -1703,13 +1499,6 @@ function workspaceFollowActs({
   };
 }
 
-/**
- * The workspaces, GitHub's connection, and the admin dashboard, as one
- * concern beside the tasks: the workspaces followed from the account gate
- * opening, whether or not a window shows them, and each per-workspace read
- * from a window's first hold. Behind a closed account gate, or on a run that
- * sends nothing, nothing is read.
- */
 export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspaces")(function* (
   dependencies: WorkspacesDependencies,
 ): Effect.fn.Return<WorkspacesComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -1731,17 +1520,11 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const parts: WorkspaceParts = { list, people, tokens, integrated };
 
   const methods: HostMethodTable = {
-    // The panel coming forward, which may follow GitHub connected in the
-    // browser, reads the connection no oftener than the bound allows; the
-    // workspaces are followed and need no read. It is also the host's one
-    // word that a window came forward, which every read asked again on
-    // focus hears (`window-focus.ts`).
     [GATEWAY_METHOD.WORKSPACES_REFRESH]: () =>
       Effect.gen(function* () {
         yield* dependencies.focus.raise;
 
         if (!gate()) return {};
-        // Note that coming forward asks again for a photo whose fetches gave out, as on a launch in the background, where the account could not renew.
         yield* list.photosListed;
         yield* github.readGithubWhenStale;
 
@@ -1765,10 +1548,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       ...workspaceFollowActs(parts),
     },
     methods,
-    // The gate opening follows the account's workspaces, so they load after
-    // a launch or a sign-in with no window asking; GitHub's connection is
-    // read beside them where the last read is stale.
-    // Note that the kept workspaces, people and invitations are laid first, as small reads of the local database, so the switcher, Settings and Search draw them before the task list's far larger stand holds the gate.
     laid: Effect.gen(function* () {
       yield* people.membersReads.held.open;
       yield* people.invitationsReads.held.open;
@@ -1784,14 +1563,11 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* list.followed;
       yield* github.opened;
     }),
-    // Note that a refresh asks again for a photo whose fetches gave out, since the workspaces may not move again for the whole session.
     refreshed: Effect.all([list.followed, list.photosListed, github.readGithubWhenStale], {
       discard: true,
     }),
     reset: Effect.gen(function* () {
-      // Note that the session's token repository writes are let go first, so none still out lays its answer while the rest of the reset runs.
       yield* tokens.tokenRepositoryWritten.letGo;
-      // Note that the windows' holds on people, token repositories, and invitations stand through a sign-out, so a session signing in follows them anew (`open`).
       yield* people.membersReads.held.end;
       yield* people.invitationsReads.held.end;
       yield* list.photosReset;
@@ -1802,7 +1578,6 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* github.reset;
       yield* github.forgotten;
     }),
-    // Every read of the workspaces is an ask's, or a held read's, which stands in the composer's own scope.
     lifetime: Effect.void,
   };
 });

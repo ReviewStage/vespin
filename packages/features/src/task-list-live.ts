@@ -1182,19 +1182,6 @@ export function taskPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly Tas
 }
 
 /**
- * The pull request of every agent whose row keeps one,
- * the archived among them, as the service last read it on GitHub: what a
- * plan's or an agent's tabs offer each agent's Changes by.
- */
-export function agentPullRequestsOfLiveRows(rows: TaskListLiveRows): readonly ListedPullRequest[] {
-  return rows.agents.flatMap((row) => {
-    const pullRequest = agentPullRequestOf(row);
-
-    return pullRequest === undefined ? [] : [pullRequest];
-  });
-}
-
-/**
  * The plan list as the held read answers it with every archived agent
  * included, as the live rows stand at `now`: the plans newest started
  * first, each with its agents in brief.

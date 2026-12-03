@@ -17,7 +17,7 @@ const CALLEE_PACKAGES: ReadonlySet<string> = new Set(["service"]);
 const PACKAGE_SOURCE_DIRECTORY = "src";
 const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set(["node_modules", "dist"]);
 
-export const PATHS_MODULE = posix.join("packages", "features", "src", "service-paths.ts");
+const PATHS_MODULE = posix.join("packages", "features", "src", "service-paths.ts");
 
 const SOURCE_KIND = {
   TYPESCRIPT: "typescript",

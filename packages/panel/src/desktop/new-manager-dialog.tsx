@@ -1,31 +1,3 @@
-/**
- * new-manager-dialog.tsx -- New Manager: the card the Managers head's + opens, which makes a Manager and opens its page.
- *
- * A Manager is an agent of kind `manager` on no task that its workspace
- * shares (`manager-wire.ts`). The card asks its name, kept as typed, since
- * no generated title ever replaces a Manager's; its Face, a well hanging the app's icon
- * picker over every face (`ManagerFaceWell`), none picked until a press, so
- * the service picks one no other Manager of the workspace wears unless the
- * member picks one, which then stands whoever else wears it; its Machine, where it runs, New task's
- * Runs on chip on the member's last pick (`runs-on.tsx`); and its model and effort, the
- * agent box's model chip on the account's default until one is picked; and
- * its Instructions, folded away until opened, which its every turn carries,
- * none where they are left empty. The Manager introduces itself on its
- * first turn, and asks no repositories, since every Manager works in its
- * workspace's. Create
- * makes it in the sidebar's workspace (`AGENTS_CREATE_MANAGER`), which the
- * live task list then carries to the Managers list, and opens the new Manager's page; a refusal stands
- * in the card saying why, with what was picked kept for another try, under
- * the same key until a field changes or the place it runs on moves, when
- * the request takes a new one.
- * After that only its model and effort change, from its own box. Where the
- * member's last pick is a device, Create waits on a read of the member's
- * devices made since the card opened (`useDevicesRead`), as New task's
- * Start does, since a Create before it would name none. A Manager's
- * Settings changes it afterwards, row by row, in New Manager's order
- * (`manager-settings-dialog.tsx`).
- */
-
 import { managerCreateRefusalWords, startFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
 import { AGENT_BOUNDS, type AgentRuntime } from "@repo/features/agent-wire";
@@ -76,21 +48,16 @@ import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
 import { type FormDialog, useFormDialog } from "./use-form-dialog.js";
 
-/** The card's title, and what its + is named. */
 export const NEW_MANAGER = "New Manager";
 
-/** No device, before the member's devices are read. */
 const NO_DEVICES: readonly never[] = [];
 
-/** What the card says where Create is pressed with no name. */
 const NAME_ASKED = "Name the Manager.";
 
-/** What a refused Create says, by why: a Start's words, but for the refusals a Manager's Create means otherwise. */
 function createFailureWords(failure: AgentCallFailure): string {
   return managerCreateRefusalWords(failure) ?? startFailureWords(failure);
 }
 
-/** Whether two places are one: the cloud, or the same device. */
 function sameRunsOn(one: TaskRunsOnRequest, other: TaskRunsOnRequest): boolean {
   return (
     one.machine === other.machine &&
@@ -103,44 +70,33 @@ function refused(reason: string): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-/** What the card is titled and what its act says. */
 const CARD_WORDS = {
   title: NEW_MANAGER,
   verb: "Create Manager",
   running: "Creating Manager",
 } as const;
 
-/** What the Face row says in New Manager while no face is picked, where the service picks one. */
 const FACE_PICKED_FOR_YOU =
   "One no other Manager here wears is picked for you, unless you choose one.";
 
-/** What the folded Instructions field says: its fold's line, its name, and what it holds while empty. */
 const INSTRUCTIONS_WORDS = {
   SUMMARY: "Instructions (optional)",
   LABEL: "Instructions",
   PLACEHOLDER: "What it owns, how it works, who to ask…",
 } as const;
 
-/** What a Manager's card draws its Model row from: the choice standing, how it changes, and the catalog it is picked from. */
 export interface ManagerCardModel {
   readonly choice: ModelChoice | undefined;
   readonly choose: (next: ModelChoice) => void;
-  /** The harness the Manager runs on, which narrows the models offered; none before it is made. */
   readonly runtime: AgentRuntime | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly modelsFailed: boolean;
   readonly readModels: () => void;
-  /** The account's default model's read, which the choice stands on until one is read; none where the choice is the Manager's own. */
   readonly defaultRead?:
     | { readonly failed: boolean; readonly retry: () => Promise<void> }
     | undefined;
 }
 
-/**
- * New Manager's card: its Name, its Face, its Machine,
- * and its Model, in that order, the order a Manager's Settings lists them
- * in too, so a field added to a Manager slots in at the same place in both.
- */
 function ManagerCard({
   form,
   field,
@@ -153,7 +109,6 @@ function ManagerCard({
   form: FormDialog;
   field: React.RefObject<HTMLInputElement | null>;
   name: { readonly value: string; readonly onChange: (next: string) => void };
-  /** The face standing, none until a pick at New Manager, and how a pick changes it. */
   face: {
     readonly value: ManagerFace | undefined;
     readonly onChange: (next: ManagerFace) => void;
@@ -164,7 +119,6 @@ function ManagerCard({
     readonly onChoose: (deviceId: string | undefined) => void;
   };
   model: ManagerCardModel;
-  /** The instructions typed, empty for none, and how typing changes them. */
   instructions: { readonly value: string; readonly onChange: (next: string) => void };
 }): React.JSX.Element {
   const words = CARD_WORDS;
@@ -282,19 +236,16 @@ function ManagerCard({
   );
 }
 
-/** New Manager: the press that opens the card, and the card. */
 export interface NewManagerAsk {
   readonly ask: () => void;
   readonly dialog: React.JSX.Element;
 }
 
-/** The New Manager card for the sidebar's workspace, opening the Manager made through `onOpen`. */
 export function useNewManagerDialog({
   tasks,
   onOpen,
 }: {
   tasks: Pick<TasksControl, "newTask" | "workspace" | "signedIn">;
-  /** Opens a Manager's page by its agent's id. */
   onOpen: (agentId: string) => void;
 }): NewManagerAsk {
   const { newTask } = tasks;
@@ -305,9 +256,7 @@ export function useNewManagerDialog({
   const [instructions, setInstructions] = useState("");
 
   const field = useRef<HTMLInputElement | null>(null);
-  // Note that one key stands for each request, so a Create sent again unchanged after no answer makes one Manager.
   const key = useRef(crypto.randomUUID());
-  // Where the last Create under `key` ran, so a place that moved with no field changed, a device leaving the list, takes a new key too.
   const sentOn = useRef<TaskRunsOnRequest | undefined>(undefined);
 
   const drawnDefault = useAgentDefault();
@@ -315,13 +264,10 @@ export function useNewManagerDialog({
   const devices = newTask.devices ?? NO_DEVICES;
   const runsOnPick = useNewTaskRunsOn(devices);
   const { device, choose: chooseDevice } = runsOnPick;
-  // Note that the card stays mounted between openings, so each waits on a devices' read made since it opened.
   const [openedOn, setOpenedOn] = useState<number | undefined>(undefined);
   const { modelsRead } = useNewTaskShown();
   const devicesRead = useDevicesRead(modelsRead, runsOnPick.onDevice, openedOn);
-  // Note that Create waits on the account's last pick too, since it may name a device.
   const devicesUnread = devicesRead.unread || runsOnPick.unread;
-  // Note that a model nothing of the account's pays for runs all the same on a picked device that runs its harness, on the device's own sign-in.
   const geminiOn = useWorkspaceExperiment(workspaceId, EXPERIMENT.GEMINI);
 
   const models = useMemo(
@@ -355,9 +301,7 @@ export function useNewManagerDialog({
         runsOn,
         model: choice.model,
         effort: choice.effort,
-        // Note that a face is sent only once picked, so one left alone is the service's pick.
         ...(face === undefined ? undefined : { face }),
-        // Note that instructions are sent only once typed, so a Manager made without them keeps none.
         ...(instructions.trim() === "" ? undefined : { instructions: instructions.trim() }),
       });
 
@@ -385,9 +329,6 @@ export function useNewManagerDialog({
 
   const form = useFormDialog(confirm, valid);
 
-  // Note that a change is a new request under a key of its own, so a retry after an edit never answers
-  // the Manager an earlier, unanswered Create made; and that a refusal alone holds the card up, so a
-  // change asks the question again rather than clearing it.
   const changed = () => {
     key.current = crypto.randomUUID();
     sentOn.current = undefined;
@@ -452,7 +393,6 @@ export function useNewManagerDialog({
       setPicked(undefined);
       setFace(undefined);
       setInstructions("");
-      // Note that the devices and the catalog are read as the card opens, so Machine and Model list them as they stand.
       newTask.readModels();
       confirm.ask();
     },

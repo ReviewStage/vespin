@@ -316,6 +316,7 @@ import {
   useTaskReadOnOpen,
   useTaskRowWrites,
   useTasksListing,
+  useTasksListKept,
   useTasksReadStatus,
   useTasksWorkspace,
   useTaskWrites,
@@ -1320,6 +1321,7 @@ function GroupSection({
 function notRead(
   read: TasksView["listStatus"],
   onRefresh: () => Promise<void>,
+  kept = false,
 ): ReactElement | undefined {
   if (read === TASKS_READ.READY) return undefined;
 
@@ -1339,6 +1341,9 @@ function notRead(
       />
     );
   }
+
+  // Note that a list the phone kept is still being drawn, a moment at launch, so the list stands empty rather than saying it reads.
+  if (kept) return undefined;
 
   return <EmptyState title={READING_TASKS} symbol={GLYPH.TASK} loading />;
 }
@@ -1388,6 +1393,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const { tree } = listing;
   const status = useTasksReadStatus();
   const read = useWholeListRead() ? status : TASKS_READ.READING;
+  const kept = useTasksListKept();
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, !treeEmpty(tree));
   const found = listing.found;
 
@@ -1425,7 +1431,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
     );
   }
 
-  const unread = treeEmpty(tree) ? notRead(read, onRefresh) : undefined;
+  const unread = treeEmpty(tree) ? notRead(read, onRefresh, kept) : undefined;
 
   if (unread !== undefined) return unread;
 
@@ -2553,6 +2559,8 @@ export function TaskAgentRow({
               number: pullRequest.number,
               state: pullRequest.state,
               queued: pullRequest.queued,
+              additions: pullRequest.additions,
+              deletions: pullRequest.deletions,
               onPress: () => {
                 const named = pullRequestAddressOf(pullRequest.url);
 
@@ -2927,13 +2935,11 @@ function repliesWords(count: number): string | undefined {
 
 export function CommentRow({
   thread,
-  now,
   agents,
   pictureOf,
   onSettle,
 }: {
   readonly thread: DescriptionCommentThread;
-  readonly now: number;
   readonly agents: ReadonlyMap<string, CommentAgent>;
   readonly pictureOf: PictureOf;
   readonly onSettle: ((thread: DescriptionCommentThread) => void) | undefined;
@@ -2953,7 +2959,6 @@ export function CommentRow({
         .join(LINE_PART)}
       done={!open}
       at={thread.updatedAt}
-      now={now}
       trailingActions={
         onSettle === undefined
           ? []
@@ -2979,7 +2984,6 @@ function OverviewComments({
 }) {
   const taskId = overview.task.id;
   const threads = heldValue(comments) ?? NO_COMMENTS;
-  const now = useMinute();
   const pictureOf = useMemberPictures();
   const retry = useTaskCommentsRetry(taskId);
   const settle = useCommentSettle(taskId);
@@ -3019,7 +3023,6 @@ function OverviewComments({
         {(thread) => (
           <CommentRow
             thread={thread}
-            now={now}
             agents={agents}
             pictureOf={pictureOf}
             onSettle={comments.standing === HELD_STANDING.KEPT ? undefined : settle}

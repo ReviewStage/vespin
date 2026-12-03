@@ -266,7 +266,7 @@ export const startBoot = Effect.fn("web/startBoot")(function* (
  * waiting for Retry. Answers whether it is held; where not, nothing is begun
  * and the words open its session as any do.
  */
-export const managerFirstBootHeld = Effect.fn("web/managerFirstBootHeld")(function* (
+const managerFirstBootHeld = Effect.fn("web/managerFirstBootHeld")(function* (
   sessions: AgentSessions,
   agent: Agent,
   first: ManagerFirstLine,

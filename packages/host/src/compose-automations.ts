@@ -28,7 +28,9 @@ import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   declaredWrite,
   type EntityPool,
+  ephemeral,
   type FieldChange,
+  NOT_KEPT,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
@@ -50,7 +52,7 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
@@ -342,6 +344,7 @@ export function composeAutomations(
 
     const slices: Held["slices"] = yield* Effect.all({
       [AUTOMATION_FOLLOW.WORKSPACE]: heldSlice<typeof LIVE_READ.AUTOMATIONS, string>({
+        kept: ephemeral(NOT_KEPT.POOL),
         empty: NO_KEYS_HELD,
         path: (workspaceId) => [workspaceId],
         gate,
@@ -354,7 +357,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
-        kept: dependencies.held === undefined ? undefined : keptRuns(dependencies.held),
+        kept: dependencies.held === undefined ? NOT_STORED : keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -367,7 +370,7 @@ export function composeAutomations(
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
         kept:
           dependencies.held === undefined
-            ? undefined
+            ? NOT_STORED
             : keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });

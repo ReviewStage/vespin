@@ -27,10 +27,12 @@ import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { sendAct } from "../act.js";
+import { actMutation } from "../act-mutations.js";
 import { sameAnswer, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
 import { confirmFailure } from "../failure-report.js";
 import { useInvitees, useSignedIn } from "../invitees.js";
+import { DRAWN_AT_ONCE, useInstantWorkspaceWrites, useRefusalToast } from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
 /**
@@ -43,7 +45,9 @@ import { replayMaskedError } from "./marks.js";
  * invited in turn, one act at a time; one refused stops the run there, the
  * card saying why with that address and those after it left in the field
  * for another try, the ones before it already invited and listed under the
- * members. The role is
+ * members. Under Instant surfaces the card goes at once instead: each
+ * address is drawn pending in the list as it is asked, and one refused, its
+ * row taken back, is said in a toast. The role is
  * chosen from a list that says what each one may do, Member first, as most
  * workspace tools offer it. Every reader sees both roles: only the owner
  * invites an admin, so an admin's card shows Admin stepped back with why
@@ -87,6 +91,22 @@ export function useInviteDialog({
   const invitees = useInvitees(useSignedIn()?.email);
   const [role, setRole] = useState<WorkspaceInvitation["role"]>(INVITATION_ROLE.MEMBER);
   const field = useRef<HTMLInputElement | null>(null);
+  const instant = useInstantWorkspaceWrites(workspaceId);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.WORKSPACE_INVITE);
+  const { mutateAsync: inviteAtOnce } = useMutation(actMutation(ACT_KIND.WORKSPACE_INVITE));
+
+  // Note that each address is drawn pending in the list by the host as it is asked, so the card goes at once and an invite refused, its row taken back, is said in a toast.
+  const invitedAtOnce = (asked: readonly string[]): Promise<ActionResult> => {
+    for (const email of asked) {
+      void inviteAtOnce({
+        workspaceId,
+        email,
+        role: owner ? role : INVITATION_ROLE.MEMBER,
+      }).catch((refusal: Error) => refusalToast(refused(refusal.message)));
+    }
+
+    return Promise.resolve(DRAWN_AT_ONCE);
+  };
 
   // Note that the run reads the addresses it was asked with, one invite
   // after another through the port, and leaves in the field only those it
@@ -94,27 +114,29 @@ export function useInviteDialog({
   const inviting = useMutation({
     mutationKey: [ACT_KIND.WORKSPACE_INVITE, workspaceId],
     mutationFn: (asked: readonly string[]): Promise<ActionResult> =>
-      asked.reduce<Promise<ActionResult>>(
-        (before, email, index) =>
-          before.then((result) =>
-            result.status !== ACTION_RESULT_STATUS.ACCEPTED
-              ? result
-              : sendAct(ACT_KIND.WORKSPACE_INVITE, {
-                  workspaceId,
-                  email,
-                  // Note that a reader no longer the owner invites a member, whatever the bar last held.
-                  role: owner ? role : INVITATION_ROLE.MEMBER,
-                }).then(
-                  () => result,
-                  (refusal: Error) => {
-                    invitees.keep(asked.slice(index));
+      instant
+        ? invitedAtOnce(asked)
+        : asked.reduce<Promise<ActionResult>>(
+            (before, email, index) =>
+              before.then((result) =>
+                result.status !== ACTION_RESULT_STATUS.ACCEPTED
+                  ? result
+                  : sendAct(ACT_KIND.WORKSPACE_INVITE, {
+                      workspaceId,
+                      email,
+                      // Note that a reader no longer the owner invites a member, whatever the bar last held.
+                      role: owner ? role : INVITATION_ROLE.MEMBER,
+                    }).then(
+                      () => result,
+                      (refusal: Error) => {
+                        invitees.keep(asked.slice(index));
 
-                    return refused(refusal.message);
-                  },
-                ),
+                        return refused(refusal.message);
+                      },
+                    ),
+              ),
+            Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
           ),
-        Promise.resolve({ status: ACTION_RESULT_STATUS.ACCEPTED }),
-      ),
   });
 
   // Note that a second press joins the run under way rather than starting

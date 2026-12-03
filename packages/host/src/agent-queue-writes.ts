@@ -23,7 +23,15 @@ import {
   messageCommentSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
-import type { EntityPool, Refused, RowKind, WriteDeclaration, Written } from "@repo/sync";
+import {
+  type EntityPool,
+  ephemeral,
+  NOT_KEPT,
+  type Refused,
+  type RowKind,
+  type WriteDeclaration,
+  type Written,
+} from "@repo/sync";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import {
@@ -545,6 +553,7 @@ export function agentQueues(
           });
 
           const outboxes = yield* pool.stand(AGENT_OUTBOX, {
+            kept: ephemeral(NOT_KEPT.HOLDER),
             redraw: () => redraw,
             confirmation: () => undefined,
           });
@@ -599,8 +608,10 @@ export function agentQueues(
 
                 if (queue !== undefined) yield* taken(queue);
                 yield* wentAfterAll(agentId, rows.messages);
+                // Note that what a launch keeps of the transcript is its queue as the service answered it, never a write drawn over it that the service may yet refuse.
                 answers.answered(
                   laid(rows, outboxes.row(agentId), refusedOf(agentId), accountId()),
+                  () => laid(rows, outboxes.synced()[0], [], accountId()),
                 );
                 yield* waits.lines.answered;
               }),

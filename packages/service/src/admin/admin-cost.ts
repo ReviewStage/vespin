@@ -28,7 +28,7 @@ import { lastNDayKeys, sum } from "./admin-metrics.js";
 import { ADMIN_REFUSAL, type AdminRefusal } from "./http-effect.js";
 import { unavailableSeam } from "./seam.js";
 
-export interface AdminCostTokenRow {
+interface AdminCostTokenRow {
   day: string;
   source: TokenCostSource;
   userId: string;

@@ -32,11 +32,8 @@ function stopHookOf(options: Options) {
 export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function* (
   steps: readonly Step[],
   chain: readonly string[] | null = [],
-  answering = true,
 ) {
-  const prompted = yield* Queue.unbounded<SDKUserMessage>();
   const unread = yield* Queue.unbounded<string>();
-  const released = yield* Deferred.make<void>();
   const interrupted = yield* Deferred.make<void>();
   const closing = yield* Deferred.make<void>();
 
@@ -62,7 +59,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
       Stream.filter((prompt) => prompt.uuid === undefined || !held.has(prompt.uuid)),
       Stream.tap((prompt) =>
         Effect.sync(() => record.prompts.push(prompt)).pipe(
-          Effect.andThen(Queue.offer(prompted, prompt)),
           Effect.andThen(Queue.offer(unread, prompt.uuid ?? "")),
         ),
       ),
@@ -115,7 +111,7 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
       if ("emit" in step) {
         const message: SDKMessage = JSON.parse(JSON.stringify(step.emit));
 
-        if (message.type === "result" && step.namesNoPrompt !== true) {
+        if (message.type === "result") {
           message.user_message_uuids = taken.splice(0);
         }
 
@@ -130,8 +126,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
 
       if ("untilInterrupted" in step)
         return Stream.drain(Stream.fromEffect(Deferred.await(interrupted)));
-
-      if ("untilReleased" in step) return Stream.drain(Stream.fromEffect(Deferred.await(released)));
 
       return Stream.drain(Stream.fromEffect(runHook(step.stopHook)));
     };
@@ -150,15 +144,14 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
 
     const sdkMessages = read();
 
-    const answer = (): Promise<undefined> =>
-      answering ? Promise.resolve(undefined) : Promise.race([]);
+    const answer = (): Promise<undefined> => Promise.resolve(undefined);
 
     return {
       [Symbol.asyncIterator]: () => sdkMessages,
       interrupt: () => {
         record.interrupts += 1;
 
-        if (answering) Deferred.doneUnsafe(interrupted, Exit.void);
+        Deferred.doneUnsafe(interrupted, Exit.void);
 
         return answer();
       },
@@ -187,8 +180,6 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
     return { query: (prompt) => query({ prompt, options }) };
   };
 
-  const release = Deferred.succeed(released, undefined);
-
   const sessionChain = async () => {
     if (chain === null) throw new Error("the session could not be read");
 
@@ -198,7 +189,5 @@ export const fakeClaudeCode = Effect.fn("agent-runner/fakeClaudeCode")(function*
   return {
     layer: Layer.succeed(ClaudeCode, { startup, sessionChain }),
     record,
-    prompted,
-    release,
   };
 });

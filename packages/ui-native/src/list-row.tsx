@@ -71,6 +71,7 @@ import {
   rowHeard,
   rowMenu,
   rowSwipes,
+  rowTime,
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
@@ -89,7 +90,7 @@ import {
   UnreadDot,
   WorkingMark,
 } from "./marks.js";
-import { useMinute } from "./minute.js";
+import { useAgeWhile, useMinuteWhile } from "./minute.js";
 import { PickedCheck } from "./picked-check.js";
 import { ReminderDue } from "./reminder-mark.js";
 import {
@@ -356,10 +357,8 @@ type ListRowProps = RowActs & {
   readonly done?: boolean | undefined;
   /** The teammate a thread of someone else's waits on, whose face stands before the time. */
   readonly face?: Face | undefined;
-  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h". */
+  /** When it last changed, in epoch milliseconds, said as the panel's rows say it: "now", "5m", "3h", moved on natively as the minute turns (`RowTime`). */
   readonly at?: number | undefined;
-  /** What `at` counts from; the minute, moved on as it turns (`useMinute`), where none is given. */
-  readonly now?: number | undefined;
   /** When a reminder the reader set on the thread comes back, in epoch milliseconds, said in the time's place as the panel's row says it: "3:04 PM", "Mon 9:00 AM". */
   readonly due?: number | undefined;
 };
@@ -492,8 +491,15 @@ export function choiceContent(
   };
 }
 
-/** A row's time, in the time's style, in the muted ink and tabular figures, as the panel's rows end. Note that it keeps its whole width, so a long title is what cuts short, as Mail's date stands whole beside a sender. */
-export function RowTime({ at, now }: { readonly at: number; readonly now: number | undefined }) {
+/**
+ * A row's time, in the time's style, in the muted ink and tabular figures, as
+ * the panel's rows end. Note that it keeps its whole width, so a long title is
+ * what cuts short, as Mail's date stands whole beside a sender. Note that its
+ * words are said and moved on natively from `at` (`rowTime`), so the minute's
+ * turn draws no row again in JavaScript; the words given here stand only in a
+ * build without the native module.
+ */
+export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
   const system = useContext(RowSystemLookContext);
   const onSelection = useContext(RowOnSelectionContext);
@@ -502,6 +508,7 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
   return (
     <Text
       modifiers={[
+        rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         onSelection
@@ -510,7 +517,7 @@ export function RowTime({ at, now }: { readonly at: number; readonly now: number
         fixedSize(),
       ]}
     >
-      {sinceText(at, now ?? Date.now())}
+      {sinceText(at, Date.now())}
     </Text>
   );
 }
@@ -727,7 +734,6 @@ export function RowFrame({
   dot,
   column,
   rule,
-  now,
   testId,
 }: RowActs & {
   readonly id: string;
@@ -744,8 +750,6 @@ export function RowFrame({
   readonly column?: LeadColumn | undefined;
   /** Whether it draws its hairline (`rowPlacement`'s `rule`), as every row does where none is said; an Activity row draws none. */
   readonly rule?: boolean | undefined;
-  /** What its preview's times count from: its list's minute, where the row reads one; the moment it draws otherwise. */
-  readonly now?: number | undefined;
 }) {
   const colors = useColors();
   const inset = useRowInset();
@@ -814,7 +818,6 @@ export function RowFrame({
                 scale,
                 dark,
                 pixelRatio: PixelRatio.get(),
-                now: now ?? Date.now(),
               }),
       });
 
@@ -1295,20 +1298,18 @@ export function ListRow(props: ListRowProps) {
   const { id, title, task, line, unread = false, done = false, face, at, due } = props;
   const colors = useColors();
   const lines = useRowLines();
-  // Note that the row reads the minute itself, so its time and what VoiceOver hears of it move on with no draw of the list that holds it.
-  const minute = useMinute();
-  const now = props.now ?? minute;
+  // Note that the row's time moves on natively (`RowTime`), so the row reads its age only while VoiceOver reads what it is heard as, turning as its drawn time turns, and otherwise never draws again as the minute turns; a reminder's words, which turn with the day, read the minute instead.
+  const voiceOver = useVoiceOver();
+  const minute = useMinuteWhile(voiceOver && due !== undefined);
+  const aged = useAgeWhile(at, voiceOver && due === undefined);
+  const now = due === undefined ? aged : minute;
 
   const end = (
     <HStack spacing={GLYPH_GAP.COMPACT}>
       {face === undefined ? null : (
         <Avatar name={face.name} id={face.id} picture={face.picture} size={MARK_SIZE.FACE} />
       )}
-      {due !== undefined ? (
-        <ReminderDue at={due} now={now} />
-      ) : at === undefined ? null : (
-        <RowTime at={at} now={now} />
-      )}
+      {due !== undefined ? <ReminderDue at={due} /> : at === undefined ? null : <RowTime at={at} />}
     </HStack>
   );
 
@@ -1365,7 +1366,6 @@ export function ListRow(props: ListRowProps) {
       row={row}
       heard={props.heard ?? threadHeard(props, now)}
       vertical={ROW_INSET.THREAD_VERTICAL}
-      now={now}
     />
   );
 }
@@ -1813,7 +1813,8 @@ export function TaskRow(props: TaskRowProps) {
 
   const colors = useColors();
   const inset = useRowInset();
-  const minute = useMinute();
+  // Note that the row reads its age only while VoiceOver hears it, as `ListRow` does, turning as its drawn time turns natively.
+  const minute = useAgeWhile(props.at, useVoiceOver());
   const look = ROW_HEAD_LOOK.HOME;
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
@@ -1912,7 +1913,7 @@ export function TaskRow(props: TaskRowProps) {
               />
             )}
             {props.unassigned === true ? <UnassignedMark size={MARK_SIZE.FACE} /> : null}
-            {props.at === undefined ? null : <RowTime at={props.at} now={minute} />}
+            {props.at === undefined ? null : <RowTime at={props.at} />}
             {taskKey === undefined ? null : (
               <Text
                 modifiers={[
@@ -1944,7 +1945,6 @@ export function TaskRow(props: TaskRowProps) {
       menuActions={[...folds, ...(props.menuActions ?? [])]}
       menu={props.menu === undefined ? undefined : [folds, ...props.menu]}
       heard={props.heard ?? taskHeard(props, minute)}
-      now={minute}
     />
   );
 }

@@ -122,7 +122,7 @@ export type VoiceCallConnected =
     };
 
 /** The service's answer to an offer: the call opened, or why not. */
-export type VoiceCallOpened =
+type VoiceCallOpened =
   | { readonly callId: string; readonly sdp: string }
   | {
       readonly failure:

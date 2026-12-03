@@ -11,6 +11,7 @@ import { machineName, type ThisMac } from "@repo/features/machine-name";
 import type { MacOffer } from "@repo/features/models-wire";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import type { TaskRunsOnRequest } from "@repo/features/task-wire";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   CHIP_LOOK,
   CHIP_WIDTH,
@@ -40,7 +41,11 @@ import {
 import { useCallback, useState } from "react";
 import { useAccountKey } from "../account-choices.js";
 import { type PresenceBook, presenceStanding, useDevicePresence } from "../device-presence.js";
-import { accountPreferencesQuery, accountPreferencesRetryMutation } from "../live-reads.js";
+import {
+  accountPreferencesQuery,
+  accountPreferencesRetryMutation,
+  useHeld,
+} from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { Picker } from "../settings/picker-row.js";
@@ -79,7 +84,7 @@ import { MODELS_READ, type ModelsRead } from "./use-agents.js";
  * still getting ready or not set up, stays picked and says so, so its start
  * is refused by name rather than sent quietly to the cloud. It stands on
  * every New task but an automation's or a child's, and lists Cloud alone
- * where the member has no device (`new-task-composer.tsx`). On
+ * where the member has no device. On
  * the task, each agent's row in its plan's head says Cloud, or the device
  * that agent runs on, named the same way, or that the device was removed
  * (`overview-agents.tsx`).
@@ -280,8 +285,8 @@ interface LastPick {
  */
 function useLastPick(): LastPick {
   const preferencesRead = accountPreferencesQuery(useAccountKey());
-  const preferences = useQuery(preferencesRead);
-  const account = accountRow(preferences.data?.runsOn);
+  const preferences = useHeld(preferencesRead);
+  const account = accountRow(heldValue(preferences)?.runsOn);
   const queries = useQueryClient();
   const mine = useQuery(windowPickQuery).data;
   const { mutate: retry } = useMutation(accountPreferencesRetryMutation());
@@ -296,12 +301,12 @@ function useLastPick(): LastPick {
   );
 
   // Note that a read that failed before it ever answered holds a start as one still out does, since the pick it would have named may be a device.
-  const failed = preferences.data === undefined && preferences.isError;
+  const failed = preferences.standing === HELD_STANDING.NEVER_FAILED;
 
   return {
     row: mine?.over === account ? mine.row : account,
     choose,
-    unread: preferences.isLoading || failed,
+    unread: preferences.standing === HELD_STANDING.NEVER || failed,
     failed,
     retry: () => retry(),
   };
