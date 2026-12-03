@@ -177,8 +177,9 @@ export interface PullRequestChangesHeld {
  * changed has read them: none until that screen read them, and from then
  * on its read, held while the calling screen is. It starts no read of its
  * own as the page opens. Under Instant surfaces it is the host's held part
- * the Files screen follows, unfollowed here, which the host reads again as
- * the head moves; otherwise the Files screen's own query, which it reads
+ * the Files screen follows, which this follows too while the calling screen
+ * is in focus once the host holds it, so the host reads it again as the head
+ * moves; otherwise the Files screen's own query, which it reads
  * again as the pull request's `head` moves, as the panel's tab reads Files
  * changed again, since a read the cache keeps would otherwise go on
  * counting the push before.
@@ -188,6 +189,7 @@ export function usePullRequestChangesHeld(
   head: string | undefined,
 ): PullRequestChangesHeld | undefined {
   const acts = useHostActs();
+  const follow = useHostFollow();
   const { workspaceId, repository, number } = key;
 
   const { data: accountId } = useQuery({
@@ -217,6 +219,25 @@ export function usePullRequestChangesHeld(
   );
 
   const partAnswer = heldValue(heldAnswer(part));
+  const partHeld = instant && partAnswer !== undefined;
+
+  // Note that once the host holds the files the page follows them while in focus, so a push that moves the head reads them again here too, and holds none before, so its first open reads no files.
+  useFocusEffect(
+    useCallback(() => {
+      if (!partHeld) return undefined;
+
+      return follow(
+        () =>
+          acts[ACT_KIND.PULL_REQUESTS_PART_FOLLOW]({
+            part: PULL_REQUEST_PART.CHANGES,
+            workspaceId,
+            repository,
+            number,
+          }),
+        () => undefined,
+      );
+    }, [partHeld, acts, follow, workspaceId, repository, number]),
+  );
 
   // Note that the key and the read are `usePullRequestChanges`'s own, so this sees its read and reads it again alike, and `enabled: false` starts none as the page opens.
   const read = useQuery({
