@@ -10,7 +10,7 @@ import { selectManagerThreads, selectWorkspaceExperiment } from "@repo/host/app-
 import { type HeldStanding, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -68,6 +68,8 @@ export interface ManagerThreadsPaged {
   readonly threads: readonly ManagerThreadView[];
   /** Told whether the list's end stands on the screen, which reads the next older page; none where none is read. */
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+  /** Reads the older page whose read failed again; none while none failed, as where the end stands with nothing to draw it shows no way on otherwise. */
+  readonly retryOlder: (() => void) | undefined;
 }
 
 /**
@@ -78,7 +80,8 @@ export interface ManagerThreadsPaged {
  * them reach those threads too. Only where Instant surfaces is on in
  * `workspaceId`. Note that each cursor is asked once while the end stands,
  * and one that failed only once the reader leaves the end and reaches it
- * anew, since the end is told again on every draw while it stands.
+ * anew, or asks again (`retryOlder`), since the end is told again on every
+ * draw while it stands.
  */
 export function useManagerThreadsPaged(
   page: ManagerThreadsPageView | undefined,
@@ -94,12 +97,32 @@ export function useManagerThreadsPaged(
   const { data: instant = false } = useQuery({ ...appStateQuery, select: instantSelect });
   const before = instant ? page?.before : undefined;
   const asked = useRef<number | undefined>(undefined);
+  // Note that a failure is held by the cursor it failed at, so it stands only while the threads still end there.
+  const [failedAt, setFailedAt] = useState<number | undefined>(undefined);
 
   const threads = useMemo(() => {
     const held = page?.threads ?? NO_THREADS;
 
     return instant ? held : held.slice(0, MANAGER_THREADS_PAGE);
   }, [page, instant]);
+
+  const ask = useCallback(
+    (at: number) => {
+      asked.current = at;
+      setFailedAt(undefined);
+      acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before: at }).then(
+        (answer) => {
+          if ("failure" in answer && asked.current === at) setFailedAt(at);
+        },
+        (cause: unknown) => {
+          console.error("An older page of the Manager threads was not read.", cause);
+
+          if (asked.current === at) setFailedAt(at);
+        },
+      );
+    },
+    [acts],
+  );
 
   const onAtEnd = useCallback(
     (atEnd: boolean) => {
@@ -110,13 +133,18 @@ export function useManagerThreadsPaged(
       }
 
       if (before === undefined || asked.current === before) return;
-      asked.current = before;
-      acts[ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]({ before }).catch((cause: unknown) =>
-        console.error("An older page of the Manager threads was not read.", cause),
-      );
+      ask(before);
     },
-    [acts, before],
+    [ask, before],
   );
 
-  return { threads, onAtEnd: before === undefined ? undefined : onAtEnd };
+  const retryOlder = useCallback(() => {
+    if (before !== undefined) ask(before);
+  }, [ask, before]);
+
+  return {
+    threads,
+    onAtEnd: before === undefined ? undefined : onAtEnd,
+    retryOlder: before !== undefined && failedAt === before ? retryOlder : undefined,
+  };
 }

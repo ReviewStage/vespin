@@ -1967,6 +1967,22 @@ function FeedEmpty({ screen }: { readonly screen: ReturnType<typeof useInboxFeed
     );
   }
 
+  // Note that a feed standing empty while its older Manager threads failed to read offers them again, since nothing else on it would.
+  if (screen.shown.retryOlder !== undefined) {
+    return (
+      <EmptyState
+        title={words.notRead}
+        symbol={GLYPH.FAILED}
+        readFailed
+        action={{
+          label: TRY_AGAIN,
+          onPress: screen.shown.retryOlder,
+          look: BUTTON_LOOK.BORDERED,
+        }}
+      />
+    );
+  }
+
   if (needsYou) {
     const { unreads } = screen.shown;
 

@@ -226,28 +226,13 @@ export function ManagerThread({
   const askRow = useManagerAskRows(id).get(askId);
   const live = chatHeld.standing === HELD_STANDING.LIVE;
 
-  const seeded = useMemo(
-    () =>
-      live || askRow === undefined
-        ? undefined
-        : askSeededChat(kept ?? NO_CHAT, named, {
-            id: askId,
-            digest: askRow.digest,
-            authorName: managerName,
-          }),
-    [live, askRow, kept, named, askId, managerName],
-  );
-
-  const askedPage = seeded === undefined || seeded.page === NO_CHAT ? kept : seeded.page;
-
   const instantSelect = useMemo(
     () => selectWorkspaceExperiment(shown?.workspaceId, EXPERIMENT.INSTANT_SURFACES),
     [shown?.workspaceId],
   );
 
   const instant = useQuery({ ...appStateQuery, select: instantSelect }).data === true;
-  // Note that behind Instant surfaces, in the Manager's workspace, a thread whose root the chat's pages do not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root; the chat's own page decides, never the thread laid on it, so the read is not let go once it lands.
-  // Note that the chat as read decides, never an ask's line seeded over it, which may stand in for a root the chat does not hold.
+  // Note that behind Instant surfaces, in the Manager's workspace, a thread whose root the chat as read does not hold is read on its own, kept across a launch, rather than by paging the whole chat back to its root. The chat as read decides, never the thread laid on it, so the read is not let go once it lands, and never an ask's line seeded over it, which may stand in for a root the chat does not hold.
   const heldNamed = kept?.messages.find((each) => each.id === named);
   const heldRoot = heldNamed === undefined ? undefined : (heldNamed.threadRoot ?? heldNamed.id);
 
@@ -268,10 +253,25 @@ export function ManagerThread({
     [threadRead],
   );
 
-  const chatPage = useMemo(
-    () => (thread === undefined ? askedPage : threadSeededChat(kept ?? NO_CHAT, thread)),
-    [askedPage, kept, thread],
+  const read = useMemo(
+    () => (thread === undefined ? kept : threadSeededChat(kept ?? NO_CHAT, thread)),
+    [kept, thread],
   );
+
+  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message.
+  const seeded = useMemo(
+    () =>
+      (live && !apart) || askRow === undefined
+        ? undefined
+        : askSeededChat(read ?? NO_CHAT, named, {
+            id: askId,
+            digest: askRow.digest,
+            authorName: managerName,
+          }),
+    [live, apart, askRow, read, named, askId, managerName],
+  );
+
+  const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
 
   const root =
     thread?.root?.id ??

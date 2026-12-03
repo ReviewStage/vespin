@@ -62,6 +62,8 @@ export interface InboxFeedShown {
   readonly workspaceId: string | undefined;
   /** Told whether the feed's last card stands on the screen, which reads older Manager threads in; none where none are read. */
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+  /** Reads the older Manager threads whose read failed again; none while none failed. */
+  readonly retryOlder: (() => void) | undefined;
 }
 
 interface FeedEntriesRead {
@@ -72,6 +74,7 @@ interface FeedEntriesRead {
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onAtEnd: ((atEnd: boolean) => void) | undefined;
+  readonly retryOlder: (() => void) | undefined;
 }
 
 function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
@@ -80,7 +83,7 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
   const { page, standing: threads, retry: retryThreads } = useManagerThreads(on);
   const managers = useWorkspaceManagers(workspaceId);
   const paged = useManagerThreadsPaged(on ? page : undefined, workspaceId);
-  const { onAtEnd } = paged;
+  const { onAtEnd, retryOlder } = paged;
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
 
@@ -110,7 +113,16 @@ function useFeedEntries(on: boolean, failures: boolean): FeedEntriesRead {
     [on, failures, groups, workspaceThreads, agents, readerId, now],
   );
 
-  return { entries, groupsRead: read, threads, retryThreads, readerId, workspaceId, onAtEnd };
+  return {
+    entries,
+    groupsRead: read,
+    threads,
+    retryThreads,
+    readerId,
+    workspaceId,
+    onAtEnd,
+    retryOlder,
+  };
 }
 
 export function useInboxTabBadge(): number {
@@ -158,6 +170,7 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
     readerId,
     workspaceId,
     onAtEnd,
+    retryOlder,
   } = useFeedEntries(true, true);
 
   const acts = useHostActs();
@@ -196,7 +209,8 @@ export function useInboxFeed(list: FeedList): InboxFeedShown {
       readerId,
       workspaceId,
       onAtEnd,
+      retryOlder,
     }),
-    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId, onAtEnd],
+    [ordered, listed, drawnFrom, inbox, retry, readerId, workspaceId, onAtEnd, retryOlder],
   );
 }
