@@ -86,7 +86,7 @@ import {
   storeSandboxBodyFile,
   storeSandboxMedia,
 } from "./inbox-image.js";
-import { keptAddressesIn, readKeptPicture } from "./inbox-kept-picture.js";
+import { keptAddressesIn, readKeptPicture, readOwnPicture } from "./inbox-kept-picture.js";
 
 /**
  * inbox.ts -- the coding agent's thread tools: post a message on a thread in the inbox, withdraw a thread's open ask, list threads, and read one whole.
@@ -927,10 +927,11 @@ function bodyFiles(
 
 /**
  * The files a Manager's message without an ask draws in its words that
- * read, each as a post's body reads it (`bodyFile`), in the order first
- * named and at most a message's pictures. Note that one that does not read
- * is left out rather than refusing the message, since its words already
- * say it and still stand as written.
+ * read, each a picture already kept beside its own transcript, whatever
+ * kept it (`readOwnPicture`), else as a post's body reads it (`bodyFile`),
+ * in the order first named and at most a message's pictures. Note that one
+ * that does not read is left out rather than refusing the message, since
+ * its words already say it and still stand as written.
  */
 export function readableBodyFiles(
   poster: ThreadPoster,
@@ -950,7 +951,8 @@ export function readableBodyFiles(
     const read: InboxBodyPicture[] = [];
 
     for (const path of paths) {
-      const file = yield* bodyFile(poster, path, sandbox);
+      const own = yield* readOwnPicture(poster, path);
+      const file = own === undefined ? yield* bodyFile(poster, path, sandbox) : Result.succeed(own);
 
       if (Result.isSuccess(file)) read.push(file.success);
     }
