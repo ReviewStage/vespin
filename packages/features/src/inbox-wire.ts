@@ -819,10 +819,11 @@ export const inboxThreadOlderSchema = EffectSchema.Struct({
 
 export type InboxThreadOlder = typeof inboxThreadOlderSchema.Type;
 
-/** A thread's earlier pages as it draws them: the messages, oldest first, and the message the next page is read below, none where nothing older stands. */
+/** A thread's earlier pages as it draws them: the messages, oldest first, the message the next page is read below, none where nothing older stands, and whether the pages held join the thread, so the next page continues them rather than starting them afresh. */
 export interface InboxThreadOlderDrawn {
   readonly messages: readonly InboxMessage[];
   readonly before: string | undefined;
+  readonly joined: boolean;
 }
 
 const NO_OLDER_MESSAGES: readonly InboxMessage[] = [];
@@ -858,13 +859,59 @@ export function inboxThreadOlderDrawn(
 ): InboxThreadOlderDrawn {
   const start = inboxThreadRunStart(thread);
 
-  if (start === undefined) return { messages: NO_OLDER_MESSAGES, before: undefined };
+  if (start === undefined) return { messages: NO_OLDER_MESSAGES, before: undefined, joined: false };
 
   if (older !== undefined && inboxThreadOlderJoins(older, thread)) {
-    return { messages: older.messages, before: older.next };
+    return { messages: older.messages, before: older.next, joined: true };
   }
 
-  return { messages: NO_OLDER_MESSAGES, before: start.id };
+  return { messages: NO_OLDER_MESSAGES, before: start.id, joined: false };
+}
+
+/** `older` as a run slides beneath it: as it stands where a page was read, else the first page still being read below `reading`, so a reply landing before it answers keeps it joined; none where neither is. */
+export function inboxThreadOlderOrReading(
+  older: InboxThreadOlder | undefined,
+  reading: string | undefined,
+): InboxThreadOlder | undefined {
+  if (older?.top !== undefined || reading === undefined) return older;
+
+  return { top: reading, messages: NO_OLDER_MESSAGES };
+}
+
+/** Where a window's ask of a thread's earlier page stands. */
+export const INBOX_OLDER_ASK = {
+  READING: "reading",
+  LANDED: "landed",
+  FAILED: "failed",
+} as const;
+
+export type InboxOlderAskStanding = (typeof INBOX_OLDER_ASK)[keyof typeof INBOX_OLDER_ASK];
+
+/** A window's ask of a thread's earlier page: the thread, the message it was read below, and where it stands. */
+export interface InboxOlderAsk {
+  readonly itemId: string;
+  readonly before: string;
+  readonly standing: InboxOlderAskStanding;
+}
+
+/**
+ * Whether `was`, a window's last ask of a page, holds off another of
+ * `itemId`'s below `cursor`: while it is read, and once it failed until Try
+ * again asks it `again`. Note that a page that landed holds off nothing, so
+ * pages that stop joining the thread, as once an ask carried in them was
+ * settled, are read again from the cursor they fall back to.
+ */
+export function inboxOlderAskHeldOff(
+  was: InboxOlderAsk | undefined,
+  itemId: string,
+  cursor: string,
+  again: boolean,
+): boolean {
+  if (was?.itemId !== itemId || was.before !== cursor) return false;
+
+  return (
+    was.standing === INBOX_OLDER_ASK.READING || (was.standing === INBOX_OLDER_ASK.FAILED && !again)
+  );
 }
 
 /** How a thread's carried run slid on beneath its earlier pages: the top they stood below, `from`; the run's new start, `top`, which they stand below once it slid; and the messages the run let go, which join them. */

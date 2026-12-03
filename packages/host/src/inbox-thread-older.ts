@@ -63,22 +63,26 @@ export interface ThreadOlderPage {
 
 /**
  * `held` with `page`, read below `before`, laid: below the messages held
- * where it was read below their oldest (`next`), and in their place
- * otherwise, as pages started afresh below `before`, the carried run's start.
+ * where it continues them (`continues`, their top) from their oldest
+ * (`next`), and in their place where it starts them afresh below `before`,
+ * the carried run's start. Note that a continuation they no longer stand
+ * under, as a late copy of a page another window already laid, lays
+ * nothing, so it never takes their place.
  */
 export function withThreadPage(
   held: InboxThreadOlder | undefined,
-  before: string,
+  read: { readonly before: string; readonly continues?: string | undefined },
   page: ThreadOlderPage,
-): InboxThreadOlder {
+): InboxThreadOlder | undefined {
+  const { before, continues } = read;
   const oldest = page.messages[0]?.id;
   const next = page.older && oldest !== undefined ? { next: oldest } : undefined;
 
-  if (held?.top !== undefined && held.next === before) {
-    return { top: held.top, messages: inboxThreadJoined(held.messages, page.messages), ...next };
-  }
+  if (continues === undefined) return { top: before, messages: page.messages, ...next };
 
-  return { top: before, messages: page.messages, ...next };
+  if (held === undefined || held.top !== continues || held.next !== before) return undefined;
+
+  return { top: continues, messages: inboxThreadJoined(held.messages, page.messages), ...next };
 }
 
 /** What `rows` keeps across a launch: its newest messages as far back as `KEPT_ROOM` allows, the page below them read again from the oldest kept. */
@@ -99,9 +103,9 @@ function keptRun(rows: InboxThreadOlder): InboxThreadOlder {
   return { top: rows.top, messages, next: first === undefined ? rows.top : first.id };
 }
 
-/** Each thread's earlier pages kept in `store`, the newest few threads', at a version a change to what is kept bumps. */
+/** Each thread's earlier pages kept in `store`, the newest few threads', at a version a change to what is kept bumps. Note that a thread no page was read of keeps nothing, so a short thread opened never takes the place of one whose pages were read. */
 function keptThreadsOlder(store: HeldKeptStore): HeldKept<InboxThreadOlderKey, InboxThreadOlder> {
-  return keptHeld(store, {
+  const kept = keptHeld<InboxThreadOlderKey, InboxThreadOlder, InboxThreadOlder>(store, {
     read: "inbox-thread-older",
     version: 1,
     entries: KEPT_THREADS,
@@ -109,8 +113,13 @@ function keptThreadsOlder(store: HeldKeptStore): HeldKept<InboxThreadOlderKey, I
     keyOf: (key) => key.itemId,
     schema: inboxThreadOlderSchema,
     keptOf: keptRun,
-    rowsOf: (kept) => kept,
+    rowsOf: (rows) => rows,
   });
+
+  return {
+    ...kept,
+    keep: (key, rows) => (rows.top === undefined ? Effect.void : kept.keep(key, rows)),
+  };
 }
 
 export interface ThreadsOlderDependencies {

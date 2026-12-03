@@ -47,7 +47,7 @@ it.effect(
           for (const key of keys) {
             yield* threads.hold(key);
             yield* settled;
-            threads.paged(key, (rows) => withThreadPage(rows, START, page));
+            threads.paged(key, (rows) => withThreadPage(rows, { before: START }, page));
           }
         }),
       );
@@ -76,5 +76,48 @@ it.effect(
           assert.deepEqual(told[OFF]?.[ITEM]?.rows, { messages: [] });
         }),
       );
+    }),
+);
+
+it.effect(
+  "a late copy of a page another window already laid leaves the thread's pages as they stand, and a thread no page was read of keeps nothing",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+      const key = new InboxThreadOlderKey({ workspaceId: ON, itemId: ITEM });
+      const short = new InboxThreadOlderKey({ workspaceId: ON, itemId: said(2).id });
+      let told: AppInboxThreadsOlder = {};
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const threads = yield* heldThreadsOlder({
+            gate: () => true,
+            instantIn: () => true,
+            held,
+            tell: (slice) => {
+              told = slice;
+            },
+          });
+
+          yield* threads.hold(key);
+          yield* threads.hold(short);
+          yield* settled;
+          const second = { messages: [said(3), said(4)], older: true };
+          const read = { before: said(5).id, continues: START };
+          threads.paged(key, (rows) =>
+            withThreadPage(rows, { before: START }, { messages: [said(5), said(6)], older: true }),
+          );
+          threads.paged(key, (rows) => withThreadPage(rows, read, second));
+          threads.paged(key, (rows) => withThreadPage(rows, read, second));
+
+          assert.deepEqual(told[ON]?.[ITEM]?.rows, {
+            top: START,
+            messages: [said(3), said(4), said(5), said(6)],
+            next: said(3).id,
+          });
+        }),
+      );
+
+      assert.equal(held.json("inbox-thread-older", said(2).id), undefined);
     }),
 );

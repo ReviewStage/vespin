@@ -1485,7 +1485,12 @@ function composed(
       : dependencies.instantIn?.(workspaceId) === true;
 
   /** The page of a thread's messages older than `before`, read behind Instant surfaces alone, as no window asks for one with it off, and laid on the thread's held pages where the window names its workspace. */
-  const threadOlder = (itemId: string, before: string, workspaceId: string | undefined) =>
+  const threadOlder = (
+    itemId: string,
+    before: string,
+    workspaceId: string | undefined,
+    continues: string | undefined,
+  ) =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
 
@@ -1503,7 +1508,7 @@ function composed(
       // Note that a page answering after a sign-out is laid for nobody.
       if (workspaceId !== undefined && dependencies.accountId() === userId) {
         threadsOlder.paged(new InboxThreadOlderKey({ workspaceId, itemId }), (held) =>
-          withThreadPage(held, before, answer),
+          withThreadPage(held, { before, continues }, answer),
         );
       }
 
@@ -2415,8 +2420,8 @@ function composed(
     AGENTS_INBOX_REMIND: inboxWrites.remind,
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
     AGENTS_INBOX_OLDER_PAGE: ({ before }) => olderPage(before),
-    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId }) =>
-      threadOlder(itemId, before, workspaceId),
+    AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
+      threadOlder(itemId, before, workspaceId, continues),
     AGENTS_INBOX_THREAD_OLDER_SLID: ({ workspaceId, itemId, ...slid }) =>
       Effect.sync(() => {
         if (!threadOlderOn(itemId, workspaceId)) return;
