@@ -645,14 +645,24 @@ type ConversationStartPageProps = Pick<
   readonly ready: boolean;
 };
 
-/** The page over the pill: empty, as a new conversation's is, but for the line naming what the start is of, such as the agent a fork is of; a drag on it lowers the keyboard. */
-function ConversationStartHead({ title }: { readonly title: string | undefined }) {
+/** The page over the pill: empty, as a new conversation's is, but for the line naming what the start is of, such as the agent a fork is of; a drag on it lowers the keyboard, and pictures dropped on it, on an iPad, are attached as on the pill. */
+function ConversationStartHead({
+  title,
+  onDropPictures,
+}: Pick<ConversationStartPageProps, "title" | "onDropPictures">) {
   const colors = useColors();
   const muted = [font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)];
 
   return (
     <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
-      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("immediately")]}>
+      {/* Note that the drop is taken on the scroller, which fills the page, rather than on its one line of words. */}
+      <Scroll
+        bar={SCROLL_BAR.APART}
+        modifiers={[
+          scrollDismissesKeyboard("immediately"),
+          ...(onDropPictures === undefined ? [] : [dropPictures(onDropPictures)]),
+        ]}
+      >
         <VStack
           alignment="leading"
           modifiers={[
@@ -716,7 +726,7 @@ export function ConversationStartPage(props: ConversationStartPageProps) {
         />
       }
     >
-      <ConversationStartHead title={props.title} />
+      <ConversationStartHead title={props.title} onDropPictures={props.onDropPictures} />
     </GlassDock>
   );
 }

@@ -357,7 +357,8 @@ export function iosRouteTab(route: string): IosTab | undefined {
   return tabNamed(route.split(/[/?#]/u).find((segment) => segment !== ""));
 }
 
-const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON];
+// Note that New agent is pushed on the stack it is pressed in, as a person's page is, so its back returns there in every window rather than to Tasks' split view.
+const UNLISTED_ROUTES: readonly string[] = [IOS_ROUTE.PERSON, IOS_ROUTE.NEW_AGENT];
 
 function splitViewLists(route: string): boolean {
   const path = route.split(/[?#]/u)[0] ?? "";
