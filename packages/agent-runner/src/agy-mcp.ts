@@ -23,7 +23,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Effect, Option, Redacted, Schema, Stream } from "effect";
+import { Duration, Effect, Option, Redacted, Schema, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { MCP_SERVER, type McpServer } from "./mcp-servers.js";
@@ -36,6 +36,9 @@ export const AGY_RELAY_BEARER = "VESPIN_AGY_MCP_BEARER";
 
 /** agy's global MCP config, under the home agy runs in, as Google's docs name it. */
 const AGY_MCP_CONFIG = join(".gemini", "config", "mcp_config.json");
+
+/** How long the eager tools' listing may take before agy starts with every tool lazy. */
+const EAGER_LIST_TIMEOUT = Duration.seconds(10);
 
 /** The `_meta` key the service marks a tool to load always with. */
 const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
@@ -112,9 +115,14 @@ export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(functi
   const client = yield* HttpClient.HttpClient;
   const list = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
 
+  // Note that the request and its body are bounded together, so a server that stalls holds agy's launch back no longer than this, every tool then lazy.
   const listed = yield* client.execute(postOf(url, bearer, list)).pipe(
     Effect.flatMap((response) => response.json),
     Effect.map(decodeListedTools),
+    Effect.timeoutOrElse({
+      duration: EAGER_LIST_TIMEOUT,
+      orElse: () => Effect.succeed(Option.none()),
+    }),
     Effect.orElseSucceed(() => Option.none()),
   );
 

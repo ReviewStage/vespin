@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Effect, Redacted, Stream } from "effect";
-import { runAgyMcpRelay } from "./agy-mcp.js";
+import { Effect, Fiber, Redacted, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { eagerToolsOf, runAgyMcpRelay } from "./agy-mcp.js";
 
 /**
  * The stdio relay agy runs for each of our MCP servers: what agy writes goes
@@ -59,4 +60,20 @@ it.effect(
         ],
       );
     }),
+);
+
+it.effect("starts agy with every tool lazy where the server stalls on its tools/list", () =>
+  Effect.gen(function* () {
+    const stalled = fakeHttpClientLayer(() => new Promise<Response>(() => undefined));
+
+    const listing = yield* eagerToolsOf(SERVER, Redacted.make(BEARER)).pipe(
+      Effect.provide(stalled),
+      Effect.forkChild,
+    );
+
+    // Note that the listing is bounded at ten seconds, past which agy's launch goes on.
+    yield* TestClock.adjust("10 seconds");
+
+    assert.deepEqual(yield* Fiber.join(listing), []);
+  }),
 );
