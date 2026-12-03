@@ -20,7 +20,7 @@
  * `use-thread-older.ts`, the iOS app's transcript reads in `use-agent.ts`)
  * keeps one, hands it the host's act to ask by, and draws what it says. The
  * panel's transcript keeps its ask on a mutation, so two surfaces showing
- * one transcript share it, and reads it through `olderAskedStanding` and
+ * one transcript share it, and reads it through `olderAskedHere` and
  * `olderAskHeldOff` alone, as the Manager chat's older pages and thread
  * replies read theirs.
  */
@@ -58,7 +58,7 @@ export function olderAnswerStanding(
 }
 
 /** A transcript's older read as a client holds it while the host answers: whether it is out, whether the call threw, and the answer once it came. */
-export interface OlderAsked {
+interface OlderAsked {
   readonly pending: boolean;
   readonly threw: boolean;
   readonly answer: { readonly landed: boolean } | { readonly failure: unknown } | undefined;
@@ -71,12 +71,39 @@ export interface OlderAsked {
  * page the service refused offers Try again however the client holds it;
  * nothing before one was asked.
  */
-export function olderAskedStanding(asked: OlderAsked): OlderReadStanding | undefined {
+function olderAskedStanding(asked: OlderAsked): OlderReadStanding | undefined {
   if (asked.pending) return OLDER_READ.READING;
 
   if (asked.threw) return OLDER_READ.FAILED;
 
   return asked.answer === undefined ? undefined : olderAnswerStanding(asked.answer);
+}
+
+/** The read an older ask names: the fields of its subject, such as the agent and the thread, and its cursor. */
+export type OlderAskNamed = { readonly [field: string]: string | number | undefined };
+
+/** Whether two asks name the same read: every field of either the same in the other. */
+function sameAsk(one: OlderAskNamed, other: OlderAskNamed): boolean {
+  const fields = new Set([...Object.keys(one), ...Object.keys(other)]);
+
+  return [...fields].every((field) => one[field] === other[field]);
+}
+
+/**
+ * Where an older read a client holds stands for what it draws now, `here`
+ * the read it would ask now, its subject and the cursor below what it
+ * draws: as `olderAskedStanding` says where the ask held, `asked.of`, is
+ * that very read; nothing where it is another's, as once the cursor moved
+ * past it or the surface turned to another subject, so a Retry drawn
+ * always reads the page that failed; and nothing where no cursor stands.
+ */
+export function olderAskedHere<Ask extends OlderAskNamed>(
+  asked: OlderAsked & { readonly of: Ask | undefined },
+  here: Ask | undefined,
+): OlderReadStanding | undefined {
+  if (asked.of === undefined || here === undefined || !sameAsk(asked.of, here)) return undefined;
+
+  return olderAskedStanding(asked);
 }
 
 /** The surface's ask: its subject, such as the thread or the agent, the cursor it reads below, and where it stands. */
