@@ -93,6 +93,7 @@ import {
   newLineHolds,
   paneNewLineOf,
 } from "@repo/features/new-line-model";
+import { OLDER_READ, olderAskedStanding } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChatThread, ManagerChatGap } from "@repo/host/app-state";
@@ -1510,8 +1511,10 @@ export function ManagerChatTab({
 
   const {
     mutate: readOlder,
-    isError: olderFailed,
+    isPending: olderOut,
+    isError: olderErred,
     variables: olderAsked,
+    data: olderAnswer,
   } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
 
   const queue = useAgentQueue(agent.id, transcript.queue);
@@ -1546,6 +1549,14 @@ export function ManagerChatTab({
       : endLineParts(standing.status, standing.failure, starter, continuable, transcript.hostLost);
 
   const before = chat?.before;
+
+  // Note that a page the service refused comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`), but only while the chat still begins where it was asked, since Retry reads the page below the cursor now.
+  const olderFailed =
+    olderAsked?.agentId === agent.id &&
+    olderAsked.before === before &&
+    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
+      OLDER_READ.FAILED;
+
   /** Reads the page before the oldest message read, as the reader nears the top or presses Retry. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
   // Note that the page before a cursor is read once, as the reader nears the top: an ask for it out,
@@ -2041,8 +2052,10 @@ export function ManagerThreadTab({
     data: olderAnswer,
   } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
-  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same.
-  const olderFailed = olderErred || (olderAnswer !== undefined && "failure" in olderAnswer);
+  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`).
+  const olderFailed =
+    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
+    OLDER_READ.FAILED;
 
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);

@@ -4,6 +4,7 @@ import {
   OLDER_READ,
   type OlderReadStanding,
   olderAnswerStanding,
+  olderAskedStanding,
   olderReads,
 } from "./older-reads.js";
 
@@ -73,4 +74,20 @@ test("a transcript's page that landed stays out, one that did not frees the curs
   assert.equal(olderAnswerStanding({ landed: true }), OLDER_READ.READING);
   assert.equal(olderAnswerStanding({ landed: false }), undefined);
   assert.equal(olderAnswerStanding({ failure: "unanswered" }), OLDER_READ.FAILED);
+});
+
+test("a page the service refused stands failed however the client holds it, as a Manager chat's older page refused offers Try again", () => {
+  assert.equal(
+    olderAskedStanding({ pending: false, threw: false, answer: { failure: "unanswered" } }),
+    OLDER_READ.FAILED,
+  );
+  assert.equal(
+    olderAskedStanding({ pending: false, threw: true, answer: undefined }),
+    OLDER_READ.FAILED,
+  );
+  assert.equal(
+    olderAskedStanding({ pending: true, threw: false, answer: undefined }),
+    OLDER_READ.READING,
+  );
+  assert.equal(olderAskedStanding({ pending: false, threw: false, answer: undefined }), undefined);
 });
