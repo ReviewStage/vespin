@@ -31,8 +31,9 @@
  *
  * The held reads' last answers (`held-kept.ts`) are kept beside them where
  * the backend keeps them, so a launch draws a Manager's chat a window opened
- * before the service answers; a browser tab's backend keeps none, and its
- * held reads stand in memory for the tab's life, as they did before.
+ * before the service answers. A browser tab's backend keeps them too, but
+ * says they are drawn only behind an experiment (`heldDrawnBehindExperiment`),
+ * which the host reads as each is loaded.
  *
  * The words the kept Inbox messages say (`kept-words.ts`) stand beside the
  * kept collections, opened with them (`LocalStoreOpened.collections`), and
@@ -87,7 +88,7 @@ export interface LocalStoreOpened {
   readonly rows: RowsStore;
   /** The waiting writes and refused messages; none where the backend keeps them in memory, as a browser tab does. */
   readonly queues: LocalQueues | undefined;
-  /** The held reads' last answers; none where the backend keeps none, as a browser tab does. */
+  /** The held reads' last answers; none where the backend keeps none. */
   readonly held?: HeldKeptStore | undefined;
   /** Opens the database of collections kept on disk whole beside it, with the words their Inbox messages say, in the caller's scope; none where the platform keeps every kind in memory. */
   readonly collections: Effect.Effect<
@@ -107,6 +108,8 @@ export interface LocalStoreBackendSeam {
   readonly forget: (accountId: string) => Effect.Effect<void, LocalDatabaseFailed>;
   /** Whether the platform keeps collections on disk beside the store (`LocalDatabaseDriverSeam.collections`), as the iPhone does, which keeps the Inbox kind there. */
   readonly keepsCollections: boolean;
+  /** Whether the held reads' kept answers are drawn only where Instant surfaces is on in a workspace of the account, as the browser tab's are while that experiment runs; none draws them always, as the Mac and the iPhone do. */
+  readonly heldDrawnBehindExperiment?: boolean | undefined;
 }
 
 /**

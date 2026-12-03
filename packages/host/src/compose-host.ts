@@ -85,7 +85,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import type { ExperimentOn } from "./held-kept.js";
+import { type ExperimentOn, heldKeptDrawnWhen } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -102,7 +102,7 @@ import { KEPT_CONTENT_CHARACTERS, keptContent } from "./kept-content.js";
 import { heardWords, keptWordsInMemory } from "./kept-words.js";
 import { shutdownStepsFlushingEvents } from "./lifecycle.js";
 import { liveSocketClient } from "./live-socket.js";
-import { LocalStoreBackend, localCopy } from "./local-copy.js";
+import { LocalStoreBackend, type LocalStoreBackendSeam, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
 import { sqliteBackend } from "./local-sqlite.js";
 import { HOST_NODE_CAPABILITY } from "./node-capabilities.js";
@@ -371,7 +371,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       kernel.emit(GATEWAY_EVENT.OFFLINE_REFUSED_CHANGED, carried({ count })),
     );
 
-    const backend = Option.isSome(localBackend)
+    const backend: LocalStoreBackendSeam | undefined = Option.isSome(localBackend)
       ? localBackend.value
       : Option.isSome(localDriver)
         ? yield* sqliteBackend(kernel.stateRoot).pipe(
@@ -404,6 +404,12 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     let workspacesNow: () => TasksView["workspaces"] = () => [];
     const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
 
+    // Note that a sign-out drops the tasks' view, so a held read loaded after it never draws behind the last account's workspaces.
+    const held =
+      local !== undefined && backend?.heldDrawnBehindExperiment === true
+        ? heldKeptDrawnWhen(local.held, () => instant())
+        : local?.held;
+
     /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
     const instantIn = (workspaceId: string) =>
       experimentOn(
@@ -419,7 +425,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         accountId,
         focus,
         pool,
-        held: local?.held,
+        held,
         client: new HostedIntegrationsClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -451,8 +457,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         offlineRefused,
         recordProductEvent: settings.recordProductEvent,
         taskListKinds: listKinds,
-        held: local?.held,
-        keptPageVersions: local?.held,
+        held,
+        keptPageVersions: held,
         instant,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
@@ -516,9 +522,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         kept,
         focus,
         keptModels: keptModelsOf(settings),
-        held: local?.held,
-        keptManagerThreads: local?.held,
-        keptPullRequests: local?.held,
+        held,
+        keptManagerThreads: held,
+        keptPullRequests: held,
         instantIn,
         reader: () => {
           const signedIn = account.session.snapshot();
@@ -548,7 +554,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
       composeWorkspaces({
         kernel,
         instant,
-        held: local?.held,
+        held,
         account,
         accountId,
         member,
@@ -585,7 +591,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         pool,
         modelsMoved: agents.modelsMoved,
         repositoriesMoved: tasks.repositoriesMoved,
-        held: local?.held,
+        held,
         instant,
       }),
     );
@@ -596,7 +602,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
-        held: local?.held,
+        held,
         client: new HostedAutomationClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -610,7 +616,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         account,
         accountId,
         pool,
-        held: local?.held,
+        held,
         client: new HostedInstalledSkillClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
