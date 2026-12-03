@@ -39,7 +39,7 @@ import {
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import type { AppSending } from "@repo/host/app-state";
+import type { AppProviderKeyList, AppSending } from "@repo/host/app-state";
 import { selectExperimentInAnyWorkspace } from "@repo/host/app-state-reads";
 import type { PortActPayload } from "@repo/host/contract";
 import { EXPERIMENT } from "@repo/settings";
@@ -1370,7 +1370,7 @@ function HarnessCredentials({
   aligned,
 }: {
   provider: SettingsProvider;
-  answer: ProviderKeysAnswer;
+  answer: AppProviderKeyList;
   /** What every harness's card lines up with: whether one draws grips, and every plan's meters on the page. */
   aligned: PageAlignment;
   /** Which of this harness's steps stand open, if any. */
@@ -1384,7 +1384,9 @@ function HarnessCredentials({
   const credentials = credentialsOf(plans, keys);
   const order = useCredentialOrder(provider, credentials);
   const renames = useCredentialRename(provider, credentials);
-  const drag = useRowDrag(order.move, { handle: SETTINGS_ORDER_HANDLE });
+  // Note that the order stands still while a credential drawn at once is sending, since a reorder would name its minted id, which the service passes over.
+  const sending = [...plans, ...keys].some((each) => each.sending === true);
+  const drag = useRowDrag(sending ? undefined : order.move, { handle: SETTINGS_ORDER_HANDLE });
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
   const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
