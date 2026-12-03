@@ -1,4 +1,3 @@
-# VespinAppReturns.podspec -- the app's returns module (`AppReturnsModule.swift`), which Expo's autolinking finds under `modules/` and builds into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinAppReturns'
   s.version        = '0.1.0'

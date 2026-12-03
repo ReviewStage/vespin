@@ -1,6 +1,3 @@
-// swift-tools-version: 5.9
-// Package.swift -- the diff view's syntax coloring as a plain Swift package, with no React Native or UIKit, so `swift build && swift test` checks it on a Mac in minutes. The app's pod (`../VespinDiffView.podspec`) compiles these same sources and depends on the same grammars, pinned alike.
-
 import PackageDescription
 
 let package = Package(
@@ -18,8 +15,6 @@ let package = Package(
     .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-markdown", exact: "0.5.4"),
     .package(url: "https://github.com/tree-sitter/tree-sitter-python", exact: "0.23.6"),
     .package(url: "https://github.com/tree-sitter/tree-sitter-rust", exact: "0.24.2"),
-    // Note that Python's, CSS's, and YAML's newest manifests look for their scanner relative to the directory the build runs in, which leaves it out where they are a dependency, so each is pinned to the last tag that names its scanner outright.
-    // Note that Swift's grammar commits its generated parser only on a branch of its own, so it is pinned to a commit of it.
     .package(url: "https://github.com/alex-pinkus/tree-sitter-swift", revision: "82bb3a533e0801fd2bbaa11dc49676e10bf41948"),
     .package(url: "https://github.com/tree-sitter/tree-sitter-typescript", exact: "0.23.2"),
     .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-yaml", exact: "0.7.0"),
