@@ -7,14 +7,22 @@
  * (`AGENTS_INBOX_THREAD_OLDER`) below the oldest of that run, then below the
  * oldest page read, until a page says nothing older stands. The pages are
  * held by the thread that drew them, and laid among its messages by the
- * thread's own order (`threadWithOlder`), so each lands between the first
+ * thread's own order (`inboxThreadWithOlder`), so each lands between the first
  * message and those drawn after it and none drawn moves. A message the
  * newest run lets go as a reply lands is kept among them, so no message
- * goes unread between the pages and the run.
+ * goes unread between the pages and the run. Where the run
+ * jumps past every message it carried, as after a stretch offline, or a
+ * message carried outside it, as an open ask pinned there, leaves it, the
+ * pages go and are read again, so none is missed or drawn stale.
  */
 
 import type { AgentInboxThreadOlderAnswer } from "@repo/features/agent-view";
-import { INBOX_BOUNDS, type InboxMessage, inboxThreadOrder } from "@repo/features/inbox-wire";
+import {
+  type InboxMessage,
+  inboxThreadJoined,
+  inboxThreadLetGo,
+  inboxThreadRunStart,
+} from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { EXPERIMENT } from "@repo/settings";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -57,31 +65,6 @@ interface OlderAsk {
 
 const NONE: readonly InboxMessage[] = [];
 
-/** The oldest message of the newest run `thread` carries, below which older ones may stand; none where it carries no more than that run, so it holds the thread whole. */
-function runStartOf(thread: readonly InboxMessage[]): InboxMessage | undefined {
-  return thread.length > INBOX_BOUNDS.MAX_MESSAGES_READ
-    ? thread[thread.length - INBOX_BOUNDS.MAX_MESSAGES_READ]
-    : undefined;
-}
-
-/** `held` and `more` as one run, each message once, oldest first. */
-function joined(
-  held: readonly InboxMessage[],
-  more: readonly InboxMessage[],
-): readonly InboxMessage[] {
-  const ids = new Set(held.map((message) => message.id));
-
-  return [...held, ...more.filter((message) => !ids.has(message.id))].toSorted(inboxThreadOrder);
-}
-
-/** A thread's messages with the older ones read among them, each once, in the thread's order, so each older one lands below every message drawn after the first. */
-export function threadWithOlder(
-  thread: readonly InboxMessage[],
-  older: readonly InboxMessage[],
-): readonly InboxMessage[] {
-  return older.length === 0 ? thread : joined(thread, older);
-}
-
 /** The older messages of the thread of `itemId`, `thread` as the account's items carry it, read where Instant surfaces is on in its workspace, `workspaceId`. */
 export function useThreadOlder(
   itemId: string | undefined,
@@ -95,10 +78,10 @@ export function useThreadOlder(
   const out = useRef<OlderAsk | undefined>(undefined);
   const before = useRef(thread);
   const mine = held?.itemId === itemId ? held : undefined;
-  const start = runStartOf(thread);
+  const start = inboxThreadRunStart(thread);
   const cursor = mine === undefined ? start?.id : mine.before;
 
-  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it; one gone from within the run, as one withdrawn, is not.
+  // Note that a message the newest run let go as a reply landed is kept with the pages, older than the run's start, so none goes unread between them, as is one let go while the first page is out, which then lands below it (`inboxThreadLetGo`).
   useEffect(() => {
     const was = before.current;
     before.current = thread;
@@ -114,13 +97,18 @@ export function useThreadOlder(
     const base = mine ?? pending;
 
     if (base === undefined) return;
-    const carried = new Set(thread.map((message) => message.id));
+    const left = inboxThreadLetGo(was, thread);
 
-    const left = was.filter(
-      (message) => !carried.has(message.id) && inboxThreadOrder(message, start) < 0,
-    );
+    // Note that pages that no longer join what the thread carries go, with the ask out, and are read again from the new run's start as the reader nears it.
+    if (left === undefined) {
+      out.current = undefined;
+      setAsked(undefined);
+      setHeld(undefined);
 
-    if (left.length > 0) setHeld({ ...base, messages: joined(base.messages, left) });
+      return;
+    }
+
+    if (left.length > 0) setHeld({ ...base, messages: inboxThreadJoined(base.messages, left) });
   }, [thread, mine, start, itemId]);
 
   const ask = useCallback(
@@ -157,7 +145,7 @@ export function useThreadOlder(
 
           return {
             itemId,
-            messages: joined(kept, answer.messages),
+            messages: inboxThreadJoined(kept, answer.messages),
             before: answer.older && oldest !== undefined ? oldest : undefined,
           };
         });
