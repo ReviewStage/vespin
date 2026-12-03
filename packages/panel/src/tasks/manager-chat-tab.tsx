@@ -164,6 +164,7 @@ import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
 import { AgentEndRow } from "./agent-end-row.js";
 import { useCallRoute } from "./agent-machines.js";
 import {
+  agentLines,
   agentName,
   macOwnerOf,
   providerOf,
@@ -1490,6 +1491,16 @@ export function ManagerChatTab({
   const macOwner = useKept(macOwnerOf(agent.startedBy, members, control.me, former), sameFields);
   // The height the Apps in use float takes over the log's end, which the log leaves room for, as an agent's does.
   const [appsRoom, setAppsRoom] = useState(0);
+
+  // Note that the dock reads the reader's messages on their way after the transcript, as an agent's does, so one just sent ends the last turn's apps at once.
+  const dockLines = useMemo(
+    () =>
+      agentLines(
+        transcript.messages,
+        composer.sent.filter((line) => line.state === SENT_LINE_STATE.PENDING),
+      ),
+    [transcript.messages, composer.sent],
+  );
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const liveWork = useLiveWorkToggle(
@@ -1839,7 +1850,7 @@ export function ManagerChatTab({
             <CallPlaceProvider owner={macOwner} route={callRoute}>
               <ComputerDock
                 agentId={agent.id}
-                messages={transcript.messages}
+                messages={dockLines}
                 working={standing.working}
                 onRoom={setAppsRoom}
               />
