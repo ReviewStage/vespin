@@ -7,6 +7,7 @@ import {
 } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
+import { AGENT_MACHINE, type AgentMachineKind } from "@repo/features/agent-wire";
 import { PROVIDER_KEY_KIND, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { Effect, Redacted, Result } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
@@ -18,6 +19,18 @@ export type AccountKeyEnvironment = Pick<
   HostedEnvironmentValues,
   "providerKeyEncryptionKeys" | "previewApiKeys"
 >;
+
+/**
+ * The environment a launch on the machine given opens the account's key
+ * under: a Preview's stand-in key is ours, so it is handed to no member's
+ * own machine, and a local agent's launch opens the account's own key alone.
+ */
+export function keyEnvironmentOn(
+  machine: AgentMachineKind | undefined,
+  environment: AccountKeyEnvironment,
+): AccountKeyEnvironment {
+  return machine === AGENT_MACHINE.DEVICE ? { ...environment, previewApiKeys: {} } : environment;
+}
 
 export function previewKeysOf(
   userId: string,

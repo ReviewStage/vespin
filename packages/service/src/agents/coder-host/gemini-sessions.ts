@@ -197,7 +197,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       Effect.flatMap(launchPayerOf(userId, agent, MODEL_PROVIDER.GOOGLE), (turn) =>
         turn.payer === AGENT_PAYER.GEMINI_SUBSCRIPTION
           ? planLaunch(turn.subscriptionId)
-          : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential),
+          : apiKeyLaunchOn(userId, turn, MODEL_PROVIDER.GOOGLE, apiKeyCredential, agent.machine),
       ),
     );
 
