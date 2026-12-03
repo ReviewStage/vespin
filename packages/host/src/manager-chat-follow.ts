@@ -59,7 +59,9 @@ import { pushedFailure, pushLive } from "./live-push.js";
  * land. An older page is read once, its rows inline, and laid past the
  * messages held only while they still end where it was asked
  * (`withOlderPage`), so one that answers after the held chat moved leaves
- * no gap.
+ * no gap. Where Instant surfaces is on in the Manager's workspace, the older
+ * pages a reader scrolled to are laid as the service's own answer
+ * (`paged`), and kept across a launch with the newest (`keptChats`).
  *
  * A message the reader sends stands drawn on the chat from the moment it is
  * sent (`sending`), whether or not the chat is held, until a row written
@@ -144,6 +146,8 @@ export interface ManagerChatFollowDependencies {
   ) => Effect.Effect<ChatSealed | ChatUnanswered>;
   /** Tells the threads the windows hold, whole, on their slice. */
   readonly tellThreads?: (held: AppManagerChatThreads) => void;
+  /** Whether Instant surfaces is on in the workspace of the Manager `agentId` names, so the older pages a reader scrolled to in its chat and its threads are kept across a launch; none reads it as off. */
+  readonly instant?: ((agentId: string) => boolean) | undefined;
 }
 
 /** One thread of a Manager's chat as it is sealed: the agent's, standing on the message `root`, for the account. */
@@ -264,23 +268,54 @@ function sealedOrGone(
 /** How many chats keep their newest page across a launch, the oldest opened let go first. */
 const KEPT_CHATS = 40;
 
+/** How far the older pages a reader scrolled to in a chat or a thread are kept behind Instant surfaces, in characters of JSON of the messages kept past its newest page. */
+const KEPT_OLDER_CHARACTERS = 128 * 1024;
+
+/** The most a chat or a thread kept behind Instant surfaces may come to, in characters of JSON, one past it kept not at all: its newest page whole and the older messages `KEPT_OLDER_CHARACTERS` allows. */
+const KEPT_RUN_CHARACTERS = 512 * 1024;
+
 /** What a chat keeps across a launch: its newest page alone, of the messages newer than its newest gap, and where the next older page stands before it, never its messages on their way, which the local database keeps apart. */
-function keptPage(chat: AppManagerChat, apart: boolean): ManagerChatPageView {
-  return keptOfLength(chat, apart ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE, apart);
+function keptPage(chat: AppManagerChat, apart: boolean, room = 0): ManagerChatPageView {
+  return keptOfLength(chat, apart ? MANAGER_CHAT_TOP_PAGE : MANAGER_CHAT_PAGE, apart, room);
 }
 
-/** The newest `length` messages of a chat or a thread a launch keeps, of those newer than its newest gap, with the asks on them (`keptPage`). */
-function keptOfLength(chat: AppManagerChat, length: number, apart: boolean): ManagerChatPageView {
-  const { asks, ...kept } = withAsks(keptRun(chat, length), undefined, chat.asks, apart);
+/** The newest `length` messages of a chat or a thread a launch keeps, and the older ones `room` allows, of those newer than its newest gap, with the asks on them (`keptPage`). */
+function keptOfLength(
+  chat: AppManagerChat,
+  length: number,
+  apart: boolean,
+  room = 0,
+): ManagerChatPageView {
+  const { asks, ...kept } = withAsks(keptRun(chat, length, room), undefined, chat.asks, apart);
 
   return asks === undefined ? kept : { ...kept, asks };
 }
 
-/** The newest `length` messages a chat or a thread keeps across a launch, of those newer than its newest gap, and where the next older page stands before them (`keptPage`). */
-function keptRun({ messages, before, gaps }: AppManagerChat, length: number): AppManagerChat {
+/**
+ * The newest `length` messages a chat or a thread keeps across a launch, of
+ * those newer than its newest gap, and the older ones under them while
+ * they come to no more than `room` characters of JSON, and where the next
+ * older page stands before them (`keptPage`). Note that a message's `seq`
+ * is where older than it is read, so the run may be cut at any message.
+ */
+function keptRun(
+  { messages, before, gaps }: AppManagerChat,
+  length: number,
+  room: number,
+): AppManagerChat {
   const gap = gaps?.[0];
   const run = gap === undefined ? messages : messages.filter((message) => message.seq >= gap.above);
-  const page = run.slice(0, length);
+  let count = Math.min(run.length, length);
+  let size = 0;
+
+  for (const message of room > 0 ? run.slice(count) : []) {
+    size += JSON.stringify(message).length;
+
+    if (size > room) break;
+    count += 1;
+  }
+
+  const page = run.slice(0, count);
   const oldest = page.at(-1);
 
   if (page.length < run.length && oldest !== undefined) {
@@ -298,12 +333,17 @@ function keptRun({ messages, before, gaps }: AppManagerChat, length: number): Ap
  * by its own messages, its threads apart (`apart`), keeps them under
  * version 3, so a page an earlier build kept of 50 messages, mostly thread
  * replies, which would open the log a row or two tall and then grow each
- * row's summary as the service answers, is let go rather than drawn.
+ * row's summary as the service answers, is let go rather than drawn. And
+ * that while Instant surfaces is on in the Manager's workspace (`instant`)
+ * the older pages a reader scrolled to are kept under it too, as far as
+ * `KEPT_OLDER_CHARACTERS` allows, under a read of their own, so turning it
+ * either way never draws what the other kept; a copy let go goes from both.
  */
 function keptChats(
   store: HeldKeptStore,
   drawn: (agentId: string, chat: ManagerChatPageView) => AppManagerChat,
   apart: boolean,
+  instant: (agentId: string) => boolean,
 ): HeldKept<string, AppManagerChat> {
   const kept = keptHeld(store, {
     read: "managerChat",
@@ -315,14 +355,30 @@ function keptChats(
     rowsOf: (page): ManagerChatPageView => page,
   });
 
+  const run = keptHeld(store, {
+    read: "managerChatRun",
+    version: apart ? 2 : 1,
+    entries: KEPT_CHATS,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf: (agentId: string) => agentId,
+    schema: managerChatPageViewSchema,
+    keptOf: (chat: AppManagerChat) => keptPage(chat, apart, KEPT_OLDER_CHARACTERS),
+    rowsOf: (page): ManagerChatPageView => page,
+  });
+
+  const keptOf = (agentId: string) => (instant(agentId) ? run : kept);
+
   return {
     loaded: (agentId) =>
-      Effect.map(kept.loaded(agentId), (page) =>
-        page === undefined ? undefined : drawn(agentId, page),
+      Effect.map(
+        Effect.suspend(() => keptOf(agentId).loaded(agentId)),
+        (page) => (page === undefined ? undefined : drawn(agentId, page)),
       ),
-    keep: kept.keep,
-    forget: kept.forget,
+    keep: (agentId, chat) => Effect.suspend(() => keptOf(agentId).keep(agentId, chat)),
+    forget: (agentId) => Effect.andThen(run.forget(agentId), kept.forget(agentId)),
+    // Note that the run kept behind Instant surfaces is drawn only while it is on, so a hold taken while it read as off lays it as it turns on.
     ...turningOf(kept),
+    behindExperiment: true,
   };
 }
 
@@ -689,21 +745,57 @@ function followThread(
 /** How many threads keep their newest page across a launch, the oldest opened let go first. */
 const KEPT_THREADS = 40;
 
-/** Each thread's newest page kept in `store` across a launch, by its agent and root as one string, since the store keys each kept answer by one. */
-function keptThreads(store: HeldKeptStore): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
-  return keptHeld(store, {
+/** A thread's newest page as a launch keeps it, and the older replies under it `room` allows, with the message it stands on and the asks on them. */
+function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {
+  const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false, room);
+
+  return threadOf(kept, thread.root, undefined, thread.asks);
+}
+
+/**
+ * Each thread's newest page kept in `store` across a launch, by its agent
+ * and root as one string, since the store keys each kept answer by one.
+ * Note that while Instant surfaces is on in the Manager's workspace
+ * (`instant`) the older replies a reader scrolled to are kept too, under a
+ * read of their own, as a chat's are (`keptChats`).
+ */
+function keptThreads(
+  store: HeldKeptStore,
+  instant: (agentId: string) => boolean,
+): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
+  const keyOf = ({ agentId, root }: ManagerChatThreadKey) => JSON.stringify([agentId, root]);
+
+  const kept = keptHeld(store, {
     read: "managerChatThread",
     version: 1,
     entries: KEPT_THREADS,
-    keyOf: ({ agentId, root }: ManagerChatThreadKey) => JSON.stringify([agentId, root]),
+    keyOf,
     schema: managerChatThreadViewSchema,
-    keptOf: (thread: AppManagerChatThread): ManagerChatThreadView => {
-      const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false);
-
-      return threadOf(kept, thread.root, undefined, thread.asks);
-    },
+    keptOf: (thread: AppManagerChatThread) => keptThread(thread, 0),
     rowsOf: (page): AppManagerChatThread => page,
   });
+
+  const run = keptHeld(store, {
+    read: "managerChatThreadRun",
+    version: 1,
+    entries: KEPT_THREADS,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf,
+    schema: managerChatThreadViewSchema,
+    keptOf: (thread: AppManagerChatThread) => keptThread(thread, KEPT_OLDER_CHARACTERS),
+    rowsOf: (page): AppManagerChatThread => page,
+  });
+
+  const keptOf = (key: ManagerChatThreadKey) => (instant(key.agentId) ? run : kept);
+
+  return {
+    loaded: (key) => Effect.suspend(() => keptOf(key).loaded(key)),
+    keep: (key, thread) => Effect.suspend(() => keptOf(key).keep(key, thread)),
+    forget: (key) => Effect.andThen(run.forget(key), kept.forget(key)),
+    // Note that the run kept behind Instant surfaces is drawn only while it is on, so a hold taken while it read as off lays it as it turns on.
+    ...turningOf(kept),
+    behindExperiment: true,
+  };
 }
 
 /** `sending` with `message` in its key's place, or after the rest where none stands under its key. */
@@ -731,6 +823,7 @@ export function heldManagerChats(
 ): Effect.Effect<HeldManagerChats, never, Scope.Scope> {
   return Effect.gen(function* () {
     const apart = dependencies.threadsApart === true;
+    const instant = (agentId: string) => dependencies.instant?.(agentId) === true;
     /** The reader's messages on their way to each chat, by the agent's id, oldest sent first. */
     const sendings = new Map<string, readonly ManagerChatSending[]>();
     const moves = yield* PubSub.unbounded<void>();
@@ -777,7 +870,9 @@ export function heldManagerChats(
       tell: dependencies.tell,
       pause: true,
       kept:
-        dependencies.held === undefined ? NOT_STORED : keptChats(dependencies.held, drawn, apart),
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptChats(dependencies.held, drawn, apart, instant),
     });
 
     // Note that a chat not read yet draws its messages on their way with its first page, so nothing is laid over a chat that holds none.
@@ -812,7 +907,7 @@ export function heldManagerChats(
       },
       tell: (held) => dependencies.tellThreads?.(held),
       pause: true,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held, instant),
     });
 
     /** Each of `agentId`'s threads held laid anew through `step`, where it moves them, as a write the service took moves the message they hold. */
@@ -872,24 +967,38 @@ export function heldManagerChats(
             : Option.map(decodeThreadPage(rows), managerChatThreadPageOf);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-        const held = threads.rowsOf(key);
-
-        const replies = repliesOf(held);
-        const gap = replies?.gaps?.find((each) => each.above === before);
         const { root, ...older } = page.value;
 
-        const laid =
-          replies !== undefined && gap !== undefined
-            ? withGapPage(replies, gap, older, false)
-            : withOlderPage(replies, before, older, false);
+        const laidOn = (held: AppManagerChatThread | undefined) => {
+          const replies = repliesOf(held);
+          const gap = replies?.gaps?.find((each) => each.above === before);
 
-        if (laid !== undefined) {
-          repliesLanded(key.agentId, page.value);
-          threads.lay(key, threadOf(laid, held?.root ?? root, older.asks, held?.asks));
-        }
+          const laid =
+            replies !== undefined && gap !== undefined
+              ? withGapPage(replies, gap, older, false)
+              : withOlderPage(replies, before, older, false);
 
-        return { landed: laid !== undefined };
+          return laid === undefined
+            ? undefined
+            : threadOf(laid, held?.root ?? root, older.asks, held?.asks);
+        };
+
+        // Note that behind Instant surfaces the page is laid as the service's own answer too (`paged`), so the thread keeps it across a launch.
+        const landed = instant(key.agentId)
+          ? threads.paged(key, laidOn)
+          : layOlder(key, laidOn(threads.rowsOf(key)));
+
+        if (landed) repliesLanded(key.agentId, page.value);
+
+        return { landed };
       });
+
+    /** Lays `thread`, an older page laid on a thread held, as it is drawn: whether one was. */
+    const layOlder = (key: ManagerChatThreadKey, thread: AppManagerChatThread | undefined) => {
+      if (thread !== undefined) threads.lay(key, thread);
+
+      return thread !== undefined;
+    };
 
     const draw = (agentId: string, message: ManagerChatSending) => {
       sendingsAre(agentId, withSending(sendings.get(agentId) ?? [], message));
@@ -920,13 +1029,29 @@ export function heldManagerChats(
         const page = rows === undefined ? Option.none() : pageOfRows(rows, apart);
 
         if (Option.isNone(page)) return { failure: AGENT_CALL_FAILURE.UNANSWERED };
-        const held = slice.rowsOf(agentId);
-        const gap = held?.gaps?.find((each) => each.above === before);
 
-        const laid =
-          held !== undefined && gap !== undefined
+        const laidOn = (held: AppManagerChat | undefined) => {
+          const gap = held?.gaps?.find((each) => each.above === before);
+
+          return held !== undefined && gap !== undefined
             ? withGapPage(held, gap, page.value, apart)
             : withOlderPage(held, before, page.value, apart);
+        };
+
+        // Note that behind Instant surfaces the page is laid as the service's own answer too (`paged`), so the chat keeps it across a launch, the messages on their way standing on what is drawn alone.
+        if (instant(agentId)) {
+          const landed = slice.paged(agentId, (held) => {
+            const laid = laidOn(held);
+
+            return laid === undefined || held?.sending === undefined
+              ? laid
+              : { ...laid, sending: held.sending };
+          });
+
+          return { landed };
+        }
+
+        const laid = laidOn(slice.rowsOf(agentId));
 
         if (laid !== undefined) slice.lay(agentId, drawn(agentId, laid));
 

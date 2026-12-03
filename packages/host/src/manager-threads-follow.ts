@@ -26,7 +26,12 @@
  * older pages a reader scrolled to (`older`) stand below it. A mark or a
  * reminder is a write of the pool's, drawn over every answer of the read
  * beside it (`fetch-beside.ts`) from the moment it is asked until the read
- * carries it (`carried`), and taken back where the service refuses it.
+ * carries it (`carried`), and taken back where the service refuses it. The
+ * older pages are kept across a launch with the newest (`keptRunOf`), and a
+ * page kept from a launch before is joined as one this session read, so no
+ * thread it drew goes: where the service's newest page meets none of them,
+ * the threads that may stand between are a gap, read before those under it
+ * (`ManagerThreadsGap`).
  */
 
 import { AGENT_CALL_FAILURE, type AgentTranscriptOlderAnswer } from "@repo/features/agent-view";
@@ -41,10 +46,10 @@ import {
 } from "@repo/features/manager-threads-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
-import type { AppManagerThreads } from "./app-state.js";
+import type { AppManagerThreads, AppManagerThreadsPage, ManagerThreadsGap } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
 import { type FetchedKind, fetchedKind } from "./fetch-beside.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -98,7 +103,7 @@ export interface ThreadReminderPress {
 
 /** The held threads, by the account, their rows, and a write of a thread's mark drawn on its row as it is asked. */
 export type HeldManagerThreads = HeldSlice<string> &
-  HeldRows<string, ManagerThreadsPageView> & {
+  HeldRows<string, AppManagerThreadsPage> & {
     /** The look or Mark unread `press` asks drawn on the thread it names, where the account's page holds it. */
     readonly markingThread: (press: ThreadMarkPress) => Effect.Effect<void>;
     /** The reminder `press` sets or clears drawn on the thread it names, where the account's page holds it. */
@@ -145,22 +150,108 @@ function newestPageOf(page: ManagerThreadsPageView): ManagerThreadsPageView {
   return { threads: page.threads.slice(0, MANAGER_THREADS_PAGE), before: oldest.latestSeq };
 }
 
-/** The account's newest page kept in `store` across a launch, under the account's own database, which holds no other account's. Note that the older pages a reader scrolled to are left out, so a launch never draws a thread that may have gone below what it reads again. */
-function keptThreads(store: HeldKeptStore): HeldKept<string, ManagerThreadsPageView> {
-  return keptHeld(store, {
+/** How far the threads a reader scrolled to are kept behind Instant surfaces, in characters of JSON of those kept past the newest page: about one more page of threads with their latest replies. */
+const KEPT_OLDER_CHARACTERS = 256 * 1024;
+
+/** The most the threads kept behind Instant surfaces may come to, in characters of JSON, one past it kept not at all: the newest page whole and the older ones `KEPT_OLDER_CHARACTERS` allows. */
+const KEPT_RUN_CHARACTERS = 512 * 1024;
+
+/** `threads` with where older than them is read and the gaps between them, each left out where it is none. */
+function heldOf(
+  threads: readonly ThreadView[],
+  before: number | undefined,
+  gaps: readonly ManagerThreadsGap[],
+): AppManagerThreadsPage {
+  return {
+    threads,
+    ...(before === undefined ? undefined : { before }),
+    ...(gaps.length === 0 ? undefined : { gaps }),
+  };
+}
+
+/**
+ * The run of threads a launch keeps behind Instant surfaces: those over the
+ * newest gap, read unbroken from the newest, the newest page whole and the
+ * older pages under it as far as `KEPT_OLDER_CHARACTERS` allows, cut at a
+ * thread so the cut names where older than it is read. Note that a gap and
+ * the threads under it are left out, since a launch reads them again below
+ * the run's own cursor.
+ */
+function keptRunOf(held: AppManagerThreadsPage): ManagerThreadsPageView {
+  const { before } = held;
+
+  const run =
+    held.gaps === undefined || before === undefined
+      ? held.threads
+      : held.threads.filter((thread) => thread.latestSeq >= before);
+
+  let size = 0;
+  let count = Math.min(run.length, MANAGER_THREADS_PAGE);
+
+  for (const thread of run.slice(count)) {
+    size += JSON.stringify(thread).length;
+
+    if (size > KEPT_OLDER_CHARACTERS) break;
+    count += 1;
+  }
+
+  const oldest = run[count - 1];
+
+  if (count < run.length && oldest !== undefined) {
+    return { threads: run.slice(0, count), before: oldest.latestSeq };
+  }
+
+  return before === undefined ? { threads: run } : { threads: run, before };
+}
+
+/**
+ * The account's threads kept in `store` across a launch, under the
+ * account's own database, which holds no other account's. Note that while
+ * Instant surfaces is off (`instant`) the newest page alone is kept, as
+ * before, since a newest page then takes the place of what was kept; while
+ * it is on the older pages a reader scrolled to are kept too (`keptRunOf`),
+ * under a read of their own, since a newest page is then joined onto them,
+ * so turning it either way never draws what the other kept; a copy let go
+ * goes from both.
+ */
+function keptThreads(
+  store: HeldKeptStore,
+  instant: () => boolean,
+): HeldKept<string, AppManagerThreadsPage> {
+  const page = keptHeld(store, {
     read: "managerThreads",
     version: 1,
     entries: 1,
     keyOf: (userId: string) => userId,
     schema: managerThreadsPageViewSchema,
     keptOf: newestPageOf,
-    rowsOf: (page): ManagerThreadsPageView => page,
+    rowsOf: (kept): AppManagerThreadsPage => kept,
   });
+
+  const run = keptHeld(store, {
+    read: "managerThreadsRun",
+    version: 1,
+    entries: 1,
+    characters: KEPT_RUN_CHARACTERS,
+    keyOf: (userId: string) => userId,
+    schema: managerThreadsPageViewSchema,
+    keptOf: keptRunOf,
+    rowsOf: (kept): AppManagerThreadsPage => kept,
+  });
+
+  return {
+    loaded: (userId) => Effect.suspend(() => (instant() ? run : page).loaded(userId)),
+    keep: (userId, rows) => Effect.suspend(() => (instant() ? run : page).keep(userId, rows)),
+    forget: (userId) => Effect.andThen(run.forget(userId), page.forget(userId)),
+    // Note that the run kept behind Instant surfaces is drawn only while it is on, so a hold taken while it read as off lays it as it turns on.
+    ...turningOf(page),
+    behindExperiment: true,
+  };
 }
 
 /** The threads of `page` by their Manager, then their root, since a root's id is unique only within its Manager's chat. */
 function threadsByRoot(
-  page: ManagerThreadsPageView,
+  page: Pick<ManagerThreadsPageView, "threads">,
 ): ReadonlyMap<string, ReadonlyMap<string, ThreadView>> {
   const byManager = new Map<string, Map<string, ThreadView>>();
 
@@ -173,36 +264,92 @@ function threadsByRoot(
   return byManager;
 }
 
+/** Where the threads held are read below, none where they reach the account's first thread, and the gaps still standing between them. */
+interface ThreadsReached {
+  readonly before: number | undefined;
+  readonly gaps: readonly ManagerThreadsGap[];
+}
+
 /**
- * A newest page joined onto the threads this session read, the latest
- * active first: the page's threads, each standing as the one held where
- * nothing in it changed, so a thread drawn keeps its identity; then those
- * held last active before the page's oldest that it does not carry, the
- * older pages a reader scrolled to, with where older than them is read.
- * Note that a thread is placed by its latest message alone, so one moves
- * only where the service moved it. The page takes the place of all held
- * where it holds every thread, or meets no thread held as it stood: then
- * more threads moved since than a page holds, and one moved below it may be
- * missing from those held, so none is kept below it.
+ * Where the threads held are read below, and the gaps still standing, once
+ * a page holding every thread last active from `floor` on was laid over
+ * them: each gap from the newest that the page reaches through, down to the
+ * latest active thread under it, closed, read on where the threads under it
+ * end (`after`); the newest gap the page reaches into narrowed to below
+ * `floor`; and, where no gap stands, below `floor` where the page reaches
+ * past the threads held. None where the page reached the account's first
+ * thread.
+ */
+function reachedTo(held: AppManagerThreadsPage, floor: number | undefined): ThreadsReached {
+  if (floor === undefined) return { before: undefined, gaps: [] };
+  let before = held.before;
+  let gaps = held.gaps ?? [];
+
+  while (before !== undefined && floor < before) {
+    const gap = gaps[0];
+
+    if (gap === undefined || floor > gap.below) return { before: floor, gaps };
+    before = gap.after;
+    gaps = gaps.slice(1);
+  }
+
+  return { before, gaps };
+}
+
+/** `held` and `fresh`, each the latest active first, as one list in that order, a thread of `held` before one of `fresh` last active at once. */
+function mergedByActivity(
+  held: readonly ThreadView[],
+  fresh: readonly ThreadView[],
+): readonly ThreadView[] {
+  const merged: ThreadView[] = [];
+  let at = 0;
+
+  for (const thread of held) {
+    const newer = fresh.slice(at).findIndex((each) => each.latestSeq <= thread.latestSeq);
+    const upTo = newer < 0 ? fresh.length : at + newer;
+
+    merged.push(...fresh.slice(at, upTo), thread);
+    at = upTo;
+  }
+
+  return [...merged, ...fresh.slice(at)];
+}
+
+/**
+ * A newest page joined onto the threads held, whether this session read
+ * them or a launch before kept them, the latest active first: the page's
+ * threads, each standing as the one held where nothing in it changed, so a
+ * thread drawn keeps its identity; then those held last active before the
+ * page's oldest that it does not carry, each where it was drawn. Note that a
+ * thread is placed by its latest message alone, so one moves only where the
+ * service moved it, and none held under the page is let go.
+ *
+ * Where the page meets a thread held as it stood, every thread active since
+ * the threads held were read is on it, so those held under it run on from
+ * it unbroken. Where it meets none, as over a page kept from a launch before
+ * that more threads than a page moved past, a thread moved since may have
+ * gone under the page's oldest yet stand over those held: those threads are
+ * a gap (`ManagerThreadsGap`), read through the page's own `before` before
+ * the threads under it. Only where the page holds every thread does it take
+ * the place of all held.
  */
 function threadsJoined(
-  held: ManagerThreadsPageView | undefined,
+  held: AppManagerThreadsPage | undefined,
   page: ManagerThreadsPageView,
-): ManagerThreadsPageView {
+): AppManagerThreadsPage {
   if (held === undefined) return page;
   const was = threadsByRoot(held);
-  const heldOf = (thread: ThreadView) => was.get(thread.agentId)?.get(thread.rootId);
+  const stoodOf = (thread: ThreadView) => was.get(thread.agentId)?.get(thread.rootId);
 
   const threads = page.threads.map((thread) => {
-    const stood = heldOf(thread);
+    const stood = stoodOf(thread);
 
     return stood !== undefined && JSON.stringify(stood) === JSON.stringify(thread) ? stood : thread;
   });
 
   const floor = page.before;
-  const meets = page.threads.some((thread) => heldOf(thread)?.latestSeq === thread.latestSeq);
 
-  if (floor === undefined || !meets) return { ...page, threads };
+  if (floor === undefined) return { ...page, threads };
   const carried = threadsByRoot(page);
 
   const below = held.threads.filter(
@@ -211,30 +358,56 @@ function threadsJoined(
   );
 
   if (below.length === 0) return { ...page, threads };
+  const meets = page.threads.some((thread) => stoodOf(thread)?.latestSeq === thread.latestSeq);
 
-  return {
-    threads: [...threads, ...below],
-    ...(held.before === undefined ? undefined : { before: held.before }),
+  if (meets) {
+    const reached = reachedTo(held, floor);
+
+    return heldOf([...threads, ...below], reached.before, reached.gaps);
+  }
+
+  const gap: ManagerThreadsGap = {
+    below: Math.max(...below.map((thread) => thread.latestSeq)),
+    ...(held.before === undefined ? undefined : { after: held.before }),
   };
+
+  return heldOf([...threads, ...below], floor, [gap, ...(held.gaps ?? [])]);
 }
 
-/** `held` with the older page read below `before` laid after its threads, those it holds already left out, and where older still is read; none where its threads no longer end at `before`, as once a newer page took their place. */
+/**
+ * `held` with the page read below `before` laid on it, where its threads or
+ * its newest gap are still read there; none where they no longer are, as
+ * once a newer page took their place. Each thread of the page is laid where
+ * its latest message places it, among those held: below them where no gap
+ * stands, inside the newest gap where one does, and those under a gap the
+ * page reached through after them. Note that a thread held as a launch
+ * before kept it, under a gap, that moved into the gap since is laid where
+ * the page places it, its old copy let go, as the service moved it; one held
+ * as the page holds it, or more lately, stands as it is.
+ */
 function olderThreadsLaid(
-  held: ManagerThreadsPageView | undefined,
+  held: AppManagerThreadsPage | undefined,
   before: number,
   page: ManagerThreadsPageView,
-): ManagerThreadsPageView | undefined {
+): AppManagerThreadsPage | undefined {
   if (held === undefined || held.before !== before) return undefined;
   const was = threadsByRoot(held);
 
-  const older = page.threads.filter(
-    (thread) => was.get(thread.agentId)?.get(thread.rootId) === undefined,
+  const fresh = page.threads.filter((thread) => {
+    const stood = was.get(thread.agentId)?.get(thread.rootId);
+
+    return stood === undefined || stood.latestSeq < thread.latestSeq;
+  });
+
+  const moved = threadsByRoot({ threads: fresh });
+
+  const standing = held.threads.filter(
+    (thread) => moved.get(thread.agentId)?.get(thread.rootId) === undefined,
   );
 
-  return {
-    threads: [...held.threads, ...older],
-    ...(page.before === undefined ? undefined : { before: page.before }),
-  };
+  const reached = reachedTo(held, page.before);
+
+  return heldOf(mergedByActivity(standing, fresh), reached.before, reached.gaps);
 }
 
 /** The page an older page's answer stands for, its rows inline; none where it carries none, or a row does not decode. */
@@ -253,7 +426,7 @@ function pageAnswered(sealed: SealedRead<ThreadsPart>): Option.Option<ManagerThr
 function followThreads(
   dependencies: ManagerThreadsFollowDependencies,
   userId: string,
-  answers: HeldAnswers<ManagerThreadsPageView>,
+  answers: HeldAnswers<AppManagerThreadsPage>,
   answered: () => void,
 ): Effect.Effect<void> {
   /** Whether the account the threads are read for still stands signed in behind an open gate. */
@@ -270,8 +443,8 @@ function followThreads(
     publish: (page, cause) =>
       Effect.sync(() => {
         if (page === undefined) return answers.unanswered(cause);
-        // Note that a page kept from a launch before is replaced, not joined, since threads may have moved below the page since it was kept.
-        const joins = dependencies.instant?.() === true && !answers.kept();
+        // Note that a page kept from a launch before is joined as one read this session is, a gap standing where the page does not meet it (`threadsJoined`), so no thread it drew goes.
+        const joins = dependencies.instant?.() === true;
 
         answers.answered(joins ? threadsJoined(answers.rows(), page) : page);
         answered();
@@ -367,7 +540,10 @@ export function heldManagerThreads(
       gate: dependencies.gate,
       follow: (userId, answers) => followThreads(dependencies, userId, answers, answeredNow),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
+      kept:
+        dependencies.held === undefined
+          ? NOT_STORED
+          : keptThreads(dependencies.held, () => dependencies.instant?.() === true),
     });
 
     const drawing = (change: (page: ManagerThreadsPageView) => ManagerThreadsPageView) =>
