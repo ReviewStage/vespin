@@ -37,6 +37,7 @@
  * their own, as `sentry-reporting.ts` takes them.
  */
 
+import { cutText } from "@repo/wire";
 import { Record as EffectRecord, Predicate } from "effect";
 import { CALL_FAULT, DEADLINE_ERROR_NAME } from "./account-call.js";
 import { redactCredentials } from "./credential-redaction.js";
@@ -580,7 +581,7 @@ function numberOf(cause: unknown, key: string): number | undefined {
 function sendableText(text: string): string {
   const redacted = redactCredentials(text);
 
-  return redacted.length > TEXT_BOUND ? `${redacted.slice(0, TEXT_BOUND)}…` : redacted;
+  return cutText(redacted, TEXT_BOUND);
 }
 
 /** A string a cause holds under `key`, as it may be sent, or nothing. */
