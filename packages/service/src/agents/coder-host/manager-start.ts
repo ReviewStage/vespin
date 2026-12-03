@@ -9,8 +9,7 @@
  * its machine starts. Its name is
  * its title from the start, so no model is asked to name it. It starts
  * blank, handed no prompt, and is then sent its kickoff (`manager-intro.ts`),
- * which opens its first turn on its own introduction, unless the caller
- * hands it a first message that opens it instead; a kickoff not sent never
+ * which opens its first turn on its own introduction; a kickoff not sent never
  * fails the make. It
  * wears the face the request picks, or else the store's pick
  * (`manager-faces.ts`), and keeps the instructions it writes, if any. A workspace the
@@ -34,11 +33,6 @@ import { introduceMadeManager } from "./manager-intro.js";
 import { type RequestedStart, type StartServices, startAgent } from "./start.js";
 import { summaryOf } from "./stop.js";
 
-/** How a Manager is made beyond its request: whether the caller hands it a first message that opens its first turn, so it sends no introduction. */
-export interface ManagerMaking {
-  readonly opening?: boolean | undefined;
-}
-
 /** Makes the account's Manager as the request asks, or answers the one a retry under its key already made. */
 export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   agentSessions: Effect.Effect<
@@ -48,7 +42,6 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
   >,
   userId: string,
   request: ManagerCreateRequest,
-  making: ManagerMaking = {},
 ): Effect.fn.Return<RequestedStart, HostedRefusal, StartServices> {
   const { workspaceId } = request;
 
@@ -73,8 +66,7 @@ export const startManager = /* @__PURE__ */ Effect.fnUntraced(function* (
     instructions: request.instructions === "" ? undefined : request.instructions,
   }).pipe(Effect.catchTag("ModelChoiceRefused", () => Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)));
 
-  if (created && making.opening !== true)
-    yield* introduceMadeManager(agentSessions, agent.id, userId);
+  if (created) yield* introduceMadeManager(agentSessions, agent.id, userId);
 
   const summary = yield* summaryOf(userId, agent);
 

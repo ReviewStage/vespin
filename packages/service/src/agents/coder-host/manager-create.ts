@@ -163,20 +163,15 @@ export function runCreateManager(
 
       if (Result.isFailure(choice)) return agentToolRejected(choice.failure);
 
-      const started = yield* startManager(
-        Effect.succeed(call.agentSessionsAs(asker)),
-        asker,
-        {
-          idempotencyKey: call.clientKey,
-          workspaceId: workspace.value,
-          name: made.name,
-          runsOn: { machine: AGENT_MACHINE.VERCEL },
-          model: choice.success.model,
-          effort: choice.success.effort,
-          ...(made.face === undefined ? undefined : { face: made.face }),
-        },
-        { opening: made.message !== undefined },
-      ).pipe(Effect.result);
+      const started = yield* startManager(Effect.succeed(call.agentSessionsAs(asker)), asker, {
+        idempotencyKey: call.clientKey,
+        workspaceId: workspace.value,
+        name: made.name,
+        runsOn: { machine: AGENT_MACHINE.VERCEL },
+        model: choice.success.model,
+        effort: choice.success.effort,
+        ...(made.face === undefined ? undefined : { face: made.face }),
+      }).pipe(Effect.result);
 
       if (Result.isFailure(started)) return agentToolRejected(startRefusalWords(started.failure));
       const { id } = started.success.agent;
