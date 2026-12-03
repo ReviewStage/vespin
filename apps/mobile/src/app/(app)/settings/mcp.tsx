@@ -219,7 +219,7 @@ function McpPage({ accountId }: { readonly accountId: string }) {
         title={MCP_CLIENTS_WORDS.TITLE}
         footer={
           shown.length === 0
-            ? `${MCP_CLIENTS_WORDS.NONE} ${MCP_CLIENTS_WORDS.CAPTION}`
+            ? `${MCP_CLIENTS_WORDS.NONE}\n${MCP_CLIENTS_WORDS.CAPTION}`
             : MCP_CLIENTS_WORDS.CAPTION
         }
       >

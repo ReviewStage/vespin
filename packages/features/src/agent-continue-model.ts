@@ -12,6 +12,8 @@ export const CONTINUE_LABEL = "Continue in new agent";
 
 export const CONTINUE_AGAIN_LABEL = "Continue again";
 
+export const CONTINUE_OTHER_MODEL_LABEL = "Continue on another model";
+
 export function endLineReason(failure: AgentFailure | undefined, starter?: string): FailureReason {
   return failure === AGENT_FAILURE.PROVIDER_KEY && starter === undefined
     ? FAILURE_REASON.API_KEY

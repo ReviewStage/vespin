@@ -73,21 +73,12 @@ import {
   RUNNER_ENV,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
-import { type Agent, readAgentRouting } from "@repo/database/models/agent-store";
-import { parseKeyRing } from "@repo/database/models/provider-key-seal";
-import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import { AGENT_MACHINE, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-  planLimitResetsAt,
-} from "@repo/features/provider-key-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Clock, Effect, Option, type Redacted, Result } from "effect";
+import { Effect, Option, type Redacted } from "effect";
 import { openGeminiPlan } from "../../accounts/gemini-plan-credential.js";
-import { HostedEnvironment } from "../../environment.js";
 import { geminiLaunchEffort } from "../../providers/gemini-models.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -99,11 +90,17 @@ import {
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { experimentOnIn } from "../workspace-experiment-on.js";
-import { launchPayerOf, roomAfterLimit } from "./agent-runtime-choice.js";
+import {
+  deploymentKeyRing,
+  launchPayerOf,
+  planStandsAhead,
+  recordedPayer,
+  subscriptionStanding,
+} from "./agent-runtime-choice.js";
 import { apiKeyLaunchOn } from "./api-key-launch.js";
 import type { LaunchAdapter } from "./harness-adapter.js";
 import { geminiCommandRoute } from "./harness-commands.js";
-import { launchAllowedCommands, launchPermissionMode } from "./permission-mode.js";
+import { launchAllowedCommands, launchModeOn } from "./permission-mode.js";
 import {
   type HarnessLaunch,
   type RunnerServices,
@@ -167,57 +164,11 @@ const experimentHeld = (agent: Agent) =>
 export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId } = options;
 
-  /**
-   * The Google AI plan's row of the subscription named, the account's first
-   * where none is, where it may pay: refused in the plan's words where it
-   * is gone, refused, or at a limit whose named reset is still ahead. A
-   * launch and every message to a live runner ask it.
-   */
-  const standingPlan = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const rows = (yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN)).filter(
-      (each) => each.provider === PROVIDER_KEY_PROVIDER.GOOGLE,
-    );
-
-    const row =
-      subscriptionId === undefined ? rows[0] : rows.find((each) => each.id === subscriptionId);
-
-    if (row === undefined) {
-      return yield* new LaunchRefused({
-        reason: "no Google AI plan",
-        planRefusal: PLAN_REFUSAL.SIGNED_OUT,
-      });
-    }
-
-    if (row.status === PROVIDER_KEY_STATUS.INVALID) {
-      return yield* new LaunchRefused({
-        reason: "Google AI plan refused",
-        planRefusal: PLAN_REFUSAL.SIGNED_OUT,
-      });
-    }
-
-    const planResetsAt = planLimitResetsAt(row, yield* Clock.currentTimeMillis);
-
-    if (planResetsAt !== undefined) {
-      return yield* new LaunchRefused({
-        reason: "plan limit reached",
-        planRefusal: PLAN_REFUSAL.LIMIT_REACHED,
-        planResetsAt,
-      });
-    }
-
-    return row;
-  });
-
   /** The plan's sign-in the launch chose, opened to `agy`'s files, which the launch writes under the agent's home; refused as unreadable where its seal does not open. */
   const planLaunch = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
-    const row = yield* standingPlan(subscriptionId);
-    const ring = (yield* HostedEnvironment).providerKeyEncryptionKeys;
-    const parsed = ring === undefined ? undefined : parseKeyRing(ring);
-
-    const files =
-      parsed === undefined || Result.isFailure(parsed)
-        ? Option.none()
-        : openGeminiPlan(parsed.success, userId, row);
+    const ring = yield* deploymentKeyRing;
+    const row = yield* subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId);
+    const files = openGeminiPlan(ring, userId, row);
 
     if (Option.isNone(files)) {
       return yield* new LaunchRefused({
@@ -238,15 +189,6 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
 
     return launched;
   });
-
-  /** Who pays for the agent's turns and on which subscription, as its latest launch chose them; none for an agent from before payers were. */
-  const recordedPayer = (agent: Agent) =>
-    Effect.map(readAgentRouting(userId, agent.id), (routing) => ({
-      payer: Option.getOrUndefined(Option.flatMapNullishOr(routing, (row) => row.payer)),
-      subscriptionId: Option.getOrUndefined(
-        Option.flatMapNullishOr(routing, (row) => row.subscriptionId),
-      ),
-    }));
 
   // Once the workspace is read to have Gemini on: the plan's sign-in where the launch chose the plan, and the key declared as `GEMINI_API_KEY` otherwise.
   const launch = (agent: Agent, _layout: MachineLayout) =>
@@ -276,10 +218,11 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         return yield* new LaunchRefused({ reason: "no gemini" });
       }
 
-      const mode = launchPermissionMode(agent);
+      const mode = yield* launchModeOn(agent, layout, RUNNER_HARNESS.GEMINI);
       const allowed = yield* launchAllowedCommands(agent, mode);
       // Note that the launch chose and recorded its payer before its config is read, so the plan's sign-in it wrote is the one this config names.
-      const onPlan = (yield* recordedPayer(agent)).payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
+      const { payer } = yield* recordedPayer(userId, agent.id);
+      const onPlan = payer === AGENT_PAYER.GEMINI_SUBSCRIPTION;
 
       const written: GeminiConfig = {
         harness: RUNNER_HARNESS.GEMINI,
@@ -301,7 +244,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       return written;
     });
 
-  // The agent's model and effort as they stand, once the workspace is read to have Gemini on.
+  // The agent's model and effort as they stand, once the workspace is read to have Gemini on and its plan is asked as every harness asks it (`planStandsAhead`).
   const ahead = (agent: Agent) => {
     const model = geminiModelOf(agent);
 
@@ -311,21 +254,9 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       effort: effortOf(model, agent.effort),
     };
 
-    // Note that an agent on its API key has no plan to ask, and its runner holds what it launched with;
-    // a plan that refuses stands aside where another payer has room (`roomAfterLimit`), as the turn's relaunch on that payer chooses it.
-    const asked = Effect.gen(function* () {
-      const recorded = yield* recordedPayer(agent);
-
-      if (recorded.payer !== AGENT_PAYER.GEMINI_SUBSCRIPTION) return;
-      yield* standingPlan(recorded.subscriptionId).pipe(
-        Effect.catchTag("LaunchRefused", (refused) =>
-          Effect.flatMap(
-            roomAfterLimit(userId, MODEL_PROVIDER.GOOGLE, recorded.subscriptionId),
-            (room) => (room ? Effect.void : Effect.fail(refused)),
-          ),
-        ),
-      );
-    });
+    const asked = planStandsAhead(userId, agent, MODEL_PROVIDER.GOOGLE, (subscriptionId) =>
+      subscriptionStanding(userId, RUNNER_HARNESS.GEMINI, subscriptionId),
+    );
 
     return Effect.as(Effect.andThen(experimentHeld(agent), asked), { lines: [choice] });
   };

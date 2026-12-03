@@ -6,23 +6,32 @@ import { createAgent } from "@repo/database/models/agent-store";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   linkSlackInstallation,
+  recordSlackAgentThread,
   recordSlackMemberLookup,
+  touchSlackAgentThread,
   writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { slackAgentThread } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, startTask } from "@repo/database/testing";
+import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
+import {
+  getTestDB,
+  openChiefOfStaff,
+  openManagerAgent,
+  openRunningTurn,
+  startTask,
+} from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import type { WireRecord } from "@repo/wire";
+import { TURN_STATUS, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Clock, ConfigProvider, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter } from "effect/http";
@@ -42,6 +51,7 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { slackEventsApp } from "./slack-events-app.js";
 import { SlackChoiceSchema } from "./thread-dms.js";
@@ -56,8 +66,9 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
  * member it was written to, and a request whose signature is forged, or
  * whose timestamp is stale, is refused before anything of it is read; an
  * uninstall of the app deletes the team's installation and its members'
- * ids; and a mention of the bot starts an agent as the member Slack's email
- * names, and starts nothing for a Slack user who is no member.
+ * ids; a mention of the bot starts an agent as the member Slack's email
+ * names, and starts nothing for a Slack user who is no member; and one
+ * whose head names a Manager the member reaches is sent to that Manager.
  *
  * Synthetic accounts, workspaces, tokens, and Slack ids throughout.
  */
@@ -78,7 +89,7 @@ interface SlackCall {
   readonly args: Readonly<Record<string, string>>;
 }
 
-/** A Slack that knows every member by their email, as `U-<email>`, and posts every message it is handed, each at the timestamp given. */
+/** A Slack that knows every member by their email, as `U-<email>`, links each message as Slack spells its link, and posts every message it is handed, each at the timestamp given. */
 function fakeSlack(calls: SlackCall[], postedTs = "1700000000.000100"): SlackWebApi {
   return (method, args) => {
     calls.push({ method, args });
@@ -100,7 +111,10 @@ function fakeSlack(calls: SlackCall[], postedTs = "1700000000.000100"): SlackWeb
       case "conversations.info":
         return Effect.succeed({ ok: true, channel: { name: "feedback" } });
       case "chat.getPermalink":
-        return Effect.succeed({ ok: true, permalink: "https://team.slack.com/archives/C0001/p1" });
+        return Effect.succeed({
+          ok: true,
+          permalink: `https://team.slack.com/archives/${args.channel}/p${args.message_ts?.replace(".", "")}`,
+        });
       case "conversations.open":
         return Effect.succeed({ ok: true, channel: { id: "D0001" } });
       case "chat.postMessage":
@@ -328,20 +342,32 @@ function press(
   );
 }
 
-/** Slack's mention of the bot in a channel by the Slack user given, as Slack sends it. */
-function mention(slackUserId: string, eventId: string): Request {
+/** Slack's mention of the bot in a channel by the Slack user given, as Slack sends it, in the words and at the message's `ts` given. */
+function mention(
+  slackUserId: string,
+  eventId: string,
+  text = "<@UBOT> find the flakiest test and fix it",
+  ts = "1700000002.000300",
+): Request {
   const payload = {
     type: "event_callback",
     team_id: "T0001",
     event_id: eventId,
     authorizations: [{ user_id: "UBOT" }],
-    event: {
-      type: "app_mention",
-      user: slackUserId,
-      text: "<@UBOT> find the flakiest test and fix it",
-      ts: "1700000002.000300",
-      channel: "C0001",
-    },
+    event: { type: "app_mention", user: slackUserId, text, ts, channel: "C0001" },
+  };
+
+  return slackEvent(payload);
+}
+
+/** Slack's direct message to the bot by the Slack user given, as Slack sends it. */
+function directMessage(slackUserId: string, text: string, ts: string): Request {
+  const payload = {
+    type: "event_callback",
+    team_id: "T0001",
+    event_id: `Ev${randomUUID()}`,
+    authorizations: [{ user_id: "UBOT" }],
+    event: { type: "message", channel_type: "im", user: slackUserId, text, ts, channel: "D0001" },
   };
 
   return slackEvent(payload);
@@ -487,14 +513,157 @@ it.layer(SUITE)("our Slack route", (it) => {
         // The agent keeps where it came from, which the lists mark it by.
         assert.deepEqual(startedAgent?.source, {
           kind: "slack",
-          url: "https://team.slack.com/archives/C0001/p1",
+          url: "https://team.slack.com/archives/C0001/p1700000002000300",
         });
         // The first line says Slack carried it, with the member's own words alone, for a window to draw.
         assert.deepEqual(startedAgent?.metadata, {
           channel: "slack",
           words: "find the flakiest test and fix it",
-          url: "https://team.slack.com/archives/C0001/p1",
+          url: "https://team.slack.com/archives/C0001/p1700000002000300",
         });
+      });
+    },
+  );
+
+  it.effect(
+    "a message whose head names a Manager the member reaches is sent to it as theirs and keeps its thread for it, a Chief of Staff only in a DM; one naming no Manager it may have starts a coding agent",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Pricing page" });
+        const workspaceId = task.workspaceId;
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const chief = yield* openChiefOfStaff(owner, workspaceId);
+        const database = yield* Database;
+        yield* database
+          .update(agentTable)
+          .set({ title: "Pricing" })
+          .where(eq(agentTable.id, manager.id));
+        yield* database
+          .update(agentTable)
+          .set({ title: "Chief of Staff" })
+          .where(eq(agentTable.id, chief.id));
+        const slackUserId = `U-${yield* ownerEmail(owner)}`;
+
+        yield* answer(
+          bot,
+          mention(
+            slackUserId,
+            `Ev${randomUUID()}`,
+            "<@UBOT> pricing: where do we stand?",
+            "1700000003.000100",
+          ),
+        );
+        yield* answer(
+          bot,
+          mention(
+            slackUserId,
+            `Ev${randomUUID()}`,
+            "<@UBOT> Chief of Staff, what's on my plate?",
+            "1700000004.000100",
+          ),
+        );
+        yield* answer(
+          bot,
+          directMessage(slackUserId, "Chief of Staff: what's on my plate?", "1700000005.000100"),
+        );
+
+        const kept = yield* database
+          .select({ threadTs: slackAgentThread.threadTs, agentId: slackAgentThread.agentId })
+          .from(slackAgentThread)
+          .where(eq(slackAgentThread.userId, owner));
+
+        const keptFor = (threadTs: string) =>
+          kept.find((thread) => thread.threadTs === threadTs)?.agentId;
+
+        assert.equal(keptFor("1700000003.000100"), manager.id, "the named Manager's thread");
+        assert.ok(
+          ![undefined, manager.id, chief.id].includes(keptFor("1700000004.000100")),
+          "a Chief of Staff named in a channel is no Manager there, so a coding agent starts",
+        );
+        assert.equal(
+          keptFor("1700000005.000100"),
+          chief.id,
+          "the member's own Chief of Staff in a DM",
+        );
+
+        const [asked] = yield* database
+          .select({ metadata: messages.metadata, sender: messages.senderUserId })
+          .from(messages)
+          .where(eq(messages.conversationId, manager.conversationId));
+
+        // The Manager hears the member's line as theirs, carried by Slack, with no word from the bot in the thread.
+        assert.deepEqual(asked, {
+          metadata: {
+            channel: "slack",
+            words: "pricing: where do we stand?",
+            url: "https://team.slack.com/archives/C0001/p1700000003000100",
+          },
+          sender: owner,
+        });
+        assert.deepEqual(
+          calls.filter((call) => call.method === "chat.postMessage"),
+          [],
+        );
+
+        const chat = yield* database
+          .select({ text: managerChatMessage.text, author: managerChatMessage.authorUserId })
+          .from(managerChatMessage)
+          .where(eq(managerChatMessage.agentId, manager.id));
+
+        // Teammates on the Manager's page read the member's own words in its chat, never the frame around them.
+        assert.deepEqual(chat, [{ text: "pricing: where do we stand?", author: owner }]);
+
+        // The turn the member's Slack line opened, as the relay takes it, fails after a member wrote to the Manager in another thread, now its current one.
+        const target = { userId: owner, conversationId: manager.conversationId };
+
+        const failedTurnOfLine = Effect.gen(function* () {
+          const turnId = yield* openRunningTurn(target, []);
+          yield* database
+            .update(messages)
+            .set({ turnId })
+            .where(eq(messages.conversationId, manager.conversationId));
+
+          return { ...target, turnId, status: TURN_STATUS.FAILED, failure: null, ranMs: 0 };
+        });
+
+        const notices = () =>
+          calls.flatMap((call) =>
+            call.method === "chat.postMessage" ? [[call.args.channel, call.args.thread_ts]] : [],
+          );
+
+        yield* TestClock.adjust("1 minute");
+        yield* recordSlackAgentThread({
+          organizationId: workspaceId,
+          channelId: "C0002",
+          threadTs: "1700000006.000100",
+          agentId: manager.id,
+          userId: owner,
+          origin: SLACK_THREAD_ORIGIN.START,
+        });
+        yield* postTurnToSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
+        const elsewhere = notices();
+        // Its next turn, the line's thread current again, fails too.
+        yield* TestClock.adjust("1 minute");
+        yield* touchSlackAgentThread({
+          organizationId: workspaceId,
+          channelId: "C0001",
+          threadTs: "1700000003.000100",
+        });
+        yield* postTurnToSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
+
+        assert.deepEqual(elsewhere, [], "no word of it in the other member's thread");
+        assert.deepEqual(notices(), [["C0001", "1700000003.000100"]], "said in its own");
       });
     },
   );

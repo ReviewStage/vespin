@@ -6,7 +6,7 @@ import {
   COLLECTION_STATE,
   CollectionPage,
   type CollectionState,
-  FailureNote,
+  ErrorState,
   LIST_ROW_CURRENT,
   List,
   ListRow,
@@ -115,9 +115,9 @@ function Tasks({
       skeleton={skeleton}
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
-        <FailureNote failure={CATALOG_FAILURE}>
+        <ErrorState failure={CATALOG_FAILURE}>
           Tasks could not be read. Try again in a moment.
-        </FailureNote>
+        </ErrorState>
       }
     >
       <List label="Tasks">
@@ -170,9 +170,9 @@ function TasksUnderToolbar({ state }: { state: CollectionState }): React.JSX.Ele
       loadingLabel="Reading tasks"
       empty={<p>No tasks yet. Start one by talking it through.</p>}
       error={
-        <FailureNote failure={CATALOG_FAILURE}>
+        <ErrorState failure={CATALOG_FAILURE}>
           Tasks could not be read. Try again in a moment.
-        </FailureNote>
+        </ErrorState>
       }
     >
       <List label="Tasks">

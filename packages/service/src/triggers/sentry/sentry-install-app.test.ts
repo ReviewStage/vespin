@@ -25,6 +25,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { WebServices } from "../../runtime.js";
+import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
 import { hostedFetchAsClient } from "../../testing/hosted-client.js";
 import { SentryApp, type SentryAppSettings, sentryAppService } from "./sentry-app-config.js";
 import { sentryInstallApp } from "./sentry-install-app.js";
@@ -132,7 +133,9 @@ const standing = (settings: SentryAppSettings | undefined) =>
     );
 
     const app = HttpRouter.toWebHandler(
-      sentryInstallApp().pipe(HttpRouter.provideRequest(services)),
+      sentryInstallApp({ resolveSessionUserId: sessionOfBearer }).pipe(
+        HttpRouter.provideRequest(services),
+      ),
       { disableLogger: true },
     );
 
@@ -194,13 +197,16 @@ const standing = (settings: SentryAppSettings | undefined) =>
       state: string,
       installationId: string,
       code: string = `code-${installationId}`,
+      signedIn?: string,
     ) =>
       Effect.gen(function* () {
         const query = new URLSearchParams({ code, installationId, orgSlug: ORG_SLUG, state });
 
         const response = yield* Effect.promise(() =>
           app.handler(
-            new Request(new URL(`${HOSTED_SERVICE_PATH.SENTRY_INSTALLED}?${query}`, ORIGIN)),
+            new Request(new URL(`${HOSTED_SERVICE_PATH.SENTRY_INSTALLED}?${query}`, ORIGIN), {
+              headers: signedInHeaders(signedIn),
+            }),
           ),
         );
 
@@ -301,10 +307,17 @@ it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
       const begun = yield* group.install(admin, workspaceId);
       yield* leaveWorkspace(workspaceId, admin);
       yield* joinWorkspace(workspaceId, admin, WORKSPACE_ROLE.MEMBER);
-      const landing = yield* group.returned(begun.state ?? assert.fail("no state"), installationId);
+
+      const landing = yield* group.returned(
+        begun.state ?? assert.fail("no state"),
+        installationId,
+        undefined,
+        admin,
+      );
+
       const read = yield* group.read(owner, workspaceId);
 
-      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.EXPIRED));
+      assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.NOT_PERMITTED));
       assert.deepEqual(read.body, { configured: true, installations: [] });
       assert.deepEqual(group.sentry.heard, []);
     }),

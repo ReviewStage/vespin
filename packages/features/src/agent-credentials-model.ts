@@ -128,7 +128,7 @@ export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvid
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
-  ADD: "Add plan or key",
+  ADD: "Add",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
@@ -147,7 +147,8 @@ export const CREDENTIAL_WORDS = {
   CANCEL: "Cancel",
   TOKEN_EXAMPLE: "sk-ant-oat01-…",
   SAVING_TOKEN: "Saving the token",
-  CHECKING_KEY: "Checking the key",
+  CHECKING: "Checking",
+  ACCEPTED: "Connected",
   DISCONNECT: "Disconnect",
   DISCONNECTING: "Disconnecting",
   DELETE_KEY: "Delete key",

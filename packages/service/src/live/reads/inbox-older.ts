@@ -10,6 +10,7 @@
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_OLDER_READ } from "@repo/features/inbox-live";
 import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
+import { isUuid } from "@repo/wire";
 import { Clock, Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
@@ -30,7 +31,7 @@ const PastWord = Schema.StringFromBase64Url.pipe(
     Schema.fromJsonString(
       Schema.Struct({
         updatedAt: Schema.String,
-        id: Schema.String.check(Schema.isUUID()),
+        id: Schema.String.check(Schema.makeFilter(isUuid)),
       }),
     ),
   ),

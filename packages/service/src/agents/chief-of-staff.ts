@@ -40,7 +40,7 @@ function madeOn(
   stored: ModelChoice | undefined,
   connected: ReadonlySet<string>,
   mode: AgentPermissionMode | undefined,
-): ChiefOfStaffChoice {
+): ChiefOfStaffChoice | undefined {
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =
@@ -57,12 +57,12 @@ function madeOn(
 
   const runtime = harnessOfProvider(runtimeProvider);
 
-  return {
-    model: choice.model,
-    effort: choice.effort,
-    runtime,
-    permissionMode: startingPermissionMode(runtime, mode, false),
-  };
+  const permissionMode = startingPermissionMode(runtime, mode, false);
+
+  // Note that a default its harness cannot honor short of full access makes no Chief of Staff, rather than one on full access.
+  return permissionMode === undefined
+    ? undefined
+    : { model: choice.model, effort: choice.effort, runtime, permissionMode };
 }
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
@@ -80,10 +80,15 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
     const keys = yield* listAccountProviderKeyRows(membership.userId);
     const connected = new Set<string>(keys.map((key) => key.provider));
 
-    return yield* ensureChiefOfStaff(
-      membership,
-      madeOn(preferences?.agent, connected, preferences?.preferences.agentPermissionMode),
+    const choice = madeOn(
+      preferences?.agent,
+      connected,
+      preferences?.preferences.agentPermissionMode,
     );
+
+    if (choice === undefined) return Option.none<string>();
+
+    return yield* ensureChiefOfStaff(membership, choice);
   }).pipe(
     Effect.retry({
       schedule: Schedule.exponential(MAKE_RETRY.FIRST),

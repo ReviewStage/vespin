@@ -32,6 +32,7 @@ import { AGENT_ARCHIVER, type AgentPayer, type AgentRuntime } from "@repo/featur
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { failureKind } from "@repo/runtime/effect";
 import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
@@ -43,6 +44,7 @@ import {
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, harnessSwitchOn, switchedAgent } from "./coder-host/switch.js";
+import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
 import { discardedOrLogged } from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
@@ -183,9 +185,27 @@ const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choi
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
   );
 
-/** The agent's changes but its model written, in one transaction, as above; none where the agent is gone. A model goes through `agentChoiceWritten`. */
+/**
+ * The agent's changes but its model written, in one transaction, as above;
+ * none where the agent is gone. A model goes through `agentChoiceWritten`.
+ * A change of its permission mode hands the agent's queued turn on again
+ * once it commits (`queuedTurnRepublished`), for a launch in the mode that
+ * stands, since the turn's last delivery may have been acknowledged for a
+ * launch on the mode before, which takes no message that starts a turn. A
+ * publish that fails is said in the log, and the change stands.
+ */
 export const changedAgent = (userId: string, agent: Agent, changes: AgentChanges) =>
-  changesOrGone(userId, agent, changes);
+  Effect.tap(changesOrGone(userId, agent, changes), (changed) =>
+    Option.isSome(changed) && changes.permissionMode !== undefined
+      ? queuedTurnRepublished({ userId: agent.userId, conversationId: agent.conversationId }).pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(
+              `a queued turn was not handed on past a permission mode's change: ${failureKind(failure)}`,
+            ),
+          ),
+        )
+      : Effect.void,
+  );
 
 /**
  * The way a choice of model reaches the agent, read off its conversation's

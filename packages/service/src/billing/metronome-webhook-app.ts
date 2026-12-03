@@ -1,7 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { HTTP_METHOD } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Clock, Duration, Effect, Layer, Redacted, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, type HttpServerResponse } from "effect/http";
 import { EXCESS_KEYS } from "../core.js";
 import {
@@ -14,6 +13,7 @@ import {
   readBodyBytesEffect,
 } from "../http/http-effect.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
+import { hmacVerifier } from "../triggers/trigger-source.js";
 import { BillingEnvironment } from "./billing-environment.js";
 
 export const METRONOME_WEBHOOK_PATH = "/api/billing/metronome-webhook";
@@ -40,21 +40,25 @@ const DeliverySchema = Schema.Struct({
 
 const readDelivery = readEither(DeliverySchema, { excess: EXCESS_KEYS.DROP });
 
-function signatureMatches(
-  date: string,
-  body: Uint8Array,
-  signature: string,
-  secret: Redacted.Redacted,
-): boolean {
-  const offered = Buffer.from(signature, "hex");
+/**
+ * Metronome's signature: the hex HMAC-SHA256 of its date header, a newline,
+ * and the body, the date within the tolerance of now either way.
+ */
+const signatureHolds = hmacVerifier({
+  header: DELIVERY_HEADER.SIGNATURE,
+  encoding: "hex",
+  timestamp: {
+    read: (request) =>
+      request.headers[DELIVERY_HEADER.DATE] ?? request.headers[DELIVERY_HEADER.LEGACY_DATE],
+    instant: (spelled) => {
+      const sentAt = Date.parse(spelled);
 
-  const wanted = createHmac("sha256", Redacted.value(secret))
-    .update(`${date}\n`)
-    .update(body)
-    .digest();
-
-  return offered.length === wanted.length && timingSafeEqual(offered, wanted);
-}
+      return Number.isNaN(sentAt) ? undefined : sentAt;
+    },
+    signedAhead: (spelled) => `${spelled}\n`,
+    tolerance: DATE_TOLERANCE,
+  },
+});
 
 const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/metronomeWebhookEndpoint")(
   function* (): Effect.fn.Return<
@@ -76,18 +80,9 @@ const deliveryEndpoint = /* @__PURE__ */ Effect.fn("web/metronomeWebhookEndpoint
 
     const body = yield* readBodyBytesEffect(MAXIMUM_DELIVERY_BYTES);
 
-    const date =
-      request.headers[DELIVERY_HEADER.DATE] ?? request.headers[DELIVERY_HEADER.LEGACY_DATE] ?? "";
-
-    const signature = request.headers[DELIVERY_HEADER.SIGNATURE] ?? "";
-    const sentAt = Date.parse(date);
     const now = yield* Clock.currentTimeMillis;
 
-    if (
-      Number.isNaN(sentAt) ||
-      Math.abs(now - sentAt) > Duration.toMillis(DATE_TOLERANCE) ||
-      !signatureMatches(date, body, signature, metronomeWebhookSecret)
-    ) {
+    if (!signatureHolds(request, body, metronomeWebhookSecret, now)) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_TOKEN);
     }
 

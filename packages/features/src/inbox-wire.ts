@@ -22,12 +22,13 @@ import { taskRefSchema } from "./cli-task-ref.js";
 import { markersAsNames } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
+import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -41,7 +42,7 @@ export const INBOX_BOUNDS = {
   MAX_PATH_CHARS: 1_024,
   MAX_ALT_CHARS: 300,
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES: 4_000_000,
+  MAX_VIDEO_BYTES,
   MAX_LABEL_CHARS: 160,
   MAX_OPTIONS: 6,
   MAX_OPTION_DETAIL_CHARS: 600,
@@ -803,6 +804,18 @@ export const inboxMessageSchema = EffectSchema.Struct({
 
 export type InboxMessage = typeof inboxMessageSchema.Type;
 
+/** The member a message is addressed to, as every read of a thread names them, held or live: none where it names no one, or their account no longer stands. */
+export function addressedToOf(row: {
+  readonly addresseeId?: string | null | undefined;
+  readonly addresseeName?: string | null | undefined;
+}): Pick<InboxMessage, "addressedTo"> | undefined {
+  const { addresseeId, addresseeName } = row;
+
+  return addresseeId == null || addresseeName == null
+    ? undefined
+    : { addressedTo: { userId: addresseeId, name: addresseeName } };
+}
+
 /**
  * An Inbox thread's earlier pages as the host holds them (behind Instant
  * surfaces): the messages read older than those the account's items carry,
@@ -1146,12 +1159,10 @@ const STARTED_TITLE_CHARS = 60;
 
 const STARTED_TITLE_FALLBACK = "Untitled item";
 
-const CODE_FENCE = /^\s*(?:```|~~~)/u;
-
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
 function plainLine(line: string): string {
-  if (CODE_FENCE.test(line) || THEMATIC_BREAK.test(line)) return "";
+  if (fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line)) return "";
 
   return linkLabels(line.replace(/!\[/gu, "["))
     .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")

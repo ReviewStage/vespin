@@ -2,12 +2,8 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, deleteAgent } from "@repo/database/models/agent-store";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
-import {
-  AGENT_CHAT,
-  AGENT_STATUS,
-  type AgentChatHold,
-  type AgentSummary,
-} from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
+import { AGENT_CHAT, type AgentChatHold, type AgentSummary } from "@repo/features/agent-wire";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import type { Sandbox } from "@repo/sandbox";
@@ -145,7 +141,7 @@ export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(functio
   const { userId, agent } = yield* reachedAgentById(account, id);
   const status = yield* statusOf(agent);
 
-  if (status === AGENT_STATUS.STARTING || status === AGENT_STATUS.RUNNING) {
+  if (agentAtWork(status)) {
     return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
   }
 

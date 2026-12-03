@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { SkeletonBlock } from "../../shadcn/skeleton.js";
+import { useSettled } from "../spinner/settle-wait.js";
 
 /**
  * skeleton.tsx -- the loading placeholder: quiet blocks in the shape of what is on its way.
@@ -77,18 +78,28 @@ export function Skeleton({ kind = SKELETON_KIND.LINE, width }: SkeletonProps): R
   );
 }
 
-/** Blocks standing for something still being read, which `label` names to a reader. */
+/**
+ * Blocks standing for something still being read, which `label` names to a
+ * reader. A wait that is a draw rather than a read, a kept file's lines or a
+ * page's frame, which most often lands at once, says `delay`: its blocks show
+ * only once it has stood the settle delay a ring waits (`useSettled`), so a
+ * draw that lands at once never flashes them over what was kept.
+ */
 export function SkeletonRegion({
   label,
+  delay = false,
   children,
 }: {
   label: string;
+  delay?: boolean | undefined;
   children: ReactNode;
 }): React.JSX.Element {
+  const settled = useSettled(delay);
+
   return (
     <div className="ui-skeleton-region" role="status" aria-busy="true">
       <span className="ui-visually-hidden">{label}</span>
-      {children}
+      {delay && !settled ? null : children}
     </div>
   );
 }

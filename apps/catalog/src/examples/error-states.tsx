@@ -7,13 +7,16 @@
  * room, long words and a long remedy in a pane narrower than the line,
  * a read alone in its region while the app is offline, which stands only
  * the quiet note that the place comes back with the connection,
- * a list's foot that is itself the retry, and a failure's Retry on its own
- * beside its words, named for what it reads again.
+ * a list's foot that is itself the retry, a failure's Retry on its own
+ * beside its words, named for what it reads again, a press of the caller's
+ * own after Try again, and a tool's error of several lines that is a
+ * transcript's history, drawn the same but no alert.
  */
 
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   ERROR_STATE_PLACEMENT,
+  ERROR_STATE_TIME,
   ErrorState,
   GAP,
   Inline,
@@ -21,10 +24,12 @@ import {
   RetryRowLabel,
   ServiceReached,
   TEXT_BUTTON_LINES,
+  TEXT_BUTTON_TONE,
   Text,
   TextButton,
 } from "@repo/ui";
 import { ReloadState } from "@repo/ui/error-boundary";
+import { UNREPORTED } from "@repo/ui/reported-failure";
 import { CATALOG_FAILURE } from "../catalog-failure";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -113,6 +118,30 @@ function ErrorStates(): React.JSX.Element {
             onDismiss={stay}
           >
             GitHub needs you to sign in again before it takes this change.
+          </ErrorState>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="error-state-also" title="Try again and a press of its own">
+        <div className="catalog-frame">
+          <ErrorState
+            failure={CATALOG_FAILURE}
+            onRetry={stay}
+            also={
+              <TextButton tone={TEXT_BUTTON_TONE.QUIET} onClick={stay}>
+                Discard
+              </TextButton>
+            }
+          >
+            Your comment was not sent.
+          </ErrorState>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="error-state-past" title="History of several lines, not announced">
+        <div className="catalog-frame">
+          <ErrorState failure={UNREPORTED.TOOL} time={ERROR_STATE_TIME.PAST}>
+            {
+              "Command failed with exit code 1.\nerror: pathspec 'main' did not match any file(s) known to git"
+            }
           </ErrorState>
         </div>
       </CatalogSection>

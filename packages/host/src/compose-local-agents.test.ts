@@ -133,6 +133,7 @@ const followingDevice = (
           : Effect.void,
       writeFile: () => Effect.void,
       symlink: (target, path) => Effect.sync(() => void links.set(path, target)),
+      realPath: (path) => Effect.succeed(path),
       readLink: (path) =>
         Effect.suspend(() => {
           const target = links.get(path);
@@ -302,6 +303,7 @@ const followingDevice = (
         worktreeScript: () => "exit 0",
         snapshotScript: () => "exit 0",
         repositoryReachedScript: () => REACH_CHECK,
+        freshFile: () => Effect.void,
       }),
     );
 

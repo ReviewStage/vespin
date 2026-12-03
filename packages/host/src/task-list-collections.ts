@@ -666,10 +666,11 @@ export function taskListCollections(
     let keptCold: ReadonlySet<string> = new Set();
 
     /** The tasks read outside the list and their agents, by id, which the list's follow does not hold, the most recently read first. Note that they stand in memory, never in a kind kept on disk, which holds the account's live list alone, and only the newest are kept beside it (`keptCold`). */
+    // Note that the cold reads follow nothing, so they hand no wait: the list's follow never answers their rows, so its wait could only run out, and a write over one is taken into it once the service answers.
     const coldPlans: HeldRows<PlanRow> = yield* pool.stand(PLAN, {
       kept: { ...KEPT_LIST.COLD_PLANS, keeps: (row) => keptCold.has(row.id) },
       redraw: plansRedraw,
-      confirmation,
+      confirmation: () => undefined,
     });
 
     const coldAgents: HeldRows<AgentRow> = yield* pool.stand(AGENT, {
@@ -678,7 +679,7 @@ export function taskListCollections(
         keeps: (row) => row.taskId !== null && keptCold.has(row.taskId),
       },
       redraw: agentsRedraw,
-      confirmation,
+      confirmation: () => undefined,
     });
 
     /**

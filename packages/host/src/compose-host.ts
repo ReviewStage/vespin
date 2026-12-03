@@ -14,7 +14,7 @@ import {
   HostedTerminalClient,
   HostedWorkspaceClient,
 } from "@repo/features";
-import { AGENT_STATUS } from "@repo/features/agent-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import { type ClientIdentity, clientNamedOnService } from "@repo/features/client-identity";
 import { HostedInstalledSkillClient } from "@repo/features/installed-skill-client";
 import { INTEGRATION_LANDING } from "@repo/features/integration-wire";
@@ -425,6 +425,11 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : Effect.void;
     });
 
+    // Note that a read keyed by a task or an agent finds its workspace through the task list, so one held before the list stood read Instant surfaces as off and drew nothing kept; it lays its copy as the list stands, where it is on in any workspace.
+    const instantListed = Effect.suspend(() =>
+      instant() ? Effect.asVoid(PubSub.publish(instantTurned, undefined)) : Effect.void,
+    );
+
     const keptHeldReads =
       local === undefined
         ? undefined
@@ -489,6 +494,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         held,
         keptPageVersions: held,
         instant,
+        keptListDrawn: instantListed,
         client: new HostedTaskClient({
           serviceBaseUrl: kernel.hostedServiceBaseUrl,
           credential: account.credential,
@@ -526,11 +532,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
           const over = () => {
             const status = agentListed(agentId)?.status;
 
-            return (
-              status !== undefined &&
-              status !== AGENT_STATUS.RUNNING &&
-              status !== AGENT_STATUS.STARTING
-            );
+            return status !== undefined && !agentAtWork(status);
           };
 
           if (over()) return;
@@ -857,6 +859,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         yield* automations.open;
         yield* passed(GATE_STEP.LAID);
         yield* tasks.open;
+        yield* instantListed;
         yield* passed(GATE_STEP.TASKS);
         yield* workspaces.open;
         yield* passed(GATE_STEP.WORKSPACES);

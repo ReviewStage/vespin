@@ -14,6 +14,7 @@ import {
 } from "./account-inbox-wire.js";
 import { refuses } from "./contract/base.js";
 import {
+  addressedToOf,
   INBOX_BOUNDS,
   INBOX_STATUS,
   type InboxAskStanding,
@@ -240,6 +241,9 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   text: EffectSchema.String,
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
+  /** The member the message is addressed to, by id and name; null where it names no one, and absent from a statement before they were carried. */
+  addresseeId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
+  addresseeName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
 });
@@ -368,6 +372,7 @@ function inboxMessageOfLiveRow(
     ...(files.length === 0 ? undefined : { files }),
     ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, item) }),
     ...(row.answers === null ? undefined : { answers: row.answers }),
+    ...addressedToOf(row),
     ...(row.clientKey === undefined || row.clientKey === null
       ? undefined
       : { clientKey: row.clientKey }),

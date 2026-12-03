@@ -9,6 +9,7 @@ import {
   STOP_FAILED,
   UNARCHIVE_FAILED,
 } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentPageAnswerView,
@@ -34,7 +35,6 @@ import {
   type ShownAgentStanding,
   shownAgentRead,
 } from "@repo/features/shown-agent-read";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { ACT_KIND } from "@repo/host/acts";
@@ -262,7 +262,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
     if (messages === undefined) return undefined;
 
     const items = transcriptItems(messages, {
-      writing: agentStillWriting(status),
+      writing: agentAtWork(status),
       readerId: undefined,
       toggles: NO_TOGGLES,
       now: Date.now(),

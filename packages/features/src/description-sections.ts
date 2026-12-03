@@ -1,3 +1,4 @@
+import { fenceAfter } from "./markdown-fence.js";
 import {
   DESCRIPTION_SECTION_BOUNDS,
   type DescriptionActor,
@@ -21,34 +22,7 @@ export interface DescriptionSection {
   readonly to: number;
 }
 
-const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})/u;
-
-const CLOSING_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
-
 const SECTION_OPENER = /^ {0,3}#{1,2}(?=[ \t]|$)/u;
-
-export function fenceAfter(open: string | undefined, line: string): string | undefined {
-  const fence = (open === undefined ? FENCE_LINE : CLOSING_FENCE_LINE).exec(line)?.[1];
-
-  if (fence === undefined) return open;
-
-  if (open === undefined) return fence;
-
-  return fence[0] === open[0] && fence.length >= open.length ? undefined : open;
-}
-
-export function openFenceAt(text: string, offset: number): string | undefined {
-  let open: string | undefined;
-  let at = 0;
-
-  for (const line of text.split("\n")) {
-    if (at + line.length >= offset) break;
-    open = fenceAfter(open, line);
-    at += line.length + 1;
-  }
-
-  return open;
-}
 
 interface SectionLines {
   readonly heading: string;

@@ -24,6 +24,7 @@ import type {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { Refused, Written } from "@repo/sync";
+import { sameRepository } from "@repo/wire";
 import { Effect } from "effect";
 import {
   type FetchedChange,
@@ -72,11 +73,6 @@ export type SandboxWritten<Answer> = WorkspaceCallResult<Answer>;
 /** Whether a script saved removes it, as the service reads one of nothing but blanks. */
 function removes(script: string): boolean {
   return script.trim().length === 0;
-}
-
-/** Whether two repository names are one, as GitHub reads names whatever their case. */
-function sameRepository(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase();
 }
 
 /** `rows` in the order of their repositories' names, as the service lists them. */

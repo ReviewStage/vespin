@@ -8,7 +8,7 @@
  * so a task the one dims with why, the other dims with the same why.
  */
 
-import { sameRepository } from "./github-repositories-wire.js";
+import { sameTreeRepository } from "./github-repositories-wire.js";
 import {
   TASK_RELATION_KIND,
   type Task,
@@ -153,13 +153,13 @@ export function relationWhyNot(
 
       if (ancestors(byId, task.parentTaskId).has(other.id)) return WHY[kind].loop;
 
-      return sameRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
+      return sameTreeRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
     case TASK_RELATION_KIND.PARENT:
       if (task.parentTaskId === other.id) return WHY[kind].already;
 
       if (ancestors(byId, other.parentTaskId).has(task.id)) return WHY[kind].loop;
 
-      return sameRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
+      return sameTreeRepository(task.repository, other.repository) ? undefined : OTHER_REPOSITORY;
   }
 }
 

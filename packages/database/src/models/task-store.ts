@@ -8,12 +8,13 @@ import { DEVICE_KIND } from "@repo/features/device-agent-wire";
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
-  sameRepository,
+  sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
 import {
+  assigneeAfterChange,
   DESCRIPTION_ACTOR,
   type DescriptionLastEdit,
   type DescriptionSectionEdit,
@@ -32,6 +33,7 @@ import {
   taskModeSchema,
   taskPrioritySchema,
   taskStartDefaults,
+  taskStatusColumns,
   taskStatusSchema,
   UNKNOWN_AGENT_LABEL,
   UNTITLED_TASK_NAME,
@@ -955,9 +957,10 @@ const TaskInsertSchema = Schema.Struct({
  * holds its stamp and an open one never does.
  */
 function statusColumnsOf(status: TaskStatus, now: Date, doneBy: StoredArchive | undefined) {
-  return isTaskSettled(status)
-    ? { status, completedAt: now, doneBy: doneBy ?? null }
-    : { status, completedAt: null, doneBy: null };
+  return {
+    ...taskStatusColumns(status, now),
+    doneBy: isTaskSettled(status) ? (doneBy ?? null) : null,
+  };
 }
 
 /** A task's row as an insert writes it. */
@@ -1178,7 +1181,7 @@ const treeRepositoryHeld = Effect.fnUntraced(function* (
   locked: Pick<TaskRow, "id" | "repository" | "parentTaskId">,
   asked: string | null,
 ): Effect.fn.Return<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  if (sameRepository(asked, locked.repository)) return;
+  if (sameTreeRepository(asked, locked.repository)) return;
 
   const inTree =
     locked.parentTaskId !== null || Option.isSome(yield* hasChildren({ taskId: locked.id }));
@@ -2308,31 +2311,25 @@ export function updateTaskCommitted<E = never, R = never, RA = never>(
         const unmanaged =
           moved && changes.managerAgentId === undefined && locked.value.managerAgentId !== null;
 
-        // A task moved where its assignee is no member goes unassigned rather than assigned to someone who cannot read it.
-        const unassigned =
-          moved &&
-          changes.assigneeId === undefined &&
-          locked.value.assigneeId !== null &&
-          !(yield* isWorkspaceMember(locked.value.assigneeId, landsIn));
+        // A task moved to another workspace asks who of its mover and its assignee is a member there.
+        const membership = moved
+          ? {
+              moverMember: yield* isWorkspaceMember(userId, landsIn),
+              assigneeMember:
+                locked.value.assigneeId === null ||
+                (yield* isWorkspaceMember(locked.value.assigneeId, landsIn)),
+            }
+          : undefined;
 
-        // A task no one is on is its mover's once it moves into progress, as Linear's start assigns;
-        // an assignee the change names wins, and one taken off a task already in progress stays off.
-        const startedBy =
-          changes.assignsMover !== false &&
-          changes.assigneeId === undefined &&
-          changes.status === TASK_STATUS.IN_PROGRESS &&
-          locked.value.status !== TASK_STATUS.IN_PROGRESS &&
-          locked.value.assigneeId === null &&
-          (!moved || (yield* isWorkspaceMember(userId, landsIn)));
+        const assigneeId = assigneeAfterChange(changes, locked.value, {
+          moverId: userId,
+          moved: membership,
+        });
 
         const managed = unmanaged ? { ...changes, managerAgentId: null } : changes;
 
         const columns = columnChangesOf(
-          unassigned
-            ? { ...managed, assigneeId: null }
-            : startedBy
-              ? { ...managed, assigneeId: userId }
-              : managed,
+          assigneeId === undefined ? managed : { ...managed, assigneeId },
           locked.value,
           now,
           movedNumber,
@@ -2461,7 +2458,7 @@ export function setTaskParent(
           return yield* new TaskParentUnreached();
         }
 
-        if (!sameRepository(child.repository, parent.repository)) {
+        if (!sameTreeRepository(child.repository, parent.repository)) {
           return yield* new TaskParentRepositoryDiffers({ repository: parent.repository });
         }
 

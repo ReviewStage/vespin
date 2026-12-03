@@ -7,10 +7,13 @@ import {
 } from "@repo/features/agent-queue-words";
 import {
   messageFailureWords,
+  messageRefusalWords,
+  NOT_HEARD_BACK,
   STOP_FAILED,
   STOP_NOTHING_YET,
 } from "@repo/features/agent-refusal-words";
 import { editSendAsk } from "@repo/features/agent-rewind-model";
+import { agentAtWork, offersStop, queuedMayGoNow, turnUnderWay } from "@repo/features/agent-status";
 import {
   AGENT_CALL_FAILURE,
   type AgentCallFailure,
@@ -35,7 +38,7 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
-import { agentStillWriting } from "@repo/features/task-agents-model";
+import { controlsQueue } from "@repo/features/task-agents-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -254,13 +257,24 @@ export function useAgentComposer(
   );
 
   const [stopping, setStopping] = useState(false);
-  const writing = status !== undefined && agentStillWriting(status);
-  const starter = agent?.startedBy;
+  const writing = status !== undefined && agentAtWork(status);
+  const standing = status === undefined ? undefined : { status, stoppable: agent?.stoppable };
+  const steers = standing !== undefined && turnUnderWay(standing);
 
-  const controlsQueue =
-    agent?.runtime !== undefined && (starter === undefined || starter.userId === readerId);
+  const queuedGoes =
+    status !== undefined &&
+    queuedMayGoNow({
+      status,
+      turnId: agent?.turnId ?? null,
+      boot: transcript?.word?.boot?.phase,
+      read: transcript?.word !== undefined || transcript?.failure !== undefined,
+    });
 
-  const sendQueues = suggested === undefined && writing && enterQueues && controlsQueue;
+  const reachesQueue =
+    agent?.runtime !== undefined &&
+    controlsQueue({ starterId: agent.startedBy?.userId, machine: agent.machine }, readerId);
+
+  const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
   const chat =
     suggested === undefined && (thread !== undefined || agent?.kind === AGENT_KIND.MANAGER);
@@ -379,7 +393,7 @@ export function useAgentComposer(
 
           return result.failure.text;
         },
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+        unanswered: NOT_HEARD_BACK,
       }).then(() => {
         setSuggestionOut(false);
       });
@@ -412,7 +426,7 @@ export function useAgentComposer(
       text,
       clientKey: sent.id,
       ...attachments,
-      steers: writing,
+      steers,
       ...(taskId === undefined ? undefined : { taskId: taskId }),
     });
 
@@ -428,8 +442,9 @@ export function useAgentComposer(
         if (mounted.current) setNote(words);
       },
       done: () => letGo(sentLineId(sent.id)),
-      refused: (answer) => ("failure" in answer ? messageFailureWords(answer.failure) : undefined),
-      unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+      refused: (answer) =>
+        "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+      unanswered: NOT_HEARD_BACK,
     });
 
     return true;
@@ -453,8 +468,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(sent.id),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -486,8 +501,8 @@ export function useAgentComposer(
           if (mounted.current) setNote(refusal);
         },
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -529,8 +544,8 @@ export function useAgentComposer(
         },
         done: () => letGo(sentLineId(sent.id)),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
 
@@ -570,8 +585,8 @@ export function useAgentComposer(
         },
         done: () => heldSends.delete(clientKey),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -606,7 +621,7 @@ export function useAgentComposer(
           text: line.text,
           clientKey: line.clientKey,
           ...(files.length === 0 ? undefined : { attachments: files }),
-          steers: line.rewinds === undefined && writing,
+          steers: line.rewinds === undefined && steers,
           ...(line.rewinds === undefined
             ? undefined
             : {
@@ -624,8 +639,8 @@ export function useAgentComposer(
         },
         done: () => letGo(lineId),
         refused: (answer) =>
-          "failure" in answer ? messageFailureWords(answer.failure) : undefined,
-        unanswered: messageFailureWords(AGENT_CALL_FAILURE.UNANSWERED),
+          "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
+        unanswered: NOT_HEARD_BACK,
       },
     );
   };
@@ -687,7 +702,7 @@ export function useAgentComposer(
     write(
       () =>
         acts[ACT_KIND.AGENTS_STOP]({ agentId }).then((answer) => {
-          if (!("failure" in answer) && agentStillWriting(answer.agent.status)) {
+          if (!("failure" in answer) && agentAtWork(answer.agent.status)) {
             setStopping(false);
             setNote(STOP_NOTHING_YET);
           }
@@ -855,14 +870,15 @@ export function useAgentComposer(
     attach: takesFiles ? pictures.attach : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
-    stop: writing && thread === undefined ? stop : undefined,
+    stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
-    steer: controlsQueue
-      ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
-      : undefined,
-    remove: controlsQueue ? setDeleting : undefined,
+    steer:
+      reachesQueue && queuedGoes
+        ? (messageId) => void change({ change: QUEUE_CHANGE.STEER, messageId })
+        : undefined,
+    remove: reachesQueue ? setDeleting : undefined,
     removing: {
       title: QUEUE_DELETE_QUESTION.TITLE,
       message: QUEUE_DELETE_QUESTION.BODY,
@@ -876,13 +892,13 @@ export function useAgentComposer(
       },
       onDismiss: () => setDeleting(undefined),
     },
-    move: controlsQueue && held.length > 1 ? move : undefined,
+    move: reachesQueue && held.length > 1 ? move : undefined,
     resume:
-      controlsQueue && paused !== undefined
+      reachesQueue && paused !== undefined
         ? () => void change({ change: QUEUE_CHANGE.RESUME })
         : undefined,
-    edit: controlsQueue ? edit : undefined,
-    cancelEdit: controlsQueue
+    edit: reachesQueue ? edit : undefined,
+    cancelEdit: reachesQueue
       ? (id) => {
           if (editing?.id === id) return cancelEditOf(editing);
           void change({ change: QUEUE_CHANGE.HOLD, messageId: id, held: false });
@@ -893,7 +909,7 @@ export function useAgentComposer(
         ? undefined
         : {
             onSave: (typed) => sendEdit(QUEUE_EDIT_SEND.SAVE, typed),
-            onSteer: writing ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
+            onSteer: queuedGoes ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
     skills,

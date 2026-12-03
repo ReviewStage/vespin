@@ -25,7 +25,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { FrameBox, PagePicked } from "@repo/features/page-pick";
 import { MESSAGE_BLOCK, messageBlocks, messageText, replyOf } from "@repo/features/reply-quote";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
+import { IRREVERSIBLE_WORDS, readingWords } from "@repo/features/words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_SIZE,
@@ -62,7 +62,6 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
-  FailureNote,
   Fill,
   GAP,
   HoverCard,
@@ -1194,7 +1193,7 @@ function ReplyField({
                 words={each.words}
               />
             ))}
-            <FailureNote
+            <ErrorState
               onRetry={retry}
               failure={failureShown({
                 surface: FAILURE_SURFACE.DESCRIPTION_COMMENT_SEND,
@@ -1212,7 +1211,7 @@ function ReplyField({
                   {unsent.length === 1 ? COMMENT_WORDS.NOT_SENT : COMMENT_WORDS.NOT_SENT_MANY}
                 </ReplayUnmask>
               )}
-            </FailureNote>
+            </ErrorState>
             <ConfirmDialog
               open
               confirm={discard}
@@ -2848,7 +2847,7 @@ const COMMENTS_SKELETON = [
 
 function CommentsSkeleton(): React.JSX.Element {
   return (
-    <SkeletonRegion label="Reading the comments…">
+    <SkeletonRegion label={readingWords("the comments")}>
       {COMMENTS_SKELETON.map((card) => (
         <CommentsRow key={card.author}>
           <CommentCard place={THREAD_PLACE.LIST} open={false}>

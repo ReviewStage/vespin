@@ -15,7 +15,7 @@ import {
   type SettingsSectionSkeletonLayout,
   SettingsSectionsSkeleton,
 } from "@repo/ui";
-import { IntegrationRow } from "../integration-row.js";
+import { INTEGRATION_ROW_NAMED, IntegrationRow } from "../integration-row.js";
 import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useIntegrationToolReads } from "../integration-tools.js";
 import { ReadFailed } from "../settings/marks.js";
@@ -113,7 +113,7 @@ export function ToolRows(): React.JSX.Element {
         <IntegrationRow
           key={row.connection}
           row={row}
-          status={statuses.statusOf(row.connection)}
+          named={INTEGRATION_ROW_NAMED.PROVIDER}
           health={healthOf(row.connection)}
           statuses={statuses}
           onRetryTools={() => retry(row.connection)}

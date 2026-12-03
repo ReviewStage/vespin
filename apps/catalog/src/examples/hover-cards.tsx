@@ -1,9 +1,13 @@
+import { PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { TASK_STATUS, type TaskStatus } from "@repo/features/task-wire";
 import {
   AVATAR_SIZE,
   Avatar,
   BUTTON_VARIANT,
   Button,
+  COPY_CHIP_LOOK,
+  COPY_LOOK,
+  CopyButton,
   DocumentIcon,
   FolderIcon,
   GAP,
@@ -20,6 +24,8 @@ import {
   Inline,
   PinIcon,
   ProgressCount,
+  PULL_REQUEST_GLYPH,
+  STATUS_TONE,
   TaskStatusMark,
   TooltipCard,
   UserIcon,
@@ -42,8 +48,29 @@ import { CatalogSection } from "../section";
  * is read. Each card shows once the pointer rests on
  * its control or the keyboard reaches it, and stands while the pointer is on
  * the control, on the card, or between them: the catalog's own stand-in for
- * the linger an app gives its cards.
+ * the linger an app gives its cards. A pull request's head stands its
+ * mark at the size of the branch chips' glyphs under it.
  */
+
+/** The merged pull request's glyph its card's head leads with. */
+const MergedGlyph = PULL_REQUEST_GLYPH[PULL_REQUEST_STATE.MERGED];
+
+/** What a catalog chip's press copies to: the reader's clipboard. */
+const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
+
+/** One branch as a pull request's card draws it: a toolbar chip that copies its name. */
+function CatalogBranch({ name }: { name: string }): React.JSX.Element {
+  return (
+    <CopyButton
+      look={COPY_LOOK.CHIP}
+      face={COPY_CHIP_LOOK.TOOLBAR}
+      lead={GLYPH.BRANCH}
+      text={name}
+      what={`branch ${name}`}
+      copy={copyToClipboard}
+    />
+  );
+}
 
 /** More agents than a card's list has height for, so the example scrolls. */
 const CATALOG_AGENTS = [
@@ -205,6 +232,25 @@ function HoverCards(): React.JSX.Element {
               <HoverCard>
                 <HoverCardHead glyph={<PinIcon />} name="/release" />
                 <HoverCardNote>Cut a release.</HoverCardNote>
+              </HoverCard>
+            }
+          />
+          <Carded
+            label="Pull request"
+            card={
+              <HoverCard>
+                <HoverCardHead
+                  glyph={<MergedGlyph />}
+                  name="Expire invitations after a week"
+                  sub="acme/relay#42 · 2w ago"
+                  corner="Merged"
+                  cornerTone={STATUS_TONE.MERGED}
+                />
+                <Inline gap={GAP.TIGHT} className="min-w-0 -ms-chip-lead">
+                  <CatalogBranch name="main" />
+                  <span aria-hidden="true">←</span>
+                  <CatalogBranch name="feat/invite-expiry" />
+                </Inline>
               </HoverCard>
             }
           />

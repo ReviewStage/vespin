@@ -160,7 +160,7 @@ export type NativeMoment =
   | {
       readonly kind: typeof NATIVE_MOMENT.PLAN;
       readonly status: PlanStatus;
-      /** When a limit an API key reached resets, where the harness's words name no time but its provider documents one. */
+      /** When a limit a key or a plan reached resets, where the harness's words name no time but its provider documents one. */
       readonly keyResets?: LimitReset;
     }
   | { readonly kind: typeof NATIVE_MOMENT.WAITING }

@@ -28,7 +28,6 @@ import {
 } from "effect";
 import {
   type Approvals,
-  BASH_TOOL,
   canUseToolOf,
   denyForMessage,
   denyWaiting,
@@ -64,6 +63,7 @@ import {
 import {
   APPROVAL_BY,
   type CheckoutSnapshot,
+  CLAUDE_CODE_TOOL,
   CLAUDE_CODE_TOOLS,
   CLAUDE_CODE_UNASKED_TOOLS,
   type ClaudeCodeConfig,
@@ -77,8 +77,11 @@ import {
   INSTALLED_SKILLS,
   type InputLine,
   InputLineSchema,
+  mcpServerRule,
+  mcpToolPrefix,
   PERMISSION_MODE,
   type PermissionMode,
+  PROVIDER_CREDENTIALS,
   RUNNER_CONFIG,
   RUNNER_CONTROL,
   RUNNER_END,
@@ -197,13 +200,13 @@ const readPrefix = Schema.decodeUnknownOption(CommandPrefixSchema);
 
 function allowedCommandRules(allowedCommands: readonly (readonly string[])[]): string[] {
   return allowedCommands.flatMap((prefix) =>
-    Option.isSome(readPrefix(prefix)) ? [`${BASH_TOOL}(${prefix.join(" ")} *)`] : [],
+    Option.isSome(readPrefix(prefix)) ? [`${CLAUDE_CODE_TOOL.BASH}(${prefix.join(" ")} *)`] : [],
   );
 }
 
 function requiredServerRules(servers: readonly McpServer[]): string[] {
   return servers.flatMap((server) =>
-    server.startup === MCP_STARTUP.REQUIRED ? [`mcp__${server.name}`] : [],
+    server.startup === MCP_STARTUP.REQUIRED ? [mcpServerRule(server.name)] : [],
   );
 }
 
@@ -247,7 +250,7 @@ function backgroundServerHooks(
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
   });
 
-  return [{ matcher: `^mcp__(${names.join("|")})__`, hooks: [allow] }];
+  return [{ matcher: `^${mcpToolPrefix(`(${names.join("|")})`)}`, hooks: [allow] }];
 }
 
 const claudeCodeServers = Effect.fn("agent-runner/claudeCodeServers")(function* (
@@ -1045,13 +1048,7 @@ export const runAgent = Effect.fn("agent-runner/runAgent")(function* (input: Run
 
   const bearer = Redacted.make(bearerValue);
 
-  const tokens = valuesOf(input.env, [
-    RUNNER_ENV.CLAUDE_TOKEN,
-    RUNNER_ENV.API_KEY,
-    RUNNER_ENV.OPENAI_API_KEY,
-    RUNNER_ENV.CURSOR_API_KEY,
-    RUNNER_ENV.GEMINI_API_KEY,
-  ]);
+  const tokens = valuesOf(input.env, PROVIDER_CREDENTIALS);
 
   const secrets = [bearer, ...tokens];
 

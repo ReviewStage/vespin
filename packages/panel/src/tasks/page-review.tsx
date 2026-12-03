@@ -11,7 +11,7 @@ import {
   CONFIRM_LOSS,
   ConfirmDialog,
   type DialogQuestion,
-  FailureNote,
+  ErrorState,
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
@@ -497,7 +497,7 @@ export function CommentReviewPress<Held extends PendingComment>({
         }))}
         note={
           review.failed ? (
-            <FailureNote
+            <ErrorState
               // Note that a retry that lands closes the panel, as Send does.
               onRetry={() =>
                 void review.send("").then((sent) => {
@@ -510,7 +510,7 @@ export function CommentReviewPress<Held extends PendingComment>({
               })}
             >
               <ReplayUnmask>{PAGE_REVIEW_WORDS.NOT_SENT}</ReplayUnmask>
-            </FailureNote>
+            </ErrorState>
           ) : null
         }
         // Note that a review a stopped send posted part of is finished by Retry, never taken back, as a review submitted on GitHub is not.

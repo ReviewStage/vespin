@@ -48,7 +48,6 @@ import {
 import type { AccountInboxEntry, AccountInboxTask } from "@repo/features/account-inbox-wire";
 import type { AgentAttachment } from "@repo/features/agent-wire";
 import type { ConversationMediaType } from "@repo/features/conversation-picture-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import {
   INBOX_PICTURE_IN_WORDS,
@@ -64,6 +63,7 @@ import {
   SCOPE_INBOX_PARTS,
 } from "@repo/features/inbox-live";
 import {
+  addressedToOf,
   fieldValueWords,
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -125,6 +125,7 @@ import {
 import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
 import { columnAs, liveRowsStatement, outerJoined } from "../live/live-read-binding.js";
 import {
   type AttachmentUploads,
@@ -222,8 +223,6 @@ function qualified(table: AnyPgTable, column: AnyPgColumn): SQL {
   return sql`${sql.identifier(getTableName(table))}.${sql.identifier(column.name)}`;
 }
 
-const ITEM_OPEN_ASK = qualified(inboxItem, inboxItem.openAskMessageId);
-
 const MESSAGE = {
   id: qualified(inboxMessage, inboxMessage.id),
   author: qualified(inboxMessage, inboxMessage.author),
@@ -238,18 +237,68 @@ const MESSAGE = {
 
 const MESSAGE_FILES = sql`(select coalesce(jsonb_agg(jsonb_build_object('attachmentId', ${attachment.id}, 'name', ${attachment.name}, 'mediaType', ${attachment.contentType}, 'width', ${attachment.width}, 'height', ${attachment.height}) order by ${attachment.position}), '[]'::jsonb) from ${attachment} where ${attachment.inboxMessageId} = ${MESSAGE.id})`;
 
-const MESSAGES_READ = sql.raw(String(INBOX_BOUNDS.MAX_MESSAGES_READ));
-
 function messagesAs(select: SQL): SQL {
   return sql`(${select}) as ${sql.identifier(getTableName(inboxMessage))}`;
 }
 
+const sibling = alias(inboxMessage, "sibling");
+
+const windowItem = alias(inboxItem, "window_item");
+
+/**
+ * Of the thread of the item `itemOf` names, the messages a read of the item
+ * carries: its newest `MAX_MESSAGES_READ`, its first, and its open ask.
+ * Every read of an item's thread, held (`THREAD_MESSAGES`) or live
+ * (`itemsLiveStatements`), carries this window, so the two carry the same
+ * messages.
+ */
+function windowMessages(itemOf: SQL): SQL {
+  const ofItem = eq(sibling.itemId, itemOf);
+
+  const latest = queryBuilder
+    .select({ id: sibling.id })
+    .from(sibling)
+    .where(ofItem)
+    .orderBy(desc(sibling.createdAt), desc(sibling.id))
+    .limit(INBOX_BOUNDS.MAX_MESSAGES_READ);
+
+  const first = queryBuilder
+    .select({ id: sibling.id })
+    .from(sibling)
+    .where(ofItem)
+    .orderBy(sibling.createdAt, sibling.id)
+    .limit(1);
+
+  const openAsk = queryBuilder
+    .select({ id: windowItem.openAskMessageId })
+    .from(windowItem)
+    .where(eq(windowItem.id, itemOf));
+
+  return (
+    or(inArray(MESSAGE.id, latest), inArray(MESSAGE.id, first), inArray(MESSAGE.id, openAsk)) ??
+    sql`false`
+  );
+}
+
 const THREAD_MESSAGES = messagesAs(
-  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and (${inboxMessage.id} in (select ${inboxMessage.id} from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} order by ${inboxMessage.createdAt} desc, ${inboxMessage.id} desc limit ${MESSAGES_READ}) or ${inboxMessage.id} = (select ${inboxMessage.id} from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} order by ${inboxMessage.createdAt}, ${inboxMessage.id} limit 1) or ${inboxMessage.id} = ${ITEM_OPEN_ASK})`,
+  sql`select * from ${inboxMessage} where ${inboxMessage.itemId} = ${ITEM_ID} and ${windowMessages(ITEM_ID)}`,
 );
 
-function messagesOf(source: SQL): SQL<unknown> {
-  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', (select "name" from ${user} where ${user.id} = ${MESSAGE.addresseeId}), 'clientKey', ${MESSAGE.clientKey}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
+/** The name of the member the message is addressed to; null where it names no one or their account is gone. */
+const ADDRESSEE_NAME = sql<
+  string | null
+>`(select "name" from ${user} where ${user.id} = ${MESSAGE.addresseeId})`;
+
+/** The message's client key where `readerId` wrote it, which only its writer's own reads carry; null for anyone else's. Every read of a thread, held or live, reads a key by this. */
+function ownClientKey(readerId: string): SQL<string | null> {
+  return sql<
+    string | null
+  >`case when ${MESSAGE.userId} = ${readerId} then ${MESSAGE.clientKey} end`;
+}
+
+/** The messages of `source` as a read for `readerId` carries them, oldest first. */
+function messagesOf(source: SQL, readerId: string): SQL<unknown> {
+  return sql<unknown>`(select coalesce(jsonb_agg(jsonb_build_object('id', ${MESSAGE.id}, 'author', ${MESSAGE.author}, 'userId', ${MESSAGE.userId}, 'name', (select "name" from ${user} where ${user.id} = ${MESSAGE.userId}), 'text', ${MESSAGE.text}, 'files', ${MESSAGE_FILES}, 'ask', ${MESSAGE.ask}, 'answers', ${MESSAGE.answers}, 'addresseeId', ${MESSAGE.addresseeId}, 'addresseeName', ${ADDRESSEE_NAME}, 'clientKey', ${ownClientKey(readerId)}, 'createdAt', floor(extract(epoch from ${MESSAGE.createdAt}) * 1000)::bigint) order by ${MESSAGE.createdAt}, ${MESSAGE.id}), '[]'::jsonb) from ${source})`;
 }
 
 const SETTLED = sql`${inboxItem.status} <> ${INBOX_STATUS.OPEN}`;
@@ -325,6 +374,7 @@ const SETTLED_AT = sql<
 function inboxColumns(readerId: string) {
   return {
     ...INBOX_ITEM_COLUMNS,
+    thread: messagesOf(THREAD_MESSAGES, readerId),
     unread: unreadFor(readerId),
     markedUnread: markedUnreadFor(readerId),
     remindAt: remindAtMillisFor(readerId),
@@ -358,7 +408,6 @@ const INBOX_ITEM_COLUMNS = {
   closedByName: sql<
     string | null
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.closedBy})`,
-  thread: messagesOf(THREAD_MESSAGES),
   openAskMessageId: inboxItem.openAskMessageId,
   postedAt: inboxItem.postedAt,
   settledAt: SETTLED_AT,
@@ -407,12 +456,9 @@ function storedMessage(
       : { files: row.files.map((file) => inboxFileOfRow(file)) }),
     ...(row.ask === null ? undefined : { ask: standingAsk(row.ask, row.id, item) }),
     ...(row.answers === null ? undefined : { answers: row.answers }),
-    ...(row.addresseeId === null || row.addresseeName === null
-      ? undefined
-      : { addressedTo: { userId: row.addresseeId, name: row.addresseeName } }),
-    ...(keysFor === undefined || row.userId !== keysFor || row.clientKey === null
-      ? undefined
-      : { clientKey: row.clientKey }),
+    ...addressedToOf(row),
+    // Note that the read already left out every key but its reader's own (`ownClientKey`).
+    ...(keysFor === undefined || row.clientKey === null ? undefined : { clientKey: row.clientKey }),
     createdAt: row.createdAt,
   };
 }
@@ -1044,13 +1090,12 @@ const INBOX_SCOPE = {
   WORKSPACE: "workspace",
 } as const;
 
+/** The reach of an agent's answers a read keeps to (`AnswerReach`). */
 const PostersSchema = Schema.Struct({
   ownAgentId: Schema.String,
   ownTaskId: Schema.NullOr(Schema.String),
-  token: Schema.optionalKey(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
+  scope: Schema.UndefinedOr(Schema.Struct({ ownerId: Schema.String, repository: Schema.String })),
 });
-
-export type InboxPosters = typeof PostersSchema.Type;
 
 const ScopeSchema = Schema.Struct({
   userId: Schema.String,
@@ -1062,48 +1107,34 @@ const ScopeSchema = Schema.Struct({
 
 type InboxScope = typeof ScopeSchema.Type;
 
-function reachedWithin(
-  { token }: InboxPosters,
-  row: { readonly access: SQLWrapper; readonly owner: SQLWrapper; readonly repository: SQLWrapper },
-  own: SQL | undefined,
-) {
-  return or(
-    eq(row.access, GITHUB_ACCESS.APP),
-    own,
-    token === undefined
-      ? undefined
-      : and(eq(row.owner, token.ownerId), eq(sql`lower(${row.repository})`, token.repository)),
-  );
-}
-
-function taskWithin(posters: InboxPosters, taskId: SQLWrapper) {
+function taskWithin(posters: AnswerReach, taskId: SQLWrapper) {
   const admitted = queryBuilder
     .select({ one: task.id })
     .from(task)
     .where(
       and(
         eq(task.id, taskId),
-        reachedWithin(
-          posters,
-          { access: task.githubAccess, owner: task.userId, repository: task.repository },
-          posters.ownTaskId === null ? undefined : eq(task.id, posters.ownTaskId),
-        ),
+        answersWhere(posters, {
+          kind: REACHED_ROW.TASK,
+          id: task.id,
+          githubAccess: task.githubAccess,
+          ownerId: task.userId,
+          repository: task.repository,
+        }),
       ),
     );
 
   return or(isNull(taskId), exists(admitted));
 }
 
-function postedBy(posters: InboxPosters): SQL {
-  const poster = reachedWithin(
-    posters,
-    {
-      access: agentTable.githubAccess,
-      owner: agentTable.userId,
-      repository: agentTable.repository,
-    },
-    eq(agentTable.id, posters.ownAgentId),
-  );
+function postedBy(posters: AnswerReach): SQL {
+  const poster = answersWhere(posters, {
+    kind: REACHED_ROW.AGENT,
+    id: agentTable.id,
+    githubAccess: agentTable.githubAccess,
+    ownerId: agentTable.userId,
+    repository: agentTable.repository,
+  });
 
   const admitted = queryBuilder
     .select({ one: agentTable.id })
@@ -1513,8 +1544,6 @@ export function accountInboxLiveStatements(userId: string) {
 
 type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
 
-const sibling = alias(inboxMessage, "sibling");
-
 /** The items a scope's inbox carries: every open one, and the latest `MAX_ITEMS_READ` settled. */
 function scopeCarried(scope: InboxScope): SQL | undefined {
   const latestSettled = queryBuilder
@@ -1542,27 +1571,6 @@ function openAskOf(read: SQL | undefined): SQL {
   );
 }
 
-/** Of a thread's messages, those an item read carries of it: its newest `MAX_MESSAGES_READ`, its first, and its open ask. */
-function windowMessages(read: SQL | undefined): SQL | undefined {
-  const ofItem = eq(sibling.itemId, qualified(inboxMessage, inboxMessage.itemId));
-
-  const latest = queryBuilder
-    .select({ id: sibling.id })
-    .from(sibling)
-    .where(ofItem)
-    .orderBy(desc(sibling.createdAt), desc(sibling.id))
-    .limit(INBOX_BOUNDS.MAX_MESSAGES_READ);
-
-  const first = queryBuilder
-    .select({ id: sibling.id })
-    .from(sibling)
-    .where(ofItem)
-    .orderBy(sibling.createdAt, sibling.id)
-    .limit(1);
-
-  return or(inArray(MESSAGE.id, latest), inArray(MESSAGE.id, first), openAskOf(read));
-}
-
 /**
  * The items `read` names, each with its thread's messages `chosen` picks of
  * those of its items, the window a whole read carries where it names none
@@ -1571,7 +1579,10 @@ function windowMessages(read: SQL | undefined): SQL | undefined {
 function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: SQL) {
   const itemIds = queryBuilder.select({ id: inboxItem.id }).from(inboxItem).where(read);
 
-  const latestMessage = and(inArray(inboxMessage.itemId, itemIds), chosen ?? windowMessages(read));
+  const latestMessage = and(
+    inArray(inboxMessage.itemId, itemIds),
+    chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
+  );
 
   const items = liveRowsStatement(
     SCOPE_INBOX_PARTS.items,
@@ -1626,9 +1637,9 @@ function itemsLiveStatements(readerId: string, read: SQL | undefined, chosen?: S
         text: sql<LiveMessageRow["text"]>`${MESSAGE.text}`,
         ask: sql<LiveMessageRow["ask"]>`${MESSAGE.ask}`,
         answers: sql<LiveMessageRow["answers"]>`${MESSAGE.answers}`,
-        clientKey: sql<
-          string | null
-        >`case when ${MESSAGE.userId} = ${readerId} then ${MESSAGE.clientKey} end`,
+        addresseeId: sql<LiveMessageRow["addresseeId"]>`${MESSAGE.addresseeId}`,
+        addresseeName: ADDRESSEE_NAME,
+        clientKey: ownClientKey(readerId),
       },
       instants: { createdAt: sql<Date>`${MESSAGE.createdAt}` },
     },
@@ -3088,7 +3099,7 @@ export function agentReachedInboxItems(
   reader: {
     readonly userId: string;
     readonly workspaceId: string;
-    readonly posters: InboxPosters;
+    readonly posters: AnswerReach;
   },
   of: { readonly agentId: string } | { readonly taskId: string },
   standing?: InboxStatus,
@@ -3194,7 +3205,7 @@ const findThreadPage = SqlSchema.findOneOption({
           status: inboxItem.status,
           openAskMessageId: inboxItem.openAskMessageId,
           closedReason: inboxItem.closedReason,
-          messages: messagesOf(pageMessages(before)),
+          messages: messagesOf(pageMessages(before), userId),
         })
         .from(inboxItem)
         .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),

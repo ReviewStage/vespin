@@ -13,7 +13,12 @@ import {
   PRODUCT_SETTING_VALUE,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { type BillingStatusAnswer, billingStatusAnswerSchema } from "@repo/features/billing-wire";
+import {
+  type BillingDailyUsageAnswer,
+  type BillingStatusAnswer,
+  billingDailyUsageAnswerSchema,
+  billingStatusAnswerSchema,
+} from "@repo/features/billing-wire";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import {
   type GitHubRepositoriesAnswer,
@@ -228,6 +233,10 @@ export interface WorkspacesClient {
     | "putSandboxSize"
     | "billingStatus"
     | "billingMembers"
+    | "billingDaily"
+    | "billingBreakdown"
+    | "billingTokens"
+    | "billingActivity"
     | "billingSetup"
     | "billingPortal"
     | "changeRole"
@@ -1027,6 +1036,7 @@ interface WorkspaceParts {
   readonly environment: Effect.Success<ReturnType<typeof workspaceEnvironment>>;
   readonly personMachines: Effect.Success<ReturnType<typeof workspacePersonMachines>>;
   readonly billing: Effect.Success<ReturnType<typeof workspaceBilling>>;
+  readonly billingUsage: Effect.Success<ReturnType<typeof workspaceBillingUsage>>;
 }
 
 function workspaceWritten(
@@ -1740,6 +1750,94 @@ function workspaceBilling({ dependencies, served, gate }: WorkspacesReach) {
   });
 }
 
+/**
+ * A month of a workspace's usage as the reader may see it, where the
+ * account's list says what they may: every member's days to an owner or
+ * admin, and their own alone to any other member, as the service answers
+ * it; none where the list does not hold the workspace, so nothing is kept
+ * or laid back while the reader's role is unknown.
+ */
+function usageSeen(
+  dependencies: WorkspacesDependencies,
+  workspaceId: string,
+  usage: BillingDailyUsageAnswer,
+): BillingDailyUsageAnswer | undefined {
+  const workspace = dependencies.tasks.view().workspaces.find((each) => each.id === workspaceId);
+  const readerId = dependencies.accountId();
+
+  if (workspace === undefined || readerId === undefined) return undefined;
+
+  if (managesWorkspace(workspace)) return usage;
+
+  return { ...usage, days: usage.days.filter((row) => row.userId === readerId) };
+}
+
+/**
+ * Each workspace's usage this month by day and member that Settings ›
+ * Billing holds under Instant surfaces, by the workspace: asked as a window
+ * holds it and again on every focus, as the status beside it is, and kept
+ * across a launch under the account reading it and the workspace, behind
+ * the experiment in that workspace. Note that a copy is kept and laid back
+ * only as the reader may see it now (`usageSeen`), so a reader no longer an
+ * owner or admin never sees the days of others kept while they were; and a
+ * refusal that they may no longer read it lets it go at once. Another month
+ * the page's pop-up picks is read by its own act, as before.
+ */
+function workspaceBillingUsage({ dependencies, served, gate }: WorkspacesReach) {
+  const { kernel, client, held: store, accountId } = dependencies;
+
+  const stored =
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read: "workspace-billing-usage",
+          version: 1,
+          entries: KEPT_BILLING,
+          keyOf: (workspaceId: string) => JSON.stringify([accountId() ?? "", workspaceId]),
+          schema: billingDailyUsageAnswerSchema,
+          keptOf: (usage: BillingDailyUsageAnswer) => usage,
+          rowsOf: (usage): BillingDailyUsageAnswer => usage,
+        });
+
+  const seen: HeldKeeping<string, BillingDailyUsageAnswer> =
+    "ephemeral" in stored
+      ? stored
+      : {
+          ...stored,
+          loaded: (workspaceId) =>
+            Effect.map(stored.loaded(workspaceId), (usage) =>
+              usage === undefined ? undefined : usageSeen(dependencies, workspaceId, usage),
+            ),
+          keep: (workspaceId, usage) =>
+            Effect.suspend(() => {
+              const kept = usageSeen(dependencies, workspaceId, usage);
+
+              return kept === undefined ? Effect.void : stored.keep(workspaceId, kept);
+            }),
+        };
+
+  return heldFetch<typeof LIVE_READ.WORKSPACE_BILLING_USAGE, string>({
+    kept: gatedKept(seen, (workspaceId) => dependencies.instant?.(workspaceId) === true),
+    empty: NO_KEYS_HELD,
+    path: (workspaceId) => [workspaceId],
+    gate,
+    focus: dependencies.focus,
+    fetch: (workspaceId) =>
+      Effect.flatMap(served(client.workspaces.billingDaily(workspaceId, undefined)), (read) => {
+        if (read.ok) return Effect.succeed(Option.some(read.answer));
+
+        return BILLING_DENIED.has(read.failure)
+          ? Effect.fail({
+              ...(read.cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
+              refusal: read.failure,
+            })
+          : unfetched(read.cause);
+      }),
+    refuses: (cause) => cause.refusal !== undefined && BILLING_DENIED.has(cause.refusal),
+    tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_BILLING_USAGE_FOLLOW),
+  });
+}
+
 /** The workspaces' sandbox setup and size the windows hold, read and written over the service's calls (`workspace-sandbox.ts`). */
 function workspaceSandboxPart({ dependencies, served, gate }: WorkspacesReach) {
   const { kernel, client } = dependencies;
@@ -1868,6 +1966,10 @@ function workspaceBillingActs(
   HostActTable<typeof WORKSPACE_ACTS>,
   | "WORKSPACE_BILLING_STATUS"
   | "WORKSPACE_BILLING_MEMBERS"
+  | "WORKSPACE_BILLING_DAILY"
+  | "WORKSPACE_BILLING_BREAKDOWN"
+  | "WORKSPACE_BILLING_TOKENS"
+  | "WORKSPACE_BILLING_ACTIVITY"
   | "WORKSPACE_BILLING_SETUP"
   | "WORKSPACE_BILLING_PORTAL"
 > {
@@ -1878,6 +1980,14 @@ function workspaceBillingActs(
       workspaceAsked(reach, client.workspaces.billingStatus(workspaceId)),
     WORKSPACE_BILLING_MEMBERS: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingMembers(workspaceId)),
+    WORKSPACE_BILLING_DAILY: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingDaily(workspaceId, month)),
+    WORKSPACE_BILLING_BREAKDOWN: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingBreakdown(workspaceId, month)),
+    WORKSPACE_BILLING_TOKENS: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingTokens(workspaceId, month)),
+    WORKSPACE_BILLING_ACTIVITY: ({ workspaceId, month }) =>
+      workspaceAsked(reach, client.workspaces.billingActivity(workspaceId, month)),
     WORKSPACE_BILLING_SETUP: ({ workspaceId }) =>
       workspaceAsked(reach, client.workspaces.billingSetup(workspaceId)),
     WORKSPACE_BILLING_PORTAL: ({ workspaceId }) =>
@@ -1893,6 +2003,7 @@ function workspaceFollowActs({
   environment,
   personMachines,
   billing,
+  billingUsage,
 }: WorkspaceParts): HostActTable<typeof WORKSPACE_FOLLOWS> {
   const { membersReads, invitationsReads } = people;
   const { integrations, slackChannels } = integrated;
@@ -1939,6 +2050,10 @@ function workspaceFollowActs({
       hold: ({ workspaceId }) => billing.hold(workspaceId),
       retry: ({ workspaceId }) => billing.retry(workspaceId),
     },
+    WORKSPACE_BILLING_USAGE_FOLLOW: {
+      hold: ({ workspaceId }) => billingUsage.hold(workspaceId),
+      retry: ({ workspaceId }) => billingUsage.retry(workspaceId),
+    },
   };
 }
 
@@ -1964,6 +2079,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
   const github = yield* githubStanding(reach);
   const personMachines = yield* workspacePersonMachines(reach);
   const billing = yield* workspaceBilling(reach);
+  const billingUsage = yield* workspaceBillingUsage(reach);
 
   const parts: WorkspaceParts = {
     list,
@@ -1974,6 +2090,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
     environment,
     personMachines,
     billing,
+    billingUsage,
   };
 
   const methods: HostMethodTable = {
@@ -2018,6 +2135,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* environment.held.open;
       yield* personMachines.open;
       yield* billing.open;
+      yield* billingUsage.open;
 
       if (!gate()) return;
       yield* list.followed;
@@ -2038,6 +2156,7 @@ export const composeWorkspaces = /* @__PURE__ */ Effect.fn("host/composeWorkspac
       yield* environment.held.end;
       yield* personMachines.end;
       yield* billing.end;
+      yield* billingUsage.end;
       yield* list.reset;
       yield* github.reset;
       yield* github.forgotten;

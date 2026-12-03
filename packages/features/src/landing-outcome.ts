@@ -111,7 +111,7 @@ const LANDING_WORDS = {
   [LANDING_OUTCOME.NOT_PERMITTED]: (name) => ({
     tone: LANDING_TONE.DANGER,
     title: name === undefined ? "Nothing was connected" : `${name} was not connected`,
-    line: `Connect ${name ?? "it"} from ${PRODUCT_NAME} while signed in as yourself in both.`,
+    line: `Only a workspace owner or admin can connect ${name ?? "it"}.`,
   }),
   [LANDING_OUTCOME.NOTHING_TO_CONNECT]: (name) => ({
     tone: LANDING_TONE.DANGER,
@@ -138,6 +138,7 @@ export const GITHUB_INSTALL_OUTCOME = {
   [GITHUB_INSTALL_STATUS.CONNECTED]: LANDING_OUTCOME.WORKSPACE_CONNECTED,
   [GITHUB_INSTALL_STATUS.ALREADY_CONNECTED]: LANDING_OUTCOME.ALREADY_CONNECTED,
   [GITHUB_INSTALL_STATUS.EXPIRED]: LANDING_OUTCOME.EXPIRED,
+  [GITHUB_INSTALL_STATUS.NOT_PERMITTED]: LANDING_OUTCOME.NOT_PERMITTED,
 } as const satisfies Record<GitHubInstallStatus, LandingOutcome>;
 
 export const INTEGRATION_LANDING_OUTCOME = {

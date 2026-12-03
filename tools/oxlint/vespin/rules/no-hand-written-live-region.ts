@@ -13,7 +13,7 @@ export const noHandWrittenLiveRegionRule = defineRule({
     },
     messages: {
       liveRegion:
-        "`<{{tag}}>` is a hand-written live region ({{what}}). Say it with `announce(ANNOUNCE.POLITE | ANNOUNCE.ALERT, words)` from `@repo/ui`, or draw the words in `FailureNote`, `ErrorState`, `EmptyState` or `NoteLine`.",
+        "`<{{tag}}>` is a hand-written live region ({{what}}). Say it with `announce(ANNOUNCE.POLITE | ANNOUNCE.ALERT, words)` from `@repo/ui`, or draw the words in `ErrorState`, `EmptyState` or `NoteLine`.",
     },
   },
   createOnce(context) {

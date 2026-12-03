@@ -603,6 +603,36 @@ function taggedPlace(place: Place): Place {
   return { ...place, task: { ...task, column, side, panel } };
 }
 
+/** The keys of an entry's state the router and the window write into it themselves, which no move names as its own. */
+const WRITTEN_STATE_KEYS: ReadonlySet<string> = new Set([
+  "key",
+  "__TSR_key",
+  "__TSR_index",
+  "__hashScrollIntoViewOptions",
+  "step",
+]);
+
+/** Whether `state` holds nothing but what the router and the window write into every entry. */
+function namesNoState(state: HistoryLocation["state"]): boolean {
+  return Object.keys(state).every((key) => WRITTEN_STATE_KEYS.has(key));
+}
+
+/**
+ * Whether a move to `next` asks for the entry `standing` already is: its
+ * address, naming no state of its own, where the entry holds none but what
+ * the router and the window wrote. The router reads two moves as one only
+ * where their states agree, and the window stamps its step into each entry
+ * once the move there lands, which no move names, so this is how a press on
+ * the place standing is told apart from a visit, rather than standing it
+ * twice in the history for Back to stop on again.
+ */
+export function movesNowhere(
+  standing: Pick<HistoryLocation, "href" | "state">,
+  next: Pick<HistoryLocation, "href" | "state">,
+): boolean {
+  return next.href === standing.href && namesNoState(next.state) && namesNoState(standing.state);
+}
+
 /** The step saved in `location`'s entry, its tabs tagged with their kind; none in an entry no window wrote, or wrote before the router held its history. */
 export function savedStepOf(location: HistoryLocation): SavedStep | undefined {
   const { step } = location.state;

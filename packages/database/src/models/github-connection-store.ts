@@ -4,6 +4,7 @@ import {
   type GitHubConnectClaim,
   type GitHubConnection,
 } from "@repo/features/github-connection-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import { and, desc, eq, gt, lte } from "drizzle-orm";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -29,8 +30,6 @@ import type { TaskStoreEffect } from "./task-store.js";
 const GITHUB_CONNECT_INTENT_LIFETIME = Duration.minutes(10);
 
 /** Better Auth's provider id for GitHub on an account row. */
-const GITHUB_PROVIDER_ID = "github";
-
 /** An intent's id is a secret the page carries; 32 random bytes is past guessing within its ten minutes. */
 const INTENT_ID_BYTES = 32;
 
@@ -110,7 +109,7 @@ const findNewestGitHubAccount = SqlSchema.findOneOption({
           refreshTokenExpiresAt: account.refreshTokenExpiresAt,
         })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID)))
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt))
         .limit(1),
     ),

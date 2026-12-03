@@ -8,7 +8,6 @@ import {
   installedSkillScopeSchema,
   installedSkillSourceSchema,
 } from "@repo/features/installed-skill-wire";
-import { WORKSPACE_ROLE, type WorkspaceRole } from "@repo/features/workspace-wire";
 import { and, asc, eq, exists, or, type SQL, sql } from "drizzle-orm";
 import { Data, DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -18,7 +17,7 @@ import { member } from "../schemas/auth.js";
 import { installedSkill, installedSkillFile } from "../schemas/installed-skill.js";
 import { InstantColumnSchema } from "./columns.js";
 import type { TaskStoreEffect, TaskStoreFailure } from "./task-store.js";
-import { roleAmong } from "./workspace-store.js";
+import { managingRole } from "./workspace-store.js";
 
 /**
  * installed-skill-store.ts -- the skills members install: installed, listed, read with their files, changed, and removed, each by its own rule.
@@ -135,14 +134,11 @@ const INSTALLED_SKILL_ACCESS = {
 export type InstalledSkillAccess =
   (typeof INSTALLED_SKILL_ACCESS)[keyof typeof INSTALLED_SKILL_ACCESS];
 
-/** The roles that manage a workspace's skills. */
-const MANAGING_ROLES: readonly WorkspaceRole[] = [WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN];
-
-/** The condition that the account is a current member of the workspace named, in one of `roles` where it names any. */
+/** The condition that the account is a current member of the workspace named, one who manages it where `managing` is set. */
 function memberOf(
   userId: string,
   organizationId: string | typeof installedSkill.organizationId,
-  roles?: readonly WorkspaceRole[],
+  managing = false,
 ): SQL {
   return exists(
     queryBuilder
@@ -152,7 +148,7 @@ function memberOf(
         and(
           eq(member.organizationId, organizationId),
           eq(member.userId, userId),
-          roles === undefined ? undefined : roleAmong(roles),
+          managing ? managingRole() : undefined,
         ),
       ),
   );
@@ -179,7 +175,7 @@ function allowedTo(userId: string, access: InstalledSkillAccess, id?: string): S
     access === INSTALLED_SKILL_ACCESS.MANAGE
       ? or(
           and(eq(installedSkill.installedByUserId, userId), memberOf(userId, workspace)),
-          memberOf(userId, workspace, MANAGING_ROLES),
+          memberOf(userId, workspace, true),
         )
       : memberOf(userId, workspace);
 

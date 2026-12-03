@@ -8,7 +8,6 @@ import {
   settingsViewNamed,
 } from "@repo/settings/settings-views";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useRef } from "react";
 import { useSettingsMachineStore } from "./places/routed-exits.js";
 import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
 
@@ -19,21 +18,25 @@ import { ROUTED_PLACE, useWindowPlace } from "./places/routed-places.js";
  * `/<workspace>/settings`, its list, `/<workspace>/settings/<page>`, a
  * page, and `/<workspace>/settings/<page>/<sub>`, a page of that page's
  * own, as Workspace's GitHub, or the same under `/app` while the window
- * lists no workspace. What it shows is read from that address: the page,
- * on its list the page last shown, or Profile where Settings was entered on
- * its list, a page of its own only on its page's address, and the
- * workspace the Workspace page shows, the one its address names, else the one the sidebar
- * lists. The sidebar is left as it was, because the task open behind
- * Settings must still be the listed workspace's when Back returns to it.
+ * lists no workspace. What it shows is read from that address alone, so
+ * going back to an entry shows what it showed: the page, Profile on its
+ * list, which a wide room draws beside it, a page of its own only on its
+ * page's address, and the workspace the Workspace page shows, the one its
+ * address names, else the one the sidebar lists. The sidebar is left as it
+ * was, because the task open behind Settings must still be the listed
+ * workspace's when Back returns to it.
  *
  * Every Open Settings press names where it leads as a `SettingsLink`, which
  * is one navigation: entering Settings is a step after the place it was
  * opened from, and each page turned is a step after the one before, as a
  * narrow room's page opened from its list is, so Back returns to the page
  * last shown, and leaving Settings goes back past all of its pages to where
- * it was opened from (`WindowHistory`'s `away`). Its section is looked for
- * by the door once its move lands (`app.tsx`'s `goSettings`), and given up
- * on quietly where it is not drawn.
+ * it was opened from (`WindowHistory`'s `away`). In a wide room, which draws
+ * the page beside its list, the page already shown asked for again takes
+ * the step standing in place, so its list's Profile pressed is no second
+ * step of one screen. Its section is looked for by the door once its move
+ * lands (`app.tsx`'s `goSettings`), and given up on quietly where it is not
+ * drawn.
  */
 
 /** Settings as the router stands it, and the doors that move it. */
@@ -63,12 +66,13 @@ export interface SettingsRoute {
 /** The route of a pairing's link, `/connect/<code>`, which Settings' Hosts page opens from. */
 const PAIRING_ROUTE = "/places/connect/$code";
 
-/** Settings as the router stands it, over the account's `workspaces`, the sidebar listing `listedId`. */
+/** Settings as the router stands it, over the account's `workspaces`, the sidebar listing `listedId`, in a room `narrow` or not. */
 export function useSettingsRoute(input: {
   workspaces: readonly Workspace[];
   listedId: string | undefined;
+  narrow: boolean;
 }): SettingsRoute {
-  const { workspaces, listedId } = input;
+  const { workspaces, listedId, narrow } = input;
   const router = useRouter();
   const navigate = useNavigate();
   const here = useWindowPlace();
@@ -80,13 +84,7 @@ export function useSettingsRoute(input: {
   const named = workspaces.find((each) => each.slug === slug)?.id;
   const workspaceId = named ?? listedId;
   const listed = standing && page === undefined;
-  // Note that its list stands on the page last shown, which a narrow room's way back to it marks; Settings entered anew stands on Profile.
-  const lastPage = useRef<string | undefined>(undefined);
-
-  if (!standing) lastPage.current = undefined;
-  else if (page !== undefined) lastPage.current = page;
-  const shownPage = page ?? lastPage.current;
-  const view = settingsViewNamed(shownPage) ?? SETTINGS_VIEW.ACCOUNT;
+  const view = settingsViewNamed(page) ?? SETTINGS_VIEW.ACCOUNT;
   // Note that a page of the page's own stands only on its page's address, never on the list behind it.
   const sub = page === undefined ? undefined : settingsSubNamed(view, params.sub);
 
@@ -158,14 +156,16 @@ export function useSettingsRoute(input: {
 
     // Note that entering Settings in a narrow room stands it on its page list, which a link to the list keeps.
     const to = link.listed === true ? undefined : link.page;
+    const within = to === undefined ? undefined : link.sub;
+    const under = slugFor(link.workspaceId ?? workspaceId ?? listedId);
+
+    // Note that a wide room's page already shown, under the workspace standing, is the screen standing.
+    const shown =
+      standing && !narrow && to === view && within === sub && under === slug && to !== undefined;
+
     // Note that Settings opened from a pairing's link loaded at its own address takes that entry's step in place, since the
     // link names no place to come back to.
-    go(
-      to,
-      slugFor(link.workspaceId ?? workspaceId ?? listedId),
-      here.leaf === PAIRING_ROUTE,
-      to === undefined ? undefined : link.sub,
-    );
+    go(to, under, shown || here.leaf === PAIRING_ROUTE, within);
   };
 
   const list = () => {

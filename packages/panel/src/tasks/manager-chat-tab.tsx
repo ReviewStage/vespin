@@ -48,13 +48,15 @@ import { endLineReason } from "@repo/features/agent-continue-model";
 import { endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
+import { teammateStarter } from "@repo/features/agent-starter";
+import { turnUnderWay } from "@repo/features/agent-status";
 import type {
   AgentChatSendParams,
   ManagerChatSending,
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_MACHINE, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
@@ -171,7 +173,6 @@ import {
   SENT_LINE_STATE,
   type SentLine,
   tabTurnOf,
-  teammateStarter,
   WORKING_PHASE,
   workingLineWords,
 } from "./agent-model.js";
@@ -185,7 +186,12 @@ import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
-import { agentLeftOf, ChiefSetupCards, isOwnChiefOfStaff } from "./chief-setup.js";
+import {
+  ChiefModelsUnread,
+  ChiefSetupCards,
+  isOwnChiefOfStaff,
+  useChiefBox,
+} from "./chief-setup.js";
 import { AskAnswerMessage, AskResolvedMessage } from "./feed-message.js";
 import { type MessageReminding, messageReminding, NOT_REMINDING } from "./inbox-remind.js";
 import { LogGap } from "./log-gap.js";
@@ -739,6 +745,9 @@ const SETUP_KEY = "setup";
 /** The key a thread's rule stands under, which no message's id is. */
 const RULE_KEY = "rule";
 
+/** The run of a chat with no row yet, whose one row is what stands after the messages, under a key no message's id is; the log counts only the messages as lines landed below (`lines`). */
+const TRAILING_ONLY_KEYS: readonly string[] = ["trailing"];
+
 /** The height a row of the chat is taken to have before it is drawn and measured, in pixels: a short message's, with the step before it. */
 const CHAT_ROW_ESTIMATE_PX = 88;
 
@@ -1212,7 +1221,7 @@ function useManagerChatBox({
         ),
       [chat?.sending, queryClient, agent.id, thread],
     ),
-    running: agent.status === AGENT_STATUS.RUNNING,
+    running: turnUnderWay(agent),
     send,
     unsend,
     starter,
@@ -1333,7 +1342,7 @@ function useManagerChatBox({
     /** The thread's words the box stands Reply over, quoting them in, once they are drawn; none for the chat's own box, or while the thread's log is not drawn yet, since Reply listens on the words as it mounts. */
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
-    /** Whether the round button may send at all, beside the words: the reader's Chief of Staff's holds it while no agent of theirs can run it (`agentLeftOf`). */
+    /** Whether the round button may send at all, beside the words: the reader's Chief of Staff's holds it until the models are listed and while no agent of theirs can run it (`useChiefBox`). */
     readonly sendable?: boolean | undefined;
   }) => (
     <>
@@ -1468,6 +1477,7 @@ export function ManagerChatTab({
   // Note that the reader's own Chief of Staff's chat is headed by what setup is left, as its first item, which scrolls with it,
   // and its box takes the caret at ⌘N.
   const chief = isOwnChiefOfStaff(agent, control.me);
+  const chiefBox = useChiefBox(agent, control.models, control.modelsFailed);
   const boxRef = useRef<HTMLDivElement>(null);
   useChiefComposerAsks(boxRef, chief && shown);
   const phone = usePhoneRoom();
@@ -1717,7 +1727,8 @@ export function ManagerChatTab({
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
-            keys={keys}
+            keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
+            lines={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}
             gap={0}
             rowClassName={rowClassOf}
@@ -1727,7 +1738,8 @@ export function ManagerChatTab({
             {(at) => {
               const row = rows[at];
 
-              if (row === undefined) return null;
+              // Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages as its one row, so it keeps the run's gutter and its room at the end as it does under a message.
+              if (row === undefined) return rows.length === 0 ? trailing : null;
 
               return (
                 <>
@@ -1737,8 +1749,6 @@ export function ManagerChatTab({
               );
             }}
           </ConversationRows>
-          {/* Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages alone. */}
-          {rows.length === 0 ? trailing : null}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
@@ -1752,6 +1762,8 @@ export function ManagerChatTab({
           {log}
           <AgentTabFoot>
             <ThreadsDock threads={threads} />
+            {/* Note that the models' failed read is said over the box rather than atop the chat, because the chat's start is drawn only once every older page is read. */}
+            {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
             {/* Note that the box lays nothing out: it only holds the field ⌘N hands the caret (`chief-composer.ts`). */}
             <div className="manager-chat-box contents" ref={boxRef}>
               {chatBox.dock({
@@ -1759,7 +1771,7 @@ export function ManagerChatTab({
                 approvalsWaiting: approvals.waiting,
                 transcript,
                 queue: { controls: true, working: standing.working, editing: queueEditing },
-                sendable: !chief || agentLeftOf(agent, control.models) === undefined,
+                sendable: !chief || chiefBox.sendable,
                 // Note that on a phone the Chief of Staff's box leaves the caret alone as it mounts, because a field typed in puts its places bar away (`mobile-bar.tsx`).
                 takesFocus: !(chief && phone),
               })}

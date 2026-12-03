@@ -1,3 +1,4 @@
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -57,7 +58,6 @@ import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import {
   agentLastMovedAt,
   agentRunsOnWords,
-  agentStillWriting,
   agentTree,
   type StartedAgentsStanding,
   TASK_AGENTS_STATUS,
@@ -150,6 +150,7 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
+  ChipPullRequestsProvider,
   type ColumnBar,
   ConfirmAsk,
   type DocumentComments,
@@ -285,6 +286,7 @@ import {
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
 import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
   type CommentAgent,
   commentAgents,
@@ -367,8 +369,6 @@ function useHomeStands(): boolean {
 function useTasksTitle(): string {
   return useHomeStands() ? TASKS_TITLE.HOME : TASKS_TITLE.TASKS;
 }
-
-const TASK_NOT_FOUND = "Task not found";
 
 const READING_TASKS = readingWords(TERM.TASK.many);
 
@@ -1519,6 +1519,21 @@ function treeEmpty(tree: TaskTree): boolean {
   return treeGroups(tree).every((group) => group.rows.length === 0);
 }
 
+/**
+ * Whether the workspace's tasks have loaded once, their rows drawn or their
+ * read answered, latched for that workspace. Note that it is latched rather
+ * than read from the read's status, because a reconnect that fails later
+ * (`READY` to `FAILED`, its rows kept) must not count as a first load again.
+ */
+function useTasksFirstLoaded(workspaceId: string | undefined, loaded: boolean): boolean {
+  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined }>();
+  const held = latched !== undefined && latched.workspaceId === workspaceId;
+
+  if (loaded && !held) setLatched({ workspaceId });
+
+  return held || loaded;
+}
+
 type TasksTreeProps = {
   readonly listing: TasksListing;
   readonly hold: TreeHold;
@@ -1546,15 +1561,22 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   };
 
   const found = listing.found;
+  const workspaceId = listing.workspace?.id;
+
+  // Note that the first load narrows the list, so the tasks it lands under a reader who scrolled Unread's Managers meanwhile are the baseline, not news.
+  const firstLoaded = useTasksFirstLoaded(
+    workspaceId,
+    read === TASKS_READ.READY || !treeEmpty(tree),
+  );
 
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
       rising: unreadTaskIds(home),
       shown: shownTaskIds(home, hold),
-      narrowing: [listing.workspace?.id],
+      narrowing: [workspaceId, firstLoaded],
     }),
-    [home, tree, hold, listing.workspace?.id],
+    [home, tree, hold, workspaceId, firstLoaded],
   );
 
   if (search.trim() !== "") {
@@ -1865,7 +1887,7 @@ function useNewSubTask(): (task: TaskSummary) => void {
 }
 
 function agentState(status: AgentStatus): AgentRowState {
-  if (agentStillWriting(status)) return AGENT_ROW_STATE.WORKING;
+  if (agentAtWork(status)) return AGENT_ROW_STATE.WORKING;
 
   return status === AGENT_STATUS.FAILED ? AGENT_ROW_STATE.FAILED : AGENT_ROW_STATE.REST;
 }
@@ -2227,7 +2249,10 @@ function agentSwipes(
 ): readonly RowSwipe[] {
   if (agent.archivedAt !== undefined) return [unarchiveAct(agent, acts)];
 
-  if (agentStillWriting(agent.status)) {
+  // Note that a working agent is never swiped to Archive, so one that may not be stopped yet offers nothing.
+  if (agentAtWork(agent.status)) {
+    if (!offersStop(agent)) return [];
+
     return [
       {
         label: WORDS.STOP,
@@ -2314,7 +2339,7 @@ function agentMenu({
       }),
   };
 
-  const stop: readonly RowAction[] = agentStillWriting(agent.status)
+  const stop: readonly RowAction[] = offersStop(agent)
     ? [
         {
           label: WORDS.STOP,
@@ -3006,15 +3031,19 @@ function OverviewDescription({
     whole,
   );
 
+  const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
+  // Note that a chip naming a pull request one of the task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (section: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.TASK}
       ownerId={task.id}
       kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
     >
-      {section}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+        {section}
+      </ChipPullRequestsProvider>
     </PicturesProvider>
   );
 
@@ -3642,7 +3671,7 @@ function useTaskDetail(
   const keeping = useKeeping();
   const { refreshTasks } = useInboxActs();
   const drawn = useDetailDescriptionDrawn(overview?.task.id);
-  useTaskReadOnOpen(overview?.task.id);
+  useTaskReadOnOpen(overview?.task);
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.TASK, selected);
 
   const detail =
@@ -3660,7 +3689,7 @@ function useTaskDetail(
     ) : selected === undefined ? (
       <NoSelection title={noSelectionWords(TERM.TASK)} />
     ) : (
-      <TaskMissing taskId={selected} notFound={TASK_NOT_FOUND} />
+      <TaskMissing taskId={selected} />
     );
 
   const acts = taskActs(overview?.task, { newAgent, newSubTask });
@@ -3893,7 +3922,7 @@ export function TaskScreen() {
   useOpenDrawnCount(handed ? undefined : PRODUCT_SURFACE.TASK, held !== undefined);
   const stood = usePushStood();
   const drawn = usePushedDescriptionDrawn(held?.document !== undefined, stood);
-  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task.id);
+  useTaskReadOnOpen(handed || !stood ? undefined : overview?.task);
 
   return (
     <>
@@ -3937,7 +3966,7 @@ export function TaskScreen() {
               onHeadUnderBar={setHeadUnder}
             />
           ) : (
-            <TaskMissing taskId={id} workspace={workspace} notFound={TASK_NOT_FOUND} />
+            <TaskMissing taskId={id} workspace={workspace} />
           )}
         </Screen>
       </InlineDock>

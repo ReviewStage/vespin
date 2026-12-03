@@ -124,6 +124,7 @@ import {
   REPOSITORY_UNREACHED,
   type RepositoryUnreached,
 } from "@repo/features/repository-reach-wire";
+import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
   AUTHORIZATION_PART,
   type AuthorizationPart,
@@ -150,6 +151,7 @@ import {
   REACHED_BY,
   reachRepository,
 } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateCodeChallenge } from "better-auth/oauth2";
 import { and, desc, eq } from "drizzle-orm";
@@ -175,7 +177,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { type GitHubRepository, text } from "../core.js";
-import { HostedEnvironment, present } from "../environment.js";
+import { HostedEnvironment, present, presentSecret } from "../environment.js";
 import {
   installationsOfWorkspace,
   mendInstallationStatus,
@@ -189,9 +191,6 @@ const GITHUB_WEB = "https://github.com";
 
 /** The client this service names itself to GitHub as. */
 export const GITHUB_USER_AGENT = `${PRODUCT_NAME.toLowerCase()}-github-app`;
-
-/** Better Auth's id for the GitHub social provider, which is the `provider_id` of the account row. */
-export const GITHUB_PROVIDER_ID = "github";
 
 /**
  * The App JWT's window. GitHub refuses an `iat` in the future and an `exp`
@@ -1015,7 +1014,7 @@ const lockGithubAccount = SqlSchema.findOneOption({
           refreshTokenExpiresAt: account.refreshTokenExpiresAt,
         })
         .from(account)
-        .where(and(eq(account.userId, userId), eq(account.providerId, GITHUB_PROVIDER_ID)))
+        .where(and(eq(account.userId, userId), eq(account.providerId, SOCIAL_PROVIDER.GITHUB)))
         .orderBy(desc(account.updatedAt))
         .limit(1)
         .for("update"),
@@ -1060,7 +1059,9 @@ const lockGithubHolders = SqlSchema.findAll({
       db
         .select({ id: account.id, userId: account.userId })
         .from(account)
-        .where(and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)))
+        .where(
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
+        )
         .orderBy(desc(account.updatedAt))
         .for("update"),
     ),
@@ -1078,7 +1079,7 @@ const insertGithubAccount = SqlSchema.void({
       db.insert(account).values({
         id: row.id,
         accountId: row.githubUserId,
-        providerId: GITHUB_PROVIDER_ID,
+        providerId: SOCIAL_PROVIDER.GITHUB,
         userId: row.userId,
         accessToken: row.accessToken,
         refreshToken: row.refreshToken,
@@ -1117,7 +1118,7 @@ const clearGithubTokensOf = SqlSchema.void({
           updatedAt,
         })
         .where(
-          and(eq(account.providerId, GITHUB_PROVIDER_ID), eq(account.accountId, githubUserId)),
+          and(eq(account.providerId, SOCIAL_PROVIDER.GITHUB), eq(account.accountId, githubUserId)),
         ),
     ),
 });
@@ -1257,19 +1258,6 @@ function combinedRepositories(repositories: readonly GitHubRepository[]): GitHub
 /** GitHub folds case in logins and repository names, so a name is the same name however it is spelled. */
 function sameName(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
-}
-
-/** A repository as GitHub's routes name it: its owner and its name. */
-interface RepositoryParts {
-  readonly owner: string;
-  readonly repo: string;
-}
-
-/** The owner and name of a repository by `owner/name`, as GitHub's routes take them. */
-export function repositoryParts(fullName: string): RepositoryParts {
-  const [owner = "", repo = ""] = fullName.split("/");
-
-  return { owner, repo };
 }
 
 /** An OAuth endpoint's answer, read whole under its schema; any failure the kind alone, since the request carries a secret. */
@@ -2528,12 +2516,6 @@ function githubAppServiceOver(
   });
 }
 
-function presentRedacted(value: Option.Option<Redacted.Redacted>): Redacted.Redacted | undefined {
-  const named = text(Option.getOrUndefined(Option.map(value, Redacted.value)));
-
-  return named === undefined ? undefined : Redacted.make(named);
-}
-
 /**
  * The App as this deployment's environment configures it, read as the
  * services are built and not at each invocation, on the same terms as
@@ -2563,9 +2545,9 @@ export const githubAppFromEnvironment: Layer.Layer<
         appId: present(read.appId),
         slug: present(read.slug),
         clientId: present(read.clientId),
-        clientSecret: presentRedacted(read.clientSecret),
-        privateKey: presentRedacted(read.privateKey),
-        sessionSecret: presentRedacted(read.sessionSecret),
+        clientSecret: presentSecret(read.clientSecret),
+        privateKey: presentSecret(read.privateKey),
+        sessionSecret: presentSecret(read.sessionSecret),
       };
 
       const missing = [

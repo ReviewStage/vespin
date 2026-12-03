@@ -8,19 +8,33 @@
  * member their own month alone; turning billing on needs no client release.
  */
 
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { keepPreviousData, queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import { askAct } from "./act.js";
-import { useHeld, workspaceBillingQuery } from "./live-reads.js";
+import {
+  useHeld,
+  workspaceBillingQuery,
+  workspaceBillingUsageQuery,
+  workspaceBillingUsageRetryMutation,
+} from "./live-reads.js";
 import { QUERY_ROOT } from "./query-keys.js";
 import { useInstantWorkspaceWrites } from "./settings/instant-writes.js";
 import { useTaskWorkspaceOf } from "./tasks/use-task-relation-writes.js";
+
+const MICRO_USD_PER_USD = 1_000_000;
+
+/** Micro-dollars as dollars and cents, as an invoice would say them. */
+export function dollarsOf(microUsd: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
+    microUsd / MICRO_USD_PER_USD,
+  );
+}
 
 /** The workspace's billing, read as a place drawing it opens and on Try again. */
 export function billingStatusQuery(workspaceId: string) {
@@ -34,13 +48,97 @@ export function billingStatusQuery(workspaceId: string) {
 }
 
 /** The workspace's usage this month by member, every member's to an owner or admin and the reader's own to a member, read as Billing opens. */
-export function billingMembersQuery(workspaceId: string) {
+function billingMembersQuery(workspaceId: string) {
   return queryOptions({
     queryKey: [QUERY_ROOT.WORKSPACE_BILLING_MEMBERS, workspaceId],
     queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_MEMBERS, { workspaceId }),
     retry: false,
     // Note that it reads again on regained focus as the status does, so the rows by member advance with the total above them.
     refetchOnWindowFocus: true,
+  });
+}
+
+/**
+ * A UTC month of the workspace's usage by day and member, this month where
+ * none is named: every member's to an owner or admin and the reader's own to
+ * a member. Note that it is keyed by whether the reader manages the
+ * workspace, so a member never draws an answer read while they still did.
+ */
+function billingDailyQuery(workspaceId: string, month: string | undefined, manages: boolean) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_DAILY, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_DAILY,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    // Note that it reads again on regained focus as the status does, so the days advance with the total above them.
+    refetchOnWindowFocus: true,
+    // Note that the month read before stands while another is read, so the month's pop-up and chart do not fall back to a skeleton.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * A UTC month of the workspace's usage by repository and its most costly
+ * agents, this month where none is named. Note that it is keyed by whether
+ * the reader manages the workspace, because a member's answer is their own
+ * alone and its rows by repository say no member to pick them by.
+ */
+export function billingBreakdownQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_BREAKDOWN, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_BREAKDOWN,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** A UTC month of the workspace's tokens by member and model, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingTokensQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_TOKENS,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** A UTC month of the workspace's coding agents started and pull requests merged, this month where none is named, keyed by whether the reader manages the workspace as the breakdown is. */
+export function billingActivityQuery(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+) {
+  return queryOptions({
+    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_ACTIVITY, workspaceId, month ?? null, manages],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
+        month === undefined ? { workspaceId } : { workspaceId, month },
+      ),
+    retry: false,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -63,6 +161,66 @@ export function useHeldBilling(workspaceId: string | undefined, asks = true): He
   const held = useHeld(workspaceBillingQuery(instant && asks ? workspaceId : undefined));
 
   return { instant, held };
+}
+
+/** A month of a workspace's usage as Billing draws it, read one way or the other below. */
+interface BillingUsage {
+  /** The month read, kept or live; none until it is read. */
+  readonly usage: BillingDailyUsageAnswer | undefined;
+  /** Whether nothing stands to draw and the read failed, the one state that offers Try again. */
+  readonly failed: boolean;
+  /** What failed, as Try again's report files it. */
+  readonly error: unknown;
+  readonly retry: () => void;
+}
+
+/**
+ * A month of a workspace's usage by day and member, as Settings › Billing
+ * reads it: `billingDailyQuery` where Instant surfaces is off in the
+ * workspace, as before; and where it is on, this month as the host holds it
+ * (`LIVE_READ.WORKSPACE_BILLING_USAGE`), kept across a launch as the reader
+ * may see it and read again as a window comes forward and as the page
+ * opens, while another month the pop-up picks is read by its query, this
+ * month standing meanwhile as the month read before does.
+ */
+export function useBillingUsage(
+  workspaceId: string,
+  month: string | undefined,
+  manages: boolean,
+): BillingUsage {
+  const instant = useInstantWorkspaceWrites(workspaceId);
+  const held = useHeld(workspaceBillingUsageQuery(instant ? workspaceId : undefined));
+  const { mutate: readHeldAgain } = useMutation(workspaceBillingUsageRetryMutation());
+
+  const query = useQuery({
+    ...billingDailyQuery(workspaceId, month, manages),
+    enabled: !instant || month !== undefined,
+  });
+
+  // Note that the page opening asks the held read again, so the month drawn at once from a launch before is read afresh beside it.
+  useEffect(() => {
+    if (instant) readHeldAgain({ workspaceId });
+  }, [instant, workspaceId, readHeldAgain]);
+
+  const asked = {
+    usage: query.data,
+    failed: query.data === undefined && query.isError,
+    error: query.error,
+    retry: () => void query.refetch(),
+  };
+
+  if (!instant) return asked;
+
+  if (month === undefined) {
+    return {
+      usage: heldValue(held),
+      failed: held.standing === HELD_STANDING.NEVER_FAILED,
+      error: held,
+      retry: () => readHeldAgain({ workspaceId }),
+    };
+  }
+
+  return asked.failed ? asked : { ...asked, usage: query.data ?? heldValue(held) };
 }
 
 /** Whether billing is on, as a status answers it; off until one is read. */

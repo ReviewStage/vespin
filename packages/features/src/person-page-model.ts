@@ -1,4 +1,5 @@
-import { AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
+import { agentAtWork } from "./agent-status.js";
+import type { ListedAgent } from "./agent-wire.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { PERSON_PAGE_TASKS } from "./task-list-live.js";
 import { createdByOnly, TASK_ORDER, taskTime } from "./task-list-model.js";
@@ -75,12 +76,6 @@ export interface PersonPage {
   readonly managers: readonly ListedAgent[];
 }
 
-/** The statuses of an agent that may still write: starting, or running. */
-const AT_WORK: ReadonlySet<ListedAgent["status"]> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 /** The person's agents on the listed tasks, the archived left out, each with its task and when it last moved. */
 function agentsOf(
   userId: string,
@@ -120,13 +115,13 @@ export function personPage(
   const assignedToThem = (task: TaskSummary) => task.assignee?.userId === userId;
 
   return {
-    working: theirs.filter(({ agent }) => AT_WORK.has(agent.status)).toSorted(newest),
+    working: theirs.filter(({ agent }) => agentAtWork(agent.status)).toSorted(newest),
     assigned: tasks.filter(assignedToThem).toSorted(latest),
     // A task they created and are assigned to is listed once, as assigned.
     created: createdByOnly(tasks, userId)
       .filter((task) => !assignedToThem(task))
       .toSorted(latest),
-    agents: theirs.filter(({ agent }) => !AT_WORK.has(agent.status)).toSorted(newest),
+    agents: theirs.filter(({ agent }) => !agentAtWork(agent.status)).toSorted(newest),
     managers:
       workspaceId === undefined
         ? []

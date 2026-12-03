@@ -20,6 +20,12 @@
  * from agy's own environment,
  * which the agent's shell is never handed (`AGY_RELAY_BEARER`, unset through
  * agy's `BASH_ENV`).
+ *
+ * agy skips, one by one, every tool whose `mcp_<server>_<tool>` name breaks
+ * its rule (`AGY_TOOL_NAME`), which hid every dotted tool an integration such
+ * as ycombinator lists. So the relay names each tool to agy within that rule
+ * and calls the server by the tool's own name, one mapping both ways; a tool
+ * whose name another already holds is logged and dropped alone.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,13 +34,19 @@ import type { Readable, Writable } from "node:stream";
 import {
   Client,
   type FetchLike,
+  isJSONRPCRequest,
+  isJSONRPCResultResponse,
+  isSpecType,
   type JSONRPCMessage,
+  type ListToolsResult,
+  type RequestId,
   SdkHttpError,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { MCP_SERVER, MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
+import { MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
+import { MCP_SERVER } from "./protocol.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";
@@ -52,6 +64,14 @@ const EAGER_LIST_TIMEOUT = Duration.seconds(10);
 const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 
 const JSON_RPC_INTERNAL_ERROR = -32603;
+
+/** The rule agy holds every tool's full name to (`mcp_<server>_<tool>`), past which it skips the tool. */
+const AGY_TOOL_NAME_LENGTH = 64;
+
+/** Every character agy's rule refuses in a tool's name. */
+const NOT_IN_AGY_NAME = /[^a-zA-Z0-9_-]/gu;
+
+const TOOLS_LIST = "tools/list";
 
 const UNREACHABLE = "The service could not be reached";
 
@@ -129,11 +149,54 @@ export const eagerToolsOf = Effect.fn("agent-runner/agyMcp/eagerToolsOf")(functi
   return listed.filter((tool) => tool._meta?.[ALWAYS_LOAD_META] === true).map((tool) => tool.name);
 });
 
+/** The name agy is shown for a server's tool: its own, each refused character an underscore, cut to the room agy's rule leaves. */
+function agyToolNameOf(server: string, tool: string): string {
+  const room = AGY_TOOL_NAME_LENGTH - `mcp_${server}_`.length;
+
+  return tool.replace(NOT_IN_AGY_NAME, "_").slice(0, Math.max(room, 0));
+}
+
+/**
+ * The names agy is shown for one server's tools, each kept against the
+ * server's own name in `names`; a tool whose agy name is empty or already held
+ * by another is left out and reported. A name already within agy's rule
+ * claims its place before a rewritten one.
+ */
+function namedForAgy(
+  server: string,
+  tools: readonly { readonly name: string }[],
+  names: Map<string, string>,
+) {
+  const ordered = [...tools].sort(
+    (one, other) =>
+      Number(agyToolNameOf(server, other.name) === other.name) -
+      Number(agyToolNameOf(server, one.name) === one.name),
+  );
+
+  const shown = new Set<string>();
+  const dropped: string[] = [];
+
+  for (const { name } of ordered) {
+    const agyName = agyToolNameOf(server, name);
+    const holder = names.get(agyName);
+
+    if (agyName.length === 0 || (holder !== undefined && holder !== name)) {
+      dropped.push(name);
+      continue;
+    }
+
+    names.set(agyName, name);
+    shown.add(name);
+  }
+
+  return { shown, dropped };
+}
+
 /** One server's entry in agy's `mcp_config.json`: the relay agy runs, its timeout, and the tools it loads eagerly. */
 function entryOf(server: McpServer, relay: RelayCommand, eager: readonly string[]) {
   return {
     command: relay.command,
-    args: [relay.script, AGY_MCP_RELAY_ARG, server.url],
+    args: [relay.script, AGY_MCP_RELAY_ARG, server.url, server.name],
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
@@ -173,28 +236,65 @@ export function writeAgyMcpConfig(
   });
 }
 
+/** A listing's tools, renamed for agy through `names`, a tool it cannot name left out and reported. */
+function listedForAgy(
+  server: string,
+  result: ListToolsResult,
+  names: Map<string, string>,
+  report: (words: string) => void,
+) {
+  const { shown, dropped } = namedForAgy(server, result.tools, names);
+
+  for (const name of dropped) {
+    report(`agy-mcp relay: ${server} tool ${name} dropped: agy's name for it is held by another`);
+  }
+
+  const tools = result.tools.flatMap((tool) =>
+    shown.has(tool.name) ? [{ ...tool, name: agyToolNameOf(server, tool.name) }] : [],
+  );
+
+  return { ...result, tools } satisfies ListToolsResult;
+}
+
+/** A message from agy as the server takes it: a call names the tool by the server's own name. */
+function toServer(message: JSONRPCMessage, names: ReadonlyMap<string, string>): JSONRPCMessage {
+  if (!isJSONRPCRequest(message) || !isSpecType.CallToolRequest(message)) return message;
+
+  const own = names.get(message.params.name);
+
+  return own === undefined ? message : { ...message, params: { ...message.params, name: own } };
+}
+
 /**
  * The relay agy runs for one server: the MCP SDK's stdio transport on agy's
  * side and its HTTP transport on ours, each message passed across as it
  * comes, so the SDK carries the protocol and a long call holds no other
- * back. A request the server could not take is answered with an error;
- * the relay ends once agy closes its stdin.
+ * back. Each tool is named to agy within its rule and called by its own name
+ * (`namedForAgy`). A request the server could not take is answered with an
+ * error; the relay ends once agy closes its stdin.
  */
 export function runAgyMcpRelay(
   url: string,
+  server: string,
   bearer: Redacted.Redacted,
-  io: { readonly stdin: Readable; readonly stdout: Writable },
+  io: { readonly stdin: Readable; readonly stdout: Writable; readonly stderr?: Writable },
   fetch?: FetchLike,
 ): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     const local = new StdioServerTransport(io.stdin, io.stdout);
     const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
     const inFlight = new Set<Promise<void>>();
+    // Note that agy's name of each tool is kept against the server's, and each listing agy asks for by its id.
+    const names = new Map<string, string>();
+    const listings = new Set<RequestId>();
+    const report = (words: string) => void io.stderr?.write(`${words}\n`);
     const answer = (message: JSONRPCMessage) => local.send(message).catch(() => undefined);
 
     local.onmessage = (message) => {
-      const sent = remote.send(message).catch((cause: unknown) => {
-        if (!("method" in message) || !("id" in message)) return;
+      if (isJSONRPCRequest(message) && message.method === TOOLS_LIST) listings.add(message.id);
+
+      const sent = remote.send(toServer(message, names)).catch((cause: unknown) => {
+        if (!isJSONRPCRequest(message)) return;
 
         const words =
           cause instanceof SdkHttpError ? `${UNANSWERED} (${cause.status})` : UNREACHABLE;
@@ -211,7 +311,13 @@ export function runAgyMcpRelay(
       void settled.finally(() => inFlight.delete(settled));
     };
 
-    remote.onmessage = (message) => void answer(message);
+    remote.onmessage = (message) => {
+      const listing = isJSONRPCResultResponse(message) && listings.delete(message.id);
+
+      if (!listing || !isSpecType.ListToolsResult(message.result)) return void answer(message);
+
+      void answer({ ...message, result: listedForAgy(server, message.result, names, report) });
+    };
 
     // Note that the relay ends however agy's side closes, once every call under way has its answer written.
     local.onclose = () => {

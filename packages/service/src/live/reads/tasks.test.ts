@@ -12,6 +12,7 @@ import {
   pinAgent,
   renameAgentCommitted,
 } from "@repo/database/models/agent-store";
+import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import { devicesNamed, registerDevice } from "@repo/database/models/device-store";
 import { addTaskBlock } from "@repo/database/models/task-block-store";
 import { listTasksFollowersNamed } from "@repo/database/models/task-follower-store";
@@ -39,15 +40,24 @@ import {
   AGENT_FAILURE,
   AGENT_KIND,
   AGENT_MACHINE,
+  AGENT_OWNER,
   AGENT_STATUS,
   type AgentSummary,
   CHECK_SUMMARY,
   type ListedAgent,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_SCOPE,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { agentsOfTask, pullRequestsOfTask } from "@repo/features/task-agents-model";
 import {
+  listedAgentOf,
   PERSON_PAGE_READ,
   PERSON_PAGE_TASKS,
   SETTLED_PAGE_SIZE,
@@ -74,7 +84,11 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { agentSummary, summaryAccounts, summaryDevices } from "../../agents/coder-host/status.js";
-import { continuedByOf, standingsOf } from "../../agents/coder-host/stop.js";
+import {
+  continuedByOf,
+  summaryOf as heldSummaryOf,
+  standingsOf,
+} from "../../agents/coder-host/stop.js";
 import { withTaskAgents } from "../../agents/task-agents.js";
 import { TURN_FAILURE } from "../../core.js";
 import type { SyncMoved } from "../../sync/live-query.js";
@@ -974,6 +988,57 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         );
         assert.equal(managerOf(yield* liveListOf(owner, NOW))?.agentId, manager.id);
       }),
+  );
+
+  it.effect("name the run that owns an agent on no task as the held summary does", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const workspaceId = yield* openWorkspace(owner);
+
+      const automation = Option.getOrThrow(
+        yield* createAutomation(owner, {
+          organizationId: workspaceId,
+          repositories: ["acme/relay"],
+          name: "Nightly triage",
+          trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 2 * * *", timezone: "UTC" },
+          action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage the new issues." },
+          guards: AUTOMATION_DEFAULT_GUARDS,
+          nextRunAt: null,
+          webhookSecretHash: null,
+          scope: AUTOMATION_SCOPE.WORKSPACE,
+        }),
+      );
+
+      const run = Option.getOrThrow(
+        yield* recordAutomationRun(automation, {
+          dedupeKey: randomUUID(),
+          firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: NOW },
+          firedAt: new Date(NOW),
+        }),
+      );
+
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: null,
+          workspaceId,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: "Triage the new issues.",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          automationRunId: run.id,
+        }),
+      );
+
+      const row = (yield* liveRowsOf(owner)).agents.find(({ id }) => id === agent.id);
+      assert.ok(row !== undefined, "the live list carries the agent");
+      const expected = { kind: AGENT_OWNER.RUN, automationId: automation.id, runId: run.id };
+
+      assert.deepEqual(listedAgentOf(row, true, undefined).owner, expected);
+      assert.deepEqual((yield* heldSummaryOf(owner, agent)).owner, expected);
+    }),
   );
 
   it.effect(

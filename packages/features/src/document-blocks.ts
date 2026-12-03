@@ -1,6 +1,7 @@
 import type { Nodes, PhrasingContent, RootContent } from "mdast";
 import { keptMarkdownTree } from "./markdown-tree.js";
 import { PILL_RUN, type Pill, pillRuns } from "./pill-words.js";
+import { TASK_ITEM_BOX } from "./task-item-box.js";
 
 export const BLOCK_KIND = {
   PARAGRAPH: "paragraph",
@@ -259,7 +260,7 @@ function locked(source: string, kind: LockedKind): BlockContent {
   };
 }
 
-const EMPTY_TASK = /^\[([ xX])\]$/u;
+const EMPTY_TASK = new RegExp(`^${TASK_ITEM_BOX.source}$`, "u");
 
 function itemChecked(
   markdown: string,
@@ -279,7 +280,7 @@ function itemChecked(
     return undefined;
   const box = EMPTY_TASK.exec(markdown.slice(start, end).trim());
 
-  return box === null ? undefined : box[1] !== " ";
+  return box === null ? undefined : box[1]?.toLowerCase() === "x";
 }
 
 function listLines(

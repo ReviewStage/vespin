@@ -18,8 +18,8 @@ import {
 } from "@repo/features/diff-hunks";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import { HUNK_HEADER, threadLines } from "@repo/features/review-thread-lines";
-import { repositoryParts } from "@repo/features/task-list-model";
 import { isSecretFile } from "@repo/features/task-wire";
+import { repositoryParts } from "@repo/wire";
 import {
   DIFF_SELECTION_SIDE,
   type DiffFileTexts,
@@ -356,7 +356,7 @@ export function pullRequestPatchName(url: string): string {
 
   if (address === undefined) return "pull-request.patch";
 
-  return `${repositoryParts(address.repository).name}-pr-${address.number}.patch`;
+  return `${repositoryParts(address.repository).repo}-pr-${address.number}.patch`;
 }
 
 export function headerPatch(file: AgentChangedFile): string {

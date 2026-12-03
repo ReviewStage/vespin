@@ -65,7 +65,10 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  GitHubRepositoryPullRequestAnswer,
+} from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
@@ -1586,6 +1589,18 @@ const INVITES_PULL_REQUEST = {
   additions: 412,
   deletions: 37,
 } as const;
+
+/** What GitHub answers of the invitations pull request's page, its branches and who opened it among it, as the workspace's GitHub App would, so a chip naming it says all of it. */
+const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
+  pullRequest: {
+    ...INVITES_PULL_REQUEST,
+    author: "ada",
+    changedFiles: 14,
+    openedAt: LANDED - 3 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-by-email",
+  },
+};
 
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
@@ -3438,6 +3453,60 @@ function feedItemsChanged(
       rows: {
         [INBOX_SCOPE_KIND.TASK]: changed(rows[INBOX_SCOPE_KIND.TASK]),
         ...(rows.agents === undefined ? undefined : { agents: changed(rows.agents) }),
+      },
+    },
+  };
+}
+
+/**
+ * The invite recording thread's message each of whose lines leads with a
+ * pull request's chip: one the thread's agent opened, whose checks its
+ * task's row holds and whose lines, opener and branches GitHub's answer
+ * (`INVITES_LINK_STANDING`) holds, and one the app holds nothing of, whose
+ * title its link was written with.
+ */
+const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
+  118,
+  23 * MINUTE + MINUTE / 2,
+  [
+    "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is up for your review.",
+    "",
+    "[@relay#131 Let an owner resend an expired invite](https://github.com/ada/relay/pull/131) follows it once it merges.",
+  ].join("\n"),
+);
+
+/** The invite recording thread's message the pull requests' chips message stands before. */
+const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
+
+/**
+ * The pull requests' chips message laid into the invite recording thread
+ * before its last message, and GitHub's answer for #128, where `on`, as a
+ * launch with `-pullRequestChips true` asks for `pull-request-chip.yaml`,
+ * so no other flow's thread, feed card, or description holds either.
+ */
+export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  if (!on) return state;
+
+  const laid = feedItemsChanged(state, (item) => {
+    const thread = item.thread ?? [];
+    const at = thread.findIndex((message) => message.id === BEFORE_PULL_REQUEST_CHIPS);
+
+    if (at < 0 || thread.some((message) => message.id === PULL_REQUEST_CHIPS_MESSAGE.id))
+      return item;
+
+    return {
+      ...item,
+      thread: [...thread.slice(0, at), PULL_REQUEST_CHIPS_MESSAGE, ...thread.slice(at)],
+    };
+  });
+
+  return {
+    ...laid,
+    [LIVE_READ.LINK_STANDINGS]: {
+      ...laid[LIVE_READ.LINK_STANDINGS],
+      [FIXTURE_IDS.WORKSPACE]: {
+        ...laid[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
+        [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
       },
     },
   };

@@ -37,7 +37,8 @@ import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { scheduledText, sinceText } from "@repo/features/time-format";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   ActionRow,
@@ -86,9 +87,12 @@ import {
   useAutomationRuns,
   useOlderRuns,
   useWorkspaceAutomations,
+  useWorkspaceOlderRuns,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useLiveFollow } from "../host/live-follow.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useOnOwnTab } from "../tab-route.js";
 
@@ -204,13 +208,25 @@ function automationMenu(
   };
 }
 
-export function AutomationPageScreen({ automationId }: { readonly automationId: string }) {
+function useAutomationWorkspace(named: string | undefined): Workspace | undefined {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
 
-  if (chosen === undefined) return null;
+  return (named === undefined ? undefined : workspaceOfSlug(workspaces, named)) ?? chosen;
+}
 
-  return <AutomationPage key={chosen.id} workspace={chosen} automationId={automationId} />;
+export function AutomationPageScreen({
+  automationId,
+  workspace,
+}: {
+  readonly automationId: string;
+  readonly workspace?: string | undefined;
+}) {
+  const shown = useAutomationWorkspace(workspace);
+
+  if (shown === undefined) return null;
+
+  return <AutomationPage key={shown.id} workspace={shown} automationId={automationId} />;
 }
 
 function AutomationPage({
@@ -222,7 +238,12 @@ function AutomationPage({
 }) {
   const read = useWorkspaceAutomations(workspace.id);
   const acts = useAutomationActs();
+  const hostActs = useHostActs();
   const automation = read.rows?.find((each) => each.id === automationId);
+  // Note that the workspace's members are followed here, since a link may open an automation of another workspace than the one whose members the tabs follow, and who made it, and its Take over, read them.
+  useLiveFollow(workspace.id, (id) =>
+    hostActs[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: id }),
+  );
 
   if (automation === undefined) {
     return (
@@ -264,7 +285,7 @@ function AutomationDetail({
   const maker = useAutomationMaker(automation, workspace.id);
   const rail = useSideRail();
   const [asking, setAsking] = useState(false);
-  const edit = () => router.push(editAutomationRoute(automation.id));
+  const edit = () => router.push(editAutomationRoute(automation.id, workspace.id));
   const menu = automationMenu(automation, workspace, acts, maker, () => setAsking(true), edit);
   const nextRuns = automationNextRuns(automation, now, NEXT_RUNS_SHOWN);
 
@@ -470,12 +491,17 @@ function RecentRuns({
 
 export function AutomationRunsScreen({
   automationId,
-  workspaceId,
+  workspaceId: pushedFrom,
+  workspace,
 }: {
   readonly automationId: string;
   /** The workspace the automation stands in, as the route that pushed this page named it; none pages nothing. */
   readonly workspaceId: string | undefined;
+  /** The workspace a link names the automation under, by its slug, where a link opened this page. */
+  readonly workspace?: string | undefined;
 }) {
+  const linked = useAutomationWorkspace(workspace);
+  const workspaceId = pushedFrom ?? (workspace === undefined ? undefined : linked?.id);
   const listed = useWorkspaceAutomations(workspaceId);
   const read = useAutomationRuns(automationId);
   const openAgent = useOpenRunAgent();
@@ -541,10 +567,13 @@ function runKey(run: AutomationRunSummary): string {
 }
 
 export function WorkspaceRunsList({
+  workspaceId,
   read,
   tabs,
   search,
 }: {
+  /** The workspace the runs stand in, whose Instant surfaces pages them. */
+  readonly workspaceId: string;
   readonly read: AutomationsRead<readonly AutomationWorkspaceRun[]>;
   readonly tabs: ListScopes;
   readonly search: string;
@@ -555,6 +584,17 @@ export function WorkspaceRunsList({
   const now = useMinute();
   const [shown, setShown] = useState<RunsShown>(RUNS_SHOWN.ALL);
   const rows = read.rows;
+  // Note that the page is read below the oldest run held, as the host reads it below its own window, and only while every run is drawn, since a narrowing or a search that draws few or none would keep the list's end in view through every page of the history.
+  const older = useWorkspaceOlderRuns(workspaceId, rows?.at(-1)?.id);
+  const paging = shown === RUNS_SHOWN.ALL && searchTokens(search).length === 0;
+  const loadOlder = paging ? older.load : undefined;
+
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
   // Note that a run is narrowed before it is searched, so a run held below the newest page, which `shownRuns` never shows running, does not come back as running once a search leaves fewer runs above it.
   const narrowed = useCallback(
@@ -610,7 +650,7 @@ export function WorkspaceRunsList({
       empty={empty}
       newAbove={newAbove}
     >
-      <RowForEach data={kept} keyOf={runKey}>
+      <RowForEach data={kept} keyOf={runKey} onAtEnd={atEnd}>
         {(run) => (
           <AutomationRow
             look={AUTOMATION_ROW_LOOK.LIST}
@@ -625,6 +665,13 @@ export function WorkspaceRunsList({
           />
         )}
       </RowForEach>
+      {paging && older.failed ? (
+        <FailedReadRow
+          label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+          act={TRY_AGAIN_WORDS}
+          onPress={older.retry}
+        />
+      ) : null}
     </RowList>
   );
 }

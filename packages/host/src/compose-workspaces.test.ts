@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
-import type { BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import {
   LIVE_POLL_URL,
@@ -23,6 +23,7 @@ import type {
   AppPersonPages,
   AppSlackChannels,
   AppWorkspaceBilling,
+  AppWorkspaceBillingUsage,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
 } from "./app-state.js";
@@ -150,6 +151,58 @@ it.effect(
       assert.deepEqual(yield* launch(DANA.userId, false), { rows: status, kept: true });
       const another = yield* launch(ALAN.userId, false);
       assert.equal(another?.rows, undefined, "another account draws none of Dana's");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a workspace's usage this month is kept as the reader may see it now, so one no longer its admin draws their own days alone",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const danaDay = { day: "2026-12-01", userId: DANA.userId, amountMicroUsd: 2_000_000 };
+
+      const usage: BillingDailyUsageAnswer = {
+        live: true,
+        month: "2026-12",
+        months: ["2026-12"],
+        generatedAt: 0,
+        days: [danaDay, { day: "2026-12-02", userId: ALAN.userId, amountMicroUsd: 5_000_000 }],
+      };
+
+      // One launch signed in as Dana, holding Acme's usage this month; what Settings › Billing drew.
+      const launch = Effect.scoped(
+        Effect.gen(function* () {
+          const { call, workspaces, pushed, settled } = yield* subject(service, {
+            held: store,
+            instant: () => true,
+            accountId: () => DANA.userId,
+          });
+
+          yield* call("TASKS_REFRESH", undefined);
+          yield* settled;
+          yield* workspaces.acts.WORKSPACE_BILLING_USAGE_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+
+          const told = pushed.filter(([read]) => read === LIVE_READ.WORKSPACE_BILLING_USAGE).at(-1);
+
+          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+          const held = told?.[1] as AppWorkspaceBillingUsage | undefined;
+          // The last answer is kept as its stretch ends.
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* settled;
+
+          return held?.[ACME.id];
+        }),
+      );
+
+      service.billingUsage = usage;
+      assert.deepEqual(yield* launch, { rows: usage });
+
+      service.billingUsage = undefined;
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.MEMBER }];
+      assert.deepEqual(yield* launch, { rows: { ...usage, days: [danaDay] }, kept: true });
     }),
 );
 

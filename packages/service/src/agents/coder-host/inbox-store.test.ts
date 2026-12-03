@@ -477,6 +477,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const posted = yield* post(agent);
         const open = yield* post(agent, { ...SETTINGS, key: "open" });
         yield* post(agent, { ...SETTINGS, key: "closed" });
+        yield* post(agent, { ...SETTINGS, key: "addressed", addresseeId: teammate });
         assert.ok(
           Option.isSome(
             yield* answerDone(teammate, posted, randomUUID(), [
@@ -546,6 +547,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.deepEqual(read.map((item) => item.status).toSorted(), [
           INBOX_STATUS.ANSWERED,
           INBOX_STATUS.CLOSED,
+          INBOX_STATUS.OPEN,
           INBOX_STATUS.OPEN,
         ]);
       }),

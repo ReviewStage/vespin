@@ -61,8 +61,9 @@ export function agentMessageOf(message: AgentTranscriptMessage): AgentMessageMet
 /**
  * Whether what carried a person's line makes it their own words, a message
  * of a Manager's chat: typed, said on a call by the caller rather than the
- * voice, sent from a suggestion they pressed, or the prompt they started the
- * agent with; never words the service wrote in their name (`app_words`), a
+ * voice, sent from a suggestion they pressed, written to it in Slack, or the
+ * prompt they started the agent with; never words the service wrote in their
+ * name (`app_words`), a
  * description or another agent's work a Start handed on, nor a line any other
  * channel carried. The one test the chat's live write (`chatOfLine`) takes,
  * whichever door sent the line.
@@ -75,7 +76,9 @@ export function isPersonChatMetadata(metadata: UserMessageMetadata): boolean {
   if (metadata.channel === MESSAGE_CHANNEL.START) return metadata.brief === START_LINE_BRIEF.PROMPT;
 
   return (
-    metadata.channel === MESSAGE_CHANNEL.VOICE || metadata.channel === MESSAGE_CHANNEL.SUGGESTION
+    metadata.channel === MESSAGE_CHANNEL.VOICE ||
+    metadata.channel === MESSAGE_CHANNEL.SUGGESTION ||
+    metadata.channel === MESSAGE_CHANNEL.SLACK
   );
 }
 

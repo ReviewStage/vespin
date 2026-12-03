@@ -24,7 +24,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
-  FailureNote,
+  ErrorState,
   FILL_ELEMENT,
   Fill,
   forkEffect,
@@ -1078,7 +1078,7 @@ export function CloudBrowserDraftPane({
       />
       {refused === undefined ? null : (
         <div className={STANDING_CLASS}>
-          <FailureNote
+          <ErrorState
             failure={failureShown({
               surface: FAILURE_SURFACE.BROWSER_OPEN,
               cause: FAILURE_CONDITION.REFUSED,
@@ -1086,7 +1086,7 @@ export function CloudBrowserDraftPane({
             })}
           >
             {refused}
-          </FailureNote>
+          </ErrorState>
         </div>
       )}
       <Fill clip className={BODY_CLASS}>
