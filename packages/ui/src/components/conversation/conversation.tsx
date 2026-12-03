@@ -171,7 +171,8 @@ function useReaderMoves(list: RefObject<HTMLDivElement | null>): ReaderMoves {
 
     const keyed = (event: KeyboardEvent) => {
       if (typesWords(event.target) || !SCROLL_KEYS.has(event.key)) return;
-      moved(KEYS_TOWARD_TOP.has(event.key));
+      // Note that Shift with Space scrolls up as Page Up does.
+      moved(KEYS_TOWARD_TOP.has(event.key) || (event.key === " " && event.shiftKey));
     };
 
     const touched = (event: TouchEvent) => {

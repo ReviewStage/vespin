@@ -515,6 +515,12 @@ test.each([
       log.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "PageUp" }));
     },
   },
+  {
+    name: "Shift and Space",
+    move: (log: Element) => {
+      log.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: " ", shiftKey: true }));
+    },
+  },
 ])(
   "a chat too short to scroll reads the page above as the reader moves toward its top by $name",
   async ({ move }) => {
