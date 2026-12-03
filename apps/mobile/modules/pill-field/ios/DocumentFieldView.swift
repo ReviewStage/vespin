@@ -756,6 +756,9 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// A focus asked for before the field stood in a window at its width, as a page's list builds its rows only once they come in sight, or that UIKit refused the keyboard, laid once the field next lays out or comes to a window.
   private var focusWhenShown: (() -> Void)?
 
+  /// Whether the focus waiting is one UIKit refused, laid again only once.
+  private var retrying = false
+
   /// The opening last taken, so each is laid once.
   private var openedNonce = 0
 
@@ -1183,10 +1186,15 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     let took = textView.becomeFirstResponder()
     probe("took \(took)")
     guard took else {
-      NSLog("[Vespin] document field refused the keyboard: %@", focusState())
-      focusWhenShown = again
+      // Note that a refusal is laid again once, on the field's next layout or move to a window, and then let go, so a field UIKit keeps refusing never asks on every layout.
+      let first = !retrying
+      NSLog("[Vespin] document field refused the keyboard%@: %@", first ? "" : " again, letting go", focusState())
+      focusWhenShown = first ? again : nil
+      retrying = first
       return false
     }
+
+    retrying = false
 
     place?()
     revealCaret()
@@ -1222,6 +1230,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
       page.observe(\.contentOffset) { [weak self] _, _ in self?.media.reckonNear() }
     }
     probe("moved to window")
+    // Note that a refused focus goes with the field as it leaves the window, as when its page is left, so it never takes the keyboard on a page come back to.
+    if window == nil, retrying {
+      focusWhenShown = nil
+      retrying = false
+    }
     guard window != nil else { return }
     // Note that a height told before the field stood in a window may not have reached the page, so it is told again.
     toldHeight = nil
@@ -1234,6 +1247,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
     probe("waiting focus taken")
     focusWhenShown = nil
+    // Note that a refused focus gives way to any other responder that took the keyboard meanwhile, so it never takes it from another field.
+    if retrying, let other = FirstResponderFinder.current(), other !== textView {
+      retrying = false
+      return
+    }
     DispatchQueue.main.async(execute: focus)
   }
 
@@ -1284,6 +1302,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   func blur() {
     focusWhenShown = nil
+    retrying = false
     textView.resignFirstResponder()
   }
 
@@ -1341,6 +1360,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   func textViewDidBeginEditing(_ textView: UITextView) {
     // Note that a focus still waiting is let go once the field holds the keyboard, however it came to, so it never moves the caret later.
     focusWhenShown = nil
+    retrying = false
     probe("began editing")
     onFocusChange(["focused": true])
     followCaret()
