@@ -1,3 +1,4 @@
+import type { ReviewThread } from "@repo/features/agent-wire";
 import {
   CHANGES_WORDS,
   changesLine,
@@ -8,7 +9,7 @@ import {
   startsCollapsed,
   treeOrder,
 } from "@repo/features/changed-files";
-import { iosPullRequestFileRoute } from "@repo/features/ios-app-links";
+import { iosPullRequestFileRoute, iosPullRequestThreadRoute } from "@repo/features/ios-app-links";
 import { GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import {
   BAR_TITLE,
@@ -30,12 +31,17 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { openInSafari } from "../open-link.js";
 import type { PullRequestKey } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
+import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads.js";
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
+
+function unplaced(threads: readonly ReviewThread[]): readonly ReviewThread[] {
+  return threads.map((thread) => ({ ...thread, line: null, startLine: null }));
+}
 
 const FILES_WORDS = {
   TITLE: "Files changed",
@@ -213,6 +219,8 @@ export function PullRequestFileScreen() {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const changes = usePullRequestChanges(key);
   const viewed = useFileViewed(key, path);
+  const live = usePullRequestThreads(key);
+  const onOwnTab = useOnOwnTab();
   const [wrap, setWrap] = useState(true);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
@@ -272,6 +280,20 @@ export function PullRequestFileScreen() {
     </>
   );
 
+  const current =
+    live.headSha === undefined || changes.headSha === undefined || live.headSha === changes.headSha;
+
+  const placed = live.answered && live.headSha !== undefined && live.headSha === changes.headSha;
+
+  const threads = useMemo(
+    () => (placed ? live.threads : unplaced(live.threads)),
+    [placed, live.threads],
+  );
+
+  useEffect(() => {
+    if (!current) void changes.refresh();
+  }, [current, live.headSha]);
+
   const notice = file === undefined ? undefined : fileNotice(file);
   const folded = file !== undefined && startsCollapsed(file) && !unfolded.has(file.path);
 
@@ -296,6 +318,14 @@ export function PullRequestFileScreen() {
               />
             </Screen>
           }
+          threads={threads}
+          onThreadPress={(thread) => {
+            const first = thread.comments[0]?.url;
+
+            if (thread.id !== undefined)
+              router.push(onOwnTab(iosPullRequestThreadRoute(key, thread.id)));
+            else if (first !== undefined) openInSafari(first);
+          }}
           testID="pull-request-diff"
         />
       </>
