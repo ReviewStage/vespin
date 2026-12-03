@@ -829,6 +829,8 @@ function useSaveRunActions(workspaceId: string) {
   const queries = useQueryClient();
   // Note that under Instant surfaces the host draws each save the moment it is asked, so the rows go on taking changes while one is out (`runActionsHeld`).
   const atOnce = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+  // Note that the lists out are held here rather than read off the mutation, whose state a rename's or a discard's reset lets go while its saves are still out.
+  const [out, setOut] = useState<readonly OutRunActions[]>([]);
 
   const mutation = useMutation({
     mutationFn: ({
@@ -853,14 +855,41 @@ function useSaveRunActions(workspaceId: string) {
           ...(availableIn === RUN_ACTION_AVAILABILITY.BOTH ? undefined : { availableIn }),
         })),
       }),
+    onMutate: ({ repository, actions }) =>
+      setOut((before) => [
+        ...before.filter((each) => !sameRepository(each.repository, repository)),
+        {
+          repository,
+          actions,
+          saves:
+            (before.find((each) => sameRepository(each.repository, repository))?.saves ?? 0) + 1,
+        },
+      ]),
     onSuccess: (answer, { repository }) =>
       drawAnswer(queries, workspaceId, answer, { runActionsOf: repository }),
+    onSettled: (_answer, _error, { repository }) =>
+      setOut((before) =>
+        before.flatMap((each) =>
+          !sameRepository(each.repository, repository)
+            ? [each]
+            : each.saves > 1
+              ? [{ ...each, saves: each.saves - 1 }]
+              : [],
+        ),
+      ),
   });
 
-  return { ...mutation, atOnce };
+  return { ...mutation, atOnce, out };
 }
 
-/** The section's one save of a repository's run actions, and whether the host draws each at once. */
+/** A repository's newest list asked for while any of its saves is out, and how many are. */
+interface OutRunActions {
+  readonly repository: string;
+  readonly actions: readonly RunActionWritten[];
+  readonly saves: number;
+}
+
+/** The section's one save of a repository's run actions, whether the host draws each at once, and the lists out. */
 type RunActionSave = ReturnType<typeof useSaveRunActions>;
 
 /**
@@ -873,6 +902,10 @@ function pendingRunActions(
 ): readonly RunActionWritten[] | undefined {
   const { isPending, variables } = saving;
 
+  if (saving.atOnce) {
+    return saving.out.find((each) => sameRepository(each.repository, repository))?.actions;
+  }
+
   return isPending && variables !== undefined && sameRepository(variables.repository, repository)
     ? variables.actions
     : undefined;
@@ -881,18 +914,15 @@ function pendingRunActions(
 /**
  * Whether `repository`'s rows wait out the save that is out. Every one does
  * where saves are not drawn at once. Where they are, each save builds on
- * the list the one out asks for, so only a save they cannot build on holds
- * them: one of another repository's list, which the section's save no
- * longer reads, or one adding an action the service has not named yet,
- * which a later list could only name again as new.
+ * the newest list its repository's saves out ask for, so only one adding an
+ * action the service has not named yet holds them, since a later list
+ * could only name it again as new.
  */
 function runActionsHeld(saving: RunActionSave, repository: string): boolean {
-  if (!saving.isPending) return false;
-
-  if (!saving.atOnce) return true;
+  if (!saving.atOnce) return saving.isPending;
   const pending = pendingRunActions(saving, repository);
 
-  return pending === undefined || pending.some((each) => each.id === undefined);
+  return pending !== undefined && pending.some((each) => each.id === undefined);
 }
 
 /** `actions` as the save out leaves them, each as it asks for it, which the next save builds on. */
@@ -1075,9 +1105,14 @@ function RunActionRow({
             ...standing(),
             { id: undefined, isDefault: false, availableIn: newAvailability, ...typed },
           ]
-        : standing().map((each) => (each.id === action.id ? { ...each, ...typed } : each));
+        : // Note that a saved action's Save writes its command alone, since its name, icon, and the rest are saved as they change and may still be out.
+          standing().map((each) => (each.id === action.id ? { ...each, command } : each));
 
-    saving.mutate({ repository, actions: next }, { onSuccess: () => added?.onCancel() });
+    // Note that the draft goes on this save's own answer rather than the mutation's per-call callback, which another repository's save out meanwhile would detach; a refusal is said under the repository's row.
+    saving.mutateAsync({ repository, actions: next }).then(
+      () => added?.onCancel(),
+      () => undefined,
+    );
   };
 
   const discard = () => {

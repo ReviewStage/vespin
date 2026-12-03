@@ -21,6 +21,7 @@ import { actMutation } from "../act-mutations.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { confirmFailure } from "../failure-report.js";
 import { automationsQuery, automationsRetryMutation, useHeld } from "../live-reads.js";
+import { useRoutedMemory } from "../places/routed-exits.js";
 import { useInstantWorkspaceWrites, useRefusalToast } from "../settings/instant-writes.js";
 
 /**
@@ -80,6 +81,15 @@ export function useAutomationDeletion(
   const removing = useMutation(AUTOMATION_DELETE_MUTATION);
   const atOnce = useInstantWorkspaceWrites(workspaceId);
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AUTOMATION_DELETE);
+  const seenDeleted = useRoutedMemory().deletedAutomations;
+
+  const unseen = (automationId: string) =>
+    seenDeleted.setState((held) => {
+      const left = new Map(held);
+      left.delete(automationId);
+
+      return left;
+    });
 
   const answered = (answer: NonNullable<typeof removing.data>): ActionResult =>
     "failure" in answer
@@ -98,7 +108,12 @@ export function useAutomationDeletion(
         if (atOnce) onDeleted(automationId);
 
         return removing.mutateAsync(automationId).then((answer) => {
-          if (!atOnce && !("failure" in answer)) onDeleted(automationId);
+          const refused = "failure" in answer;
+
+          if (!atOnce && !refused) onDeleted(automationId);
+
+          // Note that a deletion drawn at once and refused brings the automation back, so the window's history stops passing over its page.
+          if (atOnce && refused) unseen(automationId);
 
           return answer;
         });
