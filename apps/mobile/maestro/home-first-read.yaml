@@ -12,9 +12,10 @@ env:
 # Launched on the host's Inbox fixture with `-holdTasksRead true`, which
 # holds the task list's first read at READING, the list holding the
 # workspace's Managers alone, fourteen more of them unread
-# (`fixture-host.ts`'s `HELD_READ_MANAGERS`), and lands the fixture's tasks
-# 90 seconds after launch (`compose-mobile.ts`'s
-# `HELD_TASKS_READ_LANDS_AFTER`); nothing reaches a server.
+# (`fixture-host.ts`'s `HELD_READ_MANAGERS`), until the flow opens
+# `vespin://fixture/land-tasks-read`, which lands the fixture's tasks and
+# leaves the app where it stood (`land-tasks-read-link.ts`); nothing reaches
+# a server.
 - launchApp:
     clearState: true
     arguments:
@@ -34,8 +35,6 @@ env:
       # Read down Unread's Managers while the tasks still read, to the list's
       # Reading tasks row under them, which proves the read still held with
       # the reader well past the list's top (`new-above.tsx`'s `LIST_AWAY`).
-      # Note that a read landing before the reader got there fails here, so
-      # a slow runner never passes the flow without the case it checks.
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
@@ -43,11 +42,17 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: home-first-read-reading
-      # The read lands under the reader: Reading tasks goes, the tasks
-      # standing in its place.
+      # The read lands under the reader as the link asks: Reading tasks
+      # goes, the tasks standing in its place. Note that the wait is a
+      # minute, since a loaded runner hands the app a link long after it
+      # opens (`subflows/open-link.yaml`).
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: "vespin://fixture/land-tasks-read"
       - extendedWaitUntil:
           notVisible: "Reading tasks"
-          timeout: 90000
+          timeout: 60000
       # Read on down to My tasks, which stands only once the read landed.
       - runFlow:
           file: subflows/scroll-in.yaml

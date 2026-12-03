@@ -83,6 +83,7 @@ import { Cause, ConfigProvider, Context, Effect, Layer, Path, Queue, Stream } fr
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as FixtureHost from "./fixture-host.js";
+import { onLandTasksRead } from "./land-tasks-read-link.js";
 
 const LANDED_THREAD_EVERY = "8 seconds";
 
@@ -95,9 +96,6 @@ const LANDED_CHAT_MESSAGES = 4;
 const LANDED_ROWS_EVERY = "5 seconds";
 
 const LANDED_ROWS = 40;
-
-// Note that the held read lands well after a launch reaches Home, which took a loaded runner up to 70 seconds (#12384's run 47111672938), so the reader has room to scroll while it reads.
-const HELD_TASKS_READ_LANDS_AFTER = "90 seconds";
 
 const SHARE_TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 
@@ -395,11 +393,11 @@ const stagedFixture = (
         );
       }
 
+      // Note that the held read lands as the flow's link asks (`land-tasks-read-link.ts`), never on a clock, so a slow runner's launch never lands it before the reader scrolled.
       if (holdTasksRead) {
-        yield* Effect.forkScoped(
-          Effect.sync(() => fixtureHost.landTasksRead(state)).pipe(
-            Effect.delay(HELD_TASKS_READ_LANDS_AFTER),
-          ),
+        yield* Effect.acquireRelease(
+          Effect.sync(() => onLandTasksRead(() => fixtureHost.landTasksRead(state))),
+          (stop) => Effect.sync(stop),
         );
       }
     }),
