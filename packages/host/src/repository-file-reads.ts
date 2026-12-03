@@ -382,7 +382,7 @@ export function repositoryFileReads(
 
     const keeping = keptReads(dependencies.held, dependencies.keeps);
 
-    // Note that every key asked this session is noted, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
+    // Note that every key asked this session is noted before its ask goes out, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
     const asked = {
       files: MutableHashSet.empty<RepositoryFileKey>(),
       folders: MutableHashSet.empty<RepositoryFolderKey>(),
@@ -400,8 +400,9 @@ export function repositoryFileReads(
       gate,
       focus,
       fetch: (key) =>
-        Effect.flatMap(fileOf(key), laid(key)).pipe(
-          Effect.ensuring(Effect.sync(() => noted(asked.files, key))),
+        Effect.andThen(
+          Effect.sync(() => noted(asked.files, key)),
+          Effect.flatMap(fileOf(key), laid(key)),
         ),
       tell: dependencies.tellFiles,
     });
@@ -413,8 +414,9 @@ export function repositoryFileReads(
       gate,
       focus,
       fetch: (key) =>
-        Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)).pipe(
-          Effect.ensuring(Effect.sync(() => noted(asked.folders, key))),
+        Effect.andThen(
+          Effect.sync(() => noted(asked.folders, key)),
+          Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)),
         ),
       tell: dependencies.tellFolders,
     });
@@ -426,8 +428,9 @@ export function repositoryFileReads(
       gate,
       focus,
       fetch: (key) =>
-        Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)).pipe(
-          Effect.ensuring(Effect.sync(() => noted(asked.paths, key))),
+        Effect.andThen(
+          Effect.sync(() => noted(asked.paths, key)),
+          Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)),
         ),
       tell: dependencies.tellPaths,
     });
