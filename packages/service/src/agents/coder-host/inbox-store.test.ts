@@ -42,17 +42,24 @@ import {
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
+import {
+  acknowledgedNow,
+  INBOX_SENDING,
+  type InboxSending,
+  inboxSendingDrawn,
+} from "@repo/features/inbox-writes";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { TASK_LIVE_WINDOW_MILLIS } from "@repo/features/task-list-live";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
   accountInboxTasks,
   accountWaitingItems,
   accountWaitingStamps,
+  acknowledgeInboxItem,
   agentInboxItemOfKey,
   agentInboxItems,
   answerInboxAsk,
@@ -830,6 +837,82 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           stamps: 0,
         });
         assert.ok(Option.isNone(yield* answerDone(teammate, posted)));
+      }),
+  );
+
+  it.effect(
+    "a member's acknowledge and reply, with and without the revision that acknowledges, are drawn as the store then writes them",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent;
+        const reader = { userId: agent.userId, name: "Test User" };
+        const notice = { title: "Deploy finished", body: "The deploy to staging finished." };
+
+        // A notice as the member reads it, then a moment later the write and its drawing, each as their status, standing, and place in the Inbox.
+        const drawnAndWritten = <E, R>(
+          key: string,
+          draw: (item: InboxItem, now: number) => InboxItem,
+          write: (item: InboxItem) => Effect.Effect<Option.Option<InboxItem>, E, R>,
+        ) =>
+          Effect.gen(function* () {
+            yield* post(agent, { ...notice, key });
+            yield* TestClock.adjust(Duration.seconds(1));
+            const posted = yield* agentInboxItemOfKey(agent, key);
+            const read = yield* readInboxItem(agent.userId, Option.getOrThrow(posted).id);
+            const { item } = Option.getOrThrow(read);
+            yield* TestClock.adjust(Duration.seconds(1));
+            const now = yield* Clock.currentTimeMillis;
+            const written = Option.getOrThrow(yield* write(item));
+
+            const placed = ({ status, answeredBy, settledAt, updatedAt, unread }: InboxItem) => ({
+              status,
+              answeredBy,
+              settledAt,
+              updatedAt,
+              unread,
+            });
+
+            return { drawn: placed(draw(item, now)), written: placed(written) };
+          });
+
+        const replied = (key: string, revision: boolean) =>
+          drawnAndWritten(
+            key,
+            (item, at) => {
+              const sending: InboxSending = {
+                kind: INBOX_SENDING.REPLY,
+                key: "reply",
+                text: "Thanks.",
+                ...(revision ? { revision: item.revision } : undefined),
+                at,
+              };
+
+              return inboxSendingDrawn(item, [sending], reader);
+            },
+            (item) =>
+              Effect.map(
+                postInboxMessage(agent.userId, item.id, {
+                  text: "Thanks.",
+                  clientKey: randomUUID(),
+                  ...(revision ? { revision: item.revision } : undefined),
+                }),
+                Option.map((messaged) => messaged.item),
+              ),
+          );
+
+        const acknowledged = yield* drawnAndWritten(
+          "acknowledged",
+          (item, now) => acknowledgedNow(item, reader, now),
+          (item) => acknowledgeInboxItem(agent.userId, item.id, item.revision, randomUUID()),
+        );
+
+        const repliedPlain = yield* replied("replied", false);
+        const repliedAcknowledging = yield* replied("replied-at-revision", true);
+
+        assert.deepEqual(acknowledged.drawn, acknowledged.written);
+        assert.deepEqual(repliedPlain.drawn, repliedPlain.written);
+        assert.deepEqual(repliedAcknowledging.drawn, repliedAcknowledging.written);
+        assert.equal(repliedAcknowledging.written.status, INBOX_STATUS.ANSWERED);
       }),
   );
 });
