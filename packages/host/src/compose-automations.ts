@@ -567,7 +567,8 @@ function composed(
       if ("failure" in answer) return answer;
       const standing = windows.get(automationId) ?? held;
 
-      if (!dependencies.instant(workspaceId)) return NO_OLDER_RUNS;
+      // Note that a page landing as Instant surfaces turned off lays nothing but says older runs still stand, since the history's start was not what stopped it.
+      if (!dependencies.instant(workspaceId)) return { more: true };
       const laid = withOlderPage(standing, before, runsPage(answer.runs));
 
       if (laid === undefined || runRows.rowsOf(automationId) === undefined) {

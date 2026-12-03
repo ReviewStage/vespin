@@ -174,6 +174,9 @@ function useOlderRuns(
 ): (() => void) | undefined {
   const { mutate, isPending } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUNS_OLDER));
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+
+  // Note that paging turned off lets go of where it stopped, so turned on again it pages from the runs drawn, whatever stopped it before.
+  if (workspaceId === undefined && stoppedAt !== undefined) setStoppedAt(undefined);
   // Note that runs drawn while none is held, a Run now's alone, page nothing, as no page of the history stands under them.
   const stopped = oldest === undefined || oldest === stoppedAt;
 

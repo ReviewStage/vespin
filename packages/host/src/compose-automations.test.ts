@@ -487,6 +487,14 @@ it.effect(
       assert.deepEqual(yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
       assert.equal(runsAsked(paging).length, 2);
 
+      // A page out as it turns off lays nothing, and says older runs still stand, so turned on again it pages on.
+      paging.options.instant = true;
+      paging.replies.runsAnswered = Effect.sync(() => {
+        paging.options.instant = false;
+      });
+      assert.deepEqual(yield* paging.acts.AUTOMATIONS_RUNS_OLDER(older), { more: true });
+      assert.deepEqual(drawn(paging), firedAts(62, 13));
+
       assert.deepEqual(yield* off.acts.AUTOMATIONS_RUNS_OLDER(older), { more: false });
       assert.deepEqual(drawn(off), firedAts(59, 10));
       assert.deepEqual(runsAsked(off), []);
