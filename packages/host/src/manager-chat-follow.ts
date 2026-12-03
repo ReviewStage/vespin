@@ -41,7 +41,14 @@ import {
   type ManagerChatGap,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED, turningOf } from "./held-kept.js";
+import {
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  keptNested,
+  NOT_STORED,
+  turningOf,
+} from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -745,6 +752,9 @@ function followThread(
 /** How many threads keep their newest page across a launch, the oldest opened let go first. */
 const KEPT_THREADS = 40;
 
+/** How many Managers keep their threads' runs behind Instant surfaces, and how many threads each keeps, the oldest opened let go first. */
+const KEPT_THREAD_RUNS = { MANAGERS: 8, EACH: 5 } as const;
+
 /** A thread's newest page as a launch keeps it, and the older replies under it `room` allows, with the message it stands on and the asks on them. */
 function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThreadView {
   const kept = keptOfLength(repliesOf(thread) ?? thread, MANAGER_CHAT_THREAD_PAGE, false, room);
@@ -753,38 +763,44 @@ function keptThread(thread: AppManagerChatThread, room: number): ManagerChatThre
 }
 
 /**
- * Each thread's newest page kept in `store` across a launch, by its agent
- * and root as one string, since the store keys each kept answer by one.
- * Note that while Instant surfaces is on in the Manager's workspace
- * (`instant`) the older replies a reader scrolled to are kept too, under a
- * read of their own, as a chat's are (`keptChats`).
+ * Each thread's newest page kept in `store` across a launch. Note that while
+ * Instant surfaces is on in the Manager's workspace (`instant`) the older
+ * replies a reader scrolled to are kept too, under a read of their own, as a
+ * chat's are (`keptChats`), by the Manager and within it by the thread's
+ * root (`keptNested`); version 2 of it lets go of the runs version 1 kept
+ * under both ids joined as one key. With it off, a thread is kept as before
+ * it, by its agent and root as one string.
  */
 function keptThreads(
   store: HeldKeptStore,
   instant: (agentId: string) => boolean,
 ): HeldKept<ManagerChatThreadKey, AppManagerChatThread> {
-  const keyOf = ({ agentId, root }: ManagerChatThreadKey) => JSON.stringify([agentId, root]);
-
   const kept = keptHeld(store, {
     read: "managerChatThread",
     version: 1,
     entries: KEPT_THREADS,
-    keyOf,
+    keyOf: ({ agentId, root }: ManagerChatThreadKey) => JSON.stringify([agentId, root]),
     schema: managerChatThreadViewSchema,
     keptOf: (thread: AppManagerChatThread) => keptThread(thread, 0),
     rowsOf: (page): AppManagerChatThread => page,
   });
 
-  const run = keptHeld(store, {
+  const nested = keptNested(store, {
     read: "managerChatThreadRun",
-    version: 1,
-    entries: KEPT_THREADS,
+    version: 2,
+    entries: KEPT_THREAD_RUNS.MANAGERS,
+    each: KEPT_THREAD_RUNS.EACH,
     characters: KEPT_RUN_CHARACTERS,
-    keyOf,
+    outerOf: ({ agentId }: ManagerChatThreadKey) => agentId,
+    innerOf: ({ root }: ManagerChatThreadKey) => root,
     schema: managerChatThreadViewSchema,
-    keptOf: (thread: AppManagerChatThread) => keptThread(thread, KEPT_OLDER_CHARACTERS),
-    rowsOf: (page): AppManagerChatThread => page,
   });
+
+  const run: HeldKept<ManagerChatThreadKey, AppManagerChatThread> = {
+    ...nested,
+    keep: (key, thread) =>
+      Effect.suspend(() => nested.keep(key, keptThread(thread, KEPT_OLDER_CHARACTERS))),
+  };
 
   const keptOf = (key: ManagerChatThreadKey) => (instant(key.agentId) ? run : kept);
 

@@ -179,9 +179,41 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
   });
 }
 
+/** How much of a workspace's runs past its newest page a launch keeps behind Instant surfaces, in characters of JSON, a whole page at a time, so the kept copy stays well inside its read's room (`HELD_KEPT_CHARACTERS_EACH`). */
+const KEPT_OLDER_WORKSPACE_RUNS = 96 * 1024;
+
+/**
+ * The runs of a workspace a launch keeps, newest first: its newest page
+ * whole, then each page older than it whole while the older pages come to
+ * no more than `KEPT_OLDER_WORKSPACE_RUNS`. Note that a run's id is where
+ * the runs older than it are read, so the window a launch lays the kept runs
+ * back as reads on below the oldest kept (`workspaceRunsWindow`), and that
+ * the runs a reader scrolled to are otherwise kept whole, which past the
+ * read's room keeps none of them at all.
+ */
+function keptWorkspaceRunsOf(
+  newestFirst: readonly AutomationWorkspaceRun[],
+): readonly AutomationWorkspaceRun[] {
+  const page = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
+  let end = Math.min(page, newestFirst.length);
+  let older = 0;
+
+  while (end < newestFirst.length) {
+    const next = newestFirst.slice(end, end + page);
+    older += JSON.stringify(next).length;
+
+    if (older > KEPT_OLDER_WORKSPACE_RUNS) break;
+    end += next.length;
+  }
+
+  return newestFirst.slice(0, end);
+}
+
+/** A workspace's runs kept across a launch, trimmed to their newest pages while Instant surfaces is on there (`keptWorkspaceRunsOf`), and kept whole, as before it, while it is off. */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
   refusedHere: ReadonlySet<string>,
+  instant: (workspaceId: string) => boolean,
 ): HeldKept<string, readonly AutomationWorkspaceRun[]> {
   const kept = keptHeld(store, {
     read: "automationWorkspaceRuns",
@@ -200,6 +232,10 @@ function keptWorkspaceRuns(
         runs?.some((run) => refusedHere.has(run.automation.id)) === true
           ? Effect.as(kept.forget(workspaceId), undefined)
           : Effect.succeed(runs),
+      ),
+    keep: (workspaceId, runs) =>
+      Effect.suspend(() =>
+        kept.keep(workspaceId, instant(workspaceId) ? keptWorkspaceRunsOf(runs) : runs),
       ),
   };
 }
@@ -714,7 +750,7 @@ export function composeAutomations(
         kept:
           dependencies.held === undefined
             ? NOT_STORED
-            : keptWorkspaceRuns(dependencies.held, refusedHere),
+            : keptWorkspaceRuns(dependencies.held, refusedHere, dependencies.instant),
       }),
     });
 
