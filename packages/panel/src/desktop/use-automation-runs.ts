@@ -154,9 +154,23 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
   }, [runAutomation, automationId, instant]);
 
   const drawn = heldRead !== undefined && "runs" in heldRead ? heldRead.runs : NO_RUNS;
-  const loadOlder = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);
+  const older = useOlderRuns(automationId, instant ? workspaceId : undefined, drawn.at(-1)?.id);
 
-  return { read, reload: held.reload, runNow, loadOlder };
+  return {
+    read,
+    reload: held.reload,
+    runNow,
+    loadOlder: older.load,
+    olderFailed: older.failed,
+    retryOlder: older.retry,
+  };
+}
+
+/** The door to an automation's older runs: asks one page, none where it pages nothing, and where the last ask failed, that failure with its retry. */
+interface OlderRuns {
+  readonly load: (() => void) | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
 }
 
 /**
@@ -164,24 +178,34 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
  * its held runs by the host (`automations.runsOlder`), one page out at a
  * time; none unless Instant surfaces is on in `workspaceId`, so a page drawn
  * without it pages nothing. Note that once the host says no older run
- * stands, or the page is not read, it stops at the oldest run drawn, so a
- * foot left near asks nothing more until another run is drawn oldest.
+ * stands it stops at the oldest run drawn, so a foot left near asks nothing
+ * more until another run is drawn oldest. A page the host could not read
+ * stops it there too, and says so (`failed`) until a retry reads it again,
+ * so a foot left near does not ask a failing page over and over.
  */
 function useOlderRuns(
   automationId: string | undefined,
   workspaceId: string | undefined,
   oldest: string | undefined,
-): (() => void) | undefined {
+): OlderRuns {
   const { mutate, isPending } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUNS_OLDER));
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  const [failedAt, setFailedAt] = useState<string | undefined>(undefined);
 
   // Note that paging turned off lets go of where it stopped, so turned on again it pages from the runs drawn, whatever stopped it before.
-  if (workspaceId === undefined && stoppedAt !== undefined) setStoppedAt(undefined);
+  if (workspaceId === undefined && (stoppedAt !== undefined || failedAt !== undefined)) {
+    setStoppedAt(undefined);
+    setFailedAt(undefined);
+  }
+
   // Note that runs drawn while none is held, a Run now's alone, page nothing, as no page of the history stands under them.
   const stopped = oldest === undefined || oldest === stoppedAt;
+  const failed = oldest !== undefined && oldest === failedAt;
+  const paging = automationId !== undefined && workspaceId !== undefined && !stopped;
 
-  const loadOlder = useCallback(() => {
-    if (automationId === undefined || workspaceId === undefined || isPending || stopped) return;
+  const ask = useCallback(() => {
+    if (automationId === undefined || workspaceId === undefined || isPending) return;
+    setFailedAt(undefined);
 
     mutate(
       { automationId, workspaceId },
@@ -189,12 +213,12 @@ function useOlderRuns(
         onSuccess: (answer) => {
           if (!("more" in answer) || !answer.more) setStoppedAt(oldest);
         },
-        onError: () => setStoppedAt(oldest),
+        onError: () => setFailedAt(oldest),
       },
     );
-  }, [mutate, isPending, stopped, automationId, workspaceId, oldest]);
+  }, [mutate, isPending, automationId, workspaceId, oldest]);
 
-  return automationId === undefined || workspaceId === undefined || stopped ? undefined : loadOlder;
+  return { load: paging && !failed ? ask : undefined, failed: paging && failed, retry: ask };
 }
 
 /** A workspace's runs as the Runs tab draws them: read, failed, or not yet read. */

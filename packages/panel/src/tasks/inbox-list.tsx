@@ -32,6 +32,7 @@ import {
   MINE,
   NEEDS_YOU,
   narrowedByWhose,
+  OLDER_INBOX_NOT_READ,
   READING_INBOX,
   READING_OLDER_INBOX,
   SEARCH_INBOX,
@@ -992,6 +993,7 @@ export function InboxListNote({
   failed,
   reading,
   readingOlder = false,
+  onRetryOlder,
   empty,
   alone,
   filteredOut,
@@ -1005,6 +1007,8 @@ export function InboxListNote({
   failed: boolean;
   reading: boolean;
   readingOlder?: boolean | undefined;
+  /** Reads the page of older items again where the last failed, and draws that failure; none while it did not. */
+  onRetryOlder?: (() => void) | undefined;
   empty: boolean;
   alone: boolean;
   filteredOut: InboxScopeChoices | undefined;
@@ -1024,6 +1028,20 @@ export function InboxListNote({
           placement={ERROR_STATE_PLACEMENT.ROWS}
         >
           {INBOX_NOT_READ}
+        </ErrorState>
+      </ReplayUnmask>
+    );
+  }
+
+  if (onRetryOlder !== undefined) {
+    return (
+      <ReplayUnmask>
+        <ErrorState
+          failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+          onRetry={onRetryOlder}
+          placement={ERROR_STATE_PLACEMENT.ROWS}
+        >
+          {OLDER_INBOX_NOT_READ}
         </ErrorState>
       </ReplayUnmask>
     );

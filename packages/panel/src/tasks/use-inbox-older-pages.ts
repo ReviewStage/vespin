@@ -9,7 +9,8 @@
  * app state (`LIVE_READ.INBOX_OLDER`), never here; the list's last run tells
  * the paging as it comes to its end (`onAtEnd`), and the list whether it
  * draws any row (`onDrawn`), since a list drawing none has no end to come
- * to. Beside the paging it
+ * to. Where a page fails to read it hands the list its Try again
+ * (`onRetry`). Beside the paging it
  * keeps whether a page is out, which the list's end draws a placeholder row
  * for while the next page is read, and whether the last was read. Note that
  * a newest page read again over older rows the list already draws, as All
@@ -28,6 +29,8 @@ export interface InboxOlderPages {
   readonly onAtEnd: (atEnd: boolean) => void;
   readonly onDrawn: (drawsAny: boolean) => void;
   readonly reading: boolean;
+  /** Where the last page failed to read, its Try again; none while it did not. */
+  readonly onRetry: (() => void) | undefined;
 }
 
 /** Which page is out: the newest, or one below a cursor. */
@@ -45,6 +48,7 @@ export function useInboxOlderPages(
   drawsOlder = false,
 ): InboxOlderPages {
   const [out, setOut] = useState<PageOut | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
 
   // Note that the ask is watched rather than the paging, which alone says when a page is asked, so the row drawn while one is out follows the very asks it makes.
   const [paging] = useState(() => {
@@ -56,7 +60,7 @@ export function useInboxOlderPages(
       return ask(scope, before).finally(() => setOut(undefined));
     };
 
-    return settledPaging(watched);
+    return settledPaging(watched, setFailed);
   });
 
   // Note that All shown anew reads from its newest page, and All let go stops paging.
@@ -70,7 +74,12 @@ export function useInboxOlderPages(
   const reading = out === PAGE_OUT.OLDER || (out === PAGE_OUT.NEWEST && !drawsOlder);
 
   return useMemo(
-    () => ({ onAtEnd: paging.onRunEnd, onDrawn: paging.onDrawn, reading }),
-    [paging, reading],
+    () => ({
+      onAtEnd: paging.onRunEnd,
+      onDrawn: paging.onDrawn,
+      reading,
+      onRetry: failed ? paging.retry : undefined,
+    }),
+    [paging, reading, failed],
   );
 }

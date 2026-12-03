@@ -51,7 +51,7 @@ import { hitRangesIn, searchHit } from "@repo/features/search-score";
 import { searchTokens } from "@repo/features/search-tokens";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { SkillOption } from "@repo/features/skill-mention";
-import { TASK_TREE_ENTRY, type TaskSummary } from "@repo/features/task-wire";
+import { TASK_TREE_ENTRY, type TaskSummary, type TaskTreeAnswer } from "@repo/features/task-wire";
 import { readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import {
@@ -63,6 +63,7 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import { SHORTCUT_KEY } from "@repo/settings/shortcuts";
 import {
   BackButton,
@@ -118,7 +119,14 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { entityMark } from "../entities/entity-mark.js";
 import { unreadShown } from "../failure-report.js";
 import { type IntegrationToolsReads, useIntegrationTools } from "../integration-tools.js";
-import { inboxItemsQuery, inboxItemsRetryMutation, useHeld } from "../live-reads.js";
+import {
+  inboxItemsQuery,
+  inboxItemsRetryMutation,
+  repositoryPathsQuery,
+  repositoryPathsRetryMutation,
+  repositoryReadPlace,
+  useHeld,
+} from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
@@ -131,6 +139,7 @@ import {
   selectWorkspaces,
   useAppStateSlice,
 } from "../use-app-state.js";
+import { useWorkspaceExperiment } from "../workspace-experiments.js";
 import { type AgentRowPlace, agentMenuRow, useAgentRowPlace } from "./agent-menu-row.js";
 import { useComputerApps } from "./agent-pictures.js";
 import { useOnThatMac } from "./computer-permission-note.js";
@@ -1097,16 +1106,26 @@ function treeKey(
 /** What a repository's paths are read by. */
 type TreeKey = NonNullable<ReturnType<typeof treeKey>>;
 
-/** The repository's paths as one recursive listing names them. */
-async function repositoryPaths(key: TreeKey): Promise<readonly RepositoryPath[]> {
-  const answer = await askAct(ACT_KIND.TASKS_TREE, { ...key, path: "", recursive: true });
-
-  if (!("folder" in answer)) throw new Error("The repository's paths were not read.");
+/** The repository's paths as one recursive listing names them; none where the answer is a refusal. */
+function pathsOfAnswer(
+  answer: TaskTreeAnswer | { readonly failure: unknown },
+): readonly RepositoryPath[] | undefined {
+  if (!("folder" in answer)) return undefined;
 
   return answer.folder.entries.map((entry) => ({
     path: entry.name,
     folder: entry.kind === TASK_TREE_ENTRY.FOLDER,
   }));
+}
+
+/** The repository's paths as one recursive listing names them. */
+async function repositoryPaths(key: TreeKey): Promise<readonly RepositoryPath[]> {
+  const answer = await askAct(ACT_KIND.TASKS_TREE, { ...key, path: "", recursive: true });
+  const paths = pathsOfAnswer(answer);
+
+  if (paths === undefined) throw new Error("The repository's paths were not read.");
+
+  return paths;
 }
 
 /**
@@ -1190,6 +1209,21 @@ function heldKinds(
 interface WordsTyped {
   readonly wordAt: number;
   readonly words: string;
+}
+
+/** The number each agents reader is told apart by in a key, since a reader that closes over other task names reads other rows. */
+const readerIds = new WeakMap<MentionAgentsReader, number>();
+let readersTold = 0;
+
+function readerIdOf(reader: MentionAgentsReader | undefined): number | undefined {
+  if (reader === undefined) return undefined;
+  const known = readerIds.get(reader);
+
+  if (known !== undefined) return known;
+  readersTold += 1;
+  readerIds.set(reader, readersTold);
+
+  return readersTold;
 }
 
 /**
@@ -1278,11 +1312,24 @@ export function useMentionPicker({
   const shut = trigger !== undefined && closed !== undefined && closed.start === trigger.start;
   const open = source !== undefined && trigger !== undefined && !shut;
 
-  // The repository's paths are read the first time the list opens on the task, and again once its repository changes or Retry asks; a failed read is read again by the next word that opens the list.
+  // The repository's paths are read the first time the list opens on the task, and again once its repository changes or Retry asks; a failed read is read again by the next word that opens the list. Where Instant surfaces is on in the workspace they are the held read the host keeps (`repositoryPathsQuery`), drawn at once from a copy kept earlier, as ⌘K's files are, rather than a read this list makes alone.
+  const instant = useWorkspaceExperiment(workspaceId, EXPERIMENT.INSTANT_SURFACES);
+
   const paths = useQuery({
     ...repositoryPathsQueryOptions({ taskId, workspaceId, repository }),
-    enabled: open,
+    enabled: open && !instant,
   });
+
+  const pathsKey = treeKey(taskId, workspaceId, repository);
+  const heldPlace = pathsKey === undefined ? undefined : repositoryReadPlace(pathsKey, repository);
+  const heldPaths = useHeld({ ...repositoryPathsQuery(heldPlace), enabled: open && instant });
+  const retryHeldPaths = useMutation(repositoryPathsRetryMutation());
+  const heldAnswer = heldValue(heldPaths);
+
+  const heldRows = useMemo(
+    () => (heldAnswer === undefined ? undefined : pathsOfAnswer(heldAnswer)),
+    [heldAnswer],
+  );
 
   // Each editor reads the paths afresh, since the default branch may have moved since another read them, so a new editor or a new place marks them stale.
   const queryClient = useQueryClient();
@@ -1291,7 +1338,7 @@ export function useMentionPicker({
     const { queryKey } = repositoryPathsQueryOptions({ taskId, workspaceId, repository });
     void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: "none" });
   }, [queryClient, taskId, workspaceId, repository]);
-  const read = paths.data;
+  const read = instant ? heldRows : paths.data;
   // Note that the paths are searched through one search per read, which keeps what each word found, rather than ranking every path on each render.
   const slug = place.workspace;
 
@@ -1303,8 +1350,16 @@ export function useMentionPicker({
     [read, slug, repository],
   );
 
-  const pathsFailed = paths.isError && !paths.isFetching;
-  const readPathsAgain = paths.refetch;
+  // Note that a held answer that is a refusal, which no paths came of, is a read that failed, as the one-shot read throws on it.
+  const pathsFailed = instant
+    ? heldPaths.standing === HELD_STANDING.NEVER_FAILED ||
+      (heldAnswer !== undefined && heldRows === undefined)
+    : paths.isError && !paths.isFetching;
+
+  const readPathsAgain = (): void => {
+    if (!instant) void paths.refetch();
+    else if (heldPlace !== undefined) retryHeldPaths.mutate(heldPlace);
+  };
 
   // The skills are asked for as each `@` word opens the list, as the `/` list asks for them; a read
   // that answered is kept, and one that failed is asked again by the next word.
@@ -1493,42 +1548,30 @@ export function useMentionPicker({
   const wordAt = open ? trigger.start : undefined;
   const words = open && term.trim() !== "" ? term.trim() : undefined;
 
-  const [workspaceAgents, setWorkspaceAgents] = useState<{
-    readonly reader: MentionAgentsReader;
-    readonly wordAt: number;
-    readonly words: string | undefined;
-    /** The agents read; none where the read failed, which Retry clears to read again. */
-    readonly agents: readonly MentionableAgent[] | undefined;
-  }>();
-
-  const agentsRead =
-    workspaceAgents?.reader === readAgents && workspaceAgents?.wordAt === wordAt
-      ? workspaceAgents
-      : undefined;
-
-  const wantsAgents = agentsRead === undefined || agentsRead.words !== words;
-
-  const agentsFailed =
-    agentsRead !== undefined && agentsRead.words === words && agentsRead.agents === undefined;
-
   // Note that words are asked of the service once the typing rests on them, rather than letter by letter.
   const rested = useRested(wordAt, words);
-  useEffect(() => {
-    if (!wantsAgents || readAgents === undefined || wordAt === undefined || !rested) return;
-    let live = true;
-    readAgents(words).then(
-      (agents) => {
-        if (live) setWorkspaceAgents({ reader: readAgents, wordAt, words, agents });
-      },
-      () => {
-        if (live) setWorkspaceAgents({ reader: readAgents, wordAt, words, agents: undefined });
-      },
-    );
 
-    return () => {
-      live = false;
-    };
-  }, [wantsAgents, words, readAgents, wordAt, rested]);
+  // Note that a read is held only while its word stands, as a query nothing observes lets go at once (`gcTime`), and the last one shown until the next lands only if it was read for the same word.
+  const agentsQuery = useQuery({
+    queryKey: [QUERY_ROOT.MENTION_AGENTS, readerIdOf(readAgents), wordAt, words],
+    queryFn: readAgents === undefined ? skipToken : () => readAgents(words),
+    enabled: open && wordAt !== undefined && rested,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === readerIdOf(readAgents) && previousQuery?.queryKey[2] === wordAt
+        ? previous
+        : undefined,
+  });
+
+  const wantsAgents =
+    agentsQuery.isPlaceholderData ||
+    agentsQuery.isPending ||
+    (agentsQuery.isError && agentsQuery.isFetching);
+
+  const agentsFailed = agentsQuery.isError && !agentsQuery.isFetching;
+  const workspaceAgentsRead = agentsQuery.data;
 
   // Each server's tools are read while the list stands open, and forgotten once it closes.
   const tools = useIntegrationTools(
@@ -1576,7 +1619,7 @@ export function useMentionPicker({
             tasks: taskRowsOffered,
             pages: pagesOffered,
             agents: agentRows(
-              offeredAgents(own, agentsRead?.agents ?? NO_AGENTS, self, term.trim() !== ""),
+              offeredAgents(own, workspaceAgentsRead ?? NO_AGENTS, self, term.trim() !== ""),
               agentPlace,
               slug,
             ),
@@ -1632,9 +1675,9 @@ export function useMentionPicker({
     ? [
         ...(directory.refused ? [{ read: MENTION_READ.MEMBERS, retry: directory.retry }] : []),
         ...(readAgents !== undefined && agentsFailed
-          ? [{ read: MENTION_READ.AGENTS, retry: () => setWorkspaceAgents(undefined) }]
+          ? [{ read: MENTION_READ.AGENTS, retry: () => void agentsQuery.refetch() }]
           : []),
-        ...(pathsFailed ? [{ read: MENTION_READ.FILES, retry: () => void readPathsAgain() }] : []),
+        ...(pathsFailed ? [{ read: MENTION_READ.FILES, retry: readPathsAgain }] : []),
         ...(skills?.unread === true ? [{ read: MENTION_READ.SKILLS, retry: skills.ask }] : []),
         ...(threadsAsked && feedRead.standing === HELD_STANDING.NEVER_FAILED
           ? [{ read: MENTION_READ.THREADS, retry: () => retryFeed.mutate() }]
@@ -1882,7 +1925,7 @@ export function useMentionPicker({
       groups={groups}
       query={term}
       at={at}
-      reading={reading}
+      reading={reading && !(instant && rows.length > 0)}
       failures={failures}
       rowCard={rowCard}
       rowGlyph={rowGlyph}
