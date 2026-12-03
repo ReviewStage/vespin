@@ -16,9 +16,22 @@ import { agyPath } from "../agy-install.js";
 
 export const FAKE_SESSION = "7a8dc184-3080-4a7d-adda-3b6851dc7b50";
 
+type FakePermissionOption = {
+  readonly optionId: string;
+  readonly name: string;
+  readonly kind: string;
+};
+
 export interface FakePermission {
   readonly toolCall: Schema.Json;
+  /** ACP's `PermissionOption`s offered; a one-time allow and reject where left out. */
+  readonly options?: readonly FakePermissionOption[];
 }
+
+const ONE_TIME_OPTIONS: readonly FakePermissionOption[] = [
+  { optionId: "allow", name: "Allow", kind: "allow_once" },
+  { optionId: "deny", name: "Deny", kind: "reject_once" },
+];
 
 export interface FakePrompt {
   readonly updates?: readonly Schema.Json[];
@@ -305,6 +318,7 @@ export function fakeAgy(
           asked += 1;
           const id = String(asked);
           const answer = Deferred.makeUnsafe<Schema.Json>();
+          const options = permission.options ?? ONE_TIME_OPTIONS;
           answers.set(id, answer);
           yield* write({
             jsonrpc: "2.0",
@@ -313,15 +327,16 @@ export function fakeAgy(
             params: {
               sessionId,
               toolCall: permission.toolCall,
-              options: [
-                { optionId: "allow", name: "Allow", kind: "allow_once" },
-                { optionId: "deny", name: "Deny", kind: "reject_once" },
-              ],
+              options,
             },
           });
-          const outcome = yield* Deferred.await(answer);
+          const outcome = JSON.stringify(yield* Deferred.await(answer));
 
-          return JSON.stringify(outcome).includes('"optionId":"allow"');
+          return options.some(
+            (option) =>
+              option.kind.startsWith("allow") &&
+              outcome.includes(JSON.stringify({ optionId: option.optionId }).slice(1, -1)),
+          );
         });
 
       const playPrompt = (id: number | string, sessionId: string, prompt: FakePrompt) =>

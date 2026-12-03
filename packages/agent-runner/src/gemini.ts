@@ -132,8 +132,25 @@ const EXECUTOR_ERROR = "⚠ agent executor error:";
 
 const OPTION_KIND = {
   ALLOW_ONCE: "allow_once",
+  ALLOW_ALWAYS: "allow_always",
   REJECT_ONCE: "reject_once",
+  REJECT_ALWAYS: "reject_always",
 } as const;
+
+type OptionKind = (typeof OPTION_KIND)[keyof typeof OPTION_KIND];
+
+const OPTION_CHOICE = {
+  ALLOW: "allow",
+  REJECT: "reject",
+} as const;
+
+type OptionChoice = (typeof OPTION_CHOICE)[keyof typeof OPTION_CHOICE];
+
+/** ACP's option kinds for each answer, the one-time kind first. */
+const OPTION_KINDS_OF: Record<OptionChoice, readonly OptionKind[]> = {
+  [OPTION_CHOICE.ALLOW]: [OPTION_KIND.ALLOW_ONCE, OPTION_KIND.ALLOW_ALWAYS],
+  [OPTION_CHOICE.REJECT]: [OPTION_KIND.REJECT_ONCE, OPTION_KIND.REJECT_ALWAYS],
+};
 
 const CANCELED_OUTCOME = { outcome: { outcome: "cancelled" } } as const;
 
@@ -559,15 +576,21 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
   });
 }
 
+/**
+ * Note that we fall back to the `*_always` kind where agy offers no `*_once` one, and fail
+ * the request where it offers neither, because ACP keeps its cancel outcome for a canceled turn.
+ */
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
-  kind: (typeof OPTION_KIND)[keyof typeof OPTION_KIND],
-): Schema.Json {
-  const option = options.find((each) => each.kind === kind);
+  choice: OptionChoice,
+): Effect.Effect<Schema.Json, AcpRequestFailed> {
+  const option = OPTION_KINDS_OF[choice]
+    .map((kind) => options.find((each) => each.kind === kind))
+    .find((each) => each !== undefined);
 
   return option === undefined
-    ? CANCELED_OUTCOME
-    : { outcome: { outcome: "selected", optionId: option.optionId } };
+    ? Effect.fail(new AcpRequestFailed({ detail: `the permission request offers no ${choice}` }))
+    : Effect.succeed({ outcome: { outcome: "selected", optionId: option.optionId } });
 }
 
 function answerPermission(
@@ -584,13 +607,9 @@ function answerPermission(
 
   const answer = permissionAnswer(toolCall, seen.rules);
 
-  if (answer === PERMISSION_ANSWER.ALLOW) {
-    return Effect.succeed(selected(options, OPTION_KIND.ALLOW_ONCE));
-  }
+  if (answer === PERMISSION_ANSWER.ALLOW) return selected(options, OPTION_CHOICE.ALLOW);
 
-  if (answer === PERMISSION_ANSWER.REFUSE) {
-    return Effect.succeed(selected(options, OPTION_KIND.REJECT_ONCE));
-  }
+  if (answer === PERMISSION_ANSWER.REFUSE) return selected(options, OPTION_CHOICE.REJECT);
 
   const toolName = toolCall.name ?? toolCall.kind ?? "tool";
 
@@ -607,7 +626,7 @@ function answerPermission(
     decision,
     by,
   })).pipe(
-    Effect.map(({ decision, by }) => {
+    Effect.flatMap(({ decision, by }) => {
       if (decision === APPROVAL_DECISION.ALLOW_FOR_AGENT) {
         const kind = kindOf(toolCall);
         const kept = seen.allowedForAgent.get(kind) ?? new Set<string>();
@@ -615,11 +634,11 @@ function answerPermission(
         seen.allowedForAgent.set(kind, kept);
       }
 
-      if (decision !== APPROVAL_DECISION.DENY) return selected(options, OPTION_KIND.ALLOW_ONCE);
+      if (decision !== APPROVAL_DECISION.DENY) return selected(options, OPTION_CHOICE.ALLOW);
 
       return by === APPROVAL_BY.ABORTED || by === APPROVAL_BY.ENDED
-        ? CANCELED_OUTCOME
-        : selected(options, OPTION_KIND.REJECT_ONCE);
+        ? Effect.succeed(CANCELED_OUTCOME)
+        : selected(options, OPTION_CHOICE.REJECT);
     }),
   );
 }
@@ -1429,6 +1448,9 @@ const closeLaunch = Effect.fn("agent-runner/gemini/closeLaunch")(function* (
   const { state } = launch;
 
   if (state.kind === LAUNCH_STATE.PROMPT) {
+    // Note that we answer waiting asks before the cancel, because ACP has a client that
+    // cancels answer every pending permission request with its cancel outcome.
+    yield* denyWaiting(launch.approvals, APPROVAL_BY.ENDED);
     yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
     yield* promptAnswered(launch, state.prompt).pipe(
       Effect.timeoutOption(Duration.millis(RUNNER_CONTROL.ANSWER_MS)),

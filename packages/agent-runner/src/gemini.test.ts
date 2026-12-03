@@ -329,6 +329,51 @@ it.effect(
     }),
 );
 
+it.effect(
+  "in Full access, allows a request as ACP may send it: null fields and only the always kinds offered",
+  () =>
+    Effect.gen(function* () {
+      const nullFields = {
+        toolCallId: "5beca05f-0000-4000-8000-000000000002",
+        kind: "edit",
+        title: null,
+        locations: null,
+        rawInput: null,
+      };
+
+      const { agy, write, run } = yield* launch(
+        [
+          {
+            prompts: [
+              {
+                permissions: [
+                  {
+                    toolCall: nullFields,
+                    options: [
+                      { optionId: "always-allow", name: "Always allow", kind: "allow_always" },
+                      { optionId: "always-reject", name: "Always reject", kind: "reject_always" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        fakeService(),
+      );
+
+      yield* write({ ...CONFIG, permissionMode: PERMISSION_MODE.FULL_ACCESS });
+      yield* write(message("Edit the file.", LINE.FIRST));
+
+      assert.equal(yield* Fiber.join(run), RUNNER_END.TURN_ENDED);
+      const answers = (agy.spawned[0]?.received ?? []).filter((each) => each.method === undefined);
+      assert.deepEqual(
+        answers.map((each) => each.result),
+        [{ outcome: { outcome: "selected", optionId: "always-allow" } }],
+      );
+    }),
+);
+
 const QUOTA_REFUSAL =
   "⚠ agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED";
 
