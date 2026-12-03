@@ -11,6 +11,8 @@ const host: SQL<boolean> = sql<boolean>`${device.version} is not null`;
 
 const listening: SQL<boolean> = sql<boolean>`(${device.commandMode} is not null and ${device.commandsAwayAt} is null)`;
 
+const agentsPaused: SQL<boolean> = sql<boolean>`${device.agentsPausedAt} is not null`;
+
 const alwaysAllowedApps: SQL<readonly string[] | null> = sql<
   readonly string[] | null
 >`${device.alwaysAllowedApps}`;
@@ -35,6 +37,7 @@ export const machinesRead = bindLiveRead(MACHINES_READ, {
           computerUse: device.computerUse,
           alwaysAllowedApps,
           isDefault: isDefaultMachine,
+          agentsPaused,
         },
       },
       (selection) =>

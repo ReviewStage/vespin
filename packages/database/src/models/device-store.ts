@@ -76,6 +76,7 @@ const DeviceSchema = Schema.Struct({
   cursorSdk: Schema.NullOr(Schema.String),
   setup: Schema.NullOr(deviceSetupSchema),
   setupFailure: Schema.NullOr(Schema.String),
+  agentsPausedAt: Schema.NullOr(Schema.Date),
 });
 
 export type Device = typeof DeviceSchema.Type;
@@ -282,6 +283,7 @@ const findSeen = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(
@@ -316,6 +318,7 @@ const findNamed = SqlSchema.findAll({
           cursorSdk: device.cursorSdk,
           setup: device.setup,
           setupFailure: device.setupFailure,
+          agentsPausedAt: device.agentsPausedAt,
         })
         .from(device)
         .where(inArray(device.id, [...ids])),
@@ -488,6 +491,19 @@ const changeSettings = SqlSchema.findAll({
             isNotNull(device.commandMode),
           ),
         )
+        .returning(TXID_RETURNING),
+    ),
+});
+
+const writeAgentsPaused = SqlSchema.findAll({
+  Request: Schema.Struct({ ...DeviceKeySchema.fields, pausedAt: Schema.NullOr(Schema.Date) }),
+  Result: TxidRowSchema,
+  execute: ({ userId, id, pausedAt }) =>
+    Database.use((db) =>
+      db
+        .update(device)
+        .set({ agentsPausedAt: pausedAt })
+        .where(and(eq(device.id, id), eq(device.userId, userId), isNull(device.removedAt)))
         .returning(TXID_RETURNING),
     ),
 });
@@ -823,6 +839,20 @@ export interface MachineChange {
   readonly removeApp?: string | undefined;
   readonly addApp?: string | undefined;
   readonly makeDefault?: true | undefined;
+  readonly runsAgents?: boolean | undefined;
+}
+
+function changeAgentsPaused(
+  userId: string,
+  id: string,
+  runsAgents: boolean,
+): DeviceEffect<string | undefined> {
+  return Effect.flatMap(DateTime.nowAsDate, (now) =>
+    Effect.map(
+      writeAgentsPaused({ userId, id, pausedAt: runsAgents ? null : now }),
+      ([paused]) => paused?.txid,
+    ),
+  );
 }
 
 export function changeMachine(
@@ -830,6 +860,12 @@ export function changeMachine(
   id: string,
   change: MachineChange,
 ): DeviceEffect<string | undefined> {
+  const { runsAgents, ...settings } = change;
+
+  if (runsAgents !== undefined && Object.values(settings).every((each) => each === undefined)) {
+    return changeAgentsPaused(userId, id, runsAgents);
+  }
+
   const write = Effect.gen(function* () {
     const [changed] = yield* changeSettings({
       userId,
@@ -840,12 +876,16 @@ export function changeMachine(
       addApp: change.addApp,
     });
 
-    if (changed !== undefined && change.makeDefault === true) {
+    if (changed === undefined) return undefined;
+
+    if (change.makeDefault === true) {
       yield* clearDefault({ userId, id });
       yield* markDefault({ userId, id });
     }
 
-    return changed?.txid;
+    if (runsAgents !== undefined) yield* changeAgentsPaused(userId, id, runsAgents);
+
+    return changed.txid;
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
