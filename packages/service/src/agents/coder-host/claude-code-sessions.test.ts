@@ -27,7 +27,7 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
@@ -77,6 +77,7 @@ import {
   runnerTook,
   stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
+import { changedAgent } from "../agent-change.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import type { SandboxRunner } from "../machine/sandbox-checkout.js";
@@ -97,6 +98,7 @@ import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
 /** What every case runs over: the store, and sandboxes kept in memory. */
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
@@ -980,6 +982,53 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+      }),
+  );
+
+  it.effect(
+    "a message whose delivery was acknowledged for a launch on full access goes to a launch that asks once the agent asks before its runner reads",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        assert.equal(handed, TURN_HANDOVER.HANDED);
+        // The member asks for approvals once the delivery was acknowledged, before the runner reads.
+        const published: QueuedAgentTurn[] = [];
+
+        const queue: TurnQueueService = {
+          publish: (turn) => Effect.sync(() => void published.push(turn)),
+        };
+
+        yield* changedAgent(userId, agent, { permissionMode: AGENT_PERMISSION_MODE.ASK }).pipe(
+          Effect.provideService(TurnQueue, queue),
+        );
+        const first = api.commands[0];
+        assert.ok(first !== undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual(
+          published.map((turn) => turn.conversationId),
+          [agent.conversationId],
+        );
+
+        // The delivery the change published lets the runner go and hands the message to a launch that asks.
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+          "Fix the invitations.",
+        ]);
       }),
   );
 });

@@ -237,6 +237,7 @@ function launchOnAgentMode(launch: number) {
  * handed past it.
  */
 function reachesInStandingMode(launch: number) {
+  // Note that a mode change takes effect at the next service turn: what the service records as part of a RUNNING turn, a steer or a harness's deferred follow-up within it (Cursor's buffered pictures, Codex's deferred steer), runs on that turn's mode.
   return or(awaitsTurnIn([TURN_STATUS.RUNNING]), launchOnAgentMode(launch));
 }
 
