@@ -643,6 +643,13 @@ test("a batch's build is read as strictly as an event's, and is never a reason t
     }),
     {},
   );
+  // A tag's leading `v` and a zero-padded part are not the version a build reports.
+  for (const app_version of ["v0.18.0", "0.018.0"]) {
+    assert.deepEqual(
+      productEventBuildFromWire({ events: [], build: { app_version, packaged: true } }),
+      {},
+    );
+  }
   assert.deepEqual(
     productEventBuildFromWire({ events: [], build: { app_version: "0.18.0", packaged: "yes" } }),
     {},
