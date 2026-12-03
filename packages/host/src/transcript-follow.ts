@@ -811,7 +811,7 @@ export function transcriptDenied(rows: AppTranscript): boolean {
 }
 
 /** `held` with a page read into one of its gaps laid inside it (`withGapPage`), all else it holds as it stood. */
-export function transcriptGapPage(
+function transcriptGapPage(
   held: AppTranscript,
   gap: AppTranscriptGap,
   page: AgentOlderAnswer,
