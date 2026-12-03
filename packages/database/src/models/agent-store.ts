@@ -435,6 +435,13 @@ const AGENT_COLUMNS = {
  * Note that the lists read these, because they read every agent of every
  * listed task on every refresh, and the text columns are the bulk of a row.
  */
+/** What an agent was handed as its first message, read from its row as `agentBriefOf` reads it: its prompt, else the description, else nothing. */
+export const AGENT_BRIEF_OF_ROW = sql<AgentBrief>`case
+    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
+    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
+    else ${AGENT_BRIEF.BLANK}
+  end`;
+
 const AGENT_LINE_COLUMNS = {
   id: agentTable.id,
   userId: agentTable.userId,
@@ -450,11 +457,7 @@ const AGENT_LINE_COLUMNS = {
   model: agentTable.model,
   effort: agentTable.effort,
   contextWindow: agentTable.contextWindow,
-  brief: sql<AgentBrief>`case
-    when ${agentTable.prompt} is not null then ${AGENT_BRIEF.PROMPT}
-    when ${agentTable.descriptionSnapshot} is not null then ${AGENT_BRIEF.DESCRIPTION}
-    else ${AGENT_BRIEF.BLANK}
-  end`,
+  brief: AGENT_BRIEF_OF_ROW,
   repository: agentTable.repository,
   branch: agentTable.branch,
   startBranch: agentTable.startBranch,
