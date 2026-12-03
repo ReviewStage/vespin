@@ -181,7 +181,9 @@ interface OlderRuns {
  * stands it stops at the oldest run drawn, so a foot left near asks nothing
  * more until another run is drawn oldest. A page the host could not read
  * stops it there too, and says so (`failed`) until a retry reads it again,
- * so a foot left near does not ask a failing page over and over.
+ * so a foot left near does not ask a failing page over and over. Paging is
+ * Instant surfaces', so the failure row is too, and a page drawn without it
+ * says nothing, as before.
  */
 function useOlderRuns(
   automationId: string | undefined,

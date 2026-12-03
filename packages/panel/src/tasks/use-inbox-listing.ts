@@ -368,6 +368,7 @@ export function useInboxListing(tasks: TasksControl, narrowedTask?: string) {
     tasks.me,
     listsOlder && inbox.open && tasks.shown,
     instantAnywhere && holdsAnyItem(olderHeld),
+    instantAnywhere,
   );
 
   // The list's search, which narrows what it lists, never what it counts, and asks the service for what it finds past what the host holds.
