@@ -700,16 +700,9 @@ export const steerAgentWritten = /* @__PURE__ */ Effect.fn("web/steerAgent")(fun
 
     if (queued !== undefined) return queued;
 
-    // A Manager's first words wait while its workspace's drive is built, as a Start's first line does (`manager-first-boot.ts`).
-    // Note that the words are queued with the boot itself, so no line sent meanwhile goes ahead of them.
-    if (
-      (yield* Effect.fromResult(read.sessionId)) === undefined &&
-      (yield* (yield* ManagerFirstBoot).held(agentSessions, agent, {
-        userId,
-        ...queuedLineOf(steered),
-      }))
-    ) {
-      return { outcome: STEER_OUTCOME.QUEUED };
+    // A Manager's first words fill its workspace's drive past the answer, never waiting on it (`manager-first-boot.ts`).
+    if ((yield* Effect.fromResult(read.sessionId)) === undefined) {
+      yield* (yield* ManagerFirstBoot).driveFilled(agent);
     }
 
     // Note that a switch waiting on the turn under way is read off the routing row this send reads anyway, so a
