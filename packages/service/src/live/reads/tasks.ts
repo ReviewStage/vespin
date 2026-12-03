@@ -715,7 +715,11 @@ export const TASK_LIST_TABLES = [
 /**
  * The agents what moved names, by their own rows or the reader's pins, that
  * are another member's Chief of Staff: rows the reader never held, so none
- * is answered gone to it (`withheld`).
+ * is answered gone to it (`withheld`). Note that it never held one because
+ * an agent's part and the member it serves are fixed at its insert, which
+ * the database holds (`agent_role_fixed`), so no row it read ever becomes
+ * one; the readers of the two the conversion made in place before that are
+ * answered whole once (`WithheldHealedAt`).
  */
 function withheldAgents(userId: string, moved: SyncMoved) {
   const named = [
