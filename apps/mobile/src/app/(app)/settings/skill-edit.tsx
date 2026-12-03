@@ -34,8 +34,9 @@ import { readingWords } from "@repo/features/words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectWorkspaces } from "@repo/host/app-state-reads";
+import { selectWorkspaceExperiment, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldRead } from "@repo/host/held-read";
+import { EXPERIMENT } from "@repo/settings";
 import {
   ActionRow,
   BUZZ,
@@ -57,7 +58,7 @@ import {
 } from "@repo/ui-native";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
@@ -243,7 +244,9 @@ function EditSkill({
  * pasted SKILL.md fill every field. Preview in the bar draws the
  * instructions as Markdown. Whom it is for stands at the head where the
  * workspace is shared; Create, or Save, in the bar sends the form, buzzing
- * and going back to Skills, a refusal said under the instructions. Back
+ * and going back to Skills, a refusal said under the instructions; under
+ * Instant surfaces in the workspace it goes back as it is sent, the host
+ * drawing the skill, and a refusal is said in the failure notice. Back
  * asks first while the form holds words.
  */
 function SkillForms({
@@ -276,6 +279,14 @@ function SkillForms({
   const out = useRef(false);
   // Whether the page still stands, since a write that lands after it was left must not go back from the screen in front.
   const standing = useRef(true);
+
+  const experimentSelect = useMemo(
+    () => selectWorkspaceExperiment(workspace.id, EXPERIMENT.INSTANT_SURFACES),
+    [workspace.id],
+  );
+
+  // Whether the host draws the skill at once, as Instant surfaces in the workspace asks, so the page goes back as it is sent.
+  const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
 
   useEffect(() => {
     standing.current = true;
@@ -345,6 +356,8 @@ function SkillForms({
     const sent = sentForm(form);
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
+    // Whether the page goes back as the write is sent, so nothing its answer brings is said on it or closes it again.
+    const goneAtOnce = instant;
 
     void write(
       () =>
@@ -352,10 +365,15 @@ function SkillForms({
           ? acts[ACT_KIND.INSTALLED_SKILLS_CREATE]({ workspaceId: workspace.id, scope, form: sent })
           : acts[ACT_KIND.INSTALLED_SKILLS_UPDATE]({ skillId: editing.summary.id, form: sent }),
       {
-        refused: (answer) => ("failure" in answer ? failureLine(answer) : undefined),
+        // Note that a refusal after the page went back is said in the failure notice in the app's own words, never the skill's.
+        refused: (answer) =>
+          "failure" in answer
+            ? failureLine(goneAtOnce ? { failure: answer.failure } : answer)
+            : undefined,
         unanswered: failureLine(UNANSWERED),
-        // Note that a refusal says why under the instructions, as the panel's form says it, so Preview gives way to the form that says it.
+        // Note that a refusal says why under the instructions, as the panel's form says it, so Preview gives way to the form that says it; once the page went back, the failure notice says it.
         inPlace: (refusal) => {
+          if (goneAtOnce || !standing.current) return false;
           setNote(refusal);
           setPreviewing(false);
         },
@@ -364,7 +382,7 @@ function SkillForms({
     ).then((went) => {
       out.current = false;
 
-      if (!standing.current) return;
+      if (goneAtOnce || !standing.current) return;
 
       if (!went) {
         setSending(false);
@@ -375,6 +393,12 @@ function SkillForms({
       kept.release();
       close();
     });
+
+    // Note that under Instant surfaces the host draws the skill at once, so the page goes back as Create or Save is pressed rather than once the service answers.
+    if (goneAtOnce) {
+      kept.release();
+      close();
+    }
   };
 
   // The words under the source box: a draft's wait or failure, else the scripts a draft left out, then that the fields may be filled by hand.

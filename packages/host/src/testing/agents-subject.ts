@@ -1587,7 +1587,11 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
-      instant: () => options.instant === true,
+      instant: (workspaceId) =>
+        workspaceId === undefined || options.instantIn === undefined
+          ? options.instant === true
+          : options.instantIn(workspaceId),
+      member: () => ({ userId: accountId() ?? "user-dana", name: "Dana" }),
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),

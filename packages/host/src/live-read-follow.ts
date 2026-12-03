@@ -47,6 +47,25 @@ export interface LiveReadUnanswered {
   readonly cause?: FailureFacts;
 }
 
+/**
+ * `rows` with only the first row of each id, as the pool shows them: a read's
+ * own rows before those a write made. Note that a row made under a minted key
+ * stands as the service's row once it answers, so it names the id the read
+ * carries too until the write stands down, and is drawn once.
+ */
+export function firstOfEachId<Row extends { readonly id: string }>(
+  rows: readonly Row[],
+): readonly Row[] {
+  const seen = new Set<string>();
+
+  return rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+
+    return true;
+  });
+}
+
 /** One live read as `followLiveRead` follows it. */
 export interface LiveReadFollow<Part extends string, Row extends object, Answer, Drawn> {
   /** The read sealed, its rows inline at the poll address where it polls, held past `after` where it names one; signed out (`LIVE_SIGNED_OUT`) where the session is not the account it is followed for. */

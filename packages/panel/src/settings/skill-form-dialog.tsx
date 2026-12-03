@@ -62,12 +62,18 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { askAct } from "../act.js";
+import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { failureShown, refusedShown, unreadShown } from "../failure-report.js";
 import { MarkdownMessage } from "../markdown-message.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
+import {
+  DRAWN_AT_ONCE,
+  rejectedWith,
+  useInstantWorkspaceWrites,
+  useRefusalToast,
+} from "./instant-writes.js";
 import { replayMaskedError } from "./marks.js";
 
 /**
@@ -83,7 +89,9 @@ import { replayMaskedError } from "./marks.js";
  * says so where it left a skill's scripts out. Pasting a `SKILL.md` into
  * the empty Instructions fills every field at once. Instructions read as written or drawn, Edit and
  * Preview. Create or Save waits for a name by the rule and some
- * instructions, and a refusal is said under the instructions in words.
+ * instructions, and a refusal is said under the instructions in words;
+ * under Instant surfaces in the workspace the card goes at once, the host
+ * drawing the skill, and a refusal is said in a toast.
  */
 
 /** Whether the instructions are being written or read as drawn. */
@@ -295,6 +303,9 @@ export function SkillFormDialog({
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
   );
 
+  const instant = useInstantWorkspaceWrites(workspace.id);
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.SKILL_ADD);
+
   const nameField = useRef<HTMLInputElement | null>(null);
   const scopes = installScopes(workspace);
 
@@ -367,6 +378,28 @@ export function SkillFormDialog({
     const sent = sentForm(form);
     // Note that a draft standing as the write goes is let go, so nothing it lands can change the form under what was sent.
     setDrafting(undefined);
+
+    // Note that under Instant surfaces the host draws the skill at once, so the card goes as Create or Save is pressed, and a refusal, the skill taken back, is said in a toast in the app's own words, never the skill's.
+    if (instant) {
+      onClose();
+      void (
+        editing === undefined
+          ? sendCreate({ workspaceId: workspace.id, scope, form: sent })
+          : sendUpdate({ skillId: editing.id, form: sent })
+      )
+        .then(
+          (answer) => {
+            if ("failure" in answer) return rejectedWith(failureLine({ failure: answer.failure }));
+            onWritten(answer.skill);
+
+            return DRAWN_AT_ONCE;
+          },
+          (cause: unknown) => rejectedWith(actFailureWords(cause)),
+        )
+        .then(refusalToast);
+
+      return;
+    }
 
     void writing.run(() =>
       (editing === undefined

@@ -17,14 +17,16 @@ import {
   type EntityPool,
   type FieldChange,
   fieldKind,
+  type Refused,
   ROW_GONE,
   type WriteDeclaration,
+  type Written,
 } from "@repo/sync";
-import { Data, Effect, Schema, type Scope } from "effect";
+import { Data, Effect, Equal, Schema, type Scope } from "effect";
 import { type AppMemories, memoriesHolder, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
-import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
+import { firstOfEachId, followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
 /**
  * memory-follow.ts -- each workspace's memories the windows hold, followed over the service's held poll into the sync engine's pool by their ids, told whole on their app-state slice, and a forget drawn gone over them the moment it is asked.
@@ -45,7 +47,10 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * correction (`memorySave` naming the memory it replaces) draws its new
  * words over the memory at once and takes the memory the service answered
  * in its place, since a keep answers no transaction; a new memory draws
- * once the read carries it. A read of a workspace the account is no member
+ * once the read carries it, but under Instant surfaces, where it is drawn at
+ * once on its own read under a key the host mints and stands as the memory
+ * the service answered until the read carries it (`memoryDrawn`). A read of
+ * a workspace the account is no member
  * of is told unanswered and ends. Each workspace's own memories last read
  * are kept on the account's disk (`held-kept.ts`), so Settings › Memory
  * draws them at once on a launch while the read asks for what changed.
@@ -78,7 +83,17 @@ export interface MemoriesFollowDependencies {
   readonly tell: (held: AppMemories) => void;
   /** Where the account keeps each workspace's own memories last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
+  /** The new memories being drawn at once, whose read adopts each; none draws none. */
+  readonly made?: MemoriesMade | undefined;
 }
+
+/**
+ * Each new memory drawn at once and not yet sent, by the key minted for it,
+ * and whose memories it is among. Note that a memory's row names no
+ * workspace, so its read is told here which row it adopts as the save is
+ * drawn, and the entry goes as the save is sent.
+ */
+export type MemoriesMade = Map<string, MemoriesKey>;
 
 /** How many workspaces keep their memories across a launch, the oldest kept let go first. */
 const KEPT_MEMORIES = 10;
@@ -139,7 +154,8 @@ export function heldMemories(
           kind: MEMORY,
           // Note that a workspace the account is no member of is followed no longer.
           endsFollow: (failure) => failure === AGENT_CALL_FAILURE.NOT_FOUND,
-          draw: memoriesOfLiveRows,
+          draw: (rows) => memoriesOfLiveRows(firstOfEachId(rows)),
+          adopts: (row) => Equal.equals(dependencies.made?.get(row.id), key),
         },
         answers,
       );
@@ -174,6 +190,77 @@ export function memoryForget(
   };
 }
 
+/** A memory a member keeps, as it is drawn before the service answers: under `id`, a key minted for it, kept by `keeper`, at `now`. */
+export function memoryDrawn(
+  save: MemorySaveParams,
+  id: string,
+  keeper: { readonly userId: string; readonly name: string } | undefined,
+  now: number,
+): MemoryLiveRow {
+  return {
+    id,
+    text: save.text,
+    keeperId: keeper?.userId ?? null,
+    keeperName: keeper?.name ?? null,
+    forgettable: true,
+    createdAt: now,
+    updatedAt: now,
+    sourceAgentId: null,
+    sourceMessageId: null,
+    sourceTaskId: null,
+    sourceTaskName: null,
+    recalls30d: 0,
+    lastRecalledAt: null,
+  };
+}
+
+/** A memory's row as the service's answer says it stands. */
+function memoryRowOf(memory: MemorySummary): MemoryLiveRow {
+  const { source, managerSource } = memory;
+
+  return {
+    id: memory.id,
+    text: memory.text,
+    keeperId: memory.keptBy?.userId ?? null,
+    keeperName: memory.keptBy?.name ?? null,
+    forgettable: memory.forgettable,
+    createdAt: memory.createdAt,
+    updatedAt: memory.updatedAt,
+    sourceAgentId: source?.agentId ?? managerSource?.agentId ?? null,
+    sourceMessageId: source?.messageId ?? managerSource?.messageId ?? null,
+    sourceTaskId: source?.taskId ?? null,
+    sourceTaskName: source?.taskName ?? null,
+    ...(managerSource === undefined ? undefined : { sourceManagerName: managerSource.name }),
+    recalls30d: memory.recalls30d,
+    lastRecalledAt: memory.lastRecalledAt,
+  };
+}
+
+/** A memory saved, and the row a new one is drawn as at once, where it is. */
+export interface MemorySave {
+  readonly save: MemorySaveParams;
+  readonly drawn: MemoryLiveRow | undefined;
+}
+
+/** A memory the service kept, laid under its own id on the read the drawn one stood on, until that read carries it. */
+const MEMORY_MADE: WriteDeclaration<
+  MemoryLiveRow,
+  FieldChange<MemoryLiveRow>,
+  MemoryLiveRow,
+  void
+> = {
+  kind: MEMORY,
+  keys: (row) => [row.id],
+  change: (row) => ({ made: row }),
+  send: () => Effect.succeed({ answer: undefined, txid: undefined }),
+};
+
+/** Where a new memory is drawn at once: the pool, and the memories being drawn, whose read adopts each. */
+export interface MemoryDrawing {
+  readonly pool: EntityPool;
+  readonly made: MemoriesMade;
+}
+
 /**
  * A memory kept in the reader's own words, or corrected in place where it
  * names the memory it `replaces`, sent as `send` asks. Note that a
@@ -181,36 +268,79 @@ export function memoryForget(
  * service answered is taken in the read's place, because a keep answers no
  * transaction for the read to carry; a refusal puts the old words back. A
  * new memory changes no row the read holds, so it draws as the read carries
- * it.
+ * it, but where it is `drawn`: made at once under its minted key on the read
+ * `drawing` names, standing as the memory the service answered, drawn once
+ * beside the read's own (`firstOfEachId`), until that memory is laid under
+ * its own id, and taken back on a refusal.
  */
 export function memorySave(
   send: (save: MemorySaveParams) => Effect.Effect<MemorySaveAnswerView>,
-): WriteDeclaration<
-  MemoryLiveRow,
-  FieldChange<MemoryLiveRow>,
-  MemorySaveParams,
-  MemorySaveAnswerView
-> {
+  drawing?: MemoryDrawing,
+): WriteDeclaration<MemoryLiveRow, FieldChange<MemoryLiveRow>, MemorySave, MemorySaveAnswerView> {
+  /** The memory the service kept laid under its own id on the read `place` names. */
+  const landed = (row: MemoryLiveRow, place: MemoriesKey | undefined) =>
+    drawing === undefined || place === undefined
+      ? Effect.void
+      : Effect.suspend(() => {
+          drawing.made.set(row.id, place);
+
+          return Effect.ensuring(
+            drawing.pool.write(MEMORY_MADE, row),
+            Effect.sync(() => drawing.made.delete(row.id)),
+          );
+        });
+
   return {
     kind: MEMORY,
-    keys: (save) => (save.replaces === undefined ? [] : [save.replaces]),
-    change: (save) => () => ({ text: save.text }),
-    send: (save) =>
-      Effect.map(send(save), (answer) => {
-        if (!("memory" in answer)) return { refused: answer };
-        const { memory } = answer;
+    keys: ({ save, drawn }) =>
+      save.replaces !== undefined ? [save.replaces] : drawn === undefined ? [] : [drawn.id],
+    change: ({ save, drawn }) =>
+      save.replaces === undefined && drawn !== undefined
+        ? { made: drawn }
+        : () => ({ text: save.text }),
+    send: ({ save, drawn }) =>
+      Effect.suspend(() => {
+        const place = drawn === undefined ? undefined : drawing?.made.get(drawn.id);
 
-        return {
-          answer,
-          txid: undefined,
-          taken: () => ({
-            text: memory.text,
-            keeperId: memory.keptBy?.userId ?? null,
-            keeperName: memory.keptBy?.name ?? null,
-            forgettable: memory.forgettable,
-            updatedAt: memory.updatedAt,
-          }),
-        };
+        // Note that the read adopted the drawn memory as it was drawn, so it is told of it no longer.
+        if (drawn !== undefined) drawing?.made.delete(drawn.id);
+
+        return Effect.flatMap(
+          send(save),
+          (
+            answer,
+          ): Effect.Effect<
+            | Written<FieldChange<MemoryLiveRow>, MemorySaveAnswerView>
+            | Refused<MemorySaveAnswerView>
+          > => {
+            if (!("memory" in answer)) return Effect.succeed({ refused: answer });
+            const { memory } = answer;
+
+            if (save.replaces === undefined && drawn !== undefined) {
+              const row = memoryRowOf(memory);
+
+              return Effect.map(Effect.cached(landed(row, place)), (carried) => ({
+                answer,
+                txid: undefined,
+                standsAs: { made: row },
+                taken: () => ({}),
+                carried,
+              }));
+            }
+
+            return Effect.succeed({
+              answer,
+              txid: undefined,
+              taken: () => ({
+                text: memory.text,
+                keeperId: memory.keptBy?.userId ?? null,
+                keeperName: memory.keptBy?.name ?? null,
+                forgettable: memory.forgettable,
+                updatedAt: memory.updatedAt,
+              }),
+            });
+          },
+        );
       }),
   };
 }
