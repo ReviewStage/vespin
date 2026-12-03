@@ -76,7 +76,7 @@ function drawnWords(control: TaskInboxControl): string[] {
   ];
 }
 
-test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
+async function answeredReply() {
   const reads = handHostReads({ items: feedOf(ITEM) });
   const sent: AgentInboxMessageParams[] = [];
   const answers: ((answer: AgentInboxMessagedView) => void)[] = [];
@@ -137,6 +137,12 @@ test("a reply the service took stays on its thread, once, while the account's fe
   await settle();
   assert.deepEqual(drawn().at(-1), WORDS, "the reply stands as the service answered it");
 
+  return { reads, drawn, landed };
+}
+
+test("a reply the service took stays on its thread, once, while the account's feed moves before it holds the reply, as the feed's card reads it", async () => {
+  const { reads, drawn, landed } = await answeredReply();
+
   act(() => reads.deliverItems(feedOf({ ...ITEM, updatedAt: 5_000, unread: false })));
   await settle();
   assert.deepEqual(
@@ -152,4 +158,31 @@ test("a reply the service took stays on its thread, once, while the account's fe
     [ITEM.thread?.[0]?.text, WORDS],
     "once the feed holds it, it stands once",
   );
+});
+
+test("a reply the service took is not drawn again on its item once the item left the feed and came back with its thread past the reply", async () => {
+  const { reads, drawn } = await answeredReply();
+  const other: InboxItem = { ...ITEM, id: "a1b2c3d4-0000-4000-8000-000000000002", key: "0002" };
+
+  act(() => reads.deliverItems({ rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK]: [other] } } }));
+  await settle();
+
+  const later = "The alert now fires at 90%.";
+
+  const back: InboxItem = {
+    ...ITEM,
+    updatedAt: 9_000,
+    thread: [
+      {
+        id: "f2b2c3d4-0000-4000-8000-000000000002",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: later,
+        createdAt: 9_000,
+      },
+    ],
+  };
+
+  act(() => reads.deliverItems(feedOf(back)));
+  await settle();
+  assert.deepEqual(drawn(), [later], "the item stands as the feed carries it");
 });

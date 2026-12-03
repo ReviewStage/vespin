@@ -502,6 +502,7 @@ export function useHeldTaskInbox(input: {
 
   useEffect(() => {
     if (pushed === undefined) {
+      landed.current.clear();
       setHeld((was) => (was.drawn ? fresh(was.taskId, was.agentId, undefined) : was));
 
       return;
