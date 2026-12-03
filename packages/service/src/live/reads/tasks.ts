@@ -968,6 +968,7 @@ function taskNamedWith(query: string): SQL {
 function taskNumberedBy(query: string): SQL {
   const words = wordsOf(query);
   const [only] = words;
+
   // Note that the prefix is read off the workspace's name, so the number alone is matched and the key's prefix ranked by the window.
   const number =
     words.length === 1 && only !== undefined ? typedTaskKeyOf(only)?.number : undefined;
