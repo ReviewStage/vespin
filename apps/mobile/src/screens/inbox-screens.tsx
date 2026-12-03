@@ -272,7 +272,9 @@ const INBOX_TITLE = "Activity";
 
 const READING_ACTIVITY = `${readingWords("your activity")}…`;
 
-const READING_THREAD = `${readingWords("the thread")}…`;
+const READING_THREAD = "Reading the thread";
+
+const notHeld = (): undefined => undefined;
 
 const ACTIVITY_NOT_READ = "Activity could not be read.";
 
@@ -2269,7 +2271,12 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
   const { page } = useManagerThreads(message !== undefined);
   const apart = useReadsThreadsApart();
   const agentId = item?.agentId ?? "";
-  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  const chatSelect = useMemo(
+    () => (apart ? selectManagerChat(agentId) : notHeld),
+    [apart, agentId],
+  );
+
   const chatHeld = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows?.messages;
 
   const listed =
