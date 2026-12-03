@@ -110,7 +110,8 @@ export function AgentBootLine({
     case BOOT_LINE.BUILDING:
       return <WorkingLine startedAt={line.since} words={BOOT_WORDS.PREPARING} />;
     case BOOT_LINE.HANDING_OFF:
-      return <WorkingLine startedAt={undefined} words={BOOT_WORDS.PREPARING} />;
+      // Note that the hand-off says what the start said, "Preparing…" in the cloud and the Mac's own name on a Mac.
+      return <WorkingLine startedAt={undefined} {...startingSaid(machine, host)} />;
     case BOOT_LINE.READY:
       return <ReadyLine byReader={line.byReader} />;
     case BOOT_LINE.FAILED:
