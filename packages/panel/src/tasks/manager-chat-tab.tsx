@@ -1517,11 +1517,6 @@ export function ManagerChatTab({
     data: olderAnswer,
   } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_OLDER));
 
-  // Note that a page the service refused comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`).
-  const olderFailed =
-    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
-    OLDER_READ.FAILED;
-
   const queue = useAgentQueue(agent.id, transcript.queue);
   const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
@@ -1554,6 +1549,14 @@ export function ManagerChatTab({
       : endLineParts(standing.status, standing.failure, starter, continuable, transcript.hostLost);
 
   const before = chat?.before;
+
+  // Note that a page the service refused comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`), but only while the chat still begins where it was asked, since Retry reads the page below the cursor now.
+  const olderFailed =
+    olderAsked?.agentId === agent.id &&
+    olderAsked.before === before &&
+    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
+      OLDER_READ.FAILED;
+
   /** Reads the page before the oldest message read, as the reader nears the top or presses Retry. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
   // Note that the page before a cursor is read once, as the reader nears the top: an ask for it out,
