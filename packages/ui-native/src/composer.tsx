@@ -928,7 +928,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   // Note that a send the composer's holder took says so to the dock the composer stands in, so its content, such as a thread, brings the reader to its newest row, where the reply lands; one it refused, as an answer that does not read, moves nothing.
   const saySent = useSaySent();
 
-  const takeSend =
+  const send =
     onSend === undefined
       ? undefined
       : () =>
@@ -940,18 +940,11 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
             return went;
           });
 
-  const send =
-    takeSend === undefined
-      ? undefined
-      : () => {
-          void takeSend();
-        };
-
   // Note that a send asked from apart from the field goes through the same take as Send's, so words it hands back refused are read as the field's own rather than as a paste (`shown`); the press is kept as this render drew it, and run once each time the count moves.
-  const asked = useRef(takeSend);
+  const asked = useRef(send);
   const settled = useRef(props.onAskSettled);
   useEffect(() => {
-    asked.current = takeSend;
+    asked.current = send;
     settled.current = props.onAskSettled;
   });
   // Note that the count it stood at as the field first drew is taken as heard, so a field drawn anew never sends again for a press already answered.
@@ -1026,8 +1019,8 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
         />
       ) : (
         <SaveButton
-          onSave={() => void takeFor(onSave)}
-          onSteer={onSteer === undefined ? undefined : () => void takeFor(onSteer)}
+          onSave={() => takeFor(onSave)}
+          onSteer={onSteer === undefined ? undefined : () => takeFor(onSteer)}
         />
       ),
   };
