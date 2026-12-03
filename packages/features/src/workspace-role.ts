@@ -9,9 +9,28 @@ import {
   type WorkspaceRole,
 } from "./workspace-wire.js";
 
+/** The roles that manage a workspace's members and GitHub organization: an owner or an admin, on every client and in the service. */
+export const MANAGING_ROLES: readonly WorkspaceRole[] = [
+  WORKSPACE_ROLE.OWNER,
+  WORKSPACE_ROLE.ADMIN,
+];
+
+/** Whether a member of this role manages the workspace. */
+export function managesAs(role: WorkspaceRole): boolean {
+  return MANAGING_ROLES.includes(role);
+}
+
 /** Whether the account's role lets it manage the workspace's members and GitHub organization. */
 export function managesWorkspace(workspace: Workspace): boolean {
-  return workspace.role === WORKSPACE_ROLE.OWNER || workspace.role === WORKSPACE_ROLE.ADMIN;
+  return managesAs(workspace.role);
+}
+
+/** Whether the reader may take an automation over: its creator left the workspace, and the reader manages it. */
+export function takesOverAutomation(
+  creatorLeft: boolean,
+  workspace: Workspace | undefined,
+): boolean {
+  return creatorLeft && workspace !== undefined && managesWorkspace(workspace);
 }
 
 /** A member's role in their workspace, in the words a row and a card say it, on every client. */
@@ -22,7 +41,7 @@ export const WORKSPACE_ROLE_WORDS = {
 } as const satisfies Record<WorkspaceRole, string>;
 
 /** Whether the reader's role removes a member of `role`, as the service holds it. */
-function removesMember(reader: WorkspaceRole, role: WorkspaceRole): boolean {
+export function removesMember(reader: WorkspaceRole, role: WorkspaceRole): boolean {
   if (reader === WORKSPACE_ROLE.OWNER) return role !== WORKSPACE_ROLE.OWNER;
 
   return reader === WORKSPACE_ROLE.ADMIN && role === WORKSPACE_ROLE.MEMBER;
