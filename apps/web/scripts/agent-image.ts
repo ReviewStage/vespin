@@ -1,25 +1,3 @@
-/**
- * agent-image.ts -- the image every cloud agent's sandbox boots from: its build context, and the tag a digest of that context names it by.
- *
- * The context is `agent-image/` as committed, the Dockerfile and tmux's
- * settings, with what the build writes beside them: the runner's unit
- * (`@repo/agent-runner/pins`'s `RUNNER_UNIT`), every file of it as
- * `@repo/agent-runner`'s own build leaves them, in a folder of its own, and
- * the agent's recording pointer (`recording-cursor.ts`). Its tag is a digest of every file in it, so
- * the image changes exactly when what goes into it does, and a deploy that
- * changes none of it boots the image the one before it did.
- *
- * CI stages the context and pushes the image under that tag
- * (`.github/workflows/ci.yml`'s `agent-image` job), and the web build computes
- * the same reference and ships it beside each function that opens a sandbox
- * (`bundle-functions.ts`), so a deploy names the image its own commit built.
- * Beside it goes the unit itself, in its folder, which each launch installs
- * whole in the sandbox (`@repo/service/agents/coder-host/agent-image`).
- *
- * Run as `tsx scripts/agent-image.ts <directory>`, it writes the context into
- * the directory and prints the tag.
- */
-
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
@@ -34,29 +12,24 @@ import {
 
 const WEB = join(import.meta.dirname, "..");
 
-/** Where the context's files come from: the committed folder, and the runner's unit as its build leaves it. */
 const SOURCE = {
   DIRECTORY: join(WEB, "agent-image"),
   COMMITTED: ["Dockerfile", "tmux.conf"],
   RUNNER_DIST: join(WEB, "..", "..", "packages", "agent-runner", "dist"),
 } as const;
 
-/** Each file of the runner's unit by its name in the context: in the unit's folder. */
 const RUNNER_FILES = Object.values(RUNNER_UNIT).map((name) => ({
   name,
   inContext: posix.join(AGENT_RUNNER_FOLDER, name),
 }));
 
-/** How many hex digits of the context's digest the tag keeps. */
 const TAG_DIGITS = 24;
 
-/** One file of the context: its name in the folder the Dockerfile builds from, and its bytes. */
 export interface ContextFile {
   readonly name: string;
   readonly contents: Uint8Array;
 }
 
-/** The context's files, by name, in the order the digest reads them; a build without every file of the runner's unit fails here. */
 export async function agentImageContext(): Promise<readonly ContextFile[]> {
   const runner = await Promise.all(
     RUNNER_FILES.map(async ({ name, inContext }) => {
@@ -86,7 +59,6 @@ export async function agentImageContext(): Promise<readonly ContextFile[]> {
   ];
 }
 
-/** The context's tag: a digest of each file's name and bytes, every field ended by a NUL so none runs into the next. */
 function agentImageTag(context: readonly ContextFile[]): string {
   const digest = createHash("sha256");
 
@@ -96,11 +68,6 @@ function agentImageTag(context: readonly ContextFile[]): string {
   return digest.digest("hex").slice(0, TAG_DIGITS);
 }
 
-/**
- * The files each function that opens a sandbox ships: the image as a deploy
- * names it to Vercel, its repository in the project's registry and its tag;
- * and the runner's unit, in its folder.
- */
 export function shippedBesideFunctions(context: readonly ContextFile[]): readonly ContextFile[] {
   const runner = RUNNER_FILES.map(({ inContext }) => {
     const file = context.find((each) => each.name === inContext);
@@ -119,7 +86,6 @@ export function shippedBesideFunctions(context: readonly ContextFile[]): readonl
   ];
 }
 
-/** Writes the context into the directory given, and answers its tag. */
 async function stageAgentImage(directory: string): Promise<string> {
   const context = await agentImageContext();
   await Promise.all(

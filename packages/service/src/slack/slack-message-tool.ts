@@ -1,37 +1,3 @@
-/**
- * slack-message-tool.ts -- `send_slack_message`: one message a coding agent sends as the Slack bot, in its own Slack thread, a channel the bot is in, or a member's DM.
- *
- * With no place named, the message goes to the agent's current thread
- * (`currentSlackThread`), the one a Slack thread speaks for it in; a
- * `channel` posts there, at its top level or under `thread`; a `member`
- * DMs that member of the workspace (`SlackBot.dm`), or replies under
- * `thread` in that DM. Every call is reached through `slack-reach.ts`:
- * the agent's own workspace's team, and a channel the bot is in.
- *
- * A Manager's message shows its own name and face in the bot's place
- * (`slack-sender.ts`). Each message is a `markdown` block, which Slack draws
- * as standard Markdown; a workspace member's mention in it becomes a real Slack
- * mention where their Slack id is known, and their name otherwise. The
- * pictures, recordings, and sound clips it names by their paths in the
- * agent's sandbox are read through the door `show_media` reads by, each
- * sniffed for what it is and held to a video's bound, and refused with the
- * message unsent where one is not; once it is posted they are shared as
- * files under it (`SlackWorkspaceBot.upload`). A DM to a member who turned
- * their Slack notifications off (`slackNotificationsOn`) is refused. The
- * answer names where it landed: the channel, the message's timestamp, the
- * thread's, and its link, so the agent can reply or react to it later.
- *
- * The thread the message stands in, its own where it stands at the top
- * level, is then kept as one that speaks for the agent
- * (`SLACK_THREAD_ORIGIN.AGENT_POST`), so a reply there reaches it rather
- * than starting a new agent; a thread already kept for an agent stays
- * that agent's. It is no current thread of the agent's until a member
- * writes in it. Nothing else posts to Slack for the agent: no thread of
- * its inbox and no picture it showed, and a thread hears of its turn only
- * that it failed, was stopped, or hit its plan's usage limit
- * (`slack-agent-starts.ts`'s `postTurnToSlack`).
- */
-
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
@@ -67,16 +33,12 @@ import { slackClipped, slackMarkdownBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach, slackAsker } from "./slack-reach.js";
 import { slackSenderOf } from "./slack-sender.js";
 
-/** The most characters one message may spell. */
 const SLACK_MESSAGE_CHARS = 4_000;
 
-/** The most characters of a message the notification's plain text says; the block holds the rest. */
 const NOTIFICATION_CHARS = 2_500;
 
-/** The most files one message may share. */
 const SLACK_MESSAGE_FILES = 10;
 
-/** Why a message was not sent, in words the model can act on. */
 const SLACK_MESSAGE_REFUSAL = {
   UNREADABLE: `Not sent: pass text, one short message of at most ${SLACK_MESSAGE_CHARS} characters, at most one of channel and member, and at most ${SLACK_MESSAGE_FILES} files.`,
   NOTIFICATIONS_OFF:
@@ -88,7 +50,6 @@ const SLACK_MESSAGE_REFUSAL = {
   NOT_AGENT: "Not sent: only a coding agent sends a Slack message.",
 } as const;
 
-/** Why a file was not shared, and the message with it not sent; each is followed by the path. */
 const SLACK_FILE_REFUSAL = {
   NO_FILE: "Not sent: no such file in your sandbox:",
   NOT_IMAGE:
@@ -97,7 +58,6 @@ const SLACK_FILE_REFUSAL = {
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
 
-/** How an agent behaves in Slack, which every Slack tool's description carries, so every agent sees it. */
 export const SLACK_MANNERS =
   "Talk in Slack like a coworker, not a report: casual, plain words, the answer first. Most " +
   "replies are one or two short messages of a sentence or two each, one call per message, and " +
@@ -148,7 +108,6 @@ type SendSlackMessageInput = typeof SEND_SLACK_MESSAGE_INPUT.Type;
 
 const readInput = Schema.decodeUnknownResult(SEND_SLACK_MESSAGE_INPUT);
 
-/** `send_slack_message` as a coding agent is offered it: its name, its words, and its input. */
 export const SEND_SLACK_MESSAGE_TOOL = {
   name: AGENT_TOOL.SEND_SLACK_MESSAGE,
   description:
@@ -166,18 +125,12 @@ export const SEND_SLACK_MESSAGE_TOOL = {
   inputSchema: SEND_SLACK_MESSAGE_INPUT,
 } as const;
 
-/** The member's account id an agent named, by their mention link or the id alone. */
 function namedMember(named: string): string {
   const mention = memberMentionOf(named);
 
   return mention?.kind === MENTION_KIND.PERSON ? mention.userId : named;
 }
 
-/**
- * The words with each workspace member's mention link written as Slack's
- * own mention where their Slack id is known, and as their name otherwise;
- * every other link left for the block to write.
- */
 const withSlackMentions = Effect.fn("web/slackMentions")(function* (
   reach: SlackReach,
   text: string,
@@ -206,7 +159,6 @@ const withSlackMentions = Effect.fn("web/slackMentions")(function* (
   return out + text.slice(at);
 });
 
-/** The message posted where the input names, through the reach; the refusal's words where it may not go there or Slack did not take it. */
 const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   reach: SlackReach,
   input: SendSlackMessageInput,
@@ -223,7 +175,6 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
   let posted: Option.Option<SlackMessage>;
   let threadTs = input.thread;
-  // Note that the thread is kept for the member a DM went to, and for whoever the agent acts for anywhere else.
   let keptFor: string;
 
   if (input.member !== undefined) {
@@ -250,7 +201,6 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
 
     if (Result.isFailure(channel)) return Result.fail<string>(channel.failure);
 
-    // Note that naming no place at all replies in the agent's own thread.
     if (input.channel === undefined) threadTs ??= current?.threadTs;
 
     posted =
@@ -264,7 +214,6 @@ const postedMessage = Effect.fn("web/slackAgentPost")(function* (
   return Result.succeed({ message: posted.value, threadTs, keptFor });
 });
 
-/** The files the input names, read from the sandbox in its order, or the refusal's words naming the first that is not one to share. */
 const sharedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,
   paths: readonly string[],
@@ -287,7 +236,6 @@ const sharedFiles = Effect.fn("web/slackAgentFiles")(function* (
   return Result.succeed(uploads);
 });
 
-/** One call of `send_slack_message`: the message posted where the input names, refused with why where it may not go there or Slack did not take it. */
 export function runSendSlackMessage(
   call: AgentReadCall,
   input: UnparsedWireValue,
@@ -313,7 +261,6 @@ export function runSendSlackMessage(
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
-      // A file refused is said before anything is posted, so the agent mends the call whole.
       const files = yield* sharedFiles(sandbox, read.success.files ?? []);
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
@@ -323,7 +270,6 @@ export function runSendSlackMessage(
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);
       const { message, threadTs, keptFor } = posted.success;
       const thread = threadTs ?? message.ts;
-      // Note that the thread is kept before its files are sent, so a reply while they upload reaches the agent.
       yield* recordSlackAgentThread({
         organizationId: agent.organizationId,
         channelId: message.channel,

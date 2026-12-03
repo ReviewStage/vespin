@@ -1,21 +1,9 @@
-# portrait-detail.yaml -- an upright iPad's places, as Mail and Notes stand theirs: the page alone at the window's width, its list brought over it as the system's overlay, out of reach under it, as a place opens on an empty page; a task's agent and its pull request pushed on the Tasks tab's own stack over the whole window, each under the stack's bar with its Back, and Back returning to the task still picked; that task's page, drawn upright, turned wide at its column's width; a search's result opened upright; and DMs' conversations over its empty page, coming back over it as Back leaves a conversation; skipped on a compact window, which stands no list beside its detail.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-# Note that each wait for the screen to settle is capped at five seconds,
-# because the agent's page draws its turn still running, whose mark never
-# stops moving, so an uncapped wait always ran to Maestro's fifteen.
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
-# Launched upright on the host's Inbox fixture, whose invitations task holds
-# its agent and the pull request #128 it opened (`@repo/host/fixture-inbox`);
-# nothing reaches a server. Note that the turn upright comes first, since an
-# upright iPad opens the Inbox, whose page has nothing picked, with its list
-# over the page.
 - setOrientation: PORTRAIT
 - launchApp:
     clearState: true
@@ -26,22 +14,14 @@ onFlowComplete:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-# An iPad stands each place as Mail and Notes do upright; a compact window
-# stands the list alone, and skips the rest.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
     commands:
-      # The Inbox, with no thread picked, opens with its list over the page
-      # as the system's overlay, led by the list's own Show Sidebar, and the
-      # page under it out of reach: its bar's acts are out of the tree while
-      # the overlay stands.
       - assertVisible: "Recorded the invite flow"
       - assertVisible: "Show Sidebar"
       - assertNotVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox-list
-      # A tap on the page beside the list puts the overlay away, the page
-      # standing alone at the window's width.
       - tapOn:
           point: "85%, 50%"
       - waitForAnimationToEnd:
@@ -50,7 +30,6 @@ onFlowComplete:
       - assertVisible: "No item selected"
       - assertVisible: "Mark as unread"
       - takeScreenshot: portrait-inbox
-      # The page's own Show Sidebar brings the list back over it.
       - tapOn: "Show Sidebar"
       - waitForAnimationToEnd:
           timeout: 5000
@@ -60,8 +39,6 @@ onFlowComplete:
           point: "85%, 50%"
       - waitForAnimationToEnd:
           timeout: 5000
-      # Tasks, picked in the sidebar, uncovers its tree over its page, which
-      # has no task picked (`tab.yaml`).
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -69,9 +46,6 @@ onFlowComplete:
       - assertVisible: "Pinned"
       - assertNotVisible: "No task selected"
       - takeScreenshot: portrait-tasks
-      # A task picked in the tree opens at the page's whole width, the tree
-      # stepping aside. Note that the row stands under Launch, below the
-      # column's foot, so the column is scrolled to it (`open-row.yaml`).
       - runFlow:
           file: subflows/open-row.yaml
           env:
@@ -80,11 +54,6 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: portrait-task
-      # The agent opens over the whole window on the tab's stack, under the
-      # stack's bar: its name, Archive and Pin, its ⋯, and Back, with the
-      # composer docked at its foot.
-      # Note that the tap is never retried, because a retry on a screen still
-      # pushing lands on the page opened.
       - tapOn:
           text: "Build teammate invitations"
           retryTapIfNoChange: false
@@ -94,16 +63,12 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - takeScreenshot: portrait-agent
-      # Back pops the tab's stack, landing on the split view, the task
-      # still picked.
       - tapOn:
           id: "BackButton"
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Agents"
       - takeScreenshot: portrait-agent-back
-      # A tap on the agent's row, one element with its pull request's
-      # number in its line, opens the agent, never the pull request.
       - tapOn:
           text: "Build teammate invitations"
           retryTapIfNoChange: false
@@ -116,11 +81,6 @@ onFlowComplete:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertVisible: "Agents"
-      # The pull request opens on the same stack from its agent's row's
-      # long-press menu, its bar standing Open on GitHub and Refresh as
-      # glyphs, its merge under the checks. Note that the item is matched with
-      # or without its subtitle, because iPadOS 27 labels a menu item by both
-      # ("Open pull request, #128 · Open") where 26 names its title alone.
       - runFlow:
           file: subflows/row-menu.yaml
           env:
@@ -139,10 +99,6 @@ onFlowComplete:
           timeout: 5000
       - assertVisible: "Agents"
       - takeScreenshot: portrait-pull-request-back
-      # Turned wide, the task's page, drawn upright, stands beside the
-      # sidebar and the tree at its column's width, its bar's acts at the
-      # window's trailing edge rather than past it, as a page laid out at
-      # the whole window inside its column stood (vjnat11855).
       - setOrientation: LANDSCAPE_LEFT
       - waitForAnimationToEnd:
           timeout: 5000
@@ -153,9 +109,6 @@ onFlowComplete:
       - setOrientation: PORTRAIT
       - waitForAnimationToEnd:
           timeout: 5000
-      # Search, picked in the sidebar, uncovers its list over the page, its
-      # field in front; a result picked there opens upright at the page's
-      # whole width, the list stepping aside.
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -175,8 +128,6 @@ onFlowComplete:
           timeout: 5000
       - assertNotVisible: "Search Vespin"
       - takeScreenshot: portrait-search-opened
-      # DMs, picked in the sidebar, uncovers its conversations over its
-      # empty page, which stands out of reach under them.
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -186,9 +137,6 @@ onFlowComplete:
           timeout: 30000
       - assertNotVisible: "No conversation selected"
       - takeScreenshot: portrait-dms
-      # A conversation opened from the list stands alone at the window's
-      # width, and Back brings the list back over the empty page, as Mail's
-      # Back returns to its messages.
       - tapOn: "Release manager"
       - extendedWaitUntil:
           visible:
@@ -203,9 +151,6 @@ onFlowComplete:
       - assertVisible: "Release manager"
       - assertNotVisible: "No conversation selected"
       - takeScreenshot: portrait-dms-back
-      # A task picked in the sidebar shown over the list puts both away, the
-      # task's page standing in front: its words are in reach, as they are
-      # not while an overlay stands over it.
       - runFlow:
           file: subflows/show-sidebar.yaml
       - tapOn: "Weekly digest email"

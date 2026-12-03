@@ -68,7 +68,6 @@ const WORKSPACE_MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26
 
 const SERVER_VERSION = "1.0.0";
 
-// Note that this sits below the platform's limit (`FUNCTION_BODY_LIMIT_BYTES`, 4.5 MB), so this check answers before the platform refuses.
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 const PROTOCOL_VERSION_HEADER = "mcp-protocol-version";

@@ -1,14 +1,7 @@
-# description-comment.yaml -- a task's description drawn block by block, a block's count of the open comment threads on it, and a long press on a block offering Comment, which opens a new thread on that block in the comment sheet with its words quoted and the comment field taking the keyboard; Send opens the thread at once in the sheet with the words as its first comment, and Close lets the sheet go; and words selected in the description's field offering Comment in the system's edit menu, which opens a new thread on those words, underlined once read, a press on them opening their thread; and, while the field holds the keyboard, the caret's block's ⋯ offering Comment on that block.
-#
-# The screenshots land under the run's --test-output-dir (`takeScreenshot/`),
-# which `scripts/simulator-screenshots.sh` names per device and appearance.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
-# Launched on the host's Inbox fixture, as `tasks.yaml` is, so Teammate
-# invitations holds its description and its comment threads and no server is
-# reached. The fixture answers a comment start on it with the new thread.
 - launchApp:
     clearState: true
     arguments:
@@ -22,12 +15,6 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-# Note that the task's page is swiped at 60% across rather than scrolled
-# from the screen's center, since a landscape iPad's center falls in the list
-# column beside the task, which never holds its description; and not further
-# right, since on the folded Duo 85% across is the rail, where a swipe began
-# on its Inbox tab and left the task (as pull-request's did, run
-# 46871980527).
 - repeat:
     while:
       notVisible: "Goal"
@@ -40,8 +27,6 @@ env:
 - assertVisible: "Goal"
 - waitForAnimationToEnd
 - takeScreenshot: description-blocks
-# A long press on a block lifts it over the system's menu, which offers
-# Comment.
 - longPressOn: "Goal"
 - assertVisible: "Comment"
 - waitForAnimationToEnd
@@ -51,8 +36,6 @@ env:
 - inputText: "Should this name the expiry?"
 - waitForAnimationToEnd
 - takeScreenshot: description-new-comment
-# Send opens the thread in the field's place as it goes, the words its first
-# comment, and the field is the thread's reply box.
 - tapOn: "Send"
 - assertVisible: "Should this name the expiry?"
 - assertNotVisible: "Add a comment"
@@ -60,14 +43,6 @@ env:
 - takeScreenshot: description-comment-sent
 - tapOn: "Close"
 - waitForAnimationToEnd
-# The Comments section lists the open thread, then a last row that swaps in
-# the resolved ones, as the panel's Resolved toggle does; a thread's bar
-# offers Resolve while it stands open and Reopen once resolved, and a
-# resolved thread stands no reply field, as the panel's resolved thread.
-# Note that an
-# iPad scrolls its task beside the list, at 85% across the window
-# (`scroll-to.yaml`'s `BESIDE`), since a swipe at the window's middle lands
-# in the list column, which never holds the Comments section.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -102,15 +77,6 @@ env:
 - assertVisible: "Resolve"
 - waitForAnimationToEnd
 - takeScreenshot: comment-open-thread
-# A comment's long press offers what the panel's comment menu does: Copy
-# link, and, on the reader's own first comment, Edit and Delete thread. Edit
-# lays its words in the field, Send standing as Save, and Cancel gives the
-# field back to the reply; Delete thread asks first, and Cancel keeps it.
-# Note that the thread's sheet opens at its end, its first comment scrolled
-# up under the sheet's own bar, where a press lands on the bar; so its words
-# are drawn down in slow steps inside the sheet until they stand under the
-# bar's Resolve, then one step more, since words still overlapping the bar
-# already read as under it, before the long press.
 - repeat:
     times: 6
     while:
@@ -129,13 +95,6 @@ env:
 - assertVisible:
     text: "Should an owner be able to resend an expired invite from this page?"
     below: "Resolve"
-# Note that the sheet's comment is told from the page's Comments row behind
-# the sheet, which bears the same words, by being the last match, since the
-# sheet is drawn after the page: the bare words matched the page's row, and
-# the press landed on the sheet's picture over it, whose own menu opened (run
-# 46871980527, iPhone, both themes). Its place beside the sheet's Close tells
-# nothing, since the Duo's Close stands at the sheet's right and an iPad's
-# centered sheet leaves the page's row right of it (run 46965723820).
 - longPressOn:
     text: "Should an owner be able to resend an expired invite from this page?"
     index: -1
@@ -159,13 +118,6 @@ env:
 - takeScreenshot: comment-delete-thread-ask
 - tapOn: "Cancel"
 - assertVisible: "Should an owner be able to resend an expired invite from this page?"
-# A comment's row resolves from its own acts, the trailing swipe's Resolve
-# standing again in its long press menu, as an Inbox thread's does. Note that
-# the flow presses it from that menu rather than swiping, because a swipe
-# from a row the task's page stands at no fixed height either reveals Resolve
-# or, run full, presses it, so neither leaves a state the flow can assert;
-# the swipe's own reveal is held by `inbox.yaml`, whose rows `RowFrame`
-# draws as it draws this one.
 - tapOn: "Close"
 - waitForAnimationToEnd
 - longPressOn:
@@ -175,12 +127,6 @@ env:
 - waitForAnimationToEnd
 - assertNotVisible: "Should an owner be able to resend an expired invite from this page?"
 - takeScreenshot: comment-row-resolved
-# Words selected in the description, edited in place, offer Comment in the
-# system's edit menu before its own acts, as a document's selection offers
-# one, which opens a new thread on those words in the comment sheet. The word
-# is selected as `description-edit.yaml` selects one: a press on the first
-# paragraph opens the field there, a tap at the Context heading's word stands
-# the caret, a second opens the edit menu, and its Select takes the word.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -199,8 +145,6 @@ env:
             ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
-      # Note that the scroll stops with the paragraph at the bar's edge,
-      # where a tap lands on the bar, so it draws the paragraph clear.
       - swipe:
           start: "85%, 40%"
           end: "85%, 60%"
@@ -223,7 +167,6 @@ env:
 - takeScreenshot: description-words-menu
 - tapOn: "Comment"
 - assertVisible: "Add a comment"
-# The sheet heads the new thread with the word selected, quoted.
 - assertVisible: "“Context”"
 - inputText: "Is this the right heading?"
 - waitForAnimationToEnd
@@ -232,21 +175,14 @@ env:
 - assertVisible: "Is this the right heading?"
 - waitForAnimationToEnd
 - takeScreenshot: description-words-comment-sent
-# Note that the field left editing as the comment sheet took the keyboard,
-# saving the words, so Close stands the description read again.
 - tapOn: "Close"
 - waitForAnimationToEnd
-# Read again, the words the thread stands on are underlined in the attention
-# ink, and a press on them opens their thread in the comment sheet.
 - extendedWaitUntil:
     notVisible:
       id: "description-words"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: description-words-marked
-# Note that the press lands on the word, near the heading's start, since the
-# heading's words stand as one element as wide as the page, whose center is
-# past the word, where a press opens the field.
 - tapOn:
     text: "Context"
     point: "8%,50%"
@@ -255,14 +191,6 @@ env:
 - takeScreenshot: description-words-mark-opened
 - tapOn: "Close"
 - waitForAnimationToEnd
-# While the field holds the keyboard, the caret's block stands its ⋯ ("Block
-# actions") at its trailing edge, as Notion's block handle stands on the
-# block typed in; its menu offers Comment on the whole block, apart from the
-# edit menu's Comment on words selected, which opens a new thread on the
-# block with its words quoted. Note that the paragraph is pressed in its
-# middle, past its first line, where a field measured before it had its width
-# once put the caret a block on (STAG-9944), and is drawn into sight as the
-# word Comment above draws it, clear of an iPad's bar, before the tap.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}

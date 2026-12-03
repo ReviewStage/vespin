@@ -26,36 +26,6 @@ import {
 } from "./inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 
-/**
- * show-media.ts -- a coding agent or its worker shows the developer pictures, recordings, and sound clips from its sandbox, kept beside its transcript as one set.
- *
- * The agent names each file by its path and says in a line what it shows;
- * the service keeps each in the Blob store through the same door the agent's
- * file tools reach the sandbox by (`inbox-image.ts`), uploaded by the
- * sandbox itself where it can and read back, each held to its type's bound, a
- * still to a thread's so that it may be posted as shown, and to the three
- * types, a recording the agent made of what it did, a WebM or an H.264
- * MP4, which the transcript plays in a picture's place, or a sound clip it
- * made, a WAV, an MP3, an M4A, an AAC stream, or an Ogg, which the
- * transcript plays as sound. A WebM is kept with an MP4 of it made in the
- * sandbox for a phone, and an Ogg with an AAC M4A of it, since a phone plays
- * neither. Each is measured, its type settled from all of its bytes (an
- * MP4 that holds sound and no video is an M4A clip), and kept beside the
- * transcript the call is written to (`conversation-pictures.ts`), the
- * agent's own or its worker's. The answer names each kept file by id,
- * never by its bytes, so the record carries an id, and the developer's
- * window draws the set from it. The model is answered in words and ids
- * alone: it made the files, and reads one back with `read_file` when it
- * wants to look. A clip is for the developer to hear, since no model hears
- * sound. A call is shown whole or not at all: the first file refused
- * refuses the call in one sentence the model can act on, naming the path,
- * before anything is kept, and a set the transcript has room for only part
- * of keeps none of it. A set a Manager shows in its own transcript is also
- * written to its chat as a row of no words before the call answers
- * (`manager-chat-row.ts`), and the answer names that row's id.
- */
-
-/** Why a call showed nothing, in the words the model reads; a sentence ending in a colon is followed by the path. */
 const SHOW_MEDIA_REFUSAL = {
   UNREADABLE: `Not shown: give images as a list of 1 to ${CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL} items, each a path in your sandbox and a caption of one line of at most ${INBOX_BOUNDS.MAX_ALT_CHARS} characters.`,
   NO_FILE: "Not shown: no such file in your sandbox:",
@@ -103,29 +73,21 @@ export const SHOW_MEDIA_TOOL = {
   inputSchema: SHOW_MEDIA_INPUT,
 } as const;
 
-/** A call that showed nothing, and why. */
 function showMediaRejected(reason: string): WireRecord {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason };
 }
 
-/** The Manager whose chat a set it shows stands in, and the key its call runs under, which keys the set's row. */
 export interface ShowMediaChat {
   readonly manager: Agent;
   readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
 }
 
-/** Where one call's files are read from and kept: the transcript it is written to, the sandbox it names files in, and the chat the set stands in, where a Manager shows it. */
 export interface ShowMediaBinding {
   readonly target: ConversationTarget;
   readonly sandbox: InboxSandboxDoor;
   readonly chat?: ShowMediaChat | undefined;
 }
 
-/**
- * The file at the path kept in the store, held to the bound, and measured,
- * its type settled from all of its bytes, a WebM or an Ogg with its copy for
- * a phone kept beside it; or the sentence refusing it.
- */
 function readPicture(
   binding: ShowMediaBinding,
   path: string,
@@ -148,7 +110,6 @@ function readPicture(
 
     if (measured === undefined) return Result.fail(`${SHOW_MEDIA_REFUSAL.NOT_IMAGE} ${path}`);
 
-    // Note that a still is held to a thread's bound, because one shown here is posted as it is.
     if (
       !isPlayedType(measured.contentType) &&
       file.bytes.byteLength > INBOX_BOUNDS.MAX_IMAGE_BYTES
@@ -167,14 +128,6 @@ function readPicture(
   });
 }
 
-/**
- * One `show_media` call: every file read and put in the store before any
- * row is written, so a refused file shows nothing and the uploads of the
- * rest are tombstoned; then each kept beside the transcript in the order
- * given, the same bytes answered as the row already kept, in one
- * transaction, since the set's budget is read before its rows are written. A store that
- * fails answers that the call may be made again, as a page's does.
- */
 export function runShowMedia(
   binding: ShowMediaBinding,
   input: UnparsedWireValue,
@@ -203,7 +156,6 @@ export function runShowMedia(
 
     if (binding.chat === undefined) return answer;
 
-    // Note that a Manager's set stands in its chat as a row of no words, written before the call answers, each picture with its size, so the chat draws the set at its shape as the transcript does.
     const written = yield* writeManagerSaid(binding.chat.manager, {
       clientKey: yield* binding.chat.clientKey,
       text: "",

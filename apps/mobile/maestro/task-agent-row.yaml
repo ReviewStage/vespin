@@ -1,8 +1,3 @@
-# task-agent-row.yaml -- a task page's agent row names its pull request by its number and the lines it adds and removes, #128 +412 −37, in the complete green and danger's red, as the desktop inks a pull request's size.
-#
-# Launched on the host's Inbox fixture, whose Teammate invitations task holds
-# the Build teammate invitations agent and its #128, so no server is reached;
-# the task is opened from Home as `tasks.yaml` opens it.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
