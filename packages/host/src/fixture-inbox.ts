@@ -65,7 +65,10 @@ import {
   type DescriptionCommentThread,
 } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import type { GitHubRepositoriesAnswer } from "@repo/features/github-repositories-wire";
+import type {
+  GitHubRepositoriesAnswer,
+  GitHubRepositoryPullRequestAnswer,
+} from "@repo/features/github-repositories-wire";
 import type { HostLine } from "@repo/features/host-live";
 import { HOST_PAIRING_CALL_FAILURE } from "@repo/features/host-pairing-view";
 import type { HostPairingAnswer } from "@repo/features/host-wire";
@@ -724,6 +727,16 @@ const INVITES_ITEMS: readonly InboxItem[] = [
           },
         ],
       },
+      // Note that each line leads with a pull request's chip, so a flow holds the chip a little in from the line's edge (`pull-request-chip.yaml`): one the thread's agent opened, whose checks its task's row holds, and one the app holds nothing of, whose title its link was written with.
+      agentSaid(
+        118,
+        23 * MINUTE + MINUTE / 2,
+        [
+          "[@relay#128 Invite a teammate by email](https://github.com/ada/relay/pull/128) is up for your review.",
+          "",
+          "[@relay#131 Let an owner resend an expired invite](https://github.com/ada/relay/pull/131) follows it once it merges.",
+        ].join("\n"),
+      ),
       {
         ...agentSaid(117, 23 * MINUTE, "The test plan I followed:"),
         files: [
@@ -1578,6 +1591,18 @@ const INVITES_PULL_REQUEST = {
   additions: 412,
   deletions: 37,
 } as const;
+
+/** What GitHub answers of the invitations pull request's page, its branches and who opened it among it, as the workspace's GitHub App would, so a chip naming it says all of it. */
+const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
+  pullRequest: {
+    ...INVITES_PULL_REQUEST,
+    author: "ada",
+    changedFiles: 14,
+    openedAt: LANDED - 3 * HOUR,
+    baseRef: "main",
+    headRef: "agent/invite-by-email",
+  },
+};
 
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
@@ -3331,6 +3356,13 @@ export function inboxAppState(
     [LIVE_READ.REPOSITORY_LISTS]: Object.fromEntries(
       workspaceIds.map((id) => [id, { rows: REPOSITORIES }]),
     ),
+    [LIVE_READ.LINK_STANDINGS]: {
+      ...state[LIVE_READ.LINK_STANDINGS],
+      [FIXTURE_IDS.WORKSPACE]: {
+        ...state[LIVE_READ.LINK_STANDINGS][FIXTURE_IDS.WORKSPACE],
+        [INVITES_PULL_REQUEST.url]: { rows: INVITES_LINK_STANDING },
+      },
+    },
   };
 }
 

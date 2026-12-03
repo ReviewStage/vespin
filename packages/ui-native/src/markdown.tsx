@@ -31,14 +31,17 @@ import {
   StyleSheet,
   type TextLayoutEvent,
   type TextStyle,
+  useColorScheme,
   useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
+import { useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { type ChipMark, type ChipMarkOf, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
+import { useChipPullRequest } from "./chip-pull-requests.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
 import { DraftCard } from "./draft-card.js";
@@ -89,6 +92,7 @@ import {
 import { Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
+import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
 import {
   SUGGESTION_LOOK,
   SUGGESTION_SENT_WORDS,
@@ -392,6 +396,42 @@ function useChipMenu(
   ];
 }
 
+/**
+ * A pull request's chip's long press preview, lifted over its menu in the
+ * chip's place, as Safari lifts a held link's page: its key and where it
+ * stands, its title, its checks where one of the task's own agents opened
+ * it, the lines and files it changes, who opened it, and its branches, each
+ * as the app holds it now (`pullRequestChipPreview`), its key alone where it
+ * holds nothing, so the hold never waits on a read; a tap on it opens the
+ * pull request, as a press on the chip does. None for any other chip, or one
+ * that opens nothing.
+ */
+function useChipPreview(
+  chip: MarkdownChip,
+  drawing: Drawing,
+  onOpen: (() => void) | undefined,
+): { readonly tree: PreviewTree; readonly onPress: () => void } | undefined {
+  const synced = useChipPullRequest(chip.github);
+  const scale = useScaledSize(1);
+  const dark = useColorScheme() === "dark";
+
+  if (chip.github === undefined || onOpen === undefined) return undefined;
+  const { colors } = drawing;
+
+  const preview = pullRequestChipPreview({
+    page: chip.github,
+    written: chip.written,
+    standing: drawing.linkStanding(chip.github),
+    synced,
+  });
+
+  if (preview === undefined) return undefined;
+  const tone = (each: StatusTone) => toneColor(colors, each);
+  const look = { colors, tone, scale, dark, pixelRatio: PixelRatio.get() };
+
+  return { tree: previewTree(preview, look), onPress: onOpen };
+}
+
 function open(target: LinkTarget, drawing: Drawing): (() => void) | undefined {
   switch (target.kind) {
     case LINK_TARGET.PLACE:
@@ -450,6 +490,7 @@ function MentionChip({
   const heard = standing?.heard ?? named.heard;
   const name = standing?.name ?? named.name;
   const menu = useChipMenu(chip.target, onPress);
+  const preview = useChipPreview(chip, drawing, onPress);
 
   // Note that a GitHub page's standing wins over the entity's mark, since only the provider's answer says where it stands.
   const mark =
@@ -461,7 +502,13 @@ function MentionChip({
 
   return (
     <View style={chipDrop(drawing, markSize)}>
-      <ContextMenu groups={menu} title={name}>
+      {/* Note that a chip lifting its preview heads its menu with nothing, since the card over it names it whole. */}
+      <ContextMenu
+        groups={menu}
+        title={preview === undefined ? name : undefined}
+        preview={preview}
+        corner={RADIUS.TAG}
+      >
         <Press
           onPress={onPress}
           disabled={onPress === undefined}

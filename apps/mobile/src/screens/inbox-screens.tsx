@@ -101,6 +101,7 @@ import {
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
+  ChipPullRequestsProvider,
   EmptyState,
   GLYPH,
   GlassDock,
@@ -226,6 +227,7 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { PicturesProvider } from "../use-pictures.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
@@ -1245,6 +1247,8 @@ function ThreadDetail({
     workspaces.find((each) => each.id === workspaceId),
   );
 
+  const chipPullRequests = useChipPullRequests(task?.id);
+
   const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
   const askDoors: OptionMediaDoors = {
@@ -1256,13 +1260,14 @@ function ThreadDetail({
     repository: holderRepository(holder),
   };
 
+  // Note that a chip naming a pull request one of the thread's task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (node: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
       ownerId={item.id}
       kind={PRODUCT_PICTURE_KIND.INBOX}
     >
-      {node}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>{node}</ChipPullRequestsProvider>
     </PicturesProvider>
   );
 

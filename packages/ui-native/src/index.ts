@@ -99,6 +99,8 @@ export {
 
 export { type ChipNamed, ChipNamesProvider, type UseChipNames } from "./chip-names.js";
 
+export { type ChipPullRequestOf, ChipPullRequestsProvider } from "./chip-pull-requests.js";
+
 export { type Choice, ChoiceList, type NoneChoice } from "./choice-list.js";
 
 export { CHOICE_MEDIA, type ChoiceMedia, type ChoiceMediaKind } from "./choice-media.js";
@@ -496,6 +498,7 @@ export {
   type PreviewMessage,
   previewMessages,
   type RowPreview,
+  syncedPullRequestAt,
   taskPreview,
   threadPreview,
 } from "./row-preview-model.js";

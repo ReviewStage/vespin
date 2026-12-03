@@ -1,4 +1,4 @@
-// RowMenu.swift -- a row's long press menu, its preview, and its swipes, and a section header's menu, built by SwiftUI, or by UIKit for a held chip (`ContextMenuView.swift`), from the plain tree a row hands over (`packages/ui-native/src/row-menu-model.ts`, `row-preview-model.ts`), so a list's rows hold no views of a menu nobody opened.
+// RowMenu.swift -- a row's long press menu, its preview, and its swipes, and a section header's menu, built by SwiftUI, or by UIKit for a held chip and its preview (`ContextMenuView.swift`), from the plain tree a row hands over (`packages/ui-native/src/row-menu-model.ts`, `row-preview-model.ts`), so a list's rows hold no views of a menu nobody opened.
 //
 // The tree arrives as JSON in one string. The menu's items and its preview
 // are read from it only inside SwiftUI's `contextMenu` closures, which run as
@@ -378,6 +378,22 @@ func treeUIMenu(_ json: String, press: @escaping ([Int]) -> Void) -> UIMenu? {
     UIMenu(options: .displayInline, children: nodes.enumerated().map { index, node in menuElement(node, at: [group, index], press: press) })
   }
   return UIMenu(title: tree.title ?? "", children: groups)
+}
+
+/// A menu tree's preview as UIKit lifts it over a held view's menu (`ContextMenuView`): the same `PreviewCard` a row's SwiftUI menu lifts, hosted in a controller sized to the card, standing on the card's ground to its edge so the platter UIKit rounds it in shows nothing else; nothing where the tree holds no preview.
+func treePreviewController(_ json: String) -> UIViewController? {
+  guard let tree = readTree(json, as: RowMenuData.self)?.preview else { return nil }
+  let controller = UIHostingController(rootView: PreviewCard(tree: tree))
+  controller.view.backgroundColor = UIColor(Color(vespinHex: tree.ground))
+  controller.sizingOptions = .preferredContentSize
+  controller.preferredContentSize = controller.sizeThatFits(
+    in: CGSize(width: CGFloat(tree.width), height: .greatestFiniteMagnitude))
+  return controller
+}
+
+/// Whether a menu's tree lifts a preview of its own (`treePreviewController`) rather than the view held.
+func treeHasPreview(_ json: String) -> Bool {
+  readTree(json, as: RowMenuData.self)?.preview != nil
 }
 
 // MARK: - The lifted card

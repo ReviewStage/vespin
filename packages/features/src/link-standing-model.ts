@@ -117,7 +117,8 @@ export function githubPageAsked(address: string): GitHubPageAsked | undefined {
   return issue === undefined ? undefined : { page: GITHUB_PAGE.ISSUE, ...issue };
 }
 
-function keyOf(asked: GitHubPageAsked): string {
+/** A GitHub page's key as its chip and card name it, its repository's name and its number: `relay#128`. */
+export function githubPageKey(asked: Pick<GitHubPageAsked, "repository" | "number">): string {
   return `${repositoryParts(asked.repository).name}#${asked.number}`;
 }
 
@@ -125,7 +126,7 @@ export function linkStandingOf(
   asked: GitHubPageAsked,
   held: GitHubRepositoryPullRequestAnswer | GitHubRepositoryIssueAnswer,
 ): LinkStanding | undefined {
-  const key = keyOf(asked);
+  const key = githubPageKey(asked);
 
   if ("issue" in held) {
     const { issue } = held;

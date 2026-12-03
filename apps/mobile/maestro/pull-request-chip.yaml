@@ -1,0 +1,56 @@
+# pull-request-chip.yaml -- a pull request's chip held in a thread's message lifts its own preview over its own menu, Open link and Copy link, never the message's menu: the invitations agent's #128, whose task's row says its checks and GitHub's answer its lines, opener and branches, and #131, which the app holds nothing of, lifted at once with its key and the title its link was written with.
+#
+# Launched on the host's Inbox fixture, as `keep.yaml` is, so no server is
+# reached. Note that each chip leads its line, where it is no element of its
+# own, so it is held a little in from the line's leading edge and in its
+# first fifth, as `keep.yaml` holds a task's chip; and that nothing here
+# presses the preview or an act, since a pull request's page opens in Safari,
+# so the app is launched afresh before the next hold rather than a tap off
+# the lifted card, which could land on the card itself.
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+# The agent's own pull request: its key and state, its title, its checks,
+# the lines it changes across its files, who opened it, and its branches.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*is up for your review.*"
+- longPressOn:
+    text: ".*is up for your review.*"
+    point: "4%, 20%"
+- assertVisible: "Copy link"
+- assertVisible: "Invite a teammate by email"
+- assertVisible: "Checks passing"
+- assertVisible: "main ← agent/invite-by-email"
+- assertNotVisible: "Copy message"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-synced
+# A pull request the app holds nothing of: its key and the title its link
+# was written with, which its chip leaves out, and no checks.
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/open-invite-recording.yaml
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: ".*follows it once it merges.*"
+- longPressOn:
+    text: ".*follows it once it merges.*"
+    point: "4%, 20%"
+- assertVisible: "Copy link"
+- assertVisible: "Let an owner resend an expired invite"
+- assertNotVisible: "Copy message"
+- assertNotVisible: "Checks.*"
+- waitForAnimationToEnd
+- takeScreenshot: pull-request-chip-unknown

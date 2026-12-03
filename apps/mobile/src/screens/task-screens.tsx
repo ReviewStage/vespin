@@ -139,6 +139,7 @@ import {
   BUTTON_LOOK,
   BUZZ,
   buzz,
+  ChipPullRequestsProvider,
   type ColumnBar,
   ConfirmAsk,
   DocumentField,
@@ -269,6 +270,7 @@ import {
 import { standingPressed, useStandingDrawnCount } from "../tasks/standing-drawn.js";
 import { useAgentPullRequestsOf, useAgentWindow } from "../tasks/task-windows.js";
 import { type TreeHold, useTreeHold } from "../tasks/tree-folds.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import {
   type CommentAgent,
   commentAgents,
@@ -2822,15 +2824,19 @@ function OverviewDescription({
     whole,
   );
 
+  const chipPullRequests = useChipPullRequests(task.id);
   const openThread = (threadId: string) => openCommentThread(task.id, threadId);
 
+  // Note that a chip naming a pull request one of the task's agents opened lifts what the task's row holds of it, its checks among them.
   const withPictures = (section: ReactNode) => (
     <PicturesProvider
       owner={PICTURE_OWNER.TASK}
       ownerId={task.id}
       kind={PRODUCT_PICTURE_KIND.DESCRIPTION}
     >
-      {section}
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+        {section}
+      </ChipPullRequestsProvider>
     </PicturesProvider>
   );
 

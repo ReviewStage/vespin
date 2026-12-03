@@ -45,6 +45,7 @@
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
@@ -80,6 +81,7 @@
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/open-foot-row.yaml",
@@ -141,7 +143,15 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification", "tasks-search-open", "sender"]
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sign-in",
+        "notification",
+        "tasks-search-open",
+        "sender"
+      ]
     },
     {
       "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
@@ -536,6 +546,18 @@
       "flows": ["message-menu", "keep"]
     },
     {
+      "paths": [
+        "packages/ui-native/src/context-menu.tsx",
+        "packages/ui-native/src/chip-pull-requests.tsx",
+        "apps/mobile/src/tasks/use-chip-pull-requests.ts"
+      ],
+      "flows": ["pull-request-chip", "keep", "message-menu"]
+    },
+    {
+      "paths": ["packages/ui-native/src/row-preview-model.ts"],
+      "flows": ["pull-request-chip", "parent-row-menu"]
+    },
+    {
       "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
       "flows": ["failure-notice", "undo"]
     },
@@ -690,7 +712,8 @@
         "transcript-open",
         "large-titles",
         "settings-memory",
-        "inbox-feed"
+        "inbox-feed",
+        "pull-request-chip"
       ]
     },
     {
