@@ -116,20 +116,37 @@ interface Checklist {
   readonly empty: string;
 }
 
-/** The repositories the App reaches, checked or not; a row naming no access is the App's, from a service older than tokens. */
-function appRepositories(
-  listing: GitHubRepositoriesAnswer | undefined,
-): readonly GitHubRepository[] {
-  return listing?.repositories.filter(({ access }) => access !== GITHUB_ACCESS.TOKEN) ?? [];
-}
-
-/** The repositories the App reaches, each checked unless the workspace unchecked it. */
+/**
+ * The App's checklist: the repositories the workspace reaches through it,
+ * checked, and those a member unchecked, which the listing keeps apart
+ * (`unchecked`), most recently updated first, so a row stays where it stood
+ * as a check moves it from one list to the other. A row naming no access is
+ * the App's, from a service older than tokens. Note that an unchecked App
+ * repository the member's token also reaches is listed as the token's too,
+ * and stands on the App's tab alone, since the App wins.
+ */
 function appChecklist(listing: UseQueryResult<GitHubRepositoriesAnswer>): Checklist {
-  const repositories = appRepositories(listing.data);
+  const reached = (listing.data?.repositories ?? []).filter(
+    ({ access }) => access !== GITHUB_ACCESS.TOKEN,
+  );
+
+  const unchecked = listing.data?.unchecked ?? [];
+  const off = new Set(unchecked.map((one) => one.fullName.toLowerCase()));
+  const byName = new Map<string, GitHubRepository>();
+
+  for (const one of [...reached, ...unchecked]) byName.set(one.fullName.toLowerCase(), one);
+
+  const repositories = [...byName.values()].sort(
+    (one, other) =>
+      other.updatedAt - one.updatedAt ||
+      one.fullName.localeCompare(other.fullName, undefined, { sensitivity: "base" }),
+  );
 
   return {
     rows: repositories.map((one) => ({ fullName: one.fullName, private: one.private })),
-    checked: repositories.filter((one) => one.checked !== false).map((one) => one.fullName),
+    checked: repositories.flatMap((one) =>
+      off.has(one.fullName.toLowerCase()) ? [] : [one.fullName],
+    ),
     empty: WORDS.NONE,
   };
 }
