@@ -22,10 +22,10 @@ env:
     commands:
       - assertVisible:
           text: "${TITLE}"
-          below:
+          above:
             text: "Workspace: .*"
           leftOf:
-            text: "Workspace: .*"
+            id: "home-tab"
 - takeScreenshot: ${SHOT}-rest
 - scroll
 - scroll
@@ -47,8 +47,8 @@ env:
     commands:
       - assertNotVisible:
           text: "${TITLE}"
-          below:
+          above:
             text: "Workspace: .*"
           leftOf:
-            text: "Workspace: .*"
+            id: "home-tab"
 - assertVisible: "${TITLE}"
