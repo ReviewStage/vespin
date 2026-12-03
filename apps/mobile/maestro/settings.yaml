@@ -1,10 +1,3 @@
-# settings.yaml -- Settings on the Inbox fixture: its list, the workspace's group then the account's, Notifications' page with the phone registered, its pushes working and its "Notify me" picked, About, the Account page with Delete account's question, the Workspace page with its members and invitation, and the Agents page.
-#
-# Launched on the host's Inbox fixture with notifications allowed, so the
-# phone names itself by the fixture's synthetic token, which the fixture
-# registers and answers working, its last push a few minutes old
-# (`@repo/host/fixture-inbox`), and no server or APNs is reached. The
-# fixture is signed in as Ada Lovelace.
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
@@ -18,24 +11,16 @@ env:
 - extendedWaitUntil:
     visible: "Recorded the invite flow"
     timeout: 30000
-# The workspace switcher leads the Inbox's bar, and its menu's account,
-# its last row, Settings, opens it.
 - runFlow:
     file: subflows/switcher.yaml
 - runFlow:
     file: subflows/account-settings.yaml
 - waitForAnimationToEnd
-# The account heads the list, pushing to Account.
 - assertVisible: "Ada Lovelace"
 - takeScreenshot: settings
-# Notifications is one row reading the phone's "Notify me" choice, pushing
-# to its own page, as iOS's own Settings keeps an app's.
 - scrollUntilVisible:
     element:
       id: "settings-notifications"
-# Note that the iPhone hears the row as its name and value together
-# ("Notifications, When I'm away") and the iPad's form sheet as its name with
-# the value an element of its own, so the row is found by its id and name.
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
@@ -43,41 +28,27 @@ env:
 - tapOn:
     id: "settings-notifications"
 - waitForAnimationToEnd
-# Note that the row is one element, its name and value heard together, and a
-# text matches an element's whole words.
 - assertVisible: "Notifications, On"
 - assertVisible: "Open iOS notification settings"
 - takeScreenshot: settings-notifications
-# A choice is drawn at once, as the fixture takes it.
 - tapOn: "Always"
 - waitForAnimationToEnd
 - takeScreenshot: settings-notify-always
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-# Note that the iPad's form sheet hears the value apart from the row's name, as above.
 - assertVisible:
     id: "settings-notifications"
     text: "Notifications.*"
 - assertVisible: ".*Always"
-# About, and the pages still kept on vespin.dev under it.
 - scrollUntilVisible:
     element: "Send feedback"
 - assertVisible: "What's new"
 - waitForAnimationToEnd
 - takeScreenshot: settings-about
-# The Account page: who is signed in, Privacy, Sign out, and Delete account.
-# Note that the personal workspace's row below it bears the same name, so the
-# account is found by the line only it draws.
 - scrollUntilVisible:
     element: "Signed in with GitHub"
     direction: UP
-# Note that the scroll stops once the line stands anywhere on screen, which
-# on the folded Duo was under the sheet's bar, where the tap went to the bar
-# (run 46763338728); the account's row heads the list, so the list is drawn
-# the rest of the way to its top. Note that a phone's alone is drawn, since
-# an iPad's Settings is a form sheet the drag began inside and put away
-# (run 46871980527, both themes).
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -92,7 +63,6 @@ env:
 - assertVisible: "Share usage data"
 - assertVisible: "Sign out"
 - takeScreenshot: settings-account
-# Delete account asks first, its act dimmed until the account's address is typed.
 - tapOn: "Delete account"
 - waitForAnimationToEnd
 - assertVisible: "Delete the account ada@example.com?"
@@ -100,9 +70,6 @@ env:
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - assertVisible: "Share usage data"
-# The Workspace page, from a fresh launch: the workspace's name, its
-# members with their roles and the reader's own badge, and its pending
-# invitation, which the fixture stages (`@repo/host/fixture-inbox`).
 - launchApp:
     stopApp: true
     arguments:
@@ -121,10 +88,6 @@ env:
 - assertVisible: "Grace Hopper(, .*)?"
 - assertVisible: "Alan Turing(, .*)?"
 - takeScreenshot: settings-workspace
-# A member's row pushes their page: the owner picks an admin's role or
-# removes them, Remove in red at the foot. The fixture's workspace is the
-# account's personal one, which is never handed to another member, so the
-# page offers no Make owner (`memberActs`).
 - tapOn: "Grace Hopper(, .*)?"
 - waitForAnimationToEnd
 - assertVisible: "Role.*"
@@ -136,9 +99,6 @@ env:
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "katherine@example.com"
-# Note that on an iPad the row can stand on screen below the form sheet's
-# foot, where a tap lands on the dimmed page behind it and puts Settings away
-# (run 46763338728), so there the sheet's list is drawn up inside the sheet.
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -150,8 +110,6 @@ env:
       - waitForAnimationToEnd
 - waitForAnimationToEnd
 - takeScreenshot: settings-workspace-invitations
-# An invitation's row pushes its page: its role and expiry, Copy invite link,
-# and Revoke invitation in red at the foot.
 - tapOn: "katherine@example.com"
 - waitForAnimationToEnd
 - assertVisible: "Copy invite link"
@@ -160,15 +118,12 @@ env:
 - tapOn:
     id: "BackButton"
 - waitForAnimationToEnd
-# Inviting asks for the address in the system's alert, its acts naming the role.
 - tapOn: "Invite"
 - waitForAnimationToEnd
 - assertVisible: "Invite as member"
 - takeScreenshot: settings-workspace-invite
 - tapOn: "Cancel"
 - waitForAnimationToEnd
-# The Agents page, from a fresh launch: the default model and effort, then
-# default permissions, follow-up behavior, and the commit author.
 - launchApp:
     stopApp: true
     arguments:
@@ -185,9 +140,6 @@ env:
     element: "Agents"
 - tapOn: "Agents"
 - waitForAnimationToEnd
-# Note that Default permissions is scrolled to, because the page leads with
-# its Claude and Codex accounts and the voice, and on the folded Duo it
-# stands below the window's foot (run 46871980527, dark).
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
