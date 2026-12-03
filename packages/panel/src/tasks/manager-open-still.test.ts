@@ -1072,3 +1072,73 @@ test("a long thread opened beside the chat draws its root over its newest replie
 
   assert.deepEqual(asked, [98], "the reader's wheel reads the replies under the newest page held");
 });
+
+test("a drawn row's thread summary holds as the reader's threads land a delivery later from what an earlier launch kept, saying fewer replies", async () => {
+  standLong();
+  const root = said(58);
+
+  const summarized: ManagerChatLiveMessage = {
+    ...root,
+    thread: {
+      count: 38,
+      lastAt: 58_900,
+      repliers: [
+        {
+          kind: MANAGER_CHAT_AUTHOR.PERSON,
+          userId: TEAMMATE.userId,
+          name: TEAMMATE.name,
+          firstAt: 58_100,
+        },
+      ],
+      asked: [],
+    },
+  };
+
+  const messages = said_(60, 31).map((message) => (message.seq === 58 ? summarized : message));
+  const { frames } = await openKept({ messages, before: 31 }, []);
+
+  assert.match(
+    wordsOf(frames.at(-1), 58) ?? "",
+    /38 replies/u,
+    "the row says its thread's replies from its first frame",
+  );
+
+  // Note that the reader's threads, kept at an earlier moment than the chat, land a delivery later and say 37.
+  lay(() => ({
+    [LIVE_READ.MANAGER_THREADS]: {
+      [READER.userId]: {
+        kept: true,
+        rows: {
+          threads: [
+            {
+              agentId: MANAGER.id,
+              rootId: root.id,
+              rootSeq: 58,
+              latestSeq: 95,
+              replyCount: 37,
+              managerTitle: MANAGER.title,
+              managerFace: null,
+              lastActivityAt: 59_800,
+              unread: false,
+              readThrough: null,
+              markedUnread: false,
+              remindAt: null,
+              remindThrough: null,
+              root: { ...root, agentId: MANAGER.id },
+              replies: [],
+              askedEarlier: [],
+            },
+          ],
+        },
+      },
+    },
+  }));
+  await settleQueries();
+
+  assert.match(
+    wordsOf(frames.at(-1), 58) ?? "",
+    /38 replies/u,
+    "a kept answer never takes a reply off the row",
+  );
+  assertStill(frames);
+});

@@ -26,7 +26,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import { heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -67,13 +67,13 @@ function replierFaces(
 }
 
 /**
- * `summary` as fresh as what the window follows live of its thread says:
- * the reader's threads where they hold it, which follow every thread the
- * reader is in, else the thread's own read while it stands open (`open`),
- * the most replies it and the row say and the latest time, so a reply
- * landing on a thread whose row a page read earlier counts at once. Note
- * that a thread let go keeps its last page while its follow rests, which
- * would count a reply a rewind since took back, so it says nothing then.
+ * `summary` as fresh as what the window follows of its thread says: the
+ * row, the reader's threads where they hold it, and the thread's own read
+ * while it stands open (`open`), whichever last saw the thread move, so a
+ * reply landing on a thread whose row a page read earlier counts at once.
+ * Note that a thread let go keeps its last page while its follow rests,
+ * which would count a reply a rewind since took back, so it says nothing
+ * then.
  */
 function useFresherSummary(
   agentId: string,
@@ -85,22 +85,30 @@ function useFresherSummary(
   const held = useQuery({ ...appStateQuery, select }).data;
   const readerId = useChatAsks()?.readerId;
 
-  const thread = heldValue(useHeld(managerThreadsQuery(readerId)))?.threads.find(
-    (each) => each.agentId === agentId && each.rootId === root,
-  );
+  // Note that only the reader's threads as the service answers them now stand beside the row, never what an earlier launch kept of them, which may say less than the row the chat read since.
+  const threadsRead = useHeld(managerThreadsQuery(readerId));
+
+  const thread = (
+    threadsRead.standing === HELD_STANDING.LIVE ? heldValue(threadsRead) : undefined
+  )?.threads.find((each) => each.agentId === agentId && each.rootId === root);
 
   return useMemo(() => {
     if (summary === undefined) return undefined;
 
-    const fresh =
-      thread !== undefined
-        ? { count: thread.replyCount, lastAt: thread.lastActivityAt }
-        : open && held !== undefined
-          ? {
-              count: Math.max(summary.count, held.length),
-              lastAt: Math.max(summary.lastAt ?? 0, held[0]?.createdAt ?? 0) || summary.lastAt,
-            }
-          : summary;
+    // Note that each source is weighed by when it last saw the thread move, so a thread the reader's threads keep from an older page they no longer follow never stands over a row the chat's newest page read since.
+    const sources = [
+      { count: summary.count, lastAt: summary.lastAt },
+      ...(thread === undefined
+        ? []
+        : [{ count: thread.replyCount, lastAt: thread.lastActivityAt }]),
+      ...(open && held !== undefined && held[0] !== undefined
+        ? [{ count: Math.max(summary.count, held.length), lastAt: held[0].createdAt }]
+        : []),
+    ];
+
+    const fresh = sources.reduce((freshest, source) =>
+      (source.lastAt ?? 0) > (freshest.lastAt ?? 0) ? source : freshest,
+    );
 
     return fresh.count === summary.count && fresh.lastAt === summary.lastAt
       ? summary
