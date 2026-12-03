@@ -128,6 +128,7 @@ import {
 import type { HeldKeptStore } from "../held-kept.js";
 import { type ActHandler, ActRefused, type HostActTable } from "../host-acts.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
+import type { AgentRow } from "../task-list-rows.js";
 import { windowFocus } from "../window-focus.js";
 import { type PolledLive, polledLive } from "./polled-live.js";
 
@@ -176,6 +177,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   /** Whether a page of settled tasks goes unanswered, as one asked offline does. */
   settledPageFails: boolean;
   taskRowsAnswered: Map<string, Effect.Effect<void>>;
+  /** The agents a read of one task answers, each with its task or named by its own id. */
+  taskRowAgents: AgentRow[];
   deleteAnswered: Effect.Effect<void>;
   relationFails: boolean;
   relationAnswered: Effect.Effect<void>;
@@ -603,6 +606,7 @@ export function fakeService(tasks: Task[]): FakeService {
     taskRowsFail: false,
     settledPageFails: false,
     taskRowsAnswered: new Map(),
+    taskRowAgents: [],
     deleteAnswered: Effect.void,
     relationFails: false,
     relationAnswered: Effect.void,
@@ -1270,9 +1274,19 @@ export function fakeService(tasks: Task[]): FakeService {
 
           if (service.taskRowsFail) return Effect.succeed(UNANSWERED_LIVE);
           const rows = polledLive<"tasks" | "agents">(["tasks", "agents"]);
+          const ofAgent = service.taskRowAgents.find((each) => each.id === params.id)?.taskId;
+
+          const tasks = service.tasks.filter(
+            (each) => each.id === params.id || each.id === ofAgent,
+          );
+
+          const taskIds = new Set(tasks.map((each) => each.id));
+
           rows.set({
-            tasks: service.tasks.filter((each) => each.id === params.id).map(rowOfTask),
-            agents: [],
+            tasks: tasks.map(rowOfTask),
+            agents: service.taskRowAgents.filter(
+              (each) => each.id === params.id || (each.taskId !== null && taskIds.has(each.taskId)),
+            ),
           });
 
           return Effect.as(
