@@ -1,4 +1,4 @@
-import { skillHead } from "@repo/features/installed-skill-check";
+import { skillHead, skillRefusal } from "@repo/features/installed-skill-check";
 import {
   INSTALLED_SKILLS_READ,
   type InstalledSkillLiveRow,
@@ -16,7 +16,11 @@ import {
   type InstalledSkillRemovedView,
   type installedSkillWrittenViewSchema,
 } from "@repo/features/installed-skill-view";
-import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
+import {
+  INSTALLED_SKILL_MAIN_FILE,
+  INSTALLED_SKILL_SCOPE,
+  INSTALLED_SKILL_SOURCE,
+} from "@repo/features/installed-skill-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { type SkillForm, skillFileOfForm } from "@repo/features/skill-form";
 import {
@@ -216,6 +220,22 @@ function formFields(
   const { name, description, userInvocable } = skillHead(skillFileOfForm(form), "");
 
   return { name, description, userInvocable };
+}
+
+/**
+ * Whether a form may be drawn before the service answers: its `SKILL.md`
+ * passes the checks the service makes of it (`skillRefusal`). Note that one
+ * holding what looks like a credential is never drawn, since what is drawn
+ * goes out to the windows before the service's own check refuses it.
+ */
+export function drawsAtOnce(form: SkillForm): boolean {
+  const file = skillFileOfForm(form);
+
+  return (
+    skillRefusal(skillHead(file, ""), [
+      { path: INSTALLED_SKILL_MAIN_FILE, bytes: new TextEncoder().encode(file) },
+    ]) === undefined
+  );
 }
 
 /** A skill a form creates, as it is drawn before the service answers: under `id`, a key minted for it, `installedBy` the reader, at `now`. */

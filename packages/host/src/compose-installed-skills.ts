@@ -21,6 +21,7 @@ import type { ExperimentOn, HeldKeptStore } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
+  drawsAtOnce,
   heldInstalledSkills,
   SKILL_MADE,
   skillCreated,
@@ -221,7 +222,7 @@ function composed(
     // Note that under Instant surfaces in its workspace a skill created is drawn at once under a key minted for it, which the service's answer stands in for.
     INSTALLED_SKILLS_CREATE: (made) =>
       Effect.suspend(() =>
-        gate() && instantIn(made.workspaceId)
+        gate() && instantIn(made.workspaceId) && drawsAtOnce(made.form)
           ? pool.write(created, {
               made,
               drawn: skillDrawn(made, kernel.createId(), dependencies.accountId(), kernel.now()),
@@ -232,7 +233,7 @@ function composed(
     INSTALLED_SKILLS_UPDATE: (update) =>
       Effect.tap(
         Effect.suspend(() =>
-          gate() && savedAtOnce(update.skillId)
+          gate() && savedAtOnce(update.skillId) && drawsAtOnce(update.form)
             ? pool.write(updated, update)
             : drawnWritten(asked(client.update(update.skillId, update.form))),
         ),

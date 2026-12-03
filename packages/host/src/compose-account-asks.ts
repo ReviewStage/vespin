@@ -22,6 +22,7 @@ import type { DevicePresenceAnswer } from "@repo/features/host-wire";
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_ASKS_READ } from "@repo/features/machine-ask-live";
 import { MACHINES_READ } from "@repo/features/machine-live";
+import { memoryLooksLikeCredential } from "@repo/features/memory-credential";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
 import {
   CHATGPT_DEVICE_LOGIN,
@@ -614,16 +615,19 @@ function instantOr(dependencies: Pick<AccountAsksDependencies, "pool" | "instant
 
 /**
  * A memory's save as the pool writes it: a new one, under Instant surfaces
- * in its workspace with the account gate open, drawn under a key minted for
- * it, which its read is told it adopts (`memoriesMade`); any other as asked.
+ * in its workspace with the account gate open, whose words look like no
+ * credential, drawn under a key minted for it, which its read is told it
+ * adopts (`memoriesMade`); any other as asked.
  */
 function memorySaved(
   dependencies: AccountAsksDependencies,
   made: MemoriesMade,
   save: MemorySaveParams,
 ): MemorySave {
+  // Note that words that look like a credential are never drawn, since what is drawn goes out to the windows before the service's own check refuses them.
   if (
     save.replaces !== undefined ||
+    memoryLooksLikeCredential(save.text) ||
     !gateOf(dependencies)() ||
     !dependencies.instant(save.workspaceId)
   ) {
