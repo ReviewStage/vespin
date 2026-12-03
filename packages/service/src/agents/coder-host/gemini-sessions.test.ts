@@ -227,6 +227,7 @@ function sessionsFor(userId: string, sequence: { next: number }) {
     eventsUrl: "https://app.test/api/agents/runner-events",
     linesUrl: "https://app.test/api/agents/runner-lines",
     mcpUrl: "https://app.test/api/agents/mcp",
+    mcpToolTimeoutSeconds: 800,
     transcriptsUrl: "https://app.test/api/agents/runner-transcripts",
     picturesUrl: "https://app.test/api/agents/runner-pictures",
     tokenUrl: "https://app.test/api/agents/runner-token",

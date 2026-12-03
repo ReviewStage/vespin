@@ -235,6 +235,7 @@ export function geminiAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         ...mode,
         ...allowed,

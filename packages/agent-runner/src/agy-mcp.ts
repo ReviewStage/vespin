@@ -49,7 +49,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
+import type { McpServer } from "./mcp-servers.js";
 import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS, MCP_SERVER } from "./protocol.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
@@ -107,12 +107,17 @@ export interface RelayCommand {
   readonly script: string;
 }
 
-/** How long the relay, once agy's side closes, waits on calls under way: agy's own bound on one call. */
-const SHUTDOWN_WAIT_MS = MCP_TOOL_TIMEOUT_SECONDS * 1000;
-
-/** The calls under way settled, or the wait past which agy would have given up on them anyway. */
-function settledWithin(inFlight: ReadonlySet<Promise<void>>): Promise<void> {
-  const bound = new Promise<void>((done) => setTimeout(done, SHUTDOWN_WAIT_MS).unref());
+/**
+ * The calls under way settled, or the wait past which agy would have given
+ * up on them anyway: agy's own bound on one call, the server's tool timeout.
+ */
+function settledWithin(
+  inFlight: ReadonlySet<Promise<void>>,
+  toolTimeoutSeconds: number,
+): Promise<void> {
+  const bound = new Promise<void>((done) =>
+    setTimeout(done, Duration.toMillis(Duration.seconds(toolTimeoutSeconds))).unref(),
+  );
 
   return Promise.race([Promise.allSettled([...inFlight]).then(() => undefined), bound]);
 }
@@ -367,11 +372,17 @@ export function agyTrimNoteOf(plan: AgyToolPlan): string | undefined {
   ].join("\n");
 }
 
-/** One server's entry in agy's `mcp_config.json`: the relay agy runs, its timeout, the tools it declares upfront, and the only tools it lists where they are cut. */
+/** One server's entry in agy's `mcp_config.json`: the relay agy runs, handed the server and its timeout, its timeout, the tools it declares upfront, and the only tools it lists where they are cut. */
 function entryOf({ server, eager, enabled }: AgyServerPlan, relay: RelayCommand) {
   const entry = {
     command: relay.command,
-    args: [relay.script, AGY_MCP_RELAY_ARG, server.url, server.name],
+    args: [
+      relay.script,
+      AGY_MCP_RELAY_ARG,
+      server.url,
+      server.name,
+      String(server.toolTimeoutSeconds),
+    ],
     timeoutSeconds: server.toolTimeoutSeconds,
     tools: Object.fromEntries(eager.map((name) => [name, { eager: true }])),
   };
@@ -453,6 +464,7 @@ function toServer(message: JSONRPCMessage, names: ReadonlyMap<string, string>): 
 export function runAgyMcpRelay(
   url: string,
   server: string,
+  toolTimeoutSeconds: number,
   bearer: Redacted.Redacted,
   io: {
     readonly stdin: Readable;
@@ -523,13 +535,13 @@ export function runAgyMcpRelay(
 
     // Note that the relay ends however agy's side closes, once every call under way has its answer written.
     local.onclose = () => {
-      void settledWithin(inFlight)
+      void settledWithin(inFlight, toolTimeoutSeconds)
         .then(() => remote.close())
         .finally(() => resume(Effect.void));
     };
 
     io.stdin.once("end", () => {
-      void settledWithin(inFlight).then(() => local.close());
+      void settledWithin(inFlight, toolTimeoutSeconds).then(() => local.close());
     });
 
     void remote.start().then(() => local.start());
