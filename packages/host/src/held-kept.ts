@@ -25,7 +25,7 @@
  */
 
 import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema, type Scope, type Stream } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
@@ -35,6 +35,13 @@ interface HeldKeptName {
   readonly key: string;
 }
 
+/**
+ * Each time Instant surfaces turns on in a workspace of the account where it
+ * was off, the account's workspaces first drawn at a launch among them,
+ * heard from the subscription taken in the caller's scope.
+ */
+export type TurnedOn = Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+
 /** Where the account keeps its held reads' last answers: the local database where the platform has one, nowhere otherwise. */
 export interface HeldKeptStore {
   /** The JSON of the answer last kept under `name`; none where none was, or it was kept at another version. */
@@ -43,6 +50,10 @@ export interface HeldKeptStore {
   readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
   /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
   readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
+  /** Each time Instant surfaces turns on; none where the host hears none. */
+  readonly turnedOn?: TurnedOn | undefined;
+  /** Whether every answer kept here is drawn only while Instant surfaces is on (`heldKeptDrawnWhen`). */
+  readonly behindExperiment?: boolean | undefined;
 }
 
 /** What a held read keeps of its answers, and how a kept one is laid back (`heldSlice`'s `kept`). */
@@ -61,6 +72,15 @@ export interface HeldKept<Key, Rows> {
    * keeps at most every few seconds (`heldSlice`).
    */
   readonly shared?: boolean | undefined;
+  /** Each time Instant surfaces turns on, as its store hears it; none where it hears none. */
+  readonly turnedOn?: TurnedOn | undefined;
+  /**
+   * Whether its kept answers are drawn only while Instant surfaces is on,
+   * in its store or for its keys (`gatedKept`), so a window's hold taken
+   * while it read as off, before the account's workspaces stood, lays the
+   * kept answer once it turns on (`heldSlice`).
+   */
+  readonly behindExperiment?: boolean | undefined;
 }
 
 /**
@@ -70,6 +90,13 @@ export interface HeldKept<Key, Rows> {
  * new read that says neither fails to typecheck.
  */
 export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
+
+/** How `kept` hears Instant surfaces turn on, and whether its answers are drawn behind it, for a read wrapping it to carry on as its own. */
+export function turningOf(
+  kept: Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment">,
+): Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment"> {
+  return { turnedOn: kept.turnedOn, behindExperiment: kept.behindExperiment };
+}
 
 /** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
 export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
@@ -95,6 +122,8 @@ export function gatedKept<Key, Rows>(
     keep: (key, rows) => Effect.suspend(() => (on(key) ? kept.keep(key, rows) : Effect.void)),
     forget: kept.forget,
     shared: kept.shared,
+    turnedOn: kept.turnedOn,
+    behindExperiment: true,
   };
 }
 
@@ -219,6 +248,8 @@ export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): H
     loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
     kept: store.kept,
     forgotten: store.forgotten,
+    turnedOn: store.turnedOn,
+    behindExperiment: true,
   };
 }
 
@@ -274,5 +305,7 @@ export function keptHeld<Key, Rows, Kept>(
         }),
       ),
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
+    turnedOn: store.turnedOn,
+    behindExperiment: store.behindExperiment,
   };
 }
