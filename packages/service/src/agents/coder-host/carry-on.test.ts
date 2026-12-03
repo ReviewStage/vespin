@@ -27,7 +27,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { CARRY_ON_REASON, MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { noNetwork } from "@repo/wire/testing";
-import { Clock, Effect, Layer, Option } from "effect";
+import { Clock, Effect, ErrorReporter, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { RUN_EVENT, RUN_TURN_ORIGIN, sessionKey, TURN_FAILURE, TURN_TRIGGER } from "../../core.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -52,6 +52,9 @@ import { reconcileAgent } from "./reconcile.js";
 import { hostAwayDetail } from "./status.js";
 import { steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+
+/** What a recording error reporter is handed of each report. */
+type ReportedAttributes = Parameters<Parameters<typeof ErrorReporter.make>[0]>[0]["attributes"];
 
 /** The sessions a carry-on is sent through: the account's, over its Macs alone, under the deployment's environment. */
 const sessionsFor = (account: string) =>
@@ -323,6 +326,38 @@ it.layer(Layer.mergeAll(getTestDB(), LOCAL_AGENT_ENVIRONMENT, UNREACHED))(
             cut = resumed?.id ?? "";
             launch = relaunch;
           }
+        }),
+    );
+
+    it.effect(
+      "a turn whose runner its Mac saw exit is reported as a lost runner's, as the sweep reports one",
+      () =>
+        Effect.gen(function* () {
+          const reported: ReportedAttributes[] = [];
+
+          const reporting = ErrorReporter.layer([
+            ErrorReporter.make(({ attributes }) => {
+              reported.push(attributes);
+            }),
+          ]);
+
+          const warm = yield* warmLocalAgent;
+          const lost = yield* turnRunning(warm, "Now the emails.");
+          yield* TestClock.adjust("1 second");
+
+          yield* settledDeviceAgentLine(warm.userId, warm.deviceId, warm.launchId, 1).pipe(
+            Effect.provide(reporting),
+          );
+
+          assert.deepEqual(
+            reported.map(({ agentId, turnIds, failure, exitCode }) => ({
+              agentId,
+              turnIds,
+              failure,
+              exitCode,
+            })),
+            [{ agentId: warm.agent.id, turnIds: lost, failure: "runner_lost", exitCode: "1" }],
+          );
         }),
     );
 
