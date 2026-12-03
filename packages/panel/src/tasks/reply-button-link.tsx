@@ -37,25 +37,6 @@ import { useMentionDoors } from "./task-mentions.js";
 import { useWordsWorkspaceId } from "./use-link-standing.js";
 import { useOpenPlace } from "./use-open-link.js";
 
-/**
- * reply-button-link.tsx -- a suggestion an agent wrote into its reply as a link (`@repo/features/reply-button-wire`), drawn as the suggestion, or as the chip of the agent it reached.
- *
- * The transcript hands every link of a suggestion's shape here
- * (`transcript-blocks.tsx`'s `MentionElement`). Where the words' workspace
- * has Suggestions on and the service reads it, it is drawn as `@repo/ui`'s
- * `Suggestion`: resting on it hangs what it suggests, and a press never runs
- * it but opens it filled in. A new agent's opens the task's draft
- * (`useSuggestDoor`), its brief in the box and its model on the chip; a
- * message's fills the running agent's own box and opens that agent. Either
- * draft wears a Suggested by chip, and its send goes through the
- * suggestion, once (`suggestion-send.ts`). Where no draft opens here, as in
- * a worker's tab, a press opens the agent whose reply holds it, whose tab
- * does. Once sent, by this member or another, it is that agent's own chip,
- * hanging its card, with Started or Sent after it. Off, or unread, it is the
- * plain link it is written as, to the agent whose reply holds it.
- */
-
-/** Where a new agent would run, as an agent's card says it: its repository with its owner's picture, its branch, and its model with its harness's mark, each a row. */
 function WhereRows({ view }: { view: ReplyButtonView }): ReactNode {
   const pictures = useRepositoryPictures();
   const models = useOfferedModels().data?.models ?? [];
@@ -109,9 +90,7 @@ export function ReplyButtonLink({
   plain,
 }: {
   link: ReadButtonLink;
-  /** The words the agent wrote it with, its label. */
   words: string;
-  /** The plain link to draw where no suggestion is: off, unread, or refused. */
   plain: (href: string) => ReactNode;
 }): ReactNode {
   const { agentId, buttonId, workspace } = link;
@@ -146,7 +125,6 @@ export function ReplyButtonLink({
 
   const suggestion = draftSuggestionOf(link, action, label);
 
-  // Note that a press only fills a draft in and opens it, never sends: a new agent's in the task's draft, where this tab opens one, and a message's in its agent's own box.
   const open = () => {
     if (action.kind === REPLY_BUTTON_ACTION.START) {
       if (suggestDoor === undefined) {
