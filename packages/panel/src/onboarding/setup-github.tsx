@@ -57,7 +57,8 @@ import { selectAccount, selectWorkspaces, useAppStateSlice } from "../use-app-st
  * (the service keeps the install's user token), then waits for the install
  * to land; once the App is installed it lists every repository it reaches,
  * each checked where the workspace reaches it, and unchecking one stops the
- * workspace's agents reaching it through the App. The token's tab is the
+ * workspace's agents reaching it through the App; an App installed on none
+ * offers its install again. The token's tab is the
  * classic token made on GitHub's own page and pasted here, in the steps an
  * agent key's paste takes (`GitHubTokenPaste`), then every repository it may
  * push to, each checked where the workspace reaches it on a token. Each tab
@@ -444,7 +445,8 @@ export function GitHubSetup({
   const token = tokenChecklist(listing, tokens, onApp);
   const reached = app.checked.length + token.checked.length > 0;
   useEffect(() => onReached(reached), [reached, onReached]);
-  const installed = listing.data?.installed === true;
+  // Note that an App installed on no repositories offers its install again, since GitHub's page is where the App is given one.
+  const installed = listing.data?.installed === true && app.rows.length > 0;
   const onTokenAlone = !installed && token.checked.length > 0;
   const tab = chosen ?? (onTokenAlone ? GITHUB_ACCESS.TOKEN : GITHUB_ACCESS.APP);
 
