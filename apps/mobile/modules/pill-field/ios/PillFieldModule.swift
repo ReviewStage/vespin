@@ -1169,7 +1169,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
-    offerList.show(over: self)
+    // Note that a bare `@` just typed is timed to the list's first frame, as Instruments reads it (`offerSignposter`).
+    offerList.show(over: self, timed: word == "")
   }
 
   /// Takes the tree JavaScript hands for the `@` word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.

@@ -9,6 +9,10 @@
 import Combine
 import SwiftUI
 import UIKit
+import os
+
+/// The list's timing for Instruments' os_signpost: subsystem `dev.vespin.ios`, category `MentionList`, interval `AtToList`, from the keystroke that types an `@` to the first frame the list stands in, marked `cold` for a field's first list and `warm` after.
+let offerSignposter = OSSignposter(subsystem: "dev.vespin.ios", category: "MentionList")
 
 // MARK: - The tree
 
@@ -380,6 +384,15 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   /// Whether a dismissal is still animating, during which the popover cannot be presented again.
   private var closing = false
 
+  /// The `AtToList` interval under way, from the keystroke to the list's first frame; none while none is timed.
+  private var opening: OSSignpostIntervalState?
+
+  /// What watches for the list's first frame once it is presented.
+  private var frameWatch: CADisplayLink?
+
+  /// Whether the list stood once over this field, so a later open is timed as warm.
+  private var stoodOnce = false
+
   /// Whether the list stands, or is on its way to standing, as the field asked last.
   var shown: Bool { wanted }
 
@@ -396,9 +409,15 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     _ = host.view
   }
 
-  /// Stands the list over `field`, from the view controller holding it.
-  func show(over field: UIView) {
+  /// Stands the list over `field`, from the view controller holding it, timing it from now to its first frame where `timed`, as on the keystroke that types an `@`.
+  func show(over field: UIView, timed: Bool = false) {
     guard !wanted else { return }
+    if timed {
+      // Note that an interval a list that never stood left open is ended first, so no open is timed from an older keystroke.
+      if opening != nil { endOpening(drawn: false) }
+      let warmth = stoodOnce ? "warm" : "cold"
+      opening = offerSignposter.beginInterval("AtToList", id: offerSignposter.makeSignpostID(), "\(warmth, privacy: .public)")
+    }
     wanted = true
     anchor = field
     // Note that a list asked for while its dismissal still animates stands once that finishes (`hide`), since UIKit presents nothing over a popover on its way out.
@@ -425,11 +444,40 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     popover.passthroughViews = [presenter.view]
     fit()
     presenter.present(host, animated: true)
+    watchFirstFrame()
+  }
+
+  /// Ends the `AtToList` interval on the first display refresh after the presented list joined the window, which is the first frame it is drawn in.
+  private func watchFirstFrame() {
+    guard opening != nil, frameWatch == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(frameTicked))
+    link.add(to: .main, forMode: .common)
+    frameWatch = link
+  }
+
+  @objc private func frameTicked() {
+    guard host.view.window != nil else { return }
+    endOpening(drawn: true)
+  }
+
+  /// Ends the interval under way, saying whether the list was drawn or let go first.
+  private func endOpening(drawn: Bool) {
+    frameWatch?.invalidate()
+    frameWatch = nil
+    if drawn { stoodOnce = true }
+    guard let opening else { return }
+    if drawn {
+      offerSignposter.endInterval("AtToList", opening, "drawn")
+    } else {
+      offerSignposter.endInterval("AtToList", opening, "let go")
+    }
+    self.opening = nil
   }
 
   func hide() {
     guard wanted else { return }
     wanted = false
+    if opening != nil { endOpening(drawn: false) }
     guard !closing, host.presentingViewController != nil else { return }
     closing = true
     host.dismiss(animated: true) { [weak self] in
