@@ -17,6 +17,7 @@ import {
   type MachineCommandKind,
   type MachineUnreached,
 } from "@repo/features/machine-command-wire";
+import { cleanMachineName } from "@repo/features/machine-name";
 import { MACHINE_REFUSAL_NEXT } from "@repo/features/machine-refusal-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Clock, Duration, Effect, Option } from "effect";
@@ -137,7 +138,7 @@ function routed(machine: CommandMachine): RoutedMachine {
 }
 
 function listed(machine: CommandMachine): string {
-  return `${machine.name} (${machine.ownerName})`;
+  return `${machine.name} (${machine.ownerName}), id "${machine.id}"`;
 }
 
 function othersThan(reachable: readonly CommandMachine[], refused?: CommandMachine) {
@@ -147,7 +148,7 @@ function othersThan(reachable: readonly CommandMachine[], refused?: CommandMachi
 function othersWords(rest: readonly CommandMachine[]): string {
   if (rest.length === 0) return " No other machine can take it now.";
 
-  return ` It could go to ${rest.map(listed).join("; ")}, once a member makes one this agent's machine from its composer or this call's card.`;
+  return ` It can go to ${rest.map(listed).join("; ")}: pass one's id in \`machine\`, or a member can make one this agent's machine from its composer or this call's card.`;
 }
 
 function refusal(
@@ -201,15 +202,38 @@ function whyNot(
   return undefined;
 }
 
+function namedCandidates(candidates: readonly Candidate[], machine: string): readonly Candidate[] {
+  const byId = candidates.filter((candidate) => candidate.id === machine);
+
+  if (byId.length > 0) return byId;
+  const wanted = cleanMachineName(machine).toLowerCase();
+
+  return candidates.filter(
+    (candidate) => cleanMachineName(candidate.name).toLowerCase() === wanted,
+  );
+}
+
+function unknownMachineWords(machine: string, matched: number): string {
+  const named = JSON.stringify(machine);
+
+  const why =
+    matched === 0
+      ? `no machine this agent may use has the id or name ${named}`
+      : `${matched} machines this agent may use are named ${named}, so name the one you mean by its id`;
+
+  return `Not run: ${why}. Leave \`machine\` out to send it where your calls go by default.`;
+}
+
 export interface RouteAsk {
   readonly kind: MachineCommandKind;
+  readonly machine?: string | undefined;
   readonly accountListening: (userId: string) => TaskStoreEffect<boolean>;
   readonly noMachine: string;
 }
 
 export function routeOf(
   target: ConversationTarget,
-  { kind, accountListening, noMachine }: RouteAsk,
+  { kind, machine: asked, accountListening, noMachine }: RouteAsk,
 ): TaskStoreEffect<MachineRoute> {
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
@@ -224,6 +248,25 @@ export function routeOf(
         ? { kind: MACHINE_ROUTE.MACHINE, machine: routed(machine) }
         : refusal(why, reachable, machine);
     };
+
+    if (asked !== undefined) {
+      const named = namedCandidates(candidates, asked);
+      const [only] = named;
+
+      if (only !== undefined && named.length === 1) return to(only);
+
+      return refusal(
+        {
+          code: MACHINE_UNREACHED.UNKNOWN_MACHINE,
+          words: unknownMachineWords(asked, named.length),
+        },
+        reachable,
+      );
+    }
+
+    const own = candidates.find((candidate) => candidate.id === routing.deviceId);
+
+    if (own?.online === true) return to(own);
 
     if (routing.targetDeviceId !== null) {
       const picked = candidates.find((machine) => machine.id === routing.targetDeviceId);
