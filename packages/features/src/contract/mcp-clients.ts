@@ -1,18 +1,3 @@
-/**
- * mcp-clients.ts -- the outside MCP clients the account allowed (`mcp-client-wire.ts`), as procedures: read and one revoked on the account's bearer.
- *
- * Both are the account's like every other. The client rides in the
- * revoke's query, since a `DELETE` carries no body.
- *
- * Neither answers a refusal of its own: each refuses only as any procedure
- * may (`ANY_PROCEDURE_REFUSALS`), a bearer not taken, a client id its
- * schema refuses, and a store or auth service that could not answer, so
- * each is built from `declaredProcedure` as it stands.
- *
- * The outputs are the wire schemas flipped, so oRPC's output check encodes
- * the handler's value into the bytes the wire carries (`packages/service/src/orpc/base.ts`).
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";

@@ -1,12 +1,3 @@
-/**
- * voice.ts -- a voice call into an agent (`voice-wire.ts`): its session opened on the caller's own OpenAI key.
- *
- * Beyond what any procedure may refuse, a call is refused where the account
- * saved no OpenAI key to speak on, where the agent is none the caller
- * reaches, where the caller may not message it, and where its session
- * ended for good.
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -19,7 +10,6 @@ import {
 } from "../voice-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** An offer at JSON's widest escape, six bytes to a character, and room for the keys around it. */
 const SESSION_BODY_BYTES = 6 * VOICE_BOUNDS.MAX_SDP_CHARS + 1_024;
 
 export const voiceContract = {
