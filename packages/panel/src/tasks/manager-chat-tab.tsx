@@ -1501,6 +1501,7 @@ export function ManagerChatTab({
       ),
     [transcript.messages, composer.sent],
   );
+
   const { mutate: retryChat } = useMutation(managerChatRetryMutation());
 
   const liveWork = useLiveWorkToggle(
