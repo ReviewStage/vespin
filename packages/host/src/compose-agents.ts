@@ -1909,9 +1909,11 @@ function composed(
     const held = yield* accounts.held(userId);
 
     if (held === undefined || accountAnswered || accountReader !== userId) return;
+
     const laid = Stream.runForEach(keptAnswers(held), (answer) =>
       accountAnswered ? Effect.void : tellAccountInbox({ ...answer, kept: true }),
     );
+
     yield* FiberHandle.run(accountLaid, laid, { onlyIfMissing: true });
   });
 
