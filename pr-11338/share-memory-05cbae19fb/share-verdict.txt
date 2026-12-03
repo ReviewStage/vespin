@@ -1,0 +1,21 @@
+share-verdict.txt -- #11338 share extension memory and cold-start gate, Dean's MacBook Pro M3 Pro, Dec 3 2026.
+
+Overall: FAIL (peak footprint and cold start both over their gates on every run).
+
+Head 05cbae19fb (pull/11338/head). Release simulator build via apps/mobile/scripts/simulator-build.sh: 10m48s (bootstrap 12 s), BUILD SUCCEEDED.
+Xcode 27.2 (27B52), iOS 27.2 runtime 24B8117, simulator "Rig iPhone 18 Pro" (fresh), Maestro 2.12.1, openjdk 27.
+Cold launch: simctl launch dev.vespin.ios -fixture inbox, alive after 20 s (pid 92096).
+
+Numbers are ShareGate's own log lines (subsystem dev.vespin.ios.share); "poll" is footprint -p every ~250 ms (each sample takes ~0.3 s).
+Gates (4pics): peak <= 70 MB (binding), cold start <= 1000 ms.
+
+iphone-27.2-light-4pics  : cold start 4229 ms FAIL | peak 109.7 MB at settled FAIL (poll 114 MB, first sample 1.5 MB, so ~108 MB over the process's own start) | sheet stood, 4 picture pills | flow: id share-field not found by Maestro
+iphone-27.2-dark-4pics   : cold start 4760 ms FAIL | peak 114.7 MB at settled FAIL (poll 114 MB, first sample 1.7 MB) | sheet stood, drawn dark | flow: id share-field not found by Maestro
+iphone-27.2-light-prflow : cold start 4430 ms (gate not binding) | peak 100.2 MB at settled (poll 113 MB) with ONE picture | sheet stood, 1 picture pill | flow: PR's share-extension.yaml failed at its share-field wait (30 s)
+attempt1-light-4pics (first extension launch on the fresh simulator, kept for reference): cold start 10037 ms, peak 102.3 MB (poll 109 MB)
+
+The share-field miss: Maestro's hierarchy from Photos holds none of the sheet's elements while it stands (only "Photos"), though the screenshots show the sheet fully drawn, so the flow verdict says nothing about the sheet itself. The log carries only ShareGate's gate lines, never share-field.
+Footprint climbs slowly after launch (2 MB at start, ~42 MB at +8 s, ~98 MB at +10 s on the first attempt), so most of the peak is reached before or at the first frame.
+ShareGate logs no baseline line; the poll's first sample (1.5-1.9 MB) is the process at its start.
+
+Flow deviations from the brief: photos are picked by the PR flow's own regex "Photo, [^,]+, [^,]+, [^,]+" (plain "Photo.*" matches the grid's joined label first); the flow asserts "Show Selected.*4.*", dismisses Photos' notification prompt, and waits for id share-field before "Cancel" (Photos' Select mode already shows a Cancel). The 3 s hold and sheet-end shot never ran, since every flow stopped at share-field; each sheet-end.jpg is Maestro's failure frame at that wait, taken with the sheet standing.
