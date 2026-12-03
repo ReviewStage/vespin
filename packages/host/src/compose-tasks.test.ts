@@ -754,6 +754,8 @@ it.effect(
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
 /** A version's content as the service answers it, the description `body` after its revision. */
 function versionOf(seq: number, body: string) {
   return { seq, description: { body, assumptions: [] }, previous: null };

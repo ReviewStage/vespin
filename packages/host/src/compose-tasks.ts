@@ -193,6 +193,7 @@ import {
   type HeldKeptStore,
   keptHeld,
   NOT_STORED,
+  turningOf,
 } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -635,6 +636,7 @@ function keptHistories(
   const keptFor = (taskId: string) => (paged(taskId) ? pages : newest);
 
   return {
+    ...turningOf(newest),
     loaded: (taskId) => Effect.suspend(() => keptFor(taskId).loaded(taskId)),
     keep: (taskId, answer) => Effect.suspend(() => keptFor(taskId).keep(taskId, answer)),
     forget: (taskId) => Effect.andThen(newest.forget(taskId), pages.forget(taskId)),
