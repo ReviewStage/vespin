@@ -3,25 +3,12 @@
  */
 
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
-import { AUDIO_TYPE } from "@repo/features/audio-signature";
-import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { MP4_TYPE } from "@repo/features/video-signature";
+import { PLAYED_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { PICTURE_FILE_EXTENSIONS, pictureExtension } from "@repo/ui-native";
 import { Directory, File, Paths } from "expo-file-system";
 
 /** What a video's file is named with while its bytes are still being written, so no read takes it for the whole file. */
 const WRITING_SUFFIX = ".writing";
-
-/** The extension each video or sound clip type a read answers is written under, which AVPlayer reads its kind by. */
-const PLAYED_EXTENSION: ReadonlyMap<string, string> = new Map([
-  [MP4_TYPE, "mp4"],
-  [CONVERSATION_MEDIA_TYPE.WEBM, "webm"],
-  [AUDIO_TYPE.WAV, "wav"],
-  [AUDIO_TYPE.MP3, "mp3"],
-  [AUDIO_TYPE.M4A, "m4a"],
-  [AUDIO_TYPE.AAC, "aac"],
-  [AUDIO_TYPE.OGG, "ogg"],
-]);
 
 /** Every extension a picture, a video, or a sound clip is written under, which a file already written is looked for by. */
 const KEPT_EXTENSIONS: readonly string[] = [

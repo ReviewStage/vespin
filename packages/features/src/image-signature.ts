@@ -2,8 +2,19 @@ import { INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
 
 export const SIGNATURE_BYTES = 12;
 
+/** Every picture type any reader of bytes here tells apart; the wire's own three are `INBOX_IMAGE_TYPE`. */
+export const PICTURE_TYPE = {
+  ...INBOX_IMAGE_TYPE,
+  GIF: "image/gif",
+  ICO: "image/x-icon",
+} as const;
+
+export type PictureType = (typeof PICTURE_TYPE)[keyof typeof PICTURE_TYPE];
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff] as const;
+const GIF_SIGNATURE = [0x47, 0x49, 0x46, 0x38] as const;
+const ICO_SIGNATURE = [0x00, 0x00, 0x01, 0x00] as const;
 const RIFF = [0x52, 0x49, 0x46, 0x46] as const;
 const WEBP = [0x57, 0x45, 0x42, 0x50] as const;
 
@@ -11,14 +22,32 @@ function startsWith(bytes: Uint8Array, signature: readonly number[], at = 0): bo
   return signature.every((byte, index) => bytes[at + index] === byte);
 }
 
-export function sniffImageType(bytes: Uint8Array): InboxImageType | undefined {
-  if (startsWith(bytes, PNG_SIGNATURE)) return INBOX_IMAGE_TYPE.PNG;
+const INBOX_IMAGE_TYPES: ReadonlySet<string> = new Set(Object.values(INBOX_IMAGE_TYPE));
 
-  if (startsWith(bytes, JPEG_SIGNATURE)) return INBOX_IMAGE_TYPE.JPEG;
+function isInboxImageType(type: PictureType): type is InboxImageType {
+  return INBOX_IMAGE_TYPES.has(type);
+}
 
-  if (startsWith(bytes, RIFF) && startsWith(bytes, WEBP, 8)) return INBOX_IMAGE_TYPE.WEBP;
+/** The one reading of a picture's opening bytes, every signature checked whole. */
+export function sniffPictureType(bytes: Uint8Array): PictureType | undefined {
+  if (startsWith(bytes, PNG_SIGNATURE)) return PICTURE_TYPE.PNG;
+
+  if (startsWith(bytes, JPEG_SIGNATURE)) return PICTURE_TYPE.JPEG;
+
+  if (startsWith(bytes, GIF_SIGNATURE)) return PICTURE_TYPE.GIF;
+
+  if (startsWith(bytes, RIFF) && startsWith(bytes, WEBP, 8)) return PICTURE_TYPE.WEBP;
+
+  if (startsWith(bytes, ICO_SIGNATURE)) return PICTURE_TYPE.ICO;
 
   return undefined;
+}
+
+/** The picture's type where it is one the wire carries (`INBOX_IMAGE_TYPE`), so a GIF or an icon is none here. */
+export function sniffImageType(bytes: Uint8Array): InboxImageType | undefined {
+  const type = sniffPictureType(bytes);
+
+  return type !== undefined && isInboxImageType(type) ? type : undefined;
 }
 
 export interface ImageDimensions {

@@ -36,6 +36,30 @@ const AUDIO_TYPES: ReadonlySet<string> = new Set(Object.values(AUDIO_TYPE));
 export type ConversationMediaType =
   (typeof CONVERSATION_MEDIA_TYPE)[keyof typeof CONVERSATION_MEDIA_TYPE];
 
+/** The extension a file of each type is named with, by its type. */
+export const MEDIA_EXTENSION = {
+  [CONVERSATION_MEDIA_TYPE.PNG]: "png",
+  [CONVERSATION_MEDIA_TYPE.JPEG]: "jpg",
+  [CONVERSATION_MEDIA_TYPE.WEBP]: "webp",
+  [CONVERSATION_MEDIA_TYPE.WEBM]: "webm",
+  [CONVERSATION_MEDIA_TYPE.MP4]: "mp4",
+  [CONVERSATION_MEDIA_TYPE.WAV]: "wav",
+  [CONVERSATION_MEDIA_TYPE.MP3]: "mp3",
+  [CONVERSATION_MEDIA_TYPE.M4A]: "m4a",
+  [CONVERSATION_MEDIA_TYPE.AAC]: "aac",
+  [CONVERSATION_MEDIA_TYPE.OGG]: "ogg",
+} as const satisfies Record<ConversationMediaType, string>;
+
+/** The extension each video or sound clip type is written under, which the system's player reads the file's kind by. */
+export const PLAYED_EXTENSION: ReadonlyMap<string, string> = new Map(
+  Object.entries(MEDIA_EXTENSION).filter(([type]) => isPlayedType(type)),
+);
+
+/** The media type a `content-type` header names, its parameters left off and its case folded. */
+export function mediaTypeOf(header: string | undefined): string | undefined {
+  return header?.split(";")[0]?.trim().toLowerCase();
+}
+
 export const conversationMediaTypeSchema = EffectSchema.Literals(
   Object.values(CONVERSATION_MEDIA_TYPE),
 );
