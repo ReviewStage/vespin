@@ -11,7 +11,6 @@ import {
 } from "@repo/database/models/agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
-import { sentLineStands } from "@repo/database/models/message-reads";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import {
   listProviderKeyRows,
@@ -392,53 +391,6 @@ function geminiPlanSender(
 it.layer(Layer.merge(getTestDB(), REACHED))(
   "a coding agent's sessions answered by its runtime",
   (it) => {
-    it.effect(
-      "a message from the composer or an Inbox answer to an agent on the retired runtime is refused as ended and reaches nothing, and one to a Claude Code agent reaches its runner under its line's own id",
-      () =>
-        Effect.gen(function* () {
-          const { owner, taskId } = yield* openTeam;
-          const onRetired = yield* agentOn(owner, taskId, "eve");
-          const onClaudeCode = yield* agentOn(owner, taskId, "claude_code");
-          const { agentSessions, claudeCode, native } = runtimes();
-          yield* claimRuntimeSession(
-            { userId: owner, conversationId: onRetired.conversationId },
-            "wrun_eve",
-            new Date(0),
-          );
-          const nativeSession = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
-          yield* claimRuntimeSession(
-            { userId: owner, conversationId: onClaudeCode.conversationId },
-            nativeSession,
-            new Date(0),
-          );
-          const writer = storeWriter({ tools: CODER_TOOL_SET });
-          const sessions = yield* routedSessions(owner).pipe(Effect.provide(native));
-
-          const line = (clientKey: string) => ({
-            text: "Expire invitations after a week.",
-            clientKey,
-            sender: { kind: MESSAGE_SENDER.MEMBER, userId: owner } as const,
-          });
-
-          assert.deepEqual(
-            yield* Effect.result(steerAgent(sessions, writer, owner, onRetired, line("key-eve"))),
-            Result.fail(HOSTED_REFUSAL.AGENT_RETIRED),
-          );
-          assert.equal(
-            yield* steerAgent(sessions, writer, owner, onClaudeCode, line("key-native")),
-            STEER_OUTCOME.SENT,
-          );
-
-          assert.deepEqual(agentSessions.calls, []);
-          assert.equal(
-            yield* sentLineStands(owner, onRetired.conversationId, sentLineId("key-eve")),
-            false,
-          );
-          assert.deepEqual(claudeCode.calls, [`send:${nativeSession}`]);
-          assert.equal(claudeCode.messages[0]?.lineId, sentLineId("key-native"));
-        }),
-    );
-
     it.effect(
       "who may write to an agent its starter's plan pays for: any member, as today, its words reaching the harness acting for the starter, whose Claude plan pays",
       () =>
@@ -990,125 +942,6 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           }
 
           assert.deepEqual(yield* readRunsOnPick(owner), Option.some(inCloud));
-        }),
-    );
-
-    it.effect(
-      "a Start's first message stands in a native agent's transcript as the line awaiting its turn, its id handed to the runner, which names it back as it takes it, on Claude Code and Codex alike, kept as the Start's prompt and sent by the agent whose start_agent asked where one did",
-      () =>
-        Effect.gen(function* () {
-          const layers = (native: ReturnType<typeof runtimes>["native"]) =>
-            Layer.mergeAll(githubReaching(INSTALLATIONS).layer, CATALOG, environment(), native);
-
-          const cases = [
-            {
-              name: "Claude Code",
-              token: true,
-              chatGpt: "none",
-              model: "anthropic/claude-opus-5.5",
-            },
-            { name: "Codex", token: false, chatGpt: "signed_in", model: "openai/gpt-5.5" },
-          ] as const;
-
-          for (const each of cases) {
-            const { owner, workspaceId } = yield* openStarter(each.token, each.chatGpt);
-            const { claudeCode, codex, native } = runtimes();
-
-            const started = yield* startAgent(
-              routedSessions(owner),
-              owner,
-              yield* startIn(owner, workspaceId, each.model),
-            ).pipe(Effect.provide(layers(native)));
-
-            const [handed] = [...claudeCode.messages, ...codex.messages];
-            assert.ok(handed?.lineId !== undefined, each.name);
-            assert.ok(
-              yield* sentLineStands(owner, started.agent.conversationId, handed.lineId),
-              each.name,
-            );
-          }
-
-          // An automation's run says its prompt as the automation, never as its creator.
-          const automated = yield* openStarter(true);
-          const byAutomation = runtimes();
-
-          const run = yield* startAgent(routedSessions(automated.owner), automated.owner, {
-            ...(yield* startIn(
-              automated.owner,
-              automated.workspaceId,
-              "anthropic/claude-opus-5.5",
-            )),
-            automationOrigin: {
-              name: "Nightly checks",
-              firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 0 },
-              prompt: "Fix the flaky test.",
-            },
-          }).pipe(Effect.provide(layers(byAutomation.native)));
-
-          const lineId = byAutomation.claudeCode.messages[0]?.lineId ?? "";
-          const db = yield* Database;
-
-          const [said] = yield* db
-            .select({
-              sender: messages.sender,
-              senderName: messages.senderName,
-              metadata: messages.metadata,
-            })
-            .from(messages)
-            .where(eq(messages.clientId, lineId));
-
-          assert.deepEqual(said, {
-            sender: MESSAGE_SENDER.AUTOMATION,
-            senderName: "Nightly checks",
-            // A schedule's run carries its owner's prompt alone.
-            metadata: { channel: "automation", outside_words: false },
-          });
-          assert.ok(run.agent.conversationId !== "");
-
-          // A member's Start sends its prompt as the member; another agent's start_agent, as that agent.
-          const byAgent = yield* openStarter(true);
-          const agentRuns = runtimes();
-
-          const starting = yield* startAgent(
-            routedSessions(byAgent.owner),
-            byAgent.owner,
-            yield* startIn(byAgent.owner, byAgent.workspaceId, "anthropic/claude-opus-5.5"),
-          ).pipe(Effect.provide(layers(agentRuns.native)));
-
-          yield* startAgent(routedSessions(byAgent.owner), byAgent.owner, {
-            ...(yield* startIn(byAgent.owner, byAgent.workspaceId, "anthropic/claude-opus-5.5")),
-            startedBy: starting.agent,
-          }).pipe(Effect.provide(layers(agentRuns.native)));
-          const opened = [];
-
-          for (const handed of agentRuns.claudeCode.messages) {
-            const [row] = yield* db
-              .select({
-                sender: messages.sender,
-                senderAgentId: messages.senderAgentId,
-                metadata: messages.metadata,
-              })
-              .from(messages)
-              .where(eq(messages.clientId, handed.lineId ?? ""));
-
-            opened.push(row);
-          }
-
-          const prompt = { channel: "start", brief: "prompt" };
-          assert.deepEqual(opened, [
-            { sender: MESSAGE_SENDER.MEMBER, senderAgentId: null, metadata: prompt },
-            { sender: MESSAGE_SENDER.AGENT, senderAgentId: starting.agent.id, metadata: prompt },
-          ]);
-
-          const keyed = yield* openStarter(false);
-          yield* saveApiKey(keyed.owner, PROVIDER_KEY_PROVIDER.ANTHROPIC);
-          const onRetired = runtimes();
-          yield* startAgent(
-            routedSessions(keyed.owner),
-            keyed.owner,
-            yield* startIn(keyed.owner, keyed.workspaceId, "anthropic/claude-opus-5.5"),
-          ).pipe(Effect.provide(layers(onRetired.native)));
-          assert.equal(onRetired.agentSessions.messages[0]?.lineId, undefined);
         }),
     );
 

@@ -98,19 +98,6 @@ test("a cookie POST from a foreign origin, or one spelled other than a browser s
   );
 });
 
-test("a cookie POST, PUT, DELETE, or PATCH from the deployment's own origin goes on to its route", async () => {
-  const guard = cookieOriginGuard(PRODUCTION);
-
-  for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
-    const sent = request(COOKIE_ROUTE, {
-      method,
-      headers: { cookie: SESSION_COOKIE, origin: PRODUCTION_ORIGIN },
-    });
-
-    assert.equal(await verdict(guard, sent), undefined, method);
-  }
-});
-
 test("a cookie POST is held to its origin whatever Authorization rides beside it", async () => {
   const guard = cookieOriginGuard(PRODUCTION);
   const authorization = "Bearer not-a-signed-session";

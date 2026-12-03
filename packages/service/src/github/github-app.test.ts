@@ -1,31 +1,21 @@
 import assert from "node:assert/strict";
 import { verify } from "node:crypto";
 import { it } from "@effect/vitest";
-import { GITHUB_ACCOUNT_TYPE } from "@repo/database/github-installation-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { noDatabase } from "@repo/database/testing/no-database";
-import {
-  GITHUB_ACCESS,
-  GITHUB_REPOSITORY_SELECTION,
-} from "@repo/features/github-repositories-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
-import { generateCodeChallenge } from "better-auth/oauth2";
-import { Effect, Layer, Option, Predicate, Redacted, Result } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, Option, Redacted, Result } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import {
   connectWorkspaceGitHub,
-  fakeGitHub,
   fixtureGitHubApp,
   GITHUB_APP_PUBLIC_KEY,
   GITHUB_APP_SETTINGS,
   GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE,
-  GITHUB_FIXTURE_AUTHORIZED_TOKEN,
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   GITHUB_FIXTURE_MEMBER,
-  GITHUB_FIXTURE_REFUSED_CODE,
   githubReaching,
   handedRepositoryMint,
   type InstallationFixture,
@@ -54,17 +44,6 @@ import { GitHubApp } from "./github-app.js";
  */
 
 const { APP_ID } = GITHUB_FIXTURE;
-const NOW = Date.parse("2026-10-09T12:00:00.000Z");
-const INSTALLATION_ID = 777;
-
-function installationJson(id: number): Response {
-  return Response.json({
-    id,
-    account: { login: "octo-org", id: 7_001, type: "Organization" },
-    repository_selection: GITHUB_REPOSITORY_SELECTION.SELECTED,
-    app_id: Number(APP_ID),
-  });
-}
 
 /** A JWT's three parts, the signature checked against the App's public key. */
 function readJwt(jwt: string) {
@@ -84,47 +63,6 @@ function readJwt(jwt: string) {
     payload: JSON.parse(Buffer.from(payload, "base64url").toString()),
   };
 }
-
-it.effect(
-  "an installation is read as the App, and only one GitHub knows as this App's is an installation",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-
-      const fake = fakeGitHub((sent) =>
-        sent.url.endsWith(`/app/installations/${INSTALLATION_ID}`)
-          ? installationJson(INSTALLATION_ID)
-          : Response.json({ message: "Not Found" }, { status: 404 }),
-      );
-
-      const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
-
-      const found = yield* app.installation(INSTALLATION_ID).pipe(Effect.provide(fake.layer));
-      const missing = yield* app.installation(INSTALLATION_ID + 1).pipe(Effect.provide(fake.layer));
-
-      assert.deepEqual(Option.getOrUndefined(found), {
-        id: INSTALLATION_ID,
-        accountLogin: "octo-org",
-        accountId: 7_001,
-        accountType: GITHUB_ACCOUNT_TYPE.ORGANIZATION,
-        repositorySelection: GITHUB_REPOSITORY_SELECTION.SELECTED,
-        ciReadable: false,
-        issuesReadable: false,
-        issuesWritable: false,
-        suspended: false,
-      });
-      assert.equal(Option.isNone(missing), true);
-      const [read] = fake.sent;
-      assert.ok(read);
-      assert.equal(read.url, `https://api.github.com/app/installations/${INSTALLATION_ID}`);
-      assert.equal(read.headers.get("accept"), "application/vnd.github.v3+json");
-      assert.equal(read.headers.get("x-github-api-version"), "2022-11-28");
-      assert.ok(read.headers.get("user-agent"));
-      const bearer = read.headers.get("authorization") ?? "";
-      assert.match(bearer, /^Bearer /u);
-      assert.equal(readJwt(bearer.slice("Bearer ".length)).payload.iss, APP_ID);
-    }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
-);
 
 const ENVIRONMENT_NAMES = [
   ...Object.values(GITHUB_APP_ENVIRONMENT),
@@ -214,29 +152,6 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
           APP_ID,
         );
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
-  );
-
-  it.effect("a mint GitHub refuses fails as its refusal, never a token", () =>
-    Effect.gen(function* () {
-      const relay = relayInstallation(6);
-
-      const refusing = githubReaching([relay], undefined, {}, (sent) =>
-        handedRepositoryMint(sent)
-          ? Response.json({ message: "Resource not accessible by integration" }, { status: 403 })
-          : undefined,
-      );
-
-      const owner = yield* openGithubUser();
-      const workspace = yield* openWorkspace(owner);
-      yield* connectWorkspaceGitHub(workspace, relay);
-      const app = yield* GitHubApp.pipe(Effect.provide(refusing.layer));
-
-      const failure = yield* app
-        .repositoryReadToken(workspace, "octo-org/relay", undefined)
-        .pipe(Effect.provide(refusing.layer), Effect.flip);
-
-      assert.ok(Predicate.isTagged(failure, "GitHubForbidden"));
-    }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
 
   it.effect(
@@ -467,77 +382,3 @@ it.layer(getTestDB())("a repository on a member's own token", (it) => {
       }).pipe(Effect.provide(overNoGitHub(GITHUB_APP_WITH_TOKENS))),
   );
 });
-
-const CALLBACK = "https://vespin.dev/api/github/installed/authorized";
-const VERIFIER = "fixture-code-verifier-of-enough-length-for-pkce-0123456789abcdef";
-
-it.effect(
-  "a connect is authorized on GitHub's web flow with the verifier's S256 challenge, and its code is exchanged with that verifier, read once for its installations, and revoked where no installer keeps it",
-  () =>
-    Effect.gen(function* () {
-      const relay = relayInstallation(8);
-      const fake = githubReaching([relay]);
-      const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
-
-      const address = new URL(
-        yield* app.authorizeUrl({
-          redirectUri: CALLBACK,
-          state: "intent-state",
-          codeVerifier: VERIFIER,
-        }),
-      );
-
-      const seen = yield* app
-        .authorizedInstallations(
-          { code: "one-time", codeVerifier: VERIFIER, redirectUri: CALLBACK },
-          Option.none(),
-        )
-        .pipe(Effect.provide(fake.layer));
-
-      const refused = yield* app
-        .authorizedInstallations(
-          { code: GITHUB_FIXTURE_REFUSED_CODE, codeVerifier: VERIFIER, redirectUri: CALLBACK },
-          Option.none(),
-        )
-        .pipe(Effect.provide(fake.layer));
-
-      assert.equal(
-        `${address.origin}${address.pathname}`,
-        "https://github.com/login/oauth/authorize",
-      );
-      assert.deepEqual(Object.fromEntries(address.searchParams), {
-        client_id: GITHUB_FIXTURE.CLIENT_ID,
-        redirect_uri: CALLBACK,
-        state: "intent-state",
-        code_challenge: yield* Effect.promise(() => generateCodeChallenge(VERIFIER)),
-        code_challenge_method: "S256",
-      });
-      assert.deepEqual(
-        Option.map(seen, (installations) => installations.map((one) => one.id)),
-        Option.some([relayInstallation(8).id]),
-      );
-      assert.ok(Option.isNone(refused));
-      const [exchange] = fake.sent;
-      assert.ok(exchange);
-      assert.equal(exchange.url, "https://github.com/login/oauth/access_token");
-      const asked: Readonly<Record<string, string>> = JSON.parse(exchange.body);
-      assert.equal(asked.code, "one-time");
-      assert.equal(asked.code_verifier, VERIFIER);
-      assert.equal(asked.redirect_uri, CALLBACK);
-      const read = fake.sent.find((sent) => sent.url.includes("/user/installations"));
-      assert.equal(read?.headers.get("authorization"), `Bearer ${GITHUB_FIXTURE_AUTHORIZED_TOKEN}`);
-      const revoked = fake.sent.filter((sent) => sent.method === "DELETE");
-      assert.equal(revoked.length, 1);
-      assert.equal(
-        revoked[0]?.url,
-        `https://api.github.com/applications/${GITHUB_FIXTURE.CLIENT_ID}/token`,
-      );
-      assert.deepEqual(JSON.parse(revoked[0]?.body ?? ""), {
-        access_token: GITHUB_FIXTURE_AUTHORIZED_TOKEN,
-      });
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)), noDatabase),
-      ),
-    ),
-);

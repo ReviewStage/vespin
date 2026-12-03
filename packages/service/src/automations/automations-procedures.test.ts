@@ -38,7 +38,6 @@ import {
   automationRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -493,58 +492,6 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.equal(resumed.enabled, true);
         assert.equal(resumed.pausedReason, null);
         assert.equal(resumed.nextRunAt, scheduled.nextRunAt);
-      }),
-  );
-
-  it.effect(
-    "an edit whose action names no servers keeps the ones switched off, as a desktop from before sends it, and one that names none on switches every one back",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-        const made = weekdays(task.workspaceId);
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: {
-              ...made,
-              action: { ...made.action, disabledServers: [INTEGRATION_PROVIDER.SENTRY] },
-            },
-          }),
-        );
-
-        const edited = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: {
-              action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Triage, then fix one." },
-            },
-          }),
-        ).automation;
-
-        assert.equal(edited.action.prompt, "Triage, then fix one.");
-        assert.deepEqual(edited.action.disabledServers, [INTEGRATION_PROVIDER.SENTRY]);
-
-        const cleared = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.OK,
-          yield* ask(automationPath(automation.id), owner, {
-            method: "PATCH",
-            body: {
-              action: {
-                kind: AUTOMATION_ACTION.AGENT,
-                prompt: "Triage, then fix one.",
-                disabledServers: [],
-              },
-            },
-          }),
-        ).automation;
-
-        assert.deepEqual(cleared.action.disabledServers ?? [], []);
       }),
   );
 

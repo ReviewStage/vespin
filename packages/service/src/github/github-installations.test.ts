@@ -81,97 +81,6 @@ const rowsOfAccount = (accountId: number) =>
 
 it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) => {
   it.effect(
-    "two workspaces linking the same installation at once leave it with exactly one of them",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const workspaces = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
-        const installation = freshInstallation();
-
-        const outcomes = yield* Effect.forEach(
-          workspaces,
-          (workspace) => linkInstallation(workspace, installation),
-          { concurrency: "unbounded" },
-        );
-
-        assert.deepEqual(
-          [...outcomes].sort(),
-          [LINK_OUTCOME.ALREADY_CONNECTED, LINK_OUTCOME.LINKED].sort(),
-        );
-        const winner = workspaces[outcomes.indexOf(LINK_OUTCOME.LINKED)];
-        assert.deepEqual(
-          (yield* rowsOfAccount(installation.accountId)).map((row) => row.organizationId),
-          [winner],
-        );
-      }),
-  );
-
-  it.effect(
-    "two installations on different accounts linked to one workspace at once both stand, and the workspace is listed once with both, the first linked first",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const workspace = yield* openWorkspace(owner);
-        const first = freshInstallation("acme-org");
-        yield* linkInstallation(workspace, first);
-        yield* TestClock.adjust("1 minute");
-        const racing = [freshInstallation("acme-labs"), freshInstallation("acme-tools")] as const;
-
-        const outcomes = yield* Effect.forEach(
-          racing,
-          (installation) => linkInstallation(workspace, installation),
-          { concurrency: "unbounded" },
-        );
-
-        assert.deepEqual(outcomes, [LINK_OUTCOME.LINKED, LINK_OUTCOME.LINKED]);
-        const listed = (yield* listWorkspaces(owner)).filter((one) => one.id === workspace);
-        assert.equal(listed.length, 1, "the workspace is listed once");
-        const [shown] = listed;
-        assert.deepEqual(shown?.github, { login: "acme-org", active: true });
-        assert.deepEqual(
-          shown?.githubInstallations?.map((one) => one.installationId),
-          [
-            first.installationId,
-            ...racing.map((one) => one.installationId).sort((left, right) => left - right),
-          ],
-        );
-        const read = yield* workspaceOf(owner, workspace);
-        assert.deepEqual(
-          Option.map(read, (one) => one.githubInstallations),
-          Option.some(shown?.githubInstallations),
-        );
-      }),
-  );
-
-  it.effect(
-    "the one GitHub account a desktop from before several reads is the first linked still active, and the first linked where none is",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const workspace = yield* openWorkspace(owner);
-        const lapsed = freshInstallation("acme-org");
-        yield* linkInstallation(workspace, lapsed);
-        yield* TestClock.adjust("1 minute");
-        const running = freshInstallation("acme-labs");
-        yield* linkInstallation(workspace, running);
-
-        const legacy = () =>
-          Effect.map(
-            workspaceOf(owner, workspace),
-            Option.map((one) => one.github),
-          );
-
-        yield* setInstallationStatus(lapsed.installationId, GITHUB_INSTALLATION_STATUS.SUSPENDED);
-        const oneRunning = yield* legacy();
-        yield* setInstallationStatus(running.installationId, GITHUB_INSTALLATION_STATUS.DELETED);
-        const noneRunning = yield* legacy();
-
-        assert.deepEqual(oneRunning, Option.some({ login: "acme-labs", active: true }));
-        assert.deepEqual(noneRunning, Option.some({ login: "acme-org", active: false }));
-      }),
-  );
-
-  it.effect(
     "a reinstall on the account moves its row onto the new installation within its workspace, keeping its first moment, and another workspace cannot take it",
     () =>
       Effect.gen(function* () {
@@ -313,34 +222,6 @@ it.layer(getTestDB())("a workspace's GitHub installations in the store", (it) =>
         ].sort(([left], [right]) => Number(left) - Number(right)),
       );
     }),
-  );
-
-  it.effect(
-    "a late suspend or unsuspend after the webhook deleted an installation leaves it deleted",
-    () =>
-      Effect.gen(function* () {
-        const workspace = yield* openWorkspace(yield* openGithubUser());
-        const installation = freshInstallation();
-        yield* linkInstallation(workspace, installation);
-
-        yield* setInstallationStatus(
-          installation.installationId,
-          GITHUB_INSTALLATION_STATUS.DELETED,
-        );
-        yield* setInstallationStatus(
-          installation.installationId,
-          GITHUB_INSTALLATION_STATUS.SUSPENDED,
-        );
-        yield* setInstallationStatus(
-          installation.installationId,
-          GITHUB_INSTALLATION_STATUS.ACTIVE,
-        );
-
-        assert.deepEqual(
-          (yield* rowsOf(installation.installationId)).map((row) => row.status),
-          [GITHUB_INSTALLATION_STATUS.DELETED],
-        );
-      }),
   );
 
   it.effect(

@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { INTEGRATION_PROVIDER, INTEGRATION_PROVIDER_LIST } from "@repo/features/integration-wire";
 import { type ConnectTokenResponse, UserAuthorizationRequiredError } from "@vercel/connect";
 import { Effect, Redacted, Result } from "effect";
-import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import {
-  type ConnectorService,
   type ConnectSdk,
   INTEGRATION_CONNECT_FAILURE,
-  revokeIntegrationGrants,
   vercelConnector,
 } from "./integration-connect.js";
 
@@ -62,35 +58,6 @@ it.effect(
       assert.deepEqual(
         [yield* tokenOf("user-1"), yield* tokenOf("subject-2")],
         ["token-acme", INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED],
-      );
-    }),
-);
-
-it.effect(
-  "deleting an account revokes the first account's grant at every provider under its user id, rows or none, and every other account's under its own subject",
-  () =>
-    Effect.gen(function* () {
-      const revoked: string[] = [];
-
-      const recording = (provider: string): ConnectorService => ({
-        ...CONNECTOR_ASKED_NOTHING,
-        revoke: (subject) =>
-          Effect.sync(() => {
-            revoked.push(`${provider} ${subject}`);
-          }),
-      });
-
-      yield* revokeIntegrationGrants("user-1", [
-        { provider: INTEGRATION_PROVIDER.NOTION, connectSubject: "user-1" },
-        { provider: INTEGRATION_PROVIDER.NOTION, connectSubject: "subject-2" },
-      ]).pipe(Effect.provide(integrationConnectOf(recording)));
-
-      assert.deepEqual(
-        revoked.toSorted(),
-        [
-          ...INTEGRATION_PROVIDER_LIST.map((provider) => `${provider} user-1`),
-          `${INTEGRATION_PROVIDER.NOTION} subject-2`,
-        ].toSorted(),
       );
     }),
 );

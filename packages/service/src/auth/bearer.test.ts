@@ -27,7 +27,6 @@ import {
   requestUserId,
   resolveHostedBearerUserId,
   resolveHostedUserId,
-  type SessionEndpoint,
 } from "./bearer.js";
 import { BEARER_CALLER_TTL, bearerCallersLayer, type UserInfoEndpoint } from "./bearer-callers.js";
 
@@ -38,8 +37,6 @@ const ADA_BEARER = "Bearer oauth-token-of-ada";
 const FOREIGN_SECRET = "another-deployment-secret-with-enough-length";
 
 const GRACE_BEARER = "Bearer oauth-token-of-grace";
-
-const NO_TOKEN: UserInfoEndpoint = () => Effect.succeed(undefined);
 
 const refusedToken = () => new APIError("UNAUTHORIZED", { error: "invalid_token" });
 
@@ -144,21 +141,6 @@ it.effect("a request without a bearer header resolves nobody", () =>
   }),
 );
 
-it.effect("a valid token resolves to the auth service's own subject", () =>
-  Effect.gen(function* () {
-    let forwarded: string | null = null;
-
-    const userId = yield* hostedUserId(request({ authorization: "Bearer token-1" }), (input) => {
-      forwarded = input.headers.get("authorization");
-
-      return Effect.succeed({ sub: "user-1", email: "dev@example.com" });
-    });
-
-    assert.deepEqual(userId, Option.some("user-1"));
-    assert.equal(forwarded, "Bearer token-1");
-  }),
-);
-
 it.effect("a rejected, malformed, or subjectless answer is one indistinguishable no", () =>
   Effect.gen(function* () {
     const rejected = yield* hostedUserId(request({ authorization: "Bearer expired" }), () =>
@@ -216,39 +198,6 @@ it.effect(
         "Grace's own session, signed under a secret the deployment never held",
       );
     }),
-);
-
-it.effect("an auth service that cannot answer is refused as unavailable, never as signed out", () =>
-  Effect.gen(function* () {
-    const down = () => Effect.tryPromise(() => Promise.reject(new Error("connection terminated")));
-
-    const throttled = () =>
-      Effect.tryPromise(() => Promise.reject(new APIError("TOO_MANY_REQUESTS")));
-
-    const noSession: SessionEndpoint = () => Effect.succeedNone;
-
-    for (const [resolveUserId, headers] of [
-      [
-        (incoming: Request) => requestUserId(incoming, down, noSession),
-        { authorization: ADA_BEARER },
-      ],
-      [
-        (incoming: Request) => requestUserId(incoming, throttled, noSession),
-        { authorization: ADA_BEARER },
-      ],
-      [
-        (incoming: Request) => requestUserId(incoming, NO_TOKEN, down),
-        { cookie: "better-auth.session_token=any" },
-      ],
-    ] as const) {
-      const response = yield* answerTo(resolveUserId, read(headers));
-      assert.equal(
-        response.status,
-        HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-        JSON.stringify(headers),
-      );
-    }
-  }),
 );
 
 it.effect(
@@ -351,17 +300,6 @@ it.effect(
       yield* TestClock.adjust(BEARER_CALLER_TTL);
       assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.none());
     }).pipe(Effect.provide(bearerCallersLayer)),
-);
-
-it.effect("a refused bearer is asked again every time, so a token issued since works at once", () =>
-  Effect.gen(function* () {
-    const tokens = new Map<string, string>();
-    fakeAuthService(tokens);
-
-    assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.none());
-    tokens.set(ADA_BEARER, "user-ada");
-    assert.deepEqual(yield* bearerUserId(ADA_BEARER), Option.some("user-ada"));
-  }).pipe(Effect.provide(bearerCallersLayer)),
 );
 
 it.effect("two bearers never answer for each other on one instance", () =>

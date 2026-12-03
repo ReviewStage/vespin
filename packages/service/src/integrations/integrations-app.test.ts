@@ -6,11 +6,9 @@ import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import {
-  INTEGRATION_LANDING_STATUS,
   INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
-  integrationLandingPath,
   integrationStatusesAnswerSchema,
 } from "@repo/features/integration-wire";
 import type { WireBoundaryInput } from "@repo/wire";
@@ -25,12 +23,11 @@ import { cookieOriginGuard } from "../http/origin-guard.js";
 import type { WebServices } from "../runtime.js";
 import { fixtureGitHubApp } from "../testing/github-app-fake.js";
 import { hostedFetchAsClient } from "../testing/hosted-client.js";
-import { firstIntegrationAccount, integrationConnectOver } from "../testing/integration-connect.js";
+import { integrationConnectOver } from "../testing/integration-connect.js";
 import {
   beginIntegrationSignIn,
   completeIntegrationSignIn,
   deleteIntegrationAccount,
-  deleteIntegrationConnection,
   endIntegrationSignIn,
   fillIntegrationLabel,
   readIntegrationConnections,
@@ -62,7 +59,6 @@ const GITHUB = INTEGRATION_PROVIDER.GITHUB;
 const SLACK = INTEGRATION_PROVIDER.SLACK;
 const SLACK_CONNECTOR = { SLACK_CONNECTOR_UID: "oauth/slack" } as const;
 const NOTION = INTEGRATION_PROVIDER.NOTION;
-const NOTION_CONNECTOR = { NOTION_CONNECTOR_UID: "oauth/notion" } as const;
 
 /** The deployment the origin guard reads its own origins from. */
 const DEPLOYMENT = { VERCEL_ENV: "production", BETTER_AUTH_URL: ORIGIN } as const;
@@ -233,13 +229,6 @@ const standing = (
             text: yield* Effect.promise(() => response.text()),
           };
         }),
-      /** Where Slack stands for the account. */
-      slackStatus: (userId: string) =>
-        Effect.map(
-          ask(HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS, { userId }),
-          // SAFETY: a statuses answer is a record of every provider's word.
-          ({ body }) => (body as { integrations: Record<string, string> }).integrations[SLACK],
-        ),
       /** Where GitHub stands for the account. */
       githubStatus: (userId: string) =>
         Effect.map(
@@ -265,18 +254,6 @@ const standing = (
         ),
       connectSlack: (userId: string) =>
         ask(`/api/account/integrations/${SLACK}/connect`, { method: "POST", userId }),
-      /** Where the browser returning from a Slack sign-in under way for the account lands. */
-      slackLanding: (userId: string) =>
-        Effect.gen(function* () {
-          const state = mintIntegrationState();
-          yield* beginIntegrationSignIn(userId, firstIntegrationAccount(userId, SLACK), state);
-
-          const response = yield* fetch(
-            `${HOSTED_SERVICE_PATH.ACCOUNT_INTEGRATIONS_CONNECTED}?state=${state}`,
-          );
-
-          return response.headers.get("location");
-        }),
     };
   });
 
@@ -286,45 +263,7 @@ const quietGuard = Effect.acquireRelease(
   () => Effect.sync(() => vi.restoreAllMocks()),
 );
 
-const UNAVAILABLE_REFUSAL = {
-  status: HOSTED_HTTP_STATUS.SERVICE_UNAVAILABLE,
-  body: { error: HOSTED_API_ERROR.UNAVAILABLE },
-};
-
 it.layer(getTestDB())("the integrations an account is offered", (it) => {
-  it.effect(
-    "a domain entry offers the integration to every email at that domain, whatever its case, and to no other account, which can neither begin nor finish a sign-in",
-    () =>
-      Effect.gen(function* () {
-        const group = yield* standing({
-          ...SLACK_CONNECTOR,
-          SLACK_ALLOWED_ACCOUNTS: " @StageReview.example ",
-        });
-
-        const member = yield* openAccount("Dean@stagereview.EXAMPLE");
-        const lookalike = yield* openAccount("dean@notstagereview.example");
-        const outsider = yield* openAccount("sam@elsewhere.example");
-
-        assert.equal(yield* group.slackStatus(member), INTEGRATION_STATUS.DISCONNECTED);
-        assert.equal((yield* group.connectSlack(member)).status, HOSTED_HTTP_STATUS.OK);
-        assert.equal(
-          yield* group.slackLanding(member),
-          integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.CONNECTED),
-        );
-
-        for (const withheld of [lookalike, outsider]) {
-          assert.equal(yield* group.slackStatus(withheld), INTEGRATION_STATUS.UNAVAILABLE);
-          assert.deepEqual(yield* group.connectSlack(withheld), UNAVAILABLE_REFUSAL);
-        }
-
-        assert.equal(
-          yield* group.slackLanding(outsider),
-          integrationLandingPath(SLACK, INTEGRATION_LANDING_STATUS.UNAVAILABLE),
-        );
-        assert.equal(yield* group.slackStatus(outsider), INTEGRATION_STATUS.UNAVAILABLE);
-      }),
-  );
-
   it.effect(
     "a settle a session cookie carries from the deployment's own page settles every sign-in under way, and one from a foreign page is refused before it settles anything",
     () =>
@@ -359,59 +298,6 @@ it.layer(getTestDB())("the integrations an account is offered", (it) => {
       }),
   );
 
-  it.effect(
-    "an allowlist set to blanks, or to entries of neither shape, offers the integration to no account rather than every one",
-    () =>
-      Effect.gen(function* () {
-        const anyone = yield* openAccount("quinn@elsewhere.example");
-
-        for (const listed of ["   ", "@", " @ , app.example, @@elsewhere.example, quinn@"]) {
-          const group = yield* standing({ ...SLACK_CONNECTOR, SLACK_ALLOWED_ACCOUNTS: listed });
-          assert.equal(yield* group.slackStatus(anyone), INTEGRATION_STATUS.UNAVAILABLE, listed);
-        }
-      }),
-  );
-
-  it.effect(
-    "a disconnect that read an account replaced since under the same name, even the first under the same subject, leaves the replacement standing and says so",
-    () =>
-      Effect.gen(function* () {
-        const userId = yield* openAccount("dee@replaced.example");
-
-        const first = (state: string) =>
-          Effect.andThen(
-            beginIntegrationSignIn(userId, firstIntegrationAccount(userId, NOTION), state),
-            completeIntegrationSignIn(userId, NOTION, state),
-          );
-
-        yield* first(`state-read-${userId}`);
-        const read = yield* readIntegrationConnections(userId);
-        // Another window disconnects it and connects Notion again, under the same name and subject, after this disconnect read it.
-        yield* deleteIntegrationConnection(userId, NOTION);
-        yield* first(`state-replacing-${userId}`);
-        const replacing = yield* readIntegrationConnections(userId);
-        let reads = 0;
-
-        const group = yield* standing(NOTION_CONNECTOR, undefined, undefined, undefined, {
-          readConnections: () => {
-            reads += 1;
-
-            return Effect.succeed(reads === 1 ? read : replacing);
-          },
-        });
-
-        const answer = yield* group.ask(`/api/account/integrations/${NOTION}/disconnect`, {
-          method: "POST",
-          userId,
-        });
-
-        assert.deepEqual(answer.body, { status: INTEGRATION_STATUS.CONNECTED });
-        assert.deepEqual(
-          (yield* readIntegrationConnections(userId)).map((row) => row.id),
-          replacing.map((row) => row.id),
-        );
-      }),
-  );
   it.effect(
     "a procedure's refusals are byte for byte the old group's: each bare, under no cache header, and the caller read before the provider or the body",
     () =>

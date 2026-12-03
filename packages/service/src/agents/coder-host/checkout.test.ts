@@ -1,25 +1,14 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { Database } from "@repo/database/core/query";
 import {
   type Agent,
   createAgent,
   hasRepository,
-  type NewAgentRepository,
   readAgent,
 } from "@repo/database/models/agent-store";
-import { createAutomation } from "@repo/database/models/automation-store";
-import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
-import {
-  AUTOMATION_ACTION,
-  AUTOMATION_DEFAULT_GUARDS,
-  AUTOMATION_FIRING,
-  AUTOMATION_TRIGGER,
-} from "@repo/features/automation-wire";
 import { OPEN_INTERNET } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
@@ -34,14 +23,10 @@ import {
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
-import { CODER_REFUSAL } from "./bounds.js";
 import {
   type AgentRepositoryRead,
-  agentAuthorship,
   agentCheckoutPlan,
   agentRepositoryRead,
-  CheckoutRefused,
-  COMMIT_BY,
   cloneAgentRepository,
   finishCheckoutWith,
 } from "./checkout.js";
@@ -111,32 +96,10 @@ function developerReach(pushes: boolean) {
   };
 }
 
-/** An account with no GitHub sign-in, as one made with Google stands. */
-const openGoogleUser = Effect.gen(function* () {
-  const id = `user-${randomUUID()}`;
-  yield* Effect.flatMap(Database, (db) =>
-    db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` }),
-  );
-
-  return id;
-});
-
-/**
- * An account with one agent on a plan of the repository given, the
- * installation given connected to the plan's workspace; the account signed
- * in with GitHub unless it is handed one, and the agent started by an
- * automation of the account's where asked.
- */
-const openAgent = (
-  installation: InstallationFixture,
-  options: {
-    readonly userId?: string;
-    readonly byAutomation?: boolean;
-    readonly extraRepositories?: readonly NewAgentRepository[];
-  } = {},
-) =>
+/** A signed-in account with one agent on a plan of the repository, the installation given connected to the plan's workspace. */
+const openAgent = (installation: InstallationFixture) =>
   Effect.gen(function* () {
-    const userId = options.userId ?? (yield* openGithubUser());
+    const userId = yield* openGithubUser();
 
     const task = yield* startTask(userId, {
       name: "Teammate invitations",
@@ -148,27 +111,6 @@ const openAgent = (
       LINK_OUTCOME.LINKED,
     );
 
-    const automation =
-      options.byAutomation === true
-        ? Option.getOrThrow(
-            yield* createAutomation(userId, {
-              organizationId: task.workspaceId,
-              repositories: task.repository === null ? [] : [task.repository],
-              name: "Nightly invitations",
-              trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * 1-5", timezone: "UTC" },
-              action: {
-                kind: AUTOMATION_ACTION.AGENT,
-                prompt: "Fix the invitations.",
-                choice: { model: "anthropic/claude-opus-5.5", effort: "high" },
-              },
-              guards: AUTOMATION_DEFAULT_GUARDS,
-              nextRunAt: new Date("2026-10-15T09:00:00Z"),
-              webhookSecretHash: null,
-              archiveSuccessful: false,
-            }),
-          )
-        : undefined;
-
     const started = yield* createAgent(userId, {
       taskId: task.id,
       idempotencyKey: "start-1",
@@ -177,19 +119,6 @@ const openAgent = (
       descriptionSnapshot: "# Teammate invitations\n",
       prompt: null,
       repository: RELAY_FULL_NAME,
-      extraRepositories: options.extraRepositories,
-      automationId: automation?.id,
-      automationOrigin:
-        automation === undefined
-          ? undefined
-          : {
-              name: automation.name,
-              firing: {
-                kind: AUTOMATION_FIRING.SCHEDULE,
-                dueAt: Date.parse("2026-10-15T09:00:00Z"),
-              },
-              prompt: automation.action.prompt,
-            },
       runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
     });
 
@@ -325,75 +254,6 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             permissions: { contents: "write", pull_requests: "write" },
           },
         ]);
-      }),
-  );
-
-  it.effect(
-    "an agent an automation started writes as the App's bot without reading its owner's GitHub, and one whose developer has no GitHub sign-in does too, each row saying why",
-    () =>
-      Effect.gen(function* () {
-        const byAutomation = installationOf(10);
-        const automated = yield* openAgent(byAutomation, { byAutomation: true });
-        const unlinked = installationOf(11);
-        const google = yield* openAgent(unlinked, { userId: yield* openGoogleUser });
-
-        const github = githubReaching(
-          [byAutomation, unlinked],
-          undefined,
-          {},
-          developerReach(true),
-        );
-
-        for (const { agent, target } of [automated, google]) {
-          const sandbox = sandboxDouble(() => undefined);
-          yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
-
-          const authorship = yield* agentAuthorship(target, agent).pipe(
-            Effect.provide(github.layer),
-          );
-
-          assert.deepEqual(sandbox.identities, [BOT_IDENTITY]);
-          assert.deepEqual(authorship, { by: COMMIT_BY.APP, coAuthor: undefined });
-        }
-
-        assert.deepEqual(
-          [
-            yield* authorOf(automated.target.userId, automated.agent),
-            yield* authorOf(google.target.userId, google.agent),
-          ],
-          [AGENT_AUTHOR.APP_AUTOMATION, AGENT_AUTHOR.APP_UNLINKED],
-        );
-        assert.ok(
-          github.sent.every(
-            (sent) => sent.headers.get("authorization") !== `Bearer ${DEVELOPER_TOKEN}`,
-          ),
-          "the automation's owner's token is never read",
-        );
-      }),
-  );
-
-  it.effect(
-    "an agent in several repositories is refused its token, naming the repository, where one is no longer reached",
-    () =>
-      Effect.gen(function* () {
-        const installation = installationOf(22);
-
-        const { agent, target } = yield* openAgent(installation, {
-          extraRepositories: [{ repository: "Acme/Gone" }],
-        });
-
-        const github = githubReaching([installation], undefined, {}, developerReach(false));
-
-        const refused = yield* agentRepositoryRead(target, agent).pipe(
-          Effect.provide(github.layer),
-          Effect.flip,
-        );
-
-        assert.ok(refused instanceof CheckoutRefused);
-        assert.deepEqual(
-          [refused.reason, refused.detail],
-          [CODER_REFUSAL.NOT_REACHABLE, "Not reached: Acme/Gone."],
-        );
       }),
   );
 

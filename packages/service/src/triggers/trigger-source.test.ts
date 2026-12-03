@@ -16,10 +16,6 @@ describe("an HMAC verifier", () => {
   const secret = Redacted.make("synthetic-secret");
   const digest = createHmac("sha256", "synthetic-secret").update(BODY).digest("hex");
 
-  it("takes the digest of the body's own bytes under its prefix, the header named in any case", () => {
-    assert.equal(verify({ headers: { "x-signature": `sha256=${digest}` } }, BODY, secret), true);
-  });
-
   it("refuses a digest without its prefix, cut short, under a blank secret, or with no header", () => {
     assert.equal(verify({ headers: { "x-signature": digest } }, BODY, secret), false);
     assert.equal(

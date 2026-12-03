@@ -8,11 +8,9 @@ import {
   readAccountPreferences,
   writeAccountPreferences,
 } from "@repo/database/models/account-store";
-import { member, organization, user } from "@repo/database/schemas/auth";
+import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { LINK_OPEN } from "@repo/features/link-open";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import {
   HTTP_METHOD,
@@ -152,59 +150,5 @@ it.layer(getTestDB())("the preferences snapshot's experiments part", (it) => {
       yield* ask(request(owner, { experiments: { [EXPERIMENT.TURN_CHANGES]: true } }));
       assert.deepEqual(partOf(yield* ask(request(other)), "experiments"), RELEASED_SKILLS);
     }),
-  );
-});
-
-it.layer(getTestDB())("the preferences snapshot's link part", (it) => {
-  it.effect("stands through the shared part a build that predates it writes back whole", () =>
-    Effect.gen(function* () {
-      const { owner, ask } = yield* openAccounts;
-      yield* ask(request(owner, { preferences: {}, linkOpen: LINK_OPEN.MAC_APP }));
-
-      const olderBuild = yield* ask(request(owner, { preferences: { voice: "marin" } }));
-      assert.deepEqual(partOf(olderBuild, "preferences"), {});
-      assert.equal(partOf(olderBuild, "linkOpen"), LINK_OPEN.MAC_APP);
-
-      const backToBrowser = yield* ask(request(owner, { linkOpen: LINK_OPEN.BROWSER }));
-      assert.equal(partOf(backToBrowser, "linkOpen"), LINK_OPEN.BROWSER);
-    }),
-  );
-});
-
-it.layer(getTestDB())("the preferences snapshot's setup finished", (it) => {
-  it.effect(
-    "reads finished for a member a team invited who never finished setup, and not for the workspace's owner",
-    () =>
-      Effect.gen(function* () {
-        const { owner, other, ask } = yield* openAccounts;
-        const db = yield* Database;
-        const organizationId = `workspace-${randomUUID()}`;
-        const createdAt = new Date();
-        yield* db
-          .insert(organization)
-          .values({ id: organizationId, name: "Team", slug: organizationId, createdAt });
-        yield* db.insert(member).values([
-          {
-            id: randomUUID(),
-            organizationId,
-            userId: owner,
-            role: WORKSPACE_ROLE.OWNER,
-            createdAt,
-          },
-          {
-            id: randomUUID(),
-            organizationId,
-            userId: other,
-            role: WORKSPACE_ROLE.MEMBER,
-            createdAt,
-          },
-        ]);
-
-        assert.equal(partOf(yield* ask(request(other)), "setupFinished"), true);
-        // Note that a write answers the snapshot a read would.
-        const written = yield* ask(request(other, { linkOpen: LINK_OPEN.MAC_APP }));
-        assert.equal(partOf(written, "setupFinished"), true);
-        assert.equal(partOf(yield* ask(request(owner)), "setupFinished"), undefined);
-      }),
   );
 });

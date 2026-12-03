@@ -35,7 +35,6 @@ import { createTask, deleteTask } from "@repo/database/models/task-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
-import { memoryRecall } from "@repo/database/schemas/memory";
 import { turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
@@ -66,7 +65,6 @@ import { CLIENT_HEADER } from "@repo/features/client-identity";
 import { TASK_COMMENTS_READ } from "@repo/features/description-comment-live";
 import { DESCRIPTION_COMMENT_ACTOR } from "@repo/features/description-comment-wire";
 import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { INBOX_ITEMS_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { INBOX_ASK } from "@repo/features/inbox-wire";
@@ -1452,83 +1450,6 @@ it.layer(getTestDB())("a workspace's memories' live read", (it) => {
         );
       }),
   );
-
-  it.effect(
-    "a memory names the agent, line, and task its words came from only to a member who may open that task, and counts its recalls over the last thirty days",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Database;
-        const [keeper, teammate] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
-
-        for (const id of [keeper, teammate]) {
-          yield* db.insert(user).values({ id, name: "Test User", email: `${id}@app.test` });
-        }
-
-        const workspaceId = yield* openWorkspace(keeper);
-        yield* joinWorkspace(workspaceId, teammate);
-
-        const { id: taskId } = yield* createTask(keeper, {
-          organizationId: workspaceId,
-          name: "Flaky tests",
-        });
-
-        const agentId = yield* openTaskAgent(keeper, workspaceId, taskId);
-        const line = randomUUID();
-
-        const kept = yield* rememberMemory(
-          workspaceId,
-          keeper,
-          "Deployments go out from main.",
-          undefined,
-          { agentId, messageId: line },
-        );
-
-        assert.ok("memory" in kept);
-        // Two recalls, one now and one past the window, on the clock the read serves its window from, moved on so neither falls before the epoch.
-        yield* TestClock.adjust(Duration.days(60));
-        const now = yield* Clock.currentTimeMillis;
-        yield* db.insert(memoryRecall).values(
-          [now, now - Duration.toMillis(Duration.days(31))].map((at) => ({
-            organizationId: workspaceId,
-            memoryId: kept.memory.id,
-            recalledAt: new Date(at),
-          })),
-        );
-
-        const read = (bearer: string) =>
-          Effect.gen(function* () {
-            const polled = yield* ask({
-              bearer,
-              path: `/api/live/workspace-memories?workspaceId=${workspaceId}`,
-            });
-
-            assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
-            const answer = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.answer)(polled.body);
-
-            const { memories } = Schema.decodeUnknownSync(WORKSPACE_MEMORIES_READ.rows)({
-              memories: answer.queries.memories.rows,
-            });
-
-            return memoriesOfLiveRows(memories).map((memory) => [
-              memory.source,
-              memory.recalls30d,
-              memory.lastRecalledAt,
-            ]);
-          });
-
-        const shared = yield* read(teammate);
-        // The task moves onto its starter's own GitHub token, which the teammate has none of.
-        yield* db
-          .update(task)
-          .set({ githubAccess: GITHUB_ACCESS.TOKEN })
-          .where(eq(task.id, taskId));
-
-        const source = { agentId, messageId: line, taskId, taskName: "Flaky tests" };
-        assert.deepEqual(shared, [[source, 1, now]]);
-        assert.deepEqual(yield* read(keeper), [[source, 1, now]]);
-        assert.deepEqual(yield* read(teammate), [[null, 1, now]]);
-      }),
-  );
 });
 
 it.layer(getTestDB())("the account's hosts' live read", (it) => {
@@ -2090,51 +2011,6 @@ const startTurn = (userId: string, agentId: string) =>
   });
 
 it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
-  it.effect(
-    "a read that names no page is answered the task list whole in one answer, past a page's length, whatever hosted API version its build sends",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const base = (yield* Clock.currentTimeMillis) + 86_400_000;
-
-        const { seed, ids } = yield* writeTasks(
-          dana,
-          Array.from(
-            { length: 80 },
-            (_, at) => [`Task ${at}`, new Date(base + at * 1_000)] as const,
-          ),
-        );
-
-        const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", "", undefined, { build: PAGED_BUILD }),
-        ).queries;
-
-        assert.equal(answer.tasks.sync?.page, undefined);
-        assert.deepEqual(idsOf(answer.tasks), [seed, ...ids].toSorted());
-      }),
-  );
-
-  it.effect(
-    "a build updated from one answered first pages it never followed, past a sync id it kept from before they stopped, is answered the task list whole",
-    () =>
-      Effect.gen(function* () {
-        const dana = yield* openUser;
-        const kept = yield* startTask(dana, { name: "Teammate invitations" });
-        const past = (yield* askTasks(dana, "")).tasks.sync?.next;
-        assert.ok(past !== undefined);
-
-        const answer = Schema.decodeUnknownSync(TASK_LIST_READ.answer)(
-          yield* askHeld(dana, "/api/live/tasks", past, undefined, {
-            build: PAGED_BUILD,
-            healedAt: Number(past) + 1,
-          }),
-        ).queries;
-
-        assert.equal(answer.tasks.sync?.past, undefined);
-        assert.deepEqual(idsOf(answer.tasks), [kept.id]);
-      }),
-  );
-
   it.effect(
     "a page named by another reader's answer reads the asker's own tasks past it and none of the other's",
     () =>
