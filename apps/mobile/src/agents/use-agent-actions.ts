@@ -153,7 +153,7 @@ export interface AgentActions {
   readonly pin: () => void;
   readonly archiveAsk: ArchiveAsk;
   readonly archive: (onArchived: () => void) => void;
-  readonly unarchive: () => void;
+  readonly unarchive: () => Promise<boolean>;
   readonly broughtBack: boolean;
   readonly deleteQuestion: (name: string) => StopAgentsWords;
   readonly remove: (onDeleted: () => void) => void;
@@ -240,10 +240,11 @@ export function useAgentActions(agentId: string, address: string | undefined): A
       onArchived();
     },
     unarchive: () => {
-      if (broughtBack) return;
+      if (broughtBack) return Promise.resolve(true);
       setNote(undefined);
       setBroughtBack(true);
-      void write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
+
+      return write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
         refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
         unanswered: UNARCHIVE_FAILED,
         inPlace: (words) => {

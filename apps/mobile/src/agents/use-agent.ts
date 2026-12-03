@@ -275,7 +275,7 @@ export function useHeldAgentStep(agentId: string, status: AgentStatus): string |
 export function useUnarchive(
   agentId: string,
   agent: FollowedAgent | undefined,
-): (() => void) | undefined {
+): (() => Promise<boolean>) | undefined {
   const { unarchive } = useAgentRowActs();
 
   return agent?.archivedAt === undefined ? undefined : () => unarchive(agentId);
@@ -286,7 +286,7 @@ export function useAgentRowActs(): {
   readonly rename: (agentId: string, title: string) => void;
   readonly changeFace: (agentId: string, face: ManagerFace) => void;
   readonly archive: (agentId: string) => void;
-  readonly unarchive: (agentId: string) => void;
+  readonly unarchive: (agentId: string) => Promise<boolean>;
   readonly remove: (agentId: string) => void;
   readonly pin: (agentId: string, pinned: boolean, taskId: string | null) => void;
 } {
@@ -328,14 +328,13 @@ export function useAgentRowActs(): {
           went: BUZZ.SUCCESS,
         });
       },
-      unarchive: (agentId) => {
+      unarchive: (agentId) =>
         write(() => acts[ACT_KIND.AGENTS_ARCHIVE]({ agentId, archived: false }), {
           refused: (answer) => ("failure" in answer ? UNARCHIVE_FAILED : undefined),
           unanswered: UNARCHIVE_FAILED,
           retry: true,
           went: BUZZ.SUCCESS,
-        });
-      },
+        }),
       remove: (agentId) => {
         write(() => acts[ACT_KIND.AGENTS_DELETE]({ agentId }), {
           refused: (answer) =>

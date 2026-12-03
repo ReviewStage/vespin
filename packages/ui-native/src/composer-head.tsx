@@ -14,7 +14,6 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
-import { ArchivedNote } from "./agent-end.js";
 import { AskNote } from "./ask-card.js";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
 import { font } from "./font.js";
@@ -550,7 +549,6 @@ export type SkillOffered = {
 
 export type ComposerHeadParts = {
   readonly lead?: ReactNode | undefined;
-  readonly onUnarchive?: (() => void) | undefined;
   readonly controls?: ReactNode | undefined;
   readonly skills?: SkillOffered | undefined;
   readonly onCancelEdit?: (() => void) | undefined;
@@ -559,11 +557,10 @@ export type ComposerHeadParts = {
 };
 
 export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
-  const { lead, onUnarchive, controls, skills, onCancelEdit, note, slack = false } = parts;
+  const { lead, controls, skills, onCancelEdit, note, slack = false } = parts;
 
   const empty =
     lead === undefined &&
-    onUnarchive === undefined &&
     controls === undefined &&
     skills === undefined &&
     onCancelEdit === undefined &&
@@ -575,7 +572,6 @@ export function composerHead(parts: ComposerHeadParts): ReactNode | undefined {
   return (
     <>
       {lead}
-      {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
       {controls}
       {skills === undefined ? null : (
         <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />

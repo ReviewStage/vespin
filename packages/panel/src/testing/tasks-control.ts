@@ -277,7 +277,6 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
     modelsFailed: false,
     macs: undefined,
     readModels: ignore,
-    onUnarchive: undefined,
     continueAgent: undefined,
     start: {
       available: false,

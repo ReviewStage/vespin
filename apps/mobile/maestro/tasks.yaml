@@ -508,8 +508,9 @@ env:
     visible: "This agent is archived"
     timeout: 20000
 - assertVisible:
-    text: "Unarchive"
-    rightOf: "This agent is archived"
+    id: "archived-chip"
+- assertVisible:
+    id: "composer-field"
 - waitForAnimationToEnd
 - takeScreenshot: agent-archived
 - tapOn:

@@ -64,7 +64,6 @@ import {
   chatAsksByMessage,
   chatThreadAsk,
   chatThreadLines,
-  managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -1128,7 +1127,6 @@ function TaskThreadBody({
             agent={agentRow}
             keywords={answerKeywords(holder, item)}
             replyScope={scope}
-            threadReply={managerAskMessage(item, agentRow?.kind) !== undefined}
           />
         ),
         keys,

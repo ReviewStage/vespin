@@ -11,11 +11,13 @@ import { selectInboxReader } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   AgentTranscript,
+  archivedChip,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
   ComposerInCard,
   composerHead,
+  DockChips,
   GLYPH,
   GlassDock,
   managerThreadItems,
@@ -109,7 +111,7 @@ function ChatThreadComposer({
   slack = false,
 }: {
   readonly composer: ReturnType<typeof useAgentComposer>;
-  readonly onUnarchive?: (() => void) | undefined;
+  readonly onUnarchive?: (() => Promise<boolean>) | undefined;
   readonly note: string | undefined;
   readonly replies?: ReactNode | undefined;
   readonly inCard?: boolean | undefined;
@@ -120,7 +122,6 @@ function ChatThreadComposer({
 
   const head = composerHead({
     lead: replies,
-    onUnarchive,
     skills: composer.skills,
     onCancelEdit: composer.cancelMessageEdit,
     note: said,
@@ -132,12 +133,17 @@ function ChatThreadComposer({
     words: composer.words,
     onWords: composer.onWords,
     sendable: composer.sendable,
-    onSend: composer.send,
+    onSend:
+      onUnarchive === undefined
+        ? composer.send
+        : (words: string) => onUnarchive().then((took) => took && composer.send(words)),
     onAdd: composer.attach,
     dictation: dictated.dictation,
     onDropPictures: composer.dropPictures,
     onLongPaste: composer.pasteText,
     head,
+    above:
+      onUnarchive === undefined ? undefined : <DockChips chips={[archivedChip(onUnarchive)]} />,
     focusAsk: composer.focusAsk,
     pills: composer.pills,
   };

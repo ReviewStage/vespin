@@ -44,13 +44,7 @@ import { PANEL_SPAN } from "../panel-spans.js";
 import type { AgentModeControl } from "./agent-approvals.js";
 import { AgentContextRing, ContextRingIcon } from "./agent-context.js";
 import { contextHint } from "./agent-context-model.js";
-import {
-  ARCHIVED_AGENT_WORDS,
-  noteWhileOffline,
-  paidByOf,
-  planNameOf,
-  providerOf,
-} from "./agent-model.js";
+import { noteWhileOffline, paidByOf, planNameOf, providerOf } from "./agent-model.js";
 import { AgentModelChip } from "./agent-model-chip.js";
 import { PayerValue, usePayerPlan } from "./agent-payer.js";
 import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
@@ -124,6 +118,7 @@ export function ComposerCard({
 }
 
 interface ComposerAnswer {
+  readonly over?: ReactNode;
   readonly question: ReactNode;
   readonly under: ReactNode;
   readonly sendable: boolean;
@@ -172,6 +167,7 @@ export function AgentComposer({
   inPlace = false,
   takesFiles = true,
   wording,
+  sendSays,
   maxLength = AGENT_BOUNDS.MAX_MESSAGE_CHARS,
   tools,
   actions,
@@ -184,7 +180,6 @@ export function AgentComposer({
   listSide = MENTION_MENU_SIDE.ABOVE,
   queueing,
   answer,
-  onUnarchive,
   mode,
   approvalsWaiting = 0,
   onClear,
@@ -219,6 +214,7 @@ export function AgentComposer({
   takesFiles?: boolean;
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
+  sendSays?: string | undefined;
   maxLength?: number;
   tools?: ((narrow: boolean) => ReactNode) | undefined;
   actions?: ((narrow: boolean) => ReactNode) | undefined;
@@ -231,7 +227,6 @@ export function AgentComposer({
   listSide?: MentionMenuSide;
   queueing?: ComposerQueueing | undefined;
   answer?: ComposerAnswer | undefined;
-  onUnarchive?: (() => void | Promise<void>) | undefined;
   mode?: AgentModeControl | undefined;
   approvalsWaiting?: number;
   onClear?: (() => Promise<boolean>) | undefined;
@@ -392,7 +387,7 @@ export function AgentComposer({
             remedyWords === undefined || retriesBesideRemedy(sendNote) ? composer.retry : undefined,
         });
 
-  const sendLabel = wording?.send ?? BUTTON.SEND;
+  const sendLabel = sendSays ?? wording?.send ?? BUTTON.SEND;
 
   const refocus = useRef(false);
   const [sends, setSends] = useState(0);
@@ -595,6 +590,7 @@ export function AgentComposer({
       inPlace={inPlace}
       {...files.drop.target}
     >
+      {answer?.over}
       <MessageBox
         box={box}
         className={closed ? "opacity-60" : answer === undefined ? undefined : "inbox-answer"}
@@ -658,19 +654,7 @@ export function AgentComposer({
             ? { label: BUTTON.STOP, onStop: stop, busy: stopping, busyLabel: BUTTON.STOPPING }
             : undefined
         }
-        notes={[
-          answer?.note,
-          onUnarchive === undefined
-            ? undefined
-            : {
-                ...refusedNote(ARCHIVED_AGENT_WORDS.NOTE),
-                remedy: {
-                  label: ARCHIVED_AGENT_WORDS.UNARCHIVE,
-                  onClick: () => void onUnarchive(),
-                },
-              },
-          boxNote,
-        ]}
+        notes={[answer?.note, boxNote]}
       />
       {answer?.under}
     </ComposerCard>
