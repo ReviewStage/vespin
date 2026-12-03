@@ -41,7 +41,10 @@ leave every running instance as it is; the new launch then quits at startup
 and only brings the running panel forward. `--preview` needs a Vercel Preview,
 which no push builds: run `vercel deploy` from the branch's checkout, or use
 Create Deployment in Vercel, then pass the address it prints as
-`--preview URL`.
+`--preview URL`. A branch that changes the cloud agents' image
+(`apps/web/agent-image/`, `packages/agent-runner`) needs that image pushed
+before its Preview can start an agent: pull requests skip the Agent image job,
+so run CI on the branch by hand first (`gh workflow run ci.yml --ref <branch>`).
 
 ## Developing without Vespin's accounts
 
