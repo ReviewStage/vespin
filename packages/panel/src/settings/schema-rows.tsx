@@ -79,7 +79,6 @@ function SchemaToggleRow({
     field,
     (enabled: boolean) => enabled,
     (value) => value === true,
-    true,
   );
 
   const write =

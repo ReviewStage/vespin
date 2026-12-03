@@ -82,7 +82,7 @@ import { AlwaysAllowedSection } from "./always-allowed-section.js";
 import { ReadFailed } from "./marks.js";
 import { NewAgentServersRow } from "./new-agent-servers-row.js";
 import { PickerRow } from "./picker-row.js";
-import { type RowWrite, refusalToast, rowWrite } from "./row-write.js";
+import { type RowWrite, rowWrite } from "./row-write.js";
 import { SchemaSettingRows } from "./schema-rows.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
@@ -127,7 +127,7 @@ import { VoiceSection } from "./voice-section.js";
  * stay live while it is out; the model, Effort, and Context rows each write through
  * a mutation of their own (`row-write.ts`), so each says its own refusal under it and ticks Saved
  * once its write lands. Fast is a `SwitchRow` like every other settings switch, so its
- * refusal is said in a toast as the switch flips back. With no account signed in
+ * refusal is said under it as the switch flips back. With no account signed in
  * there is no default to show, and the page says so. Under the model's
  * rows, Default permissions, a schema row like every stored setting
  * (`APP_SETTING_SCHEMA.agentPermissionMode`), picks the mode a new Claude
@@ -198,16 +198,13 @@ function DefaultRows({
   /** Reads the catalog again: the failure's Retry. */
   onRetryModels: () => void;
 }): React.JSX.Element {
-  // Fast's switch says its own refusal in a toast, and each of the others words its own under its row and ticks Saved when its write lands, each on a mutation of its own.
+  // Each row, Fast's switch among them, words its own refusal under its row and ticks Saved when its write lands, each on a mutation of its own.
   const modelWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const effortWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const speedWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
   const contextWrite = choiceWrite(useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE)));
 
-  const fastMutation = useMutation({
-    ...actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE),
-    onSettled: refusalToast(choiceRefused),
-  });
+  const fastMutation = useMutation(actMutation(ACT_KIND.AGENTS_DEFAULT_WRITE));
 
   const listed = models?.find((model) => model.id === choice.model);
   const remedy = useRepositoryRemedy();

@@ -1,3 +1,4 @@
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
   SavedTick,
@@ -7,6 +8,8 @@ import {
   Switch,
 } from "@repo/ui";
 import { ReplayWords } from "@repo/ui/session-replay-marks";
+import { refusalShown } from "../failure-report.js";
+import { replayMaskedError } from "./marks.js";
 import { type RowChange, useSettledWrite } from "./row-write.js";
 
 /**
@@ -16,13 +19,15 @@ import { type RowChange, useSettledWrite } from "./row-write.js";
  * sighted hand clicks. A switch that writes takes its caller's write
  * (`row-write.ts`) and flips at once, drawing the value its newest write
  * asks for, until the stored value agrees; a write the store refuses puts
- * the switch back, its caller saying why in a FAILED toast (`refusalToast`),
- * and the switch never rests disabled for a write (Dean, 2026-10-23). A
+ * the switch back and says why under the row, in its error line, as a
+ * pop-up's refusal is said (`SelectRow`), and the switch never rests
+ * disabled for a write (Dean, 2026-10-23). A
  * switch that only changes a draft takes a plain change. A switch the reader
  * may not change is locked, its why its tooltip.
  */
 export function SwitchRow({
   label,
+  switchLabel = label,
   labelReplayUnmasked = false,
   detail,
   checked,
@@ -37,6 +42,8 @@ export function SwitchRow({
   onChange,
 }: RowChange<boolean> & {
   label: string;
+  /** What the switch itself is named, where the row's name alone would not say what it turns: the row's name where none is given. */
+  switchLabel?: string | undefined;
   /** Whether its name is the app's own words, which a screen recording shows as they read; masked where none is named. */
   labelReplayUnmasked?: boolean | undefined;
   /** The why under the name: words, and where a row needs one, a link among them. */
@@ -66,6 +73,7 @@ export function SwitchRow({
       label={<ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>}
       adornment={<SavedTick saves={write?.savedAt ?? 0} />}
       description={detail}
+      error={replayMaskedError(refusalShown(write?.refusal, FAILURE_SURFACE.SETTING_WRITE))}
       density={density}
       indent={indent}
       leading={leading}
@@ -78,7 +86,7 @@ export function SwitchRow({
             id={control.controlId}
             {...(anchor === undefined ? undefined : searchAnchorProps(anchor))}
             checked={ahead === undefined ? checked : ahead.value}
-            label={label}
+            label={switchLabel}
             describedBy={control["aria-describedby"]}
             aria-invalid={control["aria-invalid"]}
             disabled={disabled}
