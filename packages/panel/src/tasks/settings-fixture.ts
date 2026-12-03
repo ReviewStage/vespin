@@ -803,6 +803,29 @@ function stagedAgent(
   };
 }
 
+/** A member's staged month of tokens on one model: its turns, its input (of which `cached` the cache answered), its output, and its list-price estimate, none where the model has no price. */
+function stagedTokens(
+  person: Person,
+  model: string,
+  turns: number,
+  inputTokens: number,
+  cachedInputTokens: number,
+  outputTokens: number,
+  listPriceMicroUsd: number | null,
+) {
+  return {
+    userId: person.userId,
+    model,
+    turns,
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    listPriceMicroUsd,
+  };
+}
+
 /** The variables a write leaves, in name order as the service answers them. */
 function variablesAnswer(variables: readonly WorkspaceVariable[]) {
   acmeVariables = [...variables].sort((one, other) => one.name.localeCompare(other.name));
@@ -1119,6 +1142,57 @@ const ANSWERS: StagedAnswers = {
       ),
       stagedAgent(3, "Flaky export test", "acme/api", FIXTURE_PERSON.THEO, 1_200_000),
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
+    ],
+  }),
+  // The same members' agents' tokens by model, one model the catalog names no price for.
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: ({ month = "2026-10" }) => ({
+    month,
+    rows: [
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "anthropic/claude-opus-5.5",
+        214,
+        48_200_000,
+        41_300_000,
+        910_000,
+        18_640_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.MAYA,
+        "openai/gpt-6-astra",
+        63,
+        9_700_000,
+        7_100_000,
+        240_000,
+        2_910_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "anthropic/claude-sonnet-5.5",
+        158,
+        22_400_000,
+        19_800_000,
+        520_000,
+        5_380_000,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.ADA,
+        "cursor/composer-2.5",
+        37,
+        3_100_000,
+        2_600_000,
+        110_000,
+        null,
+      ),
+      stagedTokens(
+        FIXTURE_PERSON.THEO,
+        "anthropic/claude-opus-5.5",
+        41,
+        7_900_000,
+        6_800_000,
+        160_000,
+        3_060_000,
+      ),
     ],
   }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,

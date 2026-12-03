@@ -45,6 +45,7 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageBreakdownSections } from "./usage-breakdown.js";
 import { UsageByDaySection, UsageByDaySkeleton } from "./usage-by-day.js";
+import { UsageTokensSections } from "./usage-tokens.js";
 
 /**
  * billing-page.tsx -- Settings › Billing: this month's usage against the included allowance, where billing is set up and managed, and a month of usage by day and by member, for a workspace's owners and admins; a member's own month for any other member.
@@ -331,6 +332,12 @@ function UsageMonthSections({
         month={answer.month}
         manages={manages}
         starterOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
+      />
+      <UsageTokensSections
+        workspaceId={workspace.id}
+        month={answer.month}
+        manages={manages}
+        nameOf={manages ? (userId) => usageName(userId, byId.get(userId)) : undefined}
       />
     </>
   );

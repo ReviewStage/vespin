@@ -7,6 +7,7 @@ import {
   billingPortal,
   billingSetup,
   billingStatus,
+  billingTokens,
 } from "./billing.js";
 
 export interface BillingProcedureSeams {
@@ -31,6 +32,10 @@ export function billingProcedures(seams: BillingProcedureSeams) {
 
     breakdown: signedIn.breakdown.effect(function* ({ input, context: { userId } }) {
       return yield* billingBreakdown(userId, input.workspaceId, input.month);
+    }),
+
+    tokens: signedIn.tokens.effect(function* ({ input, context: { userId } }) {
+      return yield* billingTokens(userId, input.workspaceId, input.month);
     }),
 
     setup: signedIn.setup.effect(function* ({ input, context: { userId } }) {
