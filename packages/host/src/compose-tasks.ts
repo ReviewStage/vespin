@@ -840,6 +840,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     focus: dependencies.focus,
     accountId: dependencies.accountId,
     kept,
+    held: dependencies.held,
+    // Note that a task's files are kept only behind Instant surfaces in the workspace the list names it in, and none for a task the list does not hold.
+    keeps: (place) => {
+      const workspaceId =
+        "taskId" in place
+          ? view.tasks.find((task) => task.id === place.taskId)?.workspaceId
+          : place.workspaceId;
+
+      return workspaceId !== undefined && dependencies.instant?.(workspaceId) === true;
+    },
     tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
     tellFolders: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FOLDER_FOLLOW),
     tellPaths: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PATHS_FOLLOW),
