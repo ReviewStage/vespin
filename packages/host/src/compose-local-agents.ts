@@ -68,6 +68,7 @@ import { LAUNCH_NOTE, notedFirstLines, sessionResumed } from "./local-agent-firs
 import {
   agentPlaces,
   answeredLocalAgentRequest,
+  confinedWritePath,
   sharedFilesPrivate,
 } from "./local-agent-requests.js";
 import {
@@ -797,12 +798,14 @@ export function composeLocalAgents(
             let wroteAll = true;
 
             for (const file of files.value.files) {
-              const target = path.normalize(file.path);
+              const confined = yield* confinedWritePath(layout, file.path);
 
-              if (!agentPlaces(layout).some((place) => target.startsWith(`${place}/`))) {
+              if (Option.isNone(confined)) {
                 wroteAll = false;
                 continue;
               }
+
+              const target = confined.value;
 
               yield* fileSystem.makeDirectory(path.dirname(target), {
                 recursive: true,

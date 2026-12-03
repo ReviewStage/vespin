@@ -8,13 +8,13 @@ import {
   deviceAgentDiffArgsSchema,
   deviceAgentReadArgsSchema,
 } from "@repo/features/device-agent-wire";
-import { Duration, Effect, Option, Schema, Stream } from "effect";
+import { Duration, Effect, Option, Path, Schema, Stream } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { agentOnBox } from "./local-agent-box.js";
 
 /**
- * local-agent-requests.ts -- what a local agent's tools and the service ask of this Mac, answered only inside the agent's own folders: a file read, and a diff of its worktree.
+ * local-agent-requests.ts -- what a local agent's tools and the service ask of this Mac, answered only inside the agent's own folders: a file read, a diff of its worktree, and where a file the service sends may be written.
  *
  * The service asks for a path it built under one of the agent's folders
  * (`deviceAgentLayoutIn`), but a path is only words: a `..`, or a symlink the
@@ -30,6 +30,12 @@ import { agentOnBox } from "./local-agent-box.js";
  * path that does not exist resolves to nothing, and is refused the same
  * way. No credential stands in the agent's folder: its GitHub sign-in is
  * the box user's own, in their home.
+ *
+ * A write is held to the same rule (`confinedWritePath`): the file need not
+ * exist yet, so the nearest folder above it that does is resolved and must
+ * stand inside one of those places, and a target that is itself a symlink
+ * is refused, so nothing the agent planted in its own folder is written
+ * through.
  *
  * A read answers at most the bytes asked for, and never more than one past
  * `DEVICE_AGENT_BOUNDS.MAX_ANSWER_BYTES`, so the caller still sees a file
@@ -121,6 +127,50 @@ const confinedPath = (
 
     return Option.none();
   });
+
+/** Whether `path` names something, a symlink to nothing included. */
+const standing = (path: string): Effect.Effect<boolean, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+
+    if (yield* Effect.orElseSucceed(fileSystem.exists(path), () => false)) return true;
+
+    return Option.isSome(yield* Effect.option(fileSystem.readLink(path)));
+  });
+
+/**
+ * Where a file the service sends to `target` may be written: the target,
+ * normalized, where it stands under one of the agent's own places and the
+ * real path of the nearest folder above it that exists stands inside one
+ * of them by the read rule (`confinedPath`); nothing where it escapes, or
+ * where the target is itself a symlink. Note that the place itself is made
+ * first, because an agent's attachments have no folder until their first
+ * file, and a write that made it was always the agent's.
+ */
+export const confinedWritePath = (
+  layout: DeviceAgentLayout,
+  target: string,
+): Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    if (!target.startsWith("/")) return Option.none();
+    const normal = path.normalize(target);
+    const place = agentPlaces(layout).find((root) => normal.startsWith(`${root}/`));
+
+    if (place === undefined) return Option.none();
+
+    if (Option.isSome(yield* Effect.option(fileSystem.readLink(normal)))) return Option.none();
+    yield* fileSystem.makeDirectory(place, { recursive: true, mode: 0o700 });
+    let parent = path.dirname(normal);
+
+    // Walk up to the nearest folder that stands, which at worst is the place itself.
+    while (parent !== place && !(yield* standing(parent))) parent = path.dirname(parent);
+    const confined = yield* confinedPath(layout, parent);
+
+    return Option.map(confined, () => normal);
+  }).pipe(Effect.orElseSucceed(() => Option.none()));
 
 /** The first `bound` bytes of the regular file at `path`, real and confined; nothing where it is no file or cannot be read. */
 const readBounded = (path: string, bound: number) =>
