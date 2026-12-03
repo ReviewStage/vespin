@@ -19,6 +19,7 @@ import { claimPlanUsageAsk, type ProviderKeyRow } from "@repo/database/models/pr
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
 import { DateTime, Duration, Effect, Fiber, Option, Result } from "effect";
 import { HostedEnvironment } from "../environment.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import { rereadPlanUsage } from "./chatgpt-usage.js";
 import { rereadClaudeUsage } from "./claude-usage.js";
 
@@ -40,9 +41,19 @@ function rereadOf(row: ProviderKeyRow, userId: string, ring: KeyRing) {
   }
 }
 
+/** The plan kinds whose provider names their usage. */
+const READ_KINDS: ReadonlySet<string> = new Set([
+  PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+  PROVIDER_KEY_KIND.CHATGPT_OAUTH,
+]);
+
 /** Whether the plan's usage was neither heard nor asked for since `since`, as `claimPlanUsageAsk` claims it. */
 const staleSince = (row: ProviderKeyRow, since: Date): boolean =>
   [row.usageHeardAt, row.usageAskedAt].every((at) => at === null || at <= since);
+
+/** Whether a launch at `now` would ask the credential's provider for its usage afresh: a plan whose provider names it, its last reading stale. */
+export const usageStale = (row: ProviderKeyRow, now: number): boolean =>
+  READ_KINDS.has(row.kind) && staleSince(row, new Date(now - Duration.toMillis(PLAN_USAGE_FRESH)));
 
 /**
  * Asks the providers of the account's plans given for their usage, where
@@ -84,4 +95,7 @@ export const refreshStalePlanUsage = (userId: string, plans: readonly ProviderKe
     yield* Effect.timeoutOption(Fiber.awaitAll(fibers), PLAN_USAGE_WAIT);
 
     return true;
-  }).pipe(Effect.catch(() => Effect.succeed(false)));
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.catch(() => Effect.succeed(false)),
+  );

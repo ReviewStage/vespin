@@ -112,7 +112,7 @@ import type { UsageLimitMove } from "@repo/wire/ui-messages";
 import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { previewKeysOf } from "../../accounts/own-api-key.js";
-import { refreshStalePlanUsage } from "../../accounts/plan-usage-refresh.js";
+import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { type AccountFastOffer, providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused } from "../machine/agent-machine.js";
@@ -568,6 +568,27 @@ function firstPayerRow(
 }
 
 /**
+ * The plans among `ordered` whose usage a launch at `now` reads afresh
+ * before it chooses (`usageStale`): those ahead of the first payer with
+ * room on a reading it needs not make again, since the choice never turns
+ * on one past it, and never one its provider refused, which it passes over
+ * whatever its usage.
+ */
+function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly ProviderKeyRow[] {
+  const toRead: ProviderKeyRow[] = [];
+
+  for (const row of ordered) {
+    const stale = usageStale(row, now);
+
+    if (!stale && hasRoom(row, now)) break;
+
+    if (stale && !UNUSABLE_SIGN_IN.has(row.status)) toRead.push(row);
+  }
+
+  return toRead;
+}
+
+/**
  * Who would pay for the next turn of the account's agents on the provider's
  * harness, as above, chosen now and written nowhere: the first of its
  * subscriptions and its saved API keys, in the account's order, with room;
@@ -582,8 +603,7 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   // Note that a plan's room is read from its usage, so a stale reading of a plan the choice may take is asked afresh first, and read again where it was.
   const stood = yield* payersOf(userId, provider);
-  const choosable = stood.plans.filter((row) => !UNUSABLE_SIGN_IN.has(row.status));
-  const asked = yield* refreshStalePlanUsage(userId, choosable);
+  const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, ordered, environment, now } = asked
     ? yield* payersOf(userId, provider)
