@@ -390,7 +390,7 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   /// What watches for the list's first frame once it is presented.
   private var frameWatch: CADisplayLink?
 
-  /// Whether the list stood once over this field, so a later open is timed as warm.
+  /// Whether the list was presented once over this field, so a later open is timed as warm.
   private var stoodOnce = false
 
   /// Whether the list stands, or is on its way to standing, as the field asked last.
@@ -429,11 +429,13 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   private func present() {
     guard let field = anchor, let presenter = viewController(holding: field), presenter.presentedViewController == nil else {
       wanted = false
+      if opening != nil { endOpening(drawn: false) }
       return
     }
     host.modalPresentationStyle = .popover
     guard let popover = host.popoverPresentationController else {
       wanted = false
+      if opening != nil { endOpening(drawn: false) }
       return
     }
     popover.sourceView = field
@@ -444,6 +446,8 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     popover.passthroughViews = [presenter.view]
     fit()
     presenter.present(host, animated: true)
+    // Note that any list presented makes the next one warm, a narrowed list's included, whether or not its own open was timed.
+    stoodOnce = true
     watchFirstFrame()
   }
 
@@ -464,7 +468,6 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   private func endOpening(drawn: Bool) {
     frameWatch?.invalidate()
     frameWatch = nil
-    if drawn { stoodOnce = true }
     guard let opening else { return }
     if drawn {
       offerSignposter.endInterval("AtToList", opening, "drawn")

@@ -1115,7 +1115,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     ]
     if let typedAt { words["typedAt"] = typedAt * 1000 }
     onWords(words)
-    followOffer(before: line.before, selected: selected.length > 0)
+    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
   }
 
   /// The caret's line, its words before the caret and after the selection, each pill the object character.
@@ -1152,8 +1152,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
   }
 
-  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands.
-  private func followOffer(before: String, selected: Bool) {
+  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands; `typed` where a key typed the change.
+  private func followOffer(before: String, selected: Bool, typed: Bool = false) {
     guard offerBare != nil else { return }
     let word = selected ? nil : atWordQuery(before)
     offerWord = word
@@ -1169,8 +1169,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
-    // Note that a bare `@` just typed is timed to the list's first frame, as Instruments reads it (`offerSignposter`).
-    offerList.show(over: self, timed: word == "")
+    // Note that only a bare `@` a key just typed is timed to the list's first frame, as Instruments reads it (`offerSignposter`), never a list a caret moved onto an `@` opens.
+    offerList.show(over: self, timed: typed && word == "")
   }
 
   /// Takes the tree JavaScript hands for the `@` word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.
