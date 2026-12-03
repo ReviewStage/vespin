@@ -412,26 +412,16 @@ function OwnerRow({
   owner,
   owners,
   mine,
-  maker,
   workspace,
   onOwner,
 }: {
   owner: AutomationScope;
   owners: readonly { value: AutomationScope; label: string }[];
   mine: boolean;
-  maker: Actor;
   workspace: Workspace | undefined;
   onOwner: (owner: AutomationScope) => void;
 }): React.JSX.Element {
   const parse = optionValue(owners);
-
-  const changers = mine ? (
-    "You"
-  ) : maker.kind === ACTOR_KIND.SOMEONE ? (
-    "Its creator"
-  ) : (
-    <ActorRef actor={maker} />
-  );
 
   return (
     <PickerRow
@@ -442,8 +432,8 @@ function OwnerRow({
         <ReplayUnmask>
           {owner === AUTOMATION_SCOPE.WORKSPACE ? (
             <>
-              Everyone in <ReplayMask>{workspace?.name ?? "the workspace"}</ReplayMask> can see and
-              run it. <ReplayMask>{changers}</ReplayMask>, owners, and admins can change it.
+              Everyone in <ReplayMask>{workspace?.name ?? "the workspace"}</ReplayMask> can see,
+              run, and change it.
             </>
           ) : (
             AUTOMATION_EDITOR_WORDS.PERSONAL_OWNER_DETAIL
@@ -533,8 +523,8 @@ function ServersRow({
         label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}
         description={
           <ReplayUnmask>
-            Runs use <ReplayMask>{theirs}</ReplayMask> connections, so only{" "}
-            <ReplayMask>{name}</ReplayMask> can change them.
+            Runs use <ReplayMask>{theirs}</ReplayMask> connections, which only{" "}
+            <ReplayMask>{name}</ReplayMask> can list here.
           </ReplayUnmask>
         }
       >
@@ -2031,7 +2021,6 @@ function EditorForm({
             owner={draft.owner}
             owners={owners}
             mine={mine}
-            maker={maker}
             workspace={workspace}
             onOwner={(owner) => onDraft({ owner })}
           />

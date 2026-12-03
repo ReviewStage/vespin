@@ -3170,33 +3170,15 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { machine: AGENT_MACHINE.VERCEL },
   );
 
-  // A teammate reads a personal automation of the starter's not at all, then a workspace's, which it may turn on but not change or delete.
-  assert.deepEqual((await teammate(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
+  // A teammate changes a workspace's automation, which stays the creator's.
   assert.equal(
-    automationOf(
-      await update({
-        scope: "workspace",
-        agentId: null,
-      }),
-    ).scope,
+    automationOf(await update({ scope: "workspace", agentId: null })).scope,
     "workspace",
   );
-  assert.deepEqual(
-    await update({ name: "Mine now" }, teammate, "teammate-change"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
-  // Note that a machine it may not change is refused before the creator's devices are read, so none is listed.
-  assert.deepEqual(
-    await update(
-      { runsOn: { machine: AGENT_MACHINE.DEVICE, device: "Nowhere" } },
-      teammate,
-      "teammate-machine",
-    ),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
   assert.equal(
-    automationOf(await update({ enabled: true }, teammate, "teammate-toggle")).enabled,
-    true,
+    automationOf(await update({ prompt: "Changed by a teammate." }, teammate, "teammate-change"))
+      .prompt,
+    "Changed by a teammate.",
   );
 
   // A teammate runs a workspace's automation as its creator: the run starts the creator's agent.
@@ -3219,10 +3201,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
   assert.ok(Option.isSome(started) && started.value.userId === agents.caller.userId);
   // The harness is reached as the creator the run starts as, not as the teammate who fired it.
   assert.equal(agentSessions.sent.at(-1)?.headers.get(HEADER.ACCOUNT), agents.caller.userId);
-  assert.deepEqual(
-    await teammate(AGENT_TOOL.DELETE_AUTOMATION, { automationId: id }, "teammate-delete"),
-    rejected(AUTOMATION_TOOL_REFUSAL.NOT_PERMITTED),
-  );
 
   // Another workspace's agent reaches none of it.
   assert.deepEqual((await stranger(AGENT_TOOL.LIST_AUTOMATIONS, {})).automations, []);
