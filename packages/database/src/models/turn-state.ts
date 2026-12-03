@@ -422,6 +422,7 @@ const QueuedAwaitingSchema = Schema.Struct({
   ...AwaitingRunnerSchema.fields,
   leaseUntil: Schema.Date,
 });
+
 const findAwaitingRunner = SqlSchema.findAll({
   Request: Schema.Struct({ before: Schema.Date, at: Schema.Date, limit: Schema.Int }),
   Result: QueuedAwaitingSchema,
@@ -588,6 +589,7 @@ const ReleasedTurnSchema = Schema.Struct({
   ...WaitedTurnSchema.fields,
   waitedUntil: Schema.Date,
 });
+
 const pushQueued = SqlSchema.void({
   Request: Schema.Struct({ conversationId: Schema.String, until: Schema.Date }),
   execute: (row) =>
@@ -1145,11 +1147,10 @@ export function pushQueuedPickup(target: TurnTarget, until: Date): TurnStateEffe
 
 export type WaitedTurn = typeof WaitedTurnSchema.Type;
 
-export type ReleasedTurn = typeof ReleasedTurnSchema.Type;
 export function releaseWaitedTurns(
   at: Date,
   limit: number,
-): TurnStateEffect<readonly ReleasedTurn[]> {
+): TurnStateEffect<readonly (typeof ReleasedTurnSchema.Type)[]> {
   return releaseWaited({ at, limit });
 }
 
@@ -1188,6 +1189,7 @@ export function lapsedSince(
     ? turn.leaseUntil.getTime()
     : Math.min(turn.leaseUntil.getTime(), from.getTime() + TURN_DEADLINE.CAP_MS);
 }
+
 export function runningTurnSandboxes(at: Date, limit: number): TurnStateEffect<readonly string[]> {
   return Effect.map(findRunningSandboxes({ at, limit }), (rows) =>
     rows.map((row) => row.sandboxName),
