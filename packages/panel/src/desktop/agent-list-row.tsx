@@ -12,7 +12,11 @@ import {
   startedHeard,
   startedShown,
 } from "@repo/features/task-agents-model";
-import { isManager, managerChatUnread } from "@repo/features/workspace-managers-model";
+import {
+  isChiefOfStaff,
+  isManager,
+  managerChatUnread,
+} from "@repo/features/workspace-managers-model";
 import { selectAgentPinned } from "@repo/host/app-state-reads";
 import {
   BUTTON_SIZE,
@@ -84,13 +88,22 @@ export const AGENT_ROW_CELLS = [
 
 const AGENT_THING = "Agent";
 
+/**
+ * Whether the reader may pin `agent` or put it in a section: an archived
+ * agent stands in neither, and a Chief of Staff heads the sidebar's list
+ * apart from both, so a pin or a section of its own would stand nowhere.
+ */
+function placeable(agent: AgentSummary): boolean {
+  return agent.archivedAt === undefined && !isChiefOfStaff(agent);
+}
+
 function pinEntries(
   agent: AgentSummary,
   pinned: boolean,
   onPin: (agentId: string, pinned: boolean) => void,
   subject: Parameters<typeof commandAction>[2],
 ): MenuEntry[] {
-  if (agent.archivedAt !== undefined) return [];
+  if (!placeable(agent)) return [];
   const command = pinned ? PANEL_COMMAND.UNPIN_AGENT : PANEL_COMMAND.PIN_AGENT;
 
   return [commandAction(command, () => onPin(agent.id, !pinned), subject)];
@@ -103,7 +116,7 @@ function sectionEntry(
 ): MenuEntry | undefined {
   const { workspaceId } = agent;
 
-  if (workspaceId === undefined || agent.archivedAt !== undefined || pinned) return undefined;
+  if (workspaceId === undefined || !placeable(agent) || pinned) return undefined;
 
   return moveToSectionEntry({ agentId: agent.id }, workspaceId, sections.dialogs, sections.name);
 }
@@ -197,7 +210,7 @@ export function AgentListRow({
     item,
     actions.subject,
     undefined,
-    agent.archivedAt === undefined ? () => onPin(agent.id, !pinned) : undefined,
+    placeable(agent) ? () => onPin(agent.id, !pinned) : undefined,
   );
 
   const menuSubject = look === AGENT_ROW_LOOK.SIDEBAR ? rowSubject : actions.subject;
