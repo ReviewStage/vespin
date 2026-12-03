@@ -16,6 +16,7 @@ import { revisionsOfLiveRows } from "@repo/features/task-history-live";
 import {
   DESCRIPTION_ACTOR,
   DESCRIPTION_HISTORY_BOUNDS,
+  TASK_CREATE_RELATION_KIND,
   TASK_PRIORITY,
   TASK_STATUS,
 } from "@repo/features/task-wire";
@@ -35,6 +36,7 @@ import { memoryKept } from "./testing/memory-kept.js";
 import { polledLive } from "./testing/polled-live.js";
 import { agentListRow } from "./testing/task-list-rows.js";
 import {
+  ACME,
   answered,
   BILLING,
   EDITED_AT,
@@ -44,6 +46,7 @@ import {
   INVITES,
   INVITES_TEXT,
   NOT_FOUND_LIVE,
+  PERSONAL,
   type RecordPart,
   subject,
   task,
@@ -300,6 +303,100 @@ it.effect(
       const drawn = last()?.tasks.find((row) => row.id === INVITES);
       assert.deepEqual(drawn?.assignee, { userId: "user-ada", name: "Ada Lovelace" });
       assert.deepEqual(drawn?.manager, manager);
+    }).pipe(Effect.provide(LOCAL_PLATFORM)),
+);
+
+it.effect(
+  "a task no one is on moved into progress is drawn as its mover's, as the service assigns it",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(
+        call("TASKS_SET_STANDING", { taskId: INVITES, status: TASK_STATUS.IN_PROGRESS }),
+      );
+      yield* settled;
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(drawn?.assignee, { userId: "user-dana", name: "Dana" });
+    }),
+);
+
+it.effect(
+  "a task moved to another workspace is drawn under no Manager and with its blocks left behind, as the service moves it",
+  () =>
+    Effect.gen(function* () {
+      const billing = {
+        ...task(BILLING, "Billing export", "# Billing", 20),
+        manager: {
+          agentId: "5d2e7f10-8a3b-4c6d-9e1f-2a4b6c8d0e13",
+          name: "Rollout",
+          face: { character: MANAGER_FACE_CHARACTER.CAT, color: MANAGER_FACE_COLOR.TEAL },
+        },
+        blockedBy: [INVITES],
+      };
+
+      const invites = {
+        ...task(INVITES, "Teammate invitations", "# Invites", 10),
+        blocks: [BILLING],
+      };
+
+      const service = fakeService([billing, invites]);
+      service.memberships = [PERSONAL, ACME];
+      service.writeGate = yield* Deferred.make<void>();
+      const { call, listed, last, settled } = yield* subject(service);
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* Effect.forkChild(call("TASKS_MOVE", { taskId: BILLING, workspaceId: ACME.id }));
+      yield* settled;
+
+      const rows = last()?.tasks;
+      const moved = rows?.find((row) => row.id === BILLING);
+      assert.deepEqual(
+        { manager: moved?.manager, blockedBy: moved?.blockedBy },
+        { manager: undefined, blockedBy: [] },
+      );
+      assert.deepEqual(rows?.find((row) => row.id === INVITES)?.blocks, []);
+    }),
+);
+
+it.effect(
+  "a task started waiting on a task the host does not hold is not drawn blocked, as the service counts no blocker it cannot reach",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([task(BILLING, "Billing export", "# Billing", 20)]);
+      service.createAnswer = {
+        ok: false,
+        failure: TASK_CALL_FAILURE.UNANSWERED,
+        untaken: WRITE_UNTAKEN.UNANSWERED,
+      };
+      const directory = yield* temporaryDirectoryScoped("tasks-start-blocked-");
+      const { pool } = yield* launchedOver(directory, "start-blocked-key");
+      const { call, listed, last } = yield* subject(service, { pool });
+      yield* call("TASKS_REFRESH", undefined);
+      yield* listed();
+
+      yield* call("TASKS_START", {
+        name: "Invoice totals",
+        workspaceId: PERSONAL.id,
+        relations: [
+          {
+            kind: TASK_CREATE_RELATION_KIND.BLOCKED_BY,
+            taskId: "0c8b1d52-7e43-4a9f-b6d1-3f2e5a7c9b04",
+          },
+        ],
+      });
+
+      const drawn = last()?.tasks.find((row) => row.id === INVITES);
+      assert.deepEqual(
+        { name: drawn?.name, blocked: drawn?.blocked },
+        { name: "Invoice totals", blocked: undefined },
+      );
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 

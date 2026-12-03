@@ -241,6 +241,8 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   sectionWrites: TaskSectionWrite[];
   sectionRefused: TaskSectionWrite["kind"] | undefined;
   renameUntaken: WriteUntaken | undefined;
+  /** Where set, a standing or a move waits on it before it is answered, so what the host drew meanwhile can be read. */
+  writeGate: Deferred.Deferred<void> | undefined;
   renameKeys: (string | undefined)[];
   sectionAnswered: Effect.Effect<void>;
   memberships: Workspace[];
@@ -489,6 +491,12 @@ export function fakeService(tasks: Task[]): FakeService {
       return { ok: true, answer: { followers } };
     });
 
+  const writeGated = <Answer>(answer: () => Answer) =>
+    Effect.andThen(
+      service.writeGate === undefined ? Effect.void : Deferred.await(service.writeGate),
+      Effect.sync(answer),
+    );
+
   const live: FakeService["live"] = {
     workspaces: polledLive<"workspaces" | "installations" | "experiments">(
       ["workspaces", "installations", "experiments"],
@@ -716,6 +724,7 @@ export function fakeService(tasks: Task[]): FakeService {
     sectionWrites: [],
     sectionRefused: undefined,
     renameUntaken: undefined,
+    writeGate: undefined,
     renameKeys: [],
     sectionAnswered: Effect.void,
     get memberships() {
@@ -1462,7 +1471,7 @@ export function fakeService(tasks: Task[]): FakeService {
         };
       }),
     move: (taskId, workspaceId) =>
-      Effect.sync((): TaskCallResult<TaskWritten, TaskCallFailure> => {
+      writeGated((): TaskCallResult<TaskWritten, TaskCallFailure> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: TASK_CALL_FAILURE.NOT_FOUND };
@@ -1562,7 +1571,7 @@ export function fakeService(tasks: Task[]): FakeService {
         return { ok: true, answer: { task: renamed } };
       }),
     setStanding: (taskId, { assigneeId, managerAgentId, ...standing }) =>
-      Effect.sync((): TaskCallResult<TaskWritten, WriteUntaken> => {
+      writeGated((): TaskCallResult<TaskWritten, WriteUntaken> => {
         const found = service.tasks.find((candidate) => candidate.id === taskId);
 
         if (found === undefined) return { ok: false, failure: WRITE_UNTAKEN.REFUSED };
