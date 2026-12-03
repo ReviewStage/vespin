@@ -3,7 +3,12 @@ import type {
   PermissionResult,
   PermissionUpdate,
 } from "@anthropic-ai/claude-agent-sdk";
-import { type CommandPrefix, CommandPrefixSchema, type WireBoundaryInput } from "@repo/wire";
+import {
+  type CommandPrefix,
+  CommandPrefixSchema,
+  cutText,
+  type WireBoundaryInput,
+} from "@repo/wire";
 import { Deferred, Effect, Option, Predicate, Ref, Schema, Stream } from "effect";
 import type { EventSink } from "./events.js";
 import {
@@ -46,9 +51,7 @@ export function cutInput(input: Readonly<ToolInput>): Record<string, WireBoundar
 
 function cut<Value>(value: Value): WireBoundaryInput {
   if (Predicate.isString(value)) {
-    return value.length > APPROVAL_INPUT.TEXT_MAX
-      ? `${value.slice(0, APPROVAL_INPUT.TEXT_MAX)}…`
-      : value;
+    return cutText(value, APPROVAL_INPUT.TEXT_MAX);
   }
 
   if (Array.isArray(value)) return value.slice(0, APPROVAL_INPUT.ITEMS_MAX).map(cut);

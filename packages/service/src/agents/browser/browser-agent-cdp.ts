@@ -18,7 +18,7 @@ import {
   type BrowserRecordingStopped,
   backendNodeIdOf,
 } from "@repo/features/browser-agent-actions";
-import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { cutText, EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
   Clock,
@@ -34,7 +34,6 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import { cutText } from "../text-cut.js";
 import { snapshotTextOf } from "./browser-agent-snapshot.js";
 import {
   CDP_FAILURE,
