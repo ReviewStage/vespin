@@ -100,16 +100,26 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
 
         const totals = yield* workspaceMonthTokenTotals(acme, NOVEMBER, null);
 
+        // Each member's models, and each model's turns, input, and output.
+        const byMember = new Map<string, Map<string | null, readonly number[]>>();
+
+        for (const row of totals) {
+          const models = byMember.get(row.userId) ?? new Map<string | null, readonly number[]>();
+          models.set(row.model, [row.turns, row.inputTokens, row.outputTokens]);
+          byMember.set(row.userId, models);
+        }
+
         assert.deepEqual(
-          new Set(
-            totals.map((row) =>
-              [row.userId, row.model, row.turns, row.inputTokens, row.outputTokens].join(" "),
-            ),
-          ),
-          new Set([
-            [ada, OPUS, 2, 1_100, 210].join(" "),
-            [ada, SONNET, 2, 460, 46].join(" "),
-            [grace, OPUS, 1, 7, 1].join(" "),
+          byMember,
+          new Map([
+            [
+              ada,
+              new Map([
+                [OPUS, [2, 1_100, 210]],
+                [SONNET, [2, 460, 46]],
+              ]),
+            ],
+            [grace, new Map([[OPUS, [1, 7, 1]]])],
           ]),
         );
 

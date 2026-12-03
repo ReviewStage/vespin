@@ -4,7 +4,7 @@
  * Both are the month Usage by day picked (`billing.tokens`), every settled
  * turn's recorded tokens summed: by model, each with its input, output, and
  * cached input and how many turns ran on it, and, to an owner or admin, by
- * member. The counts are exact. Their dollars are an estimate at the model
+ * member, its tokens alone. The counts are exact. Their dollars are an estimate at the model
  * catalog's list prices, marked ≈, since tokens run on members' own plans
  * and keys and we charge nothing for them; a model the catalog names no
  * price for reads Not priced, and a member's total says when part of it is
@@ -101,16 +101,22 @@ function totalsBy<Key>(
   );
 }
 
-/** What a total's tokens were: input, output, and cached input, compact, and its turns. */
-function countsWords(total: TokenTotal): string {
-  const turns = `${formatCount(total.turns)} ${total.turns === 1 ? "turn" : "turns"}`;
-
+/** What a total's tokens were: input, output, and cached input, compact. */
+function tokensWords(total: TokenTotal): string {
   return [
     `${formatCompact(total.inputTokens)} input`,
     `${formatCompact(total.outputTokens)} output`,
     `${formatCompact(total.cachedInputTokens)} cached`,
-    turns,
   ].join(" · ");
+}
+
+/**
+ * A model's tokens and the turns that ran on it. Note that a member's total
+ * says no turns, because a turn that changed model counts once on each, so
+ * a sum over models would count it twice.
+ */
+function modelWords(total: TokenTotal): string {
+  return `${tokensWords(total)} · ${formatCount(total.turns)} ${total.turns === 1 ? "turn" : "turns"}`;
 }
 
 /** A total's estimate at list price, marked ≈, or Not priced where none of it has a price. */
@@ -167,7 +173,7 @@ function ModelsSection({ answer }: { answer: BillingTokensAnswer }): React.JSX.E
           <Fragment key={model ?? "unknown"}>
             <TokenTotalRow
               label={model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model)}
-              detail={countsWords(total)}
+              detail={modelWords(total)}
               value={estimateWords(total)}
             />
           </Fragment>
@@ -201,8 +207,8 @@ function MembersSection({
               label={nameOf(userId)}
               detail={
                 total.anyPriced && total.anyUnpriced
-                  ? `${countsWords(total)} · ${WORDS.PART_NOT_PRICED}`
-                  : countsWords(total)
+                  ? `${tokensWords(total)} · ${WORDS.PART_NOT_PRICED}`
+                  : tokensWords(total)
               }
               value={estimateWords(total)}
             />

@@ -80,6 +80,8 @@ const findTokenTotals = SqlSchema.findAll({
             isNotNull(turns.usage),
             gte(turns.settledAt, from),
             lt(turns.settledAt, to),
+            // Note that a turn settled in the month was queued before its end, which bounds the read along the conversation's index by queue time.
+            lt(turns.queuedAt, to),
           ),
         )
         .as("shares");
