@@ -119,7 +119,8 @@ it.effect("deletes every other account's store as an account signs in, and keeps
 
     yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
       Effect.andThen(databaseNames(on)),
-      Effect.repeat({ until: (names) => names.length === 1, times: 100 }),
+      // Lee's store and its held reads' store are all that stand once Dana's go.
+      Effect.repeat({ until: (names) => names.length === 2, times: 100 }),
     );
 
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));

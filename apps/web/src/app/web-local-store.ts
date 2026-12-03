@@ -8,14 +8,7 @@
  * does from SQLite. It keeps what `local-rows.ts` keeps there, in the same
  * shapes: `row` (each kind's synced rows, as JSON), `held` (the keys each
  * read holds, in its order), `cursor` (each read's cursor, as JSON), and
- * `meta` (the schema hash, `keptRowsHash`). Beside them, `heldRead` keeps
- * each held read's last answer (`held-kept.ts`), as SQLite's `held_read`
- * does: by its read and key, at its read's version, each read's newest
- * `entries` keys and every read's newest answers up to its total bound, so
- * a page load can draw a task page or a transcript before the service
- * answers. A version raised past what a build kept answers none and reads
- * from the service; the schema hash leaves them alone, as SQLite's does,
- * since each read versions its own. Each answer is written in one
+ * `meta` (the schema hash, `keptRowsHash`). Each answer is written in one
  * readwrite transaction over the first three, so a tab closed mid-write
  * leaves the answer before it whole, and a load reads a read's cursor and
  * its rows in one transaction, so they are always one committed answer's.
@@ -48,6 +41,20 @@
  * read's last whole answer, and a load from a closed database answers none,
  * so the read waits on the service's whole answer. A database missing at a
  * load is made again, empty, and every read reads whole once.
+ *
+ * Each held read's last answer (`held-kept.ts`) is kept in a second
+ * database of the account's, `heldRead` its one store, as SQLite's
+ * `held_read` keeps it: by its read and key, at its read's version, each
+ * read's newest `entries` keys and every read's newest answers up to its
+ * total bound, so a page load can draw a task page or a transcript before
+ * the service answers. A version raised past what a build kept answers none
+ * and reads from the service; the schema hash leaves them alone, as
+ * SQLite's does, since each read versions its own. It is a database of its
+ * own rather than a store raised into the first, so a build without it
+ * still opens the first at its own version, and its every-other-account
+ * sweep deletes this one as it does any store but its account's. It is
+ * written under the same lock, opened, closed, and deleted beside the
+ * first, and one that will not open leaves the held reads unkept.
  */
 
 import {
@@ -62,8 +69,11 @@ import { Clock, Effect, Option, Schema } from "effect";
 /** What every account's database and lock is named after. */
 const STORE_PREFIX = "vespin.local";
 
-/** The database's version, raised where its stores or indexes change: 1 made the kept reads' stores, 2 added `heldRead`. */
-const DATABASE_VERSION = 2;
+/** The database's version, raised where its stores or indexes change. */
+const DATABASE_VERSION = 1;
+
+/** The held reads' database's version, raised where its store or indexes change. */
+const HELD_DATABASE_VERSION = 1;
 
 /** The object stores, as `local-database.ts` names SQLite's tables. */
 const STORE = {
@@ -71,8 +81,10 @@ const STORE = {
   HELD: "held",
   CURSOR: "cursor",
   META: "meta",
-  HELD_READ: "heldRead",
 } as const;
+
+/** The held reads' database's one store. */
+const HELD_READ_STORE = "heldRead";
 
 /** The indexes on `held`. */
 const HELD_INDEX = {
@@ -173,6 +185,11 @@ function storeName(accountId: string): string {
   return `${STORE_PREFIX}:${accountId}`;
 }
 
+/** The account's held reads' database's name, under the store's own, so a sweep of the prefix finds it too. */
+function heldStoreName(accountId: string): string {
+  return `${storeName(accountId)}:held`;
+}
+
 /** Whether `name` is the database of a tab store, of any account. */
 function isStoreName(name: string): boolean {
   return name.startsWith(`${STORE_PREFIX}:`);
@@ -233,28 +250,32 @@ function readRange(keyRange: typeof IDBKeyRange, read: string, workspace: string
   return keyRange.bound([read, workspace], [read, workspace, []]);
 }
 
-/** Creates the stores and indexes a database kept at version `from` lacks, leaving what it keeps. */
-function upgraded(database: IDBDatabase, from: number): void {
-  if (from < 1) {
-    database.createObjectStore(STORE.ROW, { keyPath: ["kind", "key"] });
-    const held = database.createObjectStore(STORE.HELD, { keyPath: ["read", "workspace", "key"] });
-    held.createIndex(HELD_INDEX.ROW, ["kind", "key"]);
-    held.createIndex(HELD_INDEX.ORDER, ["read", "workspace", "position"]);
-    database.createObjectStore(STORE.CURSOR, { keyPath: ["read", "workspace"] });
-    database.createObjectStore(STORE.META, { keyPath: "key" });
-  }
-
-  if (from < 2) {
-    const heldRead = database.createObjectStore(STORE.HELD_READ, { keyPath: ["read", "key"] });
-    heldRead.createIndex(HELD_READ_INDEX.READ_AGE, ["read", "at"]);
-    heldRead.createIndex(HELD_READ_INDEX.AGE, ["at", "size"]);
-  }
+/** Creates the stores and indexes of a database made new. */
+function upgraded(database: IDBDatabase): void {
+  database.createObjectStore(STORE.ROW, { keyPath: ["kind", "key"] });
+  const held = database.createObjectStore(STORE.HELD, { keyPath: ["read", "workspace", "key"] });
+  held.createIndex(HELD_INDEX.ROW, ["kind", "key"]);
+  held.createIndex(HELD_INDEX.ORDER, ["read", "workspace", "position"]);
+  database.createObjectStore(STORE.CURSOR, { keyPath: ["read", "workspace"] });
+  database.createObjectStore(STORE.META, { keyPath: "key" });
 }
 
-/** Opens `name`, creating it where it stands not, and adding what an older version lacks. */
-function opened(databases: IDBFactory, name: string): Promise<IDBDatabase> {
-  const request = databases.open(name, DATABASE_VERSION);
-  request.onupgradeneeded = (event) => upgraded(request.result, event.oldVersion);
+/** Creates the store and indexes of a held reads' database made new. */
+function heldUpgraded(database: IDBDatabase): void {
+  const heldRead = database.createObjectStore(HELD_READ_STORE, { keyPath: ["read", "key"] });
+  heldRead.createIndex(HELD_READ_INDEX.READ_AGE, ["read", "at"]);
+  heldRead.createIndex(HELD_READ_INDEX.AGE, ["at", "size"]);
+}
+
+/** Opens `name` at `version`, creating it as `upgrade` makes it where it stands not. */
+function opened(
+  databases: IDBFactory,
+  name: string,
+  version: number,
+  upgrade: (database: IDBDatabase) => void,
+): Promise<IDBDatabase> {
+  const request = databases.open(name, version);
+  request.onupgradeneeded = () => upgrade(request.result);
 
   return requested(request);
 }
@@ -461,8 +482,8 @@ function heldReadWritten(
   record: HeldReadRecord,
   bound: { readonly entries: number; readonly characters: number },
 ): Promise<void> {
-  return inTransaction(database, [STORE.HELD_READ], "readwrite", async (transaction) => {
-    const store = transaction.objectStore(STORE.HELD_READ);
+  return inTransaction(database, [HELD_READ_STORE], "readwrite", async (transaction) => {
+    const store = transaction.objectStore(HELD_READ_STORE);
     const age = store.index(HELD_READ_INDEX.AGE);
 
     if (record.size > bound.characters) {
@@ -505,8 +526,8 @@ function heldReadLoaded(
   database: IDBDatabase,
   { read, version, key }: { readonly read: string; readonly version: number; readonly key: string },
 ): Promise<string | undefined> {
-  return inTransaction(database, [STORE.HELD_READ], "readonly", async (transaction) => {
-    const record = await requested(transaction.objectStore(STORE.HELD_READ).get([read, key]));
+  return inTransaction(database, [HELD_READ_STORE], "readonly", async (transaction) => {
+    const record = await requested(transaction.objectStore(HELD_READ_STORE).get([read, key]));
 
     return Option.match(decodeLoaded(record), {
       onNone: () => undefined,
@@ -517,8 +538,8 @@ function heldReadLoaded(
 
 /** Deletes `read`'s answer kept under `key`, in one transaction. */
 function heldReadDeleted(database: IDBDatabase, read: string, key: string): Promise<void> {
-  return inTransaction(database, [STORE.HELD_READ], "readwrite", async (transaction) => {
-    transaction.objectStore(STORE.HELD_READ).delete([read, key]);
+  return inTransaction(database, [HELD_READ_STORE], "readwrite", async (transaction) => {
+    transaction.objectStore(HELD_READ_STORE).delete([read, key]);
   });
 }
 
@@ -640,15 +661,57 @@ function tabRows(standing: Standing, keyRange: typeof IDBKeyRange, hash: string)
  * waits is left for the next, so this never fails.
  */
 export async function forgetTabStores(databases: IDBFactory, kept?: string): Promise<void> {
-  const keep = kept === undefined ? undefined : storeName(kept);
+  const keep = new Set(kept === undefined ? [] : [storeName(kept), heldStoreName(kept)]);
   const listed = await databases.databases().catch(() => []);
 
   await Promise.all(
     listed.flatMap(({ name }) =>
-      name !== undefined && name !== keep && isStoreName(name)
+      name !== undefined && !keep.has(name) && isStoreName(name)
         ? [requested(databases.deleteDatabase(name)).catch(() => undefined)]
         : [],
     ),
+  );
+}
+
+/**
+ * `database` as it stands open for the caller's scope, written by this tab
+ * where `writes`. Note that a sign-out in another tab deletes the database
+ * under this one, which must close for the delete to go on, and writes
+ * nothing more.
+ */
+function standingOver(database: IDBDatabase, writes: boolean) {
+  return Effect.gen(function* () {
+    const standing: Standing = { database, writes, open: true };
+
+    database.onversionchange = () => {
+      standing.open = false;
+      database.close();
+    };
+
+    database.onclose = () => {
+      standing.open = false;
+    };
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        standing.open = false;
+      }),
+    );
+
+    return standing;
+  });
+}
+
+/** Opens `name` at `version` as `upgrade` makes it, for the caller's scope, closing it as the scope closes. */
+function openedFor(
+  databases: IDBFactory,
+  name: string,
+  version: number,
+  upgrade: (database: IDBDatabase) => void,
+) {
+  return Effect.acquireRelease(
+    Effect.tryPromise(() => opened(databases, name, version, upgrade)),
+    (open) => Effect.sync(() => open.close()),
   );
 }
 
@@ -671,43 +734,48 @@ export function webLocalStore({
         // Note that the lock is asked for before the database opens, so a tab writes only rows it loaded after it held the lock.
         const lock = yield* writerLock(locks, name);
 
-        const database = yield* Effect.acquireRelease(
-          Effect.tryPromise({ try: () => opened(databases, name), catch: failed }),
-          (open) => Effect.sync(() => open.close()),
+        const database = yield* openedFor(databases, name, DATABASE_VERSION, upgraded).pipe(
+          Effect.mapError((failure) => failed(failure.cause)),
         );
 
-        const standing: Standing = { database, writes: lock.granted, open: true };
-
-        // Note that a sign-out in another tab deletes the database under this one, which must close for the delete to go on, and writes nothing more.
-        database.onversionchange = () => {
-          standing.open = false;
-          database.close();
-        };
-
-        database.onclose = () => {
-          standing.open = false;
-        };
-
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            standing.open = false;
-          }),
-        );
+        const standing = yield* standingOver(database, lock.granted);
 
         if (standing.writes) {
           yield* Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed });
         }
 
+        // Note that a held reads' database that will not open leaves them unkept, as they were before the tab kept any, rather than the rows with them.
+        const held = yield* openedFor(
+          databases,
+          heldStoreName(accountId),
+          HELD_DATABASE_VERSION,
+          heldUpgraded,
+        ).pipe(
+          Effect.flatMap((opened) => standingOver(opened, lock.granted)),
+          Effect.map((heldStanding) => tabHeld(heldStanding, keyRange)),
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.logWarning(`the held reads' store did not open: ${failure._tag}`),
+              undefined,
+            ),
+          ),
+        );
+
         return {
           rows: tabRows(standing, keyRange, hash),
-          held: tabHeld(standing, keyRange),
+          held,
           queues: undefined,
           collections: Effect.undefined,
         };
       }),
     forget: (accountId) =>
       Effect.tryPromise({
-        try: () => requested(databases.deleteDatabase(storeName(accountId))),
+        try: () =>
+          Promise.all(
+            [storeName(accountId), heldStoreName(accountId)].map((name) =>
+              requested(databases.deleteDatabase(name)),
+            ),
+          ),
         catch: (cause) => new LocalDatabaseFailed({ accountId, cause }),
       }).pipe(Effect.asVoid),
   };
