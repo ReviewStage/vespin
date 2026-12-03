@@ -214,6 +214,7 @@ struct PreviewWords: Decodable {
       guard let time = piece.time, let at = piece.at.map({ Int64($0) }) else { return piece.words ?? "" }
       switch time {
       case "ago": return SinceWords.ago(at, now: moment)
+      case "heard": return SinceWords.heard(at, now: moment)
       case "running": return SinceWords.running(at, now: moment)
       default: return SinceWords.since(at, now: moment)
       }

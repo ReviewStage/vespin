@@ -52,6 +52,7 @@
           "apps/mobile/maestro/page-comment.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/search.yaml",
           "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/sender.yaml",
@@ -100,6 +101,7 @@
           "apps/mobile/maestro/parent-row-menu.yaml",
           "apps/mobile/maestro/picture-scroll.yaml",
           "apps/mobile/maestro/pull-request.yaml",
+          "apps/mobile/maestro/pull-request-chip.yaml",
           "apps/mobile/maestro/select.yaml",
           "apps/mobile/maestro/settings-mcp.yaml",
           "apps/mobile/maestro/settings.yaml",
@@ -599,6 +601,18 @@
       "flows": ["message-menu", "keep"]
     },
     {
+      "paths": [
+        "packages/ui-native/src/context-menu.tsx",
+        "packages/ui-native/src/chip-pull-requests.tsx",
+        "apps/mobile/src/tasks/use-chip-pull-requests.ts"
+      ],
+      "flows": ["pull-request-chip", "keep", "message-menu"]
+    },
+    {
+      "paths": ["packages/ui-native/src/row-preview-model.ts"],
+      "flows": ["pull-request-chip", "parent-row-menu"]
+    },
+    {
       "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
       "flows": ["failure-notice", "undo"]
     },
@@ -753,7 +767,8 @@
         "transcript-open",
         "large-titles",
         "settings-memory",
-        "inbox-feed"
+        "inbox-feed",
+        "pull-request-chip"
       ]
     },
     {

@@ -68,6 +68,7 @@ import {
   BUTTON_LOOK,
   CallCardRow,
   ChipMarkProvider,
+  ChipPullRequestsProvider,
   COMPOSER_CALL,
   Composer,
   type ComposerCall,
@@ -227,6 +228,8 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
+import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
+import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
@@ -1205,6 +1208,7 @@ const AgentConversation = memo(function AgentConversation({
   const copiable = held !== undefined;
   const taskId = shown?.taskId ?? undefined;
   const taskStatus = useTaskRow(taskId)?.status;
+  const chipPullRequests = useChipPullRequests(taskId);
 
   const openTask =
     taskId === undefined
@@ -1374,6 +1378,12 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
+  const linkStanding = useTranscriptLinkStandings(
+    endRows,
+    agent?.repository ?? null,
+    shown?.workspaceId,
+  );
+
   const composerAgent = agent ?? (chat ? shown : undefined);
 
   const composerBar = !composerStands ? (
@@ -1410,59 +1420,63 @@ const AgentConversation = memo(function AgentConversation({
     />
   );
 
+  // Note that a chip naming a pull request one of the agent's task's agents opened, its own among them, lifts what the task's row holds of it.
   const transcriptView = (
     <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
-      <ChipMarkProvider markOf={keptMarks}>
-        <AgentTranscript
-          items={endRows}
-          onRowsShown={showRows}
-          reveal={reveal}
-          head={null}
-          empty={{
-            title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
-            symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
-            loading: !failed && !read,
-            readFailed: failed,
-            action: failed
-              ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
-              : undefined,
-          }}
-          older={older}
-          gaps={chat ? chatGaps : transcriptGaps}
-          sending={ownSending}
-          heldCall={approvals.heldCall}
-          suggestion={suggestion}
-          repository={agent?.repository}
-          onOpenLink={openLink}
-          onToggle={(item) => setToggles((held) => toggledAt(held, item))}
-          onOpenPage={openPage}
-          mediaSource={mediaSource}
-          fileSource={sentFiles.source}
-          onRetryFile={sentFiles.retry}
-          onRetryMedia={(mediaId) =>
-            addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
-          }
-          onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
-          onOpenAddress={openInSafari}
-          messageLink={messageLink}
-          messageMore={messageActs.more}
-          messageGroups={reminders.groups}
-          messageReminded={reminders.reminded}
-          channel={chatFaces?.faces}
-          writers={chat ? undefined : writers}
-          onOpenChatThread={chat ? openChatThread : undefined}
-          onReact={chat ? reacting.react : undefined}
-          chatAsk={chat ? askDrawing.chatAsk : undefined}
-          threadAsk={askDrawing.threadAsk}
-          onOpenWorker={chat ? undefined : openWorker}
-          onOpenThread={openThread}
-          onEndPress={endLine.onPress}
-          undelivered={undelivered}
-          onOpenPullRequest={(item) => openPullRequest(item.url)}
-          pullRequestActs={pullRequestActs}
-          usageLimitReset={resetCredit.reset}
-        />
-      </ChipMarkProvider>
+      <ChipPullRequestsProvider pullRequestOf={chipPullRequests}>
+        <ChipMarkProvider markOf={keptMarks}>
+          <AgentTranscript
+            items={endRows}
+            onRowsShown={showRows}
+            reveal={reveal}
+            head={null}
+            empty={{
+              title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
+              symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
+              loading: !failed && !read,
+              readFailed: failed,
+              action: failed
+                ? { label: TRANSCRIPT_WORDS.RETRY, look: BUTTON_LOOK.BORDERED, onPress: retry }
+                : undefined,
+            }}
+            older={older}
+            gaps={chat ? chatGaps : transcriptGaps}
+            sending={ownSending}
+            heldCall={approvals.heldCall}
+            suggestion={suggestion}
+            repository={agent?.repository}
+            linkStanding={linkStanding}
+            onOpenLink={openLink}
+            onToggle={(item) => setToggles((held) => toggledAt(held, item))}
+            onOpenPage={openPage}
+            mediaSource={mediaSource}
+            fileSource={sentFiles.source}
+            onRetryFile={sentFiles.retry}
+            onRetryMedia={(mediaId) =>
+              addressed.has(mediaId) ? pictures.retry(mediaId) : media.retry(mediaId)
+            }
+            onOpenElsewhere={address === undefined ? undefined : () => openInSafari(address)}
+            onOpenAddress={openInSafari}
+            messageLink={messageLink}
+            messageMore={messageActs.more}
+            messageGroups={reminders.groups}
+            messageReminded={reminders.reminded}
+            channel={chatFaces?.faces}
+            writers={chat ? undefined : writers}
+            onOpenChatThread={chat ? openChatThread : undefined}
+            onReact={chat ? reacting.react : undefined}
+            chatAsk={chat ? askDrawing.chatAsk : undefined}
+            threadAsk={askDrawing.threadAsk}
+            onOpenWorker={chat ? undefined : openWorker}
+            onOpenThread={openThread}
+            onEndPress={endLine.onPress}
+            undelivered={undelivered}
+            onOpenPullRequest={(item) => openPullRequest(item.url)}
+            pullRequestActs={pullRequestActs}
+            usageLimitReset={resetCredit.reset}
+          />
+        </ChipMarkProvider>
+      </ChipPullRequestsProvider>
     </PicturesProvider>
   );
 
