@@ -17,7 +17,7 @@ import { testQueryClientNow, writeAppState } from "./testing/copy-feedback.js";
 
 const TASK_ID = "task-invites";
 
-const document = signedInAs({ id: "user-dana", email: "dana@example.com" });
+const document = signedInAs({ id: "user-dana", email: "dana@example.com", name: "Dana" });
 
 /** A listing of the repository's every path, as the host answers one. */
 function listing(...names: string[]): TaskTreeAnswer {

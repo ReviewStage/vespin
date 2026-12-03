@@ -757,8 +757,11 @@ export async function readHeld<Read extends LiveReadName>(
     if (live === undefined) return answer;
 
     // Note that a copy kept from an earlier launch is drawn by the surfaces that hold the read (`useHeld`) but never answered here, since a callback reads once and keeps what it read, as a tree's search indexes every path, so it reads the host as though nothing were kept.
-    return heldAt(client.getQueryData(appStateQuery.queryKey), live.read, live.ids)?.kept === true
-      ? await servedAnswer(client, live.read, live.ids)
+    // SAFETY: the read the query's key names is the query's own read.
+    const read = live.read as Read;
+
+    return heldAt(client.getQueryData(appStateQuery.queryKey), read, live.ids)?.kept === true
+      ? await servedAnswer<Read>(client, read, live.ids)
       : answer;
   } finally {
     release();
