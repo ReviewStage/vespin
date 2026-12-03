@@ -1,11 +1,14 @@
-import type { DatabaseServices } from "@repo/database/core/query";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   type Agent,
   type AgentArchiveCommitted,
   type AgentCommitted,
   archiveAgentCommitted,
   archiveUnmovedAgent,
+  lockedConversation,
+  nativeRouteOfReached,
   pinAgentCommitted,
+  recordPendingSwitch,
   renameAgentCommitted,
   updateAgentChoiceCommitted,
   updateAgentPermissionModeCommitted,
@@ -21,14 +24,19 @@ import {
 import type { StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { runtimeChoiceRefusal } from "@repo/features/agent-runtime-models";
 import { AGENT_ARCHIVER } from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { Data, Effect, Option } from "effect";
+import { Data, Effect, Option, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordServerEvent, SERVER_AGENT_SETTING, SERVER_EVENT } from "../events/server-events.js";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import {
+  HOSTED_REFUSAL,
+  type HostedRefusal,
+  hostedStoreOrUnavailable,
+} from "../http/http-effect.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { discardedOrLogged } from "./device-discard.js";
@@ -54,6 +62,25 @@ export interface AgentChanges {
 
 class AgentChangeLost extends Data.TaggedError("AgentChangeLost") {}
 
+export class ChoiceOffHarness extends Data.TaggedError("ChoiceOffHarness") {}
+
+const choiceStandsOnHarness = (agent: Agent, choice: ModelChoice) =>
+  Effect.gen(function* () {
+    yield* lockedConversation(agent.conversationId);
+    const route = Option.getOrUndefined(yield* nativeRouteOfReached(agent.conversationId));
+
+    if (runtimeChoiceRefusal(route?.runtime, choice, route?.payer) !== undefined) {
+      return yield* new ChoiceOffHarness();
+    }
+
+    if (route?.switchPending === true) {
+      yield* recordPendingSwitch(
+        { userId: agent.userId, conversationId: agent.conversationId },
+        null,
+      );
+    }
+  });
+
 function settingsMoved(agent: Agent, choice: ModelChoice) {
   return [
     ...(choice.model === agent.model ? [] : [SERVER_AGENT_SETTING.MODEL]),
@@ -73,6 +100,8 @@ const writtenChanges = (userId: string, agent: Agent, changes: AgentChanges) =>
         const { title, choice, pinned, position, disabledServers, permissionMode, face } = changes;
         const { instructions } = changes;
         let last: AgentCommitted = { agent };
+
+        if (choice !== undefined) yield* choiceStandsOnHarness(agent, choice);
 
         if (title !== undefined) {
           last = yield* kept(
@@ -142,6 +171,18 @@ export const changedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   return written;
 });
+
+export function hostedChange<A, R>(
+  change: Effect.Effect<A, StoreFailure | ChoiceOffHarness, R>,
+): Effect.Effect<A, HostedRefusal, R> {
+  return Effect.flatMap(Effect.result(change), (result) => {
+    if (Result.isSuccess(result)) return Effect.succeed(result.success);
+
+    return result.failure instanceof ChoiceOffHarness
+      ? Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST)
+      : hostedStoreOrUnavailable(Effect.fail(result.failure));
+  });
+}
 
 export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,

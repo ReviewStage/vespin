@@ -4,16 +4,17 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { readAgent } from "@repo/database/models/agent-store";
 import { createTask } from "@repo/database/models/task-store";
+import { managerChatMessage } from "@repo/database/schemas/manager-chat-message";
 import { messages } from "@repo/database/schemas/storage";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
-import { managerGreeting } from "@repo/features/manager-greeting";
 import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
+import { MESSAGE_CHANNEL } from "../../core.js";
 import { HOSTED_REFUSAL } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
@@ -31,7 +32,6 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
-import { managerInstructions } from "./instructions.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -184,7 +184,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, and handed nothing, so it opens no session and sends no line, told the greeting its page opens on, in no repository whatever an older client's request names, and an account outside the workspace makes none",
+    "a Manager is made on no task as its creator's, named as asked, wearing the face picked, keeping the instructions written, in no repository whatever an older client's request names, its first turn opened on the script for those instructions, which its chat never shows, with no introduction where a first message opens its turn, and an account outside the workspace makes none",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -242,21 +242,56 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             "Triage billing bugs first.",
           ],
         );
-        assert.deepEqual(opened, [], "making a Manager opens no session");
+
+        const opening = yield* startManager(
+          agentSessions,
+          owner,
+          { ...request, idempotencyKey: randomUUID() },
+          { opening: true },
+        ).pipe(Effect.provide(services));
+
+        const withMessage = Option.getOrThrow(yield* readAgent(owner, opening.agent.id));
 
         const db = yield* Database;
 
-        const lines = yield* db
-          .select({ id: messages.id })
-          .from(messages)
-          .where(eq(messages.conversationId, agent.conversationId));
+        const linesOf = (conversationId: string) =>
+          db
+            .select({ metadata: messages.metadata })
+            .from(messages)
+            .where(eq(messages.conversationId, conversationId));
 
-        assert.deepEqual(lines, [], "making a Manager sends no line");
-        assert.ok(
-          managerInstructions({ name: "Billing", repositories: [] }, true).includes(
-            managerGreeting("Billing"),
-          ),
-          "the Manager is told the greeting its page opens on",
+        assert.deepEqual(
+          yield* linesOf(withMessage.conversationId),
+          [],
+          "a Manager whose first message opens its turn is sent no introduction",
+        );
+        const lines = yield* linesOf(agent.conversationId);
+
+        const chat = yield* db
+          .select({ id: managerChatMessage.id })
+          .from(managerChatMessage)
+          .where(eq(managerChatMessage.agentId, agent.id));
+
+        assert.deepEqual(
+          [
+            lines.map(({ metadata }) =>
+              metadata !== null && "channel" in metadata ? metadata.channel : undefined,
+            ),
+            chat,
+          ],
+          [[MESSAGE_CHANNEL.APP], []],
+          "its introduction is one line, the app's, which its chat holds no message of",
+        );
+        assert.equal(
+          String(opened.find((each) => each.conversationId === agent.conversationId)?.message),
+          [
+            "Send exactly these as separate messages in your chat, filling in the braces, and nothing else:",
+            "Hi, I'm Billing.",
+            "I'll be in charge of {one line on what your instructions have you own}.",
+            "How should I get started? I can {suggestion 1}, {suggestion 2}, or {suggestion 3}.",
+            "Each line above is its own message: call `chat_send` once per line, in this order, and do nothing else this turn.",
+          ].join("\n"),
+          "the kickoff is the script for a Manager with instructions, its name filled in",
         );
       }),
   );

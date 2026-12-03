@@ -203,7 +203,6 @@
     ],
     "packages/service/src/testing/blob-store-fake.ts": ["MemoryBlobObject", "MemoryBlobPresign"],
     "packages/service/src/testing/native-harness-fake.ts": ["HeardCall"],
-    "packages/service/src/testing/scripted-agent-sessions.ts": ["ScriptedStep"],
     "packages/service/src/voice/voice-call-holder.ts": ["VoiceCallObserving"],
     "packages/ui-native/src/keep-model.ts": ["RemoteVideo"],
     "packages/ui-native/src/markdown-model.ts": ["PictureBlock"],

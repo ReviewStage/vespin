@@ -15,7 +15,10 @@ import { setWorkspaceExperiment } from "@repo/database/models/workspace-experime
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
-import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import {
+  AGENT_PERMISSION_MODE,
+  type AgentPermissionMode,
+} from "@repo/features/agent-approval-wire";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -24,10 +27,13 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
+import { MESSAGE_ROLE } from "@repo/wire";
+import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
+import { transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   RIG_ENVIRONMENT,
@@ -57,6 +63,20 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
 const CLAUDE = "anthropic/claude-opus-5.5";
 const GPT = "openai/gpt-6.1-sol";
+const CURSOR = "cursor/composer-2.5";
+
+/** A goal set, as a turn's notice keeps it. */
+const GOAL_SET = {
+  type: GOAL_PART,
+  data: {
+    event: "set",
+    condition: "Every invitation sends",
+    reason: null,
+    turns: null,
+    tokens: null,
+    tokenBudget: null,
+  },
+};
 
 /** An API key of the provider's saved for the account, sealed as Settings saves it. */
 const savedKey = (userId: string, provider: ProviderKeyProvider) => {
@@ -205,11 +225,47 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
 
   const REFUSED: readonly RefusedCase[] = [
     {
+      name: "the workspace's switch off, as another provider's model always was",
+      asked: { keys: KEYS, model: CLAUDE, switchOn: false },
+      to: GPT,
+      error: HOSTED_API_ERROR.INVALID_REQUEST,
+    },
+    {
       name: "a teammate asking for a Mac agent's starter",
       asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
       to: GPT,
       byAnother: true,
       error: HOSTED_API_ERROR.NOT_PERMITTED,
+    },
+    {
+      name: "a mode the new harness does not take",
+      asked: {
+        keys: KEYS,
+        model: CLAUDE,
+        switchOn: true,
+        permissionMode: AGENT_PERMISSION_MODE.ASK,
+      },
+      to: CURSOR,
+      error: HOSTED_API_ERROR.PERMISSION_MODE_REFUSED,
+    },
+    {
+      name: "a Mac that runs no such harness",
+      asked: { keys: KEYS, model: CLAUDE, switchOn: true, onMac: true },
+      to: GPT,
+      error: HOSTED_API_ERROR.LOCAL_AGENT_REFUSED,
+    },
+    {
+      name: "no payer for the new provider",
+      asked: { keys: [PROVIDER_KEY_PROVIDER.ANTHROPIC], model: CLAUDE, switchOn: true },
+      to: GPT,
+      error: HOSTED_API_ERROR.AGENT_CREDENTIAL_MISSING,
+    },
+    {
+      name: "a goal running",
+      asked: { keys: KEYS, model: GPT, switchOn: true },
+      to: CLAUDE,
+      standing: (agent) => transcriptRow(agent, 1_000, MESSAGE_ROLE.ASSISTANT, [GOAL_SET]),
+      error: HOSTED_API_ERROR.AGENT_NOT_READY,
     },
   ];
 
@@ -221,15 +277,9 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       const account = refusedCase.byAnother === true ? `user-${randomUUID()}` : userId;
 
       const switched = yield* Effect.result(
-        switchedAgent(
-          account,
-          agent,
-          {
-            model: refusedCase.to,
-            effort: "high",
-          },
-          undefined,
-        ).pipe(Effect.provide(reached)),
+        switchedAgent(account, agent, { model: refusedCase.to, effort: "high" }).pipe(
+          Effect.provide(reached),
+        ),
       );
 
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));

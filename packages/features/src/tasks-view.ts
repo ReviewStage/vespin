@@ -69,8 +69,7 @@ import {
   taskCreateRequestSchema,
   taskFileRefusalSchema,
   taskFileRequestSchema,
-  taskFileTextSchema,
-  taskFileWindowSchema,
+  type taskFileTextSchema,
   taskManagerRefSchema,
   taskNumberSchema,
   taskPrioritySchema,
@@ -737,27 +736,53 @@ const repositoryPlaceFields = {
   repository: githubRepositoryFullNameSchema,
 };
 
+/** The task whose repository's files a window holds, and the repository it names now, none where it names none, which keeps a read of one repository apart from the next the task names. */
+const taskReadPlaceFields = {
+  taskId: EffectSchema.NonEmptyString,
+  repository: EffectSchema.optionalKey(repositoryPlaceFields.repository),
+};
+
+/** Every path of a repository, held by a window while it lists them (`LIVE_READ.REPOSITORY_PATHS`), and read again at once on its Try again: the task whose repository it is, or the workspace and the repository where no task names it. */
+export const repositoryPathsFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct(taskReadPlaceFields),
+  EffectSchema.Struct(repositoryPlaceFields),
+]);
+
+export type RepositoryPathsFollow = typeof repositoryPathsFollowSchema.Type;
+
+/** A folder's path from the root, the root's empty. */
+const folderPathFields = { path: taskTreeRequestSchema.fields.path };
+
+/** One folder of a repository, held by a window while its tree lists it (`LIVE_READ.REPOSITORY_FOLDER`), and read again at once on its Try again. */
+export const repositoryFolderFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...folderPathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...folderPathFields }),
+]);
+
+export type RepositoryFolderFollow = typeof repositoryFolderFollowSchema.Type;
+
+/** A file's path, and the commit it is read at, or none for the head of the default branch. */
+const filePathFields = {
+  path: taskFileRequestSchema.fields.path,
+  ref: taskFileRequestSchema.fields.ref,
+};
+
+/** One file of a repository whole, held by a window while it draws it (`LIVE_READ.REPOSITORY_FILE`), and read again at once on its Try again. */
+export const repositoryFileFollowSchema = EffectSchema.Union([
+  EffectSchema.Struct({ ...taskReadPlaceFields, ...filePathFields }),
+  EffectSchema.Struct({ ...repositoryPlaceFields, ...filePathFields }),
+]);
+
+export type RepositoryFileFollow = typeof repositoryFileFollowSchema.Type;
+
 /**
- * A window of a file of a repository, as the File tab asks the host for it:
- * the task whose repository it is, or the workspace and the repository
- * where no task names it, the path, and the window's first and last line.
+ * One file of a repository as a window holds it whole: its text, and the
+ * commit it was read at where GitHub named one, so lines picked from it are
+ * pinned to the text drawn; or why it is not shown.
  */
-export const tasksFileParamsSchema = EffectSchema.Union([
-  EffectSchema.Struct({ taskId: EffectSchema.NonEmptyString, ...taskFileRequestSchema.fields }),
-  EffectSchema.Struct({ ...repositoryPlaceFields, ...taskFileRequestSchema.fields }),
-]);
-
-export type TasksFileParams = typeof tasksFileParamsSchema.Type;
-
-/** The File tab's read, as the window hears it: the window as the service read it, the whole text read raw, why the file is not shown, or that the service did not answer. */
-export const tasksFileAnswerSchema = EffectSchema.Union([
-  EffectSchema.Struct({ file: taskFileWindowSchema }),
-  EffectSchema.Struct({ text: taskFileTextSchema }),
-  taskFileRefusalSchema,
-  EffectSchema.Struct({ failure: EffectSchema.Literal(TASK_CALL_FAILURE.UNANSWERED) }),
-]);
-
-export type TasksFileAnswer = typeof tasksFileAnswerSchema.Type;
+export type RepositoryFileAnswer =
+  | { readonly text: typeof taskFileTextSchema.Type; readonly commit?: string }
+  | typeof taskFileRefusalSchema.Type;
 
 /**
  * One folder of a repository, as the File tab's tree or an `@` list asks

@@ -583,7 +583,7 @@ with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
 comment threads, up to 40, its pages' titles, up to 40, who saved the newest 50
 versions of its description and when, up to 20, and the comment threads of the pages
-you opened most recently, up to 20; and (on the iPhone) the newest page of the
+you opened most recently, up to 20; and the newest page of the
 Manager chat threads you are in, each thread's Manager, its first message and
 latest replies, and your read marks and reminders on it; all as they last showed
 them, so one opens at once while the app asks for what changed, and the view choices
@@ -603,7 +603,9 @@ It keeps, the same way, what Settings last showed of your workspaces' memories
 and skills, your machines, and the apps you let in over MCP, so those pages open
 at once too. It also
 keeps the GitHub repositories and App installations each workspace reaches, as
-last read, up to 20 workspaces, so New task and New Manager offer them at once. All
+last read, up to 20 workspaces, so New task and New Manager offer them at once. It also
+keeps the suggestions in agents' replies you saw most recently, up to 200, each
+its label and what it would start or send, so a reply draws them at once. All
 of it is in a local database kept for each account you sign in with,
 `local.sqlite`, which only your user account on the Mac can read. It is not
 encrypted under a key of Vespin's own: like the rest of your files, it is

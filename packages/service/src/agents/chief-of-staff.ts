@@ -15,9 +15,14 @@ import {
   type ModelChoice,
 } from "@repo/features/models-wire";
 import { catchAllButInterrupt, causeKind } from "@repo/runtime/effect";
-import { Duration, Effect, Schedule } from "effect";
+import type { Sandbox } from "@repo/sandbox";
+import { Duration, Effect, Option, Schedule } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { providerModelOf } from "../providers/model-catalog.js";
+import { introduceMadeManager } from "./coder-host/manager-intro.js";
 import { startingPermissionMode } from "./coder-host/permission-mode.js";
+import { routedSessions } from "./coder-host/runtime-sessions.js";
+import type { TypedTurn } from "./sessions/agent-sessions.js";
 
 const MAKE_RETRY = {
   TIMES: 3,
@@ -75,10 +80,19 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
     }),
   );
 
+export type ChiefOfStaffServices = DatabaseServices | HttpClient.HttpClient | Sandbox;
+
 export function chiefOfStaffEnsured(
   membership: WorkspaceMembership,
-): Effect.Effect<void, never, DatabaseServices> {
-  return catchAllButInterrupt(Effect.asVoid(madeChiefOfStaff(membership)), (cause) =>
-    Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
+): Effect.Effect<void, never, ChiefOfStaffServices> {
+  const { userId } = membership;
+
+  return catchAllButInterrupt(
+    Effect.flatMap(madeChiefOfStaff(membership), (made) =>
+      Option.isNone(made)
+        ? Effect.void
+        : introduceMadeManager(routedSessions<TypedTurn>(userId), made.value, userId),
+    ),
+    (cause) => Effect.logWarning(`Chief of Staff not made: ${causeKind(cause)}`),
   );
 }
