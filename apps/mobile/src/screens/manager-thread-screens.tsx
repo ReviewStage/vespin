@@ -23,7 +23,6 @@ import {
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
-  SkillSuggestions,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -115,18 +114,10 @@ function ThreadComposer({
     replies === undefined &&
     onUnarchive === undefined &&
     composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
     said === undefined ? undefined : (
       <>
         {replies}
         {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
         {composer.cancelMessageEdit === undefined ? null : (
           <EditingLine onCancel={composer.cancelMessageEdit} />
         )}

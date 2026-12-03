@@ -102,15 +102,17 @@ interface NativePillFieldProps {
   readonly onPillPress?:
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
     | undefined;
-  /** What the `@` word the caret stands in offers, as the tree the field's native list draws (`OfferTree`, as JSON); none while nothing is offered. */
+  /** What the `@` or `/` word the caret stands in offers, as the tree the field's native list draws (`OfferTree`, as JSON); none while nothing is offered. */
   readonly offer?: string | undefined;
-  /** What a bare `@` offers, as the same kind of tree, which the field stands the moment an `@` is typed, before the words' own tree lands. */
+  /** What a bare `@` and a bare `/` offer, as one JSON object of the same kind of trees (`mention`, `skill`), which the field stands the moment one is typed, before the words' own tree lands. */
   readonly offerBare?: string | undefined;
   /** A press in the native list: a row, by its group's place and its id, or the way back, with the words its tree answered. */
   readonly onOffer?:
     | ((
         event: NativeSyntheticEvent<{
           readonly kind: string;
+          /** The mark that starts the word the press was made under: `@` or `/`. */
+          readonly sigil: string;
           readonly query: string;
           readonly group?: number;
           readonly id?: string;

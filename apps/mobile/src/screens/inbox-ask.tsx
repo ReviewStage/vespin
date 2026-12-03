@@ -87,7 +87,6 @@ import {
   OpenAskCard,
   type PictureRef,
   ResolvableAsk,
-  SkillSuggestions,
   StepList,
   SteppedBack,
   type ThreadMessage,
@@ -117,7 +116,7 @@ import {
 } from "../use-attached-pictures.js";
 import { useDictation } from "../use-dictation.js";
 import { useComposerMentions } from "../use-mention-offer.js";
-import { useMentionPills } from "../use-mention-pills.js";
+import { useOfferPills } from "../use-offer-pills.js";
 import { usePillField } from "../use-pill-field.js";
 import { useSkillOffer } from "../use-skill-offer.js";
 import { REMIND_ME } from "./inbox-remind.js";
@@ -793,26 +792,23 @@ export function ThreadComposer({
     draft.note,
     onNote,
     place.taskId === undefined ? undefined : { taskId: place.taskId },
+    pillField.mentions.focused === true,
   );
 
   const mentions = useComposerMentions({ ...place, agentId: item.agentId }, pillField.mentions);
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
+  const pills = useOfferPills(pillField.pills, mentions, skills);
 
-  const asks = skills === undefined && controlsStand(item) && !asNew;
+  const asks = controlsStand(item) && !asNew;
 
   const head =
     !asks &&
     onUnarchive === undefined &&
-    skills === undefined &&
     said === undefined &&
     replies === undefined ? undefined : (
       <>
         {replies}
         {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
         {asks ? <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} /> : null}
-        {skills === undefined ? null : (
-          <SkillSuggestions skills={skills.skills} empty={skills.empty} onPick={skills.pick} />
-        )}
         {said === undefined ? null : <AskNote words={said} />}
       </>
     );

@@ -213,7 +213,7 @@ export interface AgentDock {
   readonly held: ReactNode;
 }
 
-export function useAgentDock(reading: AgentDockReading, picking: boolean): AgentDock {
+export function useAgentDock(reading: AgentDockReading): AgentDock {
   const [queueOpened, setQueueOpened] = useState(false);
   const [heldFolded, setHeldFolded] = useState(false);
   const { composer, approvals } = reading;
@@ -248,11 +248,9 @@ export function useAgentDock(reading: AgentDockReading, picking: boolean): Agent
   ) : undefined;
 
   const held =
-    heldShown && !picking && approvals.banner !== undefined ? (
+    heldShown && approvals.banner !== undefined ? (
       <HeldCallBanner {...approvals.banner} />
     ) : undefined;
 
-  if (picking && opened === undefined) return { above: undefined, held };
-
-  return { above: <DockChips chips={picking ? [] : chips} opened={opened} />, held };
+  return { above: <DockChips chips={chips} opened={opened} />, held };
 }

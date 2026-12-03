@@ -697,20 +697,27 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     return list
   }()
 
-  /// What a bare `@` offers, which the list stands the moment an `@` is typed; none where the field offers nothing natively.
-  private var offerBare: OfferTreeData?
+  /// What a bare `@` and a bare `/` offer, which the list stands the moment one is typed; none where the field offers nothing natively.
+  private var offerBares: OfferBaresData?
 
-  /// The newest tree JavaScript handed for the `@` word, and the words it answers.
+  /// The newest tree JavaScript handed for the word, and the words it answers.
   private var offerNewest: OfferTreeData?
 
-  /// What is typed after the `@` the caret ends, as the field reads it on each change; none while the caret ends no `@` word.
-  private var offerWord: String?
+  /// The word the caret ends that the list answers, `@` or `/` and what is typed after it, as the field reads it on each change; none while the caret ends no such word.
+  private var offerWord: OfferWord?
 
-  /// Whether the system let the list go while the `@` word still stands, as VoiceOver's escape does; it stays closed until the word does.
+  /// Whether the system let the list go while the word still stands, as VoiceOver's escape does; it stays closed until the word does.
   private var offerLetGo = false
 
-  /// Whether JavaScript found nothing for the `@` word as it stands, which closes the list and keeps a keystroke from opening it on what a bare `@` offers; a tree it hands later, such as the workspace's archived agents a search finds, opens it again.
+  /// Whether JavaScript found nothing for the word as it stands, or handed a tree that stands nothing for it (`blank`), which closes the list and keeps a keystroke from opening it on what the bare mark offers; a tree with rows it hands later, such as the workspace's archived agents a search finds, opens it again.
   private var offerFoundNothing = false
+
+  /// The word the list answers: the mark that starts it, `@` or `/`, what is typed after it, and whether it is the message's first word, where alone the rows offered for that word stand (`OfferRowData.leading`).
+  private struct OfferWord: Equatable {
+    let sigil: String
+    let query: String
+    var leads = true
+  }
 
   /// A press made while the list's tree was older than the words, held until a tree answering them lands.
   private enum OfferAct {
@@ -718,11 +725,11 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     case back
   }
 
-  /// A held press and the words it was pressed under, which it acts on only while they still stand.
-  private var offerHeld: (act: OfferAct, word: String)?
+  /// A held press and the word it was pressed under, which it acts on only while it still stands.
+  private var offerHeld: (act: OfferAct, word: OfferWord)?
 
   /// Whether the field's own list stands.
-  var offerShown: Bool { offerBare != nil && offerList.shown }
+  var offerShown: Bool { offerBares != nil && offerList.shown }
 
   /// Whether a hardware keyboard's arrows have chosen one of its rows, which Return then picks.
   var offerChosen: Bool { offerList.model.chosen != nil }
@@ -966,7 +973,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   func textViewDidEndEditing(_ textView: UITextView) {
     onFocusChange(["focused": false])
-    if offerBare != nil { offerList.hide() }
+    if offerBares != nil { offerList.hide() }
   }
 
   // MARK: Words
@@ -1137,46 +1144,93 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     )
   }
 
-  // MARK: What an `@` offers
+  // MARK: What an `@` and a `/` offer
 
   /// The `@` word the caret ends, as `@repo/features/at-word` reads it: `@` at a word's start, then up to six words with no bracket, parenthesis, or `@`.
   private static let atWord = try? NSRegularExpression(
     pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,5})?)$"
   )
 
-  /// What is typed after the `@` the caret ends, read from its line's words before it; none where the caret ends no `@` word.
-  private func atWordQuery(_ before: String) -> String? {
+  /// The `/` word the caret ends, as `@repo/features/skill-mention`'s `mentionAt` reads it: `/` at a word's start, then a skill's name as far as it is typed.
+  private static let slashWord = try? NSRegularExpression(pattern: "(^|\\s)/([A-Za-z0-9-]*)$")
+
+  /// What is typed after the mark `pattern` finds the caret ending, read from its line's words before it; none where it finds none.
+  private func wordQuery(_ pattern: NSRegularExpression?, in before: String) -> String? {
     let range = NSRange(location: 0, length: (before as NSString).length)
-    guard let match = Self.atWord?.firstMatch(in: before, options: [], range: range) else { return nil }
+    guard let match = pattern?.firstMatch(in: before, options: [], range: range) else { return nil }
     let query = match.range(at: 2)
     return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
   }
 
-  /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands.
+  /// The word the caret ends that the list answers: an `@` word first, since its words may hold a `/`, else a `/` word where the caret stands at the words' end; none where the caret ends neither.
+  private func activeWord(_ before: String) -> OfferWord? {
+    if let query = wordQuery(Self.atWord, in: before) { return OfferWord(sigil: OfferSigil.mention, query: query) }
+    // Note that a `/` word is read only at the words' end, as JavaScript reads the word the words end with, so the two never answer different words.
+    let atEnd = textView.selectedRange.location == textView.textStorage.length
+    guard atEnd, let query = wordQuery(Self.slashWord, in: before) else { return nil }
+    // Note that the `/` word leads where the words before its mark are spaces alone, as JavaScript reads the message's first word over the whole field, pills counting as words.
+    let string = textView.textStorage.string as NSString
+    let mark = max(string.length - (query as NSString).length - 1, 0)
+    let ahead = string.substring(to: mark)
+    return OfferWord(sigil: OfferSigil.skill, query: query, leads: ahead.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+  }
+
+  /// The tree the list stands for the word: the newest JavaScript handed where it answers the same mark, else what the bare mark offers, each as the word shows it (`shown`); none where that stands nothing (`blank`), so no list opens blank.
+  private func treeFor(_ word: OfferWord) -> OfferTreeData? {
+    let tree: OfferTreeData?
+    if let newest = offerNewest, newest.sigil == word.sigil {
+      tree = shown(newest, for: word)
+    } else {
+      tree = offerBares?.tree(for: word.sigil).map { shown($0, for: word) }
+    }
+    return tree?.blank == true ? nil : tree
+  }
+
+  /// A tree as the word shows it: whole for the message's first word, and past it with each row offered for the first word alone left out, so a bare tree and JavaScript's own for a later word stand the same rows.
+  private func shown(_ tree: OfferTreeData, for word: OfferWord) -> OfferTreeData {
+    word.leads ? tree : tree.pastFirstWord()
+  }
+
+  /// Follows the word on each change of the words or the caret: stands the list the moment an `@` or a `/` is typed, from the newest tree or the bare mark's, with no round trip, and lets it go the moment none stands.
   private func followOffer(before: String, selected: Bool) {
-    guard offerBare != nil else { return }
-    let word = selected ? nil : atWordQuery(before)
+    guard offerBares != nil else { return }
+    let was = offerWord
+    // Note that a word whose mark the field holds no bare tree for is no word of the list's, so JavaScript's own list answers it.
+    let word = selected ? nil : activeWord(before).flatMap { offerBares?.tree(for: $0.sigil) == nil ? nil : $0 }
     offerWord = word
     // Note that a press held under other words is let go, so it never lands on a row the words have moved past.
     if let held = offerHeld, held.word != word { offerHeld = nil }
-    guard word != nil else {
+    guard let word else {
       offerLetGo = false
       offerFoundNothing = false
       offerHeld = nil
       offerList.hide()
       return
     }
-    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
+    // Note that a word of another mark is another list, so the last word's being let go, or found nothing, stands for none of this one.
+    if let was, was.sigil != word.sigil {
+      offerLetGo = false
+      offerFoundNothing = false
+      if offerList.shown {
+        if let tree = treeFor(word) {
+          offerList.model.tree = tree
+          offerList.model.chosen = nil
+        } else {
+          offerList.hide()
+        }
+      }
+    }
+    guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = treeFor(word) else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
     offerList.show(over: self)
   }
 
-  /// Takes the tree JavaScript hands for the `@` word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.
+  /// Takes the tree JavaScript hands for the word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.
   func takeOffer(_ json: String?) {
     let tree = readOfferTree(json)
     offerNewest = tree
-    guard offerBare != nil else { return }
+    guard offerBares != nil else { return }
     guard let tree else {
       // Note that nothing found closes the list without letting it go, so a tree that lands later for the same words, as a search of the workspace's agents does, stands it again.
       if offerWord != nil { offerFoundNothing = true }
@@ -1184,34 +1238,45 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerList.hide()
       return
     }
-    if offerList.model.tree != tree {
-      offerList.model.tree = tree
+    // Note that a tree for another mark than the word's answers nothing typed now, so the list keeps what it stands.
+    guard let word = offerWord, word.sigil == tree.sigil else { return }
+    let standing = shown(tree, for: word)
+    // Note that a tree that stands nothing for this word, as a `/` word past the first with its commands left out and no skills, is found nothing: it closes the list without letting the word go, so a later tree with rows opens it.
+    if standing.blank {
+      offerFoundNothing = true
+      offerHeld = nil
+      offerList.hide()
+      return
+    }
+    if offerList.model.tree != standing {
+      offerList.model.tree = standing
       offerList.model.chosen = nil
     }
     offerFoundNothing = false
-    if textView.isFirstResponder, !offerList.shown, offerWord != nil, !offerLetGo { offerList.show(over: self) }
+    if textView.isFirstResponder, !offerList.shown, !offerLetGo { offerList.show(over: self) }
     releaseHeld()
   }
 
-  /// Takes what a bare `@` offers, which stands the list the moment an `@` is typed; none where the field offers nothing natively.
+  /// Takes what a bare `@` and a bare `/` offer, which stand the list the moment one is typed; none where the field offers nothing natively.
   func takeOfferBare(_ json: String?) {
-    let bare = readOfferTree(json)
-    let first = offerBare == nil && bare != nil
-    offerBare = bare
-    if bare == nil {
-      offerList.hide()
-    } else if first, textView.isFirstResponder {
+    let bares = readOfferBares(json)
+    let first = offerBares == nil && bares != nil
+    offerBares = bares
+    if let bares, first, textView.isFirstResponder {
       offerList.prepare()
-      // Note that the list is handed the tree now, so SwiftUI builds its rows before the first `@` rather than on it.
-      if offerList.model.tree == nil { offerList.model.tree = bare }
-      // Note that an `@` typed before the field held what one offers stands its list now, rather than at the next key.
+      // Note that the list is handed a tree now, the word's mark's where one is typed, else a bare `@`'s, else a bare `/`'s, so SwiftUI builds its rows before the first mark rather than on it.
+      let sigil = activeWord(caretLine().before)?.sigil ?? OfferSigil.mention
+      if offerList.model.tree == nil { offerList.model.tree = bares.tree(for: sigil) ?? bares.mention ?? bares.skill }
+      // Note that a word typed before the field held what one offers stands its list now, rather than at the next key.
       followOffer(before: caretLine().before, selected: textView.selectedRange.length > 0)
+    } else if bares == nil {
+      offerList.hide()
     }
   }
 
-  /// Whether the newest tree answers the words the field holds now, so a press on it acts on what is typed.
+  /// Whether the newest tree answers the word the field holds now, so a press on it acts on what is typed.
   private var offerCurrent: OfferTreeData? {
-    guard let tree = offerNewest, let word = offerWord, tree.query == word else { return nil }
+    guard let tree = offerNewest, let word = offerWord, tree.sigil == word.sigil, tree.query == word.query else { return nil }
     return tree
   }
 
@@ -1223,7 +1288,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerHeld = offerWord.map { (.pick(id), $0) }
       return
     }
-    onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+    onOffer(["kind": "pick", "sigil": current.sigil, "query": current.query, "group": place.group, "id": id])
   }
 
   /// The way back pressed, sent or held as a row is.
@@ -1232,19 +1297,19 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       offerHeld = offerWord.map { (.back, $0) }
       return
     }
-    onOffer(["kind": "back", "query": current.query])
+    onOffer(["kind": "back", "sigil": current.sigil, "query": current.query])
   }
 
   /// Acts on a press held for a tree answering the words, now that one has landed; a row it no longer holds is let go.
   private func releaseHeld() {
-    guard let held = offerHeld, let current = offerCurrent, current.query == held.word else { return }
+    guard let held = offerHeld, let current = offerCurrent, held.word == offerWord else { return }
     offerHeld = nil
     switch held.act {
     case .pick(let id):
       guard let place = current.find(id) else { return }
-      onOffer(["kind": "pick", "query": current.query, "group": place.group, "id": id])
+      onOffer(["kind": "pick", "sigil": current.sigil, "query": current.query, "group": place.group, "id": id])
     case .back:
-      onOffer(["kind": "back", "query": current.query])
+      onOffer(["kind": "back", "sigil": current.sigil, "query": current.query])
     }
   }
 

@@ -56,6 +56,8 @@ struct OfferRowData: Decodable, Equatable {
   let detail: String?
   let opens: Bool
   let mark: OfferMarkData
+  /// Whether the row is offered for the message's first word alone, as a box's own command is; none for every other row.
+  let leading: Bool?
 }
 
 /// A group of rows under its header; a narrowed list's one group has none, its way back naming it.
@@ -79,6 +81,8 @@ struct OfferInksData: Decodable, Equatable {
 
 /// What an `@` word offers (`OfferTree`): the words it answers, its groups, its way back, what stands where nothing is offered, and its glyphs and inks.
 struct OfferTreeData: Decodable, Equatable {
+  /// The mark that starts the word it answers: `@` for what a mention offers, `/` for the skills.
+  let sigil: String
   let query: String
   let groups: [OfferGroupData]
   let crumb: OfferCrumbData?
@@ -89,6 +93,9 @@ struct OfferTreeData: Decodable, Equatable {
 
   /// How many rows it holds across its groups, which a hardware keyboard's arrows step through.
   var rowCount: Int { groups.reduce(0) { $0 + $1.rows.count } }
+
+  /// Whether it stands nothing at all: no row, no note where none is offered, and no way back, so the list would open blank.
+  var blank: Bool { rowCount == 0 && empty == nil && crumb == nil }
 
   /// The group and row at a place counted across its groups.
   func place(_ flat: Int) -> (group: Int, row: Int)? {
@@ -112,12 +119,57 @@ struct OfferTreeData: Decodable, Equatable {
     }
     return nil
   }
+
+  /// The tree as a word past the message's first offers it: each row offered for the first word alone (`leading`) left out, a group left with none of its rows let go, and a lone group left standing with no header, as JavaScript's own tree for such a word stands its one group.
+  func pastFirstWord() -> OfferTreeData {
+    let kept = groups.compactMap { group -> OfferGroupData? in
+      let rows = group.rows.filter { $0.leading != true }
+      return rows.isEmpty ? nil : OfferGroupData(title: group.title, rows: rows)
+    }
+    guard kept != groups else { return self }
+    let headed = kept.count == 1 ? [OfferGroupData(title: nil, rows: kept[0].rows)] : kept
+
+    return OfferTreeData(
+      sigil: sigil, query: query, groups: headed, crumb: crumb, empty: empty,
+      chevron: chevron, back: back, inks: inks
+    )
+  }
 }
 
 /// A tree read from its JSON, or none where it reads as none.
 func readOfferTree(_ json: String?) -> OfferTreeData? {
   guard let json, !json.isEmpty, let data = json.data(using: .utf8) else { return nil }
   return try? JSONDecoder().decode(OfferTreeData.self, from: data)
+}
+
+/// What each bare word offers before anything is typed after its mark: a bare `@`'s mentions and a bare `/`'s skills, either none where the field offers it otherwise.
+struct OfferBaresData: Decodable, Equatable {
+  let mention: OfferTreeData?
+  let skill: OfferTreeData?
+
+  /// The bare tree for a word started by `sigil`.
+  func tree(for sigil: String) -> OfferTreeData? {
+    switch sigil {
+    case OfferSigil.mention: return mention
+    case OfferSigil.skill: return skill
+    default: return nil
+    }
+  }
+}
+
+/// The marks that start a word the list answers.
+enum OfferSigil {
+  static let mention = "@"
+  static let skill = "/"
+}
+
+/// The bare trees read from their JSON, or none where they read as none or hold no tree.
+func readOfferBares(_ json: String?) -> OfferBaresData? {
+  guard let json, !json.isEmpty, let data = json.data(using: .utf8),
+    let bares = try? JSONDecoder().decode(OfferBaresData.self, from: data),
+    bares.mention != nil || bares.skill != nil
+  else { return nil }
+  return bares
 }
 
 // MARK: - The list's state

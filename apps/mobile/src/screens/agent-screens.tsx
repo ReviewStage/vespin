@@ -97,7 +97,6 @@ import {
   rowsNear,
   Screen,
   SettingsForm,
-  SkillSuggestions,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -460,45 +459,31 @@ function AgentComposerBar({
   const { waiting } = approvals;
   useAnnounced(waiting === undefined ? undefined : `${waiting.words}, ${waiting.asks}`, true);
   const denies = waiting !== undefined && !composer.sendQueues;
-  const picking = composer.skills !== undefined;
 
-  const dock = useAgentDock(
-    {
-      composer,
-      approvals,
-      denies,
-      onShowWaiting,
-      threads,
-      pullRequest,
-      onOpenPullRequest,
-      apps,
-      ports,
-    },
-    picking,
-  );
-
-  const deniesLine = denies && !picking;
+  const dock = useAgentDock({
+    composer,
+    approvals,
+    denies,
+    onShowWaiting,
+    threads,
+    pullRequest,
+    onOpenPullRequest,
+    apps,
+    ports,
+  });
 
   const head =
     composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
     otherCall === undefined &&
     dock.held === undefined &&
-    !deniesLine &&
+    !denies &&
     note === undefined ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
-        {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
+        {denies ? <HeadNote words={DENIES_WAITING} /> : null}
         {composer.cancelMessageEdit === undefined ? null : (
           <EditingLine onCancel={composer.cancelMessageEdit} />
         )}

@@ -1,4 +1,4 @@
-// offer-tree.ts -- what an `@` offers as the plain tree the pill field's native list draws (`PillFieldModule.swift`'s offer list), and the presses it sends back: each row's words and mark, each group's header, a narrowed list's way back, and the inks, the tree naming the words it answers, so the field stands it on the keystroke and never acts on a row older than its words.
+// offer-tree.ts -- what an `@` or a `/` offers as the plain tree the pill field's native list draws (`PillFieldModule.swift`'s offer list), and the presses it sends back: each row's words and mark, each group's header, a narrowed list's way back, and the inks, the tree naming the words it answers, so the field stands it on the keystroke and never acts on a row older than its words.
 
 import { useMemo } from "react";
 import { PixelRatio, useColorScheme } from "react-native";
@@ -8,7 +8,12 @@ import { GLYPH, glyphImage } from "./glyph.js";
 import { type PreviewLook, type PreviewNode, suggestionMark } from "./row-preview-model.js";
 import { toneColor, useColors } from "./tokens/colors.js";
 
-/** What an `@` offers for the words after it, as the composer hands it to the field: those words, its groups, what stands where nothing is offered, and a narrowed list's way back. */
+/** The marks that start a word the field's native list answers: an `@`'s mentions, and a `/`'s skills. */
+export const OFFER_SIGIL = { MENTION: "@", SKILL: "/" } as const;
+
+type OfferSigil = (typeof OFFER_SIGIL)[keyof typeof OFFER_SIGIL];
+
+/** What an `@` or a `/` offers for the words after it, as the composer hands it to the field: those words, its groups, what stands where nothing is offered, and a narrowed list's way back. */
 export interface OfferSource {
   readonly query: string;
   readonly groups: readonly MentionSuggestionGroup[];
@@ -29,10 +34,13 @@ interface OfferRow {
   readonly detail?: string | undefined;
   readonly opens: boolean;
   readonly mark: PreviewNode;
+  /** Whether it is offered for the message's first word alone, which the field leaves out of a tree it stands for a later word; none for every other row. */
+  readonly leading?: true | undefined;
 }
 
 /** What the pill field's native list draws for an `@` word, as one JSON string: the words it answers, its groups, its way back, and its inks. */
 interface OfferTree {
+  readonly sigil: OfferSigil;
   readonly query: string;
   readonly groups: readonly {
     readonly title?: string | undefined;
@@ -57,13 +65,14 @@ const OFFER_PRESS = { PICK: "pick", BACK: "back" } as const;
 export type OfferPress =
   | {
       readonly kind: typeof OFFER_PRESS.PICK;
+      readonly sigil: OfferSigil;
       readonly query: string;
       readonly group: number;
       readonly id: string;
     }
-  | { readonly kind: typeof OFFER_PRESS.BACK; readonly query: string };
+  | { readonly kind: typeof OFFER_PRESS.BACK; readonly sigil: OfferSigil; readonly query: string };
 
-/** What a field of pills is handed to offer an `@`'s list natively: the trees, and where its presses go. */
+/** What a field of pills is handed to offer an `@`'s and a `/`'s lists natively: the trees, and where their presses go. */
 export interface FieldOffer {
   readonly trees: OfferTrees;
   readonly onPress: (press: OfferPress) => void;
@@ -72,17 +81,22 @@ export interface FieldOffer {
 /** A press as the native field sends it, read; none where it names no press this side knows. */
 export function offerPressOf(told: {
   readonly kind: string;
+  readonly sigil?: string | undefined;
   readonly query: string;
   readonly group?: number | undefined;
   readonly id?: string | undefined;
 }): OfferPress | undefined {
-  if (told.kind === OFFER_PRESS.BACK) return { kind: OFFER_PRESS.BACK, query: told.query };
+  const sigil = Object.values(OFFER_SIGIL).find((each) => each === told.sigil);
+
+  if (sigil === undefined) return undefined;
+
+  if (told.kind === OFFER_PRESS.BACK) return { kind: OFFER_PRESS.BACK, sigil, query: told.query };
 
   if (told.kind !== OFFER_PRESS.PICK || told.group === undefined || told.id === undefined) {
     return undefined;
   }
 
-  return { kind: OFFER_PRESS.PICK, query: told.query, group: told.group, id: told.id };
+  return { kind: OFFER_PRESS.PICK, sigil, query: told.query, group: told.group, id: told.id };
 }
 
 /** A glyph as the native list reads it. */
@@ -93,19 +107,26 @@ function offerGlyph(glyph: Parameters<typeof glyphImage>[0]): OfferGlyph {
 }
 
 /** What `source` offers as the native list's tree, its marks drawn in `look`. Note that a narrowed list's one group stands with no header, since its way back names it. */
-function offerTree(source: OfferSource, look: PreviewLook, selected: string): OfferTree {
+function offerTree(
+  sigil: OfferSigil,
+  source: OfferSource,
+  look: PreviewLook,
+  selected: string,
+): OfferTree {
   const { crumb } = source;
 
   return {
+    sigil,
     query: source.query,
     groups: source.groups.map((group) => ({
-      title: crumb === undefined ? group.title : undefined,
+      title: crumb === undefined && group.title !== "" ? group.title : undefined,
       rows: group.rows.map((row) => ({
         id: row.id,
         title: row.name,
         detail: row.detail === "" ? undefined : row.detail,
         opens: row.opens === true,
         mark: suggestionMark(row.glyph, row.mark, look),
+        ...(row.leading === true ? { leading: true } : undefined),
       })),
     })),
     crumb:
@@ -119,17 +140,26 @@ function offerTree(source: OfferSource, look: PreviewLook, selected: string): Of
   };
 }
 
-/** The trees the native field takes, as JSON: what the `@` word offers, and what a bare `@` offers; none where nothing is. */
+/** The trees the native field takes, as JSON: what the word the caret ends offers, and what each bare mark offers; none where nothing is. */
 export interface OfferTrees {
   readonly offer: string | undefined;
   readonly bare: string | undefined;
 }
 
-/** The trees of what the `@` word offers and of what a bare `@` offers, as the JSON the native field takes. */
-export function useOfferTrees(
-  current: OfferSource | undefined,
-  bare: OfferSource | undefined,
-): OfferTrees {
+/** What the word the caret ends offers, by the mark that starts it. */
+export interface OfferedWord {
+  readonly sigil: OfferSigil;
+  readonly source: OfferSource;
+}
+
+/** What a bare `@` and a bare `/` offer, either none where the field offers it otherwise. */
+export interface OfferBares {
+  readonly mention: OfferSource | undefined;
+  readonly skill: OfferSource | undefined;
+}
+
+/** The trees of what the word the caret ends offers and of what each bare mark offers, as the JSON the native field takes. */
+export function useOfferTrees(current: OfferedWord | undefined, bares: OfferBares): OfferTrees {
   const colors = useColors();
   const scale = useScaledSize(1);
   const dark = useColorScheme() === "dark";
@@ -147,35 +177,91 @@ export function useOfferTrees(
 
   const offer = useMemo(
     () =>
-      current === undefined ? undefined : JSON.stringify(offerTree(current, look, colors.SELECTED)),
+      current === undefined
+        ? undefined
+        : JSON.stringify(offerTree(current.sigil, current.source, look, colors.SELECTED)),
     [current, look, colors.SELECTED],
   );
 
-  const held = useMemo(
-    () => (bare === undefined ? undefined : JSON.stringify(offerTree(bare, look, colors.SELECTED))),
-    [bare, look, colors.SELECTED],
-  );
+  const { mention, skill } = bares;
 
-  return { offer, bare: held };
+  const bare = useMemo(() => {
+    if (mention === undefined && skill === undefined) return undefined;
+
+    const tree = (sigil: OfferSigil, source: OfferSource | undefined) =>
+      source === undefined ? undefined : offerTree(sigil, source, look, colors.SELECTED);
+
+    return JSON.stringify({
+      mention: tree(OFFER_SIGIL.MENTION, mention),
+      skill: tree(OFFER_SIGIL.SKILL, skill),
+    });
+  }, [mention, skill, look, colors.SELECTED]);
+
+  return { offer, bare };
+}
+
+/** The skills a `/` offers as a native list's source: one group with no header, each skill a row by its name, its description under it, led by the skill's glyph. */
+export function skillSource(offered: {
+  readonly query: string;
+  readonly skills: readonly { readonly name: string; readonly detail?: string | undefined }[];
+  readonly empty: string | undefined;
+}): OfferSource {
+  return {
+    query: offered.query,
+    groups:
+      offered.skills.length === 0
+        ? []
+        : [
+            {
+              title: "",
+              rows: offered.skills.map((skill) => ({
+                id: skill.name,
+                glyph: GLYPH.SKILL,
+                name: skill.name,
+                detail: skill.detail,
+              })),
+            },
+          ],
+    empty: offered.empty,
+    crumb: undefined,
+  };
+}
+
+/** What a press acts on, by the mark of the word it was pressed under: an `@`'s mentions, picked by group and id, and a `/`'s skills, picked by name. */
+export interface OfferedPicks {
+  readonly mention:
+    | (OfferSource & { readonly pick: (group: string, id: string) => void })
+    | undefined;
+  readonly skill: (OfferSource & { readonly pick: (name: string) => void }) | undefined;
 }
 
 /**
  * Acts on a press the native list sent back, against what was offered for
- * the same words: a row's pick by its group and id, or the way back. Note
- * that a press whose words no longer match what is offered is let go, since
- * the native list holds a press until a tree answering its words lands.
+ * the same mark and words: a mention's row by its group and id, its way
+ * back, or a skill by its name. Note that a press whose words no longer
+ * match what is offered is let go, since the native list holds a press
+ * until a tree answering its words lands.
  */
-export function offerPressed(
-  press: OfferPress,
-  offered: (OfferSource & { readonly pick: (group: string, id: string) => void }) | undefined,
-): void {
-  if (offered === undefined || offered.query !== press.query) return;
+export function offerPressed(press: OfferPress, offered: OfferedPicks): void {
+  if (press.sigil === OFFER_SIGIL.SKILL) {
+    const skills = offered.skill;
+
+    if (skills !== undefined && skills.query === press.query && press.kind === OFFER_PRESS.PICK) {
+      skills.pick(press.id);
+    }
+
+    return;
+  }
+
+  const mentions = offered.mention;
+
+  if (mentions === undefined || mentions.query !== press.query) return;
 
   if (press.kind === OFFER_PRESS.BACK) {
-    offered.crumb?.onBack();
+    mentions.crumb?.onBack();
   } else {
-    const group = offered.groups[press.group];
+    const group = mentions.groups[press.group];
 
-    if (group !== undefined) offered.pick(group.title, press.id);
+    if (group !== undefined) mentions.pick(group.title, press.id);
   }
 }

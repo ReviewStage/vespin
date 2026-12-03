@@ -96,9 +96,9 @@ import { type KeptPictures, useAttachedPictures } from "../use-attached-pictures
 import { useDictation } from "../use-dictation.js";
 import { DISCARD_WORDS, type KeptWords, useKeptWords } from "../use-kept-words.js";
 import { useComposerMentions } from "../use-mention-offer.js";
-import { useMentionPills } from "../use-mention-pills.js";
+import { useOfferPills } from "../use-offer-pills.js";
 import { usePillField } from "../use-pill-field.js";
-import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
+import { useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { type NewAgentTalk, useNewAgentTalk } from "../voice-call.js";
 
@@ -663,12 +663,6 @@ function useClosingStart(
   return { starting: sent, go };
 }
 
-function offered(skills: SkillsOffered | undefined) {
-  return skills === undefined
-    ? undefined
-    : { skills: skills.skills, empty: skills.empty, onPick: skills.pick };
-}
-
 export function NewAgentScreen({
   taskId,
   opened,
@@ -714,16 +708,15 @@ export function NewAgentScreen({
   const sheet = useSheetStart(kept, setNote);
   const closing = useClosingStart(kept, setNote, LANDING.AGENT);
   const starting = sheet.starting || closing.starting;
-  const skills = useSkillOffer(prompt, setPrompt, { taskId: taskId });
-
   const pillField = usePillField(prompt, setPrompt, pictures);
+  const skills = useSkillOffer(prompt, setPrompt, { taskId }, pillField.mentions.focused === true);
 
   const mentions = useComposerMentions(
     { workspaceId: startsOn?.workspaceId, taskId: startsOn?.id },
     pillField.mentions,
   );
 
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
+  const pills = useOfferPills(pillField.pills, mentions, skills);
 
   const startSuggested = async (
     suggestion: OpenedSuggestion["suggestion"],
@@ -845,7 +838,6 @@ export function NewAgentScreen({
           onWords: setPrompt,
           onLongPaste: pictures.pasteText,
         }}
-        skills={offered(skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, pick.failed)}
         dictation={dictated.dictation}
@@ -1187,6 +1179,8 @@ export function NewTaskScreen({
   const tree = inTree(relation.relation) ? relation.task : undefined;
   const skillsRepository = tree === undefined ? repository.picked : (tree.repository ?? undefined);
 
+  const pillField = usePillField(prompt, setPrompt, pictures);
+
   const skills = useSkillOffer(
     prompt,
     setPrompt,
@@ -1195,16 +1189,15 @@ export function NewTaskScreen({
       : skillsRepository === undefined
         ? { workspaceId }
         : { workspaceId, repository: skillsRepository },
+    pillField.mentions.focused === true,
   );
-
-  const pillField = usePillField(prompt, setPrompt, pictures);
 
   const mentions = useComposerMentions(
     { workspaceId, taskId: undefined, repository: skillsRepository },
     pillField.mentions,
   );
 
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
+  const pills = useOfferPills(pillField.pills, mentions, skills);
 
   const unreached =
     tree !== undefined
@@ -1301,7 +1294,6 @@ export function NewTaskScreen({
           onWords: setPrompt,
           onLongPaste: pictures.pasteText,
         }}
-        skills={offered(skills)}
         onDropPictures={pictures.drop}
         notes={notesOf(dictated.note, note, unreached, pick.failed)}
         dictation={dictated.dictation}

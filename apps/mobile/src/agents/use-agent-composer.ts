@@ -62,9 +62,9 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerMentions } from "../use-mention-offer.js";
-import { useMentionPills } from "../use-mention-pills.js";
+import { useOfferPills } from "../use-offer-pills.js";
 import { usePillField } from "../use-pill-field.js";
-import { type SkillsOffered, useSkillOffer } from "../use-skill-offer.js";
+import { useSkillOffer } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { keepDraft, keepThreadPictures, keptDraft, keptThreadPictures } from "./composer-drafts.js";
 import { suggestionGone } from "./use-suggestions.js";
@@ -136,7 +136,6 @@ export interface AgentComposer {
   readonly cancelEdit: ((id: string) => void) | undefined;
   readonly saving: ComposerSaving | undefined;
   readonly note: string | undefined;
-  readonly skills: SkillsOffered | undefined;
   readonly pills: ComposerPills;
   readonly editMessage: (line: MessageEdit) => void;
   readonly cancelMessageEdit: (() => void) | undefined;
@@ -269,15 +268,21 @@ export function useAgentComposer(
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
   const chatSending = chatHeld?.rows?.sending;
   const taskId = agent?.taskId ?? undefined;
-  const skills = useSkillOffer(words, setWords, taskId === undefined ? undefined : { taskId });
   const pillField = usePillField(words, setWords, pictures);
+
+  const skills = useSkillOffer(
+    words,
+    setWords,
+    taskId === undefined ? undefined : { taskId },
+    pillField.mentions.focused === true,
+  );
 
   const mentions = useComposerMentions(
     { workspaceId: agent?.workspaceId, taskId, agentId, repository: agent?.repository },
     pillField.mentions,
   );
 
-  const pills = useMentionPills(pillField.pills, mentions, skills === undefined);
+  const pills = useOfferPills(pillField.pills, mentions, skills);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -897,7 +902,6 @@ export function useAgentComposer(
             onSteer: writing ? (typed) => sendEdit(QUEUE_EDIT_SEND.STEER, typed) : undefined,
           },
     note,
-    skills,
     pills,
     editMessage,
     cancelMessageEdit: rewriting === undefined ? undefined : () => giveBackRewritten(rewriting),

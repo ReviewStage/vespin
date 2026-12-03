@@ -30,6 +30,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
 /** Where the skills read are kept among the app's queries. */
 const QUERY_ROOT = "repository-skills";
@@ -38,21 +39,37 @@ const QUERY_ROOT = "repository-skills";
 const SKILLS_FRESH_MS = 60_000;
 
 /** The skills a `/` being typed offers, what stands in their place where none is offered, and the press that writes one. */
-export interface SkillsOffered extends SkillOffer {
+interface SkillsOffered extends SkillOffer {
+  /** The name typed after the `/` it answers, which a native list holds a pick to, so it never acts on a row the words have moved past. */
+  readonly query: string;
   /** Writes the skill's `/name` in the `/` word's place. */
   readonly pick: (name: string) => void;
+}
+
+/** What a `/` offers in a composer: what the `/` word the words end with offers, what a bare `/` offers, held once the field has settled into the keyboard, and the name typed. */
+export interface SkillsState {
+  /** What the `/` word offers; none while no `/` word ends the words. */
+  readonly offered: SkillsOffered | undefined;
+  /** What a bare `/` offers, which a native list stands the moment a `/` is typed; none while the field is not settled into the keyboard or no skills are offered here. */
+  readonly bare: (SkillOffer & { readonly query: string }) | undefined;
+  /** The name typed after the `/` the words end with; none while no `/` word ends them. */
+  readonly typed: string | undefined;
 }
 
 /**
  * The skills the `/` word `words` end with offers, read for `place`, a pick
  * handing the words with the skill written in to `onWords`; none while no
- * `/` word ends them or no place is known.
+ * `/` word ends them or no place is known; and what a bare `/` offers,
+ * read once the field that `focused` names has settled into the keyboard, so
+ * a native list stands it the moment a `/` is typed rather than once the read
+ * lands.
  */
 export function useSkillOffer(
   words: string,
   onWords: (words: string) => void,
   place: TasksSkillsParams | undefined,
-): SkillsOffered | undefined {
+  focused: boolean,
+): SkillsState {
   const acts = useHostActs();
 
   // Note that the read is kept under the account signed in, so another account's never offers from it.
@@ -63,10 +80,13 @@ export function useSkillOffer(
 
   const mention = useMemo(() => mentionAt(words, words.length), [words]);
   const asks = mention !== undefined && place !== undefined;
+  const settled = useSettledFocus(focused);
+  // Note that the place's skills are read ahead once the field has settled into the keyboard, so a bare `/` stands its list on the keystroke.
+  const ahead = place !== undefined && settled;
 
   const { data: read } = useQuery({
     queryKey: [QUERY_ROOT, accountId, place],
-    enabled: asks,
+    enabled: asks || ahead,
     staleTime: SKILLS_FRESH_MS,
     queryFn: (): Promise<SkillsRead> =>
       acts[ACT_KIND.TASKS_SKILLS](place ?? { taskId: "" }).then(skillsReadOf, (cause: unknown) => {
@@ -76,13 +96,24 @@ export function useSkillOffer(
       }),
   });
 
-  if (!asks) return undefined;
+  // Note that what a bare `/` offers is built once each time the read moves, never at each key, as the native list keeps it.
+  const bare = useMemo(
+    () => (ahead ? { ...skillOffer(read, ""), query: "" } : undefined),
+    [ahead, read],
+  );
 
   return {
-    ...skillOffer(read, mention.query),
-    pick: (name) => {
-      onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
-      buzz(BUZZ.SELECTION);
-    },
+    offered: asks
+      ? {
+          ...skillOffer(read, mention.query),
+          query: mention.query,
+          pick: (name) => {
+            onWords(`${words.slice(0, mention.start)}${skillWord(name)} `);
+            buzz(BUZZ.SELECTION);
+          },
+        }
+      : undefined,
+    bare,
+    typed: asks ? mention.query : undefined,
   };
 }

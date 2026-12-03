@@ -393,6 +393,8 @@ export type MentionSuggestion = {
   readonly detail?: string | undefined;
   /** Whether it is a kind, whose press narrows the list to it rather than writing a mention. */
   readonly opens?: boolean | undefined;
+  /** Whether it is offered for the message's first word alone, as a box's own command is, which the field's native list leaves out of a tree stood for a later word. */
+  readonly leading?: boolean | undefined;
 };
 
 /** A group of what an `@` offers, under the panel's heading, each row led by its kind's glyph, since Suggested holds several kinds. */

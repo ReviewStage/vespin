@@ -80,6 +80,7 @@ import { useLiveFollow } from "./host/live-follow.js";
 import { useMentionSource } from "./mention-source.js";
 import { useTaskPullRequestsRow } from "./tasks/task-windows.js";
 import { useModelCatalog } from "./tasks/use-start.js";
+import { useSettledFocus } from "./use-settled-focus.js";
 
 /** The glyph each kind's row leads with, as the panel's rows lead with their kind's. */
 const KIND_GLYPH = {
@@ -278,28 +279,6 @@ function suggestion(
     // Note that a folder's row walks into it rather than naming it, as the panel's → does; the folder heads its own list to be named.
     opens: row.walk !== undefined,
   };
-}
-
-/** How long a field's taking the keyboard may wait for the JavaScript thread to idle before its rows are built anyway, in milliseconds: past the keyboard's rise, and before a first `@` is likely typed. */
-const SETTLE_TIMEOUT = 600;
-
-/**
- * Whether a field that holds the keyboard has settled into it: true once the
- * JavaScript thread first idles after the field took the keyboard, or once
- * `SETTLE_TIMEOUT` has passed, so the work that follows a focus lands after
- * the keyboard has risen rather than on the tap; false while it does not.
- */
-function useSettledFocus(focused: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!focused) return setSettled(false);
-    const idle = requestIdleCallback(() => setSettled(true), { timeout: SETTLE_TIMEOUT });
-
-    return () => cancelIdleCallback(idle);
-  }, [focused]);
-
-  return focused && settled;
 }
 
 /** What an `@` being typed offers, what stands where nothing matches, and the press that writes one. */
