@@ -192,7 +192,7 @@ it.effect(
 );
 
 it.effect(
-  "lets go of a held read's answer a tab that does not write forgets, as a thing deleted there asks",
+  "lets go for good of a held read's answer a tab that does not write forgets, as a thing deleted there asks",
   () =>
     Effect.gen(function* () {
       const on = browser();
@@ -200,9 +200,14 @@ it.effect(
       const writer = yield* tabOpened(on);
       const reader = yield* tabOpened(on);
 
-      yield* writer.held.kept(chat, '{"messages":[]}', { entries: 4, characters: 1024 });
-      yield* reader.held.forgotten(chat);
+      const bound = { entries: 4, characters: 1024 };
 
+      yield* writer.held.kept(chat, '{"messages":[]}', bound);
+      yield* reader.held.forgotten(chat);
+      assert.equal(yield* writer.held.loaded(chat), undefined);
+
+      // The writer lets go of the answer it held from before the delete, which keeps it no more.
+      yield* writer.held.kept(chat, '{"messages":[]}', bound);
       assert.equal(yield* writer.held.loaded(chat), undefined);
     }),
 );

@@ -89,6 +89,15 @@ const STORE = {
 /** The held reads' database's one store. */
 const HELD_READ_STORE = "heldRead";
 
+/** The held reads' database's store of the keys let go for good, which no tab keeps an answer under again. */
+const HELD_GONE_STORE = "heldGone";
+
+/** How many keys let go for good are remembered, the oldest forgotten first past it. */
+const HELD_GONE_KEPT = 1024;
+
+/** The index on `heldGone` by when each key was let go, oldest first. */
+const HELD_GONE_AGE = "age";
+
 /** The indexes on `held`. */
 const HELD_INDEX = {
   /** Each read's keys by the row they name, as a let-go asks whether any read still holds one. */
@@ -96,6 +105,9 @@ const HELD_INDEX = {
   /** Each read's keys in its order, as a load and an append read them. */
   ORDER: "order",
 } as const;
+
+/** The stores a held read's write or delete spans. */
+const HELD_STORES = [HELD_READ_STORE, HELD_GONE_STORE];
 
 /** The indexes on `heldRead`. */
 const HELD_READ_INDEX = {
@@ -268,6 +280,8 @@ function heldUpgraded(database: IDBDatabase): void {
   const heldRead = database.createObjectStore(HELD_READ_STORE, { keyPath: ["read", "key"] });
   heldRead.createIndex(HELD_READ_INDEX.READ_AGE, ["read", "at"]);
   heldRead.createIndex(HELD_READ_INDEX.AGE, ["at", "size"]);
+  const gone = database.createObjectStore(HELD_GONE_STORE, { keyPath: ["read", "key"] });
+  gone.createIndex(HELD_GONE_AGE, "at");
 }
 
 /** Opens `name` at `version`, creating it as `upgrade` makes it where it stands not. */
@@ -475,9 +489,11 @@ const decodeLoaded = Schema.decodeUnknownOption(
  * of that read's answers past the newest `entries`, and of every read's
  * oldest past `HELD_KEPT_CHARACTERS`; one past `characters` lets go of its
  * key's instead, which would otherwise be drawn as though it were the
- * latest. Note that it is kept a millisecond past the newest kept where the
- * clock reads no later, so one kept in the same millisecond as another is
- * still the newer and never goes first.
+ * latest. A key let go for good keeps nothing, so a tab that held an
+ * answer from before another tab's delete never lays it back. Note that it
+ * is kept a millisecond past the newest kept where the clock reads no later,
+ * so one kept in the same millisecond as another is still the newer and
+ * never goes first.
  */
 function heldReadWritten(
   database: IDBDatabase,
@@ -485,9 +501,15 @@ function heldReadWritten(
   record: HeldReadRecord,
   bound: { readonly entries: number; readonly characters: number },
 ): Promise<void> {
-  return inTransaction(database, [HELD_READ_STORE], "readwrite", async (transaction) => {
+  return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     const store = transaction.objectStore(HELD_READ_STORE);
     const age = store.index(HELD_READ_INDEX.AGE);
+
+    const gone = await requested(
+      transaction.objectStore(HELD_GONE_STORE).count([record.read, record.key]),
+    );
+
+    if (gone > 0) return;
 
     if (record.size > bound.characters) {
       store.delete([record.read, record.key]);
@@ -539,10 +561,22 @@ function heldReadLoaded(
   });
 }
 
-/** Deletes `read`'s answer kept under `key`, in one transaction. */
-function heldReadDeleted(database: IDBDatabase, read: string, key: string): Promise<void> {
-  return inTransaction(database, [HELD_READ_STORE], "readwrite", async (transaction) => {
+/** Deletes `read`'s answer kept under `key` and remembers the key as let go at `at`, past the newest `HELD_GONE_KEPT`, in one transaction. */
+function heldReadDeleted(
+  database: IDBDatabase,
+  { read, key }: { readonly read: string; readonly key: string },
+  at: number,
+): Promise<void> {
+  return inTransaction(database, HELD_STORES, "readwrite", async (transaction) => {
     transaction.objectStore(HELD_READ_STORE).delete([read, key]);
+    const gone = transaction.objectStore(HELD_GONE_STORE);
+    gone.put({ read, key, at });
+
+    const aged = await requested(gone.index(HELD_GONE_AGE).getAllKeys());
+
+    for (const primaryKey of aged.slice(0, Math.max(0, aged.length - HELD_GONE_KEPT))) {
+      gone.delete(primaryKey);
+    }
   });
 }
 
@@ -565,7 +599,8 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
  * since each answer stands alone and the one before it still reads whole.
  * Note that any tab lets an answer go, because a thing deleted in a tab
  * that does not write must not be drawn from the store again, and a delete
- * lays no answer over another's as two writers would.
+ * lays no answer over another's as two writers would; and the key it let go
+ * keeps nothing more, so the writer never lays back what it held before.
  */
 function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStore {
   const writes = () => standing.writes && standing.open;
@@ -587,11 +622,11 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStor
           undefined,
         );
       }),
-    forgotten: ({ read, key }) =>
-      Effect.suspend(() => {
+    forgotten: (name) =>
+      Effect.flatMap(Clock.currentTimeMillis, (at) => {
         if (!standing.open) return Effect.void;
 
-        return heldTried(() => heldReadDeleted(standing.database, read, key), undefined);
+        return heldTried(() => heldReadDeleted(standing.database, name, at), undefined);
       }),
   };
 }
