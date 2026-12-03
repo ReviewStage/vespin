@@ -228,10 +228,16 @@ const reportedFailed = (workspaceId: string) => (cause: Cause.Cause<unknown>) =>
     ? Effect.failCause(cause)
     : reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, brokenDetail(cause));
 
+/**
+ * A batch of the held repositories synced onto the drive, each pushed onto
+ * `landed` as its clone lands, so a fill cut off at its deadline records
+ * every repository it cloned.
+ */
 const heldBatch = (
   sandbox: RepositorySandbox,
   workspaceId: string,
   held: readonly HeldRepository[],
+  landed: string[],
 ) =>
   Effect.gen(function* () {
     const app = yield* GitHubApp;
@@ -263,18 +269,17 @@ const heldBatch = (
           ],
     );
 
-    if (batch.length === 0) return [];
-    const failed = yield* syncedWorkspaceRepositories(sandbox, batch);
+    if (batch.length === 0) return;
+
+    const failed = yield* syncedWorkspaceRepositories(sandbox, batch, (folder) =>
+      Effect.sync(() => void landed.push(folder)),
+    );
 
     yield* Effect.forEach(
       failed,
       () => reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, "the sync failed"),
       { discard: true },
     );
-
-    const missed = new Set(failed);
-
-    return batch.flatMap((each) => (missed.has(each.folder) ? [] : [each.folder]));
   });
 
 const lockedFill = <E, R, E2, R2>(
@@ -363,7 +368,7 @@ export const fillWorkspaceDrive = Effect.fn("web/fillWorkspaceDrive")(function* 
       Effect.gen(function* () {
         for (let at = 0; at < adding.length; at += WORKSPACE_DRIVE.BATCH) {
           const batch = adding.slice(at, at + WORKSPACE_DRIVE.BATCH);
-          landed.push(...(yield* heldBatch(sandbox, workspace.workspaceId, batch)));
+          yield* heldBatch(sandbox, workspace.workspaceId, batch, landed);
         }
       }),
     Effect.flatMap(DateTime.nowAsDate, (now) =>
