@@ -1013,7 +1013,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         source === undefined &&
         !Option.exists(driveRead, (each) => each.state === DRIVE_STATE.FILLING)
       ) {
-        yield* Effect.provideService(launchDriveFilled(agent), Sandbox, api);
+        yield* Effect.provideService(launchDriveFilled(workspaceId), Sandbox, api);
       }
 
       const attempts: readonly CreateAttempt[] = [

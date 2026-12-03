@@ -1,5 +1,4 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
 import {
   unusedWorkspaceDriveRepositories,
@@ -284,8 +283,8 @@ const driveMissesAny = (workspaceId: string) =>
   );
 
 /**
- * A cloud agent's launch opening a sandbox of its own: its workspace's drive
- * filled, past the answer, with every repository the workspace connects that
+ * A cloud agent's launch opening a sandbox of its own in the workspace its
+ * checkout read: that workspace's drive filled, past the answer, with every repository the workspace connects that
  * the drive does not hold yet, so a later launch forks them on disk. Note
  * that every launch asks, a coding agent's as a Manager's, so a workspace
  * whose fill failed or was never published is filled at its next launch;
@@ -295,7 +294,9 @@ const driveMissesAny = (workspaceId: string) =>
  * Nothing where the runtime fills no drives (`WorkspaceDriveFills`) or
  * offers no GitHub App to list the workspace's repositories with.
  */
-export const launchDriveFilled = Effect.fn("web/launchDriveFilled")(function* (agent: Agent) {
+export const launchDriveFilled = Effect.fn("web/launchDriveFilled")(function* (
+  workspaceId: string,
+) {
   const fills = yield* Effect.serviceOption(WorkspaceDriveFills);
   const app = yield* Effect.serviceOption(GitHubApp);
 
@@ -303,9 +304,7 @@ export const launchDriveFilled = Effect.fn("web/launchDriveFilled")(function* (a
   yield* afterResponse(
     "a launch's workspace drive fill",
     Effect.gen(function* () {
-      if (yield* driveMissesAny(agent.organizationId)) {
-        yield* workspaceDriveBuildPublished(agent.organizationId);
-      }
+      if (yield* driveMissesAny(workspaceId)) yield* workspaceDriveBuildPublished(workspaceId);
     }).pipe(Effect.provideService(GitHubApp, app.value)),
   );
 });

@@ -34,6 +34,7 @@ import {
   SESSION_SEND_OUTCOME,
   type SessionMessage,
 } from "../sessions/agent-sessions.js";
+import { WorkspaceDriveFills } from "../workspace-drive.js";
 import { startManager } from "./manager-start.js";
 import { type StartAsk, startAgent } from "./start.js";
 
@@ -48,8 +49,8 @@ const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
  * a member who did not make the task starts one as well, an account outside it starts nothing, and a
  * repository the workspace's installation does not reach is refused before
  * the harness is asked, and a Start whose session never opened leaves no agent. A Start
- * whose repository its workspace's drive does not hold yet waits for the
- * drive's build, its machine not opened. An agent started on a task moves it into progress from the
+ * whose repository its workspace's drive does not hold yet is not held for
+ * the drive: its first message goes on as its machine comes up. An agent started on a task moves it into progress from the
  * backlog or to do, and on a task stored in pilot mode it is a coder. The
  * agent's sessions are a fake, GitHub a script,
  * the catalog fixed, and the store PGlite. Synthetic accounts and words
@@ -114,8 +115,14 @@ const catalog = modelCatalogOf([
   },
 ]);
 
-/** What a Start reaches beside the store: GitHub reaching the repository, and the catalog. */
-const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, catalog);
+/** Drive fills offered, as the web runtime offers them, so a Start sees a workspace's drive it could wait for: every test's drive holds nothing. */
+const DRIVE_FILLS = Layer.succeed(WorkspaceDriveFills, {
+  run: (effect) => Effect.runPromise(effect),
+  image: Effect.succeed("agent-image:fixture"),
+});
+
+/** What a Start reaches beside the store: GitHub reaching the repository, drive fills, and the catalog. */
+const services = Layer.mergeAll(githubReaching(INSTALLATIONS).layer, DRIVE_FILLS, catalog);
 
 /** A workspace connected to an installation reaching the repository, and its owner. */
 const openConnectedWorkspace = Effect.gen(function* () {
