@@ -1,11 +1,12 @@
 import { Schema as EffectSchema, Result } from "effect";
 import { Base64 } from "effect/encoding";
+import { AGENT_BOUNDS } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { isPlayedType } from "./conversation-picture-wire.js";
-import { INBOX_BOUNDS, INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
+import { INBOX_IMAGE_TYPE, type InboxImageType } from "./inbox-wire.js";
 import { measuredMedia, sniffMediaType } from "./media-signature.js";
 import { MAX_REQUEST_DATA_URL_BYTES } from "./request-body-limit.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 /**
  * picture-wire.ts -- a picture we keep for a reader: the types it may be, its byte bounds, and the one reading of the `data:` URL a picture is sent as.
@@ -51,13 +52,13 @@ export const pictureMediaTypeSchema = EffectSchema.Literals(Object.values(PICTUR
 
 export const PICTURE_BOUNDS = {
   /**
-   * The most bytes one picture may hold, decoded: the Inbox's and the
+   * The most bytes one picture may hold, decoded: the one picture bound, the
    * message box's bound, which a screenshot the Mac re-encoded as WebP sits
    * well under.
    */
-  MAX_BYTES: 1_500_000,
+  MAX_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
   /** The most bytes one video or sound clip may hold, decoded: the bound the inbox keeps a recording under. */
-  MAX_VIDEO_BYTES: INBOX_BOUNDS.MAX_VIDEO_BYTES,
+  MAX_VIDEO_BYTES,
   /**
    * The most bytes one video sent as a `data:` URL may hold, decoded. Note
    * that this is under `MAX_VIDEO_BYTES`, because base64 spells three bytes

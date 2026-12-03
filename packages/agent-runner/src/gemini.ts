@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Clock,
   Data,
   Duration,
   Effect,
@@ -44,7 +43,19 @@ import {
   toolEnvOf,
   withheldExcept,
 } from "./launch.js";
-import { MCP_SERVER, mcpServersOf } from "./mcp-servers.js";
+import {
+  awaitCancel,
+  cancelUnanswered,
+  controlLoop,
+  ended,
+  forwardLines,
+  LOOP_SIGNAL,
+  type Heard as LoopHeard,
+  monotonicMillis,
+  watchSilence,
+  wentSilent,
+} from "./launch-loop.js";
+import { mcpServersOf } from "./mcp-servers.js";
 import { AGY_FOLDER } from "./pins.js";
 import {
   APPROVAL_BY,
@@ -67,14 +78,13 @@ import {
   INPUT_LINE,
   type InputLine,
   InputLineSchema,
+  MCP_SERVER,
   PERMISSION_MODE,
   RUNNER_CONTROL,
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
-  RUNNER_WARM,
   type RunnerApprovalRequested,
-  type RunnerEnd,
   type TurnFilesSummary,
 } from "./protocol.js";
 import { RUNNER_SPAN } from "./trace.js";
@@ -290,9 +300,7 @@ interface ConfigOption {
   readonly values: readonly string[];
 }
 
-interface Heard {
-  at: number;
-  readonly calls: Set<string>;
+interface Heard extends LoopHeard {
   /** The agent's words in this prompt so far, read for agy's own executor error. */
   said: string;
 }
@@ -303,8 +311,7 @@ interface Prompt {
 }
 
 const SIGNAL = {
-  LINE: "line",
-  INPUT_CLOSED: "input_closed",
+  ...LOOP_SIGNAL,
   PROMPT_ENDED: "prompt_ended",
   CANCEL_UNANSWERED: "cancel_unanswered",
   PROMPT_SILENT: "prompt_silent",
@@ -385,10 +392,6 @@ interface GeminiLaunch {
   readonly filesSince: (from: string) => Effect.Effect<TurnFilesSummary | undefined>;
 }
 
-function ended(end: RunnerEnd, failure = ""): LaunchOutcome {
-  return { end, failure };
-}
-
 function modelIdOf(model: string, effort: GeminiEffort): string {
   return `${model}-${effort}`;
 }
@@ -441,8 +444,6 @@ function thinkingLevelOf(effort: GeminiEffort, offered: readonly string[]): stri
 function isGeminiEffort(effort: string): effort is GeminiEffort {
   return Object.values<string>(GEMINI_EFFORT).includes(effort);
 }
-
-const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
 
 function outgoingOf(lineId: string, content: readonly ContentBlock[]): Outgoing {
   return {
@@ -650,27 +651,6 @@ function answerPermission(
   );
 }
 
-const watchSilence = Effect.fn("agent-runner/gemini/watchSilence")(function* (
-  launch: GeminiLaunch,
-  prompt: Prompt,
-) {
-  const { heard } = prompt;
-
-  for (;;) {
-    const quiet = (yield* monotonicMillis) - heard.at;
-
-    if (quiet >= GEMINI_UNANSWERED.SILENCE_MS && heard.calls.size === 0) break;
-
-    const wait =
-      heard.calls.size > 0 ? GEMINI_UNANSWERED.SILENCE_MS : GEMINI_UNANSWERED.SILENCE_MS - quiet;
-
-    yield* Effect.sleep(Duration.millis(wait));
-  }
-
-  yield* Effect.logWarning("agent-runner: the Gemini prompt went silent");
-  yield* Queue.offer(launch.signals, { kind: SIGNAL.PROMPT_SILENT, prompt });
-});
-
 /**
  * Sets one of agy's pickers to a value it lists, matched by value and never
  * by label, and keeps the pickers agy answers, since a model's thinking
@@ -823,9 +803,15 @@ const follow = Effect.fn("agent-runner/gemini/follow")(function* (
     Effect.flatMap((signal) => Queue.offer(signals, signal)),
   );
 
-  yield* Effect.forkScoped(
-    Effect.andThen(Effect.forkChild(watchSilence(launch, prompt)), answered),
+  const silent = watchSilence(
+    prompt.heard,
+    GEMINI_UNANSWERED.SILENCE_MS,
+    launch.signals,
+    { kind: SIGNAL.PROMPT_SILENT, prompt },
+    "the Gemini prompt",
   );
+
+  yield* Effect.forkScoped(Effect.andThen(Effect.forkChild(silent), answered));
 });
 
 const sendPrompt = Effect.fn("agent-runner/gemini/sendPrompt")(function* (
@@ -893,10 +879,7 @@ const cancel = Effect.fn("agent-runner/gemini/cancel")(function* (
 ) {
   yield* denyWaiting(launch.approvals, APPROVAL_BY.ABORTED);
   yield* launch.agent.notify(ACP.CANCEL, { sessionId: launch.sessionId });
-  yield* Effect.sleep(Duration.millis(RUNNER_CONTROL.ANSWER_MS)).pipe(
-    Effect.andThen(Queue.offer(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt })),
-    Effect.forkScoped,
-  );
+  yield* awaitCancel(launch.signals, { kind: SIGNAL.CANCEL_UNANSWERED, prompt });
 });
 
 const takeMessage = Effect.fn("agent-runner/gemini/takeMessage")(function* (
@@ -1090,6 +1073,13 @@ const takePromptEnded = Effect.fn("agent-runner/gemini/takePromptEnded")(functio
   return yield* settle(launch);
 });
 
+function turnOf(launch: GeminiLaunch, prompt: Prompt) {
+  const { state } = launch;
+  const current = state.kind === LAUNCH_STATE.PROMPT && state.prompt === prompt;
+
+  return { current, stopping: current && state.stopping };
+}
+
 function takeSignal(
   launch: GeminiLaunch,
   signal: Signal,
@@ -1110,23 +1100,10 @@ function takeSignal(
 
     case SIGNAL.PROMPT_ENDED:
       return takePromptEnded(launch, signal);
-    case SIGNAL.CANCEL_UNANSWERED: {
-      const { state } = launch;
-
-      const going =
-        state.kind === LAUNCH_STATE.PROMPT && state.prompt === signal.prompt && state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.STOPPED) : undefined);
-    }
-
-    case SIGNAL.PROMPT_SILENT: {
-      const { state } = launch;
-
-      const going =
-        state.kind === LAUNCH_STATE.PROMPT && state.prompt === signal.prompt && !state.stopping;
-
-      return Effect.succeed(going ? ended(RUNNER_END.FAILED, GEMINI_SILENT_DETAIL) : undefined);
-    }
+    case SIGNAL.CANCEL_UNANSWERED:
+      return Effect.succeed(cancelUnanswered(turnOf(launch, signal.prompt)));
+    case SIGNAL.PROMPT_SILENT:
+      return Effect.succeed(wentSilent(turnOf(launch, signal.prompt), GEMINI_SILENT_DETAIL));
 
     case SIGNAL.EXITED: {
       const tail = signal.stderrTail.trim();
@@ -1241,14 +1218,6 @@ const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
     detail: `agy could not load the session: ${loaded.failure.detail}`,
   });
 });
-
-function forwardLines(context: LaunchContext<GeminiConfig>, signals: Queue.Queue<Signal>) {
-  return Stream.fromQueue(context.lines).pipe(
-    Stream.runForEach((text) => Queue.offer(signals, { kind: SIGNAL.LINE, text })),
-    Effect.andThen(Queue.offer(signals, { kind: SIGNAL.INPUT_CLOSED })),
-    Effect.forkScoped,
-  );
-}
 
 const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   context: LaunchContext<GeminiConfig>,
@@ -1410,25 +1379,14 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   return launch;
 });
 
-function nextSignal(launch: GeminiLaunch): Effect.Effect<Option.Option<Signal>> {
-  const { state, signals, context } = launch;
-
-  if (state.kind !== LAUNCH_STATE.IDLE || !state.warm) return Effect.asSome(Queue.take(signals));
-  const window = Duration.millis(context.config.warmForMs ?? RUNNER_WARM.IDLE_CAP_MS);
-
-  return Queue.take(signals).pipe(Effect.timeoutOption(window));
-}
-
 const control = Effect.fn("agent-runner/gemini/control")(
   function* (launch: GeminiLaunch) {
-    for (;;) {
-      const next = yield* nextSignal(launch);
-
-      if (Option.isNone(next)) return ended(RUNNER_END.IDLED);
-      const done = yield* takeSignal(launch, next.value);
-
-      if (done !== undefined) return done;
-    }
+    return yield* controlLoop({
+      signals: launch.signals,
+      config: launch.context.config,
+      warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
+      take: (signal: Signal) => takeSignal(launch, signal),
+    });
   },
   Effect.catch((error) => Effect.succeed(ended(RUNNER_END.FAILED, error.detail))),
 );

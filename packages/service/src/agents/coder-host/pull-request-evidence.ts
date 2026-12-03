@@ -14,6 +14,8 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_MEDIA_TYPE,
   type ConversationMediaType,
+  isAudioType,
+  MEDIA_EXTENSION,
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
@@ -23,17 +25,13 @@ import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
   LOWERCASE_UUID_PATTERN,
+  repositoryParts,
   sha256Hex,
   type UnparsedWireValue,
 } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import {
-  type GitHubBearer,
-  githubRead,
-  readOptional,
-  repositoryParts,
-} from "../../github/github-app.js";
+import { type GitHubBearer, githubRead, readOptional } from "../../github/github-app.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
@@ -183,22 +181,6 @@ export function evidenceRejected(reason: string): EvidenceToolResult {
 }
 
 const readInput = readEither(evidenceInputSchema, { excess: EXCESS_KEYS.DROP });
-
-/** The extension a file of each type is named with on the branch. */
-const EXTENSION = {
-  [CONVERSATION_MEDIA_TYPE.PNG]: "png",
-  [CONVERSATION_MEDIA_TYPE.JPEG]: "jpg",
-  [CONVERSATION_MEDIA_TYPE.WEBP]: "webp",
-  [CONVERSATION_MEDIA_TYPE.MP4]: "mp4",
-  [CONVERSATION_MEDIA_TYPE.WEBM]: "webm",
-} as const;
-
-type PostedType = keyof typeof EXTENSION;
-
-/** Whether a file of the type goes up: a still or a recording, never a sound clip. */
-function isPostedType(type: ConversationMediaType): type is PostedType {
-  return Object.hasOwn(EXTENSION, type);
-}
 
 /** How a posted file is drawn in the section. */
 const DRAWN = { STILL: "still", RECORDING: "recording" } as const;
@@ -354,11 +336,12 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
-    if (!isPostedType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
+    // Note that a sound clip never goes up; every other type is a still or a recording.
+    if (isAudioType(type)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.id}`);
     const bytes = yield* attachmentBytes(recording ? phone : body);
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const extension = EXTENSION[type];
+    const extension = MEDIA_EXTENSION[type];
 
     files.push({
       bytes: bytes.value,

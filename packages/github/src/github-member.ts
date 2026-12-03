@@ -1,3 +1,4 @@
+import { GITHUB_SSO_URL_PATTERN, repositoryParts } from "@repo/wire";
 import { Context, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { GitHub } from "./github.js";
 import { type GitHubFailure, GitHubUnreadable } from "./github-failure.js";
@@ -10,8 +11,6 @@ const TOKEN_HEADER = {
   SCOPES: "x-oauth-scopes",
   EXPIRATION: "github-authentication-token-expiration",
 } as const;
-
-const SSO_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9/_.-]+(?:\?[A-Za-z0-9_.~=&%+-]*)?$/u;
 
 const MEMBER_REPOSITORIES_QUERY = {
   affiliation: "owner,collaborator,organization_member",
@@ -119,12 +118,6 @@ export interface CheckedMemberToken {
   readonly expiresAt: Date | null;
 }
 
-function repositoryParts(fullName: string) {
-  const [owner = "", repo = ""] = fullName.split("/");
-
-  return { owner, repo };
-}
-
 function ssoAuthorizeUrl(header: string | undefined): string | undefined {
   const url = header
     ?.split(";")
@@ -132,7 +125,7 @@ function ssoAuthorizeUrl(header: string | undefined): string | undefined {
     .find((part) => part.startsWith("url="))
     ?.slice("url=".length);
 
-  return url !== undefined && SSO_URL_PATTERN.test(url) ? url : undefined;
+  return url !== undefined && GITHUB_SSO_URL_PATTERN.test(url) ? url : undefined;
 }
 
 function expiryOf(header: string | undefined): Date | null {

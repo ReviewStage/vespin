@@ -1195,6 +1195,23 @@ const ANSWERS: StagedAnswers = {
       ),
     ],
   }),
+  // The same members' work: the agents they started and the pull requests their agents merged, one of them shared by Maya's and Ada's agents.
+  [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: ({ month = "2026-10" }) => ({
+    month,
+    agentsStarted: 38,
+    pullRequestsMerged: 21,
+    members: [
+      { userId: FIXTURE_PERSON.MAYA.userId, agentsStarted: 17, pullRequestsMerged: 11 },
+      { userId: FIXTURE_PERSON.ADA.userId, agentsStarted: 14, pullRequestsMerged: 8 },
+      { userId: FIXTURE_PERSON.THEO.userId, agentsStarted: 7, pullRequestsMerged: 3 },
+    ],
+    repositories: [
+      { repository: "acme/relay", agentsStarted: 19, pullRequestsMerged: 12 },
+      { repository: "acme/web", agentsStarted: 11, pullRequestsMerged: 6 },
+      { repository: "acme/api", agentsStarted: 7, pullRequestsMerged: 3 },
+      { repository: null, agentsStarted: 1, pullRequestsMerged: 0 },
+    ],
+  }),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_PUT]: ({ vcpus }) => {
     acmeSandboxSize = { ...acmeSandboxSize, vcpus };

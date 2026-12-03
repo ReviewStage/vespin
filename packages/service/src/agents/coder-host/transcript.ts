@@ -38,6 +38,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { type SyncTopic, TOPIC } from "@repo/database/sync/notification";
 import { type AgentBoot, BOOT_PHASE, wireBootOf } from "@repo/features/agent-boot";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_BOUNDS,
   AGENT_CURSOR_START,
@@ -219,12 +220,6 @@ const PLAN_PAYERS_NAMED: ReadonlySet<AgentPayer> = new Set([
   AGENT_PAYER.CHATGPT_SUBSCRIPTION,
 ]);
 
-/** The statuses a read waits through: more may still land. */
-const WAITING_STATUSES: ReadonlySet<AgentStatus> = new Set([
-  AGENT_STATUS.STARTING,
-  AGENT_STATUS.RUNNING,
-]);
-
 /** When an agent was started, and whether blank, which is what its status is read by beside its turns (`AgentStanding`). */
 type AgentStart = Pick<AgentStanding, "createdAt" | "blank">;
 
@@ -308,7 +303,7 @@ const launchOf = (
     return Effect.succeed(launchStoppedOf(turn));
   }
 
-  if (own?.machine !== AGENT_MACHINE.DEVICE || !WAITING_STATUSES.has(status)) {
+  if (own?.machine !== AGENT_MACHINE.DEVICE || !agentAtWork(status)) {
     return Effect.succeed(undefined);
   }
 
@@ -611,7 +606,7 @@ const withUsage = (
           routing: gate(routingOf(target, own)),
           held: gate(heldContextOf(target, own)),
           delegations:
-            own !== undefined && WAITING_STATUSES.has(page.status)
+            own !== undefined && agentAtWork(page.status)
               ? gate(delegationsUnderWay(target, tools, turn))
               : Effect.succeed<readonly AgentDelegationStart[]>([]),
           subagentTitles:
@@ -757,7 +752,7 @@ function delegationStanding(
     if (Option.isSome(found)) return { read: { delegation: found.value }, graceEdge: undefined };
     const { status, graceEdge } = yield* statusNow(parent, agent);
 
-    return { read: { delegation: undefined, agentRuns: WAITING_STATUSES.has(status) }, graceEdge };
+    return { read: { delegation: undefined, agentRuns: agentAtWork(status) }, graceEdge };
   });
 }
 
@@ -906,7 +901,7 @@ export function titleWindowEdge(
 const holdsFor = (page: TranscriptPage, titleAwaited: TitleAwaited): TranscriptEffect<boolean> => {
   if (page.messages.length > 0) return Effect.succeed(false);
 
-  if (WAITING_STATUSES.has(page.status)) return Effect.succeed(true);
+  if (agentAtWork(page.status)) return Effect.succeed(true);
 
   return titleAwaited;
 };
@@ -917,7 +912,7 @@ const holdEdgeOf = (
   graceEdge: number | undefined,
   titleEdge: TitleEdge,
 ): TranscriptEffect<number | undefined> =>
-  WAITING_STATUSES.has(page.status) ? Effect.succeed(graceEdge) : titleEdge;
+  agentAtWork(page.status) ? Effect.succeed(graceEdge) : titleEdge;
 
 /**
  * The topics a held read of a transcript wakes on: its conversation's,

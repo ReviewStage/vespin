@@ -28,7 +28,7 @@ import { pagePlaceSchema, pageVersionNumberSchema } from "./page-wire.js";
 import { countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
-import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
+import { MAX_VIDEO_BYTES, MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const INBOX_WIRE_VERSION = 5;
 
@@ -42,7 +42,7 @@ export const INBOX_BOUNDS = {
   MAX_PATH_CHARS: 1_024,
   MAX_ALT_CHARS: 300,
   MAX_IMAGE_BYTES: AGENT_BOUNDS.MAX_IMAGE_BYTES,
-  MAX_VIDEO_BYTES: 4_000_000,
+  MAX_VIDEO_BYTES,
   MAX_LABEL_CHARS: 160,
   MAX_OPTIONS: 6,
   MAX_OPTION_DETAIL_CHARS: 600,

@@ -1,5 +1,5 @@
+import { agentAtWork } from "./agent-status.js";
 import { AGENT_STATUS, type AgentStatus } from "./agent-wire.js";
-import { agentStillWriting } from "./task-agents-model.js";
 
 export const GLYPH_STATE = {
   WORKING: "working",
@@ -22,7 +22,7 @@ export function glyphStateWords(state: GlyphState, stopped: boolean): string | u
 }
 
 export function agentGlyphState(status: AgentStatus): GlyphState {
-  if (agentStillWriting(status)) return GLYPH_STATE.WORKING;
+  if (agentAtWork(status)) return GLYPH_STATE.WORKING;
 
   return status === AGENT_STATUS.FAILED ? GLYPH_STATE.FAILED : GLYPH_STATE.REST;
 }

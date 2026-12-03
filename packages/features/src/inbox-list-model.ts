@@ -50,13 +50,14 @@ import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-c
 import { plainWords } from "./plain-words.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
+import { readingWords } from "./words.js";
 
 export const MARK_ALL_READ = "Mark all as read";
 
 /** What the line under an Inbox thread's first message says of the messages older than those its item carries, on every client. */
 export const INBOX_EARLIER_WORDS = {
   EARLIER_MESSAGES: "Earlier messages",
-  READING_EARLIER: "Reading earlier messages…",
+  READING_EARLIER: readingWords("earlier messages"),
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
@@ -76,9 +77,9 @@ export const INBOX_READ_MARK = {
 
 export const SEARCH_INBOX = "Search inbox";
 
-export const READING_INBOX = "Reading your inbox…";
+export const READING_INBOX = readingWords("your inbox");
 
-export const READING_OLDER_INBOX = "Reading older items…";
+export const READING_OLDER_INBOX = readingWords("older items");
 
 export const OLDER_INBOX_NOT_READ = "Older items could not be read.";
 

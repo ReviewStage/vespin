@@ -1,8 +1,5 @@
-import {
-  isGithubRepositoryName,
-  type NumberedAddress,
-  pullRequestAddressOf,
-} from "./link-grammar.js";
+import { isGithubRepositoryName } from "@repo/wire";
+import { type NumberedAddress, pullRequestAddressOf } from "./link-grammar.js";
 
 const NUMBERED_REPOSITORY = /^([^#\s]+)#(\d+)$/u;
 

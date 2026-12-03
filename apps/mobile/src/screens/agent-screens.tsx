@@ -7,6 +7,7 @@ import {
   type PortRow,
 } from "@repo/features/agent-ports-model";
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
+import { agentAtWork } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -52,7 +53,6 @@ import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
 import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
 import { PATH_OPENS, VERB } from "@repo/features/words";
@@ -840,7 +840,7 @@ const AgentConversation = memo(function AgentConversation({
     [pending],
   );
 
-  const writing = status !== undefined && agentStillWriting(status);
+  const writing = status !== undefined && agentAtWork(status);
   const running = writing ? (agent?.turnId ?? undefined) : undefined;
 
   const chatView = useMemo(
@@ -996,7 +996,7 @@ const AgentConversation = memo(function AgentConversation({
     () =>
       messages === undefined
         ? undefined
-        : appsInUse(messages, status !== undefined && agentStillWriting(status)),
+        : appsInUse(messages, status !== undefined && agentAtWork(status)),
     [messages, status],
   );
 

@@ -45,7 +45,8 @@ import {
 } from "@modelcontextprotocol/client";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { Duration, Effect, Option, Redacted, Schema } from "effect";
-import { MCP_SERVER, MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
+import { MCP_TOOL_TIMEOUT_SECONDS, type McpServer } from "./mcp-servers.js";
+import { MCP_SERVER } from "./protocol.js";
 
 /** The argument that runs the runner's bundle as an agy MCP relay, before the server's URL. */
 export const AGY_MCP_RELAY_ARG = "mcp-relay";

@@ -104,6 +104,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import type { ModelsAnswer } from "@repo/features/models-wire";
+import { pinStampsAfter } from "@repo/features/pin-order";
 import { REPOSITORY_PULL_REQUEST_CHAPTERS_READ } from "@repo/features/pull-request-chapters-live";
 import { REPOSITORY_PULL_REQUEST_MOVED_READ } from "@repo/features/pull-request-moved-live";
 import {
@@ -1881,13 +1882,7 @@ function composed(
   };
 
   const pinned = agentWrite<AgentPinParams>(
-    (request) => (row) =>
-      request.pinned
-        ? {
-            pinnedAt: row.pinnedAt ?? kernel.now(),
-            pinPosition: request.position ?? (row.pinnedAt === null ? null : row.pinPosition),
-          }
-        : { pinnedAt: null, pinPosition: null },
+    (request) => (row) => pinStampsAfter(row, request, kernel.now()),
     ({ agentId, ...request }, key) => asked(client.pin(agentId, request, key)),
     { name: AGENT_QUEUED_WRITE.PIN, input: agentPinParamsSchema },
   );

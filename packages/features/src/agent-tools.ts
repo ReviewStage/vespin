@@ -1,3 +1,9 @@
+import {
+  CLAUDE_CODE_TOOL,
+  CLAUDE_CODE_UNRECORDED_TOOL,
+  MCP_SERVER,
+  mcpToolPrefix,
+} from "@repo/agent-runner/protocol";
 import { AGENT_DELEGATE_TOOL, AGENT_MESSAGE_TOOL, AGENT_TODOS_TOOL } from "./agent-wire.js";
 import { DESCRIPTION_COMMENT_TOOL } from "./description-comment-wire.js";
 import { INBOX_TOOL } from "./inbox-wire.js";
@@ -172,39 +178,12 @@ export function isShowMediaTool(tool: string): boolean {
   return tool === AGENT_TOOL.SHOW_MEDIA || tool === RETIRED_TOOL.SHOW_IMAGE;
 }
 
-export const CLAUDE_CODE_TOOL = {
-  BASH: "Bash",
-  READ: "Read",
-  EDIT: "Edit",
-  WRITE: "Write",
-  NOTEBOOK_EDIT: "NotebookEdit",
-  GLOB: "Glob",
-  GREP: "Grep",
-  WEB_FETCH: "WebFetch",
-  WEB_SEARCH: "WebSearch",
-  TODO_WRITE: "TodoWrite",
-  TASK_CREATE: "TaskCreate",
-  TASK_UPDATE: "TaskUpdate",
-  TASK_LIST: "TaskList",
-  TASK_GET: "TaskGet",
-  TASK_STOP: "TaskStop",
-  AGENT: "Agent",
-  SEND_MESSAGE: "SendMessage",
-  SKILL: "Skill",
-  MONITOR: "Monitor",
-  SCHEDULE_WAKEUP: "ScheduleWakeup",
-} as const;
-
-export const CLAUDE_CODE_UNRECORDED_TOOL = {
-  TOOL_SEARCH: "ToolSearch",
-} as const;
+export { CLAUDE_CODE_TOOL, CLAUDE_CODE_UNRECORDED_TOOL };
 
 export const UNKNOWN_TOOL = "unknown_tool";
 
-export const WORKSPACE_MCP_SERVER = "team";
-
 export const WORKSPACE_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
-  WORKSPACE_MCP_SERVER,
+  MCP_SERVER,
   "workspace",
   "luke",
 ]);
@@ -213,7 +192,7 @@ export const WORKSPACE_MCP_WATCHED_META = "vespin.dev/watched";
 
 export function claudeCodeWorkspaceTool(name: string): string | undefined {
   for (const server of WORKSPACE_MCP_SERVER_NAMES) {
-    const prefix = `mcp__${server}__`;
+    const prefix = mcpToolPrefix(server);
 
     if (name.startsWith(prefix)) return name.slice(prefix.length);
   }

@@ -1,4 +1,5 @@
 import { agentParts, isDelegation } from "@repo/features/agent-parts";
+import { agentAtWork } from "@repo/features/agent-status";
 import type {
   AgentPullRequest,
   AgentStatus,
@@ -7,7 +8,6 @@ import type {
 import { GLYPH_STATE, glyphStateWords } from "@repo/features/glyph-state";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
-import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { DescriptionEditor } from "@repo/features/task-wire";
 import { delegationView } from "@repo/features/tool-call-model";
 import {
@@ -281,7 +281,7 @@ export function heldLatest(
 
   if (chosen) return held.messages;
 
-  return !agentStillWriting(held.status) && !now.writing ? held.messages : undefined;
+  return !agentAtWork(held.status) && !now.writing ? held.messages : undefined;
 }
 
 export interface CardFoot {

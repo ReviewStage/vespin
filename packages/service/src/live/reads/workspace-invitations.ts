@@ -17,25 +17,19 @@
  */
 
 import { queryBuilder } from "@repo/database/core/query";
-import { workspaceOf } from "@repo/database/models/workspace-store";
+import { managingRole, workspaceOf } from "@repo/database/models/workspace-store";
 import { invitation, member } from "@repo/database/schemas/auth";
 import { TOPIC } from "@repo/database/sync/notification";
 import { invitationSync, memberSync } from "@repo/database/sync/tables";
 import { WORKSPACE_INVITATIONS_READ } from "@repo/features/workspace-live";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { managesAs } from "@repo/features/workspace-role";
+import { and, eq, exists } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
 /** The plugin's word for an invitation not yet accepted, rejected, or canceled. */
 const INVITATION_PENDING = "pending";
-
-/** The plugin's role text naming an owner or an admin, which may list several roles comma-separated. */
-const MANAGING_ROLE_TEXT = `(^|,)\\s*(${WORKSPACE_ROLE.OWNER}|${WORKSPACE_ROLE.ADMIN})\\s*(,|$)`;
-
-/** The roles that read and manage a workspace's invitations, as its endpoint admits them. */
-const MANAGING_ROLES: ReadonlySet<string> = new Set([WORKSPACE_ROLE.OWNER, WORKSPACE_ROLE.ADMIN]);
 
 /** Whether the reader owns or administers the workspace, as the statement checks it on every look. */
 function managedBy(readerId: string, workspaceId: string) {
@@ -44,11 +38,7 @@ function managedBy(readerId: string, workspaceId: string) {
       .select({ one: member.id })
       .from(member)
       .where(
-        and(
-          eq(member.userId, readerId),
-          eq(member.organizationId, workspaceId),
-          sql`${member.role} ~ ${MANAGING_ROLE_TEXT}`,
-        ),
+        and(eq(member.userId, readerId), eq(member.organizationId, workspaceId), managingRole()),
       ),
   );
 }
@@ -83,7 +73,7 @@ export const workspaceInvitationsRead = bindLiveRead(WORKSPACE_INVITATIONS_READ,
 
       if (Option.isNone(workspace)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-      if (!MANAGING_ROLES.has(workspace.value.role)) {
+      if (!managesAs(workspace.value.role)) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
       }
     }),

@@ -8,7 +8,7 @@ import { readTaskHeaders } from "@repo/database/models/task-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { describeWire } from "@repo/wire/effect";
 import { Data, Effect, Option, Result, Schema } from "effect";
-import { type AnswerReach, answers } from "./answer-reach.js";
+import { type AnswerReach, answers, REACHED_ROW } from "./answer-reach.js";
 import { TASK_REF_INPUT, TASK_REF_WORDS, taskIdsOfInput } from "./task-ref.js";
 
 const MAX_TASKS_PER_LIST = 50;
@@ -206,7 +206,11 @@ const readingsOf = (userId: string, taskIds: readonly string[], reach: AnswerRea
     taskIds.flatMap((taskId): TaskBlockReading[] => {
       const header = headers.get(taskId);
 
-      if (header === undefined || !answers(reach, { id: taskId, ...header })) return [];
+      if (
+        header === undefined ||
+        !answers(reach, { kind: REACHED_ROW.TASK, id: taskId, ...header })
+      )
+        return [];
       const { name, status } = header;
 
       return [{ id: taskId, name, status }];

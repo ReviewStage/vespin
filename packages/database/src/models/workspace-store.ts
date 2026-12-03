@@ -3,6 +3,7 @@ import { pinnedPictureUrl } from "@repo/features/account-picture";
 import { AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
+import { MANAGING_ROLES } from "@repo/features/workspace-role";
 import {
   formerSlugsOf,
   PERSONAL_WORKSPACE_SLUG_PREFIX,
@@ -13,7 +14,6 @@ import {
   WORKSPACE_PHOTO_TYPE,
   WORKSPACE_ROLE,
   type WorkspacePhoto,
-  type WorkspaceRole,
   workspacePhotoOfDataUrl,
 } from "@repo/features/workspace-wire";
 import {
@@ -270,12 +270,13 @@ const insertPersonalWorkspace = SqlSchema.void({
 
 /**
  * The condition that a membership's role, the plugin's text, which may name
- * several roles comma-separated as `roleOf` reads it, names one of `roles`:
- * read on `member.role` wherever a statement reads `member`.
+ * several roles comma-separated as `roleOf` reads it, is one that manages the
+ * workspace (`MANAGING_ROLES`): read on `member.role` wherever a statement
+ * reads `member`.
  */
-export function roleAmong(roles: readonly WorkspaceRole[]): SQL {
+export function managingRole(): SQL {
   return sql`string_to_array(replace(${member.role}, ' ', ''), ',') && array[${sql.join(
-    roles.map((role) => sql`${role}`),
+    MANAGING_ROLES.map((role) => sql`${role}`),
     sql`, `,
   )}]::text[]`;
 }
@@ -933,7 +934,7 @@ function agentTaskReachedBy(userId: string): SQL {
 }
 
 /** The condition that the account sees the task row as its GitHub access allows (`seenThroughGitHub`), for a statement that gates its workspace already. */
-export function taskSeenBy(userId: string): SQL {
+function taskSeenBy(userId: string): SQL {
   return seenThroughGitHub(userId, {
     access: task.githubAccess,
     owner: task.userId,
@@ -941,9 +942,27 @@ export function taskSeenBy(userId: string): SQL {
   });
 }
 
+/** The condition that the account reaches the task row, its membership of the task's workspace stated by `membership`: asked (`taskReachableBy`) or joined (`taskReachedByJoin`). */
+function taskReachedThrough(userId: string, membership: SQL): SQL {
+  return sql`(${membership} and ${taskSeenBy(userId)})`;
+}
+
 /** The condition that the account may read and write the task row a statement reads: it is a member of the task's workspace, and sees it as its GitHub access allows. */
 export function taskReachableBy(userId: string): SQL {
-  return sql`(${memberOfWorkspace(userId, task.organizationId)} and ${taskSeenBy(userId)})`;
+  return taskReachedThrough(userId, memberOfWorkspace(userId, task.organizationId));
+}
+
+/**
+ * The condition a statement that reads the task row joins `member` on, so
+ * it reads only a task the account reaches (`taskReachableBy`): the joined
+ * row is the account's membership of the task's workspace, and the rest of
+ * the rule is asked beside it. Note that the live reads join membership
+ * rather than ask it, so each keeps this one condition rather than its own.
+ */
+export function taskReachedByJoin(userId: string): SQL {
+  const membership = sql`(${eq(member.organizationId, task.organizationId)} and ${eq(member.userId, userId)})`;
+
+  return taskReachedThrough(userId, membership);
 }
 
 /** The task under this id, where the account is a member of its workspace; any other id reads as no task. */

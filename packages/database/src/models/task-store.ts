@@ -8,7 +8,7 @@ import { DEVICE_KIND } from "@repo/features/device-agent-wire";
 import {
   GITHUB_ACCESS,
   type GitHubAccess,
-  sameRepository,
+  sameTreeRepository,
 } from "@repo/features/github-repositories-wire";
 import { managerFaceSchema } from "@repo/features/manager-face";
 import { agentName } from "@repo/features/model-label";
@@ -1181,7 +1181,7 @@ const treeRepositoryHeld = Effect.fnUntraced(function* (
   locked: Pick<TaskRow, "id" | "repository" | "parentTaskId">,
   asked: string | null,
 ): Effect.fn.Return<void, TaskStoreFailure | TaskTreeRepositoryLocked, DatabaseServices> {
-  if (sameRepository(asked, locked.repository)) return;
+  if (sameTreeRepository(asked, locked.repository)) return;
 
   const inTree =
     locked.parentTaskId !== null || Option.isSome(yield* hasChildren({ taskId: locked.id }));
@@ -2458,7 +2458,7 @@ export function setTaskParent(
           return yield* new TaskParentUnreached();
         }
 
-        if (!sameRepository(child.repository, parent.repository)) {
+        if (!sameTreeRepository(child.repository, parent.repository)) {
           return yield* new TaskParentRepositoryDiffers({ repository: parent.repository });
         }
 

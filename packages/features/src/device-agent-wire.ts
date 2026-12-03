@@ -123,6 +123,13 @@ export const deviceMachineFields = {
   ),
 };
 
+/** What a machine signs up under, whichever way it joins: its name, platform and architecture. */
+export const machineSignUpFields = {
+  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
+  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
+  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+};
+
 const deviceMachineSchema = EffectSchema.Struct(deviceMachineFields);
 
 export type DeviceMachine = typeof deviceMachineSchema.Type;
@@ -281,9 +288,7 @@ const deviceField = { deviceId: wireUuidSchema };
 
 export const deviceAgentRegisterRequestSchema = EffectSchema.Struct({
   ...deviceField,
-  name: EffectSchema.String.check(EffectSchema.isMinLength(1), EffectSchema.isMaxLength(200)),
-  platform: EffectSchema.Literals(Object.values(DEVICE_PLATFORM)),
-  arch: EffectSchema.Literals(Object.values(DEVICE_ARCH)),
+  ...machineSignUpFields,
   ...deviceMachineFields,
   home: macPath,
   agentsFolder: EffectSchema.optionalKey(macPath),

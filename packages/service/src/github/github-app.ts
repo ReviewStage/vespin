@@ -151,6 +151,7 @@ import {
   REACHED_BY,
   reachRepository,
 } from "@repo/github";
+import { repositoryParts } from "@repo/wire";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { generateCodeChallenge } from "better-auth/oauth2";
 import { and, desc, eq } from "drizzle-orm";
@@ -1257,19 +1258,6 @@ function combinedRepositories(repositories: readonly GitHubRepository[]): GitHub
 /** GitHub folds case in logins and repository names, so a name is the same name however it is spelled. */
 function sameName(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
-}
-
-/** A repository as GitHub's routes name it: its owner and its name. */
-interface RepositoryParts {
-  readonly owner: string;
-  readonly repo: string;
-}
-
-/** The owner and name of a repository by `owner/name`, as GitHub's routes take them. */
-export function repositoryParts(fullName: string): RepositoryParts {
-  const [owner = "", repo = ""] = fullName.split("/");
-
-  return { owner, repo };
 }
 
 /** An OAuth endpoint's answer, read whole under its schema; any failure the kind alone, since the request carries a secret. */
