@@ -136,8 +136,8 @@ const readMachineCommand = readEither(machineCommandSchema);
 export const MACHINE_INPUT = describeWire(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
   "The machine to run on, by its id or its name, where the conversation asks for one other " +
-    "than where your calls go by default: the machine you run on, else this agent's machine a " +
-    "member picked in its composer, else the default Mac of your task's assignee. list_machines " +
+    "than where your calls go by default: this agent's machine a member picked in its composer, " +
+    "else the Mac you run on, else the default Mac of your task's assignee. list_machines " +
     "lists those you may use, and a call refused for its machine lists the ones that can take " +
     "it. Leave it out for the default.",
 );
@@ -170,8 +170,8 @@ export const RUN_ON_MAC_TOOL = {
     "Run one shell command on the developer's own Mac, the Mac of your task's assignee or, on a " +
     "task assigned to no one or to a member who left, of the member who started " +
     "you, in their login shell from their home " +
-    "folder, and read what it printed. Where you run on a Mac it runs there; otherwise on this " +
-    "agent's machine a member picked in its composer, else that default Mac. Name another in " +
+    "folder, and read what it printed. It runs on this agent's machine a member picked in its " +
+    "composer, else the Mac you run on, else that default Mac. Name another in " +
     "`machine`, by the id or name list_machines gives it. The developer's Mac may ask them first, and they may " +
     "decline, which answers `not-run`. It reaches whatever their account on the Mac reaches. Never walk the whole home folder, as " +
     "`find ~`, `du ~`, or `grep -r ~` do, which makes macOS ask the developer for their Music, " +

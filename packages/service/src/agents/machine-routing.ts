@@ -264,10 +264,6 @@ export function routeOf(
       );
     }
 
-    const own = candidates.find((candidate) => candidate.id === routing.deviceId);
-
-    if (own?.online === true) return to(own);
-
     if (routing.targetDeviceId !== null) {
       const picked = candidates.find((machine) => machine.id === routing.targetDeviceId);
 
@@ -281,6 +277,10 @@ export function routeOf(
         reachable,
       );
     }
+
+    const own = candidates.find((candidate) => candidate.id === routing.deviceId);
+
+    if (own?.online === true) return to(own);
 
     if (routing.managerId !== null) {
       const asker = yield* turnAsker(target);

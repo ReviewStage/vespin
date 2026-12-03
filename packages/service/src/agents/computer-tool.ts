@@ -312,9 +312,9 @@ export const COMPUTER_TOOL = {
     "it on the machine it runs on and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
     "answer names the path the video stays at on your machine until your next recording, by " +
-    "which you can post it to a thread, or says why it has none. Where you run on a Mac it acts " +
-    "there; otherwise on this agent's machine a member picked in its composer, else the default " +
-    "Mac of your task's assignee. Name another in `machine`, by the id or name list_machines " +
+    "which you can post it to a thread, or says why it has none. It acts on this agent's machine " +
+    "a member picked in its composer, else the Mac you run on, else the default Mac of your " +
+    "task's assignee. Name another in `machine`, by the id or name list_machines " +
     "gives it.",
   inputSchema: COMPUTER_INPUT,
 } as const;

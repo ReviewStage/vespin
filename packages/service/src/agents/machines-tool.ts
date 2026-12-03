@@ -40,8 +40,8 @@ export const LIST_MACHINES_TOOL = {
     "agents use theirs), by id, name, and owner, " +
     "with whether it is online, its command mode (never, ask, or always), and whether it lets " +
     "agents use its apps (on, off, or decided-on-the-mac). Pass a machine's id or name as " +
-    "`machine` to those tools to run there; left out, they go to the Mac you run on, else this " +
-    "agent's machine a member picked in its composer, else the default of your task's assignee " +
+    "`machine` to those tools to run there; left out, they go to this agent's machine a member " +
+    "picked in its composer, else the Mac you run on, else the default of your task's assignee " +
     "(your starter's where it has none).",
   inputSchema: LIST_MACHINES_INPUT,
 } as const;

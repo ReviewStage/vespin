@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { followAgent, setAgentFollowerMachines } from "@repo/database/models/agent-follower-store";
 import { createAgent } from "@repo/database/models/agent-store";
-import { registerDevice } from "@repo/database/models/device-store";
+import { changeMachine, registerDevice } from "@repo/database/models/device-store";
 import { markMachineListening } from "@repo/database/models/machine-command-store";
 import { followTask, setFollowerMachines } from "@repo/database/models/task-follower-store";
 import { createTask } from "@repo/database/models/task-store";
@@ -166,20 +166,23 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
   );
 
   it.effect(
-    "a local agent's call naming no machine goes to the machine it runs on, ahead of its pick",
+    "a local agent's call naming no machine goes to its pick, else the machine it runs on ahead of the owner's default",
     () =>
       Effect.gen(function* () {
         const { owner, agentId, target } = yield* openPeople;
         const laptop = yield* openMachine(owner, "Laptop", true);
         const studio = yield* openMachine(owner, "Studio", true);
-        yield* setAgent(agentId, { deviceId: laptop, targetDeviceId: studio });
+        yield* changeMachine(owner, studio, { makeDefault: true });
+        yield* setAgent(agentId, { deviceId: laptop });
 
         assert.equal(routedTo(yield* route(target, {})), laptop);
         assert.equal(
           routedTo(yield* route(target, { kind: MACHINE_COMMAND_KIND.COMPUTER })),
           laptop,
         );
-        assert.equal(routedTo(yield* route(target, { machine: studio })), studio);
+
+        yield* setAgent(agentId, { targetDeviceId: studio });
+        assert.equal(routedTo(yield* route(target, {})), studio, "a member's pick wins");
       }),
   );
 
