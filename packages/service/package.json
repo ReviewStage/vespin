@@ -235,6 +235,7 @@
     "@better-auth/electron": "1.7.7",
     "@better-auth/oauth-provider": "catalog:",
     "@effect/sql-pg": "catalog:",
+    "@google/genai": "3.7.0",
     "@modelcontextprotocol/server": "catalog:",
     "@orpc/contract": "catalog:",
     "@orpc/experimental-effect": "catalog:",
