@@ -258,17 +258,17 @@ export function ManagerThread({
     [kept, thread],
   );
 
-  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message.
+  // Note that an ask opened from the Inbox stands over the thread read apart however live the chat is, since a live chat says nothing of a thread it holds none of, until the thread's read holds its message; it stands under the root that read found, since the route may name the ask's own reply in the root's place.
   const seeded = useMemo(
     () =>
       (live && !apart) || askRow === undefined
         ? undefined
-        : askSeededChat(read ?? NO_CHAT, named, {
+        : askSeededChat(read ?? NO_CHAT, thread?.root?.id ?? named, {
             id: askId,
             digest: askRow.digest,
             authorName: managerName,
           }),
-    [live, apart, askRow, read, named, askId, managerName],
+    [live, apart, askRow, read, thread?.root?.id, named, askId, managerName],
   );
 
   const chatPage = seeded === undefined || seeded.page === NO_CHAT ? read : seeded.page;
