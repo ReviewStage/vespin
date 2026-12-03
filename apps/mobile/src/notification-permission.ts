@@ -30,6 +30,14 @@ export function openNotificationSettings(): void {
     .catch((cause: unknown) => console.error("iOS's Settings did not open.", cause));
 }
 
+/** The words the Inbox's ask and Settings' Notifications page share for the permission and the step toward it, in sentence case. */
+export const NOTIFICATION_WORDS = {
+  OFF: "Notifications are off",
+  TURN_ON: "Turn on notifications",
+  OPEN_SETTINGS: "Open iOS Settings",
+  NOT_NOW: "Not now",
+} as const;
+
 /** Where the permission stands, as Settings words it. */
 export const NOTIFICATION_STANDING = {
   ALLOWED: "allowed",

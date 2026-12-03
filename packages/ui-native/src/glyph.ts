@@ -276,7 +276,7 @@ export const GLYPH = {
   GOAL_PAUSED: lucide(LUCIDE_SYMBOL.PAUSE),
   GOAL_RESUMED: lucide(LUCIDE_SYMBOL.PLAY),
   SUGGEST: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
-  // A queued message's acts, as the panel's queue dock draws Steer; Move Up and Move Down are its drag's reorder as a long press offers it.
+  // A queued message's acts, as the panel's queue dock draws Steer; Move up and Move down are its drag's reorder as a long press offers it.
   STEER: lucide(LUCIDE_SYMBOL.CORNER_DOWN_RIGHT),
   MOVE_UP: system("arrow.up"),
   MOVE_DOWN: system("arrow.down"),

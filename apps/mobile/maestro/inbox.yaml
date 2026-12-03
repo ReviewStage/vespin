@@ -183,7 +183,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Activity
+      TAB: Inbox
 # A swipe from the leading edge reveals Mark as read or unread, which a full
 # swipe would press at once, so the flow swipes partway across the list's
 # first row, which a compact window stands at about three eighths of its

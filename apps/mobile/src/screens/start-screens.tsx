@@ -52,6 +52,7 @@ import {
   StartPage,
   sectionChoice,
   sectionGlyph,
+  TRY_AGAIN_WORDS,
   taskChoice,
   useColors,
   useWindowSizeClass,
@@ -121,7 +122,7 @@ const WORDS = {
   SECTION: "Section",
   NO_SECTION: "No section",
   NO_REPOSITORIES: "The workspace's GitHub reaches no repository yet.",
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
   FORK_OF: (agent: string | undefined, fork: AgentFork) => {
     const named = agent ?? AGENT_WORD;
 
