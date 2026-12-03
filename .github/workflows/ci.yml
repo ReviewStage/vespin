@@ -154,10 +154,11 @@ jobs:
       # another entry pushes again changes under whoever waits on it. So each run pushes,
       # or points at what the content tag holds, a tag of its own that no other run writes,
       # waits on that, and only then promotes the exact digest it checked to the content
-      # tag, as vercel/vcr-action's README sets out.
+      # tag, as vercel/vcr-action's README sets out. `--prefer-index=false` copies the
+      # single-platform manifest as it is, since VCR optimizes no image index.
       - name: Point this run's tag at the image
         if: steps.pushed.outputs.found == 'true'
-        run: docker buildx imagetools create --tag "$RUN_IMAGE" "$IMAGE"
+        run: docker buildx imagetools create --prefer-index=false --tag "$RUN_IMAGE" "$IMAGE"
         env:
           IMAGE: ${{ steps.stage.outputs.image }}
           RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
@@ -200,7 +201,7 @@ jobs:
           team: ${{ vars.VERCEL_TEAM_ID }}
       - name: Promote the checked image to its content tag
         if: steps.pushed.outputs.found != 'true'
-        run: docker buildx imagetools create --tag "$IMAGE" "${RUN_IMAGE%:*}@$DIGEST"
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE" "${RUN_IMAGE%:*}@$DIGEST"
         env:
           IMAGE: ${{ steps.stage.outputs.image }}
           RUN_IMAGE: ${{ steps.stage.outputs.run-image }}
