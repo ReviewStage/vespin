@@ -325,7 +325,7 @@ type ManagerChatMessageRow = Omit<ManagerChatLiveRow, ThreadLists> &
   Partial<Pick<ManagerChatLiveRow, ThreadLists>>;
 
 /** One who replied in a thread, as its summary names them: the Manager, or a person by their account and the name they last wrote under, and when they first replied. */
-export type ManagerChatReplier = (
+type ManagerChatReplier = (
   | { readonly kind: typeof MANAGER_CHAT_AUTHOR.AGENT; readonly name: string }
   | {
       readonly kind: typeof MANAGER_CHAT_AUTHOR.PERSON;
