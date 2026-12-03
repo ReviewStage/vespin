@@ -98,7 +98,7 @@ import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useChiefOfStaff } from "../tasks/workspace-managers.js";
-import { appStateQuery, selectExperiment } from "../use-app-state.js";
+import { appStateQuery, selectExperiment, selectManagerChatAsks } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { agentMenuGroups, FACE_IN, useAgentActions } from "./agent-actions.js";
 import { AgentThreads as AgentThreadsView } from "./agent-threads.js";
@@ -236,6 +236,21 @@ function useOwnAgents(
       keywords,
     };
   }, [control, agent, pullRequest, skills, keywords]);
+}
+
+function asksOverDocument(
+  document: ReadonlyMap<string, InboxItem> | undefined,
+  held: ReadonlyMap<string, InboxItem>,
+): ReadonlyMap<string, InboxItem> {
+  const asks = new Map(document);
+
+  for (const [messageId, item] of held) {
+    const drawn = asks.get(messageId);
+
+    if (drawn === undefined || item.revision >= drawn.revision) asks.set(messageId, item);
+  }
+
+  return asks;
 }
 
 interface OwnAgentThreads {
@@ -538,16 +553,32 @@ function OwnAgentPage({
 
   const resolveAsk = useInboxResolver();
 
+  const selectAsks = useMemo(() => selectManagerChatAsks(agent.id), [agent.id]);
+  const documentAsks = useQuery({ ...appStateQuery, select: selectAsks }).data;
+
   const asks: ManagerAsks = useMemo(
     () => ({
-      byMessage: chatAsksByMessage([...openItems, ...settledItems], agent.id),
+      byMessage: asksOverDocument(
+        documentAsks,
+        chatAsksByMessage([...openItems, ...settledItems], agent.id),
+      ),
       inbox,
       agents,
       readerId: tasks.me,
       workspaceId: agent.workspaceId,
       onResolve: resolveAsk,
     }),
-    [openItems, settledItems, agent.id, inbox, agents, tasks.me, agent.workspaceId, resolveAsk],
+    [
+      documentAsks,
+      openItems,
+      settledItems,
+      agent.id,
+      inbox,
+      agents,
+      tasks.me,
+      agent.workspaceId,
+      resolveAsk,
+    ],
   );
 
   const views = useTabViews();

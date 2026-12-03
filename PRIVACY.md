@@ -577,7 +577,9 @@ its messages' words and the names of their files (never a file itself), as the
 Inbox last showed them, so it can draw your Inbox at once when it opens. It
 also keeps the newest messages of the Manager chats and agent transcripts you
 opened most recently, up to 40 of each, as they last showed them, the commands
-and tools an agent ran and what they answered among them; up to 40 agents you
+and tools an agent ran and what they answered among them, and the Inbox threads
+a Manager asked on those messages, with their messages' words and the names of
+their files; up to 40 agents you
 opened that are not in your task list, such as a teammate's or an archived one,
 with each agent's name, task, status, model, and repositories, never the
 automation run that started it; for the tasks you opened most recently, each one's description, up to 40, its description's
