@@ -854,10 +854,15 @@ function reopened(held: HeldTranscript): Effect.Effect<Option.Option<AgentNewest
     if (rows === undefined) return Effect.succeed(Option.none());
     const { failure, ...standing } = rows;
     const word = standing.word === undefined ? undefined : { ...standing.word, caughtUp: false };
+    const again = word === undefined ? standing : { ...standing, word };
+    // Note that a window a launch before kept with its word stays marked kept as its failure is cleared, so its word is never read as one the service answered this session (`client-notices.ts`).
+    const kept = rows.pages === 0 && rows.word !== undefined;
 
     const laid =
       failure !== undefined || rows.word?.caughtUp === true
-        ? held.answered(word === undefined ? standing : { ...standing, word })
+        ? kept
+          ? held.redrawn(again)
+          : held.answered(again)
         : Effect.void;
 
     if (standing.cursor === undefined || word === undefined) return Effect.as(laid, Option.none());

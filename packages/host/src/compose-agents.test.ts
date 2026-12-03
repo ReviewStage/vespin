@@ -434,6 +434,44 @@ it.effect.each([
 );
 
 it.effect(
+  "behind Instant surfaces, an agent's transcript kept before a relaunch stays marked kept through a read that fails and a Try again, so its word is never taken for the service's",
+  () =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped("compose-agents-local-");
+
+      const opened = (harness: Effect.Success<ReturnType<typeof subject>>) =>
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT];
+
+      const first = yield* localStore(stateRoot);
+      const before = yield* subject({ ...LISTED, held: first.local.held, instant: true });
+      yield* first.local.open("user-dana", before.refused);
+      before.sealTranscript(LIVE_ANSWERED);
+      before.pageNewest(stepsPage(50, 1));
+      before.pageNow(pageNow("50:0", { holds: false }));
+      yield* Effect.scoped(Effect.andThen(before.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED), settled));
+      yield* first.quit;
+
+      // The live read gets no answer past its bound, so the follow ends on a failure laid beside the kept window.
+      const second = yield* localStore(stateRoot);
+      const after = yield* subject({ ...LISTED, held: second.local.held, instant: true });
+      yield* second.local.open("user-dana", after.refused);
+      after.pageNewest(OFFLINE);
+      yield* after.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* TestClock.adjust("1 minute");
+      yield* settled;
+      assert.notEqual(opened(after)?.rows?.failure, undefined);
+      assert.equal(opened(after)?.kept, true);
+
+      // Note that the newest page still gets no answer, so nothing the service says has replaced the kept window yet.
+      after.sealTranscript(LIVE_ANSWERED);
+      yield* after.acts.AGENTS_TRANSCRIPT.retry(FOLLOWED);
+      yield* settled;
+      assert.equal(opened(after)?.kept, true, "the kept word is still the kept one");
+      yield* second.quit;
+    }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
   "an agent's transcript keeps across a relaunch only what it kept before Instant surfaces where the experiment is on in another workspace alone",
   () =>
     Effect.gen(function* () {
