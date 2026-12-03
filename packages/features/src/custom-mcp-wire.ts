@@ -124,12 +124,12 @@ function headerNameHeld(name: string): boolean {
 }
 
 /** Whether a name is free of every name the service's own servers and built-in integrations go by. */
-function customMcpNameReserved(name: string): boolean {
+export function customMcpNameReserved(name: string): boolean {
   return WORKSPACE_MCP_SERVER_NAMES.has(name) || integrationConnectionOf(name) !== undefined;
 }
 
 /** A server's name: a lowercase slug of letters, digits, and inner hyphens, no built-in name. */
-const customMcpNameSchema = EffectSchema.String.check(
+export const customMcpNameSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_NAME_CHARS),
   EffectSchema.isPattern(NAME_PATTERN),
   EffectSchema.makeFilter((name: string) => !customMcpNameReserved(name), {
@@ -148,7 +148,7 @@ function isHttpsAddress(value: string): boolean {
 }
 
 /** A server's address: an https URL with no credential in it. */
-const customMcpUrlSchema = EffectSchema.String.check(
+export const customMcpUrlSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_URL_CHARS),
   EffectSchema.makeFilter(isHttpsAddress, { message: "an https address with no credential in it" }),
 );
@@ -174,8 +174,8 @@ export const customMcpServersAnswerSchema = EffectSchema.Struct({
 
 export type CustomMcpServersAnswer = typeof customMcpServersAnswerSchema.Type;
 
-/** A credential's header name: a token, and none that routes or frames the request. */
-const headerNameSchema = EffectSchema.String.check(
+/** A credential's header name: an HTTP token such as `Authorization` or `X-API-Key`, and none that routes or frames the request. */
+export const customMcpHeaderNameSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(CUSTOM_MCP_BOUNDS.MAX_HEADER_NAME_CHARS),
   EffectSchema.isPattern(HEADER_NAME_PATTERN),
   EffectSchema.makeFilter((name: string) => !headerNameHeld(name)),
@@ -208,7 +208,7 @@ export const customMcpAddRequestSchema = EffectSchema.Union([
     name: customMcpNameSchema,
     url: customMcpUrlSchema,
     auth: EffectSchema.Literal(CUSTOM_MCP_AUTH.HEADER),
-    headerName: headerNameSchema,
+    headerName: customMcpHeaderNameSchema,
     headerValue: headerValueSchema,
   }),
   EffectSchema.Struct({
