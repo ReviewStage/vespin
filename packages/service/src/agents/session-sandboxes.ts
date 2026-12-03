@@ -139,7 +139,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
-export const SANDBOX_RELEASE_OUTCOME = {
+const SANDBOX_RELEASE_OUTCOME = {
   RELEASED: "released",
   USED_SINCE: "used-since",
   NOT_RELEASING: "not-releasing",
@@ -190,7 +190,7 @@ const releasedHolding = (sandboxName: string) =>
     return SANDBOX_RELEASE_OUTCOME.RELEASED;
   });
 
-export const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
+const consumeSandboxRelease = /* @__PURE__ */ Effect.fn("web/consumeSandboxRelease")(
   function* (
     sandboxName: string,
   ): Effect.fn.Return<SandboxReleaseOutcome, unknown, DatabaseServices | Sandbox> {
@@ -290,10 +290,9 @@ const inProcessRelease = (
 ): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
   Effect.asVoid(consumeSandboxRelease(sandboxName).pipe(Effect.ignore));
 
-export const SandboxReleases = Context.Reference<SandboxReleasesService>(
-  "@repo/service/SandboxReleases",
-  { defaultValue: () => ({ publish: inProcessRelease }) },
-);
+const SandboxReleases = Context.Reference<SandboxReleasesService>("@repo/service/SandboxReleases", {
+  defaultValue: () => ({ publish: inProcessRelease }),
+});
 
 export const sandboxReleasesFromEnvironment = Layer.effect(
   SandboxReleases,

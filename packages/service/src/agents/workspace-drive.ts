@@ -375,7 +375,7 @@ export const pruneWorkspaceDriveTo = Effect.fn("web/pruneWorkspaceDriveTo")(func
   );
 });
 
-export const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
+const pruneWorkspaceDrive = Effect.fn("web/pruneWorkspaceDrive")(function* (
   run: SandboxRunner,
   image: string,
   workspace: BaseDriveWorkspace,

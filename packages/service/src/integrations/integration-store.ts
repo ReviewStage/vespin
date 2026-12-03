@@ -381,19 +381,6 @@ export function expireIntegrationConnection(
   return Effect.flatMap(DateTime.nowAsDate, (at) => updateExpired({ userId, connectionName, at }));
 }
 
-const deleteRow = SqlSchema.void({
-  Request: AccountSchema,
-  execute: (account) =>
-    Database.use((db) => db.delete(integrationConnection).where(ofAccount(account))),
-});
-
-export function deleteIntegrationConnection(
-  userId: string,
-  connectionName: string,
-): IntegrationStoreEffect<void> {
-  return deleteRow({ userId, connectionName });
-}
-
 const HeldAccountSchema = Schema.Struct({
   userId: Schema.String,
   connectionName: Schema.String,
