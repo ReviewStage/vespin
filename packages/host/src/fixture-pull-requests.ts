@@ -271,6 +271,9 @@ const INVITE_STACK = [
   },
 ];
 
+/** The ready pull request's head commit, which its files are read at too. */
+const READY_HEAD_SHA = "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e";
+
 const READY = pullRequestOf(
   FIXTURE_PULL_REQUEST.READY,
   "Invite a teammate by email",
@@ -291,7 +294,7 @@ const READY = pullRequestOf(
       queue: false,
       queued: null,
       autoMerge: null,
-      headSha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+      headSha: READY_HEAD_SHA,
       review: REVIEW_DECISION.APPROVED,
       checks: CHECK_SUMMARY.PASSING,
     },
@@ -906,6 +909,8 @@ export function fixtureChanges(number: number): RepositoryChangesAnswerView {
   return {
     pullRequest: {
       url: `${REPOSITORY_URL}/pull/${number}`,
+      // Note that the files are read at the pull request's own head, so a comment on one of their lines names a commit it has, and its threads stand on them.
+      headSha: READY_HEAD_SHA,
       files: READY_FILES,
       truncated: false,
     },
@@ -1023,10 +1028,13 @@ export function fixtureGeneratedChapters(number: number): PullRequestChaptersAns
   return chaptersOf(number, toldFor(asked.merging.headSha));
 }
 
-/** The file of the ready pull request the member marked viewed, so Files changed draws one ticked. */
-const VIEWED_PATH = "docs/invitations.md";
+/** The files of the ready pull request the member marked viewed, so Files changed draws them ticked, and the chapter they make up, "Test and document it", counts viewed on the page's Chapters row. */
+const VIEWED_PATHS: ReadonlySet<string> = new Set([
+  "docs/invitations.md",
+  "test/invites/resend.test.ts",
+]);
 
-/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: one of the ready one's files viewed. */
+/** The member's viewed marks on the fixture's pull requests, as GitHub answers a read of them: two of the ready one's files viewed. */
 function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerView> {
   return new Map([
     [
@@ -1035,7 +1043,9 @@ function viewedMarks(): ReadonlyMap<number, RepositoryPullRequestViewedAnswerVie
         outcome: PULL_REQUEST_WRITE_OUTCOME.DONE,
         files: READY_FILES.map((file) => ({
           path: file.path,
-          state: file.path === VIEWED_PATH ? FILE_VIEWED_STATE.VIEWED : FILE_VIEWED_STATE.UNVIEWED,
+          state: VIEWED_PATHS.has(file.path)
+            ? FILE_VIEWED_STATE.VIEWED
+            : FILE_VIEWED_STATE.UNVIEWED,
         })),
       },
     ],
