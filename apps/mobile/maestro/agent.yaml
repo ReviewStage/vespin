@@ -18,7 +18,6 @@ onFlowComplete:
   - setOrientation: PORTRAIT
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
-  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 # Launched on the host's Inbox fixture, whose invitations agent holds a
 # transcript three turns long (`@repo/host/fixture-inbox`), and opened on its
@@ -683,7 +682,7 @@ env:
 # once the rail's ⋯ became UIKit's menu). Its footer does not rule the rail
 # out: once the page stands scrolled, the rail's ⋯ stood under the footer's
 # top too and came first (run 47092366571, light and dark), so a side rail's
-# turn ⋯ is held left of the rail's Back as well (`SIDE_RAIL`).
+# turn ⋯ is held left of the rail's Back as well (`subflows/turn-more.yaml`).
 # Note too that the words are scrolled to clear under the bar (`BELOW`), so
 # the row of acts under them stands well above the dock; a centered scroll
 # left the row under the dock's chips on the dark iPhone, where the tap
@@ -695,23 +694,9 @@ env:
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
 - runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          below: "Worked for 6m.*"
-          rightOf: "Share…"
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          below: "Worked for 6m.*"
-          rightOf: "Share…"
-          leftOf:
-            id: "BackButton"
+    file: subflows/turn-more.yaml
+    env:
+      FOOTER: "Worked for 6m.*"
 - assertVisible: "Fork to new agent"
 - assertVisible: "Rewind conversation to here"
 - waitForAnimationToEnd:
@@ -769,23 +754,9 @@ env:
 # the message's opening words, Start in its bar lit with the field empty,
 # which the fixture answers with a new agent starting.
 - runFlow:
-    when:
-      true: ${SIDE_RAIL != 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          below: "Worked for 6m.*"
-          rightOf: "Share…"
-- runFlow:
-    when:
-      true: ${SIDE_RAIL == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          below: "Worked for 6m.*"
-          rightOf: "Share…"
-          leftOf:
-            id: "BackButton"
+    file: subflows/turn-more.yaml
+    env:
+      FOOTER: "Worked for 6m.*"
 - tapOn: "Fork to new agent"
 - extendedWaitUntil:
     visible: "Fork of .* at .*71 of the 120.*"

@@ -83,7 +83,8 @@
           "packages/ui-native/src/use-side-rail.ts",
           "packages/ui-native/src/use-window-size-class.ts",
           "packages/ui-native/src/window-size-class.ts",
-          "apps/mobile/maestro/subflows/large-title.yaml"
+          "apps/mobile/maestro/subflows/large-title.yaml",
+          "apps/mobile/maestro/subflows/turn-more.yaml"
         ]
       },
       {
