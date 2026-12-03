@@ -253,6 +253,57 @@ export function SidebarManagers({
   );
 }
 
+const CHIEF_OF_STAFF_HEAD = "Chief of Staff";
+
+/**
+ * The reader's own Chief of Staff, heading the list below the places as a
+ * Manager's row with the agents under it nested beneath, as any Manager's
+ * are; nothing while the live list carries none. It is never pinned or put
+ * in a section, so an agent of its own carried out is dropped where it lands,
+ * and it itself is dropped nowhere.
+ */
+export function ChiefOfStaffGroup({
+  chief,
+  tasks,
+  drops,
+  inSight,
+  runs,
+}: {
+  chief: ListedAgent | undefined;
+  tasks: SidebarTasksControl;
+  drops: AgentDrops | undefined;
+  inSight: boolean;
+  runs: SidebarRunsPlace;
+}): React.JSX.Element | null {
+  const tops = useMemo(() => (chief === undefined ? NO_TOPS : [chief]), [chief]);
+
+  if (chief === undefined || !tasks.signedIn) return null;
+  const dropOut = drops?.onDropOut;
+
+  return (
+    <nav className="sidebar-group" aria-label={CHIEF_OF_STAFF_HEAD}>
+      <ReplayMask>
+        <AgentRun
+          tops={tops}
+          tasks={tasks}
+          shown={tasks.shown && inSight}
+          runs={runs}
+          drops={false}
+          onMove={undefined}
+          onDropOut={
+            dropOut === undefined
+              ? undefined
+              : (agent, zone, at) => {
+                  if (agent.id !== chief.id) dropOut(agent, zone, at);
+                }
+          }
+          onCarried={drops?.onCarried}
+        />
+      </ReplayMask>
+    </nav>
+  );
+}
+
 const OTHER_AGENTS_HEAD = "Other agents";
 
 export const OTHER_AGENTS_FOLD = "other-agents";
