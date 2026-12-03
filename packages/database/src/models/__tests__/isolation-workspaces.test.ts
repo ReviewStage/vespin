@@ -1266,10 +1266,23 @@ it.layer(getTestDB())(
               servesUserId: agentTable.servesUserId,
               title: agentTable.title,
               conversationId: agentTable.conversationId,
+              face: agentTable.face,
             })
             .from(agentTable)
             .where(eq(agentTable.userId, userId)),
         );
+
+      it.effect("is made wearing a man office worker on blue", () =>
+        Effect.gen(function* () {
+          const ada = yield* openAccount;
+          const workspaceId = yield* openWorkspace(ada);
+
+          yield* ensureChiefOfStaff({ userId: ada, workspaceId }, CHOICE);
+
+          const [chief] = yield* ownedAgents(ada);
+          assert.deepEqual(chief?.face, { character: "ghost", color: "blue", emoji: "👨‍💼" });
+        }),
+      );
 
       it.effect("is made for no account that is not a member of the workspace", () =>
         Effect.gen(function* () {
