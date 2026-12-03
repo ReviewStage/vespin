@@ -2210,8 +2210,6 @@ export interface InboxFeedProps {
 
 type FeedPlaces = Map<FeedList, KeptPlace>;
 
-const FEED_TOP: KeptPlace = { held: undefined, top: 0 };
-
 // Note that the reader's places are the window's for as long as it stands, so the Inbox stands them where they left it however often it is drawn anew.
 const placesByHolder = new Map<string | undefined, FeedPlaces>();
 
@@ -2335,7 +2333,8 @@ function OpenedFeed({
 
   const showList = (next: FeedList) => {
     heldListed.current = { list: next, keys: [] };
-    setOpened(places.get(next) ?? FEED_TOP);
+    // Note that a list never left opens at its top, each switch its own place to stand, so a second such list is not taken for the first.
+    setOpened(places.get(next) ?? { held: undefined, top: 0 });
     chooseList(next);
   };
 
@@ -2437,7 +2436,13 @@ function OpenedFeed({
     keys: drawnKeys,
     narrowing: list,
     holding: centering,
-    keeping: { from, onKeep: (place) => places.set(list, place) },
+    // Note that a place is kept only once every read landed, so the feed's top while it reads is never kept over the reader's.
+    keeping: {
+      from,
+      onKeep: (place) => {
+        if (landed) places.set(list, place);
+      },
+    },
   });
 
   const triage = useFeedTriage({
