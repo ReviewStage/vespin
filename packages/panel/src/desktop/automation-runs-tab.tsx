@@ -6,18 +6,23 @@ import {
   shownRuns,
 } from "@repo/features/automation-list-model";
 import type { AutomationWorkspaceRun } from "@repo/features/automation-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   type ChoiceItem,
   type CountPart,
   EmptyState,
+  ErrorState,
   List,
   STATUS_TONE,
   type StatusTone,
 } from "@repo/ui";
 import { ClockIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
-import { CREATOR, RunRow } from "./automation-runs-panel.js";
-import type { WorkspaceRunsRead } from "./use-automation-runs.js";
+import { unreadShown } from "../failure-report.js";
+import { CREATOR, OlderRunsFoot, RunRow } from "./automation-runs-panel.js";
+import type { OlderWorkspaceRuns, WorkspaceRunsRead } from "./use-automation-runs.js";
+
+const OLDER_RUNS_UNREAD_LINE = "The earlier runs could not be read.";
 
 const SHOWN_TONE = {
   [RUNS_SHOWN.ALL]: undefined,
@@ -47,8 +52,34 @@ export function runningRuns(read: WorkspaceRunsRead): number {
   return read !== undefined && "runs" in read ? shownRuns(read.runs, RUNS_SHOWN.RUNNING).length : 0;
 }
 
+/**
+ * Where the runs older than those drawn stand, under the oldest: a foot that
+ * reads their next page as it nears the reader, or, where the last page was
+ * not read, why with Retry. Note that the foot is keyed by the oldest run
+ * drawn, so each page laid under it places a foot anew, and one still near as
+ * a page lands asks for the next.
+ */
+function OlderRuns({
+  older,
+  oldest,
+}: {
+  older: OlderWorkspaceRuns;
+  oldest: string | undefined;
+}): React.JSX.Element | null {
+  if (older.failed) {
+    return (
+      <ErrorState failure={unreadShown(FAILURE_SURFACE.AUTOMATION_RUNS_READ)} onRetry={older.retry}>
+        {OLDER_RUNS_UNREAD_LINE}
+      </ErrorState>
+    );
+  }
+
+  return older.load === undefined ? null : <OlderRunsFoot key={oldest} onNear={older.load} />;
+}
+
 export function WorkspaceRuns({
   runs,
+  older,
   shown,
   mine,
   now,
@@ -56,6 +87,8 @@ export function WorkspaceRuns({
   onOpenAutomation,
 }: {
   runs: readonly AutomationWorkspaceRun[];
+  /** The door to the runs older than `runs`, none where the workspace's runs are not paged. */
+  older?: OlderWorkspaceRuns | undefined;
   shown: RunsShown;
   mine: (automationId: string) => boolean;
   now: number;
@@ -63,6 +96,12 @@ export function WorkspaceRuns({
   onOpenAutomation: (automationId: string) => void;
 }): React.JSX.Element {
   const kept = shownRuns(runs, shown);
+
+  // Note that only every run pages older ones, since a narrowing that draws few or none would leave the foot near through every page of the history without a scroll.
+  const foot =
+    older === undefined || shown !== RUNS_SHOWN.ALL ? null : (
+      <OlderRuns older={older} oldest={runs.at(-1)?.id} />
+    );
 
   if (kept.length === 0)
     return <EmptyState icon={<ClockIcon />}>{RUNS_SHOWN_NONE[shown]}</EmptyState>;
@@ -86,6 +125,7 @@ export function WorkspaceRuns({
           ))}
         </List>
       </ReplayMask>
+      {foot}
     </div>
   );
 }

@@ -386,6 +386,13 @@ export const HOSTED_SERVICE_PATH = {
    */
   AUTOMATIONS: "/api/automations",
   /**
+   * The page of a workspace's runs, of every automation the account reads,
+   * fired before the run `?before=` names, under `?workspaceId=` (GET):
+   * the page below the newest its live read follows. `automation-wire.ts`
+   * declares the answer.
+   */
+  AUTOMATION_WORKSPACE_RUNS: "/api/automation-workspace-runs",
+  /**
    * The skills members install into the app: the ones the account sees in a
    * workspace under `?workspaceId=` (GET), or skills installed from a
    * paste (POST); `/preview` reads a paste as an install would (POST), and

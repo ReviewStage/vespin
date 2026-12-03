@@ -63,8 +63,8 @@ import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-bindi
 /** The most runs an automation's live history holds, as its held read answers them. */
 export const AUTOMATION_RUNS_HELD = AUTOMATION_BOUNDS.RUNS_PAGE;
 
-/** The most runs a workspace's live runs hold, newest first. */
-const AUTOMATION_WORKSPACE_RUNS_HELD = 100;
+/** The most runs a workspace's live runs hold, newest first: a page of them, as each older page holds. */
+const AUTOMATION_WORKSPACE_RUNS_HELD = AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE;
 
 /** The task an automation's row names, which is none: a typed null for the columns a released desktop still decodes. */
 const LIVE_NO_TASK = sql<null>`null::text`;

@@ -653,6 +653,52 @@ const findRunsBefore = SqlSchema.findAll({
     ),
 });
 
+const WorkspaceHistoryRowSchema = Schema.Struct({
+  ...HistoryRowSchema.fields,
+  automationName: Schema.String,
+});
+
+/** One run of a workspace's as its runs read it: the run as an automation's history reads it, and the name of the automation it is a run of. */
+export type AutomationRunInWorkspace = typeof WorkspaceHistoryRowSchema.Type;
+
+const findWorkspaceRunsBefore = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    workspaceId: Schema.String,
+    before: Schema.String,
+    limit: Schema.Int,
+  }),
+  Result: WorkspaceHistoryRowSchema,
+  execute: ({ userId, workspaceId, before, limit }) =>
+    Database.use((db) => {
+      const readable = and(
+        allowedTo(userId, AUTOMATION_ACCESS.READ),
+        eq(automation.organizationId, workspaceId),
+      );
+
+      // Note that the cursor must be a run the account reads in the workspace, so a page is never placed by a run it may not see.
+      const cursorReadable = inArray(
+        cursorRun.automationId,
+        queryBuilder.select({ id: automation.id }).from(automation).where(readable),
+      );
+
+      return db
+        .select({ ...HISTORY_COLUMNS, automationName: automation.name })
+        .from(automationRun)
+        .innerJoin(automation, eq(automation.id, automationRun.automationId))
+        .innerJoin(cursorRun, and(eq(cursorRun.id, before), cursorReadable))
+        .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
+        .where(
+          and(
+            readable,
+            sql`(${automationRun.firedAt}, ${automationRun.id}) < (${cursorRun.firedAt}, ${cursorRun.id})`,
+          ),
+        )
+        .orderBy(desc(automationRun.firedAt), desc(automationRun.id))
+        .limit(limit);
+    }),
+});
+
 const findRunByKey = SqlSchema.findOneOption({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1345,6 +1391,29 @@ export function listAutomationRunsBefore(
   return findRunsBefore({
     userId,
     automationId,
+    before,
+    limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ),
+  });
+}
+
+/**
+ * The runs of the workspace's automations the account reads fired before
+ * the run `before` names, newest first, each with its agent and its
+ * automation's name, as many as asked up to the bound: the page of the
+ * workspace's runs below one a reader holds. Note that the runs are placed
+ * as an automation's history places them, by when each fired and then its
+ * id; and that a cursor naming no run the account reads in the workspace
+ * answers none.
+ */
+export function listWorkspaceRunsBefore(
+  userId: string,
+  workspaceId: string,
+  before: string,
+  limit: number = MAX_RUNS_READ,
+): TaskStoreEffect<readonly AutomationRunInWorkspace[]> {
+  return findWorkspaceRunsBefore({
+    userId,
+    workspaceId,
     before,
     limit: Math.min(Math.max(limit, 1), MAX_RUNS_READ),
   });

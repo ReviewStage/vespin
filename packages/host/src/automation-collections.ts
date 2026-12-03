@@ -178,6 +178,8 @@ export interface AutomationListDependencies {
 export interface AutomationListCollections {
   readonly answer: (rows: AutomationsLiveRows) => Effect.Effect<void>;
   readonly holds: (automationId: string) => boolean;
+  /** Whether the service answered the list this session, so what it holds is every automation the account reads there now, not what a launch before kept. */
+  readonly served: () => boolean;
 }
 
 export function automationListCollections(
@@ -185,6 +187,7 @@ export function automationListCollections(
 ): Effect.Effect<AutomationListCollections, never, Scope.Scope> {
   return Effect.gen(function* () {
     let answered = false;
+    let served = false;
     let open = true;
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -220,11 +223,13 @@ export function automationListCollections(
           automations.answer(rows.automations),
           Effect.suspend(() => {
             answered = true;
+            served = true;
 
             return drawn;
           }),
         ),
       holds: automations.holds,
+      served: () => served,
     };
   });
 }

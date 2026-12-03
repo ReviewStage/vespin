@@ -2,6 +2,7 @@ import { agentFailureWords } from "./agent-failure-words.js";
 import { AGENT_STATUS, type AgentStatus } from "./agent-wire.js";
 import { onceInstant, SCHEDULE_PRESET, scheduleNextRuns } from "./automation-schedule.js";
 import {
+  AUTOMATION_BOUNDS,
   AUTOMATION_FIRING,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
@@ -213,6 +214,13 @@ const SHOWN_STANDING = {
   [RUNS_SHOWN.FAILED]: AUTOMATION_RUN_STANDING.FAILED,
 } as const satisfies Record<RunsShown, AutomationRunStanding | undefined>;
 
+/**
+ * A workspace's runs, newest first, `shown` narrows them to. Note that a run
+ * is shown running only among the newest page, which the live read keeps
+ * fresh, since a run held below it, as one a newer run pushed off the page
+ * or an older page read, stands as it was last read, and one that has since
+ * finished would otherwise count as running for good.
+ */
 export function shownRuns<Run extends AutomationRunSummary>(
   runs: readonly Run[],
   shown: RunsShown,
@@ -221,7 +229,10 @@ export function shownRuns<Run extends AutomationRunSummary>(
 
   if (standing === undefined) return runs;
 
-  return runs.filter((run) => automationRunStanding(run) === standing);
+  const among =
+    shown === RUNS_SHOWN.RUNNING ? runs.slice(0, AUTOMATION_BOUNDS.WORKSPACE_RUNS_PAGE) : runs;
+
+  return among.filter((run) => automationRunStanding(run) === standing);
 }
 
 export const AUTOMATION_NEXT = {
