@@ -83,6 +83,8 @@ import {
   type TaskCallFailure,
   type TasksCommentAnswer,
 } from "@repo/features/tasks-view";
+import { WORKSPACE_ENVIRONMENT_READ } from "@repo/features/workspace-environment-live";
+import type { WorkspaceEnvironmentAnswer } from "@repo/features/workspace-environment-wire";
 import { WORKSPACE_INTEGRATIONS_READ } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import {
@@ -252,6 +254,7 @@ export interface FakeService extends TasksClient, WorkspacesClient {
     readonly integrations: PolledLive<
       "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
     >;
+    readonly environment: PolledLive<"variables">;
     readonly list: PolledLive<
       "tasks" | "agents" | "issues",
       {
@@ -268,6 +271,13 @@ export interface FakeService extends TasksClient, WorkspacesClient {
   sentryAnswer: WorkspaceCallResult<WorkspaceSentry>;
   slackBotAnswer: WorkspaceCallResult<WorkspaceSlackBot>;
   integrationsGate: Effect.Effect<void>;
+  /** Each config's value the environment read answers beside its rows, by its name. */
+  environmentConfigs: readonly { readonly name: string; readonly value: string }[];
+  /** What a save of variables answers, once `variablesAnswered` lets it, as a delete's does too. */
+  variablesSaved: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
+  variablesAnswered: Effect.Effect<void>;
+  /** What a delete of a variable answers. */
+  variableDeleted: WorkspaceCallResult<WorkspaceEnvironmentAnswer>;
   connection: GitHubConnection | undefined;
   githubGate: Effect.Effect<void>;
   connectPages: string[];
@@ -483,6 +493,7 @@ export function fakeService(tasks: Task[]): FakeService {
     integrations: polledLive<
       "sentryInstallations" | "slackInstallation" | "slackChannelRepositories"
     >(["sentryInstallations", "slackInstallation", "slackChannelRepositories"]),
+    environment: polledLive<"variables">(["variables"]),
     list: polledLive<
       "tasks" | "agents" | "issues",
       {
@@ -722,6 +733,10 @@ export function fakeService(tasks: Task[]): FakeService {
     sentryAnswer: UNANSWERED_WORKSPACE,
     slackBotAnswer: UNANSWERED_WORKSPACE,
     integrationsGate: Effect.void,
+    environmentConfigs: [],
+    variablesSaved: UNANSWERED_WORKSPACE,
+    variablesAnswered: Effect.void,
+    variableDeleted: UNANSWERED_WORKSPACE,
     connection: { connected: false, login: null },
     githubGate: Effect.void,
     connectPages: [],
@@ -773,8 +788,12 @@ export function fakeService(tasks: Task[]): FakeService {
       setTokenRepository: () => Effect.succeed(service.tokenRepositorySet ?? UNANSWERED_WORKSPACE),
       environment: () => Effect.succeed(UNANSWERED_WORKSPACE),
       putVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      saveVariables: () => Effect.succeed(UNANSWERED_WORKSPACE),
-      deleteVariable: () => Effect.succeed(UNANSWERED_WORKSPACE),
+      saveVariables: () => Effect.as(service.variablesAnswered, service.variablesSaved),
+      deleteVariable: () =>
+        Effect.andThen(
+          service.variablesAnswered,
+          Effect.sync(() => service.variableDeleted),
+        ),
       sandboxSetup: () =>
         Effect.sync(() =>
           service.sandboxSetup === undefined
@@ -852,6 +871,11 @@ export function fakeService(tasks: Task[]): FakeService {
             case WORKSPACE_SANDBOX_MOVED_READ.name:
               // Note that no script follows a workspace's sandbox moves, so its follow ends as one the account does not reach does.
               return Effect.succeed({ failure: WORKSPACE_CALL_FAILURE.NOT_FOUND });
+            case WORKSPACE_ENVIRONMENT_READ.name:
+              return Effect.map(asked(live.environment, polled, after), (answer) => ({
+                ...answer,
+                configs: service.environmentConfigs,
+              }));
             default:
               return assert.fail(`no script answers the live read ${read.name}`);
           }
@@ -1654,6 +1678,8 @@ export function subject(
       modelsMoved: options.modelsMoved ?? Effect.void,
       recordProductEvent: () => undefined,
       tasks: tasks.workspaces,
+      held: options.held,
+      ...(options.instant === undefined ? undefined : { instant: options.instant }),
     }).pipe(Effect.provide(noNetwork));
 
     yield* tasks.link({ workspacesRefreshed: workspaces.refreshed });

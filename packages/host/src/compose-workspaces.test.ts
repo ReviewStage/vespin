@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { WORKSPACE_CALL_FAILURE } from "@repo/features";
-import { LIVE_POLL_URL, LIVE_READ, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import {
+  LIVE_POLL_URL,
+  LIVE_READ,
+  type LiveRead,
+  type SealedLiveQueryWire,
+} from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspaceMembersLiveAnswer } from "@repo/features/workspace-live";
 import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { entityPool } from "@repo/sync";
-import type { WireValue } from "@repo/wire";
+import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
-import type { AppWorkspaceMembers } from "./app-state.js";
+import type { AppWorkspaceMembers, AppWorkspaceVariable } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import type { LiveFailure } from "./live-follow.js";
 import { ACME, fakeService, INVITES, PERSONAL, subject, task } from "./testing/tasks-subject.js";
 import { workspaceMembersReads } from "./workspace-members-read.js";
@@ -260,5 +266,188 @@ it.effect(
       yield* TestClock.adjust(Duration.seconds(25));
       yield* nextPoll(turns);
       assert.deepEqual(told.at(-1)?.[ACME.id], { rows: { members: [] } });
+    }),
+);
+
+/** Every telling of the live follow's slice `read` the host told the windows, whole, the latest last, as the subject keeps it by its slice. */
+function toldOn(pushed: readonly (readonly [string, WireValue])[], read: LiveRead): WireValue[] {
+  return pushed.flatMap(([kind, payload]) => (kind === read ? [payload] : []));
+}
+
+/** A config of the workspace as the environment read delivers it, its value beside it. */
+const REGION_ROW = {
+  name: "REGION",
+  secret: false,
+  createdAt: 1,
+  updatedAt: 1,
+  createdById: DANA.userId,
+  createdByName: DANA.name,
+  updatedById: null,
+  updatedByName: null,
+};
+
+/** The variables the host last told the windows of the workspace; none where it told none. */
+function variablesShown(
+  pushed: readonly (readonly [string, WireValue])[],
+): readonly AppWorkspaceVariable[] | undefined {
+  const told = toldOn(pushed, LIVE_READ.WORKSPACE_ENVIRONMENT).at(-1);
+  const read = isRecord(told) ? told[ACME.id] : undefined;
+
+  // SAFETY: the host tells its held variables whole on their slice, each workspace's read under its id.
+  return (isRecord(read) ? read.rows : undefined) as readonly AppWorkspaceVariable[] | undefined;
+}
+
+it.effect(
+  "under Instant surfaces a save draws its variables at once, a secret's with no value, a refused one is taken back, and what is kept on the disk holds no value",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      service.environmentConfigs = [{ name: "REGION", value: "us-east-1" }];
+      const disk = new Map<string, string>();
+      const typed = "typed-secret-value";
+
+      const held: HeldKeptStore = {
+        loaded: ({ read, key }) => Effect.sync(() => disk.get(`${read}/${key}`)),
+        kept: ({ read, key }, json) => Effect.sync(() => void disk.set(`${read}/${key}`, json)),
+        forgotten: ({ read, key }) => Effect.sync(() => void disk.delete(`${read}/${key}`)),
+      };
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { workspaces, act, pushed, settled } = yield* subject(service, {
+            held,
+            instant: () => true,
+          });
+
+          yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+          service.live.environment.set({ variables: [REGION_ROW] });
+          yield* settled;
+          const answered = yield* Deferred.make<void>();
+          service.variablesAnswered = Deferred.await(answered);
+          service.variablesSaved = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
+
+          const saving = yield* Effect.forkChild(
+            act("WORKSPACE_ENVIRONMENT_SAVE", {
+              workspaceId: ACME.id,
+              secret: true,
+              variables: [{ name: "API_TOKEN", value: typed }],
+            }),
+          );
+
+          yield* settled;
+          const region = { name: "REGION", secret: false, value: "us-east-1" };
+
+          assert.deepEqual(
+            variablesShown(pushed)?.map(({ name, secret, value, sending }) => ({
+              name,
+              secret,
+              value,
+              sending,
+            })),
+            [
+              { name: "API_TOKEN", secret: true, value: undefined, sending: true },
+              { ...region, sending: undefined },
+            ],
+          );
+          assert.ok(!JSON.stringify(pushed).includes(typed), "a secret typed is never drawn");
+          yield* Deferred.succeed(answered, undefined);
+
+          assert.deepEqual(yield* Fiber.join(saving), {
+            refused: WORKSPACE_NOT_PERMITTED_REFUSAL,
+          });
+
+          assert.deepEqual(
+            variablesShown(pushed)?.map(({ name }) => name),
+            ["REGION"],
+          );
+        }),
+      );
+
+      const kept = disk.get(`workspaceEnvironment/${ACME.id}`);
+      assert.deepEqual(JSON.parse(kept ?? "null"), [
+        {
+          name: "REGION",
+          secret: false,
+          createdAt: 1,
+          updatedAt: 1,
+          createdBy: { userId: DANA.userId, name: DANA.name },
+        },
+      ]);
+      assert.ok(!kept?.includes("us-east-1"), "no config's value on the disk");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a teammate's replacement a read answered before a delete's own answer does not bring the deleted variable back",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      service.environmentConfigs = [{ name: "REGION", value: "us-east-1" }];
+      const { workspaces, act, pushed, settled } = yield* subject(service, { instant: () => true });
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      service.live.environment.set({ variables: [REGION_ROW] });
+      yield* settled;
+      const answered = yield* Deferred.make<void>();
+      service.variablesAnswered = Deferred.await(answered);
+      service.variableDeleted = { ok: true, answer: { variables: [] } };
+
+      const deleting = yield* Effect.forkChild(
+        act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "REGION" }),
+      );
+
+      yield* settled;
+      // Note that the teammate's replacement, which the delete then removes by name, is read before the delete answers.
+      service.live.environment.set({ variables: [{ ...REGION_ROW, createdAt: 5, updatedAt: 5 }] });
+      yield* nextPoll(settled);
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(deleting);
+      yield* settled;
+
+      assert.deepEqual(variablesShown(pushed), []);
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a variable deleted and added again before the read answers stands settled once the read carries the new one",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, { ...ACME, role: WORKSPACE_ROLE.OWNER }];
+      service.environmentConfigs = [{ name: "REGION", value: "eu-west-1" }];
+      const { workspaces, act, pushed, settled } = yield* subject(service, { instant: () => true });
+      yield* workspaces.acts.WORKSPACE_ENVIRONMENT_FOLLOW.hold({ workspaceId: ACME.id });
+      yield* settled;
+      service.live.environment.set({ variables: [REGION_ROW] });
+      yield* settled;
+
+      const again = {
+        name: "REGION",
+        secret: false,
+        value: "eu-west-1",
+        createdAt: 5,
+        updatedAt: 5,
+      };
+
+      service.variableDeleted = { ok: true, answer: { variables: [] } };
+      service.variablesSaved = { ok: true, answer: { variables: [again] } };
+
+      yield* act("WORKSPACE_ENVIRONMENT_DELETE", { workspaceId: ACME.id, name: "REGION" });
+
+      yield* act("WORKSPACE_ENVIRONMENT_SAVE", {
+        workspaceId: ACME.id,
+        secret: false,
+        variables: [{ name: "REGION", value: "eu-west-1" }],
+      });
+
+      service.live.environment.set({ variables: [{ ...REGION_ROW, createdAt: 5, updatedAt: 5 }] });
+      yield* nextPoll(settled);
+
+      assert.deepEqual(variablesShown(pushed), [
+        { ...again, createdBy: { userId: DANA.userId, name: DANA.name } },
+      ]);
     }),
 );

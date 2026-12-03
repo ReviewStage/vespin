@@ -142,6 +142,11 @@
  * each run action was last saved, never a script, to a member of it; woken
  * by any of them saved or removed and the reader's own membership moving
  * (`workspaceSandboxMovedRead`).
+ * `GET /api/live/workspace-environment?workspaceId=` answers its
+ * environment variables, to a member of it, on the same membership check,
+ * each config's value beside them and never a secret's; woken by a variable
+ * added, set, made secret, or deleted, and the reader's own membership
+ * moving (`workspaceEnvironmentRead`).
  *
  * `GET /api/live/automations?workspaceId=` answers a workspace's automations
  * the account reads, each with its newest run, and
@@ -313,6 +318,7 @@ import {
   tasksRead,
 } from "./reads/tasks.js";
 import { viewChoicesRead } from "./reads/view-choices.js";
+import { workspaceEnvironmentRead } from "./reads/workspace-environment.js";
 import { workspaceIntegrationsRead } from "./reads/workspace-integrations.js";
 import { workspaceInvitationsRead } from "./reads/workspace-invitations.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
@@ -1257,6 +1263,10 @@ export function liveProcedures(seams: LiveProcedureSeams) {
 
     workspaceSandboxMoved: signedIn.workspaceSandboxMoved.effect(
       answerBoundRead(workspaceSandboxMovedRead),
+    ),
+
+    workspaceEnvironment: signedIn.workspaceEnvironment.effect(
+      answerBoundRead(workspaceEnvironmentRead),
     ),
 
     pullRequestChapters: signedIn.pullRequestChapters.effect(

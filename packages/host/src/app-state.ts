@@ -83,6 +83,7 @@ import {
 } from "@repo/features/tasks-view";
 import type { ViewChoiceLiveRow } from "@repo/features/view-choice-live";
 import type { StandingCall } from "@repo/features/voice-wire";
+import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import type { WorkspaceIntegrations } from "@repo/features/workspace-integrations-live";
 import type { WorkspaceInvitation } from "@repo/features/workspace-invitation-wire";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
@@ -409,6 +410,11 @@ export type AppWorkspaceMembers = Readonly<Record<string, AppWorkspaceMembersRea
 
 export type AppWorkspaceIntegrations = AppHeldById<WorkspaceIntegrations>;
 
+/** A workspace's environment variable as a window draws it: as the service answered it, or `sending` while a save drawn at once waits on the service; a secret's value never, whatever was typed. */
+export type AppWorkspaceVariable = AppSending<WorkspaceVariable>;
+
+export type AppWorkspaceEnvironment = AppHeldById<readonly AppWorkspaceVariable[]>;
+
 export type AppSlackChannels = AppHeldById<readonly SlackListedChannel[]>;
 
 export interface AppWorkspacePhoto {
@@ -618,6 +624,7 @@ export interface AppHostReads {
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
   [LIVE_READ.WORKSPACE_MEMBERS]: WorkspaceMembersAnswer;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: WorkspaceIntegrations;
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: readonly AppWorkspaceVariable[];
   [LIVE_READ.SLACK_CHANNELS]: readonly SlackListedChannel[];
   [LIVE_READ.TOKEN_REPOSITORIES]: readonly WorkspaceTokenRepository[];
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: WorkspaceSandboxSetupAnswer;
@@ -715,6 +722,7 @@ export interface AppState {
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
   [LIVE_READ.WORKSPACE_MEMBERS]: AppWorkspaceMembers;
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: AppWorkspaceIntegrations;
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: AppWorkspaceEnvironment;
   [LIVE_READ.SLACK_CHANNELS]: AppSlackChannels;
   [LIVE_READ.TOKEN_REPOSITORIES]: AppTokenRepositories;
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: AppSandboxSetups;
@@ -878,6 +886,7 @@ export const HOST_READ_SLICE = {
   },
   [LIVE_READ.WORKSPACE_MEMBERS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INTEGRATIONS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.WORKSPACE_ENVIRONMENT]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.SLACK_CHANNELS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.TOKEN_REPOSITORIES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_SANDBOX_SETUP]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
