@@ -19,7 +19,7 @@
     "preview": "vite preview --configLoader runner",
     "test": "vitest run",
     "test:vitest": "vitest run",
-    "typecheck": "NODE_OPTIONS=--max-old-space-size=4096 tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "catalog:",
@@ -70,12 +70,13 @@
     "@types/pg": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@typescript/typescript6": "6.0.2",
     "@vitejs/plugin-react": "catalog:",
     "esbuild": "catalog:",
     "fake-indexeddb": "6.2.8",
     "jsdom": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:web",
+    "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yaml": "2.9.1",
