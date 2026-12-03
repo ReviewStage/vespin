@@ -1,10 +1,10 @@
 // chip-pull-requests.tsx -- the pull requests a task's own agents opened, as the task's rows hold them, which a pull request's chip in a line of words reads for its long press preview, how its checks went among them.
 
-import type { AgentPullRequest } from "@repo/features/agent-wire";
 import { createContext, type ReactNode, useContext } from "react";
+import type { SyncedPullRequest } from "./row-preview-model.js";
 
 /** The pull request a task's agent opened that a GitHub page names (`syncedPullRequestAt`); none where none of its agents opened it. */
-export type ChipPullRequestOf = (page: string) => AgentPullRequest | undefined;
+export type ChipPullRequestOf = (page: string) => SyncedPullRequest | undefined;
 
 const noPullRequest: ChipPullRequestOf = () => undefined;
 
@@ -27,7 +27,7 @@ export function ChipPullRequestsProvider({
 }
 
 /** What a task's agent's own pull request a chip's page names says; nothing outside a `ChipPullRequestsProvider`, or for any other page. */
-export function useChipPullRequest(page: string | undefined): AgentPullRequest | undefined {
+export function useChipPullRequest(page: string | undefined): SyncedPullRequest | undefined {
   const pullRequestOf = useContext(ChipPullRequestsContext);
 
   return page === undefined ? undefined : pullRequestOf(page);

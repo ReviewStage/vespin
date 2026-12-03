@@ -228,6 +228,7 @@ import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
+import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
 import { useChatThreadPanel, useOpenChatThread } from "../thread-panel.js";
 import { useDictation } from "../use-dictation.js";
 import { PicturesProvider, useAgentPictureFiles, usePictures } from "../use-pictures.js";
@@ -1366,6 +1367,12 @@ const AgentConversation = memo(function AgentConversation({
 
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
+  const linkStanding = useTranscriptLinkStandings(
+    endRows,
+    agent?.repository ?? null,
+    shown?.workspaceId,
+  );
+
   const composerAgent = agent ?? (chat ? shown : undefined);
 
   const composerBar = !composerStands ? (
@@ -1425,6 +1432,7 @@ const AgentConversation = memo(function AgentConversation({
             heldCall={approvals.heldCall}
             suggestion={suggestion}
             repository={agent?.repository}
+            linkStanding={linkStanding}
             onOpenLink={openLink}
             onToggle={(item) => setToggles((held) => toggledAt(held, item))}
             onOpenPage={openPage}

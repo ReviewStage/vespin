@@ -357,23 +357,17 @@ export function managerPreview(facts: ManagerPreviewFacts): RowPreview {
   return { kind: ROW_PREVIEW.MANAGER, ...facts };
 }
 
-/** A task's agent's own pull request as the task's row holds it, which alone says how its checks went. */
-type SyncedPullRequest = Pick<
+/** A pull request one of a task's agents opened, as the task's rows hold it, which alone says how its checks went; its files and its page where they are held. */
+export type SyncedPullRequest = Pick<
   AgentPullRequest,
-  | "number"
-  | "title"
-  | "url"
-  | "state"
-  | "queued"
-  | "checks"
-  | "additions"
-  | "deletions"
-  | "changedFiles"
-  | "author"
->;
+  "number" | "title" | "state" | "queued" | "checks" | "additions" | "deletions" | "author"
+> & {
+  readonly url?: string | undefined;
+  readonly changedFiles?: number | undefined;
+};
 
 /** The one of a task's agents' pull requests a GitHub page names, by its repository and number, whatever its address adds after them; none where none does. */
-export function syncedPullRequestAt<Synced extends Pick<AgentPullRequest, "url">>(
+export function syncedPullRequestAt<Synced extends { readonly url?: string | undefined }>(
   synced: readonly Synced[],
   page: string,
 ): Synced | undefined {
@@ -383,7 +377,7 @@ export function syncedPullRequestAt<Synced extends Pick<AgentPullRequest, "url">
   const repository = asked.repository.toLowerCase();
 
   return synced.find((each) => {
-    const held = pullRequestAddressOf(each.url);
+    const held = each.url === undefined ? undefined : pullRequestAddressOf(each.url);
 
     return held?.number === asked.number && held.repository.toLowerCase() === repository;
   });

@@ -270,7 +270,7 @@ export {
   pictureExtension,
 } from "./keep-model.js";
 
-export { keptMembers, useKept } from "./kept.js";
+export { keptItems, keptMembers, useKept } from "./kept.js";
 
 export { KeyHeardContext } from "./key-heard.js";
 
@@ -704,6 +704,7 @@ export {
   type TranscriptItem,
   type TranscriptToggles,
   toggledAt,
+  transcriptGithubWords,
   transcriptItems,
   transcriptOriginOf,
   withEndLine,
