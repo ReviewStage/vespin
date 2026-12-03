@@ -93,6 +93,9 @@ export const sandboxResumedAnswerSchema = EffectSchema.Struct({
   sandbox: literalsReadingUnknown(Object.values(SANDBOX_STATE), SANDBOX_STATE.STARTING),
 });
 
+/** The most bytes a terminal holds that were typed while its connection was away. */
+export const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
+
 /**
  * The terminal relay: one WebSocket per attached shell, from the desktop's
  * host to the service under the account's bearer, which the service pipes to

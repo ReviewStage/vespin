@@ -34,6 +34,7 @@
  * transcript as before.
  */
 
+import { RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -67,8 +68,7 @@ const PAGE_ENTRIES = 20_000;
 const PAGE_BYTES = 2 * 1024 * 1024;
 
 /** The projects Codex's and Cursor's runners keep their stores under, as they key them (`@repo/agent-runner`'s `RUNNER_TRANSCRIPTS`), whose rows are no Claude Code conversation. */
-const CODEX_PROJECT = "codex";
-const CURSOR_PROJECT = "cursor";
+const { CODEX_PROJECT, CURSOR_PROJECT } = RUNNER_TRANSCRIPTS;
 
 /** The entry kinds Claude Code reads as its conversation (its `transcript` kind), which a resume from a compaction leaves out before the compaction's start. */
 const CONVERSATION_TYPES: ReadonlySet<unknown> = new Set([

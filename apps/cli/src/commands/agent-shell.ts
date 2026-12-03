@@ -9,6 +9,7 @@ import {
   SANDBOX_STATE,
   socketEnding,
   TERMINAL_RELAY_FRAME,
+  TYPED_WHILE_AWAY_MAX_BYTES,
   terminalRelayServiceFrameSchema,
 } from "@repo/features/terminal-wire";
 import {
@@ -47,8 +48,6 @@ const UNAUTHORIZED_STATUS = 401;
 const NOT_FOUND_STATUS = 404;
 
 const SERVER_ERROR_STATUS = 500;
-
-const TYPED_WHILE_AWAY_MAX_BYTES = 64 * 1024;
 
 const SHELL_ENDING = {
   DETACHED: "detached",

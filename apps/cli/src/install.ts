@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
+import { CLI_INSTALL_PATH } from "@repo/features/cli-release";
 
 export const INSTALL_KIND = {
   CURL: "curl",
@@ -14,10 +15,6 @@ export const INSTALL_KIND = {
 } as const;
 
 export type InstallKind = (typeof INSTALL_KIND)[keyof typeof INSTALL_KIND];
-
-const CURL_RELEASES = [".local", "share", "vespin-cli", "versions"] as const;
-
-const CURL_LINK = [".local", "bin", "vespin"] as const;
 
 const PACKAGE_FOLDER = `${sep}node_modules${sep}vespin${sep}`;
 
@@ -50,11 +47,11 @@ function resolvedHome(): string {
 }
 
 export function curlReleases(): string {
-  return `${join(resolvedHome(), ...CURL_RELEASES)}${sep}`;
+  return `${join(resolvedHome(), ...CLI_INSTALL_PATH.RELEASES)}${sep}`;
 }
 
 export function curlLink(): string {
-  return join(homedir(), ...CURL_LINK);
+  return join(homedir(), ...CLI_INSTALL_PATH.LINK);
 }
 
 function bundlePath(): string | undefined {
