@@ -143,16 +143,16 @@ onFlowComplete:
       - waitForAnimationToEnd
       # Note that wide, the results stand the agent's row below the list's
       # fold, while the task's page beside them stands its own row for the
-      # agent, which pushes the agent with a Back (run 47040950521); so the
-      # list is swiped until both rows stand, and the first, the list's, is
-      # picked.
+      # agent, which pushes the agent with a Back, and comes first in the
+      # tree (runs 47040950521 and 47068860147); so the list's row is found
+      # left of the task page's "Created by" line, swiped into view first.
       - assertVisible: "Fix ledger rounding"
       - repeat:
           times: 8
           while:
             notVisible:
               text: "Fix ledger rounding"
-              index: 1
+              leftOf: "Created by .*"
           commands:
             - swipe:
                 start: "41%, 75%"
@@ -161,7 +161,7 @@ onFlowComplete:
             - waitForAnimationToEnd
       - tapOn:
           text: "Fix ledger rounding"
-          index: 0
+          leftOf: "Created by .*"
       - waitForAnimationToEnd
       - assertVisible: "Ledger rounding"
       - assertNotVisible:
