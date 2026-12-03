@@ -17,23 +17,6 @@ import { useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
 import { AgentServersButton } from "./agent-servers.js";
 
-/**
- * servers-row.tsx -- a settings row choosing which of the reader's connected MCP servers an agent is handed: an automation's run's, and every new agent's.
- *
- * The row's field chip says what is chosen, "All", "None", or how many are
- * on of how many ("3 of 21"), as the popover's Connected heading counts
- * them, and opens the agent box's own servers popover, whose switches,
- * search, and way to Settings › Integrations are the ones a task's Start
- * offers. Under its label it names the few servers that differ from the
- * rest, never the whole list (`serversChoiceWords`). Every server is on
- * until switched off, so a server connected later is on too.
- */
-
-/**
- * The servers row while no read of the owner's connections has answered:
- * a block where the chip will stand, claiming nothing, or the
- * failure and Retry where the read was refused.
- */
 function UnreadServersRow({
   failed,
   readFailure,
@@ -61,7 +44,6 @@ function UnreadServersRow({
   return <ServersRowSkeleton />;
 }
 
-/** The servers row while the connections are read: its name, and a block where its field chip will stand, claiming nothing. */
 function ServersRowSkeleton(): React.JSX.Element {
   return (
     <SettingsRow label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}>
@@ -74,11 +56,6 @@ function ServersRowSkeleton(): React.JSX.Element {
   );
 }
 
-/**
- * The servers row over the reader's own connections: a field chip saying
- * how many are on, which opens the agent box's own servers popover to
- * switch them, and the few that differ named under its label.
- */
 export function OwnServersRow({
   disabled,
   onSwitch,
@@ -86,12 +63,10 @@ export function OwnServersRow({
 }: {
   disabled: readonly string[];
   onSwitch: (disabled: readonly string[]) => void;
-  /** The surface a read of the connections that failed is reported under. */
   readFailure: FailureSurface;
 }): React.JSX.Element {
   const statuses = useIntegrationStatuses();
   const openSettings = useOpenSettings();
-  // Note that no provider standing yet is a read still to answer, so the row claims nothing until one does.
   const read = INTEGRATION_PROVIDER_LIST.some((provider) => statuses.statusOf(provider));
 
   if (!read) {
@@ -104,7 +79,6 @@ export function OwnServersRow({
     );
   }
 
-  // Note that each account at a provider is a server of its own, so one of two Notion accounts switched off leaves the other on.
   const connected = namedServers({
     statusOf: statuses.statusOf,
     accountsOf: statuses.accountsOf,
@@ -123,7 +97,6 @@ export function OwnServersRow({
   return (
     <SettingsRow
       label={<ReplayUnmask>{MCP_SERVER_LABEL.many}</ReplayUnmask>}
-      // Note that the words stay masked in a session replay, because they name accounts, which a member labels.
       description={words.note}
     >
       {() => (

@@ -5,25 +5,11 @@ import { useTaskListCollections, useTaskListRow } from "../task-list-collections
 import { agentActor, agentName } from "./agent-model.js";
 import { useOpenPlace } from "./use-open-link.js";
 
-/**
- * starting-agent.ts -- the coding agent that started another, as a card naming its starter draws it: its tile and name, read from the task list the window holds, and the way to its tab.
- *
- * An agent another agent's `start_agent` started carries that agent's id
- * (`AgentSummary.startedByAgentId`). Its card names the starter as the
- * task list carries it, every task's agents, so
- * hanging the card asks the service nothing. A starter the list does not
- * carry, one on a task the reader does not reach, or one the list has not
- * yet answered for, is none, and the card names whoever else started the
- * agent.
- */
-
-/** The agent that started another, as its starter's row names it: its tile, which hangs its tab's card, and what opens its tab, where the window can. */
 export interface StartingAgent {
   readonly actor: Extract<Actor, { kind: typeof ACTOR_KIND.AGENT }>;
   readonly onOpen: (() => void) | undefined;
 }
 
-/** The agent `agentId` names, as the task list carries it; none for no id, and for one the list does not carry. */
 export function useStartingAgent(
   agentId: string | undefined,
   models: readonly CatalogModel[],
