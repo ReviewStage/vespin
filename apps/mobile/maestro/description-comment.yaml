@@ -246,17 +246,16 @@ env:
 # actions") at its trailing edge, as Notion's block handle stands on the
 # block typed in; its menu offers Comment on the whole block, apart from the
 # edit menu's Comment on words selected, which opens a new thread on the
-# block with its words quoted. Note that the Goal heading is pressed and
-# drawn into sight as the word Comment above draws it, clear of an iPad's
-# bar, before the tap: a press in the middle of a paragraph of several lines
-# puts the caret a block on, at the end of the heading after it, on main as
-# here, so a one-line block is the one pressed.
+# block with its words quoted. Note that the paragraph is pressed in its
+# middle, past its first line, where a field measured before it had its width
+# once put the caret a block on (STAG-9944), and is drawn into sight as the
+# word Comment above draws it, clear of an iPad's bar, before the tap.
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Goal"
+          element: "Only an admin can add.*"
           direction: UP
           centerElement: true
 - runFlow:
@@ -266,14 +265,14 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "Goal"
+            ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
       - swipe:
           start: "85%, 40%"
           end: "85%, 60%"
           duration: 1200
-- tapOn: "Goal"
+- tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
     visible: "Block actions"
     timeout: 10000
@@ -283,7 +282,7 @@ env:
 - takeScreenshot: description-block-actions
 - tapOn: "Comment"
 - assertVisible: "Add a comment"
-- assertVisible: "“Goal”"
+- assertVisible: "“Only an admin can add.*"
 - waitForAnimationToEnd
 - takeScreenshot: description-block-comment
 - tapOn: "Close"

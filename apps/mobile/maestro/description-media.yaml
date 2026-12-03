@@ -250,7 +250,7 @@ env:
     notVisible:
       id: "description-words"
     timeout: 10000
-# A press on the Context heading puts the description in its field there,
+# A press on Context's paragraph puts the description in its field there,
 # and lines typed there stand in the words, which stay one element of their
 # own beside the pictures, cells and counts the field lists. The count of the
 # open thread on Context, the description's first block, stands at its
@@ -264,7 +264,7 @@ env:
       true: ${FLOATING_TABS != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Context"
+          element: "Only an admin can add.*"
           direction: UP
           centerElement: true
 - runFlow:
@@ -274,11 +274,11 @@ env:
       - runFlow:
           file: subflows/scroll-in.yaml
           env:
-            ELEMENT: "Context"
+            ELEMENT: "Only an admin can add.*"
             DIRECTION: UP
             BESIDE: "true"
 - waitForAnimationToEnd
-- tapOn: "Context"
+- tapOn: "Only an admin can add.*"
 - extendedWaitUntil:
     visible:
       id: "description-words"
@@ -290,6 +290,12 @@ env:
 - assertVisible:
     id: "description-words"
     text: "(?s).*A line typed above.*And another.*"
+# Note that the lines stand in the paragraph pressed, never run on into the
+# heading after it, as a press laid before the field had its width ran them
+# into Goal (STAG-9944).
+- assertNotVisible:
+    id: "description-words"
+    text: "(?s).*GoalA line typed above.*"
 - assertVisible: "1 comment"
 - takeScreenshot: description-media-comments
 - runFlow:
