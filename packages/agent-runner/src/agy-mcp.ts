@@ -128,7 +128,17 @@ const toolsOf = Effect.fn("agent-runner/agyMcp/toolsOf")(function* (
     try {
       await client.connect(remoteOf(url, bearer, fetch ?? globalThis.fetch));
 
-      return (await client.listTools()).tools;
+      // Note that the catalog is read whole, every page, so the cut is made over all of it.
+      const tools: Tool[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await client.listTools(cursor === undefined ? undefined : { cursor });
+        tools.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+
+      return tools;
     } finally {
       await client.close();
     }
