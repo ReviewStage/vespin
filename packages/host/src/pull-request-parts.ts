@@ -913,6 +913,8 @@ export function repositoryPullRequestParts(
 
     /** The head each pull request a window holds last named, by its follow or its overview's answer, which its changed files are read at. */
     const heads = MutableHashMap.empty<RepositoryPullRequestKey, string>();
+    /** The pull requests whose viewed marks a mark GitHub took asks again, whose read keeps the marks held where it fails short of a refusal, since the write already confirmed them. */
+    const viewedRewritten = MutableHashSet.empty<RepositoryPullRequestKey>();
     /** The pull requests whose changed files a Try again or a Refresh asks again whatever head they were read at. */
     const forced = MutableHashSet.empty<RepositoryPullRequestKey>();
     /** The pull requests whose conversation a move asked again and no read since has answered, each by the move that asked it last, so a move of the checks alone asks it again rather than leaving a comment it missed undrawn. */
@@ -1124,10 +1126,25 @@ export function repositoryPullRequestParts(
       focus,
       // Note that the viewed marks hold every answer, a failure among them, since marks a later read could not confirm are not drawn; under Instant surfaces those that did not move stand as held.
       fetch: (key, held) =>
-        askedOver(
-          ask.viewed,
-          instantIn(key.workspaceId) ? viewedMergedOver : (answer) => Option.some(answer),
-        )(key, held),
+        Effect.suspend(() => {
+          const rewritten = MutableHashSet.has(viewedRewritten, key);
+          MutableHashSet.remove(viewedRewritten, key);
+
+          // Note that the read a mark GitHub took asks keeps the marks held where it fails, as one timing out, but for a refusal, so a toggle never hides the other files' marks.
+          const over = !instantIn(key.workspaceId)
+            ? (answer: RepositoryPullRequestViewedAnswerView) => Option.some(answer)
+            : rewritten
+              ? (
+                  answer: RepositoryPullRequestViewedAnswerView,
+                  was: RepositoryPullRequestViewedAnswerView | undefined,
+                ) =>
+                  "failure" in answer
+                    ? deniedOrKeptOver(answer, was)
+                    : viewedMergedOver(answer, was)
+              : viewedMergedOver;
+
+          return askedOver(ask.viewed, over)(key, held);
+        }),
       denied: viewedDenied,
       kept: keptInstant(kept?.viewed),
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED],
@@ -1331,9 +1348,10 @@ export function repositoryPullRequestParts(
         Effect.suspend(() => {
           const key = repositoryKeyOf(params);
 
-          return instantIn(key.workspaceId)
-            ? viewed.wake((other) => Equal.equals(other, key))
-            : Effect.void;
+          if (!instantIn(key.workspaceId)) return Effect.void;
+          MutableHashSet.add(viewedRewritten, key);
+
+          return viewed.wake((other) => Equal.equals(other, key));
         }),
       hold: (params) =>
         Effect.andThen(
@@ -1358,6 +1376,7 @@ export function repositoryPullRequestParts(
           refusals.ended();
           MutableHashMap.clear(heads);
           MutableHashSet.clear(forced);
+          MutableHashSet.clear(viewedRewritten);
           MutableHashMap.clear(conversationOwed);
           MutableHashMap.clear(conversationRuns);
         }),
