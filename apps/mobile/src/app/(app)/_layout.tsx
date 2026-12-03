@@ -84,9 +84,11 @@ type StartPresentation = (typeof START_PRESENTATION)[keyof typeof START_PRESENTA
 /** The presentation an open New agent took as it opened, kept by its route's key for as long as it stands. */
 function keptPresentation(
   kept: Map<string, StartPresentation>,
-  key: string,
+  key: string | undefined,
   now: StartPresentation,
 ): StartPresentation {
+  if (key === undefined) return now;
+
   const was = kept.get(key);
 
   if (was !== undefined) return was;
