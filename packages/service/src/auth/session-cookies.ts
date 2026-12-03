@@ -6,7 +6,7 @@ const COOKIE_ANSWER = {
   PRIVATE: "private, no-store",
 } as const;
 
-export const SESSION_COOKIE_FRESH_MS = 5_000;
+const SESSION_COOKIE_FRESH_MS = 5_000;
 
 export class SessionCookies extends Context.Service<SessionCookies, { readonly kept: string[] }>()(
   "SessionCookies",

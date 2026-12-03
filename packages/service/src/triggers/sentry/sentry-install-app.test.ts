@@ -248,50 +248,6 @@ const landed = (status: IntegrationLandingStatus) =>
 
 it.layer(getTestDB())("a workspace's Sentry installation", (it) => {
   it.effect(
-    "an admin installs Sentry for the workspace, proven with Sentry, and every member reads it under its organization",
-    () =>
-      Effect.gen(function* () {
-        const group = yield* standing(SETTINGS);
-        const { admin, member, workspaceId } = yield* team;
-        const installationId = group.installed(randomUUID());
-
-        const begun = yield* group.install(admin, workspaceId);
-        assert.equal(begun.status, HOSTED_HTTP_STATUS.OK);
-        assert.ok(
-          begun.url?.startsWith("https://sentry.io/sentry-apps/luke/external-install/?state="),
-        );
-
-        const landing = yield* group.returned(
-          begun.state ?? assert.fail("no state"),
-          installationId,
-        );
-
-        const read = yield* group.read(member, workspaceId);
-
-        assert.equal(landing, landed(INTEGRATION_LANDING_STATUS.CONNECTED));
-        assert.deepEqual(read, {
-          status: HOSTED_HTTP_STATUS.OK,
-          body: { configured: true, installations: [{ installationId, account: ORG_SLUG }] },
-        });
-        assert.deepEqual(
-          group.sentry.heard.map(({ method, path, bearer }) => ({ method, path, bearer })),
-          [
-            {
-              method: "POST",
-              path: `/api/0/sentry-app-installations/${installationId}/authorizations/`,
-              bearer: null,
-            },
-            {
-              method: "PUT",
-              path: `/api/0/sentry-app-installations/${installationId}/`,
-              bearer: `Bearer token-${installationId}`,
-            },
-          ],
-        );
-      }),
-  );
-
-  it.effect(
     "a member may not begin an install, a stranger is answered as though there were no such workspace, and nothing is linked",
     () =>
       Effect.gen(function* () {

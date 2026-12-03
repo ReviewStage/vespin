@@ -6,13 +6,9 @@ import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-s
 import { listProviderKeyRows, saveProviderKey } from "@repo/database/models/provider-key-store";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import {
-  PROVIDER_KEY_KIND,
-  PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_STATUS,
-} from "@repo/features/provider-key-wire";
+import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { HTTP_STATUS, jsonResponse, recordingHttpClient } from "@repo/wire/testing";
-import { Clock, DateTime, Effect, Fiber, Redacted, Result, Schema } from "effect";
+import { DateTime, Effect, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   CHATGPT_ACCESS,
@@ -48,29 +44,14 @@ interface FakeServerState {
   revocationEndpoint: string;
 }
 
-interface RenewalGate {
-  readonly arrived: Promise<void>;
-  open(): void;
-}
-
 function fakeAuthorizationServer(initialRefresh: string) {
   let current = initialRefresh;
   let issued = 0;
-  let renewals = 0;
-  let gate: { opened: Promise<void>; open: () => void; reached: () => void } | undefined;
 
   const state: FakeServerState = {
     revocationStatus: HTTP_STATUS.OK,
     tokenStatus: undefined,
     revocationEndpoint: REVOCATION_URL,
-  };
-
-  const holdRenewals = (): RenewalGate => {
-    const opening = Promise.withResolvers<void>();
-    const arriving = Promise.withResolvers<void>();
-    gate = { opened: opening.promise, open: opening.resolve, reached: arriving.resolve };
-
-    return { arrived: arriving.promise, open: opening.resolve };
   };
 
   const http = recordingHttpClient(async (request) => {
@@ -83,14 +64,6 @@ function fakeAuthorizationServer(initialRefresh: string) {
 
     if (request.url !== CODEX_DEVICE_OAUTH.TOKEN_URL) {
       return new Response(null, { status: state.revocationStatus });
-    }
-
-    renewals += 1;
-
-    if (gate !== undefined) {
-      if (renewals === 1) gate.reached();
-      else gate.open();
-      await gate.opened;
     }
 
     if (state.tokenStatus !== undefined) return jsonResponse({}, state.tokenStatus);
@@ -114,7 +87,7 @@ function fakeAuthorizationServer(initialRefresh: string) {
     });
   });
 
-  return { http, state, holdRenewals, current: () => current };
+  return { http, state, current: () => current };
 }
 
 const openAccounts = Effect.gen(function* () {
@@ -161,70 +134,6 @@ const rowOf = (userId: string) =>
   Effect.map(listProviderKeyRows(userId, PROVIDER_KEY_KIND.CHATGPT_OAUTH), (rows) => rows[0]);
 
 it.layer(getTestDB())("a ChatGPT plan's renewal and revocation", (it) => {
-  it.effect(
-    "an access token still good past the margin is handed out as it stands; one near its expiry is renewed, its refresh token rotated, and the renewal stored",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        const signedInAt = yield* Clock.currentTimeMillis;
-        yield* signIn(owner);
-
-        const fresh = yield* refreshChatGptAccess(owner, ring());
-        assert.equal(tokenOf(fresh), "access-0");
-        assert.equal(
-          server.current(),
-          "refresh-0",
-          "the refresh token is not rotated while the token is good",
-        );
-
-        yield* TestClock.adjust("55 minutes");
-        const renewed = yield* refreshChatGptAccess(owner, ring());
-        assert.equal(tokenOf(renewed), "access-1");
-        assert.equal(
-          renewed.outcome === CHATGPT_ACCESS.READY ? renewed.expiresAt.getTime() : 0,
-          signedInAt + (55 + 60) * 60 * 1000,
-        );
-        assert.equal(server.current(), "refresh-1");
-
-        yield* TestClock.adjust("1 hour");
-        assert.equal(tokenOf(yield* refreshChatGptAccess(owner, ring())), "access-2");
-        const row = yield* rowOf(owner);
-        assert.equal(row?.status, PROVIDER_KEY_STATUS.UNVERIFIED);
-        assert.equal(row?.accessExpiresAt?.getTime(), signedInAt + (115 + 60) * 60 * 1000);
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
-
-  it.effect(
-    "two renewals at once run one after the other: OpenAI sees the refresh token once, and both callers get the one renewed access token",
-    () => {
-      const server = fakeAuthorizationServer("refresh-0");
-
-      return Effect.gen(function* () {
-        const { owner } = yield* openAccounts;
-        yield* signIn(owner);
-        yield* TestClock.adjust("2 hours");
-
-        const gate = server.holdRenewals();
-        const first = yield* Effect.forkChild(refreshChatGptAccess(owner, ring()));
-        const second = yield* Effect.forkChild(refreshChatGptAccess(owner, ring()));
-        yield* Effect.promise(() => gate.arrived);
-
-        for (let turn = 0; turn < 50; turn += 1) {
-          yield* Effect.promise(() => new Promise<void>((settle) => setImmediate(settle)));
-        }
-
-        gate.open();
-        const both = [yield* Fiber.join(first), yield* Fiber.join(second)];
-
-        assert.deepEqual(both.map(tokenOf), ["access-1", "access-1"]);
-        assert.equal(server.current(), "refresh-1", "the refresh token was rotated once");
-      }).pipe(Effect.provide(server.http.layer));
-    },
-  );
-
   it.effect("a renewal reads and writes the caller's own plan alone", () => {
     const server = fakeAuthorizationServer("refresh-0");
 

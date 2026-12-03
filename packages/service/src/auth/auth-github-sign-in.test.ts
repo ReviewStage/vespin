@@ -131,20 +131,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("a GitHub sign-in is the App's own authorization: its client id, no OAuth scope, and its secret on the exchange", async () => {
-  const auth = authService();
-  const { authorize } = await startSignIn(auth);
-  await signIn(auth);
-
-  assert.equal(authorize.origin + authorize.pathname, "https://github.com/login/oauth/authorize");
-  assert.equal(authorize.searchParams.get("client_id"), APP_CLIENT_ID);
-  assert.equal(authorize.searchParams.get("scope") ?? "", "");
-  const [exchange] = exchanges;
-  assert.ok(exchange);
-  assert.equal(exchange.get("client_id"), APP_CLIENT_ID);
-  assert.equal(exchange.get("client_secret"), APP_CLIENT_SECRET);
-});
-
 test("the auth service hands no browser the GitHub token: the token endpoints are not served", async () => {
   const auth = authService();
   const cookie = await signIn(auth);

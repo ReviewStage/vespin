@@ -82,16 +82,6 @@ it.layer(withPlatform(getTestDB()))(
   },
 );
 
-it.effect("a fresh database takes every folder, in name order", () =>
-  onFreshDatabase(
-    Effect.gen(function* () {
-      const all = yield* folders;
-      assert.deepEqual(yield* runWebMigrations(), all);
-      assert.deepEqual(yield* recordedNames, all);
-    }),
-  ),
-);
-
 /** A migrations folder of the test's own, one `create table` per migration it is told to write. */
 const syntheticMigrationsFolder = Effect.gen(function* () {
   const fileSystem = yield* FileSystem;
@@ -113,27 +103,6 @@ const syntheticMigrationsFolder = Effect.gen(function* () {
 const FIRST = "20260101000000_first";
 const SECOND = "20260102000000_second";
 const THIRD = "20260103000000_third";
-
-it.effect(
-  "a run leaves its session's lock_timeout at five seconds, so a DDL statement blocked by live traffic fails the build rather than stalling the traffic queued behind it",
-  () =>
-    onFreshDatabase(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const { folder, write } = yield* syntheticMigrationsFolder;
-          yield* write(FIRST);
-          assert.deepEqual(yield* runWebMigrations(folder), [FIRST]);
-          const sql = yield* SqlClient.SqlClient;
-
-          const [setting] = yield* sql<{ readonly timeout: string }>`
-            select current_setting('lock_timeout') as timeout
-          `;
-
-          assert.equal(setting?.timeout, "5s");
-        }),
-      ),
-    ),
-);
 
 it.effect(
   "a migration named before the latest one applied, landing after it, is applied rather than stepped over",

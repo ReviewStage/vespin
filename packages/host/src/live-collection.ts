@@ -576,6 +576,8 @@ export interface HeldRows<Key, Rows> {
   readonly lay: (key: Key, rows: Rows) => void;
   /** Lets go of what the device kept of `key`'s read, and of the rows it holds in memory, as a thing deleted asks, keeping nothing more of it for the session. */
   readonly forget: (key: Key) => Effect.Effect<void>;
+  /** Lets go of the service's last answer at `key`, as a refusal heard elsewhere asks once it let go of its kept copy, so nothing is kept of it until the service answers again; what it draws stands. */
+  readonly unserve: (key: Key) => void;
 }
 
 /** `keyed` with `read` laid at `path`, or the key there dropped where it is none, every other key and level the very one held. */
@@ -861,6 +863,7 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           ),
           reads.drop((other) => Equal.equals(other, key)),
         ),
+      unserve: (key) => void MutableHashMap.remove(served, key),
       open: reads.reopenHeld,
       drop: reads.drop,
       end: reads.end,

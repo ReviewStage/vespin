@@ -124,13 +124,18 @@ export function heldRepositoryChapters(
           ? NOT_STORED
           : keptChapters(dependencies.refusals.store),
     }),
-    (slice) => ({
-      ...slice,
-      retry: (key: RepositoryPullRequestKey) =>
-        Effect.andThen(
-          Effect.sync(() => dependencies.refusals?.asked(key)),
-          slice.retry(key),
-        ),
-    }),
+    (slice) => {
+      // Note that a refusal any part heard lets go of the chapters the service last answered, as it let go of their kept copy, so a window let go after a Try again keeps none read before it.
+      dependencies.refusals?.heard((key) => Effect.sync(() => slice.unserve(key)));
+
+      return {
+        ...slice,
+        retry: (key: RepositoryPullRequestKey) =>
+          Effect.andThen(
+            Effect.sync(() => dependencies.refusals?.asked(key)),
+            slice.retry(key),
+          ),
+      };
+    },
   );
 }

@@ -3304,18 +3304,6 @@ export function updateAgentChoiceCommitted(
   );
 }
 
-/** The MCP servers switched off for the agent, the whole list, which its next turn on is not handed; nothing for an agent of a workspace the account is not in. */
-export function updateAgentServers(
-  userId: string,
-  agentId: string,
-  disabledServers: readonly string[],
-): AgentStoreEffect<Option.Option<Agent>> {
-  return Effect.map(
-    updateAgentServersCommitted(userId, agentId, disabledServers),
-    Option.map(agentOf),
-  );
-}
-
 /** The agent's MCP servers switched, as `updateAgentServers` switches them, and the transaction its row was written in. */
 export function updateAgentServersCommitted(
   userId: string,

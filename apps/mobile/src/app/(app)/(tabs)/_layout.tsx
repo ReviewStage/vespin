@@ -3,6 +3,7 @@
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
   CallAccessory,
+  FailureNoticeColumn,
   GLYPH,
   useColors,
   useWindowSizeClass,
@@ -165,7 +166,12 @@ function PlacesSlot() {
     if (!inboxShown && onInbox) router.navigate(SPLIT_TAB.TASKS);
   }, [inboxShown, onInbox, router]);
 
-  return <Slot />;
+  // Note that the page column is the notice's place for a press inside it, as the sidebar and the list are theirs (`app/_layout.tsx`), so a refusal stands within the page rather than across the list's edge.
+  return (
+    <FailureNoticeColumn>
+      <Slot />
+    </FailureNoticeColumn>
+  );
 }
 
 /** The system's tab bar, on an iPhone, the iPhone Duo's either posture included. */

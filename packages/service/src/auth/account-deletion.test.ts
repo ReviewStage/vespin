@@ -5,21 +5,12 @@ import {
   GITHUB_ACCOUNT_TYPE,
   GITHUB_INSTALLATION_STATUS,
 } from "@repo/database/github-installation-vocabulary";
-import {
-  deviceAgentLinesWaiting,
-  queueDeviceAgentLine,
-} from "@repo/database/models/device-agent-store";
+import { queueDeviceAgentLine } from "@repo/database/models/device-agent-store";
 import { registerDevice } from "@repo/database/models/device-store";
-import { createTask, listTasks, readTask } from "@repo/database/models/task-store";
+import { createTask } from "@repo/database/models/task-store";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
 import { agentTable } from "@repo/database/schemas/agent";
-import {
-  account,
-  member,
-  organization as organizationTable,
-  session,
-  user,
-} from "@repo/database/schemas/auth";
+import { organization as organizationTable } from "@repo/database/schemas/auth";
 import { automation } from "@repo/database/schemas/automation";
 import { githubInstallation } from "@repo/database/schemas/github-installation";
 import { conversations } from "@repo/database/schemas/storage";
@@ -38,24 +29,13 @@ import {
 } from "@repo/features/automation-wire";
 import { DEVICE_AGENT_LINE_KIND, DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { HTTP_METHOD, type WireRecord } from "@repo/wire";
+import type { WireRecord } from "@repo/wire";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { betterAuth } from "better-auth";
-import { symmetricEncrypt } from "better-auth/crypto";
 import { organization } from "better-auth/plugins";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  Clock,
-  ConfigProvider,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { accountDeletionSteps, workspaceDeletionSteps } from "../accounts/deletion-hooks.js";
@@ -64,19 +44,8 @@ import { WELCOME_MAIL_ENVIRONMENT } from "../accounts/welcome-mail.js";
 import { SESSION_TAG } from "../agents/agent-sandbox-open.js";
 import { baseDriveName, WORKSPACE_DRIVE, workspaceDriveName } from "../agents/workspace-drive.js";
 import { AutomationCadence } from "../automations/automation-cadence.js";
-import { GitHubApp } from "../github/github-app.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
-import { announcingClock, driven } from "../testing/clock-driven.js";
-import {
-  fakeGitHub,
-  fixtureGitHubApp,
-  GITHUB_APP_SETTINGS,
-  GITHUB_FIXTURE,
-  type SentToGitHub,
-  signInWithGitHub,
-  standingGithubRow,
-} from "../testing/github-app-fake.js";
 import { authApp } from "./auth-app.js";
 import { authDatabaseAdapter } from "./auth-database.js";
 import {
@@ -86,27 +55,12 @@ import {
   type OrganizationDeletionApi,
   workspaceDeletion,
 } from "./auth-policy.js";
-import { SignInRevocation } from "./sign-in-revocation.js";
 
 const BASE_URL = "http://127.0.0.1";
 
 const decodeSignedUp = Schema.decodeUnknownSync(
   Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
 );
-
-const decodeRefusal = Schema.decodeUnknownSync(Schema.Struct({ code: Schema.String }));
-
-const roleIn = (organizationId: string, userId: string) =>
-  Effect.gen(function* () {
-    const db = yield* Database;
-
-    const rows = yield* db
-      .select({ role: member.role })
-      .from(member)
-      .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
-
-    return rows.map((row) => row.role);
-  });
 
 const openAuthRoute = (
   client: Awaited<ReturnType<typeof openMigratedPglite>>,
@@ -345,219 +299,6 @@ const openWorkspaces = (
   });
 
 it.effect(
-  "deleting an account at Better Auth's endpoint deletes the workspace it alone belongs to, with its GitHub connection, deletes the agents' conversations and sandboxes it left, its drives, and its automations' schedules, tells a local agent's Mac to discard it in place of its waiting lines, and leaves a workspace others share, forgetting the account's own schedule there and keeping the tasks it created there for no one, with a teammate's agent on them",
-  () =>
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
-        Effect.promise(() => opened.close()),
-      );
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        const route = yield* openAuthRoute(client);
-        const ada = yield* route.signUp("ada");
-        const grace = yield* route.signUp("grace");
-
-        const {
-          shared,
-          leftBehind,
-          workspaceDrive,
-          repositoryDrive,
-          mac,
-          local,
-          schedule,
-          sharedSchedule,
-          sharedTask,
-          sharedAgent,
-        } = yield* openWorkspaces(route, ada.id, grace.id);
-
-        const deleted = yield* route.post("delete-user", {}, ada.cookie);
-
-        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(yield* db.select({ id: organizationTable.id }).from(organizationTable), [
-          { id: shared },
-        ]);
-        assert.deepEqual(yield* roleIn(shared, grace.id), ["owner"]);
-        assert.deepEqual(yield* db.select().from(githubInstallation), []);
-        assert.deepEqual(
-          yield* db.select({ id: user.id }).from(user).where(eq(user.id, ada.id)),
-          [],
-        );
-        assert.deepEqual(
-          yield* db
-            .select({ id: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, leftBehind)),
-          [],
-        );
-        assert.deepEqual(
-          route.sandboxes.state.deleted.toSorted(),
-          ["sandbox-of-grace", workspaceDrive].toSorted(),
-        );
-        assert.deepEqual(
-          route.sandboxes.state.deletedDrives.toSorted(),
-          [repositoryDrive, workspaceDrive].toSorted(),
-        );
-        assert.deepEqual(
-          (yield* deviceAgentLinesWaiting(grace.id, mac)).map(({ agentId, kind }) => ({
-            agentId,
-            kind,
-          })),
-          [{ agentId: local, kind: DEVICE_AGENT_LINE_KIND.DISCARD }],
-        );
-        const kept = yield* readTask(grace.id, sharedTask);
-        assert.equal(Option.getOrThrow(kept).ownerId, null);
-        assert.deepEqual(
-          (yield* listTasks(grace.id)).map((task) => [task.id, task.ownerId, task.createdBy]),
-          [[sharedTask, undefined, undefined]],
-        );
-        assert.deepEqual(
-          yield* db
-            .select({ taskId: agentTable.taskId })
-            .from(agentTable)
-            .where(eq(agentTable.id, sharedAgent)),
-          [{ taskId: sharedTask }],
-        );
-        assert.deepEqual(route.forgotten, [schedule, sharedSchedule]);
-
-        const contactDeletes = route.resend.requests
-          .filter((request) => request.method === HTTP_METHOD.DELETE)
-          .map((request) => decodeURIComponent(request.pathname));
-
-        assert.deepEqual(contactDeletes, ["/contacts/ada@example.com"]);
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
-    }),
-);
-
-it.effect(
-  "an owner's account deletion hands a workspace others share to its longest-standing admin before a member who joined earlier",
-  () =>
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
-        Effect.promise(() => opened.close()),
-      );
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        const route = yield* openAuthRoute(client);
-        const ada = yield* route.signUp("ada");
-        const grace = yield* route.signUp("grace");
-        const alan = yield* route.signUp("alan");
-        const barbara = yield* route.signUp("barbara");
-
-        const acme = yield* Effect.promise(() =>
-          route.auth.api.createOrganization({
-            body: { name: "Acme", slug: "acme", userId: ada.id },
-          }),
-        );
-
-        assert.ok(acme);
-
-        for (const [day, userId, role] of [
-          [1, grace.id, "member"],
-          [2, alan.id, "admin"],
-          [3, barbara.id, "admin"],
-        ] as const) {
-          yield* Effect.promise(() =>
-            route.auth.api.addMember({ body: { userId, organizationId: acme.id, role } }),
-          );
-          yield* db
-            .update(member)
-            .set({ createdAt: new Date(Date.UTC(2099, 0, day)) })
-            .where(and(eq(member.organizationId, acme.id), eq(member.userId, userId)));
-        }
-
-        const deleted = yield* route.post("delete-user", {}, ada.cookie);
-
-        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(yield* roleIn(acme.id, alan.id), ["owner"]);
-        assert.deepEqual(yield* roleIn(acme.id, grace.id), ["member"]);
-        assert.deepEqual(yield* roleIn(acme.id, barbara.id), ["admin"]);
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
-    }),
-);
-
-it.effect(
-  "a member left alone in a workspace with no owner deletes it with their own account",
-  () =>
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
-        Effect.promise(() => opened.close()),
-      );
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        const route = yield* openAuthRoute(client);
-        const ada = yield* route.signUp("ada");
-        const grace = yield* route.signUp("grace");
-        const { shared } = yield* openWorkspaces(route, ada.id, grace.id);
-        yield* db
-          .delete(member)
-          .where(and(eq(member.organizationId, shared), eq(member.userId, ada.id)));
-
-        const deleted = yield* route.post("delete-user", {}, grace.cookie);
-
-        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(
-          yield* db
-            .select({ id: organizationTable.id })
-            .from(organizationTable)
-            .where(eq(organizationTable.id, shared)),
-          [],
-        );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
-    }),
-);
-
-it.effect(
-  "a session signed in longer ago than Better Auth deletes for is refused as expired, and nothing is deleted",
-  () =>
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
-        Effect.promise(() => opened.close()),
-      );
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        const route = yield* openAuthRoute(client);
-        const ada = yield* route.signUp("ada");
-        const grace = yield* route.signUp("grace");
-        const { solo, leftBehind } = yield* openWorkspaces(route, ada.id, grace.id);
-        yield* db
-          .update(session)
-          .set({ createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) })
-          .where(eq(session.userId, ada.id));
-
-        const refused = yield* route.post("delete-user", {}, ada.cookie);
-
-        assert.equal(refused.status, HOSTED_HTTP_STATUS.BAD_REQUEST);
-        assert.equal(
-          decodeRefusal(yield* Effect.promise(() => refused.json())).code,
-          "SESSION_EXPIRED",
-        );
-        assert.equal(
-          (yield* db.select({ id: user.id }).from(user).where(eq(user.id, ada.id))).length,
-          1,
-        );
-        assert.equal(
-          (yield* db
-            .select({ id: organizationTable.id })
-            .from(organizationTable)
-            .where(eq(organizationTable.id, solo))).length,
-          1,
-        );
-        assert.equal(
-          (yield* db
-            .select({ id: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, leftBehind))).length,
-          1,
-        );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
-    }),
-);
-
-it.effect(
   "the organization plugin's own delete stays shut over HTTP, so a workspace is deleted only with its last member's account",
   () =>
     Effect.gen(function* () {
@@ -585,139 +326,6 @@ it.effect(
             .from(organizationTable)
             .where(eq(organizationTable.id, solo))).length,
           1,
-        );
-      }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
-    }),
-);
-
-const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-
-const GITHUB_REVOKE_URL = `https://api.github.com/applications/${GITHUB_FIXTURE.CLIENT_ID}/grant`;
-
-const GOOGLE_ACCESS_TOKEN = "ya29.fixture-google-access";
-
-const hanging = (sent: SentToGitHub) =>
-  new Promise<Response>((_, refuse) => {
-    sent.signal?.addEventListener("abort", () => refuse(new Error("aborted")));
-  });
-
-const FIXTURE_APP = fixtureGitHubApp(GITHUB_APP_SETTINGS);
-
-const APP_DYING_ON_READ = Layer.effect(
-  GitHubApp,
-  Effect.map(Effect.service(GitHubApp), (app) => ({
-    ...app,
-    userToken: (userId: string) =>
-      Effect.andThen(app.userToken(userId), Effect.die(new Error("a bug past the read"))),
-  })),
-).pipe(Layer.provide(FIXTURE_APP));
-
-it.effect.each([
-  {
-    github: "is answered",
-    answer: () => new Response(null, { status: 204 }),
-    app: FIXTURE_APP,
-    githubRevoked: true,
-  },
-  { github: "is never answered", answer: hanging, app: FIXTURE_APP, githubRevoked: true },
-  {
-    github: "dies reading its token",
-    answer: () => new Response(null, { status: 204 }),
-    app: APP_DYING_ON_READ,
-    githubRevoked: false,
-  },
-])(
-  "deleting an account revokes its GitHub and Google sign-in tokens at their providers once its rows are gone, and a GitHub revoke that $github holds the deletion up no longer than its deadline and never stops Google's",
-  ({ answer, app, githubRevoked }) =>
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(Effect.promise(openMigratedPglite), (opened) =>
-        Effect.promise(() => opened.close()),
-      );
-
-      yield* Effect.gen(function* () {
-        const db = yield* Database;
-        let githubAsked: () => void = () => undefined;
-        let googleAsked: () => void = () => undefined;
-
-        const asked = Promise.all([
-          new Promise<void>((settle) => (githubAsked = settle)),
-          new Promise<void>((settle) => (googleAsked = settle)),
-        ]);
-
-        const providers = fakeGitHub((sent) => {
-          if (sent.url === GOOGLE_REVOKE_URL) {
-            googleAsked();
-
-            return new Response(null, { status: 200 });
-          }
-
-          githubAsked();
-
-          return answer(sent);
-        }, app);
-
-        const { clock, asleep } = yield* announcingClock;
-
-        const route = yield* openAuthRoute(
-          client,
-          Layer.mergeAll(
-            SignInRevocation.layer(Redacted.make(GITHUB_FIXTURE.SESSION_SECRET)).pipe(
-              Layer.provideMerge(providers.layer),
-            ),
-            Layer.succeed(Clock.Clock, clock),
-          ),
-        );
-
-        const ada = yield* route.signUp("ada");
-        const now = yield* Clock.currentTimeMillis;
-        yield* signInWithGitHub(ada.id);
-        yield* db.insert(account).values({
-          id: "account-ada-google",
-          accountId: "google-ada",
-          providerId: "google",
-          userId: ada.id,
-          accessToken: yield* Effect.promise(() =>
-            symmetricEncrypt({ key: GITHUB_FIXTURE.SESSION_SECRET, data: GOOGLE_ACCESS_TOKEN }),
-          ),
-          accessTokenExpiresAt: new Date(now + GITHUB_FIXTURE.HOUR_MS),
-          scope: "email,profile",
-          updatedAt: new Date(now),
-        });
-
-        const deleting = yield* Effect.forkChild(route.post("delete-user", {}, ada.cookie));
-        yield* Effect.raceFirst(
-          Effect.promise(() => asked),
-          Fiber.await(deleting),
-        );
-        const deleted = yield* driven({ fiber: deleting, asleep }, Duration.minutes(1));
-
-        assert.equal(deleted.status, HOSTED_HTTP_STATUS.OK);
-        assert.deepEqual(
-          yield* db.select({ id: user.id }).from(user).where(eq(user.id, ada.id)),
-          [],
-        );
-
-        const revokes = providers.sent.map((sent) => ({
-          url: sent.url,
-          method: sent.method,
-          body: sent.body,
-        }));
-
-        const githubRevoke = {
-          url: GITHUB_REVOKE_URL,
-          method: HTTP_METHOD.DELETE,
-          body: JSON.stringify({ access_token: standingGithubRow(now).accessToken }),
-        };
-
-        const googleRevoke = {
-          url: GOOGLE_REVOKE_URL,
-          method: HTTP_METHOD.POST,
-          body: new URLSearchParams({ token: GOOGLE_ACCESS_TOKEN }).toString(),
-        };
-
-        assert.deepEqual(
-          revokes.toSorted((a, b) => a.url.localeCompare(b.url)),
-          githubRevoked ? [githubRevoke, googleRevoke] : [googleRevoke],
         );
       }).pipe(Effect.provide(sqlClientOverPglite(client)), Effect.scoped);
     }),

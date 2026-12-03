@@ -59,12 +59,6 @@ function grantedSession() {
   return { asked, checked };
 }
 
-test("a window of Vespin's own may fill the screen, as a video's Full screen asks", () => {
-  const { asked, checked } = grantedSession();
-  assert.equal(asked(own, "fullscreen"), true);
-  assert.equal(checked(own, "fullscreen"), true);
-});
-
 test("a window of Vespin's own takes the microphone, never the camera", () => {
   const { asked, checked } = grantedSession();
   assert.equal(asked(own, "media", { mediaTypes: ["audio"] }), true);

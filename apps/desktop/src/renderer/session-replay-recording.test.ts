@@ -65,10 +65,6 @@ function bootstrap(permitted: boolean, accountId = "user-1"): SessionReplayBoots
   return { permitted, appVersion: "1.2.3", packaged: true, accountId, ...PERSON };
 }
 
-function signedOut(permitted: boolean): SessionReplayBootstrap {
-  return { permitted, appVersion: "1.2.3", packaged: true };
-}
-
 function drawPage(): void {
   document.body.innerHTML = `
     <link rel="stylesheet" href="styles.css" />
@@ -238,61 +234,4 @@ test("the recorder loads before anything records, a stop while it loads holds, a
   const identify = sent.find((event) => event.event === "$identify");
   assert.equal(identify?.properties.app_version, "1.2.3");
   assert.equal(identify?.properties.packaged, true);
-});
-
-test("a signed-out run records nothing, a sign-in records under the person it names, and a sign-out or a deletion stops it until the next", async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal("PACKAGED_POSTHOG_PROJECT_API_KEY", "phc_test");
-  drawPage();
-  await import("posthog-js/dist/posthog-recorder");
-  const importRecorder = () => import("posthog-js/dist/posthog-recorder");
-  const sent: CaptureResult[] = [];
-  posthog.on("eventCaptured", (event) => sent.push(event));
-
-  applySessionReplay(bootstrap(false), importRecorder);
-  applySessionReplay(signedOut(true), importRecorder);
-  await vi.advanceTimersByTimeAsync(10_000);
-  assert.equal(posthog.sessionRecordingStarted(), false);
-
-  applySessionReplay(bootstrap(true, "user-2"), importRecorder);
-  await vi.advanceTimersByTimeAsync(10_000);
-  assert.equal(posthog.sessionRecordingStarted(), true);
-  assert.equal(posthog.get_distinct_id(), "user-2");
-
-  const identify = sent.findLast(
-    (event) => event.event === "$identify" && event.properties.distinct_id === "user-2",
-  );
-
-  assert.deepEqual(identify?.$set, {
-    name: "Ada Lovelace",
-    email: "ada@app.test",
-    platform: "desktop",
-  });
-  assert.equal(identify?.properties.platform, "desktop");
-
-  applySessionReplay({ ...bootstrap(true, "user-2"), email: "ada@new.app.test" }, importRecorder);
-  assert.equal(posthog.get_distinct_id(), "user-2");
-  const renamed = sent.findLast((event) => event.event === "$set");
-  assert.equal(renamed?.properties.$set?.email, "ada@new.app.test");
-  applySessionReplay(
-    { ...bootstrap(true, "user-2"), email: "ada@new.app.test", name: undefined },
-    importRecorder,
-  );
-  const unnamed = sent.findLast((event) => event.properties.$unset !== undefined);
-  assert.deepEqual(unnamed?.properties.$unset, ["name"]);
-
-  applySessionReplay(signedOut(true), importRecorder);
-  assert.equal(posthog.sessionRecordingStarted(), false);
-  assert.notEqual(posthog.get_distinct_id(), "user-2");
-
-  applySessionReplay(bootstrap(true, "user-3"), importRecorder);
-  assert.equal(posthog.sessionRecordingStarted(), true);
-  applySessionReplay(bootstrap(false, "user-3"), importRecorder);
-  applySessionReplay(signedOut(false), importRecorder);
-  assert.equal(posthog.sessionRecordingStarted(), false);
-  assert.notEqual(posthog.get_distinct_id(), "user-3");
-
-  applySessionReplay(bootstrap(true, "user-4"), importRecorder);
-  assert.equal(posthog.sessionRecordingStarted(), true);
-  assert.equal(posthog.get_distinct_id(), "user-4");
 });

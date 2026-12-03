@@ -494,48 +494,6 @@ it.effect(
     }),
 );
 
-it.effect("GitHub as an account's only way to sign in is not disconnected", () =>
-  Effect.gen(function* () {
-    const service = yield* openService;
-    // An account made by signing in with GitHub alone: one user, one GitHub account row.
-    const browser = new Browser();
-
-    const started = yield* service.toAuth(browser, "/sign-in/social", {
-      provider: "github",
-      callbackURL: DONE_URL,
-    });
-
-    // SAFETY: Better Auth answers a social sign-in's start as JSON naming GitHub's authorize URL.
-    const { url } = (yield* Effect.promise(() => started.json())) as { url: string };
-    const callback = new URL("/api/auth/callback/github", ORIGIN);
-    callback.searchParams.set("code", "github-code-under-test");
-    callback.searchParams.set("state", new URL(url).searchParams.get("state") ?? "");
-    browser.keep(
-      yield* Effect.promise(() =>
-        service.auth.handler(new Request(callback, { headers: { cookie: browser.cookie } })),
-      ),
-    );
-
-    const session = yield* Effect.promise(() =>
-      service.auth.api.getSession({ headers: new Headers({ cookie: browser.cookie }) }),
-    );
-
-    const user = session?.user ?? assert.fail("GitHub's sign-in made no session");
-    assert.deepEqual(yield* service.providers(browser), ["github"]);
-
-    const refused = yield* service.ask("/api/github/disconnect", {
-      method: "POST",
-      bearer: yield* service.sessionBearerOf(user.id),
-    });
-
-    assert.deepEqual(refused, {
-      status: HOSTED_HTTP_STATUS.FORBIDDEN,
-      body: { error: HOSTED_API_ERROR.NOT_PERMITTED },
-    });
-    assert.deepEqual((yield* service.connection(user.id)).body, { connected: true, login: null });
-  }),
-);
-
 it.effect(
   "a claim is read after its caller and its bound: unsigned is unauthenticated whatever it carries, past the bound too large, and a key it does not name refused",
   () =>

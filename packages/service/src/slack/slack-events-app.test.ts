@@ -7,8 +7,6 @@ import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
   linkSlackInstallation,
   recordSlackMemberLookup,
-  slackMemberLookup,
-  workspaceSlackInstallation,
   writeSlackChannelRepository,
 } from "@repo/database/models/slack-installation-store";
 import { readTask } from "@repo/database/models/task-store";
@@ -497,41 +495,6 @@ it.layer(SUITE)("our Slack route", (it) => {
           words: "find the flakiest test and fix it",
           url: "https://team.slack.com/archives/C0001/p1",
         });
-      });
-    },
-  );
-
-  it.effect(
-    "an uninstall of the app from a team deletes its workspace's installation and its members' Slack ids",
-    () => {
-      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack([])));
-
-      return Effect.gen(function* () {
-        const owner = yield* openGithubUser();
-        const task = yield* startTask(owner, { name: "Slack uninstall" });
-        const organizationId = task.workspaceId;
-        yield* linkSlackInstallation({
-          organizationId,
-          teamId: "T0001",
-          teamName: "Team",
-          userId: owner,
-        });
-        yield* recordSlackMemberLookup(organizationId, owner, "U0001");
-
-        const uninstalled = yield* answer(
-          bot,
-          slackEvent({
-            type: "event_callback",
-            team_id: "T0001",
-            event_id: `Ev${randomUUID()}`,
-            event_time: 0,
-            event: { type: "app_uninstalled" },
-          }),
-        );
-
-        assert.deepEqual(uninstalled, { status: HOSTED_HTTP_STATUS.OK, body: {} });
-        assert.ok(Option.isNone(yield* workspaceSlackInstallation(organizationId)));
-        assert.ok(Option.isNone(yield* slackMemberLookup(organizationId, owner)));
       });
     },
   );

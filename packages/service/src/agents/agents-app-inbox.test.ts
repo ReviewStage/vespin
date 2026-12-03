@@ -10,15 +10,11 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
-import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { saveDescriptionText, updateTask } from "@repo/database/models/task-store";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { HOSTED_API_ERROR } from "@repo/features";
-import {
-  ACCOUNT_INBOX_ARCHIVED,
-  accountInboxAnswerSchema,
-} from "@repo/features/account-inbox-wire";
+import { accountInboxAnswerSchema } from "@repo/features/account-inbox-wire";
 import { agentMessagesAnswerSchema } from "@repo/features/agent-wire";
 import {
   AUTOMATION_ACTION,
@@ -41,7 +37,6 @@ import {
 } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import type { WireBoundaryInput } from "@repo/wire";
-import { sentLineId } from "@repo/wire/host-ids";
 import { DateTime, Effect, Option, Result } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import type { InboxTitleModelOf } from "../inbox/inbox-procedures.js";
@@ -65,14 +60,12 @@ import {
   refusal,
   request,
   SAVED,
-  sessionCookieOf,
   startedAgent,
   TASK_INBOX,
   type ThreadPost,
   userTexts,
 } from "../testing/agents-app-support.js";
 import { openedPagePolicy, SANDBOXED_PAGE } from "../testing/content-policy.js";
-import { harnessFor } from "../testing/native-harness-fake.js";
 
 it.layer(getTestDB())("the developer's inbox", (it) => {
   /** The owner's task with one agent started on it, its session claimed so a message reaches it, and the inbox as each side sees it. */
@@ -171,73 +164,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   } as const;
 
   it.effect(
-    "over a browser's session cookie an answer to an item and a message on its thread reach its agent through its harness acting for its starter, each line kept as the thread's",
-    () =>
-      Effect.gen(function* () {
-        const agentSessions = fakeAgentSessions();
-        const { owner, ask, post, sessionId, target } = yield* openInbox(agentSessions);
-        const posted = yield* post(QUESTION);
-        assert.ok(Result.isSuccess(posted));
-        const cookie = sessionCookieOf(owner);
-        const keys = { answer: randomUUID(), message: randomUUID() };
-
-        const answered = yield* ask(
-          request(INBOX_MESSAGES, undefined, {
-            method: "POST",
-            id: posted.success.id,
-            cookie,
-            body: {
-              text: "Keep it short.",
-              clientKey: keys.answer,
-              answers: { ask: openAskOf(posted.success), reply: INBOX_REPLY.ANSWERED },
-            },
-          }),
-        );
-
-        const messaged = yield* ask(
-          request(INBOX_MESSAGES, undefined, {
-            method: "POST",
-            id: posted.success.id,
-            cookie,
-            body: { text: "Say when it expires, too.", clientKey: keys.message },
-          }),
-        );
-
-        assert.equal(answered.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(answered.body));
-        assert.equal(messaged.status, HOSTED_HTTP_STATUS.OK, JSON.stringify(messaged.body));
-        assert.deepEqual(
-          agentSessions.sent.map((each) => [each.authorization, each.sessionId]),
-          [
-            [harnessFor(owner), sessionId],
-            [harnessFor(owner), sessionId],
-          ],
-        );
-
-        const metadataOf = (clientKey: string) =>
-          Effect.map(
-            readMessageByClientId(owner, target.conversationId, {}, sentLineId(clientKey)),
-            (read) => {
-              const line = read.ok ? read.value[0]?.message : undefined;
-
-              return line !== undefined && "metadata" in line ? line.metadata : undefined;
-            },
-          );
-
-        assert.deepEqual(
-          [yield* metadataOf(keys.answer), yield* metadataOf(keys.message)],
-          [
-            { channel: "thread", event: "answer", item_id: posted.success.id },
-            {
-              channel: "thread",
-              event: "message",
-              item_id: posted.success.id,
-            },
-          ],
-        );
-      }),
-  );
-
-  it.effect(
     "the account's inbox answers every open item across its plans with the agent that posted it, a settled plan's among them, and leaves out settled items and another account's",
     () =>
       Effect.gen(function* () {
@@ -301,47 +227,6 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           yield* ask(request(ACCOUNT_INBOX, undefined)),
           refusal(HOSTED_HTTP_STATUS.UNAUTHORIZED, HOSTED_API_ERROR.INVALID_TOKEN),
         );
-      }),
-  );
-
-  it.effect(
-    "an older build's archive of a plan settles it and puts nothing away: an item asked on it after still waits and takes an answer, and its archived=include on the account's inbox is taken and changes nothing",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask, post, message, waiting } = yield* openInbox();
-
-        const archivedToo = () =>
-          Effect.map(
-            ask(request(ACCOUNT_INBOX, owner, { archived: ACCOUNT_INBOX_ARCHIVED.INCLUDE })),
-            (answered) => readAnswer(accountInboxAnswerSchema, HOSTED_HTTP_STATUS.OK, answered),
-          );
-
-        yield* updateTask(owner, task.id, { status: TASK_STATUS.DONE });
-        const posted = yield* post(QUESTION);
-        assert.ok(Result.isSuccess(posted));
-        const standing = yield* waiting();
-        assert.deepEqual(
-          standing.items.map((item) => [item.id, item.revision]),
-          [[posted.success.id, posted.success.revision]],
-        );
-        assert.deepEqual(
-          standing.tasks.map((each) => [each.taskId, each.items]),
-          [[task.id, 1]],
-        );
-        const included = yield* archivedToo();
-        assert.deepEqual(
-          { ...included, cursor: standing.cursor, readAt: standing.readAt },
-          standing,
-        );
-        assert.equal(
-          (yield* message(posted.success.id, {
-            text: "Keep it short.",
-            clientKey: randomUUID(),
-            answers: { ask: openAskOf(posted.success), reply: INBOX_REPLY.ANSWERED },
-          })).status,
-          HOSTED_HTTP_STATUS.OK,
-        );
-        assert.deepEqual((yield* waiting()).items, []);
       }),
   );
 

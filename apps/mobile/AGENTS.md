@@ -154,7 +154,10 @@ screenshot is under `debug/<flow>/screenshots/` beside them, with the screen's
 tree at that step under `debug/<flow>/screen-hierarchy/` and Maestro's log
 under `debug/<flow>/logs/`, beside the simulator's own logs for a flow that
 failed; a passed flow's are deleted, since they made the artifact too large
-to upload in time. A failed flow is not run again, so a pass is a
+to upload in time. Where the app's main thread left one of XCTest's queries
+unanswered for 30 seconds, every thread of the app was sampled once for
+that flow, kept as `debug/<flow>/logs/main-thread-busy-sample.txt` whether
+the flow passed or not, and counted in the job's summary. A failed flow is not run again, so a pass is a
 pass, but for one whose failed step read SpringBoard's app switcher
 (`SBSwitcherWindow`) as the screen rather than the app: the script
 reboots the simulator and runs those once more, under

@@ -67,6 +67,8 @@ export interface HeldFetch<Key, Rows> {
   readonly rowsOf: (key: Key) => Rows | undefined;
   /** Lets go of everything `key` holds, its kept copy on disk among it, as a delete asks (`heldSlice`'s `forget`), dropping an ask out for it; where a window still holds it and `refusal` says why, it stands refused for good (`HeldAnswers.refused`), so the window draws that rather than reading on with nothing to read. */
   readonly forget: (key: Key, refusal?: FailureFacts) => Effect.Effect<void>;
+  /** Lets go of the service's last answer at `key`, so nothing is kept of it until the service answers again (`heldSlice`'s `unserve`). */
+  readonly unserve: (key: Key) => void;
   /** Follows every held key anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
   /** Lets every key go and tells none held: the session ended. */
@@ -268,6 +270,7 @@ export function heldFetch<Slice extends SliceKeyed, Key>(options: {
             }),
           ),
         ),
+      unserve: slice.unserve,
       open: slice.open,
       end: slice.end,
     };

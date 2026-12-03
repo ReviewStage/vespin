@@ -216,6 +216,8 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        // Note that the write keeps the column its press landed in as it starts, so its notice stands there however long the service takes, whatever is pressed meanwhile.
+        const column = notices.pressedColumn();
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
 
@@ -230,7 +232,7 @@ export function useWrite(): Write {
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
           const said = offline ? LIVE_MARK_WORDS[now].hint : words;
 
-          if (offline) notices.say({ kind: NOTICE_KIND.OFFLINE, words: said });
+          if (offline) notices.say({ kind: NOTICE_KIND.OFFLINE, words: said, column });
 
           if (saidInPlace(saying.inPlace, said, offline)) return false;
 
@@ -239,6 +241,7 @@ export function useWrite(): Write {
               kind: NOTICE_KIND.REFUSED,
               words,
               retry: retry ? again : undefined,
+              column,
             });
           }
 
