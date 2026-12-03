@@ -92,6 +92,24 @@ const databaseNames = (on: Browser) =>
     Effect.map((databases) => databases.flatMap(({ name }) => (name === undefined ? [] : [name]))),
   );
 
+/** Deletes `on`'s database `name`, as an older build's sign-out deletes the rows' store alone. */
+const deleted = (on: Browser, name: string) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = on.databases.deleteDatabase(name);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      }),
+  );
+
+/** Waits until the databases `on` keeps satisfy `until`, as a delete one tab asks of another settles. */
+const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
+  Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+    Effect.andThen(databaseNames(on)),
+    Effect.repeat({ until, times: 100 }),
+  );
+
 it.effect("deletes the account's store at a sign-out", () =>
   Effect.gen(function* () {
     const on = browser();
@@ -145,5 +163,30 @@ it.effect(
 
       const lee = yield* tabOpened(on, "user-lee");
       assert.equal(yield* lee.held.loaded(chat), undefined);
+    }),
+);
+
+it.effect(
+  "lets the held reads go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 1, key: "agent-1" };
+      const bound = { entries: 4, characters: 1024 };
+
+      // An older build's tab signs out while this build's tab stands open, deleting only the rows' store.
+      const open = yield* tabOpened(on);
+      yield* open.held.kept(chat, '{"messages":[]}', bound);
+      yield* deleted(on, "vespin.local:user-dana");
+      yield* settled(on, (names) => names.length === 0);
+      assert.deepEqual(yield* databaseNames(on), []);
+      yield* open.close;
+
+      // An older build's tab signs out with none of this build's open, and the account signs in again.
+      const closed = yield* tabOpened(on);
+      yield* closed.held.kept(chat, '{"messages":[]}', bound);
+      yield* closed.close;
+      yield* deleted(on, "vespin.local:user-dana");
+      assert.equal(yield* (yield* tabOpened(on)).held.loaded(chat), undefined);
     }),
 );

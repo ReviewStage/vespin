@@ -54,7 +54,10 @@
  * still opens the first at its own version, and its every-other-account
  * sweep deletes this one as it does any store but its account's. It is
  * written under the same lock, opened, closed, and deleted beside the
- * first, and one that will not open leaves the held reads unkept.
+ * first, and one that will not open leaves the held reads unkept. A build
+ * that keeps none deletes the first alone at a sign-out, so this one goes
+ * as a tab standing open sees the first deleted, and as the first is made
+ * again where none stood open.
  */
 
 import {
@@ -675,17 +678,19 @@ export async function forgetTabStores(databases: IDBFactory, kept?: string): Pro
 
 /**
  * `database` as it stands open for the caller's scope, written by this tab
- * where `writes`. Note that a sign-out in another tab deletes the database
- * under this one, which must close for the delete to go on, and writes
- * nothing more.
+ * where `writes`, running `gone` where another tab deletes it. Note that a
+ * sign-out in another tab deletes the database under this one, which must
+ * close for the delete to go on, and writes nothing more.
  */
-function standingOver(database: IDBDatabase, writes: boolean) {
+function standingOver(database: IDBDatabase, writes: boolean, gone: () => void = () => undefined) {
   return Effect.gen(function* () {
     const standing: Standing = { database, writes, open: true };
 
-    database.onversionchange = () => {
+    database.onversionchange = (event) => {
       standing.open = false;
       database.close();
+
+      if (event.newVersion === null) gone();
     };
 
     database.onclose = () => {
@@ -734,11 +739,22 @@ export function webLocalStore({
         // Note that the lock is asked for before the database opens, so a tab writes only rows it loaded after it held the lock.
         const lock = yield* writerLock(locks, name);
 
-        const database = yield* openedFor(databases, name, DATABASE_VERSION, upgraded).pipe(
-          Effect.mapError((failure) => failed(failure.cause)),
-        );
+        const heldName = heldStoreName(accountId);
 
-        const standing = yield* standingOver(database, lock.granted);
+        const heldForgotten = () =>
+          requested(databases.deleteDatabase(heldName)).catch(() => undefined);
+
+        let made = false;
+
+        const database = yield* openedFor(databases, name, DATABASE_VERSION, (fresh) => {
+          made = true;
+          upgraded(fresh);
+        }).pipe(Effect.mapError((failure) => failed(failure.cause)));
+
+        // Note that an older build's sign-out deletes the rows' store alone, so the held reads go with it: at once where this tab stands open on it, and as the rows' store is made again where none did.
+        const standing = yield* standingOver(database, lock.granted, () => void heldForgotten());
+
+        if (made) yield* Effect.promise(heldForgotten);
 
         if (standing.writes) {
           yield* Effect.tryPromise({ try: () => hashKept(database, hash), catch: failed });
@@ -747,7 +763,7 @@ export function webLocalStore({
         // Note that a held reads' database that will not open leaves them unkept, as they were before the tab kept any, rather than the rows with them.
         const held = yield* openedFor(
           databases,
-          heldStoreName(accountId),
+          heldName,
           HELD_DATABASE_VERSION,
           heldUpgraded,
         ).pipe(
