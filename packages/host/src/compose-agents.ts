@@ -1916,7 +1916,8 @@ function composed(
 
   // Note that the gate is read again each time the workspaces are drawn, by their follow or by a Settings write, since either may turn the experiment off while the Inbox's own read is still out.
   const instantMoved = Effect.gen(function* () {
-    if (dependencies.instantSurfaces?.() === true) return;
+    // Note that a gate turned on again, as a refused Settings write draws it back, lays the kept answer again while the service has still not answered.
+    if (dependencies.instantSurfaces?.() === true) return yield* layKept;
     yield* FiberHandle.clear(accountLaid);
     yield* withdrawKept;
   });
@@ -1932,7 +1933,12 @@ function composed(
   const layKept = Effect.gen(function* () {
     const userId = accountReader;
 
-    if (userId === undefined || accountAnswered || dependencies.instantSurfaces?.() !== true) {
+    if (
+      userId === undefined ||
+      accountAnswered ||
+      keptShown ||
+      dependencies.instantSurfaces?.() !== true
+    ) {
       return;
     }
 
