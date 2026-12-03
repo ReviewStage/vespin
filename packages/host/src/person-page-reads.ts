@@ -1,5 +1,5 @@
 /**
- * person-page-reads.ts -- what a person's page holds of the host under Instant surfaces: their machines, and their counts with the first page of their tasks, each kept by the reader, the workspace, and the person.
+ * person-page-reads.ts -- what a person's page holds of the host under Instant surfaces: their machines and their counts, each kept by the reader, the workspace, and the person.
  *
  * A person's page reads their machines (`WORKSPACE_MACHINES_READ`) and how
  * many tasks and agents of theirs the service counts beside the newest of
@@ -13,7 +13,6 @@
  * reads as nothing kept, so the page waits on the service as it did before.
  */
 
-import { taskSummarySchema } from "@repo/features/task-wire";
 import {
   type WorkspaceMachine,
   workspaceMachinesAnswerSchema,
@@ -56,7 +55,6 @@ const personPageSchema = Schema.Struct({
     created: Schema.Finite,
     agents: Schema.Finite,
   }),
-  tasks: Schema.Array(taskSummarySchema),
 });
 
 /** Each member's machines last read, kept by the account reading them behind Instant surfaces in their workspace; nothing where the platform keeps no store. */
@@ -82,7 +80,7 @@ export function keptPersonMachines({
   );
 }
 
-/** Each person's counts and first page of tasks last read, kept by the account reading them behind Instant surfaces in their workspace; nothing where the platform keeps no store. */
+/** Each person's counts last read, kept by the account reading them behind Instant surfaces in their workspace; nothing where the platform keeps no store. */
 export function keptPersonPages({
   store,
   instantIn,

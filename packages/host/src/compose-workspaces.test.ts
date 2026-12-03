@@ -167,10 +167,6 @@ it.effect(
       assert.deepEqual(relaunched.machines, { rows: [graceMac], kept: true });
       assert.equal(relaunched.page?.kept, true);
       assert.deepEqual(relaunched.page?.rows?.counts, { assigned: 1, created: 0, agents: 0 });
-      assert.deepEqual(
-        relaunched.page?.rows?.tasks.map((each) => each.id),
-        [BILLING],
-      );
 
       const another = yield* launch(ALAN.userId, false);
       assert.equal(another.machines?.rows, undefined, "another account draws none of Dana's");

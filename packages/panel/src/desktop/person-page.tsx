@@ -112,6 +112,7 @@ import {
   personMachinesQuery,
   personMachinesRetryMutation,
   personPageQuery,
+  personPageRetryMutation,
   useHeld,
 } from "../live-reads.js";
 import { useThisMac } from "../machine-name.js";
@@ -1159,16 +1160,49 @@ function personPageQueryOptions(
   });
 }
 
-/** The tasks the list holds of theirs, and beside them those of their page kept from an earlier session that it does not hold, while that page is all that stands; just the list's otherwise. */
-function withKeptTasks(
-  listed: readonly TaskSummary[],
-  kept: readonly TaskSummary[] | undefined,
-): readonly TaskSummary[] {
-  if (kept === undefined || kept.length === 0) return listed;
-  const held = new Set(listed.map((task) => task.id));
-  const more = kept.filter((task) => !held.has(task.id));
+/** Whether two of a page's counts are the same. */
+function sameCounts(one: PersonCounts, other: PersonCounts): boolean {
+  return (
+    one.assigned === other.assigned && one.created === other.created && one.agents === other.agents
+  );
+}
 
-  return more.length === 0 ? listed : [...listed, ...more];
+/**
+ * Asks the page the host holds again each time what the list holds of the
+ * person moves, as a task of theirs reassigned or one they started, so its
+ * counts never stand on what the list held before, as the page's own read
+ * is asked again by what it holds (`personPageQueryOptions`); nothing as it
+ * first opens, which the host's hold already asks, nor outside a workspace.
+ */
+function usePersonPageAskedAgain(
+  workspaceId: string | undefined,
+  personId: string,
+  held: PersonCounts,
+): void {
+  const { mutate: askAgain } = useMutation(personPageRetryMutation());
+
+  const seen = useRef<{ workspaceId: string; personId: string; held: PersonCounts } | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (workspaceId === undefined) {
+      seen.current = undefined;
+
+      return;
+    }
+
+    const before = seen.current;
+    seen.current = { workspaceId, personId, held };
+
+    const moved =
+      before !== undefined &&
+      before.workspaceId === workspaceId &&
+      before.personId === personId &&
+      !sameCounts(before.held, held);
+
+    if (moved) askAgain({ workspaceId, personId });
+  }, [workspaceId, personId, held, askAgain]);
 }
 
 /**
@@ -1210,16 +1244,14 @@ function PersonColumn({
   const theirTaskIds = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
   // The listed workspace's tasks, or every task while none is listed, that are theirs or their agents', as the sidebar lists them.
-  const listedNow = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
+  const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
     userId,
     taskIds: theirTaskIds,
   });
 
-  // Under Instant surfaces the host holds their page, its counts and the first page of their tasks, kept across a launch: the kept tasks are drawn beside the list's until the service answers again, which lays its own into the list.
+  // Under Instant surfaces the host holds their page's counts, kept across a launch, and lays its newest tasks into the list as it reads them.
   const instant = useInstantWorkspaceWrites(tasks.workspace?.id);
   const heldPage = useHeld(personPageQuery(instant ? tasks.workspace?.id : undefined, userId));
-  const keptTasks = heldPage.standing === HELD_STANDING.KEPT ? heldPage.value.tasks : undefined;
-  const listed = useMemo(() => withKeptTasks(listedNow, keptTasks), [listedNow, keptTasks]);
 
   // Named as the list names them, else as the members read does, else by the name the page was opened with, else as the former members read does; nobody's name where none does.
   const { members, readerId, former, refused, retry } = useMemberDirectory();
@@ -1266,6 +1298,8 @@ function PersonColumn({
     page,
     instant ? heldCounted(heldValue(heldPage), held) : (counted.data ?? undefined),
   );
+
+  usePersonPageAskedAgain(instant ? workspaceId : undefined, userId, held);
 
   // The pull request each agent the list follows opened, as a task's agents' rows chip it.
   const pullRequests = useMemo(

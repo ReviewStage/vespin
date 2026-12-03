@@ -529,19 +529,13 @@ export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly Age
 /** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
-/**
- * A person's page as the host holds it under Instant surfaces: how many of
- * their tasks and agents the service counted, and the first page of their
- * tasks it answered, which their page draws beside the task list's while
- * the answer is the one kept from an earlier session.
- */
+/** A person's page as the host holds it under Instant surfaces: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
 export interface AppPersonPage {
   readonly counts: {
     readonly assigned: number;
     readonly created: number;
     readonly agents: number;
   };
-  readonly tasks: readonly TaskSummary[];
 }
 
 /** Each person's page the windows hold, by the workspace and then the person. */

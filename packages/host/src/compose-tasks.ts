@@ -56,7 +56,6 @@ import {
   TASK_ROWS_READ,
   TASK_SEARCH_READ,
   type TaskListLiveRows,
-  taskListOfLiveRows,
 } from "@repo/features/task-list-live";
 import { pagesOfLiveRows, TASK_PAGES_READ } from "@repo/features/task-pages-live";
 import { TASK_RECORD_READ } from "@repo/features/task-record-live";
@@ -1292,7 +1291,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const readPersonPage = (
     workspaceId: string,
     personId: string,
-  ): Effect.Effect<{ counts: AppPersonPage["counts"]; rows: TaskListLiveRows } | undefined> =>
+  ): Effect.Effect<AppPersonPage | undefined> =>
     Effect.gen(function* () {
       const userId = dependencies.accountId();
       const { collections } = taskList;
@@ -1321,15 +1320,17 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       if (taskList.collections === collections) yield* collections.cold(page, mark);
       const { assigned, created, agents: started } = counted;
 
-      return { counts: { assigned, created, agents: started }, rows: page };
+      return { counts: { assigned, created, agents: started } };
     });
 
   /**
    * Each person's page a window holds under Instant surfaces, by the
    * workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
-   * window holds it, on each focus, and as the task list first stands, and
-   * kept across a launch with the tasks it answered, which the page draws
-   * beside the list's until the service answers again.
+   * window holds it, on each focus, as the task list first stands, and as
+   * the page asks again when what the list holds of theirs moves; and its
+   * counts kept across a launch. Note that the tasks it reads are laid into
+   * the task list alone, never kept beside it: the list keeps their newest
+   * itself, and a task kept here would stand against the list's own word.
    */
   const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptPersonPages({
@@ -1343,12 +1344,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     focus: dependencies.focus,
     fetch: ({ workspaceId, personId }) =>
       Effect.map(readPersonPage(workspaceId, personId), (read) =>
-        read === undefined
-          ? Option.none()
-          : Option.some({
-              counts: read.counts,
-              tasks: taskListOfLiveRows(read.rows, kernel.now()).tasks,
-            }),
+        read === undefined ? Option.none() : Option.some({ counts: read.counts }),
       ),
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PERSON_PAGE_FOLLOW),
   });
@@ -2774,8 +2770,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         return answer;
       }),
     TASKS_PERSON_PAGE: ({ workspaceId, personId }) =>
-      Effect.map(readPersonPage(workspaceId, personId), (read) =>
-        read === undefined ? { failure: TASK_CALL_FAILURE.UNANSWERED } : { counts: read.counts },
+      Effect.map(
+        readPersonPage(workspaceId, personId),
+        (read) => read ?? { failure: TASK_CALL_FAILURE.UNANSWERED },
       ),
     TASKS_REVISIONS: ({ taskId, before }) =>
       Effect.gen(function* () {

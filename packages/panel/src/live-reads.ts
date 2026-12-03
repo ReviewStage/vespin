@@ -1125,6 +1125,9 @@ export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);
 /** Try again on a Manager's followers. */
 export const agentFollowersRetryMutation = () => actMutation(ACT_KIND.AGENTS_FOLLOWERS_RETRY);
 
+/** Ask a person's page again, as what the list holds of theirs moves. */
+export const personPageRetryMutation = () => actMutation(ACT_KIND.TASKS_PERSON_PAGE_RETRY);
+
 /** Try again on a member's machines. */
 export const personMachinesRetryMutation = () =>
   actMutation(ACT_KIND.WORKSPACE_PERSON_MACHINES_RETRY);
