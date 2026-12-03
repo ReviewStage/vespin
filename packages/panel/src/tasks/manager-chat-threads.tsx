@@ -72,7 +72,8 @@ function replierFaces(
  * chat's newest page holds (`live`) is the service's word now; an older
  * page's row stands as that page was read, so the reader's threads stand
  * for it where their live answer's newest page holds the thread, and else
- * the thread's own read while it stands open and holds the thread whole.
+ * the thread's own read while it stands open: whole, its replies; in part,
+ * the replies it holds written since the row's page was read.
  * Note that a read is weighed by when it answered, never by its replies'
  * times, which a rewind moves back, and that what a launch kept, or a page
  * of the reader's threads read earlier, says nothing.
@@ -102,17 +103,26 @@ function useFresherSummary(
   return useMemo(() => {
     if (summary === undefined || live) return summary;
 
-    const whole =
-      open && held?.rows !== undefined && held.kept !== true && held.rows.before === undefined
-        ? held.rows
-        : undefined;
+    const following =
+      open && held?.rows !== undefined && held.kept !== true ? held.rows : undefined;
+
+    const whole = following?.before === undefined && (following?.gaps?.length ?? 0) === 0;
+    const newestAt = following?.messages[0]?.createdAt;
+
+    // Note that an open thread read only in part still says its newest replies, so those written since the row's page was read count on it and its time is theirs.
+    const newer =
+      following === undefined
+        ? 0
+        : following.messages.filter((message) => message.createdAt > (summary.lastAt ?? 0)).length;
 
     const fresh =
       thread !== undefined
         ? { count: thread.replyCount, lastAt: thread.lastActivityAt }
-        : whole !== undefined && (whole.gaps?.length ?? 0) === 0
-          ? { count: whole.messages.length, lastAt: whole.messages[0]?.createdAt ?? null }
-          : summary;
+        : following !== undefined && whole
+          ? { count: following.messages.length, lastAt: newestAt ?? null }
+          : following !== undefined && newestAt !== undefined && newestAt > (summary.lastAt ?? 0)
+            ? { count: summary.count + newer, lastAt: newestAt }
+            : summary;
 
     return fresh.count === summary.count && fresh.lastAt === summary.lastAt
       ? summary
