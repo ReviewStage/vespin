@@ -2681,7 +2681,8 @@ body,
 /* Note that the hairline down its start is drawn over its tab, as its own
    box, because a tab paints its ground over the sheet's. It runs the sheet's
    whole height, up through the title's row over the panel, which stands
-   outside the panel's box, so it starts that row's height above the box. */
+   outside the panel's box, so it starts that row's height above the box,
+   and so does the edge it is dragged on. */
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .desktop-main
@@ -2704,7 +2705,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .ui-resize-edge {
-  top: var(--frame-head-tabs-height);
+  top: calc(-1 * var(--frame-row-height));
 }
 
 /* Its row is the agents' row: as tall, its tabs as far down it, underlined
