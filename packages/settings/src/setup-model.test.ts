@@ -9,12 +9,18 @@ const PERSONAL = { personal: true, role: WORKSPACE_ROLE.OWNER } as const;
 const JUST_ME_AT_WELCOME: SetupPlace = { audience: SETUP_AUDIENCE.ME, at: 1 };
 
 describe("setupPlaceOf", () => {
-  it("walks Just me on to the joining card once the account joins a team as a member", () => {
-    const place = setupPlaceOf(JUST_ME_AT_WELCOME, [PERSONAL, { role: WORKSPACE_ROLE.MEMBER }]);
+  it.each([
+    { kept: "Just me at Welcome", place: JUST_ME_AT_WELCOME },
+    { kept: "nothing yet", place: undefined },
+  ])(
+    "walks an account that kept $kept on to the joining card once it joins a team as a member",
+    ({ place: kept }) => {
+      const place = setupPlaceOf(kept, [PERSONAL, { role: WORKSPACE_ROLE.MEMBER }]);
 
-    expect(place.audience).toBe(SETUP_AUDIENCE.INVITED);
-    expect(setupSteps(place.audience)[place.at]).toBe(SETUP_STEP.JOINING);
-  });
+      expect(place.audience).toBe(SETUP_AUDIENCE.INVITED);
+      expect(setupSteps(place.audience)[place.at]).toBe(SETUP_STEP.JOINING);
+    },
+  );
 
   it.each([
     {

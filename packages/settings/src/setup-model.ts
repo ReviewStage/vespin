@@ -6,8 +6,9 @@
  * invitee may sign up moments before the invitation is sent, and setup's
  * first press keeps its place as Just me, so a place kept as Just me with no
  * team of its own made is walked as the invited steps once a team is joined,
- * at the step of them it had reached. A place for a team, or one that made
- * a team of its own, keeps its own steps.
+ * from the first of them it has not passed, so the team it joins greets it.
+ * A place for a team, or one that made a team of its own, keeps its own
+ * steps.
  */
 
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
@@ -37,8 +38,8 @@ const INVITED_STEP_OF: Partial<Record<SetupStep, SetupStep>> = {
 /** What of a workspace says whether the account joined it by invitation. */
 type JoinedReading = Pick<Workspace, "personal" | "role">;
 
-// Note that the survey comes first for every audience, because asked after Just me or With my team it stood between choosing a team and setting it up.
-// Note that a kept place names its step by index, so a step added before another moves a place kept at that one back a step, as the joining card moved an invited place kept at Connect an agent back to the card, once.
+// Note that the survey comes first for an account's own setup, because asked after Just me or With my team it stood between choosing a team and setting it up, but an invited account is greeted by the team it joins first.
+// Note that a kept place names its step by index, so a step added before another moves a place kept at that one back a step, as the joining card moved an invited place an earlier build kept at Connect an agent back to the survey, its answers standing, once.
 export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
   switch (audience) {
     case SETUP_AUDIENCE.TEAM:
@@ -51,7 +52,7 @@ export function setupSteps(audience: SetupAudience): readonly SetupStep[] {
         SETUP_STEP.TOOLS,
       ];
     case SETUP_AUDIENCE.INVITED:
-      return [SETUP_STEP.SURVEY, SETUP_STEP.JOINING, SETUP_STEP.AGENT];
+      return [SETUP_STEP.JOINING, SETUP_STEP.SURVEY, SETUP_STEP.AGENT];
     case SETUP_AUDIENCE.ME:
       return [
         SETUP_STEP.SURVEY,
@@ -94,10 +95,12 @@ export function setupInvitedOf(
 /**
  * Where setup stands for an account: the place it kept, else where setup
  * starts, walked as the invited steps where it joined a team while its place
- * stood as Just me with no team of its own made. Note that the step is
- * carried by name rather than by index, so the invited steps may stand in
- * any order: Welcome becomes the joining card, and a step the invited steps
- * do not hold, as GitHub and the tools, the last of them it had passed.
+ * stood as Just me with no team of its own made, at the first of them it has
+ * not passed, Welcome passed counting as the joining card, and at the last
+ * where it passed them all, as at GitHub or the tools. Note that the steps
+ * passed are carried by name rather than by index, so the invited steps may
+ * stand in any order and the joining card is never skipped before it is
+ * passed.
  */
 export function setupPlaceOf(
   kept: SetupPlace | undefined,
@@ -110,11 +113,12 @@ export function setupPlaceOf(
   const invited = setupSteps(SETUP_AUDIENCE.INVITED);
 
   const passed = setupSteps(place.audience)
-    .slice(0, setupAtOf(place) + 1)
-    .map((step) => invited.indexOf(INVITED_STEP_OF[step] ?? step))
-    .filter((at) => at >= 0);
+    .slice(0, setupAtOf(place))
+    .map((step) => INVITED_STEP_OF[step] ?? step);
 
-  return { audience: SETUP_AUDIENCE.INVITED, at: passed.at(-1) ?? 0 };
+  const next = invited.findIndex((step) => !passed.includes(step));
+
+  return { audience: SETUP_AUDIENCE.INVITED, at: next < 0 ? invited.length - 1 : next };
 }
 
 export const SETUP_GATE = {

@@ -1,13 +1,13 @@
-# setup.yaml -- a new account's setup on the phone, for an account a team invited after its setup kept Just me: an account owed setup lands on the survey in the tabs' place, skips it, sees the team it joined in Welcome's place, goes on, and reaches Connect an agent.
+# setup.yaml -- a new account's setup on the phone, for an account a team invited after its setup kept Just me: an account owed setup lands on the team it joined in the tabs' place, goes on to the survey, skips it, and reaches Connect an agent.
 #
 # Launched on the host's Inbox fixture with `-setupOwed true`, which stands
 # the account as one that started setup on another device and never
 # finished it (`fixture-host.ts`'s `withSetupOwed`), its place kept as Just
-# me, so the gate owes setup and it resumes at the survey, its first step.
-# The fixture's account is a member of Relay, which Grace Hopper invited it
-# into, so setup walks the invited steps (`setupPlaceOf`). The fixture's
-# account holds no plan or key, so Connect an agent offers only its ways to
-# add one, and no server is reached.
+# me at the survey, so the gate owes setup. The fixture's account is a
+# member of Relay, which Grace Hopper invited it into, so setup walks the
+# invited steps from the first it has not passed, the joining card
+# (`setupPlaceOf`). The fixture's account holds no plan or key, so Connect
+# an agent offers only its ways to add one, and no server is reached.
 appId: dev.vespin.ios
 ---
 - launchApp:
@@ -16,20 +16,20 @@ appId: dev.vespin.ios
       fixture: inbox
       setupOwed: "true"
 - extendedWaitUntil:
-    visible: "Tell us about yourself"
+    visible: "You're joining Relay"
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 - assertNotVisible: "Share usage data"
-- waitForAnimationToEnd
-- takeScreenshot: setup-survey
-- tapOn: "Skip"
-- waitForAnimationToEnd
-- assertVisible: "You're joining Relay"
 - assertVisible: "Invited by Grace Hopper"
 - assertNotVisible: "Just me"
 - assertNotVisible: "With my team"
+- waitForAnimationToEnd
 - takeScreenshot: setup-joining
 - tapOn: "Continue"
+- waitForAnimationToEnd
+- assertVisible: "Tell us about yourself"
+- takeScreenshot: setup-survey
+- tapOn: "Skip"
 - waitForAnimationToEnd
 - assertVisible: "Connect an agent"
 - assertVisible: "Paste a Claude token"

@@ -60,10 +60,10 @@ import { TOOLS_PURPOSE, ToolRows } from "./setup-tools.js";
  *
  * Each card is the sign-in's own, so setup reads as the sign-in going on,
  * and each offers a quiet Sign out, since setup stands with no sidebar.
- * An account a team invited walks the survey, a card naming the team it
- * joins and who invited it, and Connect an agent, and finishes on that
- * team; one that joins a team partway, after choosing Just me, goes on from
- * the step of those it had reached (`setupPlaceOf`). An agent is required:
+ * An account a team invited walks a card naming the team it joins and who
+ * invited it, the survey, and Connect an agent, and finishes on that team;
+ * one that joins a team partway, after choosing Just me, goes on from the
+ * first of those it has not passed (`setupPlaceOf`). An agent is required:
  * its step goes on only once a harness the account is offered can run one, Claude, Codex, Cursor, or Gemini where
  * a workspace of its has Gemini on (`useCredentials`). A team's workspace is required too, once With my team is
  * chosen, since Back leads to Just me for anyone who changed their mind;
