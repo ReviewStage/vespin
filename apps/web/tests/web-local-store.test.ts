@@ -190,3 +190,19 @@ it.effect(
       assert.equal(yield* (yield* tabOpened(on)).held.loaded(chat), undefined);
     }),
 );
+
+it.effect(
+  "lets go of a held read's answer a tab that does not write forgets, as a thing deleted there asks",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 1, key: "agent-1" };
+      const writer = yield* tabOpened(on);
+      const reader = yield* tabOpened(on);
+
+      yield* writer.held.kept(chat, '{"messages":[]}', { entries: 4, characters: 1024 });
+      yield* reader.held.forgotten(chat);
+
+      assert.equal(yield* writer.held.loaded(chat), undefined);
+    }),
+);

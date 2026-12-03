@@ -559,10 +559,13 @@ function heldTried<A>(step: () => Promise<A>, fallback: A): Effect.Effect<A> {
 }
 
 /**
- * The held reads' kept answers over `standing`: read while the database is
- * open, by every tab of the account, and written and let go only while this
- * tab writes. A write that fails is logged and left, as SQLite's is, since
- * each answer stands alone and the one before it still reads whole.
+ * The held reads' kept answers over `standing`: read and let go while the
+ * database is open, by every tab of the account, and written only while
+ * this tab writes. A write that fails is logged and left, as SQLite's is,
+ * since each answer stands alone and the one before it still reads whole.
+ * Note that any tab lets an answer go, because a thing deleted in a tab
+ * that does not write must not be drawn from the store again, and a delete
+ * lays no answer over another's as two writers would.
  */
 function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStore {
   const writes = () => standing.writes && standing.open;
@@ -586,7 +589,7 @@ function tabHeld(standing: Standing, keyRange: typeof IDBKeyRange): HeldKeptStor
       }),
     forgotten: ({ read, key }) =>
       Effect.suspend(() => {
-        if (!writes()) return Effect.void;
+        if (!standing.open) return Effect.void;
 
         return heldTried(() => heldReadDeleted(standing.database, read, key), undefined);
       }),
