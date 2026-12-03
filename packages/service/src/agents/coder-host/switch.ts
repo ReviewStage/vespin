@@ -457,6 +457,9 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
     return Option.getOrElse(now, () => agent);
   }
 
+  // Note that a repair (`onlyFrom`) never waits on a turn, so it never writes over a pick a member made meanwhile; the next message repairs it.
+  if (onlyFrom !== undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+
   // A turn under way takes the switch at its end, a pick already waiting replaced; its summary reads the pick meanwhile.
   const kept = writePending(pending);
 
@@ -485,7 +488,8 @@ export const switchedAgent = /* @__PURE__ */ Effect.fn("web/switchedAgent")(func
  * one who may not write to the agent switches nothing. The agent is read
  * afresh first, and the switch applies only while its row still names that
  * model, so a pick written meanwhile wins. A switch refused leaves the
- * agent as it is, logged; one that waits on a turn applies at its end.
+ * agent as it is, logged, as does one a turn under way would make wait,
+ * which the next message repairs instead.
  */
 export const agentOnItsHarness = /* @__PURE__ */ Effect.fn("web/agentOnItsHarness")(function* (
   account: string,

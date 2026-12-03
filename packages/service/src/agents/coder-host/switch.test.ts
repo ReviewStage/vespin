@@ -13,6 +13,7 @@ import { sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { user } from "@repo/database/schemas/auth";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import {
@@ -27,7 +28,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { EXPERIMENT } from "@repo/settings";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { GOAL_PART } from "@repo/wire/ui-messages";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
@@ -344,7 +345,13 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       by: "another",
       to: CONVERSATION_RUNTIME.GEMINI,
     },
-  ] as const)("an agent whose model runs off its conversation's harness: $name", ({ by, to }) =>
+    {
+      name: "leaves it, queuing no switch, while a turn is under way",
+      by: "starter",
+      to: CONVERSATION_RUNTIME.GEMINI,
+      turnOpen: true,
+    },
+  ] as const)("an agent whose model runs off its conversation's harness: $name", (row) =>
     Effect.gen(function* () {
       const { userId, agent } = yield* accountWith({
         keys: KEYS,
@@ -354,11 +361,26 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
       });
 
       const { reached } = yield* harnessesOf(userId);
-      const account = by === "starter" ? userId : `user-${randomUUID()}`;
+
+      if ("turnOpen" in row) {
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(turns).values({
+            userId,
+            conversationId: agent.conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.RUNNING,
+          }),
+        );
+      }
+
+      const account = row.by === "starter" ? userId : `user-${randomUUID()}`;
       yield* agentOnItsHarness(account, agent).pipe(Effect.provide(reached));
       const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
 
-      assert.deepEqual([routing.runtime, (yield* agentNow(agent)).model], [to, GPT]);
+      assert.deepEqual(
+        [routing.runtime, routing.pendingSwitch, (yield* agentNow(agent)).model],
+        [row.to, null, GPT],
+      );
     }),
   );
 
