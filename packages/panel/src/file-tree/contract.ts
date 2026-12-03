@@ -172,7 +172,8 @@ export interface FileTreeHandle {
    * every folder open stays open and the tree stays where it is scrolled. A
    * folder not yet listed changes nothing, nor does a listing below the root
    * that says why it is none; the root's takes the tree down to the words it
-   * says, as a failed first listing stands, its Retry listing it anew.
+   * says, as a failed first listing stands, its Retry listing it anew, and
+   * a root listed while the tree stands failed draws it again.
    */
   readonly listed: (path: string, listing: FolderListing) => void;
   /** Lists the root again, where it could not be listed; anywhere else, does nothing. */

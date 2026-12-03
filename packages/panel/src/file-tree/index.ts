@@ -422,7 +422,14 @@ function mount(host: HTMLElement, props: FileTreeProps): FileTreeHandle {
       }
     },
     listed: (path, listed) => {
-      if (browser === undefined) return;
+      // Note that a root listed while the tree stands failed, as access to the repository comes back, draws the tree again, since a refusal with no Retry would otherwise stand until the tab is opened anew.
+      if (browser === undefined) {
+        const failed = told?.kind === TREE_STANDING.FAILED;
+
+        if (path === "" && "entries" in listed && failed && !listing && !taken) draw();
+
+        return;
+      }
 
       if (!("entries" in listed)) {
         if (path === "") refused(listed.notice, listed.retry);
