@@ -1,12 +1,7 @@
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
 import { POSTHOG_PROXY } from "@repo/features/posthog-proxy";
 import type { BundleImporter } from "@repo/panel/bundle-loader";
-import {
-  type ApplySessionReplay,
-  sessionReplay,
-  withoutOwnAddress,
-} from "@repo/panel/session-replay";
-import type { UnparsedWireValue } from "@repo/wire";
+import { type ApplySessionReplay, sessionReplay } from "@repo/panel/session-replay";
 
 const RENDERER_ADDRESS = "app://desktop/panel";
 
@@ -29,10 +24,6 @@ function namesThisMachine(value: string): boolean {
 }
 
 const ADDRESS = { address: RENDERER_ADDRESS, namesOwnAddress: namesThisMachine } as const;
-
-export function withoutLocalAddress(value: UnparsedWireValue): UnparsedWireValue {
-  return withoutOwnAddress(value, ADDRESS);
-}
 
 declare const PACKAGED_POSTHOG_PROJECT_API_KEY: string | undefined;
 
