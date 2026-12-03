@@ -1187,6 +1187,9 @@ const ANSWERS: StagedAnswers = {
     onPath: true,
   }),
   [ACT_KIND.ADMIN_READ]: fixtureAdminRead,
+};
+
+const CUSTOM_MCP_ANSWERS: StagedAnswers = {
   [ACT_KIND.CUSTOM_MCP_SERVERS_READ]: () => ({ servers: customMcpServers }),
   [ACT_KIND.CUSTOM_MCP_SERVERS_ADD]: stagedCustomMcpAdd,
   [ACT_KIND.CUSTOM_MCP_SERVERS_SIGN_IN]: ({ name }) => {
@@ -1204,6 +1207,16 @@ const ANSWERS: StagedAnswers = {
     return { servers: customMcpServers };
   },
 };
+
+export function customMcpActAnswer(
+  kind: PortActKind,
+  payload: PortActPayload<PortActKind>,
+): { readonly answer: PortActResult<PortActKind> } | undefined {
+  // SAFETY: the table is keyed by kind, each answer taking that kind's payload and answering its result.
+  const answer = CUSTOM_MCP_ANSWERS[kind] as StagedAnswer<PortActKind> | undefined;
+
+  return answer === undefined ? undefined : { answer: answer(payload) };
+}
 
 export function settingsLaunchLink(profile: string): SettingsLink | undefined {
   return SETTINGS_LINKS.get(profile);
