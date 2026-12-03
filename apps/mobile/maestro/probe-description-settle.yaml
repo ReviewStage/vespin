@@ -42,10 +42,10 @@ env:
     centerElement: true
 - waitForAnimationToEnd
 - takeScreenshot: probe-links-at-stop
-- extendedWaitUntil:
-    visible: "No element is ever named this"
-    timeout: 3000
-    optional: true
+# Note that the 3 s are measured from the first shot by the clock itself,
+# since a lookup's timeout is cut by the time since the last interaction,
+# which a slow shot uses up.
+- evalScript: ${(function () { var start = Date.now(); while (Date.now() - start < 3000) {} })()}
 - takeScreenshot: probe-links-after-3s
 - tapOn: "Links"
 - waitForAnimationToEnd
