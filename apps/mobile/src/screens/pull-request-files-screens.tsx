@@ -283,7 +283,7 @@ export function PullRequestFileScreen() {
   const current =
     live.headSha === undefined || changes.headSha === undefined || live.headSha === changes.headSha;
 
-  const placed = current && live.answered;
+  const placed = live.answered && live.headSha !== undefined && live.headSha === changes.headSha;
 
   const threads = useMemo(
     () => (placed ? live.threads : unplaced(live.threads)),
