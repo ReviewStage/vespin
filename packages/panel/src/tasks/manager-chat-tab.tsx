@@ -93,7 +93,7 @@ import {
   newLineHolds,
   paneNewLineOf,
 } from "@repo/features/new-line-model";
-import { OLDER_READ, olderAskedStanding } from "@repo/features/older-reads";
+import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppManagerChatThread, ManagerChatGap } from "@repo/host/app-state";
@@ -1550,12 +1550,12 @@ export function ManagerChatTab({
 
   const before = chat?.before;
 
-  // Note that a page the service refused comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`), but only while the chat still begins where it was asked, since Retry reads the page below the cursor now.
+  // Note that a page the service refused comes back as its answer, not as an error, and offers Retry all the same (`olderAskedHere`), but only while the chat still begins where it was asked, since Retry reads the page below the cursor now.
   const olderFailed =
-    olderAsked?.agentId === agent.id &&
-    olderAsked.before === before &&
-    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
-      OLDER_READ.FAILED;
+    olderAskedHere(
+      { pending: olderOut, threw: olderErred, answer: olderAnswer, of: olderAsked },
+      before === undefined ? undefined : { agentId: agent.id, before },
+    ) === OLDER_READ.FAILED;
 
   /** Reads the page before the oldest message read, as the reader nears the top or presses Retry. */
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
@@ -2052,11 +2052,6 @@ export function ManagerThreadTab({
     data: olderAnswer,
   } = useMutation(actMutation(ACT_KIND.AGENTS_MANAGER_CHAT_THREAD_OLDER));
 
-  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same (`olderAskedStanding`).
-  const olderFailed =
-    olderAskedStanding({ pending: olderOut, threw: olderErred, answer: olderAnswer }) ===
-    OLDER_READ.FAILED;
-
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   // The place at the log's end where the box holding an ask waiting on the reader stands whole, its options over its field, so it scrolls with the thread and nothing of it stays docked.
@@ -2079,6 +2074,15 @@ export function ManagerThreadTab({
   // Note that the thread is drawn once its own read reaches its root, its older pages read for it a page at a time before any of it is drawn, so no reply lands above one drawn and the chat beside it reads nothing for it; where that read never answered, a chat holding the root and its replies, as one read with its replies among its messages does, draws it.
   const thread = heldValue(threadRead);
   const before = thread?.before;
+  // The page the thread reads next: inside its newest gap of replies first, else below the oldest held.
+  const next = thread?.gaps?.[0]?.above ?? before;
+
+  // Note that a read the service did not answer comes back as its answer, not as an error, and offers Retry all the same, but only while it is still the page the thread reads next, so a read a newer page passed never stops the reveal reading on (`olderAskedHere`).
+  const olderFailed =
+    olderAskedHere(
+      { pending: olderOut, threw: olderErred, answer: olderAnswer, of: olderAsked },
+      next === undefined ? undefined : { agentId: agent.id, root, before: next },
+    ) === OLDER_READ.FAILED;
 
   // Note that the thread's read carries its root on every page, so a thread is drawn as soon as it answers, its root over its newest replies, and the replies between are read as the reader reaches them (`ThreadGap`).
   const reached = thread !== undefined;
@@ -2171,8 +2175,6 @@ export function ManagerThreadTab({
     olderFailed,
     // Note that a reply may stand in a gap between pages read as well as under them, so the newest gap is read first, then the replies under the oldest held.
     loadOlder: () => {
-      const next = thread?.gaps?.[0]?.above ?? before;
-
       // Note that one read of a page stands out at a time, so the reveal drawn again while it is out asks nothing more.
       if (next === undefined || (olderOut && olderAsked?.before === next)) return;
       readOlder({ agentId: agent.id, root, before: next });

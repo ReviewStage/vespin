@@ -22,7 +22,7 @@ import {
   type AgentUsage,
 } from "@repo/features/agent-wire";
 import type { DeviceLaunchStep, DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
-import { OLDER_READ, olderAskedStanding, olderAskHeldOff } from "@repo/features/older-reads";
+import { OLDER_READ, olderAskedHere, olderAskHeldOff } from "@repo/features/older-reads";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppTranscript,
@@ -91,11 +91,6 @@ function olderKeyOf(transcript: AgentTranscriptKey) {
     transcript.agentId,
     transcript.callId ?? OWN_TRANSCRIPT,
   ];
-}
-
-/** Whether two keys name the same transcript. */
-function sameTranscript(one: AgentTranscriptKey, other: AgentTranscriptKey): boolean {
-  return one.agentId === other.agentId && one.callId === other.callId;
 }
 
 /** What the tab draws of the transcript. */
@@ -383,18 +378,17 @@ export function useAgentTranscript(input: {
   }, [shown, word, agentId]);
 
   const before = held?.before;
-  // Note that only this transcript's ask, at the page the messages still begin at, stands for it: another tab's, or one a newer page passed, says nothing here.
-  const asked = olderRead.variables;
 
-  const askedHere =
-    asked !== undefined && sameTranscript(asked, transcript) && asked.before === before;
-
-  // Note that an older read that landed stays out until the page it laid arrives, so it is never asked for twice (`olderAskedStanding`).
-  const answer = olderRead.data;
-
-  const standing = askedHere
-    ? olderAskedStanding({ pending: olderRead.isPending, threw: olderRead.isError, answer })
-    : undefined;
+  // Note that only this transcript's ask, at the page the messages still begin at, stands for it: another tab's, or one a newer page passed, says nothing here; and an older read that landed stays out until the page it laid arrives, so it is never asked for twice (`olderAskedHere`).
+  const standing = olderAskedHere(
+    {
+      pending: olderRead.isPending,
+      threw: olderRead.isError,
+      answer: olderRead.data,
+      of: olderRead.variables,
+    },
+    before === undefined ? undefined : { ...transcript, before },
+  );
 
   const loadingOlder = standing === OLDER_READ.READING;
   const olderFailed = standing === OLDER_READ.FAILED;
