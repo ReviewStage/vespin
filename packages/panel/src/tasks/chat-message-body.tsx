@@ -1,5 +1,6 @@
 import type { ShownPicture } from "@repo/features/agent-pictures-model";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
+import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { MessageFileChip } from "@repo/features/message-files";
 import { Option, Schema } from "effect";
@@ -12,9 +13,6 @@ import { TranscriptWords } from "./transcript-blocks.js";
 
 const NONE_SHOWN: readonly ShownPicture[] = [];
 
-/** A message's words that are one Markdown link and nothing else: its words and its target. */
-const LINK_ALONE = /^\[([^\]\n]+)\]\(([^()\s]+)\)$/u;
-
 /**
  * The Manager's words drawn: a page's link alone, as `show_page` writes a
  * page into the chat, as the page's card (`lone-link-card.tsx`), which opens
@@ -22,13 +20,11 @@ const LINK_ALONE = /^\[([^\]\n]+)\]\(([^()\s]+)\)$/u;
  */
 function managerWords(text: string): ReactNode {
   const words = <TranscriptWords text={text} />;
-  const [, label, target] = LINK_ALONE.exec(text.trim()) ?? [];
+  const link = readMarkdownLink(text);
 
-  if (label === undefined || target === undefined) return words;
+  if (link === undefined || loneLinkOf(link.target)?.kind !== LONE_LINK.PAGE) return words;
 
-  if (loneLinkOf(target)?.kind !== LONE_LINK.PAGE) return words;
-
-  return <LoneLinkCard target={target} words={label} fallback={words} />;
+  return <LoneLinkCard target={link.target} words={link.label} fallback={words} />;
 }
 
 const keptPictureOf = Schema.decodeUnknownOption(keptPictureSchema);

@@ -149,15 +149,3 @@ export type TaskPagePlace = typeof taskPagePlaceSchema.Type;
 export function pagePlaceId(place: PagePlace): string {
   return "taskId" in place ? place.taskId : place.managerId;
 }
-
-/** The owner a reader's place names. */
-export function pageOwnerOfPlace(place: PagePlace): PageOwner {
-  return "taskId" in place
-    ? { kind: PAGE_OWNER.TASK, taskId: place.taskId }
-    : { kind: PAGE_OWNER.MANAGER, managerId: place.managerId };
-}
-
-/** The place a reader names an owner's pages by. */
-export function pagePlaceOfOwner(owner: PageOwner): PagePlace {
-  return owner.kind === PAGE_OWNER.TASK ? { taskId: owner.taskId } : { managerId: owner.managerId };
-}

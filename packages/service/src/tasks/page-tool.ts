@@ -62,7 +62,7 @@ interface PageSandbox {
 }
 
 /** The Manager whose chat a page it shows lands in, and the key its call runs under, which keys the page's row. */
-export interface ShowPageChat {
+interface ShowPageChat {
   readonly manager: Agent;
   readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
 }
@@ -86,6 +86,8 @@ export const SHOW_PAGE_REFUSAL = {
   NO_PAGE:
     "Not shown: this task has no page with that id. Leave `page` out to make a new page, or name one you showed on this task.",
   NO_TASK: "Not shown: this task no longer exists.",
+  NOT_POSTED:
+    "Saved, but not posted to your chat just now. Show it again with `page` set to the id answered, to post it rather than make another page.",
   NO_MANAGER_PAGE:
     "Not shown: you have no page with that id. Leave `page` out to make a new page, or name one you showed.",
   UNAVAILABLE: "Not shown: the page could not be saved just now. The call may be made again.",
@@ -336,13 +338,16 @@ export function runShowPage(
 
     const row = yield* writeChatRow(binding.chat, { id, title }).pipe(
       Effect.tapError(logStoreFailure),
-      Effect.option,
+      Effect.orElseSucceed(() => Option.none<string>()),
     );
 
-    if (Option.isNone(row)) return showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE);
-
-    return Option.match(row.value, {
-      onNone: () => showPageRejected(SHOW_PAGE_REFUSAL.UNAVAILABLE),
+    // Note that the page stands saved whatever became of its row, so a row not written still answers the page, for the call made again to revise it rather than make another.
+    return Option.match(row, {
+      onNone: () => ({
+        ...answer,
+        status: ACTION_RESULT_STATUS.REJECTED,
+        reason: SHOW_PAGE_REFUSAL.NOT_POSTED,
+      }),
       onSome: (messageId) => ({ ...answer, message_id: messageId }),
     });
   });
