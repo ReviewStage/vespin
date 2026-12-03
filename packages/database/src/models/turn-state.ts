@@ -23,7 +23,8 @@
  * turn's deadline in and leaves the lines written before it awaiting nothing.
  * A running turn its plan's limit cut short, with no other payer to go on
  * with it but a limit whose reset is known, is held open until that reset
- * (`turns.waits_until`), its deadline pushed past it, and the minute sweep
+ * (`turns.waits_until`), its deadline and its cap pushed past it
+ * (`turns.cap_from`), so a reset days off fails nothing, and the minute sweep
  * releases it once the reset has passed, to go on in a launch then. A queued
  * turn whose launch the limit refused is held the same way, its pickup
  * deadline running from the reset, and the sweep republishes it no more
@@ -102,18 +103,35 @@ const TurnStatusSchema = Schema.Literals(Object.values(TURN_STATUS));
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
+/** The instant a turn's cap must run from for the turn to stand within it at `at`. */
+function capSince(at: Date): Date {
+  return new Date(at.getTime() - TURN_DEADLINE.CAP_MS);
+}
+
+/**
+ * That a started turn's cap ran out before `at`: its cap runs from the
+ * reset it was last held until for a limit, where one held it, since the
+ * time held is no time run, and from its start otherwise.
+ */
+function pastCapAt(at: Date) {
+  const since = capSince(at);
+
+  return or(lt(turns.capFrom, since), and(isNull(turns.capFrom), lt(turns.startedAt, since)));
+}
+
+/** That a started turn stands within its cap at `at`, as `pastCapAt` reads the cap; spelled out, since a negation of its nulls is null. */
+function withinCapAt(at: Date) {
+  const since = capSince(at);
+
+  return or(gte(turns.capFrom, since), and(isNull(turns.capFrom), gte(turns.startedAt, since)));
+}
+
 /**
  * That a turn still open stands lapsed at the instant given: past the
- * deadline of the state it stands in, or past its cap from its start.
+ * deadline of the state it stands in, or past its cap.
  */
 function lapsedAt(at: Date) {
-  return and(
-    inArray(turns.status, [...TURN_OPEN]),
-    or(
-      lt(turns.leaseUntil, at),
-      lt(turns.startedAt, new Date(at.getTime() - TURN_DEADLINE.CAP_MS)),
-    ),
-  );
+  return and(inArray(turns.status, [...TURN_OPEN]), or(lt(turns.leaseUntil, at), pastCapAt(at)));
 }
 
 const insertQueued = SqlSchema.void({
@@ -419,10 +437,7 @@ const findJoinable = SqlSchema.findOneOption({
             isNull(turns.cancelRequestedAt),
             // Not lapsed at `at`, as `lapsedAt` reads it: a turn with no deadline, or not started, is not.
             or(isNull(turns.leaseUntil), gte(turns.leaseUntil, at)),
-            or(
-              isNull(turns.startedAt),
-              gte(turns.startedAt, new Date(at.getTime() - TURN_DEADLINE.CAP_MS)),
-            ),
+            or(isNull(turns.startedAt), withinCapAt(at)),
           ),
         )
         .orderBy(desc(turns.queuedAt), desc(turns.id))
@@ -600,6 +615,7 @@ const holdRunning = SqlSchema.findAll({
         .update(turns)
         .set({
           waitsUntil: row.until,
+          capFrom: row.until,
           leaseUntil: new Date(row.until.getTime() + TURN_DEADLINE.PROGRESS_MS),
         })
         .where(
@@ -677,15 +693,26 @@ const releaseWaited = SqlSchema.findAll({
     ),
 });
 
-/** The running and queued turns no Stop was asked of that wait on a limit's reset, of the account's agents its ChatGPT plans pay for, their wait cleared now. */
+/**
+ * The running and queued turns no Stop was asked of that wait on a limit's
+ * reset, of the account's agents its ChatGPT plans pay for, their wait
+ * cleared at the instant given, and the cap of each a hold moved to its
+ * reset moved back to then, since a turn released early runs from then; a
+ * running one's progress deadline runs from then too, so a retry no runner
+ * takes is reaped then rather than past the reset.
+ */
 const releasePlanWaits = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String }),
+  Request: Schema.Struct({ userId: Schema.String, at: Schema.Date }),
   Result: WaitedTurnSchema,
-  execute: ({ userId }) =>
+  execute: ({ userId, at }) =>
     Database.use((db) =>
       db
         .update(turns)
-        .set({ waitsUntil: null })
+        .set({
+          waitsUntil: null,
+          capFrom: sql`case when ${turns.capFrom} > ${at.toISOString()}::timestamptz then ${at.toISOString()}::timestamptz else ${turns.capFrom} end`,
+          leaseUntil: sql`case when ${turns.status} = ${TURN_STATUS.RUNNING} then ${new Date(at.getTime() + TURN_DEADLINE.PROGRESS_MS).toISOString()}::timestamptz else ${turns.leaseUntil} end`,
+        })
         .where(
           and(
             inArray(turns.status, [TURN_STATUS.RUNNING, TURN_STATUS.QUEUED]),
@@ -738,6 +765,7 @@ const LapsedTurnSchema = Schema.Struct({
   status: TurnStatusSchema,
   attempt: Schema.Number,
   startedAt: Schema.NullOr(Schema.Date),
+  capFrom: Schema.NullOr(Schema.Date),
   cancelRequestedAt: Schema.NullOr(Schema.Date),
 });
 
@@ -752,6 +780,7 @@ const findLapsed = SqlSchema.findAll({
           status: turns.status,
           attempt: turns.attempt,
           startedAt: turns.startedAt,
+          capFrom: turns.capFrom,
           cancelRequestedAt: turns.cancelRequestedAt,
         })
         .from(turns)
@@ -1288,12 +1317,16 @@ export function releaseWaitedTurns(
 /**
  * The waiting turns of the account's agents its ChatGPT plans pay for, their
  * wait cleared before the reset, as a reset credit spent on one of its plans
- * gives them room: answers them for a launch now, as the sweep's release
+ * gives them room at `at`, a held turn's cap running from then: answers
+ * them for a launch now, as the sweep's release
  * does, whose payer choice finds the plan with room, and none where none
  * waited, so of two releases at once only one hands a turn on.
  */
-export function releasePlanWaitedTurns(userId: string): TurnStateEffect<readonly WaitedTurn[]> {
-  return releasePlanWaits({ userId });
+export function releasePlanWaitedTurns(
+  userId: string,
+  at: Date,
+): TurnStateEffect<readonly WaitedTurn[]> {
+  return releasePlanWaits({ userId, at });
 }
 
 /** Settles the turn a rewind keeps as its conversation's first, its work dropped, with no Stop or failure on it. */
@@ -1301,7 +1334,7 @@ export function settleKeptTurn(conversationId: string, turnId: string): TurnStat
   return settleKept({ conversationId, turnId });
 }
 
-/** A turn read lapsed: its id, where it stood, the attempt it ran under, when it started, and when a Stop was asked of it. */
+/** A turn read lapsed: its id, where it stood, the attempt it ran under, when it started, the reset a hold last moved its cap to, and when a Stop was asked of it. */
 export type LapsedTurn = typeof LapsedTurnSchema.Type;
 
 /** The conversation's turns still open that stand lapsed at `at`, oldest first. */
@@ -1312,9 +1345,11 @@ export function lapsedTurnsOf(
   return findLapsed({ conversationId, at });
 }
 
-/** Whether the lapsed turn ran past its cap rather than its state's deadline. */
-export function pastCap(turn: Pick<LapsedTurn, "startedAt">, at: Date): boolean {
-  return turn.startedAt !== null && at.getTime() - turn.startedAt.getTime() > TURN_DEADLINE.CAP_MS;
+/** Whether the lapsed turn ran past its cap, from where `pastCapAt` says, rather than its state's deadline. */
+export function pastCap(turn: Pick<LapsedTurn, "startedAt" | "capFrom">, at: Date): boolean {
+  const from = turn.capFrom ?? turn.startedAt;
+
+  return from !== null && at.getTime() - from.getTime() > TURN_DEADLINE.CAP_MS;
 }
 
 /**

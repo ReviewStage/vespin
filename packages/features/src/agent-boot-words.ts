@@ -6,8 +6,6 @@ export const BOOT_WORDS = {
   PREPARING: "Preparing…",
   STARTING_ON_BEFORE: "Starting on ",
   STARTING_ON_AFTER: "…",
-  BUILDING: "Building…",
-  HANDING_OFF: "Starting the agent…",
   READY: "Ready",
   EDITED_ELSEWHERE: "The first message is being edited.",
   FAILED: "Couldn't start the machine",

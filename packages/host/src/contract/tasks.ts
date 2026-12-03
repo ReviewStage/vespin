@@ -13,6 +13,9 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import {
   codeLinesSchema,
   heldTaskFollowSchema,
+  repositoryFileFollowSchema,
+  repositoryFolderFollowSchema,
+  repositoryPathsFollowSchema,
   TASK_CALL_FAILURE,
   taskBrowserTabsFollowSchema,
   taskHistoryFollowSchema,
@@ -30,8 +33,6 @@ import {
   tasksCommentsFollowSchema,
   tasksEditAnswerSchema,
   tasksEditParamsSchema,
-  tasksFileAnswerSchema,
-  tasksFileParamsSchema,
   tasksFindAnswerSchema,
   tasksFindParamsSchema,
   tasksFollowersAnswerSchema,
@@ -340,14 +341,6 @@ export const TASKS_ACTS = declaredActs({
     door: ACT.ROW_WRITE,
     unanswered: false,
   }),
-  TASKS_FILE: hostAct({
-    input: tasksFileParamsSchema,
-    output: tasksFileAnswerSchema,
-    refusal: "Could not read that file on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: UNANSWERED,
-  }),
   TASKS_TREE: hostAct({
     input: tasksTreeParamsSchema,
     output: tasksTreeAnswerSchema,
@@ -527,6 +520,39 @@ export const TASKS_FOLLOWS = liveFollows({
     key: taskBrowserTabsFollowSchema,
     refusal: "Could not follow the task's Browser tabs on this system.",
     panelOnly: true,
+  }),
+  TASKS_FILE_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_FILE,
+    hold: HOLD.WINDOW,
+    key: repositoryFileFollowSchema,
+    refusal: "Could not read that file on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_FILE_RETRY",
+      refusal: "Could not read that file again on this system.",
+    },
+  }),
+  TASKS_FOLDER_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_FOLDER,
+    hold: HOLD.WINDOW,
+    key: repositoryFolderFollowSchema,
+    refusal: "Could not list that folder on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_FOLDER_RETRY",
+      refusal: "Could not list that folder again on this system.",
+    },
+  }),
+  TASKS_PATHS_FOLLOW: liveFollow({
+    slice: LIVE_READ.REPOSITORY_PATHS,
+    hold: HOLD.WINDOW,
+    key: repositoryPathsFollowSchema,
+    refusal: "Could not list that repository's files on this system.",
+    panelOnly: true,
+    retry: {
+      name: "TASKS_PATHS_RETRY",
+      refusal: "Could not list that repository's files again on this system.",
+    },
   }),
   TASKS_PAGES_FOLLOW: liveFollow({
     slice: LIVE_READ.PAGES,

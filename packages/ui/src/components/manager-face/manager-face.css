@@ -1,20 +1,3 @@
-/* manager-face.css -- a Manager's face sized to its seat: its emoji, its glyph, and the typing bubble at its corner while it works.
-
-   Every length here is a share of the face's side (--ui-manager-face-side,
-   its seat's token), so an emoji and the bubble keep their proportions at a
-   row's 20px, a message's 32px, and among words. The bubble's dots light in
-   turn, once each 1.2s, each rising as it lights. The three dots draw the
-   loop's still frame, the first dot lit and the second half lit. While
-   --ui-loop-motion runs, they hide and the bubble draws them instead
-   through the loop's frames (`--ui-typing-dots-frames`, an animated image
-   the compositor steps five times a second), a mask over the bubble's ink
-   laid where the dots stand, with room above for a dot's rise. Note that
-   the loop is an image rather than keyframes, because Chromium ticks a
-   running keyframe animation on every vsync and an image only on its frames
-   (`scripts/loop-frames.ts`). Reduced motion, a capture run, and a hidden
-   page pause the loop, and a browser that cannot query a custom property
-   keeps the still frame. */
-
 @layer components {
   .ui-manager-face[data-size="row"] {
     --ui-manager-face-side: var(--spacing-manager-face-row);
@@ -28,10 +11,6 @@
     --ui-manager-face-side: var(--spacing-words-glyph);
   }
 
-  /* The light theme's hairline round a face, the strong edge's, since a soft
-     fill on white (yellow's is 1.5:1) would nearly vanish; the dark needs
-     none. A character's is traced round its whole body by four drop shadows,
-     each a half pixel out, so its overlapping parts draw no lines inside it. */
   .ui-manager-face {
     --ui-manager-face-edge: light-dark(var(--ui-color-border-strong), transparent);
   }
@@ -47,20 +26,17 @@
     box-shadow: 0 0 0 0.5px var(--ui-manager-face-edge);
   }
 
-  /* An emoji, about two thirds of its disc, so the fill rings it. */
   .ui-manager-face-emoji {
     display: block;
     font-size: calc(var(--ui-manager-face-side) * 0.64);
     line-height: 1;
   }
 
-  /* A glyph, bare, as wide as its seat, so Lucide's own margin is the face's. */
   .ui-manager-face-glyph > svg {
     width: var(--ui-manager-face-side);
     height: var(--ui-manager-face-side);
   }
 
-  /* The typing bubble: the ground in a hairline ring, its tail corner toward the face. */
   .ui-manager-face-typing {
     position: absolute;
     inset-inline-end: calc(var(--ui-manager-face-side) * -0.3);
@@ -95,8 +71,6 @@
     translate: 0 calc(var(--ui-manager-face-side) * -0.03);
   }
 
-  /* The loop: its frames' box is the dots' row, the bubble's content box,
-     grown upward by a dot's rise. */
   @container style(--ui-loop-motion: running) {
     .ui-manager-face-typing > span {
       visibility: hidden;

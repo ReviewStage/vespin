@@ -13,13 +13,12 @@ import {
   type TaskRelationKind,
   type TaskSummary,
 } from "@repo/features/task-wire";
-import { renamedTasks, repositoryPageUrl, type TaskNames } from "@repo/features/tasks-model";
+import { renamedTasks, type TaskNames } from "@repo/features/tasks-model";
 import { priorityOf, statusOf } from "@repo/features/tasks-page-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   AttentionMark,
-  AVATAR_SIZE,
   BLOCKED_WORDS,
   BlockedMark,
   CountParts,
@@ -31,7 +30,6 @@ import {
   HoverCardRule,
   linesCount,
   ProgressCount,
-  RepositoryPicture,
   TASK_AGENTS_MARK_SIZE,
   TaskAgentsMark,
   type TaskAgentsMarkSize,
@@ -148,29 +146,6 @@ export function TaskRowStatus({
   const pullRequests = useTaskPullRequests(task.id);
 
   return <TaskAgentsMark agents={task.agents} pullRequests={pullRequests} size={size} />;
-}
-
-/** A repository's line under a card's name, its owner's picture before it, which opens it on GitHub. */
-export function RepositoryDetail({
-  repository,
-  pictures,
-  onOpenGitHub,
-}: {
-  repository: string;
-  /** Whether owners' pictures are drawn at all: not in a fixture run. */
-  pictures: boolean;
-  onOpenGitHub: (url: string) => void;
-}): React.JSX.Element {
-  return (
-    <HoverCardRow
-      look={HOVER_CARD_ROW_LOOK.DETAIL}
-      glyph={
-        <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.MARK} />
-      }
-      label={repository}
-      onPress={() => onOpenGitHub(repositoryPageUrl(repository))}
-    />
-  );
 }
 
 /**
@@ -301,11 +276,7 @@ function AgentLine({
  * the pull request as a link to its page does, where the service said its
  * page; a row from a service before it did is text.
  */
-export function PullRequestLine({
-  pullRequest,
-}: {
-  pullRequest: TaskPullRequestLine;
-}): React.JSX.Element {
+function PullRequestLine({ pullRequest }: { pullRequest: TaskPullRequestLine }): React.JSX.Element {
   // Its page opens as a link to it does: in its Pull request tab where the place or the window opens one (`../tasks/use-open-link.ts`), else on GitHub.
   const openLink = useOpenLink();
   const { url } = pullRequest;

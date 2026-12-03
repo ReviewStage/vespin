@@ -43,6 +43,7 @@ export {
   selectInboxWaiting,
   selectMachineCommandDevice,
   selectMachineCommands,
+  selectManagerChatAsks,
   selectMirrors,
   selectNetwork,
   selectNewAgentServersOff,

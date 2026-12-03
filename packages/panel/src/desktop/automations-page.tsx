@@ -57,6 +57,7 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { suggestedWords } from "@repo/features/suggestion-model";
 import { TRIGGER_PROVIDER, type TriggerProvider } from "@repo/features/trigger-catalog";
 import { VIEW_CHOICE_KEY } from "@repo/features/view-choice-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -126,6 +127,7 @@ import { ACTOR_SIZE, ActorMark, AutomationCard, automationActor } from "../actor
 import { useAutomationsPlace } from "../automations-route.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
 import { commandHead, PANEL_COMMAND } from "../command-items.js";
+import { DRAFT_PLACE, useDraftWriter } from "../composer-drafts.js";
 import { LinkWorkspaceProvider, useLinkItems, useOpenInTab } from "../copy-link-item.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
@@ -139,9 +141,10 @@ import { useTaskListCollections } from "../task-list-collections.js";
 import { agentActor } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
+import { askChiefComposer } from "../tasks/chief-composer.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useChiefOfStaff, useWorkspaceManagers } from "../tasks/workspace-managers.js";
 import { useToast } from "../toast.js";
 import { appStateQuery, selectFixtureStaged, useAppStateSlice } from "../use-app-state.js";
 import { keptKey, useKeptLeaving } from "../use-kept.js";
@@ -194,6 +197,9 @@ const AUTOMATIONS = "Automations";
 
 const NEW_AUTOMATION = "New automation";
 const CREATE_WITH_AGENT = CREATE_WITH_AGENT_WORDS.TITLE;
+
+/** What Create with an agent lays in the Chief of Staff's box for the member to finish, sending nothing. */
+const ASK_CHIEF_FOR_AUTOMATION = "Make me an automation that ";
 
 const UNREAD_LINE = "The automations could not be read.";
 
@@ -801,6 +807,24 @@ function AutomationsHead({
   const optionsAsk = useMenuAsk();
   const workspace = tasks.workspace;
   const openNew = () => door.open({ kind: AUTOMATIONS_PAGE.NEW });
+  const drafts = useDraftWriter();
+
+  const chief = useChiefOfStaff(workspace?.id, tasks.me, tasks.signedIn, tasks.agentsCarried).agent;
+
+  // Note that Create with an agent asks the reader's Chief of Staff, its box laid with the ask's opening words after any already written and focused, and sends nothing.
+  const askChief =
+    chief === undefined
+      ? undefined
+      : () => {
+          // Note that a second press leaves the words it already laid, so they are never doubled.
+          drafts.update({ kind: DRAFT_PLACE.AGENT, taskId: null, agentId: chief.id }, (was) =>
+            was.text.trimEnd().endsWith(ASK_CHIEF_FOR_AUTOMATION.trimEnd())
+              ? was
+              : { ...was, text: suggestedWords(was.text, ASK_CHIEF_FOR_AUTOMATION) },
+          );
+          tasks.placeLeave.arrive(() => tasks.agentView.onOpen(chief.id), askChiefComposer);
+        };
+
   const narrow = room === SHELL_ROOM.NARROW;
 
   const options =
@@ -835,8 +859,8 @@ function AutomationsHead({
                 {
                   label: CREATE_WITH_AGENT,
                   icon: <EntityGlyph kind={ENTITY_KIND.AGENT} />,
-                  disabled: workspace === undefined,
-                  onSelect: tasks.newTask.onOpenForAutomation,
+                  disabled: askChief === undefined,
+                  onSelect: () => askChief?.(),
                 },
               ],
               ...(ordering === undefined
@@ -864,9 +888,9 @@ function AutomationsHead({
       <Tooltip label={workspace === undefined ? NO_WORKSPACE_HINT : undefined}>
         <Button
           variant={BUTTON_VARIANT.PRIMARY}
-          disabled={workspace === undefined}
+          disabled={askChief === undefined}
           focusableWhenDisabled
-          onClick={tasks.newTask.onOpenForAutomation}
+          onClick={askChief}
         >
           {CREATE_WITH_AGENT}
         </Button>

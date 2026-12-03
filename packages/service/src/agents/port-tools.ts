@@ -1,22 +1,3 @@
-/**
- * port-tools.ts -- the tools a coding agent lists the ports listening in its own cloud sandbox by, and shares one by link, so it can hand the developer a preview.
- *
- * `list_ports` and `share_port` are doors over the one ports operation
- * (`agent-ports.ts`) that the hosted `agentPorts` procedures run too: each
- * reaches the agent's sandbox as the member the call acts for, by the
- * Terminal tab's rule, so a tool reaches no sandbox its member's own
- * controls would not. A coding agent's call names no agent and acts on its
- * own (`../tool-catalog/catalog.ts`), and the catalog offers both only to an
- * agent in a sandbox of ours. Sharing answers the agent's members-only
- * preview host, as the member's own Share does, replaces any port shared
- * before, and lives only while the sandbox runs; a `share_port` of null
- * closes it. The member MCP server's `list_agent_ports` and
- * `share_agent_port` run these same calls on an agent its input names, as
- * the admitted member (`../member-mcp/tools.ts`); its list reads the shared
- * link back beside the ports. Every answer is data the model reads, never a
- * credential.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { portShareRequestSchema } from "@repo/features/listening-ports-wire";
@@ -40,7 +21,6 @@ import {
 import { agentToolRejected } from "./agent-tools.js";
 import type { AgentSandbox } from "./terminal/agent-sandbox.js";
 
-/** Why a call changed nothing, in words the model can act on. */
 const PORT_TOOL_REFUSAL = {
   UNREADABLE_SHARE:
     `Not shared: give a port from ${FORWARD_PORT.MIN} to ${FORWARD_PORT.MAX}, as ` +
@@ -51,7 +31,6 @@ const PORT_TOOL_REFUSAL = {
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
 } as const;
 
-/** Each refusal of the ports operation in the words above; any other is the sandbox unavailable. */
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.SANDBOX_STOPPED, PORT_TOOL_REFUSAL.STOPPED],
   [HOSTED_API_ERROR.SANDBOX_SNAPSHOT_GONE, PORT_TOOL_REFUSAL.SNAPSHOT_GONE],
@@ -72,7 +51,6 @@ const SHARE_PORT_INPUT = Schema.Struct({
 
 const readShareAsked = Schema.decodeUnknownResult(SHARE_PORT_INPUT);
 
-/** The tools as every coding agent in a sandbox of ours is offered them: each its name, its words, and its input schema. */
 export const LIST_PORTS_TOOL = {
   name: AGENT_TOOL.LIST_PORTS,
   description:
@@ -92,13 +70,11 @@ export const SHARE_PORT_TOOL = {
   inputSchema: SHARE_PORT_INPUT,
 } as const;
 
-/** The agent whose sandbox a call reaches, by its id, and the member the call reaches it as. */
 export interface PortsReach {
   readonly userId: string;
   readonly agentId: string;
 }
 
-/** What a tool answers: the operation's answer as accepted, or its refusal in words. */
 function answered<A extends object>(
   operation: Effect.Effect<A, HostedRefusal, AgentSandbox | DatabaseServices | PageLinks>,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
@@ -112,14 +88,12 @@ function answered<A extends object>(
   );
 }
 
-/** One call of `list_ports`: the ports listened on in the agent's sandbox, and whether it runs. */
 export function runListPorts(
   reach: PortsReach,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
   return answered(listAgentPorts(reach.userId, reach.agentId));
 }
 
-/** One call of a member's `list_agent_ports`: the ports as `list_ports` answers them, and the port shared now with its link, so the link is read back. */
 export function runListPortsShared(
   reach: PortsReach,
 ): Effect.Effect<WireRecord, never, AgentSandbox | DatabaseServices | PageLinks> {
@@ -132,7 +106,6 @@ export function runListPortsShared(
   );
 }
 
-/** One call of `share_port`: the port shared by link, answering it with its link, or the share closed. */
 export function runSharePort(
   reach: PortsReach,
   input: UnparsedWireValue,

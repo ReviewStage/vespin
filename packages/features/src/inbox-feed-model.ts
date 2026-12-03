@@ -29,7 +29,7 @@ export const FEED_ENTRY = {
 
 export type FeedEntryKind = (typeof FEED_ENTRY)[keyof typeof FEED_ENTRY];
 
-export const FEED_NEED = {
+const FEED_NEED = {
   ASK: "ask",
   MENTION: "mention",
   REMINDER: "reminder",
@@ -50,7 +50,7 @@ const THREAD_ASK = {
   RESOLVED: "resolved",
 } as const;
 
-export type ThreadAskStanding =
+type ThreadAskStanding =
   | { readonly kind: typeof THREAD_ASK.NEEDS_YOU }
   | { readonly kind: typeof THREAD_ASK.WAITING_ON; readonly waitsOn: InboxPerson }
   | { readonly kind: typeof THREAD_ASK.ANSWERED }
@@ -225,7 +225,7 @@ function askWaitsOnReader(item: InboxRow, readerId: string | undefined, now: num
   return threadNeedsReader(item, readerId) && !putOff;
 }
 
-export function threadAskStanding(
+function threadAskStanding(
   items: readonly InboxRow[],
   readerId: string | undefined,
   now: number,
@@ -715,13 +715,6 @@ export function feedListed<Entry extends FeedStanding>(
   const listed = entries.filter((entry) => takes(entry) || kept.has(entry.key));
 
   return { held: listed.map((entry) => entry.key), entries: listed };
-}
-
-export function feedUnreads<Entry extends FeedStanding>(
-  entries: readonly Entry[],
-  held: readonly string[],
-): FeedListShown<Entry> {
-  return feedListed(entries, FEED_LIST.UNREAD, held);
 }
 
 export interface FeedEntryRead<Item extends InboxRow> {

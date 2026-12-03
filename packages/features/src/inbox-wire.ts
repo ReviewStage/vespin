@@ -104,8 +104,6 @@ export const INBOX_RESPONSE = {
   NONE: "none",
 } as const;
 
-type InboxResponseType = (typeof INBOX_RESPONSE)[keyof typeof INBOX_RESPONSE];
-
 export const INBOX_FIELD = {
   TEXT: "text",
   NUMBER: "number",
@@ -141,15 +139,6 @@ export const INBOX_REPLY = {
 } as const;
 
 export type InboxReplyKind = (typeof INBOX_REPLY)[keyof typeof INBOX_REPLY];
-
-const INBOX_REPLIES_OF = {
-  [INBOX_RESPONSE.CHOICE]: [INBOX_REPLY.CHOSE, INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.APPROVAL]: [INBOX_REPLY.APPROVED, INBOX_REPLY.DECLINED],
-  [INBOX_RESPONSE.TEXT]: [INBOX_REPLY.ANSWERED],
-  [INBOX_RESPONSE.TODO]: [INBOX_REPLY.DONE, INBOX_REPLY.NOT_DONE],
-  [INBOX_RESPONSE.FORM]: [INBOX_REPLY.SUBMITTED],
-  [INBOX_RESPONSE.NONE]: [INBOX_REPLY.ACKNOWLEDGED],
-} as const satisfies Record<InboxResponseType, readonly InboxReplyKind[]>;
 
 export const INBOX_ASK = {
   DECIDE: "decide",
@@ -443,7 +432,7 @@ const inboxResponseSchema = EffectSchema.Union([
   EffectSchema.Struct({ type: EffectSchema.Literal(INBOX_RESPONSE.NONE) }),
 ]);
 
-export type InboxResponse = typeof inboxResponseSchema.Type;
+type InboxResponse = typeof inboxResponseSchema.Type;
 
 export type InboxChoice = Extract<InboxResponse, { type: typeof INBOX_RESPONSE.CHOICE }>;
 
@@ -1218,28 +1207,6 @@ function ownWordsRefusal(words: string, files: AnswerFiles): string | undefined 
   return undefined;
 }
 
-export function inboxReplyRefusal(
-  response: InboxResponse,
-  reply: InboxReply,
-  files: AnswerFiles = [],
-): string | undefined {
-  const takes: readonly InboxReplyKind[] = INBOX_REPLIES_OF[response.type];
-
-  if (!takes.includes(reply.reply)) return "The item does not take that answer.";
-
-  if (reply.reply === INBOX_REPLY.CHOSE && response.type === INBOX_RESPONSE.CHOICE) {
-    return choiceRefusal(response, reply.choices);
-  }
-
-  if (reply.reply === INBOX_REPLY.SUBMITTED && response.type === INBOX_RESPONSE.FORM) {
-    return formRefusal(response, reply.values, saysAny(reply.note ?? "", files));
-  }
-
-  if (reply.reply === INBOX_REPLY.ANSWERED) return ownWordsRefusal(reply.note ?? "", files);
-
-  return undefined;
-}
-
 const NOT_TAKEN = "The ask does not take that answer.";
 
 function stepsRefusal(
@@ -1290,37 +1257,6 @@ export function inboxAnswersRefusal(
       }
 
       return answers.reply === INBOX_REPLY.ANSWERED ? ownWordsRefusal(words, files) : NOT_TAKEN;
-  }
-}
-
-export function inboxReplyAnswers(
-  asking: { readonly id: string; readonly ask: InboxAsk },
-  reply: InboxReply,
-): InboxAnswers | undefined {
-  const ask = asking.id;
-
-  switch (reply.reply) {
-    case INBOX_REPLY.CHOSE:
-      return reply.choices === undefined
-        ? { ask, reply: INBOX_REPLY.CHOSE }
-        : { ask, reply: INBOX_REPLY.CHOSE, choices: reply.choices };
-    case INBOX_REPLY.APPROVED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.APPROVE] };
-    case INBOX_REPLY.DECLINED:
-      return { ask, reply: INBOX_REPLY.CHOSE, choices: [INBOX_APPROVAL_OPTION.DECLINE] };
-    case INBOX_REPLY.DONE:
-      return asking.ask.type === INBOX_ASK.DO
-        ? { ask, reply: INBOX_REPLY.DONE, steps: asking.ask.steps.map((_step, index) => index) }
-        : { ask, reply: INBOX_REPLY.DONE };
-    case INBOX_REPLY.SUBMITTED:
-      return reply.values === undefined
-        ? { ask, reply: INBOX_REPLY.SUBMITTED }
-        : { ask, reply: INBOX_REPLY.SUBMITTED, values: reply.values };
-    case INBOX_REPLY.NOT_DONE:
-    case INBOX_REPLY.ANSWERED:
-      return { ask, reply: reply.reply };
-    case INBOX_REPLY.ACKNOWLEDGED:
-      return undefined;
   }
 }
 

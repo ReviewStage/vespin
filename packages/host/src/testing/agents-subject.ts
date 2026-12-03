@@ -18,6 +18,8 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
+  type ReplyButtonAnswerView,
+  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -107,6 +109,15 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+
+/** The parts a Manager chat's read answers: its messages, and the Inbox items asked on them with their threads and files. */
+const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
+
+type ChatPart = (typeof CHAT_PARTS)[number];
+
+/** No asks on a chat page, as the service answers a page whose messages carry none. */
+const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
+
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
 
@@ -283,10 +294,11 @@ function fakeService() {
       MEMORIES_PARTS,
     ),
     origin: polledLive(["origin"]),
-    managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
-      ["messages"],
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+      CHAT_PARTS,
+      noAsks,
     ),
-    managerChatOlder: polledLive(["messages"]),
+    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
       "messages",
@@ -344,6 +356,8 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
+  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
   let commandAddGate: Effect.Effect<void> = Effect.void;
@@ -764,8 +778,8 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    pressReplyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    replyButton: () => Effect.sync(() => buttonAnswer),
+    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1154,6 +1168,11 @@ function fakeService() {
       chatAnswer = answer;
       chatSendGate = gate;
     },
+    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
+      buttonAnswer = read;
+
+      if (press !== undefined) pressAnswer = press;
+    },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
     },
@@ -1437,12 +1456,16 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
+    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
+    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
     keptManagerThreads?: HeldKeptStore;
     readableOutside?: () => boolean;
     stalls?: LoopStallsSeam;
+    /** Whether the account's Settings writes are drawn at once (Instant surfaces); none waits on the service. */
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1455,6 +1478,15 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
@@ -1466,6 +1498,7 @@ export function subject(
 
     const composing = composeAgents({
       kernel,
+      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
@@ -1510,6 +1543,7 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
@@ -1551,6 +1585,8 @@ export function subject(
       call,
       focus,
       acts: { ...composer.acts, ...accountAsks.acts },
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,
@@ -1587,6 +1623,7 @@ export function subject(
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
+      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,
@@ -1626,6 +1663,7 @@ export function subject(
       memories: () => toldLive(LIVE_READ.MEMORIES),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
+      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.

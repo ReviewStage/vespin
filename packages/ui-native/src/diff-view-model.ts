@@ -4,7 +4,7 @@ import { DIFF_SIDE, type ReviewThread } from "@repo/features/agent-wire";
 import { DIFF_ROW, type DiffRowKind, patchHunks } from "@repo/features/diff-hunks";
 
 /** What a row of the drawn diff is, one letter each, as the view reads them: a hunk's header, a line of context, one added, one removed, or git's note on the line above it. */
-export const DRAWN_ROW = {
+const DRAWN_ROW = {
   HUNK: "h",
   CONTEXT: "c",
   ADDED: "a",
@@ -24,7 +24,7 @@ const ROW_LETTER = {
 } as const satisfies Record<DiffRowKind, DrawnRow>;
 
 /** The line number a row stands with where it stands on no side of it, which the view draws as an empty gutter. */
-export const NO_LINE = 0;
+const NO_LINE = 0;
 
 /** What stands between a thread row's title and its detail in its words, which the view draws as two lines. */
 const THREAD_PARTS = "\u001f";

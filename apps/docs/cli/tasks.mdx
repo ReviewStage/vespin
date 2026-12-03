@@ -48,7 +48,7 @@ vespin task view 42 --json
 
 ## vespin task create
 
-Create a task in this folder's repository, and with --prompt start an agent on it
+Create a task in this folder's repository, and with --start or --prompt start an agent on it
 
 ```sh
 vespin task create [flags] <title>
@@ -58,12 +58,16 @@ vespin task create [flags] <title>
 | --- | --- |
 | `title string` | The task's name |
 | `--repo, -R string` | The GitHub repository, owner/name (default: this folder's origin) |
-| `--prompt string` | Start an agent on the new task with this prompt, from a file or - for stdin |
+| `--file, -F string` | The description, as Markdown, from a file or - for stdin |
+| `--start` | Start an agent on the new task, handed its description; needs `-F` or `--prompt` |
+| `--prompt string` | Start an agent with this prompt in the description's place, from a file or - for stdin |
 
 ```sh
 # A new task, no agent
 vespin task create "Fix the login redirect"
 
+# A task with a description, and an agent working it
+vespin task create "Fix the login redirect" -F description.md --start
 
 # A task and an agent on a prompt from stdin
 echo "Fix the flaky test in auth.test.ts" | vespin task create "Flaky test" --prompt -
@@ -132,7 +136,7 @@ vespin task relate ACME-42 --blocked-by ACME-43
 
 ## vespin task delete
 
-Delete a task for good: its agents are stopped first, then it goes with its transcripts
+Delete a task for good: its agents are stopped first, then it goes with its description and transcripts
 
 ```sh
 vespin task delete [flags] <task>
@@ -290,7 +294,7 @@ vespin section delete "This week"
 
 ## vespin comment list
 
-Print the comment threads on one of a task's pages
+Print a task's comment threads, on its description or one of its pages
 
 ```sh
 vespin comment list [flags] <task>
@@ -303,8 +307,30 @@ vespin comment list [flags] <task>
 | `--status choice` | Which threads: open (default), resolved, or all (choices: open, resolved, all) |
 
 ```sh
+# The open threads on the description
+vespin comment list ACME-42
+
 # Every thread on a page
 vespin comment list ACME-42 --page <page-id> --status all
+```
+
+## vespin comment add
+
+Start a comment thread on words of a task's description
+
+```sh
+vespin comment add [flags] <task>
+```
+
+| Argument or flag | What it does |
+| --- | --- |
+| `task string` | The task, by its id, its number, or its key such as ACME-42 |
+| `--on string` | The words of the description the thread stands on, copied exactly, as much as stands there once |
+| `--file, -F string` | The comment, from a file or - for stdin |
+
+```sh
+# Comment on words of the description
+echo "Is this still true?" | vespin comment add ACME-42 --on "Ships Friday" -F -
 ```
 
 ## vespin comment reply

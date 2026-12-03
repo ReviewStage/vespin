@@ -356,7 +356,7 @@ export type TranscriptNotice =
     };
 
 /** Which piece of a row an item draws: its line, or what stands with it. */
-export const TRANSCRIPT_PIECE = {
+const TRANSCRIPT_PIECE = {
   LINE: "line",
   PAGE: "page",
   PULL_REQUEST: "pull-request",

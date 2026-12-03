@@ -3,31 +3,19 @@ import {
   type AgentMessagesAnswerView,
   type AgentTranscriptKey,
   type AgentTranscriptPage,
-  INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
 import {
   type AgentOlderAnswer,
   applyMessagesPage,
   type ListedAgent,
 } from "@repo/features/agent-wire";
-import type { InboxItem } from "@repo/features/inbox-wire";
-import { LIVE_READ } from "@repo/features/live-wire";
 import { agentStillWriting } from "@repo/features/task-agents-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
-import type {
-  AppHostRead,
-  AppInboxSlice,
-  AppInboxWaitingItem,
-  AppTranscript,
-  AppTranscriptRead,
-} from "@repo/host/app-state";
+import type { AppHostRead, AppTranscript, AppTranscriptRead } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldStanding } from "@repo/host/held-read";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
-import { createElement, type ReactElement } from "react";
-import type { AgentRoute } from "../agent-route.js";
 import type { PlaceLeave } from "../places/place-leave.js";
-import type { TaskRoute } from "../task-route.js";
 import type { RepositoryChooser } from "../tasks/repository-chip.js";
 import { MAIN_TAB, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
 import {
@@ -40,27 +28,14 @@ import {
   type TaskAgentsControl,
 } from "../tasks/use-agents.js";
 import { HISTORY_READ } from "../tasks/use-description-history.js";
-import {
-  NEW_TASK_UNSHOWN,
-  type NewTask,
-  type NewTaskShown,
-  NewTaskShownContext,
-} from "../tasks/use-new-task.js";
+import type { NewTask } from "../tasks/use-new-task.js";
 import { DRAWN_KINDS } from "../tasks/use-side-panel.js";
 import {
   type TasksControl,
   taskMoveMutation,
   type VersionHistoryControl,
 } from "../tasks/use-tasks-tab.js";
-import type { HomeRoute, RoutedViews, UnknownWorkspaceRoute } from "../workspace-routes.js";
-import {
-  handHostReads,
-  handState,
-  holdTranscripts,
-  stateWith,
-  type TranscriptsHeld,
-} from "./app-state.js";
-import { writeAppState } from "./copy-feedback.js";
+import { handHostReads, holdTranscripts, type TranscriptsHeld } from "./app-state.js";
 import { outboxed, unsendOutbox } from "./outbox.js";
 
 const ignore = () => undefined;
@@ -101,7 +76,7 @@ function pushedPage(page: ToldPage): AgentTranscriptPage & { readonly read?: App
  * of the last where it says one; a page that could not be read standing
  * beside what was held, and one the account does not reach in its place.
  */
-export function transcriptTold(pages: readonly ToldPage[]): AppHostRead<AppTranscript> {
+function transcriptTold(pages: readonly ToldPage[]): AppHostRead<AppTranscript> {
   let held: AppTranscript = { messages: [], pages: 0 };
 
   for (const page of pages.map(pushedPage)) {
@@ -260,10 +235,6 @@ export function tellingTranscripts(): TranscriptsTelling {
   };
 }
 
-export function waitingOf(item: InboxItem): AppInboxWaitingItem {
-  return { id: item.id, agentId: item.agentId, title: item.title, postedAt: item.postedAt };
-}
-
 /** A task whose version history is shut, its history still being read, no version chosen, every press ignored. */
 function versionHistoryControl(
   overrides: Partial<VersionHistoryControl> = {},
@@ -289,7 +260,7 @@ function versionHistoryControl(
 }
 
 /** A repository chip's chooser for no workspace in particular, whose list the host holds (`LIVE_READ.REPOSITORY_LISTS`). */
-export const NO_REPOSITORIES = {
+const NO_REPOSITORIES = {
   recent: [],
   openGitHub: ignore,
   pictures: true,
@@ -420,27 +391,8 @@ export function agentsControl(overrides: Partial<AgentsControl> = {}): AgentsCon
   };
 }
 
-/**
- * Hands the window main's document with its inbox read holding the slices
- * given, nothing in the rest, and the account's feed holding each task's
- * items given, none where none are; written into the test's Query client
- * too, so a case that draws synchronously finds them in its first frame.
- */
-export function handInbox(
-  inbox: Partial<AppInboxSlice>,
-  fed: Readonly<Record<string, readonly InboxItem[]>> = {},
-): void {
-  const patch = {
-    inbox: { ...stateWith({}, {}).inbox, ...inbox },
-    [LIVE_READ.INBOX_ITEMS]: { rows: { [INBOX_SCOPE_KIND.TASK]: fed } },
-  };
-
-  handState({}, patch);
-  writeAppState(stateWith({}, patch));
-}
-
 /** A leave guard no page asks through, so every way out goes at once. */
-export const NO_LEAVE_ASK: PlaceLeave = {
+const NO_LEAVE_ASK: PlaceLeave = {
   stand: () => () => undefined,
   pass: (leave) => leave(),
   arrive: (move, landed) => {
@@ -453,83 +405,18 @@ export const NO_LEAVE_ASK: PlaceLeave = {
   along: ignore,
 };
 
-/** The Board, a person's page, the Automations pages, and the Inbox standing nowhere, as a step's name and Copy link read them. */
-export const VIEWS_AWAY: RoutedViews = {
-  board: false,
-  person: { userId: undefined, name: undefined, workspace: undefined },
-  automations: undefined,
-  automationName: undefined,
-  inbox: { open: false, chosen: undefined, narrowed: undefined },
-  admin: undefined,
-  settings: undefined,
-};
-
-/** An agent's page's route standing nowhere, for a tasks tab drawn with no router to stand it. */
-export const AGENT_AWAY: AgentRoute = {
-  agentId: undefined,
-  workspace: undefined,
-  onOpen: ignore,
-};
-
-/** A workspace not there for the reader standing nowhere, for a tasks tab drawn with no router to stand it. */
-export const UNKNOWN_WORKSPACE_AWAY: UnknownWorkspaceRoute = {
-  workspace: undefined,
-  onOpen: ignore,
-};
-
-/** Home standing nowhere, for a tasks tab drawn with no router to stand it. */
-export const HOME_AWAY: HomeRoute = {
-  open: false,
-  standingIn: undefined,
-  onOpen: ignore,
-  onTurn: ignore,
-};
-
-/** No task's own place standing, for a tab drawn with no router: none opens. */
-export const TASK_AWAY: TaskRoute = {
-  at: undefined,
-  saved: undefined,
-  atNow: () => undefined,
-  savedNow: () => undefined,
-  workspaceNow: () => undefined,
-  onOpen: ignore,
-};
-
-/** No arrival counted, for a tab drawn with no router, whose window never moves. */
-export const NO_ARRIVALS = (): number => 0;
-
-/** A link read that always stands, for a tab drawn with no router, whose window never moves. */
-export const UNMOVED_LINK_READS = (): (() => boolean) => () => true;
-
-/** New task as the Tasks tab hands it, its dialog put away and every press ignored, but where `overrides` say otherwise. */
-export function newTaskControl(overrides: Partial<NewTask> = {}): NewTask {
+/** New task's reads as the Tasks tab hands them, listing nothing, but where `overrides` say otherwise. */
+function newTaskControl(overrides: Partial<NewTask> = {}): NewTask {
   return {
-    onOpen: ignore,
-    onOpenIn: ignore,
-    onOpenInSection: ignore,
-    onOpenRelated: ignore,
-    onOpenForAutomation: ignore,
     workspaces: [],
     workspaceId: undefined,
     repositoriesIn: () => NO_REPOSITORIES,
-    start: () => Promise.resolve(undefined),
     models: undefined,
     devices: undefined,
     modelsFailed: false,
     readModels: ignore,
-    onClose: ignore,
-    typedNames: new Map(),
-    onShowMention: ignore,
     ...overrides,
   };
-}
-
-/** `element` under New task's moving state as the window provides it (`NewTaskShownContext`): shown nowhere, but where `shown` says otherwise. */
-export function withNewTaskShown(
-  shown: Partial<NewTaskShown>,
-  element: ReactElement,
-): ReactElement {
-  return createElement(NewTaskShownContext, { value: { ...NEW_TASK_UNSHOWN, ...shown } }, element);
 }
 
 /** What a test sets of a Tasks tab, and the tasks and agents its window's task list holds (`tasks`, `listedAgents`), which the tab itself never carries. */
@@ -543,21 +430,6 @@ export type ListingTasksControl = TasksControl & {
   readonly listedTasks: readonly TaskSummary[];
   readonly listedAgents?: readonly ListedAgent[];
 };
-
-/** No task listed: what a tab built otherwise than by `tasksControl` lists. */
-const NO_LISTED: readonly TaskSummary[] = [];
-
-/** The tasks a test's tab lists (`tasksControl`'s `tasks`), carried along any copy spread from it; none for a tab built otherwise. */
-export function listedTasksOf(tasks: TasksControl): readonly TaskSummary[] {
-  return "listedTasks" in tasks && Array.isArray(tasks.listedTasks) ? tasks.listedTasks : NO_LISTED;
-}
-
-/** The agents a test's tab lists (`tasksControl`'s `listedAgents`), carried along any copy spread from it; none where it lists none. */
-export function listedAgentsOf(tasks: TasksControl): readonly ListedAgent[] | undefined {
-  return "listedAgents" in tasks && Array.isArray(tasks.listedAgents)
-    ? tasks.listedAgents
-    : undefined;
-}
 
 /** Where a list read or failed stands, as the host says of it (`taskListStanding`): one read is the service's. */
 function standingOf(read: boolean, failed: boolean): HeldStanding {

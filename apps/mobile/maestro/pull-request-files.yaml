@@ -71,8 +71,8 @@ env:
 - tapOn:
     text: "Close|Cancel"
     optional: true
-# Hide viewed in the ⋯ leaves out the file the member marked viewed on
-# GitHub (`docs/invitations.md`), and shows it again once unchecked.
+# Hide viewed in the ⋯ leaves out the files the member marked viewed on
+# GitHub (`docs/invitations.md` among them), and shows them again once unchecked.
 - runFlow: subflows/more.yaml
 - tapOn: "Hide viewed"
 - extendedWaitUntil:

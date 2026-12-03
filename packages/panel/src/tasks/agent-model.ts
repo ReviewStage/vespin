@@ -149,16 +149,6 @@ export function payerPlanOf(
       : undefined;
 }
 
-export function payerPlanName(
-  payer: AgentPayer | undefined,
-  subscriptions: readonly SubscriptionKeySummary[] | undefined,
-  subscriptionId: string | undefined,
-  next: boolean,
-  teammate = false,
-): string | undefined {
-  return planNameOf(payerPlanOf(payer, subscriptions, subscriptionId, next, teammate));
-}
-
 export function planNameOf(plan: SubscriptionKeySummary | undefined): string | undefined {
   return plan?.label ?? plan?.email;
 }
@@ -504,7 +494,6 @@ export function unrunnableChoice(
   return unrunnableModel(models, choice.model);
 }
 
-/** Why the model stored as `modelId` cannot run, as `unrunnableChoice` reads a choice's: what an agent already made runs on, as a Manager's chat asks of its Manager's. */
 export function unrunnableModel(
   models: readonly CatalogModel[],
   modelId: string,

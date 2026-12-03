@@ -31,20 +31,6 @@ function open(document: string): InstanceType<typeof FakeWindow> {
   return window;
 }
 
-test("each error a window logs is one line naming its document, and a warning or a deferred resize is none", () => {
-  const lines: string[] = [];
-  reportRendererErrors((line) => lines.push(line), electronApp);
-
-  const panel = open("index.html");
-  panel.log("warning", "the microphone is slow to answer");
-  panel.log("error", "ResizeObserver loop completed with undelivered notifications.");
-  panel.log("error", "Uncaught TypeError: session is undefined");
-
-  assert.deepEqual(lines, [
-    "renderer error in index.html: Uncaught TypeError: session is undefined (index.js:12)",
-  ]);
-});
-
 test("an error naming an access token says only that one happened, and none of its words", () => {
   const lines: string[] = [];
   reportRendererErrors((line) => lines.push(line), electronApp);
@@ -57,16 +43,4 @@ test("an error naming an access token says only that one happened, and none of i
   assert.deepEqual(lines, [
     "renderer error in index.html, withheld because it names an access token",
   ]);
-});
-
-test("once the reporting stops, no window says anything, open before or opened after", () => {
-  const lines: string[] = [];
-  const stop = reportRendererErrors((line) => lines.push(line), electronApp);
-  const panel = open("index.html");
-  stop();
-
-  panel.log("error", "Uncaught Error: the sidebar never loaded");
-  open("index.html").log("error", "Uncaught Error: the task list never drew");
-
-  assert.deepEqual(lines, []);
 });

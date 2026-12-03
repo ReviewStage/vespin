@@ -27,6 +27,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { postInboxThread } from "../../inbox/inbox-store.js";
 import { managerChatRead } from "./manager-chat.js";
 
 /**
@@ -137,6 +138,9 @@ const livePageOf = (reader: string, agentId: string, before?: number) =>
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_READ.rows)({
       messages: yield* runLive(statements.messages),
+      askItems: yield* runLive(statements.askItems),
+      askMessages: yield* runLive(statements.askMessages),
+      askFiles: yield* runLive(statements.askFiles),
     });
 
     return managerChatPageOf(rows);
@@ -209,7 +213,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         );
         assert.equal(older.before, undefined);
 
-        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [] });
+        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
   );
 
@@ -292,5 +296,30 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
 
       assert.deepEqual(kindsOn(yield* livePageOf(owner, agentId)), [["thumbsup", "fox_face"]]);
     }),
+  );
+  it.effect(
+    "answers the Inbox items the Manager asked on the page's messages beside them, each keyed by its message, to a teammate",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const teammate = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, teammate);
+        const agentId = yield* openManager(owner, workspace);
+        const asked = yield* say(owner, agentId, "Cut the release?");
+        yield* say(owner, agentId, "Or wait?");
+
+        yield* postInboxThread(
+          { userId: owner, taskId: null, agentId },
+          { key: asked.id, title: "Cut the release?", body: "Which one?" },
+        );
+
+        const page = yield* livePageOf(teammate, agentId);
+
+        assert.deepEqual(
+          page.asks?.map((item) => [item.key, item.title]),
+          [[asked.id, "Cut the release?"]],
+        );
+      }),
   );
 });

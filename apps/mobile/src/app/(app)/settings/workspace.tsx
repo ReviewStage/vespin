@@ -40,6 +40,7 @@ import {
   Screen,
   SettingsForm,
   useAsyncAction,
+  ValueRow,
   WORDS_KIND,
   WorkspaceRow,
 } from "@repo/ui-native";
@@ -296,19 +297,28 @@ function WorkspacePage({ workspace }: { readonly workspace: Workspace }) {
               {invitationsHeld.standing === HELD_STANDING.NEVER ? (
                 <LoadingRow words={readingWords("the invitations")} />
               ) : null}
-              {(invitations ?? []).map((invitation) => (
-                <PushRow
-                  key={invitation.id}
-                  label={invitation.email}
-                  goes={PUSH_ROW_GOES.PAGE}
-                  onPress={() =>
-                    router.push({
-                      pathname: SETTINGS_ROUTE.INVITATION,
-                      params: { invitation: invitation.id },
-                    })
-                  }
-                />
-              ))}
+              {(invitations ?? []).map((invitation) =>
+                // Note that an invitation drawn at once has no id or link of the service's yet, so it opens nothing until the service has made it.
+                invitation.sending === true ? (
+                  <ValueRow
+                    key={invitation.id}
+                    label={invitation.email}
+                    value={INVITATION_WORDS.INVITING}
+                  />
+                ) : (
+                  <PushRow
+                    key={invitation.id}
+                    label={invitation.email}
+                    goes={PUSH_ROW_GOES.PAGE}
+                    onPress={() =>
+                      router.push({
+                        pathname: SETTINGS_ROUTE.INVITATION,
+                        params: { invitation: invitation.id },
+                      })
+                    }
+                  />
+                ),
+              )}
             </ListSection>
           ) : null}
           {owner && !personal && heir !== undefined ? (

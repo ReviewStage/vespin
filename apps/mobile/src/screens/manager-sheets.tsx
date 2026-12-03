@@ -362,7 +362,10 @@ export function ManagerSettingsScreen() {
   const named = agent === undefined ? "" : agentName(agent);
   const typed = (name ?? named).trim();
 
+  // Note that the note is let go before the rename is sent, because closing waits on the focused field and a refusal landing meanwhile would go to a sheet about to close.
   const done = () => {
+    actions.leaving();
+
     if (typed !== "" && typed !== named) actions.rename(typed);
     leave();
   };

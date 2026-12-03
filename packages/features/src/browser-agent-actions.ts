@@ -327,7 +327,7 @@ const stopRecordingAction = Schema.Struct({
   caption: Schema.optionalKey(recordingCaptionSchema),
 });
 
-export const browserAgentActionSchema = Schema.Union([
+const browserAgentActionSchema = Schema.Union([
   listAction,
   openAction,
   navigateAction,

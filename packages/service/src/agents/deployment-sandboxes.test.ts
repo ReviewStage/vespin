@@ -5,15 +5,6 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect, Exit } from "effect";
 import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
 
-/**
- * A Preview's sandboxes beside production's in one provider, as Vercel keeps
- * both deployments' in one project: a Preview whose copied store names the
- * sandbox production's runner is at work in never finds it, touches it,
- * writes its firewall, or stops it, and what the Preview opens under the same
- * name is a sandbox of its own, which production's list never finds.
- * Synthetic names and hosts throughout.
- */
-
 const NAME = "agent-sandbox-fixture";
 const SESSION_TAG = "session";
 const SESSION = "claude-code-fixture";

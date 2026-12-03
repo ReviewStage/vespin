@@ -43,30 +43,6 @@ import { confirmFailure } from "../failure-report.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { TILE_SIZE, WorkspaceTile } from "./workspace-tile.js";
 
-/**
- * move-task-dialog.tsx -- Move to workspace, from a task's ⋯: the account's other workspaces to move the task to, and what the move does.
- *
- * The menu offers it on a task the reader started, while the account is in
- * another workspace, because the service lets only a task's owner move it.
- * Where the list does not say who started a task (a service before it), or
- * the window does not know who is signed in, it is offered all the same,
- * and the service's refusal says the rest.
- *
- * The dialog lists every other workspace with its tile, its name, and who
- * shares it. One whose GitHub cannot reach the task's repository is listed
- * disabled, saying why, because the service refuses that move as it would a
- * change of repository; a task with no repository can go anywhere. The
- * first that can take it is chosen. Under the list it says what the move
- * does for the one chosen: who in the task's workspace loses it, who in the
- * other gains it, and that its agents go with it. The dialog is the move's
- * confirmation, so its act is the move itself, at the foot of a `Dialog` that
- * picks a destination rather than a `ConfirmDialog`, which only asks yes or
- * no. The question goes with its task and its surface (`@repo/ui`'s
- * `useConfirmDialog`), a move landed puts it away, and a refused one keeps it up saying so under the
- * list, the toast the move would raise held back in its favor.
- */
-
-/** A line of what the move does, each workspace it names kept masked in a screen recording. */
 function MoveLine({ parts }: { parts: readonly MovePart[] }): React.JSX.Element {
   return (
     <>
@@ -81,7 +57,6 @@ function MoveLine({ parts }: { parts: readonly MovePart[] }): React.JSX.Element 
   );
 }
 
-/** The workspaces as a radio group: a tile, a name, and a line each, the chosen one checked and the keyboard's one stop. */
 function WorkspaceChoices({
   workspaces,
   personalId,
@@ -92,12 +67,10 @@ function WorkspaceChoices({
   onChoose,
 }: {
   workspaces: readonly Workspace[];
-  /** The account's own first workspace, which a row calls personal while no one else is in it. */
   personalId: string | undefined;
   repository: string | null;
   chosen: Workspace | undefined;
   disabled: boolean;
-  /** The chosen row, which takes focus as the dialog opens. */
   first: React.RefObject<HTMLButtonElement | null>;
   onChoose: (workspaceId: string) => void;
 }): React.JSX.Element {
@@ -130,7 +103,6 @@ function WorkspaceChoices({
   );
 }
 
-/** The dialog over the window while the move is asked, running, or refused, and through its fade as it goes. */
 function MoveTaskCard({
   open,
   confirm,
@@ -141,7 +113,6 @@ function MoveTaskCard({
   chosen,
   onChoose,
 }: {
-  /** Whether the move is asked, running, or refused; falling, the card fades out. */
   open: boolean;
   confirm: DialogConfirm;
   task: TaskSummary;
@@ -196,7 +167,6 @@ function MoveTaskCard({
             first={first}
             onChoose={onChoose}
           />
-          {/* Note that where no workspace can take the task the dialog says why, rather than leave its disabled rows and its disabled Move to explain themselves; the line is masked whole, as each row's detail is. */}
           {chosen === undefined ? (
             task.repository === null ? null : (
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
@@ -227,13 +197,6 @@ function MoveTaskCard({
   );
 }
 
-/**
- * The workspace a task's repository belongs to, where the reader may move
- * the task there: a task they own, its own workspace's GitHub
- * not reaching its repository and another of the account's reaching it
- * (`strandedTaskHome`). None for any other task. The task's banner
- * (`stranded-task-banner.tsx`) and its card read it.
- */
 export function strandedHome(
   tasks: Pick<TasksControl, "me" | "workspaces">,
   task: TaskSummary,
@@ -243,15 +206,11 @@ export function strandedHome(
   return strandedTaskHome(task, tasks.workspaces);
 }
 
-/** One task's Move to workspace as a door holds it. */
 interface MoveTaskDoor {
-  /** The menu item's press; absent where the menu does not offer the move. */
   ask: (() => void) | undefined;
-  /** The dialog to draw beside the menu, which stands while the move is asked, running, or refused. */
   dialog: React.JSX.Element | null;
 }
 
-/** One task's Move to workspace, held for whichever door offers its menu. */
 export function useMoveTaskDialog(
   tasks: Pick<TasksControl, "shown" | "me" | "workspaces" | "moveTask">,
   task: TaskSummary | undefined,

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { agyInstallScript, agyPath } from "@repo/agent-runner/agy-install";
-import { AGENT_USER, AGY_PIN } from "@repo/agent-runner/pins";
+import { AGENT_USER, AGY_FOLDER, AGY_PIN } from "@repo/agent-runner/pins";
 import {
   beginGeminiPlanLogin,
   dropGeminiPlanLogin,
@@ -13,7 +13,7 @@ import {
   settleGeminiPlanLogin,
   withGeminiPlanLoginLocked,
 } from "@repo/database/models/gemini-plan-login-store";
-import { type KeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
+import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import {
   GEMINI_PLAN_LOGIN,
@@ -24,8 +24,9 @@ import {
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { Sandbox } from "@repo/sandbox";
-import { Data, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
+import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { afterResponse } from "../http/after-response.js";
+import { sealGeminiPlan } from "./gemini-plan-credential.js";
 
 const LOGIN_LIFETIME = Duration.minutes(10);
 
@@ -41,11 +42,11 @@ const SANDBOX_TAG = { PURPOSE: "purpose", GEMINI_PLAN_LOGIN: "gemini-plan-login"
 
 const AGY_HOME = `/home/${AGENT_USER}`;
 
-const AGY_STATE = `${AGY_HOME}/.gemini/antigravity-cli`;
+const AGY_STATE = `${AGY_HOME}/${AGY_FOLDER.IN_HOME}`;
 
 const AGY_FILES = {
-  TOKEN: `${AGY_STATE}/antigravity-oauth-token`,
-  AUTH_STATE: `${AGY_STATE}/cache/acp-auth-state.json`,
+  TOKEN: `${AGY_STATE}/${AGY_PIN.LOGIN_FILES.TOKEN}`,
+  AUTH_STATE: `${AGY_STATE}/${AGY_PIN.LOGIN_FILES.AUTH_STATE}`,
 } as const;
 
 const LOGIN_OUTPUT = `${AGY_HOME}/agy-login.out`;
@@ -61,15 +62,6 @@ const LOGIN_ENV = {
   AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
   AGY_CLI_DISABLE_AUTO_UPDATE: "1",
 } as const;
-
-const SealedPlanJson = Schema.fromJsonString(
-  Schema.Struct({
-    version: Schema.Literal(1),
-    agyVersion: Schema.String,
-    token: Schema.String,
-    authState: Schema.optionalKey(Schema.String),
-  }),
-);
 
 const GEMINI_PLAN_HINT = "Google AI";
 
@@ -198,22 +190,7 @@ const signInKept = (
     if (token === undefined) return false;
     const authState = fileOf(authStateLine);
 
-    const json = Schema.encodeSync(SealedPlanJson)({
-      version: 1,
-      agyVersion: AGY_PIN.VERSION,
-      token,
-      ...(authState === undefined ? undefined : { authState }),
-    });
-
-    const sealed = sealProviderKey(
-      ring,
-      {
-        userId: owner.userId,
-        provider: PROVIDER_KEY_PROVIDER.GOOGLE,
-        kind: PROVIDER_KEY_KIND.GEMINI_PLAN,
-      },
-      Redacted.make(json),
-    );
+    const sealed = sealGeminiPlan(ring, owner.userId, { token, authState }, AGY_PIN.VERSION);
 
     yield* saveProviderKey(
       owner.userId,
@@ -289,6 +266,13 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
 
       if (Option.isSome(printed) && (yield* signInKept(owner, row, ring, printed.value, now))) {
         return yield* settle(GEMINI_PLAN_LOGIN.CONNECTED);
+      }
+
+      // Note that agy signed in and exited, so a missing token means the pin's LOGIN_FILES no longer name what it writes.
+      if (Option.isSome(printed) && Option.isSome(exit) && exit.value === 0) {
+        yield* Effect.logError(`agy wrote no login file at ${AGY_FILES.TOKEN}`);
+
+        return yield* settle(GEMINI_PLAN_LOGIN.REFUSED);
       }
 
       const waited = now.getTime() - row.codeSentAt.getTime() >= Duration.toMillis(SIGN_IN_WAIT);
