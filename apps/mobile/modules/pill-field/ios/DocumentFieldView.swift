@@ -791,11 +791,23 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate, UIGestureRecognizer
     revealCaret()
   }
 
-  /// The character a press at `point` landed on, where it landed on one rather than beside the words.
+  /// The character a press at `point` landed on, where it landed on one rather than beside the words. Note that an attachment drawn by a view of its own, a chip or a picture, answers no character range for a point on it, so the press fell beside it and took the keyboard (run 47116532665, pull-request's #128 chip and markdown's picture); the characters either side of the closest position are tried by their own frames.
   private func pressedCharacter(_ point: CGPoint) -> Int? {
-    guard let range = textView.characterRange(at: point) else { return nil }
-    let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
-    return at < textView.textStorage.length ? at : nil
+    let length = textView.textStorage.length
+    if let range = textView.characterRange(at: point) {
+      let at = textView.offset(from: textView.beginningOfDocument, to: range.start)
+      if at < length { return at }
+    }
+    guard let near = textView.closestPosition(to: point) else { return nil }
+    let base = textView.offset(from: textView.beginningOfDocument, to: near)
+    for at in [base, base - 1] where at >= 0 && at < length {
+      guard let start = textView.position(from: textView.beginningOfDocument, offset: at),
+        let end = textView.position(from: start, offset: 1),
+        let range = textView.textRange(from: start, to: end)
+      else { continue }
+      if textView.firstRect(for: range).contains(point) { return at }
+    }
+    return nil
   }
 
   /// Opens what the character at `at` is, told to JavaScript: a link's address or a mention's, which it opens as a link the app reads, or a picture's or a file's, which it opens in the app's viewer or in Quick Look, as the read rows' picture and file chip open. Answers whether it opened anything.
