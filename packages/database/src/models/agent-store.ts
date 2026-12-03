@@ -37,7 +37,14 @@ import {
 import { type ManagerFace, managerFaceSchema } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { type TaskStatus, taskStatusSchema } from "@repo/features/task-wire";
-import { TURN_OPEN, TURN_STATUS, TURN_TERMINAL, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  isUuid,
+  TURN_OPEN,
+  TURN_STATUS,
+  TURN_TERMINAL,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -1447,9 +1454,6 @@ const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
   (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
     runtime !== CONVERSATION_RUNTIME.RETIRED,
 );
-
-/** A sandbox's agent id as its tag spells it, before a query takes it as a `uuid`. */
-const AGENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /**
  * The conversation of the agent under this id, where it stands undeleted on a
@@ -4092,7 +4096,7 @@ function readNativeRunStandings(
   agentIds: readonly string[],
 ): AgentStoreEffect<ReadonlyMap<string, NativeRunStanding>> {
   return Effect.gen(function* () {
-    const ids = agentIds.filter((agentId) => AGENT_ID_PATTERN.test(agentId));
+    const ids = agentIds.filter(isUuid);
 
     if (ids.length === 0) return new Map();
     const found = yield* findNativeAgentConversations({ agentIds: ids });

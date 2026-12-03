@@ -37,6 +37,7 @@ import {
 } from "@repo/features/integration-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { isLowercaseUuid } from "@repo/wire";
 import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import {
   HttpClient,
@@ -69,9 +70,6 @@ const INSTALLED_QUERY = {
   INSTALLATION_ID: "installationId",
   STATE: "state",
 } as const;
-
-/** Sentry's installation ids are UUIDs. */
-const INSTALLATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /** A grant code as Sentry spells one: a short run of hex, bounded so nothing long is sent on. */
 const GRANT_CODE = /^[A-Za-z0-9_-]{1,128}$/u;
@@ -210,7 +208,7 @@ const installedLanding = Effect.fn("web/sentryInstalledLanding")(function* (
     code === null ||
     !GRANT_CODE.test(code) ||
     installationId === null ||
-    !INSTALLATION_ID.test(installationId)
+    !isLowercaseUuid(installationId)
   ) {
     return INTEGRATION_LANDING_STATUS.NOT_COMPLETED;
   }

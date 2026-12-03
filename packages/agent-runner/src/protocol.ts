@@ -4,7 +4,7 @@ import type {
   SessionCronSummary,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { SDKMessage as CursorSdkMessage, ModelCallCompletedUpdate } from "@cursor/sdk";
-import type { WireValue } from "@repo/wire";
+import { UUID_PATTERN, type WireValue } from "@repo/wire";
 import type { GoalNotice } from "@repo/wire/ui-messages";
 import { Option, Predicate, Schema } from "effect";
 import type { ServerNotification } from "./codex-protocol/index.js";
@@ -491,9 +491,7 @@ export const ContentBlockSchema = Schema.Union([TextBlockSchema, ImageBlockSchem
 
 export type ContentBlock = typeof ContentBlockSchema.Type;
 
-const UuidSchema = Schema.String.check(
-  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
-);
+const UuidSchema = Schema.String.check(Schema.isPattern(UUID_PATTERN));
 
 const MessageLineSchema = Schema.Struct({
   type: Schema.Literal(INPUT_LINE.MESSAGE),

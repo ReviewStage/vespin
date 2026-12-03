@@ -1,3 +1,5 @@
+import { isUuid, UUID_HEX_SOURCE } from "@repo/wire";
+
 export const GITHUB_IMAGE_SOURCE = {
   ASSET: "asset",
   PUBLIC: "public",
@@ -61,9 +63,7 @@ const BLOB_SEGMENT = "blob";
 
 const RAW_QUERY = "raw";
 
-const ASSET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-const SIGNED_FILE = /^\d+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.\w+$/iu;
+const SIGNED_FILE = new RegExp(`^\\d+-(${UUID_HEX_SOURCE})\\.\\w+$`, "iu");
 
 const SECURE = "https:";
 
@@ -83,7 +83,7 @@ function assetIdOf(url: URL): string | undefined {
       ? githubAssetId(segments)
       : SIGNED_FILE.exec(segments.at(-1) ?? "")?.[1];
 
-  return id !== undefined && ASSET_ID.test(id) ? id.toLowerCase() : undefined;
+  return id !== undefined && isUuid(id) ? id.toLowerCase() : undefined;
 }
 
 function decodedSegment(segment: string): string | undefined {
