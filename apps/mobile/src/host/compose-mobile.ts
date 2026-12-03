@@ -8,6 +8,7 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import type { OpenTerminalSocket } from "@repo/features/relay-socket";
 import type { TokenVault } from "@repo/host";
 import {
+  DrawsGaps,
   GateWatch,
   runModeFor,
   ServiceCallWatch,
@@ -216,6 +217,7 @@ function seamLayers(options: MobileHostOptions) {
       ? Layer.empty
       : Layer.succeed(LocalDatabaseDriver, device.localDatabaseDriver),
     Layer.succeed(PlatformScreensInProcess, true),
+    Layer.succeed(DrawsGaps, true),
   );
 }
 
