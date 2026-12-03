@@ -274,9 +274,8 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
 
         // Note that a page laid below the window says only of the items older than those it held, since it answers none above its cursor.
         if (below !== undefined && laid !== undefined) {
-          const ceiling = Math.min(...below.rows.map(movedAt));
-          const unverified = reconciledBelow(held.unverified, page, ceiling, movedAt);
-          const apart = reconciledBelow(held.apart, page, ceiling, movedAt);
+          const unverified = reconciledBelow(held.unverified, page, below.rows, movedAt);
+          const apart = reconciledBelow(held.apart, page, below.rows, movedAt);
           held.window = laid;
           held.unverified = unverified.unverified;
           held.apart = apart.unverified;

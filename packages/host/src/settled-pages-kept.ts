@@ -177,12 +177,12 @@ export function settledPagesKeep(
   const reconcile = (
     held: Holding,
     page: LogPage<SettledTask, SettledPageCursor>,
-    ceiling: number,
+    above: readonly SettledTask[],
     gone: (taskIds: readonly string[]) => Effect.Effect<void>,
   ): Effect.Effect<void> =>
     Effect.suspend(() => {
-      const unverified = reconciledBelow(held.unverified, page, ceiling, finishedAt);
-      const apart = reconciledBelow(held.apart, page, ceiling, finishedAt);
+      const unverified = reconciledBelow(held.unverified, page, above, finishedAt);
+      const apart = reconciledBelow(held.apart, page, above, finishedAt);
       held.unverified = unverified.unverified;
       held.apart = apart.unverified;
 
@@ -243,7 +243,7 @@ export function settledPagesKeep(
 
         if (below !== undefined && laid !== undefined) {
           held.window = laid;
-          yield* reconcile(held, page, Math.min(...below.rows.map(finishedAt)), io.gone);
+          yield* reconcile(held, page, below.rows, io.gone);
         }
 
         yield* keepNow(workspaceId, held);

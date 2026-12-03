@@ -36,7 +36,7 @@ import {
 /** The most pages a kept run is read again by before its list pages on past what they reached, beyond the pages it began with. */
 const SPAN_PAGES_BEYOND = 1;
 
-/** When a row last moved, as its list orders it, newest first: an Inbox item's last update, a task's finish. */
+/** When a row last moved, as its list orders it, newest first, its id breaking a tie: an Inbox item's last update, a task's finish. */
 export type RowTime<Row> = (row: Row) => number;
 
 /** The rows a launch before drew that a fresh read now says of: those gone from it, and those it has not yet reached, still to be said of. */
@@ -73,57 +73,80 @@ export function withPageRead<Row extends LogRow, Cursor>(
 }
 
 /**
+ * How `one` stands against `other` in a settled list's order, newest first:
+ * above it where positive. Note that the service orders by when each row
+ * last moved, then by its id, both newest first, so two rows that moved in
+ * one millisecond are told apart as it tells them; an Inbox item's instant
+ * the service keeps finer than the millisecond it answers, which only rows
+ * written in one transaction share, and those it orders by id too.
+ */
+function standing<Row extends LogRow>(one: Row, other: Row, timeOf: RowTime<Row>): number {
+  const moved = timeOf(one) - timeOf(other);
+
+  if (moved !== 0) return moved;
+
+  return one.id < other.id ? -1 : one.id > other.id ? 1 : 0;
+}
+
+/** The oldest of `rows` in their list's order; none of none. */
+function oldestOf<Row extends LogRow>(rows: readonly Row[], timeOf: RowTime<Row>): Row | undefined {
+  return rows.reduce<Row | undefined>(
+    (oldest, row) => (oldest === undefined || standing(row, oldest, timeOf) < 0 ? row : oldest),
+    undefined,
+  );
+}
+
+/**
  * What `window`, read fresh, says of `drawn`, rows a launch before kept:
  * each it holds is the service's again; each it does not hold is gone where
- * `window` reaches past when it last moved, as `timeOf` read it as kept,
- * since the fresh pages answer every row that still stands newer than the
- * oldest they hold, or every row at all once they reach the list's end; and
- * each older than that stays unverified until a page below reaches it.
- * Note that a row is judged by when it moved as kept, never by where it was
- * drawn, so one that moved since, as a task finished again, still stands
- * among the fresh rows, and its old neighbors are not taken for gone; and
- * that a row as old as the fresh rows' oldest stays unverified, since the
- * service breaks such a tie by more than the time a row carries.
+ * `window` reaches past its place, as `timeOf` read it as kept, since the
+ * fresh pages answer every row that still stands above the oldest they hold,
+ * or every row at all once they reach the list's end; and each below that
+ * stays unverified until a page below reaches it. Note that a row is judged
+ * by its place as kept, never by where it was drawn, so one that moved
+ * since, as a task finished again, still stands among the fresh rows, and its
+ * old neighbors are not taken for gone.
  */
 function reconciled<Row extends LogRow, Cursor>(
   drawn: readonly Row[],
   window: LogWindow<Row, Cursor>,
   timeOf: RowTime<Row>,
 ): Reconciled<Row> {
-  return reconciledWithin(drawn, window, Number.POSITIVE_INFINITY, timeOf);
+  return reconciledWithin(drawn, window, undefined, timeOf);
 }
 
 /**
- * What `page`, read below `ceiling`, the time the oldest row held before it
- * last moved, says of `drawn`: as `reconciled` says, but only of the rows
- * older than `ceiling`, since a page read below a cursor answers no row
- * above it; those as new or newer stay as they stood.
+ * What `page`, read below the cursor the rows `above` ended at, says of
+ * `drawn`: as `reconciled` says, but only of the rows below the oldest of
+ * `above`, since a page read below a cursor answers no row above it; those
+ * at or above it stay as they stood.
  */
 export function reconciledBelow<Row extends LogRow, Cursor>(
   drawn: readonly Row[],
   page: LogPage<Row, Cursor>,
-  ceiling: number,
+  above: readonly Row[],
   timeOf: RowTime<Row>,
 ): Reconciled<Row> {
-  return reconciledWithin(drawn, page, ceiling, timeOf);
+  return reconciledWithin(drawn, page, oldestOf(above, timeOf), timeOf);
 }
 
-/** What `read` says of `drawn` among the rows that moved before `ceiling`: each of them it does not hold is gone where newer than the oldest it holds, or at all where it reached the list's end; the rest stay unverified. */
+/** What `read` says of `drawn` among the rows below `ceiling`, all where none is named: each of them it does not hold is gone where above the oldest it holds, or at all where it reached the list's end; the rest stay unverified. */
 function reconciledWithin<Row extends LogRow, Cursor>(
   drawn: readonly Row[],
   read: LogPage<Row, Cursor>,
-  ceiling: number,
+  ceiling: Row | undefined,
   timeOf: RowTime<Row>,
 ): Reconciled<Row> {
   const fresh = new Set(read.rows.map((row) => row.id));
-
-  const floor =
-    read.before === undefined
-      ? Number.NEGATIVE_INFINITY
-      : Math.min(...read.rows.map((row) => timeOf(row)));
-
+  const floor = oldestOf(read.rows, timeOf);
   const left = drawn.filter((row) => !fresh.has(row.id));
-  const within = (row: Row) => timeOf(row) > floor && timeOf(row) < ceiling;
+
+  // Note that a read holding no row says of none unless it reached the list's end.
+  const aboveFloor = (row: Row) =>
+    read.before === undefined || (floor !== undefined && standing(row, floor, timeOf) > 0);
+
+  const within = (row: Row) =>
+    aboveFloor(row) && (ceiling === undefined || standing(row, ceiling, timeOf) < 0);
 
   return {
     gone: left.flatMap((row) => (within(row) ? [row.id] : [])),
@@ -134,7 +157,7 @@ function reconciledWithin<Row extends LogRow, Cursor>(
 /**
  * `stood`'s span read again fresh through `read`, from its newest page
  * down, each page below the cursor the fresh page before it named, until a
- * page reaches when the oldest of the rows `drawn` last moved, or the list's
+ * page reaches the place of the oldest of the rows `drawn`, or the list's
  * end, or as many pages as `stood` held and one more were read; none where a
  * page was not answered. What it says of `drawn`, the rows the windows draw
  * of it, `stood`'s and those a launch before kept still unverified, is
@@ -147,7 +170,7 @@ export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
   timeOf: RowTime<Row>,
 ): Effect.Effect<SpanRead<Row, Cursor> | undefined, E, R> {
   return Effect.gen(function* () {
-    const oldest = Math.min(...drawn.map((row) => timeOf(row)));
+    const oldest = oldestOf(drawn, timeOf);
     // Note that an older page's start is the row the page above it began at, so the pages held are one more than their starts.
     const most = (stood.starts?.length ?? 0) + 1 + SPAN_PAGES_BEYOND;
     let window: LogWindow<Row, Cursor> | undefined;
@@ -159,7 +182,11 @@ export function spanReadAgain<Row extends LogRow, Cursor, E, R>(
 
       if (page === undefined) return undefined;
       window = withPageRead(window, before, page) ?? window;
-      reached = page.before === undefined || page.rows.some((row) => timeOf(row) <= oldest);
+
+      reached =
+        page.before === undefined ||
+        oldest === undefined ||
+        page.rows.some((row) => standing(row, oldest, timeOf) <= 0);
     }
 
     if (window === undefined) return undefined;
