@@ -4,7 +4,6 @@ import { githubHoldsWords, repositoryOwners } from "@repo/features/github-holds-
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { readFailedWords, readingWords } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
-import { GITHUB_PURPOSE } from "@repo/settings";
 import {
   type ConnectionLine,
   ConnectionRow,
@@ -78,15 +77,17 @@ export function useGitHubConnection(workspaceId: string): GitHubConnection {
 
 /**
  * The lines under GitHub's row: the accounts it reaches and how many
- * repositories, as the panel's row says them, or reaching none, what
- * agents do there; then why the last install did not open.
+ * repositories, as the panel's row says them, or nothing while it reaches
+ * none; then why the last install did not open.
  */
 export function githubLines(
   listed: readonly string[],
   refusal: string | undefined,
 ): readonly ConnectionLine[] {
+  const holds = githubHoldsWords(repositoryOwners(listed), listed.length);
+
   return [
-    { text: githubHoldsWords(repositoryOwners(listed), listed.length) ?? GITHUB_PURPOSE },
+    ...(holds === undefined ? [] : [{ text: holds }]),
     ...(refusal === undefined ? [] : [{ text: refusal, problem: true }]),
   ];
 }
@@ -95,7 +96,7 @@ export function githubLines(
  * GitHub's group of Settings › Workspace for `workspaceId`: GitHub's row
  * alone, as iOS Settings stands an account, saying while its repositories
  * are read, or that the read failed, then the accounts and repositories it
- * reaches or what agents do there; one press ending in the chevron that
+ * reaches; one press ending in the chevron that
  * opens GitHub's own page, where Try again and the install stand.
  */
 function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
@@ -127,7 +128,7 @@ function GitHubPageRow({ workspaceId }: { readonly workspaceId: string }) {
  * (`GitHubPageRow`). In setup, while its repositories are read, a line
  * saying so, and Try again where the read failed; then GitHub's row,
  * saying the accounts and repositories it reaches with Add repositories at
- * its end, or, reaching none, what agents do there with Install on GitHub.
+ * its end, or, reaching none, Install on GitHub.
  * The member's own token stays the desktop's, as the panel's second route.
  */
 export function GitHubSection({

@@ -128,7 +128,7 @@ export function harnessesDrawn(drawn: HarnessesDrawn): readonly CredentialProvid
 export const CREDENTIAL_WORDS = {
   READ_FAILED: "Your keys could not be read.",
   SIGNED_OUT: SIGNED_OUT_WORDS,
-  ADD: "Add plan or key",
+  ADD: "Add",
   REFRESH_USAGE: "Refresh usage",
   REFRESHING_USAGE: "Refreshing usage…",
   USAGE_REFRESHED: "Usage refreshed",
