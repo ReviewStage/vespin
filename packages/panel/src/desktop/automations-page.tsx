@@ -30,6 +30,7 @@ import {
 } from "@repo/features/automation-wire";
 import {
   AUTOMATION_FINISHED,
+  AUTOMATION_PHONE_WORDS,
   AUTOMATION_SUGGESTION_WORDS,
   automationOwnerName,
   READING_AUTOMATIONS,
