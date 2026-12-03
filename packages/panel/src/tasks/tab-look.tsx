@@ -21,7 +21,6 @@ import {
   HarnessMark,
   PlusIcon,
   TaskStatusMark,
-  type WorkingMarkMotion,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -113,8 +112,6 @@ export type TabSubject =
       /** Its tab's label (`agentName`), or what a pin last called it; the word for an agent where none is known. */
       readonly name: string | undefined;
       readonly agent: AgentStanding | undefined;
-      /** Whether its working mark asks for the window's one lap, as the shown page's chosen tab does; still unless named. */
-      readonly motion?: WorkingMarkMotion | undefined;
     }
   | {
       readonly kind: typeof TAB_KIND.SUBAGENT;
@@ -235,14 +232,7 @@ export function SubagentMark({ model }: { model: string | undefined }) {
  * harness, so a row naming it keeps the glyph's column. A Manager wears its
  * face instead (`ManagerGlyph`), wherever its tab, its title, or a row names it.
  */
-export function AgentGlyph({
-  agent,
-  motion,
-}: {
-  agent: AgentStanding | undefined;
-  /** Whether its working mark asks for the window's one lap; still unless named. */
-  motion?: WorkingMarkMotion | undefined;
-}) {
+export function AgentGlyph({ agent }: { agent: AgentStanding | undefined }) {
   // A Manager wears its face wherever its glyph stands, as its sidebar row does.
   if (agent?.face !== undefined) {
     return <ManagerGlyph face={agent.face} status={agent.status} />;
@@ -251,7 +241,7 @@ export function AgentGlyph({
   const provider = agent === undefined ? undefined : providerOf(agent.model);
   const state = agent?.status === undefined ? GLYPH_STATE.REST : agentGlyphState(agent.status);
 
-  return <StateGlyph glyph={<AgentMark provider={provider} />} state={state} motion={motion} />;
+  return <StateGlyph glyph={<AgentMark provider={provider} />} state={state} />;
 }
 
 /**
@@ -346,7 +336,7 @@ export function tabLook(subject: TabSubject): KindLook {
       return { icon: <DocumentIcon />, label: TAB_WORDS.OVERVIEW };
     case TAB_KIND.AGENT:
       return {
-        icon: <AgentGlyph agent={subject.agent} motion={subject.motion} />,
+        icon: <AgentGlyph agent={subject.agent} />,
         label: subject.name ?? TAB_WORDS.AGENT,
       };
     case TAB_KIND.SUBAGENT:

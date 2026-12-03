@@ -1,4 +1,4 @@
-// loop-frames.ts -- writes or checks the frames the working mark's lap and a Manager's typing dots play on, as animated PNGs the compositor runs.
+// loop-frames.ts -- writes or checks the frames a Manager's typing dots play on, as an animated PNG the compositor runs.
 
 import { readFile, writeFile } from "node:fs/promises";
 import { argv, exit } from "node:process";
@@ -6,58 +6,20 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 /**
- * Note that each loop is an animated image rather than CSS keyframes,
+ * Note that the dots are an animated image rather than CSS keyframes,
  * because Chromium's compositor ticks a running keyframe animation on every
  * vsync, stepped or not, and wakes the main thread at each of its
  * iterations, where it draws an animated image's next frame only as that
- * frame falls due. With agents working (the `tasks-open` fixture's large
- * stage), the lap as stepped `transform` keyframes cost the renderer 2.8% of
- * a core more than the still mark, and as this image 0.6%; each frame a
- * second costs about 0.1%, so the dots step five times a second and the
- * lap two and a half. Each image is an alpha mask: a component lays it over
- * `currentColor`, so it draws in its own ink in either theme. Note that the
- * lap plays on one working mark a window at most (`working-mark.tsx`),
- * never on every mark a list draws, which cost the renderer by the mark.
+ * frame falls due: a working Manager's bubble as keyframes cost the renderer
+ * 3.5% of a core, and as this image 1.1% (#11287). The image is an alpha
+ * mask: the bubble lays it over `currentColor`, so it draws in its own ink in
+ * either theme.
  */
-
-/** Where the frames are written: one stylesheet of custom properties, which the two components' own stylesheets mask with. */
+/** Where the frames are written: one stylesheet of a custom property, which the bubble's own stylesheet masks with. */
 const OUT = fileURLToPath(new URL("../src/components/motion/loop-frames.css", import.meta.url));
 
 /** Points sampled along each side of a pixel, so an edge's coverage is smooth. */
 const SUPERSAMPLE = 4;
-
-/** The working mark's lap: its side, cells, and track as `working-mark.tsx` draws them, in CSS pixels. */
-const LAP = {
-  SIDE: 16,
-  CELL: 3,
-  PITCH: 5,
-  /** Device pixels to a CSS pixel, so the mark stays crisp on a 2x screen and past. */
-  SCALE: 4,
-  /** How long a pixel stands on a cell before it steps to the next, in milliseconds: two and a half steps a second, which still reads as moving at the lap's one mark a window. */
-  STEP_MS: 400,
-  /** The track cell's ink, as `opacity-30` draws it. */
-  TRACK_INK: 0.3,
-} as const;
-
-/** The cells of the track, in the order the chasers lap them. */
-const TRACK = [
-  [0, 0],
-  [1, 0],
-  [2, 0],
-  [2, 1],
-  [2, 2],
-  [1, 2],
-  [0, 2],
-  [0, 1],
-] as const;
-
-/** Each chaser and the fainter tail one cell behind it: the cell it stands on in the first frame, and its ink. */
-const CHASERS = [
-  { startsOn: 1, ink: 1 },
-  { startsOn: 0, ink: 0.6 },
-  { startsOn: 5, ink: 1 },
-  { startsOn: 4, ink: 0.6 },
-] as const;
 
 /** The typing dots, in shares of the face's side as `manager-face.css` lays them out. */
 const TYPING = {
@@ -68,7 +30,7 @@ const TYPING = {
   /** How far a dot rises at its top. */
   RISE: 0.075,
   PERIOD_MS: 1200,
-  /** How long each frame stands: half the lap's step, so the two land on the same beat. */
+  /** How long each frame stands: five frames a second. */
   FRAME_MS: 200,
   /** A resting dot's ink, and a lit one's. */
   REST_INK: 0.35,
@@ -182,41 +144,6 @@ function inRoundedSquare(
   return (x - nearestX) ** 2 + (y - nearestY) ** 2 <= radius ** 2;
 }
 
-/** One frame of the lap: each track cell's ink, with the chasers `step` cells on from where they start. */
-function lapFrame(step: number): Uint8Array {
-  const side = LAP.SIDE * LAP.SCALE;
-  const cell = LAP.CELL * LAP.SCALE;
-  const inset = ((LAP.SIDE - (2 * LAP.PITCH + LAP.CELL)) / 2) * LAP.SCALE;
-
-  // Note that a chaser lies over its track cell, so the two inks stack as the DOM's layers do.
-  const inks = TRACK.map((_, index) => {
-    const lit = CHASERS.find(({ startsOn }) => (startsOn + step) % TRACK.length === index);
-
-    return lit === undefined ? LAP.TRACK_INK : 1 - (1 - LAP.TRACK_INK) * (1 - lit.ink);
-  });
-
-  const alpha = new Uint8Array(side * side);
-
-  for (let y = 0; y < side; y++) {
-    for (let x = 0; x < side; x++) {
-      const ink = TRACK.reduce((most, [column, row], index) => {
-        const left = inset + column * LAP.PITCH * LAP.SCALE;
-        const top = inset + row * LAP.PITCH * LAP.SCALE;
-
-        const covered = coverage(x, y, (px, py) =>
-          inRoundedSquare(px, py, left, top, cell, cell / 4),
-        );
-
-        return Math.max(most, covered * (inks[index] ?? 0));
-      }, 0);
-
-      alpha[y * side + x] = Math.round(ink * 255);
-    }
-  }
-
-  return alpha;
-}
-
 /** CSS's `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`, at `progress`, solved for its x by bisection. */
 function easeInOut(progress: number): number {
   const bezier = (t: number, p1: number, p2: number) =>
@@ -292,17 +219,8 @@ function typingFrame(atMs: number): Uint8Array {
   return alpha;
 }
 
-/** The stylesheet: each loop's frames as a custom property a component masks with. */
+/** The stylesheet: the dots' frames as a custom property the bubble masks with. */
 function stylesheet(): string {
-  const lapSide = LAP.SIDE * LAP.SCALE;
-
-  const lap = animatedPng(
-    lapSide,
-    lapSide,
-    TRACK.map((_, step) => lapFrame(step)),
-    LAP.STEP_MS,
-  );
-
   const { width, height } = typingSize();
 
   const typing = animatedPng(
@@ -318,12 +236,10 @@ function stylesheet(): string {
 
   return `/* loop-frames.css -- generated by packages/ui/scripts/loop-frames.ts; do not edit.
 
-   The frames the working mark's lap and a Manager's typing dots play on,
-   each an endless animated PNG of white over alpha, for a mask over
-   currentColor. */
+   The frames a Manager's typing dots play on, an endless animated PNG of
+   white over alpha, for a mask over currentColor. */
 
 :root {
-  --ui-working-lap-frames: ${url(lap)};
   --ui-typing-dots-frames: ${url(typing)};
 }
 `;
