@@ -119,6 +119,7 @@
     "./installed-skill-wire": "./src/installed-skill-wire.js",
     "./ios-app-links": "./src/ios-app-links.js",
     "./ios-menu-commands": "./src/ios-menu-commands.js",
+    "./ios-place-words": "./src/ios-place-words.js",
     "./ios-share-destinations": "./src/ios-share-destinations.js",
     "./ios-share-page-model": "./src/ios-share-page-model.js",
     "./ios-share-send": "./src/ios-share-send.js",

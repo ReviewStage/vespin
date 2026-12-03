@@ -14,7 +14,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 # Note that the list settles before New task is pressed, because a press on
 # the floating round right after launch, while the Inbox's rows still
@@ -76,7 +76,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
@@ -94,7 +94,7 @@ env:
 - tapOn: "Task relation"
 - tapOn: "Blocked by"
 # Note that the task picked is Invite email copy, which holds no Inbox item,
-# because on an iPad the Activity column beside the form sheet holds rows
+# because on an iPad the Inbox column beside the form sheet holds rows
 # named Teammate invitations, which the whole tree counts visible, and a tap
 # on "Teammate invitations" landed on one of them and closed the menu
 # unpicked (run 46435564582).
@@ -113,7 +113,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"
@@ -170,7 +170,7 @@ env:
 # Inbox after the assert's short wait, and the failure's own frame, taken a
 # moment later, then shows it.
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - waitForAnimationToEnd
 - tapOn: "New task"

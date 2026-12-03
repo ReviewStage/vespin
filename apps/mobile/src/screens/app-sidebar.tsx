@@ -1,4 +1,5 @@
 import { IOS_TAB, type IosTab, iosRouteOnTab, iosTabOfGroup } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   AccountBarItem,
   type BarAction,
@@ -45,12 +46,12 @@ const SIDEBAR_PLACE = {
 type SidebarPlace = (typeof SIDEBAR_PLACE)[keyof typeof SIDEBAR_PLACE];
 
 const PLACE_WORDS = {
-  [SIDEBAR_PLACE.CALL]: "Call",
-  [SIDEBAR_PLACE.SEARCH]: "Search",
-  [SIDEBAR_PLACE.INBOX]: "Activity",
-  [SIDEBAR_PLACE.DMS]: "DMs",
-  [SIDEBAR_PLACE.TASKS]: "Tasks",
-  [SIDEBAR_PLACE.AUTOMATIONS]: "Automations",
+  [SIDEBAR_PLACE.CALL]: IOS_PLACE_WORDS.CALL,
+  [SIDEBAR_PLACE.SEARCH]: IOS_PLACE_WORDS.SEARCH,
+  [SIDEBAR_PLACE.INBOX]: IOS_PLACE_WORDS.INBOX,
+  [SIDEBAR_PLACE.DMS]: IOS_PLACE_WORDS.DMS,
+  [SIDEBAR_PLACE.TASKS]: IOS_PLACE_WORDS.TASKS,
+  [SIDEBAR_PLACE.AUTOMATIONS]: IOS_PLACE_WORDS.AUTOMATIONS,
 } as const satisfies Record<SidebarPlace, string>;
 
 type ListColumn = {

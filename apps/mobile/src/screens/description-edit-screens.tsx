@@ -32,6 +32,7 @@ import {
   GLYPH,
   glyphSymbol,
   NOTICE_KIND,
+  TRY_AGAIN_WORDS,
   useColors,
   useFailureNotices,
 } from "@repo/ui-native";
@@ -57,7 +58,7 @@ export const DESCRIPTION_EDIT_WORDS = {
   COPY_MINE: "Copy my text",
   READING: readingWords("the description"),
   UNREAD: readFailedWords("the description"),
-  TRY_AGAIN: "Try again",
+  TRY_AGAIN: TRY_AGAIN_WORDS,
 } as const;
 
 const WORDS = DESCRIPTION_EDIT_WORDS;

@@ -58,7 +58,7 @@ appId: dev.vespin.ios
 # other workspace's thread is asserted gone, because an assertion made at
 # once read SpringBoard's tree, in which the thread was always gone.
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox"
     timeout: 30000
 - assertNotVisible: "Recorded the invite flow"
 # New workspace opens its sheet, a team's name and Create.
@@ -90,5 +90,5 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Activity
+      TAB: Inbox
 - assertVisible: "Recorded the invite flow"
