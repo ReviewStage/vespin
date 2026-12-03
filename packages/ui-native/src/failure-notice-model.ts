@@ -29,6 +29,8 @@ export interface NoticeAsk {
   readonly retry?: (() => void) | undefined;
   /** Takes back the write that went; no Undo is drawn where none is given, and Try again stands in its place where both are. */
   readonly undo?: (() => void) | undefined;
+  /** The column of an iPad's split view the press that asked for it landed in, which it stands inside; none for the window's whole width. */
+  readonly column?: string | undefined;
 }
 
 /** A notice as it stands, counted so a new one is told from the one it replaces, even in the same words, and the ask it stands for, by which its asker withdraws it. */

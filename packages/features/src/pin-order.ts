@@ -17,7 +17,7 @@
 import { Schema as EffectSchema } from "effect";
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 
-export const PIN_POSITION_BOUNDS = {
+const PIN_POSITION_BOUNDS = {
   /** The longest position kept. A key grows by about a character each time a pin is dropped into the same gap; past this the whole section is given fresh keys. */
   MAX_CHARS: 100,
 } as const;
@@ -26,7 +26,7 @@ export const PIN_POSITION_BOUNDS = {
 const KEY_DIGITS = /^[0-9A-Za-z]+$/;
 
 /** Whether `key` is a position the order can mint a key beside: a well-formed fractional index within the bound. */
-export function isPinPosition(key: string): boolean {
+function isPinPosition(key: string): boolean {
   if (key.length > PIN_POSITION_BOUNDS.MAX_CHARS || !KEY_DIGITS.test(key)) return false;
 
   try {

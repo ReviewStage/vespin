@@ -39,12 +39,13 @@ import {
   toggledFilter,
   valueCounts,
 } from "@repo/features/tasks-page-model";
-import { noMatchWords, TERM } from "@repo/features/words";
+import { noMatchWords, noneYetWords, TERM } from "@repo/features/words";
 import {
   CHIP_LOOK,
   Chip,
   ChipName,
   CornerDot,
+  EmptyState,
   IconButton,
   MENU_DETAIL,
   MENU_ITEM_MARK,
@@ -147,6 +148,18 @@ export interface TasksViewFrame {
 
 /** What the Filter is called, on its tooltip and its menu alike. */
 export const FILTER = "Filter";
+
+/** Where work starts now that a member makes no task themselves: the Chief of Staff, ⌘N's place. */
+const ASK_CHIEF_TO_START = "Ask your Chief of Staff to start work.";
+
+/** The Tasks page holding no task, its list and its board alike, under the glyph its view draws: that none stands yet, and who starts work. */
+export function TasksEmpty({ icon }: { icon: ReactNode }): React.JSX.Element {
+  return (
+    <EmptyState icon={icon} title={noneYetWords(TERM.TASK)} replayUnmasked>
+      {ASK_CHIEF_TO_START}
+    </EmptyState>
+  );
+}
 
 /** What each field is called, on its submenu and its chip. */
 const FIELD_WORDS = {

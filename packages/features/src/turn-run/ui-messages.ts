@@ -84,16 +84,6 @@ export function userMetadataOf(trigger: TurnTrigger): UserMessageMetadata {
   }
 }
 
-/** The message a text the turn was handed amounts to: the developer's ask, an observation, a steered ask, a note. */
-export function userMessage(id: string, text: string, metadata: UserMessageMetadata): UIMessage {
-  return {
-    id,
-    role: MESSAGE_ROLE.USER,
-    metadata,
-    parts: [{ type: UI_PART_TYPE.TEXT, text, state: UI_PART_STATE.DONE }],
-  };
-}
-
 const ASSISTANT_METADATA: AssistantMessageMetadata = { author: MESSAGE_AUTHOR.MODEL };
 
 function reasoningPart(reasoning: ReasoningSummary): ReasoningUIPart {

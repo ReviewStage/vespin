@@ -38,14 +38,14 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { AppTranscript, AppTranscriptNewestRead, AppTranscriptRead } from "./app-state.js";
+import type {
+  AppTranscript,
+  AppTranscriptGap,
+  AppTranscriptNewestRead,
+  AppTranscriptRead,
+} from "./app-state.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
-import {
-  HELD_KEPT_CHARACTERS_EACH,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
 import type { HeldAnswers } from "./live-collection.js";
 import {
   decodedLiveRows,
@@ -501,11 +501,23 @@ function meets(
  * place of all of it.
  */
 function toldTranscript(
-  was: AppTranscript | undefined,
+  stood: AppTranscript | undefined,
   page: AgentTranscriptPage,
   queueRevision: number | undefined,
   read: AppTranscriptRead | undefined,
+  drawsGaps: boolean,
 ): AppTranscript {
+  // Note that where the windows draw no gap, a newest page standing past the messages held replaces them, as before gaps, so none goes unread between those drawn.
+  const was =
+    !("failure" in page) &&
+    page.newest === true &&
+    !drawsGaps &&
+    stood !== undefined &&
+    stood.messages.length > 0 &&
+    !meets(stood.messages, page)
+      ? { pages: stood.pages, messages: [] }
+      : stood;
+
   const pages = was?.pages ?? 0;
 
   if ("failure" in page) {
@@ -519,72 +531,174 @@ function toldTranscript(
   const { messages, cursor, before, newest, ...said } = page;
   const held = was?.messages ?? [];
 
-  // Note that a newest page that does not meet what is held replaces it, older pages and all, rather
-  // than leave a gap, and so does one read at another rewind, since the rewind dropped messages a join would keep,
-  // and one over a window kept from an earlier launch, which no page told this session (`keptTranscripts`) and which names no page below it.
-  const replaces =
-    newest === true &&
-    (held.length === 0 || pages === 0 || !meets(held, page) || said.rewound !== was?.word?.rewound);
+  // Note that a newest page stands for the messages it carries and those between them alone, so it lets go
+  // only the messages held among them it no longer carries, as a rewind or a delete dropped, and every
+  // message held older than it stands where it was drawn. One that does not meet what is held is laid after
+  // it, the messages between a gap (`gaps`), read as a reader reaches it (`withGapPage`). Messages held newer
+  // than its newest are ones the rows drew after it was read, unless it was read at another rewind than
+  // the one held, or over a window a launch before kept, whose newest it stands in place of.
+  const joined =
+    newest === true
+      ? joinedNewest(held, page, was?.word === undefined || said.rewound !== was.word.rewound)
+      : applyMessagesPage(held, messages);
 
-  // Note that a newest page naming no older page holds the whole transcript, so nothing stands below it.
-  const below = replaces || (newest === true && before === undefined) ? before : was?.before;
+  const ids = new Set(messages.map((message) => message.id));
+  const apart = newest === true && held.length > 0 && !meets(held, page);
+
+  const olderHeld =
+    newest === true &&
+    before !== undefined &&
+    !apart &&
+    held.length > 0 &&
+    !ids.has(held[0]?.id ?? "");
+
+  const standing = new Set(joined.map((message) => message.id));
+  const newestHeld = held.at(-1);
+
+  // Note that only a newest page closes a gap it reaches, since it runs unbroken to the transcript's newest; a page of the rows moved past a cursor may carry the message under a gap alone.
+  const gaps = (was?.gaps ?? []).filter(
+    (gap) => standing.has(gap.below) && !(newest === true && ids.has(gap.below)),
+  );
+
+  const told =
+    apart && before !== undefined && newestHeld !== undefined
+      ? [{ before, below: newestHeld.id }, ...gaps]
+      : gaps;
+
+  // Note that the window is read below where the newest page says only where it holds nothing older, since a message held older than the page is read below where the window already was.
+  const below = newest === true && !apart && !olderHeld ? before : was?.before;
+  const from = messages[0]?.id;
+
+  const newestTold =
+    newest === true && from !== undefined
+      ? { from, ...(before === undefined ? undefined : { before }) }
+      : was?.newest;
 
   return {
-    messages: replaces ? messages : applyMessagesPage(held, messages),
+    messages: joined,
     ...(below === undefined ? undefined : { before: below }),
     cursor,
     word: queueRevision === undefined ? said : { ...said, queueRevision },
     pages: pages + 1,
     ...(read === undefined ? undefined : { read }),
+    ...(told.length === 0 ? undefined : { gaps: told }),
+    ...(newestTold === undefined ? undefined : { newest: newestTold }),
   };
+}
+
+/**
+ * A newest page joined onto the messages held, oldest first: those held
+ * older than the first the page carries, none where the page holds the
+ * transcript from its start, then the page's, each standing as the message
+ * held under its id where nothing in it changed (`applyMessagesPage`), so a
+ * message held keeps its place and its identity; then, unless `dropsNewer`,
+ * those held newer than the newest the page carries. A message held among
+ * the page's that it no longer carries is let go; where the page meets none
+ * held, every one held stands before it.
+ */
+function joinedNewest(
+  held: readonly AgentTranscriptMessage[],
+  page: { readonly messages: readonly AgentTranscriptMessage[]; readonly before?: string },
+  dropsNewer: boolean,
+): readonly AgentTranscriptMessage[] {
+  const ids = new Set(page.messages.map((message) => message.id));
+
+  const applied = new Map(
+    applyMessagesPage(held, page.messages).map((message) => [message.id, message]),
+  );
+
+  const laid = page.messages.map((message) => applied.get(message.id) ?? message);
+  const first = held.findIndex((message) => ids.has(message.id));
+  const whole = page.before === undefined;
+
+  if (first < 0) return whole ? laid : [...held, ...laid];
+  const last = held.findLastIndex((message) => ids.has(message.id));
+  const newer = dropsNewer ? [] : held.slice(last + 1).filter((message) => !ids.has(message.id));
+
+  return [...(whole ? [] : held.slice(0, first)), ...laid, ...newer];
+}
+
+/**
+ * The drawn messages `fresh` that stand past the window held: none the rows
+ * draw before the oldest message the window holds of theirs. Note that those
+ * are older than the page the window was told, which its older page reads
+ * below it, so joining them on would lay them after its newest, out of
+ * order, and a window kept across a launch would keep them in place of the
+ * newest page (`keptMessages`); and that the rows draw oldest first
+ * (`windowMessagesOf`), so their order is the messages' own.
+ */
+function pastHeld(
+  fresh: readonly AgentTranscriptMessage[],
+  drawn: readonly AgentTranscriptMessage[],
+  held: readonly AgentTranscriptMessage[],
+): readonly AgentTranscriptMessage[] {
+  const heldIds = new Set(held.map((message) => message.id));
+  const first = drawn.findIndex((message) => heldIds.has(message.id));
+
+  if (first <= 0) return fresh;
+  const older = new Set(drawn.slice(0, first).map((message) => message.id));
+
+  return fresh.filter((message) => !older.has(message.id));
 }
 
 /** How many agents' own transcripts keep their newest messages across a launch, the oldest opened let go first. */
 const KEPT_TRANSCRIPTS = 40;
 
-/** How much of a kept answer's room its messages may take, past which the oldest are left out, leaving the rest for the answer around them. */
-const KEPT_MESSAGES_CHARACTERS = HELD_KEPT_CHARACTERS_EACH - 4 * 1024;
+/**
+ * The most one transcript's kept page may come to, in characters of JSON:
+ * twice a kept answer's room, since a newest page of 50 messages, cut as a
+ * window reads them, came to 136 KB at the median and 299 KB at p90 over
+ * Managers on Dec 2, 2026, and a page past it is kept not at all; every
+ * kept answer together still stands under the store's one total.
+ */
+const KEPT_TRANSCRIPT_CHARACTERS = 512 * 1024;
 
 /**
- * What an agent's own transcript keeps across a launch: its newest messages
- * that fit a kept answer's room, newest first counted, never its cursor, its
- * word on the agent, or the messages on their way, which the local database
- * keeps apart. Note that each message is measured alone, from the newest
- * back, so a transcript past the room costs the JSON of what is kept and no
- * more.
+ * What an agent's own transcript keeps across a launch: its newest page
+ * whole and the messages told after it, and where older than them is read
+ * below, never its cursor, its word on the agent, or the messages on their
+ * way, which the local database keeps apart. Note that it keeps from the
+ * newest page's first message, so what it keeps runs unbroken, above every
+ * gap, and names the very place older than it is read, so a launch after
+ * that lays a newest page past it can still read back past it; and that a
+ * window past a kept answer's room is kept not at all
+ * (`KEPT_TRANSCRIPT_CHARACTERS`), so a launch then draws the page whole as it
+ * lands rather than part of it first. A window no newest page was told over,
+ * as one kept a launch before and not yet read again, keeps what it holds.
  */
-function keptMessages({ messages }: AppTranscript): AgentOlderAnswer {
-  let room = KEPT_MESSAGES_CHARACTERS;
-  let from = messages.length;
+function keptMessages({ messages, before, newest }: AppTranscript): AgentOlderAnswer {
+  const from =
+    newest === undefined ? -1 : messages.findIndex((message) => message.id === newest.from);
 
-  while (from > 0) {
-    const message = messages[from - 1];
-    const size = message === undefined ? 0 : JSON.stringify(message).length;
+  if (from < 0) return { messages, ...(before === undefined ? undefined : { before }) };
 
-    if (size > room) break;
-    room -= size;
-    from -= 1;
-  }
-
-  return { messages: messages.slice(from) };
+  return {
+    messages: messages.slice(from),
+    ...(newest?.before === undefined ? undefined : { before: newest.before }),
+  };
 }
 
 /**
  * Each agent's own transcript a window opened, its newest messages kept in
- * `store` across a launch and laid back as a window that names no page,
- * where nothing older stands for the window to read (`toldTranscript`
- * replaces it whole with the newest page read), so a kept window is never
- * joined to what the service answers; a worker's transcript keeps nothing.
+ * `store` across a launch and laid back as a window that read no page, which
+ * the newest page read joins onto (`toldTranscript`); a worker's transcript
+ * keeps nothing.
  */
 export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, AppTranscript> {
   const kept = keptHeld(store, {
     read: "transcript",
-    version: 1,
+    // Note that version 3 lets go of a window an earlier build kept without where older than it is read, which a gap laid over it would leave unreadable.
+    version: 3,
     entries: KEPT_TRANSCRIPTS,
+    characters: KEPT_TRANSCRIPT_CHARACTERS,
     keyOf: (agentId: string) => agentId,
     schema: agentOlderAnswerSchema,
     keptOf: keptMessages,
-    rowsOf: ({ messages }): AppTranscript => ({ messages, pages: 0 }),
+    rowsOf: ({ messages, before }): AppTranscript => ({
+      messages,
+      pages: 0,
+      ...(before === undefined ? undefined : { before }),
+    }),
   });
 
   return {
@@ -597,6 +711,56 @@ export function keptTranscripts(store: HeldKeptStore): HeldKept<TranscriptKey, A
 /** Whether a transcript's read says the account no longer reaches it, which lets go of what the device kept of it at once (`heldSlice`'s `denied`). */
 export function transcriptDenied(rows: AppTranscript): boolean {
   return rows.failure?.failure === AGENT_CALL_FAILURE.NOT_FOUND;
+}
+
+/**
+ * `held` with a page read into one of its gaps, below the gap's `before`,
+ * laid inside it: after the messages under the gap, up to the one it names
+ * as `below`, those the page carries that are not held, then the rest; the
+ * gap closed where the page reached the messages under it or the
+ * transcript's start, else read below where the page says. Note that no
+ * message held moves, and the window's own older cursor stands, so a page
+ * read below the window never lands inside a gap.
+ */
+export function withGapPage(
+  held: AppTranscript,
+  gap: AppTranscriptGap,
+  page: AgentOlderAnswer,
+): AppTranscript {
+  const ids = new Set(held.messages.map((message) => message.id));
+  const under = held.messages.findIndex((message) => message.id === gap.below);
+  // Note that only the messages the page carries newer than every one held stand inside the gap, since those older than the newest held under it stand below the window, which its own older page reads.
+  const reached = page.messages.findLastIndex((message) => ids.has(message.id));
+  const fill = page.messages.slice(reached + 1);
+  const closes = page.before === undefined || reached >= 0;
+
+  // Note that the page runs unbroken up to the gap, so a message held under it, from the oldest the page carries or the transcript's start, that the page no longer carries is one a rewind elsewhere let go.
+  const carried = new Set(page.messages.map((message) => message.id));
+
+  const reachedHeld = held.messages.findIndex(
+    (message, at) => at <= under && carried.has(message.id),
+  );
+
+  const spanFrom = reachedHeld >= 0 ? reachedHeld : page.before === undefined ? 0 : under + 1;
+
+  const standing = held.messages
+    .slice(0, under + 1)
+    .filter((message, at) => at < spanFrom || carried.has(message.id));
+
+  const messages =
+    under < 0
+      ? [...fill, ...held.messages]
+      : [...standing, ...fill, ...held.messages.slice(under + 1)];
+
+  const gaps = (held.gaps ?? []).flatMap((each): readonly AppTranscriptGap[] => {
+    if (each !== gap) return [each];
+
+    return closes || page.before === undefined ? [] : [{ before: page.before, below: gap.below }];
+  });
+
+  const { gaps: _gaps, ...rest } = held;
+
+  return { ...rest, messages, ...(gaps.length === 0 ? undefined : { gaps }) };
 }
 
 /**
@@ -729,6 +893,7 @@ export function followTranscript<Key>(
   key: Key,
   reads: TranscriptReads,
   held: HeldTranscript,
+  drawsGaps: boolean,
 ): Effect.Effect<void> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -744,7 +909,7 @@ export function followTranscript<Key>(
       // Note that a page that could not be read is laid over what stands as it stood, a window kept from an earlier launch still kept, while one the account no longer reaches is the service's word and replaces it (`keptTranscripts`' `denied`).
       const tell = (page: AgentTranscriptPage, read?: AppTranscriptRead) =>
         Effect.suspend(() => {
-          const told = toldTranscript(held.rows(), page, revision, read);
+          const told = toldTranscript(held.rows(), page, revision, read, drawsGaps);
 
           return "failure" in page && page.failure !== AGENT_CALL_FAILURE.NOT_FOUND
             ? held.redrawn(told)
@@ -929,7 +1094,14 @@ export function followTranscript<Key>(
         const tellDrawn = (page: AgentTranscriptPage, state: TranscriptState) =>
           Effect.gen(function* () {
             if (state.kind !== LIVE_STATE.STANDING || "failure" in page) return;
-            const fresh = heardDrawn(state.drawn);
+            const drawn = heardDrawn(state.drawn);
+            const past = pastHeld(drawn, state.drawn.messages, window.messages);
+            // Note that a message older than the window that an older page laid on the transcript shown, such as a journal still streaming just past the newest page, is told as it moves, though the window never joins it.
+            const shown = new Set(held.rows()?.messages.map((message) => message.id));
+
+            const fresh = drawn.filter(
+              (message) => past.includes(message) || shown.has(message.id),
+            );
 
             if (fresh.length === 0) return;
             const { seq, revision } = cursorParts(window.cursor);
@@ -951,7 +1123,7 @@ export function followTranscript<Key>(
               cursor,
               caughtUp: true,
             });
-            window = { ...window, messages: applyMessagesPage(window.messages, fresh), cursor };
+            window = { ...window, messages: applyMessagesPage(window.messages, past), cursor };
           });
 
         /** The live read's state, once its first read stands; none before. */

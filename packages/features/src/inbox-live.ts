@@ -1,7 +1,3 @@
-/**
- * inbox-live.ts -- the inbox reads the desktop follows over Neon Realtime, each declared once (`live-read.ts`): what waits on the developer across the account, one plan's or one agent's inbox, and every item the account reaches; and the answers the held reads give, built from their rows.
- */
-
 import { readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
@@ -46,19 +42,16 @@ import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
 
-/** An item of an agent with no plan as its row delivers it: the workspace as the column holds it, null for none. Carried empty for a released desktop, which reads it; this build reads none. */
 const tasklessLiveRowSchema = EffectSchema.Struct({
   ...accountTasklessEntrySchema.fields,
   workspaceId: EffectSchema.NullOr(EffectSchema.String),
 });
 
-/** An agent with no plan holding items as its row delivers it: the workspace as the column holds it, null for none. */
 const agentHoldingLiveRowSchema = EffectSchema.Struct({
   ...accountInboxAgentSchema.fields,
   workspaceId: EffectSchema.NullOr(EffectSchema.String),
 });
 
-/** The latest changed first, and by the key among those changed at one instant, as the held read orders a part's rows. */
 function latestOrder<Key extends string>(key: Key) {
   return [
     ["updatedAt", ORDER.DESC],
@@ -66,7 +59,6 @@ function latestOrder<Key extends string>(key: Key) {
   ] as const;
 }
 
-/** The parts a poll of what waits is held on (`ACCOUNT_INBOX_READ`'s `heldOn`): every part but the tasks outside the list and their agents. */
 export const ACCOUNT_INBOX_HELD_ON = [
   "items",
   "taskless",
@@ -76,35 +68,6 @@ export const ACCOUNT_INBOX_HELD_ON = [
   "failedRuns",
 ] as const;
 
-/**
- * What waits on the developer across the account, as one live read
- * declares it, by the account (`inbox`): one part per part of the account
- * inbox's answer (`account-inbox-wire.ts`), the items of agents with no
- * repository among them only where the reader asks
- * (`ACCOUNT_INBOX_REPOSITORYLESS`). Every agent works on a task, so
- * `taskless`, `automations`, and `agents` hold nothing; they stay declared
- * for a released desktop (v0.22.0), which reads them, and keeps every part
- * but `agents`, whose decode strips it, so it sends the digest over those
- * (`olderParts`). This build reads none of the three. An item on no task, a
- * Manager's thread, waits in `items` with a null `taskId`, so the Dock
- * counts it as a task's.
- *
- * Beside them, to a reader that asks (`ACCOUNT_INBOX_OUTSIDE`) past no
- * digest, it carries the task list's own rows of each task `tasks` names
- * that the live list holds not as of `liveSince`, which the service binds
- * as the list does (`standsLive`), with every agent of each, as a read of
- * one task outside the list answers it (`TASK_ROWS_READ`), so the reader
- * draws them without reading each alone. Every other ask answers them
- * empty, and a service before them none, so a reader keeps what it was
- * carried rather than taking a later answer's empty rows in its place. The
- * poll is held on the parts before them alone (`ACCOUNT_INBOX_HELD_ON`),
- * which is the digest a released build sends, since its decode strips the
- * two, and which a newer build sends too.
- *
- * The service answers `unavailable` where its
- * deployment's Realtime is misconfigured, which the desktop answers by
- * asking again.
- */
 export const ACCOUNT_INBOX_READ = liveRead({
   name: "inbox",
   path: HOSTED_SERVICE_PATH.LIVE_INBOX,
@@ -133,7 +96,6 @@ export const ACCOUNT_INBOX_READ = liveRead({
       key: "automationId",
       order: latestOrder("automationId"),
     }),
-    /** Each agent with no task holding items; absent from a service before it, as the held read's `agents` is. */
     agents: liveRows({
       row: agentHoldingLiveRowSchema,
       key: "agentId",
@@ -145,9 +107,7 @@ export const ACCOUNT_INBOX_READ = liveRead({
       key: "id",
       order: [["failedAt", ORDER.DESC]],
     }),
-    /** The task list's row of each task `tasks` names outside the live list, carried only to an ask for them; absent from a service before them. */
     outsideTasks: liveRows({ ...TASK_LIST_READ.parts.tasks, optional: true }),
-    /** Every agent of those tasks, archived ones among them, as the task list's agents answer them; absent from a service before them. */
     outsideAgents: liveRows({ ...TASK_LIST_READ.parts.agents, optional: true }),
   },
   heldOn: ACCOUNT_INBOX_HELD_ON,
@@ -156,13 +116,10 @@ export const ACCOUNT_INBOX_READ = liveRead({
 
 export type AccountInboxLiveAnswer = LiveReadAnswer<typeof ACCOUNT_INBOX_READ>;
 
-/** Each part's rows, decoded. */
 export type AccountInboxLiveRows = typeof ACCOUNT_INBOX_READ.rows.Type;
 
-/** How far back a run that failed to start is still carried to its automation's owner. */
 export const FAILED_RUN_WINDOW_MILLIS = 7 * 24 * 60 * 60 * 1000;
 
-/** The latest changed first, and by id among those changed at one instant, as the held read orders them. */
 function latestFirst<Row extends { readonly updatedAt: number }>(
   key: (row: Row) => string,
 ): (a: Row, b: Row) => number {
@@ -174,7 +131,6 @@ function latestFirst<Row extends { readonly updatedAt: number }>(
   };
 }
 
-/** A short, stable digest of a text: cyrb53, which needs no platform hash, since the host also runs in a browser tab. */
 function digest(text: string): string {
   let first = 0xdeadbeef;
   let second = 0x41c6ce57;
@@ -193,14 +149,6 @@ function digest(text: string): string {
   return (4294967296 * (2097151 & second) + (first >>> 0)).toString(16);
 }
 
-/**
- * The cursor of a live answer: a digest of what the held read's cursor
- * stamps, each item's id, revision, instant, read state, who it waits
- * on, so its task's assignee changing moves it, whether it asks, and until
- * when its reminder comes due, and
- * each failed run, so an answer whose cursor is the last one's moved nothing
- * a reader announces or counts, as a held answer's does.
- */
 function liveCursorOf(answer: Omit<AccountInboxAnswer, "cursor" | "readAt">): string {
   const itemStamp = (item: {
     readonly id: string;
@@ -228,14 +176,6 @@ function liveCursorOf(answer: Omit<AccountInboxAnswer, "cursor" | "readAt">): st
   );
 }
 
-/**
- * The account inbox's answer as the live rows stand at `now`: the parts
- * ordered as the held read orders them, an item with no workspace said as
- * none, and the failed runs kept to the last week, which the held read
- * bounds in its statement and a live statement cannot. Its cursor is a
- * digest of what it holds (`liveCursorOf`), which moves wherever the held
- * read's would, though the two are never compared.
- */
 export function accountInboxOfLiveRows(
   rows: AccountInboxLiveRows,
   now: number,
@@ -266,12 +206,18 @@ export function accountInboxOfLiveRows(
   return { ...answer, cursor: liveCursorOf(answer), readAt: now };
 }
 
-/**
- * When the earliest failed run the rows carry at `now` ages out of the last
- * week, in epoch milliseconds; none where they carry none. Nothing a live
- * statement delivers says so, since Realtime follows no clock, so the
- * follower builds the answer again then.
- */
+/** `answer` as it stands at `now`: its failed runs past the window let go, and its cursor taken again where any were, as an answer kept on an earlier day is drawn. */
+export function accountInboxAt(answer: AccountInboxAnswer, now: number): AccountInboxAnswer {
+  const failedRuns = answer.failedRuns?.filter(
+    (run) => run.failedAt >= now - FAILED_RUN_WINDOW_MILLIS,
+  );
+
+  if (failedRuns === undefined || failedRuns.length === answer.failedRuns?.length) return answer;
+  const aged = { ...answer, failedRuns };
+
+  return { ...aged, cursor: liveCursorOf(aged) };
+}
+
 export function nextFailedRunExpiry(
   failedRuns: readonly AccountFailedRun[],
   now: number,
@@ -285,7 +231,6 @@ export function nextFailedRunExpiry(
   return expiries.length === 0 ? undefined : Math.min(...expiries);
 }
 
-/** One message of an item's thread as its row carries it: its item, the member by id and name, either null where none stands, and the key the reader's own was sent under. */
 const inboxLiveMessageSchema = EffectSchema.Struct({
   id: inboxMessageSchema.fields.id,
   itemId: EffectSchema.String,
@@ -293,37 +238,30 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   userId: EffectSchema.NullOr(EffectSchema.String),
   name: EffectSchema.NullOr(EffectSchema.String),
   text: EffectSchema.String,
-  /** The ask the message ends with; one this build cannot read reads as null, a message that asks nothing. */
   ask: readingUnknownAs(EffectSchema.NullOr(inboxReadAskSchema), null),
   answers: EffectSchema.NullOr(inboxAnswersSchema),
-  /** The key the reader's own message was sent under; null on every other, and absent from a service before it. */
   clientKey: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
 });
 
-/** One file as its row carries it: the message that carried it, and where it stands among its files. */
 const inboxLiveFileSchema = EffectSchema.Struct({
   ...inboxAnswerFileSchema.fields,
-  /** A picture's size in pixels as its header states it; null for any other file and a picture kept before its size was, and absent from a service before it. */
   width: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   height: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   messageId: EffectSchema.NullOr(EffectSchema.String),
   position: EffectSchema.NullOr(countedNumber),
 });
 
-/** An item's fields bar the key a hosted answer still fills for a desktop from before the rename, which a live row carries for that desktop alone. */
 const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
   ...liveItemFields
 } = inboxItemSchema.fields;
 
-/** One item as its row delivers it: what an item leaves out where it holds nothing is null. */
 const inboxLiveRowSchema = EffectSchema.Struct({
   ...liveItemFields,
   startedBy: EffectSchema.String,
   startedByName: EffectSchema.NullOr(EffectSchema.String),
-  /** Absent from a service before it, as the item's own `waitsOn` is. */
   waitsOn: EffectSchema.optionalKey(EffectSchema.String),
   waitsOnName: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   answeredBy: EffectSchema.NullOr(EffectSchema.String),
@@ -334,15 +272,11 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   openAskMessageId: EffectSchema.NullOr(EffectSchema.String),
   settledAt: EffectSchema.NullOr(countedNumber),
   unread: EffectSchema.Boolean,
-  /** Null where the reader set no reminder on the item; absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  /** The message the reader's reminder stands on; null where it stands on the item as a whole or none stands, and absent from a service before it. */
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
-  /** The reminder under its name before the rename, carried for a desktop from before it; this build reads `remindAt`. */
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
-/** A scope's items, their threads' messages, and their files, as a plan's inbox, an agent's, and the account's items carry them, each by its key. */
 export const SCOPE_INBOX_PARTS = {
   items: liveRows({ row: inboxLiveRowSchema, key: "id", order: latestOrder("id") }),
   messages: liveRows({
@@ -363,30 +297,18 @@ export const SCOPE_INBOX_PARTS = {
   }),
 } as const;
 
-/**
- * One plan's inbox, named by `?id=` (`taskInbox`): its open items and its
- * latest settled ones as one part, as the held read reads them, so an item
- * settling moves in one change, with their threads' latest messages and
- * the files their answers and messages carried as two more, which the
- * reader joins to them. The service answers `not-found` for a plan the
- * account does not reach, and `unavailable` where its deployment's Realtime
- * is misconfigured, which the desktop answers by asking again.
- */
 export const TASK_INBOX_READ = liveRead({
   name: "taskInbox",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_INBOX,
-  // Note that the account is named first, so a session of another is refused as signed out before the id is read.
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
   mode: LIVE_MODE.SNAPSHOT,
   parts: SCOPE_INBOX_PARTS,
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-/** One agent's inbox, named by `?id=` (`agentInbox`), on the terms a plan's is. */
 export const AGENT_INBOX_READ = liveRead({
   name: "agentInbox",
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_INBOX,
-  // Note that the account is named first, so a session of another is refused as signed out before the id is read.
   params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
   mode: LIVE_MODE.SNAPSHOT,
   parts: SCOPE_INBOX_PARTS,
@@ -395,7 +317,6 @@ export const AGENT_INBOX_READ = liveRead({
 
 export type ScopeInboxLiveAnswer = LiveReadAnswer<typeof TASK_INBOX_READ>;
 
-/** A scope's rows as Realtime delivers them, decoded at the boundary before anything reads them. */
 export type ScopeInboxLiveRows = typeof TASK_INBOX_READ.rows.Type;
 
 type InboxLiveRow = typeof inboxLiveRowSchema.Type;
@@ -404,7 +325,6 @@ type InboxLiveMessage = typeof inboxLiveMessageSchema.Type;
 
 type InboxLiveFile = typeof inboxLiveFileSchema.Type;
 
-/** The rows grouped under a key each names, a row naming none left out. */
 function groupedBy<Row>(
   rows: readonly Row[],
   keyOf: (row: Row) => string | null,
@@ -417,7 +337,6 @@ function groupedBy<Row>(
     if (key === null) continue;
     const group = groups.get(key);
 
-    // Note that a group is pushed onto rather than copied, because a copy for each row made a long thread's grouping quadratic.
     if (group === undefined) groups.set(key, [row]);
     else group.push(row);
   }
@@ -425,14 +344,12 @@ function groupedBy<Row>(
   return groups;
 }
 
-/** Files in the order they were attached, each as the wire names it, as the held read lists them. */
 function filesInOrder(files: readonly InboxLiveFile[] | undefined) {
   return (files ?? [])
     .toSorted((one, other) => (one.position ?? Infinity) - (other.position ?? Infinity))
     .map((file) => inboxFileOfRow(file));
 }
 
-/** A message as the wire carries it, the member named where their account stands, no files where it carried none, and its ask as it stands on the item, as the held read writes it. */
 function inboxMessageOfLiveRow(
   row: InboxLiveMessage,
   filesOf: ReadonlyMap<string, readonly InboxLiveFile[]>,
@@ -457,11 +374,6 @@ function inboxMessageOfLiveRow(
   };
 }
 
-/**
- * An item's thread from its delivered messages, oldest first, as the held
- * read carries it: its latest `MAX_MESSAGES_READ` messages, with its first
- * and the one whose ask it holds open however many came since.
- */
 function threadOf(
   messages: readonly InboxLiveMessage[],
   openAskMessageId: string | null,
@@ -475,7 +387,6 @@ function threadOf(
   );
 }
 
-/** A row as the wire carries its item, its thread and its files joined to it, each absent field left out rather than null, as the held read writes it. */
 function inboxItemOfLiveRow(
   row: InboxLiveRow,
   threads: ReadonlyMap<string, readonly InboxLiveMessage[]>,
@@ -534,7 +445,6 @@ function inboxItemOfLiveRow(
   };
 }
 
-/** Items as the held read orders a scope's: every open one, then the settled, each the latest changed first. */
 export function inboxInOrder<Item extends Pick<InboxItem, "id" | "status" | "updatedAt">>(
   items: readonly Item[],
 ): readonly Item[] {
@@ -546,7 +456,6 @@ export function inboxInOrder<Item extends Pick<InboxItem, "id" | "status" | "upd
   ];
 }
 
-/** The scope's items as the held read answers them: every open one, then the latest settled, each the latest changed first. */
 export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] {
   const threads = groupedBy(rows.messages, (message) => message.itemId);
   const messageFilesOf = groupedBy(rows.files, (file) => file.messageId);
@@ -554,12 +463,6 @@ export function inboxOfLiveRows(rows: ScopeInboxLiveRows): readonly InboxItem[] 
   return inboxInOrder(rows.items.map((row) => inboxItemOfLiveRow(row, threads, messageFilesOf)));
 }
 
-/**
- * Where one item stands as its row carries it: its plan and its agent; its stamp; whether it is unread
- * for the reader, which a read mark moves without moving `updatedAt`; who
- * it waits on; and how many messages its thread holds, which a withdrawn
- * message moves.
- */
 const inboxItemStampRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   taskId: EffectSchema.NullOr(EffectSchema.String),
@@ -569,33 +472,14 @@ const inboxItemStampRowSchema = EffectSchema.Struct({
   status: inboxItemSchema.fields.status,
   updatedAt: countedNumber,
   unread: EffectSchema.Boolean,
-  /** When the reader's reminder on the item comes due, which a reminder moves without moving `updatedAt`; null where they set none, absent from a service before reminders. */
   remindAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
-  /** The message the reader's reminder stands on, which moving it to another message changes without moving `remindAt`; null where none, absent from a service before it. */
   remindMessageId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   waitsOn: EffectSchema.String,
   messages: countedNumber,
-  /** The item's workspace, carried for a desktop from before the inbox's channels were removed, which decodes a stamp without it as no stamp. */
   channelId: EffectSchema.optionalKey(EffectSchema.String),
-  /** The reminder under its name before the rename, carried for a desktop from before it; this build reads `remindAt`. */
   snoozedUntil: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
 });
 
-/**
- * Every inbox item the account reaches (`inboxItems`): where each item
- * stands (`stamps`), every open item and every settled one changed in the
- * last thirty days, on the account's tasks and of its agents with no task;
- * and the items among them changed since the reader's `since`, whole, with
- * their threads and files, as a plan's inbox carries them. Its poll is held
- * on `stamps` alone (`ACCOUNT_INBOX_ITEMS.HELD_ON`), whose digest the
- * reader sends as `after` (`liveDigestOn`). Past a sync id
- * (`LIVE_POLL.SYNC`), every part carries the items that moved alone, each
- * whole: its stamp, its row, and every message and file its thread draws,
- * which the reader takes in place of what it holds of the item; a part's
- * `gone` names items alone. The settled items it carries are those changed
- * since `settledSince`, which the service binds from its clock. Items on
- * no task, of an agent on none, are carried with a null `taskId`.
- */
 export const INBOX_ITEMS_READ = liveRead({
   name: LIVE_READ.INBOX_ITEMS,
   path: HOSTED_SERVICE_PATH.LIVE_INBOX_ITEMS,
@@ -614,30 +498,8 @@ export const INBOX_ITEMS_READ = liveRead({
 
 export type AccountInboxItemsLiveAnswer = LiveReadAnswer<typeof INBOX_ITEMS_READ>;
 
-/** How many items one page of `INBOX_OLDER_READ` answers at most. */
 export const INBOX_OLDER_PAGE_SIZE = 50;
 
-/**
- * One page of the account's settled inbox items the items read leaves out,
- * read once rather than followed, for an Inbox that lists items past what
- * `INBOX_ITEMS_READ` carries: those the account may read, settled, whose
- * last change, settling, and the reader's reminder all stand before `settledSince`,
- * which the service binds from its clock as the items read does and answers
- * beside the rows. They come the latest changed first (`updatedAt`, then
- * id), each whole as the items read answers it: its stamp, its row, and the
- * messages and files its thread draws, beside what holds it as the task
- * list answers it, on the list's rule of who reads it: each item's task
- * with every agent of it, and the agent of an item on no task alone, so a
- * reader draws the page under holders its list no longer holds.
- *
- * A page names the page it reads past (`before`), the first page none, and
- * answers the page after it beside the rows (`next`), absent from the last;
- * a `before` the service did not answer is refused as invalid. The service
- * finds the page once, binding its items' ids (`pageKeys`) and the page
- * after it (`pageNext`) itself. Note that the pages read past a cursor, so
- * an item that leaves the items read after the first page was read stands
- * before it, and only a read from the first page again finds it.
- */
 export const INBOX_OLDER_READ = liveRead({
   name: "inboxOlder",
   path: HOSTED_SERVICE_PATH.LIVE_INBOX_OLDER,
@@ -656,43 +518,17 @@ export const INBOX_OLDER_READ = liveRead({
     agents: TASK_LIST_READ.parts.agents,
   },
   beside: {
-    /** The page after this one, as the reader names it in `before`; absent where this was the last. */
     next: EffectSchema.optionalKey(EffectSchema.String),
-    /** The instant, as epoch milliseconds, the items on the page were each last moved before, as the service bound it for this answer: those moved at or after it are the items read's. */
     settledSince: countedNumber,
   },
 });
 
-/** Each part's rows of the account's inbox items, decoded. */
 export type AccountInboxItemsLiveRows = typeof INBOX_ITEMS_READ.rows.Type;
 
-/** The most items one Inbox search answers, the latest changed first, so a query of one letter reads no account whole. */
 export const INBOX_SEARCH_LIMIT = 50;
 
-/** The longest query an Inbox search reads, in UTF-16 units; a longer one is refused, so no query binds patterns without end. */
 export const INBOX_SEARCH_QUERY_MAX_CHARS = 200;
 
-/**
- * The inbox items a search's `query` finds (`inboxSearch`), read once
- * rather than followed, for a client searching past the items it holds:
- * each item the account may read, of any age, every word of whose query
- * (`searchTokens`) its title, a message of its thread, or its holder's name
- * (its task's, or its agent's for an item on no task) holds, whatever its
- * case, the latest changed first and at most `INBOX_SEARCH_LIMIT`. Each
- * comes as the account's inbox items carry one, its stamp and its row whole
- * with its thread and files (`INBOX_ITEMS_READ`), so a client draws a hit as
- * an item it holds, and ranks the hits itself; beside them stand the tasks
- * that hold them and the hits' own agents, as the task list answers them
- * (`TASK_LIST_READ`), since a hit is often of a task or an agent long
- * settled, which the list a client holds no longer carries. The rows are
- * read on the rules of who may read an item, a task, and an agent that
- * every read of them keeps, so one the account does not reach is never
- * answered. Items on no task, and their agents, are carried as
- * `INBOX_ITEMS_READ` carries them. The service
- * binds the items found itself (`found`), reading the query once. A query of
- * no words finds nothing; one longer than `INBOX_SEARCH_QUERY_MAX_CHARS` is
- * refused as an invalid request.
- */
 export const INBOX_SEARCH_READ = liveRead({
   name: "inboxSearch",
   path: HOSTED_SERVICE_PATH.LIVE_INBOX_SEARCH,

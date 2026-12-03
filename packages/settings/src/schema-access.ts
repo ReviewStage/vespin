@@ -40,12 +40,6 @@ export type StoredAppSettings = {
     : never]?: AppSettingValue<Field>;
 };
 
-/**
- * Every stored field, in the order its schema entry claims. The order is the
- * entries' own `order` rather than the object literal's, because a formatter or
- * a merge can reorder a literal and neither the search's list nor a page's
- * rows may move with it.
- */
 export const APP_SETTING_FIELDS = Object.keys(APP_SETTING_SCHEMA)
   .filter((field): field is AppSettingField => field in APP_SETTING_SCHEMA)
   .sort((left, right) => APP_SETTING_SCHEMA[left].order - APP_SETTING_SCHEMA[right].order);
@@ -54,14 +48,6 @@ export function isAppSettingField(value: UnparsedWireValue): value is AppSetting
   return isWireString(value) && value in APP_SETTING_SCHEMA;
 }
 
-/**
- * How a diff and a File tab draw code, which the account carries as a
- * review tool keeps a reader's diff view: line numbers, word wrap, the
- * layout, how a changed line is marked and what of it is, backgrounds, each
- * appearance's syntax theme, the font, its ligatures, and whether inline
- * comments stand minimized. The font's size and the line height stay on
- * each device, as the zoom does, since they answer to its screen.
- */
 export const DIFF_DISPLAY_FIELDS = [
   APP_SETTING_SCHEMA.lineNumbers.field,
   APP_SETTING_SCHEMA.wordWrap.field,
@@ -78,13 +64,6 @@ export const DIFF_DISPLAY_FIELDS = [
 
 export type DiffDisplayField = (typeof DIFF_DISPLAY_FIELDS)[number];
 
-/**
- * Account preferences are the settings an account carries across its Macs and
- * the web, the diff display among them (`DIFF_DISPLAY_FIELDS`). Machine-local
- * controls — the theme, the zoom, the diff font's size and line height,
- * launch at login, hotkeys, microphone routing, and credentials — stay in
- * each device's own store.
- */
 export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.linkOpen.field,
   APP_SETTING_SCHEMA.pullRequestOpen.field,
@@ -110,32 +89,16 @@ export type AccountPreferenceField = (typeof ACCOUNT_PREFERENCE_FIELDS)[number];
 
 export type AccountPreferences = Partial<Pick<StoredAppSettings, AccountPreferenceField>>;
 
-/**
- * The preferences the snapshot's shared `preferences` part carries, which a
- * write replaces whole: none, though the part stays on the wire, because
- * v0.18.0 refuses a snapshot without it.
- * Note that each preference rides a part of its own beside it
- * (`OWN_PART_FIELDS`), because a build from before it reads this part and
- * writes it back whole: a choice inside it would be refused by the older
- * reader and cleared by the older writer.
- */
 const SHARED_PREFERENCE_FIELDS = [] as const satisfies readonly AccountPreferenceField[];
 
 const ACCOUNT_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(ACCOUNT_PREFERENCE_FIELDS);
 
 const SHARED_PREFERENCE_FIELD_SET: ReadonlySet<string> = new Set(SHARED_PREFERENCE_FIELDS);
 
-/**
- * The preferences each riding a part of the snapshot of its own, named as
- * the preference is: every account preference, since the shared part holds
- * none (`SHARED_PREFERENCE_FIELDS`). A preference moved into the shared part
- * leaves this list as it joins that one.
- */
 const OWN_PART_FIELDS = ACCOUNT_PREFERENCE_FIELDS;
 
 type OwnPartField = (typeof OWN_PART_FIELDS)[number];
 
-/** Where a preferences record came from: the account's stored row, or a client's or the service's wire. */
 const PREFERENCE_SOURCE = {
   STORED: "stored",
   WIRE: "wire",
@@ -143,18 +106,6 @@ const PREFERENCE_SOURCE = {
 
 type PreferenceSource = (typeof PREFERENCE_SOURCE)[keyof typeof PREFERENCE_SOURCE];
 
-/**
- * The preferences a record holds, each read by its own setting's guard.
- * A key outside `fields` is passed over wherever it comes from, so a
- * preference a build newer than this one adds costs this one none of the
- * others. Builds before this rule do not pass it over: v0.18.0's reader
- * refuses the whole of a wire record that names a key it does not know, so
- * the shared part keeps to the keys that build reads, and a new preference
- * rides a part of its own (`account-preferences.test.ts` pins the list). A
- * known key holding what its guard refuses is passed over in a stored
- * record, and refuses the whole of a wire one, which a client or the
- * service sent wrong.
- */
 function parseAccountPreferences(
   value: UnparsedWireValue,
   fields: ReadonlySet<string>,
@@ -184,7 +135,6 @@ function parseAccountPreferences(
   return preferences;
 }
 
-/** The snapshot's shared `preferences` part as a client or the service sent it; nothing where a value in it is refused. */
 export function accountPreferencesFromWire(
   value: UnparsedWireValue,
 ): AccountPreferences | undefined {
@@ -197,7 +147,6 @@ export function accountPreferencesFromStored(
   return parseAccountPreferences(value, ACCOUNT_PREFERENCE_FIELD_SET, PREFERENCE_SOURCE.STORED);
 }
 
-/** One preference as a write's own part for it names it; nothing where it names no choice this build knows. */
 export function ownPreferenceFromWire<Field extends OwnPartField>(
   field: Field,
   value: UnparsedWireValue,
@@ -208,19 +157,10 @@ export function ownPreferenceFromWire<Field extends OwnPartField>(
   return (parsed.valid ? parsed.value : undefined) as AccountPreferences[Field];
 }
 
-/**
- * The parts of the snapshot an account's preferences travel in: the shared
- * part, and each own part's choice where one is held. A device that never
- * chose sends no part for it, so it cannot clear another device's choice.
- */
 export type AccountPreferencesParts = { preferences: AccountPreferences } & {
   [Field in OwnPartField]?: NonNullable<AccountPreferences[Field]>;
 };
 
-/**
- * The own parts' choices a record holds, by field, leaving out those it holds none for.
- * Note that it checks nothing: a value that came off a wire must already have passed its field's guard.
- */
 function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): AccountPreferences {
   const chosen: Record<string, UnparsedWireValue> = {};
 
@@ -231,7 +171,6 @@ function ownChoices(record: Partial<Record<OwnPartField, UnparsedWireValue>>): A
   return chosen;
 }
 
-/** An account's preferences without its own parts' choices: its shared part. */
 function sharedOf(preferences: AccountPreferences): AccountPreferences {
   const shared = { ...preferences };
 
@@ -240,7 +179,6 @@ function sharedOf(preferences: AccountPreferences): AccountPreferences {
   return shared;
 }
 
-/** `preferences` holding `introsSeen` as the intros seen, or none where it names none. */
 function withIntrosSeen(
   preferences: AccountPreferences,
   introsSeen: string | undefined,
@@ -251,7 +189,6 @@ function withIntrosSeen(
   return introsSeen === undefined ? rest : { ...rest, introsSeen };
 }
 
-/** An account's preferences split into the parts of the snapshot that carry them. */
 export function accountPreferencesParts(preferences: AccountPreferences): AccountPreferencesParts {
   // SAFETY: `ownChoices` leaves out every own part the record holds no choice for.
   return {
@@ -260,12 +197,6 @@ export function accountPreferencesParts(preferences: AccountPreferences): Accoun
   } as AccountPreferencesParts;
 }
 
-/**
- * An account's preferences joined from the snapshot's parts: nothing where
- * the shared part is refused, and an own part passed over where it names no
- * choice this build knows, since a newer service's choice must not cost
- * this device the shared part beside it.
- */
 export function accountPreferencesFromParts(
   snapshot: Record<string, UnparsedWireValue>,
 ): AccountPreferences | undefined {
@@ -279,17 +210,6 @@ export function accountPreferencesFromParts(
   return { ...shared, ...ownChoices(owned) };
 }
 
-/**
- * The preferences a snapshot stands for, as a device merges them over its
- * own. Note that the shared part counts only once written (`updatedAt`): a
- * device takes no unwritten shared part over its own, so its own shared
- * preferences stand in for it. An own part is written apart and never
- * cleared on the service, only chosen again, so one the snapshot holds is
- * taken either way, and a choice made on the web reaches a Mac before any
- * shared part was written; one it lacks was never written by anyone, so the
- * device's own stands in for it, and a first choice made before the first
- * sync is kept to be written rather than merged away.
- */
 export function snapshotAccountPreferences(
   remote: AccountPreferences,
   sharedWritten: boolean,
@@ -301,13 +221,6 @@ export function snapshotAccountPreferences(
   return withIntrosSeen(merged, introsSeenUnion(local.introsSeen, remote.introsSeen));
 }
 
-/**
- * What a device writes of its preferences. An own part's choice it held
- * when it last synced and has since cleared is written as the default,
- * since a write without that part leaves the service's choice standing, and
- * the next sync would bring back the choice the device let go of; one it
- * never held is left out, so it clears no other device's.
- */
 export function accountPreferencesToWrite(
   local: AccountPreferences,
   baseline: AccountPreferences | undefined,
@@ -323,16 +236,9 @@ export function accountPreferencesToWrite(
   // SAFETY: each value is the device's own choice or the preference's default.
   const chosen = written as AccountPreferences;
 
-  // Note that a dismissed intro is never taken back, so the device writes what it last synced with its own.
   return withIntrosSeen(chosen, introsSeenUnion(local.introsSeen, baseline?.introsSeen));
 }
 
-/**
- * What a device pushes as one of its own preferences changes: what it
- * writes, less an own part's choice it has not changed since it last
- * synced, since the service may hold a newer one another device made
- * meanwhile, which a push of the part beside it must not put back.
- */
 export function accountPreferencesToPush(
   local: AccountPreferences,
   baseline: AccountPreferences | undefined,
@@ -386,7 +292,6 @@ function settingReader(settings: Pick<StoredAppSettings, AppSettingField>): AppS
   };
 }
 
-/** Every setting's description as the settings stand, in schema order: the settings search's corpus. */
 export function describedSettings(
   settings: Pick<StoredAppSettings, AppSettingField>,
 ): DescribedSetting[] {
@@ -395,52 +300,31 @@ export function describedSettings(
   return APP_SETTING_FIELDS.flatMap((field) => [...descriptionsFor(field, read)]);
 }
 
-/** Whether a field's row is drawn right now. A field that declares no condition is always drawn. */
 export function settingVisible(field: AppSettingField, view: SettingsVisibility): boolean {
   return APP_SETTING_SCHEMA[field].visible?.(view) ?? true;
 }
 
-/** Whether the row one setting id names is drawn right now. */
 export function settingIdVisible(id: string, view: SettingsVisibility): boolean {
   const field = settingFieldForId(id);
 
   return field !== undefined && settingVisible(field, view);
 }
 
-/**
- * What the settings pages and the settings search are both read from: the
- * settings as they stand, and the facts a row's own condition is judged from.
- * One record, so a result can never lead to a page without its row.
- */
 export interface SettingsRowsInput extends SettingsVisibility {
-  /** The settings as they stand, and the experiments on where they are drawn, the account's own and the workspace's, which decide whether a gated feature's rows stand. */
   settings: Pick<StoredAppSettings, AppSettingField> & { experiments: ExperimentChoices };
 }
 
-/** One row of a settings page, as the panel's own schema renderer draws it. */
 interface SchemaSettingRow {
   field: AppSettingField;
-  /** The setting as it describes itself now: its words and its value. */
   entry: DescribedSetting;
-  /** The pop-up's own current token and options, for a choice row. */
   control?: { value: string; options: readonly SettingOption[]; search?: string | undefined };
 }
 
-/**
- * One field's control, read at the one width every field's shares: every stored
- * value is a `StoredSettingValue`, and which one it is the field already says.
- */
 function settingControl(field: AppSettingField): SettingControl<StoredSettingValue> | undefined {
   // SAFETY: The control belongs to the field selected, whose stored type this widens to.
   return APP_SETTING_SCHEMA[field].control as SettingControl<StoredSettingValue> | undefined;
 }
 
-/**
- * Every row one section of one page draws, in the order its entries claim. The
- * schema is the whole answer: which page, which section, whether the row stands
- * right now, and what its control offers — so a page component has no list of
- * fields of its own to drift from this one.
- */
 export function settingRowsForPage(
   page: SettingsPage,
   section: SettingSection,
@@ -449,21 +333,11 @@ export function settingRowsForPage(
   return settingRowsDrawnForPage(page, section, view).flatMap((row) => (row.shown ? [row] : []));
 }
 
-/** One row of a page's section as the page draws it: whether it stands now, and whether it comes and goes with how the settings stand (its own `visible` condition). */
 export interface DrawnSchemaSettingRow extends SchemaSettingRow {
   readonly shown: boolean;
-  /** Whether the row stands only while its condition holds, so a page reveals it (`Reveal`) rather than drawing it as a plain row. */
   readonly revealed: boolean;
 }
 
-/**
- * Every row one section of one page draws, as `settingRowsForPage` lists
- * them, and beside them the rows whose condition does not hold now, not
- * shown, so a page can reveal them as they come and go.
- * Note that a row is listed hidden only once the account is drawn, because
- * a row whose condition reads the account would otherwise arrive as the
- * page's first draw lands, and that draw replays nothing.
- */
 export function settingRowsDrawnForPage(
   page: SettingsPage,
   section: SettingSection,
@@ -502,10 +376,6 @@ export function settingRowsDrawnForPage(
   });
 }
 
-/**
- * What one of a row's own option tokens means as a stored value, for the choice
- * rows whose options the control declares. Nothing means the choice is cleared.
- */
 export function settingFromOption<Field extends AppSettingField>(
   field: Field,
   token: string,
@@ -515,11 +385,6 @@ export function settingFromOption<Field extends AppSettingField>(
   return settingControl(field)?.stored(token, view) as AppSettingValue<Field> | undefined;
 }
 
-/**
- * The token a choice row draws for `value` stored in `field`, as its control
- * reads it: the reverse of `settingFromOption`, so a row draws the pick a
- * write still out asks for. A field with no control draws the value as is.
- */
 export function optionFromSetting<Field extends AppSettingField>(
   field: Field,
   value: AppSettingValue<Field> | undefined,
@@ -530,19 +395,11 @@ export function optionFromSetting<Field extends AppSettingField>(
   return control === undefined ? String(value) : control.value(value as StoredSettingValue);
 }
 
-/** What a counted setting change reports: which setting, and the shape of its new value. */
 interface SettingAnalytics {
   id: AppSettingId;
   value: ProductSettingValue;
 }
 
-/**
- * How a change to this field is counted, or nothing for a field the schema
- * does not count. The value itself never travels — only whether a switch went
- * on or off, or whether a choice was made or returned to nothing. The id is the
- * field's first, because a change rides one stored write however many
- * descriptions it builds.
- */
 export function settingAnalytics(
   field: AppSettingField,
   settings: Pick<StoredAppSettings, AppSettingField>,
@@ -574,7 +431,6 @@ export const APP_SETTING_DEFAULTS = typedAppSettingDefaults();
 export function settingsScopeChanged(
   settings: Pick<StoredAppSettings, AppSettingField>,
   scope: SettingsResetScope,
-  /** What decides which rows are drawn, so only a change the page shows offers its reset. */
   view: SettingsVisibility,
 ): boolean {
   return APP_SETTING_FIELDS.some((field) => {

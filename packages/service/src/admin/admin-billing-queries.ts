@@ -1,13 +1,3 @@
-/**
- * admin-billing-queries.ts -- the usage ledger read across workspaces for the admin dashboard: one month's usage by workspace, the months it holds, one workspace's months and members, and one account's month by workspace.
- *
- * The ledger's own reads (`@repo/database/models/usage-charges`) each name
- * one workspace, as every member-facing read must; these are the admin's
- * alone, behind the dashboard's gate, and sum the same rows by the same UTC
- * month (`utcMonthOf`). Each answers ids, names of workspaces and accounts,
- * and sums: never a charge's figures.
- */
-
 import { Database } from "@repo/database/core/query";
 import { utcMonthOf, workspaceMonthMemberTotals } from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
@@ -32,13 +22,10 @@ import { AggregateColumnSchema, findAccountFaces } from "./admin-queries.js";
 import { PERSONAL } from "./admin-workspaces-queries.js";
 import type { AdminSeamEffect } from "./seam.js";
 
-/** A charge's UTC month, as `YYYY-MM`. */
 const CHARGE_MONTH = sql<string>`to_char(${usageChargeTable.occurredAt} at time zone 'UTC', 'YYYY-MM')`;
 
-/** The charges summed; a bigint's sum is Postgres's numeric, which the aggregate schema reads. */
 const SUMMED = sql<string>`coalesce(${sum(usageChargeTable.amountMicroUsd)}, 0)`;
 
-/** Whether the workspace has billing set up and no invoice given up on, which lets it past the allowance. */
 const CHARGEABLE = sql<boolean>`coalesce(bool_or(${workspaceBillingTable.stripeCustomerId} is not null and ${workspaceBillingTable.blockedAt} is null), false)`;
 
 const MonthRangeSchema = Schema.Struct({ from: Schema.Date, to: Schema.Date });
@@ -51,7 +38,6 @@ const WorkspaceUsageSchema = Schema.Struct({
   chargeable: Schema.Boolean,
 });
 
-/** The charges between the two instants, the first held and the second not. */
 function between(range: typeof MonthRangeSchema.Type) {
   return and(
     gte(usageChargeTable.occurredAt, range.from),
@@ -59,7 +45,6 @@ function between(range: typeof MonthRangeSchema.Type) {
   );
 }
 
-/** Each workspace with charges in the month, its name as its members read it, and their sum. */
 const findMonthWorkspaces = SqlSchema.findAll({
   Request: MonthRangeSchema,
   Result: WorkspaceUsageSchema,
@@ -84,7 +69,6 @@ const findMonthWorkspaces = SqlSchema.findAll({
     ),
 });
 
-/** Every UTC month the ledger holds a charge in. */
 const findLedgerMonths = SqlSchema.findAll({
   Request: Schema.Void,
   Result: Schema.Struct({ month: Schema.String }),
@@ -94,7 +78,6 @@ const findLedgerMonths = SqlSchema.findAll({
     ),
 });
 
-/** One workspace's charges summed by UTC month. */
 const findWorkspaceMonths = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ month: Schema.String, usageMicroUsd: AggregateColumnSchema }),
@@ -108,7 +91,6 @@ const findWorkspaceMonths = SqlSchema.findAll({
     ),
 });
 
-/** One account's charges in the month, by the workspace each was charged to. */
 const findAccountWorkspaces = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, ...MonthRangeSchema.fields }),
   Result: WorkspaceUsageSchema,
@@ -133,12 +115,10 @@ const findAccountWorkspaces = SqlSchema.findAll({
     ),
 });
 
-/** The month's first instant and the next month's, from its `YYYY-MM` key. */
 function monthRange(month: string) {
   return utcMonthOf(new Date(`${month}-01T00:00:00.000Z`));
 }
 
-/** The source the Billing screen's answer is built from. */
 function readAdminBillingSource(month: string): AdminSeamEffect<AdminBillingSource> {
   return Effect.map(
     Effect.all([findLedgerMonths(undefined), findMonthWorkspaces(monthRange(month))], {
@@ -148,7 +128,6 @@ function readAdminBillingSource(month: string): AdminSeamEffect<AdminBillingSour
   );
 }
 
-/** The Billing screen's answer for the month, its `YYYY-MM` key; the exempt workspace is Stage's own, which the gate never refuses. */
 export function readAdminBilling(
   month: string,
   now: number,
@@ -159,7 +138,6 @@ export function readAdminBilling(
   );
 }
 
-/** One workspace's usage by month and its current month by member, each member's face named where the account still stands. */
 function readWorkspaceBillingSource(
   organizationId: string,
   now: number,
@@ -198,7 +176,6 @@ function readWorkspaceBillingSource(
   });
 }
 
-/** One workspace's page's billing section; the exempt workspace is Stage's own, which the gate never refuses. */
 export function readAdminWorkspaceBilling(
   organizationId: string,
   now: number,
@@ -209,7 +186,6 @@ export function readAdminWorkspaceBilling(
   );
 }
 
-/** One account's page's sandbox usage this month, by workspace. */
 export function readAdminAccountSandboxUsage(userId: string, now: number) {
   return Effect.map(
     findAccountWorkspaces({ userId, ...utcMonthOf(new Date(now)) }),

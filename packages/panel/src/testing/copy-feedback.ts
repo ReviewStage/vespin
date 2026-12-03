@@ -32,7 +32,6 @@ import {
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
-import { appBridge } from "../app-bridge.js";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { LiveReadSubscription } from "../live-reads.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
@@ -57,14 +56,10 @@ function freshQueryClient(): QueryClient {
 
   client.setQueryDefaults(appStateQuery.queryKey, { enabled: false });
 
-  if (heldForFile !== undefined) client.setQueryData(appStateQuery.queryKey, heldForFile);
   seedLanded(client);
 
   return client;
 }
-
-/** The document every test of this file starts its client on (`holdAppStateForFile`), none until one is held. */
-let heldForFile: AppStateSnapshot | undefined;
 
 let testQueryClient = freshQueryClient();
 
@@ -187,26 +182,6 @@ export function readAppState(): Promise<AppStateSnapshot> {
   return testQueryClient.ensureQueryData(appStateQuery);
 }
 
-/**
- * Writes the document the window's bridge hands into the test's Query client,
- * as the window's root reads it with `ensureQueryData` before anything is
- * drawn: for a case that reads a surface once, so its first frame holds the
- * account and the run the bridge hands rather than none.
- */
-export async function writeHandedAppState(): Promise<void> {
-  writeAppState(await appBridge().requestAppState());
-}
-
-/**
- * Writes `document` into the test's Query client and into every one made
- * after it in this file, for a suite that reads its document once
- * (`beforeAll`) and draws each case on it synchronously.
- */
-export function holdAppStateForFile(document: AppStateSnapshot): void {
-  heldForFile = document;
-  writeAppState(document);
-}
-
 /** The platform's own `setTimeout`, as this module loads before any test fakes it, which the notify queue runs on. */
 const PLATFORM_SET_TIMEOUT = globalThis.setTimeout;
 
@@ -233,15 +208,4 @@ export async function settleQueries(between?: () => Promise<void>): Promise<void
     await act(() => notified.promise);
     await between?.();
   }
-}
-
-/**
- * Starts the test's Query client afresh partway through a test, as each
- * test's own starts: for a case that draws several worlds in turn, each of
- * which must read only the reads its own world laid, never one the last
- * world's surface left cached.
- */
-export function startQueriesAfresh(): void {
-  testQueryClient.clear();
-  testQueryClient = freshQueryClient();
 }

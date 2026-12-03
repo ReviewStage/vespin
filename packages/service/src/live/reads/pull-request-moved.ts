@@ -4,7 +4,8 @@
  * The statement reads the pull request's row as GitHub's deliveries left it
  * (`github_pull_request_move`), under the repository's GitHub id, for an
  * account that is a member of the workspace named (`workspaceReachableBy`):
- * no rows for a pull request no delivery named yet. The id is served once a
+ * no rows for a pull request no delivery named yet, with when a delivery
+ * about more than its checks last moved it beside when any did. The id is served once a
  * token minted for the repository confirms the workspace reaches it, as the
  * read of its chapters by repository admits a reader
  * (`reachedRepository`), so a workspace the reader is no member of is not
@@ -60,7 +61,10 @@ export const repositoryPullRequestMovedRead = bindLiveRead(REPOSITORY_PULL_REQUE
           number: githubPullRequestMove.number,
           headSha: githubPullRequestMove.headSha,
         },
-        instants: { movedAt: githubPullRequestMove.movedAt },
+        instants: {
+          movedAt: githubPullRequestMove.movedAt,
+          overviewMovedAt: githubPullRequestMove.overviewMovedAt,
+        },
       },
       (selection) =>
         ownOrder(

@@ -9,20 +9,6 @@ import {
 } from "../shared/message-body-guard.ts";
 import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.ts";
 
-/**
- * Every chat and Inbox message is drawn through the Inbox thread's own
- * pieces, in the files `message-body.json` names: a feed card's and a
- * thread tab's rows (`feed-message.tsx`), a Manager chat message's body
- * (`ChatMessageBody`), and the Inbox's thread. Outside those files,
- * importing a part a message's body is drawn from (an Inbox message's or a
- * sent line's words, the files kept beside a chat message, or the card an
- * answer heads its reply with) is refused, by name or through a namespace,
- * so no surface draws a message's words or files by hand and goes without a
- * picture standing where its marker does or an answer heading its own reply.
- * Nor are a message's words handed to a thread's row (`FeedMessage`) through
- * a reader that draws no file they name (`TranscriptWords`), which would draw
- * a picture's marker as words again.
- */
 export const oneMessageBodyRule = defineRule({
   meta: {
     type: "problem",
@@ -38,9 +24,7 @@ export const oneMessageBodyRule = defineRule({
     },
   },
   createOnce(context) {
-    // Note that a namespace's local name maps to its module, so `words.MessageWords` is no way around the rule.
     let namespaces = new Map<string, string>();
-    // Note that the row and the words are known by the local names their imports bind them to.
     let rows = new Map<string, string>();
     let words = new Map<string, string>();
 

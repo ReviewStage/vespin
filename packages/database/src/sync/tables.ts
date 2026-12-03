@@ -159,6 +159,8 @@ export const agentFollowerSync = defineSyncTable(agentFollower, {
  * so is when its pull request was last read, because every read of the pull
  * request rewrites that, and when it was last on screen, because a client
  * showing it rewrites that every minute; no view reads any of them live.
+ * A Manager's instructions are ignored too, because no view reads them live:
+ * its Settings read them by the Manager's own read by id.
  */
 export const agentSync = defineSyncTable(agentTable, {
   topics: [
@@ -166,7 +168,7 @@ export const agentSync = defineSyncTable(agentTable, {
     { kind: TOPIC.TASK, column: agentTable.taskId },
     { kind: TOPIC.WORKSPACE, column: agentTable.organizationId },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead],
+  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
   log: LOG.EVERY,
 });
 

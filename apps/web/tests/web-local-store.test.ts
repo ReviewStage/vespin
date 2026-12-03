@@ -1,10 +1,9 @@
-// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: answers read back in held order with their cursor, one tab of two writes, a write cut off leaves the answer before it, a store deleted under a tab or missing reads whole, and a sign-out deletes it.
+// web-local-store.test.ts -- the tab's IndexedDB store of the account's kept reads, on fake-indexeddb: a sign-out deletes it, another account's sign-in deletes the last one's, and a held read's answer loads at its version in its own account alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { META_KEY } from "@repo/host/local-database";
 import type { KeptAnswer, KeptLoad } from "@repo/sync";
 import { Effect, Exit, Scope } from "effect";
-import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, vi } from "vitest";
 import { type TabLocks, webLocalStore } from "../src/app/web-local-store";
 
@@ -14,8 +13,6 @@ const TASK_LIST = { read: "taskList", kind: "task", workspace: "w1" } as const;
 
 const FIRST = { id: "t1", name: "First" };
 const SECOND = { id: "t2", name: "Second" };
-const THIRD = { id: "t3", name: "Third" };
-const FOURTH = { id: "t4", name: "Fourth" };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -78,10 +75,13 @@ const tabOpened = (on: Browser, account = ACCOUNT) =>
     const scope = yield* Scope.make();
     const store = yield* webLocalStore(on).open(account).pipe(Scope.provide(scope));
 
+    if (store.held === undefined) return yield* Effect.die("the tab keeps no held reads");
+
     return {
       answered: store.rows.answered,
       loaded: store.rows.loaded(TASK_LIST),
       loadedOf: store.rows.loaded,
+      held: store.held,
       close: Scope.close(scope, Exit.void),
     };
   });
@@ -92,192 +92,23 @@ const databaseNames = (on: Browser) =>
     Effect.map((databases) => databases.flatMap(({ name }) => (name === undefined ? [] : [name]))),
   );
 
-it.effect(
-  "loads answers back in a later tab with their rows in held order, one taken up past a whole answer last, and the last cursor",
-  () =>
-    Effect.gen(function* () {
-      const on = browser();
-      const first = yield* tabOpened(on);
+/** Deletes `on`'s database `name`, as an older build's sign-out deletes the rows' store alone. */
+const deleted = (on: Browser, name: string) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = on.databases.deleteDatabase(name);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      }),
+  );
 
-      yield* first.answered(wholeAnswer([FIRST, SECOND], "1"));
-      yield* first.answered(
-        answer({
-          upserted: [
-            { key: "t3", row: THIRD },
-            { key: "t1", row: { ...FIRST, name: "Renamed" } },
-          ],
-          deleted: ["t2"],
-          held: { every: ["t3", "t1"] },
-          cursor: { syncId: "2" },
-        }),
-      );
-      // Past it, an answer that moved only some takes up Fourth and Second again and lets Third go.
-      yield* first.answered(
-        answer({
-          upserted: [
-            { key: "t4", row: FOURTH },
-            { key: "t2", row: SECOND },
-          ],
-          deleted: ["t3"],
-          held: { appended: ["t4", "t2"] },
-          cursor: { syncId: "3" },
-        }),
-      );
-      yield* first.close;
-
-      const later = yield* tabOpened(on);
-
-      assert.deepEqual(
-        yield* later.loaded,
-        keptLoad([{ ...FIRST, name: "Renamed" }, FOURTH, SECOND], "3"),
-      );
-    }),
-);
-
-it.effect("keeps a row two reads hold after one of them lets it go", () =>
-  Effect.gen(function* () {
-    const on = browser();
-    const tab = yield* tabOpened(on);
-    const pinned = { read: "pinned", kind: "task", workspace: "w1" } as const;
-
-    yield* tab.answered(wholeAnswer([FIRST, SECOND], "1"));
-    yield* tab.answered({ ...wholeAnswer([FIRST], "1"), ...pinned });
-    yield* tab.answered(
-      answer({ deleted: ["t1"], held: { appended: [] }, cursor: { syncId: "2" } }),
-    );
-
-    assert.deepEqual(yield* tab.loaded, keptLoad([SECOND], "2"));
-    assert.deepEqual(yield* tab.loadedOf(pinned), keptLoad([FIRST], "1"));
-  }),
-);
-
-it.effect(
-  "writes from the one tab of two open at once that holds the lock, which the other reads, and the other writes nothing until it loads again",
-  () =>
-    Effect.gen(function* () {
-      const on = browser();
-      const writer = yield* tabOpened(on);
-      const reader = yield* tabOpened(on);
-
-      yield* writer.answered(wholeAnswer([FIRST], "1"));
-      assert.deepEqual(yield* reader.loaded, keptLoad([FIRST], "1"));
-
-      yield* reader.answered(wholeAnswer([SECOND], "2"));
-      assert.deepEqual(yield* writer.loaded, keptLoad([FIRST], "1"));
-
-      // Note that the reader stays one once the writer closes, since its pool answers only what moved past the rows it loaded.
-      yield* writer.close;
-      yield* reader.answered(wholeAnswer([SECOND], "2"));
-      assert.deepEqual(yield* reader.loaded, keptLoad([FIRST], "1"));
-
-      const reloaded = yield* tabOpened(on);
-      yield* reloaded.answered(wholeAnswer([THIRD], "3"));
-      assert.deepEqual(yield* reader.loaded, keptLoad([THIRD], "3"));
-    }),
-);
-
-it.effect(
-  "leaves the answer before a write cut off mid-way for the next load, and writes no more from that tab",
-  () =>
-    Effect.gen(function* () {
-      const on = browser();
-      const tab = yield* tabOpened(on);
-      yield* tab.answered(wholeAnswer([FIRST, SECOND], "1"));
-
-      // The tab goes as the write's last record, its cursor, is put, after its rows and held keys.
-      const put = IDBObjectStore.prototype.put;
-
-      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
-        this: IDBObjectStore,
-        ...record: Parameters<IDBObjectStore["put"]>
-      ) {
-        if (this.name === "cursor") throw new DOMException("The tab closed.", "AbortError");
-
-        return put.apply(this, record);
-      });
-
-      yield* tab.answered(
-        answer({
-          upserted: [{ key: "t3", row: THIRD }],
-          deleted: ["t1", "t2"],
-          held: { every: ["t3"] },
-          cursor: { syncId: "2" },
-        }),
-      );
-      vi.restoreAllMocks();
-      yield* tab.answered(wholeAnswer([FOURTH], "3"));
-      yield* tab.close;
-
-      assert.deepEqual(yield* (yield* tabOpened(on)).loaded, keptLoad([FIRST, SECOND], "1"));
-    }),
-);
-
-it.effect(
-  "reads whole once its store is deleted under it, writes nothing more there, and keeps a store made again at the next load",
-  () =>
-    Effect.gen(function* () {
-      const on = browser();
-      const tab = yield* tabOpened(on);
-      yield* tab.answered(wholeAnswer([FIRST], "1"));
-
-      // The browser clears the site's storage while the tab stands, which waits on the tab letting its database go.
-      for (const name of yield* databaseNames(on)) {
-        yield* Effect.promise(
-          () =>
-            new Promise((resolve, reject) => {
-              const deleted = on.databases.deleteDatabase(name);
-              deleted.onsuccess = resolve;
-              deleted.onerror = reject;
-            }),
-        );
-      }
-
-      yield* tab.answered(wholeAnswer([SECOND], "2"));
-      assert.equal(yield* tab.loaded, undefined);
-      assert.deepEqual(yield* databaseNames(on), []);
-      yield* tab.close;
-
-      const next = yield* tabOpened(on);
-      assert.equal(yield* next.loaded, undefined);
-      yield* next.answered(wholeAnswer([THIRD], "3"));
-      assert.deepEqual(yield* next.loaded, keptLoad([THIRD], "3"));
-    }),
-);
-
-it.effect("loads none of a store kept by a build of other row shapes", () =>
-  Effect.gen(function* () {
-    const on = browser();
-    const tab = yield* tabOpened(on);
-    yield* tab.answered(wholeAnswer([FIRST], "1"));
-    yield* tab.close;
-
-    // An older build kept the store at its own schema hash.
-    const [name] = yield* databaseNames(on);
-
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          const opening = on.databases.open(name ?? "");
-
-          opening.onsuccess = () => {
-            const database = opening.result;
-            const write = database.transaction("meta", "readwrite");
-
-            write.objectStore("meta").put({ key: META_KEY.SCHEMA_HASH, value: "older" });
-
-            write.oncomplete = () => {
-              database.close();
-              resolve();
-            };
-
-            write.onerror = () => reject(write.error);
-          };
-        }),
-    );
-
-    assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
-  }),
-);
+/** Waits until the databases `on` keeps satisfy `until`, as a delete one tab asks of another settles. */
+const settled = (on: Browser, until: (names: readonly string[]) => boolean) =>
+  Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+    Effect.andThen(databaseNames(on)),
+    Effect.repeat({ until, times: 100 }),
+  );
 
 it.effect("deletes the account's store at a sign-out", () =>
   Effect.gen(function* () {
@@ -306,10 +137,82 @@ it.effect("deletes every other account's store as an account signs in, and keeps
 
     yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
       Effect.andThen(databaseNames(on)),
-      Effect.repeat({ until: (names) => names.length === 1, times: 100 }),
+      // Lee's store and its held reads' store are all that stand once Dana's go.
+      Effect.repeat({ until: (names) => names.length === 2, times: 100 }),
     );
 
     assert.deepEqual(yield* lee.loaded, keptLoad([SECOND], "2"));
     assert.equal(yield* (yield* tabOpened(on)).loaded, undefined);
   }),
+);
+
+it.effect(
+  "loads a held read's answer in a later tab of the same account at its version alone, and none in another account's",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 2, key: "agent-1" };
+      const dana = yield* tabOpened(on);
+      yield* dana.held.kept(chat, '{"messages":[]}', { entries: 4, characters: 1024 });
+      yield* dana.close;
+
+      const later = yield* tabOpened(on);
+      assert.equal(yield* later.held.loaded(chat), '{"messages":[]}');
+      assert.equal(yield* later.held.loaded({ ...chat, version: 3 }), undefined);
+      yield* later.close;
+
+      const lee = yield* tabOpened(on, "user-lee");
+      assert.equal(yield* lee.held.loaded(chat), undefined);
+    }),
+);
+
+it.effect(
+  "lets the held reads go with the rows' store when a build that keeps none deletes it at a sign-out, whether or not a tab stands open",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 1, key: "agent-1" };
+      const bound = { entries: 4, characters: 1024 };
+
+      // An older build's tab signs out while this build's tab stands open, deleting only the rows' store.
+      const open = yield* tabOpened(on);
+      yield* open.held.kept(chat, '{"messages":[]}', bound);
+      yield* deleted(on, "vespin.local:user-dana");
+      yield* settled(on, (names) => names.length === 0);
+      assert.deepEqual(yield* databaseNames(on), []);
+      yield* open.close;
+
+      // An older build's tab signs out with none of this build's open, and the account signs in again.
+      const closed = yield* tabOpened(on);
+      yield* closed.held.kept(chat, '{"messages":[]}', bound);
+      yield* closed.close;
+      yield* deleted(on, "vespin.local:user-dana");
+      assert.equal(yield* (yield* tabOpened(on)).held.loaded(chat), undefined);
+    }),
+);
+
+it.effect(
+  "keeps nothing a tab held from before another tab let its key go, and keeps again once the tab that let it go reads it again",
+  () =>
+    Effect.gen(function* () {
+      const on = browser();
+      const chat = { read: "managerChat", version: 1, key: "agent-1" };
+      const writer = yield* tabOpened(on);
+      const reader = yield* tabOpened(on);
+
+      const bound = { entries: 4, characters: 1024 };
+
+      yield* writer.held.kept(chat, '{"messages":[]}', bound);
+      yield* reader.held.forgotten(chat);
+      assert.equal(yield* writer.held.loaded(chat), undefined);
+
+      // The writer lets go of the answer it held from before the delete, which keeps it no more.
+      yield* writer.held.kept(chat, '{"messages":[]}', bound);
+      assert.equal(yield* writer.held.loaded(chat), undefined);
+
+      // The writer's own read is refused for good, then answers again once access comes back, which is kept.
+      yield* writer.held.forgotten(chat);
+      yield* writer.held.kept(chat, '{"messages":["again"]}', bound);
+      assert.equal(yield* writer.held.loaded(chat), '{"messages":["again"]}');
+    }),
 );

@@ -1,9 +1,5 @@
-/**
- * agents-subject.ts -- the agents and the account's asks composed over a fake service, as the host composes them, for the tests of each.
- */
 import assert from "node:assert/strict";
 import { CALL_FAULT } from "@repo/features";
-import type { AccountInboxEntry } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
 import { APPROVAL_STATUS_OF_ANSWER } from "@repo/features/agent-approval-wire";
 import { AGENT_ORIGIN_READ } from "@repo/features/agent-origin-live";
@@ -21,6 +17,8 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
+  type ReplyButtonAnswerView,
+  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -35,7 +33,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
-import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
 import { HOSTS_READ } from "@repo/features/host-live";
@@ -65,7 +63,6 @@ import {
 import { MANAGER_CHAT_READ } from "@repo/features/manager-chat-live";
 import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { WORKSPACE_MEMORIES_READ } from "@repo/features/memory-live";
-import type { MemorySummary } from "@repo/features/memory-wire";
 import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_PROVIDER,
@@ -84,7 +81,7 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Exit, Predicate, Scope } from "effect";
+import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppManagerChats,
@@ -110,6 +107,15 @@ import { type PolledLive, polledLive } from "./polled-live.js";
 import { tellingsOf } from "./told-live.js";
 
 export const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
+
+/** The parts a Manager chat's read answers: its messages, and the Inbox items asked on them with their threads and files. */
+const CHAT_PARTS = ["messages", "askItems", "askMessages", "askFiles"] as const;
+
+type ChatPart = (typeof CHAT_PARTS)[number];
+
+/** No asks on a chat page, as the service answers a page whose messages carry none. */
+const noAsks = () => ({ askItems: [], askMessages: [], askFiles: [] });
+
 export const AGENT_ID = "8c1a6a4f-3d2e-4d8b-8b66-6f4c7a2e3b21";
 export const WORKSPACE_ID = "2a9c4e6f-1b3d-4f5a-8c7e-9d0b1a2c3e4f";
 
@@ -124,8 +130,7 @@ export const AGENT: AgentSummary = {
   turnId: "9d2b7b5a-4e3f-4e9c-9c77-7a5d8b3f4c32",
 };
 
-/** The agent as its own page reads it, with the automation whose run started it. */
-export const PAGE: AgentPage = {
+const PAGE: AgentPage = {
   ...AGENT,
   automationId: "5a0c4d2e-8f1b-4c3a-9e7d-2b6f1a8c9d04",
   origin: { prompt: "Triage the overnight alerts.", body: '{"alert":"disk full"}' },
@@ -142,7 +147,6 @@ const MODELS = [
   },
 ];
 
-/** What the agent published, as the service answers it. */
 const PUBLISHED = {
   repository: "acme/relay",
   branch: "agent/teammate-invitations",
@@ -158,7 +162,6 @@ const PUBLISHED = {
   },
 };
 
-/** The agent's pull request's changed files, as the service answers them, which a turn's changes are read from. */
 const CHANGES = {
   pullRequest: {
     url: "https://github.com/acme/relay/pull/123",
@@ -177,21 +180,17 @@ const CHANGES = {
   },
 };
 
-/** The files one of the agent's turns changed, as the service answers them: the pull request's first file, as the turn's. */
-export const TURN_CHANGES = {
+const TURN_CHANGES = {
   files: CHANGES.pullRequest === null ? [] : CHANGES.pullRequest.files.slice(0, 1),
   truncated: false,
 } as const;
 
-/** A synthetic key, as Settings carries it once; nothing below may answer it back. */
 export const PROVIDER_KEY = "sk-ant-api03-synthetic-0000000000000000wxyz";
 
-/** The id the service gives a command added by hand. */
 const ADDED_COMMAND_ID = "4d2e6f8a-1b3c-4d5e-8f7a-9b0c1d2e3f4a";
 
 export const GITHUB_TOKEN = "synthetic-classic-token-0000000000wxyz";
 
-/** What the service answers of a saved token: never the token, and a made-up hint. */
 export const SAVED_TOKEN: GitHubTokenSummary = {
   login: "octo-dev",
   hint: "fake…hint",
@@ -199,19 +198,6 @@ export const SAVED_TOKEN: GitHubTokenSummary = {
   statusAt: 1_000,
   addedAt: 1_000,
   expiresAt: null,
-};
-
-/** What the service answers of a kept key: never the key. */
-export const MEMORY: MemorySummary = {
-  id: "8a1f2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d",
-  text: "Deployments go out from the release branch.",
-  keptBy: { userId: "user-1", name: "Dean" },
-  forgettable: true,
-  createdAt: 1,
-  updatedAt: 2,
-  source: null,
-  recalls30d: 0,
-  lastRecalledAt: null,
 };
 
 export const KEPT: ProviderKeySummary = {
@@ -222,9 +208,7 @@ export const KEPT: ProviderKeySummary = {
   statusAt: 1,
 };
 
-export const ATTACHMENT_ID = "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-export const PICTURE_ID = "4fb17055-c16e-4293-bea5-7a8b9cadbec5";
-export const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
+const MESSAGE_ID = "5ac28166-d27f-4304-8cb6-8b9cadbecdf6";
 
 export const ITEM: InboxItem = {
   id: "5e2d7c3a-1b4f-4e6a-8c9d-0f1e2d3c4b5a",
@@ -239,22 +223,8 @@ export const ITEM: InboxItem = {
   updatedAt: 1_800_000_060_000,
 };
 
-/** That item as what waits across the account carries it. */
-export const WAITING: AccountInboxEntry = {
-  id: ITEM.id,
-  taskId: TASK_ID,
-  agentId: AGENT_ID,
-  agentTitle: null,
-  agentModel: AGENT.model,
-  title: ITEM.title,
-  revision: ITEM.revision,
-  postedAt: ITEM.postedAt,
-  updatedAt: ITEM.updatedAt,
-};
-
 const context = { client: { clientId: "desktop", role: GATEWAY_CLIENT_ROLE.OPERATOR } };
 
-/** A page with something on it, as the service answers a transcript read unless a test scripts another. */
 const SAID = {
   messages: [
     { id: "m-1", role: "assistant" as const, parts: [{ type: "text" as const, text: "Hi" }] },
@@ -265,12 +235,9 @@ const SAID = {
 
 type CommittedIn = { readonly txid?: string };
 
-/** The service as a script, writing down every ask in the order it was made. */
 function fakeService() {
   const asked: string[] = [];
-  /** The sync id each read of the account's items asked past, in order: empty for a read asked whole, none for one asked around a stall. */
   const itemsAsked: (string | undefined)[] = [];
-  /** Each change of a queue the service was asked, as it was asked. */
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
   let cursor = AGENT_CURSOR_START;
@@ -283,15 +250,11 @@ function fakeService() {
 
   let accountLive: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined;
   let itemsLive: typeof LIVE_ANSWERED | undefined;
-  /** What the account's items' read keeps to answer by sync id, so a read past one is answered what moved since. */
   const itemsBySync: ItemsBySync = { rows: new Map(), at: new Map() };
-  /** The sync id the account's items stand still at, as behind a long transaction; none while it moves. */
   let itemsStalledAt: string | undefined;
-  /** Each key a read mark was sent under, in order, and whether the service answers marks at all. */
   const markKeys: (string | undefined)[] = [];
   let marksAnswered = true;
 
-  // Each live read's rows, polled; every followed scope's inbox reads the one script.
   const live = {
     transcript: polledLive<(typeof TRANSCRIPT_PARTS)[number], typeof LIVE_SIGNED_OUT>(
       TRANSCRIPT_PARTS,
@@ -299,23 +262,20 @@ function fakeService() {
     scope: polledLive(SCOPE_PARTS),
     account: polledLive(ACCOUNT_PARTS),
     items: polledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>(ITEMS_PARTS),
-    // A workspace's memories, which the service may refuse for good, as it does a workspace the account left.
     memories: polledLive<(typeof MEMORIES_PARTS)[number], { readonly failure: string }>(
       MEMORIES_PARTS,
     ),
     origin: polledLive(["origin"]),
-    // A Manager's chat: its newest page, followed; and the older page a read before a `seq` is answered at once, whatever `seq` it names.
-    managerChat: polledLive<"messages", { readonly failure: string; readonly cause: FailureFacts }>(
-      ["messages"],
+    managerChat: polledLive<ChatPart, { readonly failure: string; readonly cause: FailureFacts }>(
+      CHAT_PARTS,
+      noAsks,
     ),
-    managerChatOlder: polledLive(["messages"]),
-    // The Manager chat threads the account is in: their newest page, followed.
+    managerChatOlder: polledLive(CHAT_PARTS, noAsks),
     managerThreads: polledLive<"threads" | "messages", typeof LIVE_SIGNED_OUT>([
       "threads",
       "messages",
     ]),
     hosts: polledLive(["hosts"]),
-    // Note that the account stored no preferences and keeps no clip until a test sets a row, as a new account has none.
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -323,92 +283,61 @@ function fakeService() {
     })),
   };
 
-  /** Each page of the account's older items the service answers, by the cursor it reads past, the first under none; a page it holds none of goes unanswered. */
   const olderPages = new Map<string, OlderPage>();
 
-  /** The items each query's search finds, by the query, each answered once its gate opens. */
   const searchHits = new Map<
     string,
     { readonly page: OlderPage; readonly gate: Effect.Effect<void> }
   >();
 
-  /** The models the account is offered, as the service answers them; the one Claude model from the start. */
   let offeredModels: readonly CatalogModel[] = MODELS;
-  /** What each read of the models waits on before the service answers it. */
   let modelsGate: Effect.Effect<void> = Effect.void;
-  /** The account's provider keys, as the service answers them; the one Claude key from the start. */
   let keptKeys: readonly ProviderKeySummary[] = [KEPT];
-  // Each page read at once, in turn; the last stands once the others are read.
   let pagesNow: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[] = [];
   let pageGate: Effect.Effect<void> = Effect.void;
   let newestGate: Effect.Effect<void> = Effect.void;
-  /** What a write of the account's default waits on before the service answers it; nothing from the start. */
   let defaultGate: Effect.Effect<void> = Effect.void;
 
-  // The newest page, as the follow opens with it; none answers one with something on it.
   let newestPage:
     | AgentNewestAnswer
     | { readonly failure: "unanswered" }
     | typeof OFFLINE
     | undefined;
 
-  // The transaction a pin answers it committed in, where it answers one.
   let startTxid: string | undefined;
-  // Whether a Start goes unanswered, as one sent offline does.
   let startsUnanswered = false;
-  /** Whether each close and reminder goes unanswered, as one sent offline does. */
   let writesUnanswered = false;
-  // The transaction the service says each inbox write committed in; none says it changed nothing.
   let committedIn: CommittedIn = {};
-  /** The item as the agent changed it first, which a close is answered not taken with; none takes every close. */
   let changedFirst: InboxItem | undefined;
-  /** The transaction the service says wrote a sent message's row; none says none was written. */
   let sentTxid: string | undefined;
-  /** What a rename, an archive, a change of model, or a switch of servers waits on before the service answers it; nothing from the start. */
   let changeGate: Effect.Effect<void> = Effect.void;
-  /** What a change of an agent's queue answers, once its gate lets it; the queue empty at its first revision from the start. */
   let queueAnswer: AgentQueueAnswerView = { queue: { messages: [], revision: 1 } };
-  /** What a change of an agent's queue waits on before the service answers it; nothing from the start. */
   let queueGate: Effect.Effect<void> = Effect.void;
-  // What a message sent answers once its gate lets it; none answers the agent as it stands.
   let messageAnswer: AgentMessageAnswerView | undefined;
   let messageSendGate: Effect.Effect<void> = Effect.void;
-  // What a message sent to a Manager's chat answers; none answers it taken, under one id.
   let chatAnswer: AgentChatSendAnswerView | undefined;
   let agentPageAnswer: AgentPageAnswerView | undefined;
   let agentPageGate: Effect.Effect<void> = Effect.void;
   let chatSendGate: Effect.Effect<void> = Effect.void;
-  // What a reaction to a message of a Manager's chat answers; taken, changing what stood, from the start.
   let reactAnswer: ManagerChatReactAnswerView = { changed: true };
-  // What an edit of a message of a Manager's chat answers; taken, its words changed.
   const editAnswer: ManagerChatEditAnswerView = { changed: true };
-  /** What a forget answers, once its gate lets it; the memories left, with no transaction, from the start. */
   let forgetAnswer: MemoriesAnswerView = { memories: [] };
-  /** What a forget waits on before the service answers it; nothing from the start. */
   let forgetGate: Effect.Effect<void> = Effect.void;
-  /** What a sound's rename answers, once its gate lets it; no such sound, from the start. */
   let renameAnswer: SoundStateView = { sound: null };
-  /** What a sound's rename waits on before the service answers it; nothing from the start. */
   let renameGate: Effect.Effect<void> = Effect.void;
-  /** What a memory's save answers, once its gate lets it; unanswered from the start. */
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  /** What a memory's save waits on before the service answers it; nothing from the start. */
   let saveGate: Effect.Effect<void> = Effect.void;
-  /** What a message on an inbox thread waits on before the service answers it; nothing from the start. */
   let messageGate: Effect.Effect<void> = Effect.void;
-  /** What a host's removal answers, once its gate lets it; unanswered from the start. */
+  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
+  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  /** What a host's removal waits on before the service answers it; nothing from the start. */
   let removeGate: Effect.Effect<void> = Effect.void;
-  /** What an always-allowed command's add waits on before the service answers it; nothing from the start. */
   let commandAddGate: Effect.Effect<void> = Effect.void;
 
-  /** How long ago the account's devices beat, as the service answers it; unanswered until a test says, and never where it hangs. */
   let presence: Effect.Effect<DevicePresenceAnswerView> = Effect.succeed({
     failure: AGENT_CALL_FAILURE.UNANSWERED,
   });
 
-  /** A plan's inbox as its live read answers it: polled from the one script, or the refusal standing. */
   const scopeLive = (poll: boolean | undefined, after: string | undefined) =>
     Effect.suspend((): Effect.Effect<unknown> => {
       if (scope === undefined) return Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
@@ -418,7 +347,6 @@ function fakeService() {
       return poll === true ? live.scope.poll(after) : Effect.succeed(live.scope.first());
     });
 
-  // Note that a poll is counted apart from the first ask (`live.transcript.polls`), as each is held until the rows move.
   const transcriptLive = (
     agentId: string | undefined,
     callId: string | undefined,
@@ -439,7 +367,6 @@ function fakeService() {
       return poll === true ? live.transcript.poll(after) : Effect.succeed(live.transcript.first());
     });
 
-  /** The account's inbox as its live read answers it: polled from the one script, or the refusal standing. */
   const accountInboxLive = (userId: string | undefined, poll: boolean, after: string | undefined) =>
     Effect.suspend((): Effect.Effect<unknown> => {
       if (poll !== true) asked.push(`account-inbox-live:${userId}`);
@@ -453,7 +380,6 @@ function fakeService() {
       return poll === true ? live.account.poll(after) : Effect.succeed(live.account.first());
     });
 
-  /** The account's items as their live read answers them, by the sync id the follow asks past. */
   const accountItemsLive = (userId: string | undefined, sync: string | undefined) =>
     Effect.suspend((): Effect.Effect<unknown> => {
       itemsAsked.push(sync);
@@ -471,10 +397,8 @@ function fakeService() {
       const settled = (answer: ItemsAnswer) =>
         itemsStalledAt ?? answer.queries.stamps.digest ?? "0";
 
-      // Note that a stalled id is one a long transaction holds back, as its answers say.
       const stalled = () => itemsStalledAt !== undefined;
 
-      // Note that a read past an id the fake never answered, as one kept on disk by an earlier launch, is answered whole, as the service answers a reader too far behind.
       if (sync === "" || !itemsBySync.at.has(sync)) {
         const whole = live.items.first();
 
@@ -691,7 +615,6 @@ function fakeService() {
               : `worker-newest:${agentId}:${callId}`) + (cut === true ? ":cut" : ""),
           );
 
-          // Note that a newest page the test says fails fails so, the network's failure among them; otherwise the service answers an agent the account does not reach not found on every read alike.
           if (newestPage !== undefined && "failure" in newestPage) return newestPage;
 
           if (Predicate.isObjectKeyword(transcript)) return transcript;
@@ -774,6 +697,12 @@ function fakeService() {
 
         return { agent: { ...AGENT, face: request.face } };
       }),
+    changeInstructions: (agentId) =>
+      Effect.map(changeGate, () => {
+        asked.push(`instructions:${agentId}`);
+
+        return { agent: AGENT };
+      }),
     followers: () => Effect.succeed(UNANSWERED_CALL),
     follow: () => Effect.succeed(UNANSWERED_CALL),
     setFollowerMachines: () => Effect.succeed(UNANSWERED_CALL),
@@ -821,8 +750,8 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
-    pressReplyButton: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
+    replyButton: () => Effect.sync(() => buttonAnswer),
+    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1164,190 +1093,147 @@ function fakeService() {
     itemsAsked,
     queueChanges,
     live,
-    /** Whether the service answers a transcript's live read, or that the account reaches no such agent; none answers unanswered. */
     sealTranscript: (
       next: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | typeof OFFLINE | undefined,
     ) => {
       transcript = next;
     },
-    /** The pages the service answers read at once, in turn, or that it did not answer one. */
     pageNow: (...pages: readonly (TranscriptNowAnswer | { readonly failure: "unanswered" })[]) => {
       pagesNow = pages;
     },
-    /** What a page read at once waits on before the service answers it; nothing from the start. */
     holdPages: (gate: Effect.Effect<void>) => {
       pageGate = gate;
     },
-    /** What the newest page waits on before the service answers it; nothing from the start. */
-    /** What a write of the account's default waits on from now on before the service answers it. */
     holdDefault: (gate: Effect.Effect<void>) => {
       defaultGate = gate;
     },
     holdNewest: (gate: Effect.Effect<void>) => {
       newestGate = gate;
     },
-    /** The newest page the service answers. */
     pageNewest: (page: AgentNewestAnswer | { readonly failure: "unanswered" } | typeof OFFLINE) => {
       newestPage = page;
     },
-    /** The transaction the service answers a sent message with. */
     sendTxid: (txid: string | undefined) => {
       sentTxid = txid;
     },
     markKeys,
-    /** Whether the service answers a read mark, or no answer comes back, as offline. */
     answerMarks: (answers: boolean) => {
       marksAnswered = answers;
     },
-    /** What a change to an agent waits on before the service answers it. */
     holdChanges: (gate: Effect.Effect<void>) => {
       changeGate = gate;
     },
-    /** What a message on an inbox thread waits on before the service answers it. */
     holdMessages: (gate: Effect.Effect<void>) => {
       messageGate = gate;
     },
-    /** What a message sent to an agent answers from now on, once `gate` lets it. */
     answerMessage: (answer: AgentMessageAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       messageAnswer = answer;
       messageSendGate = gate;
     },
-    /** What an agent's own read waits on before the service answers it; nothing from the start. */
     holdAgentPage: (gate: Effect.Effect<void>) => {
       agentPageGate = gate;
     },
-    /** What an agent's own read answers from now on, its page where none is named. */
     answerAgentPage: (answer: AgentPageAnswerView | undefined) => {
       agentPageAnswer = answer;
     },
-    /** What a message sent to a Manager's chat answers from now on, once `gate` lets it. */
     answerChat: (answer: AgentChatSendAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       chatAnswer = answer;
       chatSendGate = gate;
     },
-    /** What a reaction to a message of a Manager's chat answers from now on. */
+    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
+      buttonAnswer = read;
+
+      if (press !== undefined) pressAnswer = press;
+    },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
     },
-    /** What a change of an agent's queue answers from now on, once `gate` lets it. */
     answerQueue: (answer: AgentQueueAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       queueAnswer = answer;
       queueGate = gate;
     },
-    /** Whether the service answers a plan's inbox's live read, or that the account reaches none; none answers unanswered. */
     sealScope: (next: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined) => {
       scope = next;
     },
-    /** The transaction the service says each inbox write committed in from now on; none says it changed nothing. */
     commitIn: (txid: string | undefined) => {
       committedIn = txid === undefined ? {} : { txid };
     },
-    /** The item as the agent changed it before any close from now on, which the service answers each close not taken with. */
     changeFirst: (item: InboxItem) => {
       changedFirst = item;
     },
-    /** Whether the service answers the account inbox's live read, or that the session signed out; none answers unanswered. */
     sealAccount: (next: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined) => {
       accountLive = next;
     },
-    /** The page of the account's older items the service answers past `before`, the first where it names none, from now on. */
     answerOlder: (before: string | undefined, page: OlderPage) => {
       olderPages.set(before ?? "", page);
     },
-    /** The items the service's search finds by `query` from now on, answered once `gate` opens. */
     answerSearch: (query: string, page: OlderPage, gate: Effect.Effect<void> = Effect.void) => {
       searchHits.set(query, { page, gate });
     },
-    /** Whether the service answers the account's items' live read; none answers unanswered. */
     sealItems: (next: typeof LIVE_ANSWERED | undefined) => {
       itemsLive = next;
     },
-    /** Holds the account items' sync id where it stands, as a long transaction does, so each read past it is answered nothing moved. */
     stallItems: () => {
       const first = live.items.first();
       itemsStalledAt = "failure" in first ? undefined : first.queries.stamps.digest;
     },
-    /** The transaction a Start answers it committed in; none answers none. */
     startCommits: (txid: string | undefined) => {
       startTxid = txid;
     },
-    /** Whether each Start from now on goes unanswered, as one sent offline does. */
     leaveStartsUnanswered: (unanswered: boolean) => {
       startsUnanswered = unanswered;
     },
-    /** Whether each close and reminder from now on goes unanswered, as one sent offline does. */
     leaveWritesUnanswered: (unanswered: boolean) => {
       writesUnanswered = unanswered;
     },
-    /** What each host's removal answers from now on, and what it waits on before it does. */
     answerRemoves: (answer: HostDoneAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       removeAnswer = answer;
       removeGate = gate;
     },
-    /** What each forget answers from now on, and what it waits on before it does. */
     answerForgets: (answer: MemoriesAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       forgetAnswer = answer;
       forgetGate = gate;
     },
-    /** What each sound's rename answers from now on, and what it waits on before it does. */
     answerRenames: (answer: SoundStateView, gate: Effect.Effect<void> = Effect.void) => {
       renameAnswer = answer;
       renameGate = gate;
     },
-    /** What each memory's save answers from now on, and what it waits on before it does. */
     answerSaves: (answer: MemorySaveAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       saveAnswer = answer;
       saveGate = gate;
     },
-    /** What each always-allowed command's add waits on before the service answers it, from now on. */
     holdCommandAdds: (gate: Effect.Effect<void>) => {
       commandAddGate = gate;
     },
-    /** How long ago the account's devices beat, as the service answers from now on. */
     answerPresence: (next: DevicePresenceAnswerView) => {
       presence = Effect.succeed(next);
     },
-    /** What each read of the models waits on before the service answers it, from now on. */
     holdModels: (gate: Effect.Effect<void>) => {
       modelsGate = gate;
     },
-    /** The account's provider keys and the models it is offered as the service answers them from now on. */
     answerKeys: (keys: readonly ProviderKeySummary[], models: readonly CatalogModel[]) => {
       keptKeys = keys;
       offeredModels = models;
     },
-    /** Every read of how long ago the devices beat failing from now on, as one past its deadline does. */
     failPresence: () => {
       presence = Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED });
     },
   };
 }
 
-/** Now, as the host reads it in these tests. */
 export const NOW = 1_800_000_100_000;
 
-/** A transcript's live read as the test scripts it. */
 export type TranscriptLive = PolledLive<(typeof TRANSCRIPT_PARTS)[number], typeof LIVE_SIGNED_OUT>;
 
-/** The account's items' live read as a test drives it, which may refuse the session as signed out. */
 export type ItemsLive = PolledLive<(typeof ITEMS_PARTS)[number], typeof LIVE_SIGNED_OUT>;
 
-/** That the service answers a live read, its rows polled from the test's script (`polledLive`). */
 export const LIVE_ANSWERED = "answered";
 
-/** A live read whose call got no answer at all, as one sent offline ends. */
 export const OFFLINE = {
   failure: AGENT_CALL_FAILURE.UNANSWERED,
   cause: { _tag: FAILURE_FACT.HOSTED_UNANSWERED, fault: CALL_FAULT.NETWORK },
 } as const;
 
-/** What a call the closed account gate kept from the service answers: unanswered, saying the gate stood closed for want of an account. */
-export const GATE_CLOSED_SIGNED_OUT = {
-  failure: AGENT_CALL_FAILURE.UNANSWERED,
-  cause: { _tag: FAILURE_FACT.GATE_CLOSED, code: GATE_CLOSED_BY.NO_ACCOUNT },
-};
-
-/** The parts of a transcript's live read, of a plan's inbox's, and of the account inbox's. */
 const TRANSCRIPT_PARTS = [
   "messages",
   "turns",
@@ -1362,17 +1248,14 @@ const TRANSCRIPT_PARTS = [
 ] as const;
 
 const SCOPE_PARTS = ["items", "messages", "files"] as const;
-export const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
+const ACCOUNT_PARTS = ["items", "taskless", "tasks", "automations", "failedRuns"] as const;
 export const ITEMS_PARTS = ["stamps", "items", "messages", "files"] as const;
 const MEMORIES_PARTS = ["memories"] as const;
 
-/** The install script's address the hosts' read answers beside them. */
 const INSTALL_SCRIPT = "https://app.test/install.sh";
 
-/** The account's items' read as the service answers it, before it is read by sync id. */
 type ItemsAnswer = Exclude<ReturnType<ItemsLive["first"]>, { failure: string }>;
 
-/** A row's text field `name`; none where it carries none. */
 function textOf<Row>(row: Row, name: string): string | undefined {
   const value =
     Predicate.isObjectOrArray(row) && Predicate.hasProperty(row, name) ? row[name] : undefined;
@@ -1380,25 +1263,15 @@ function textOf<Row>(row: Row, name: string): string | undefined {
   return Predicate.isString(value) ? value : undefined;
 }
 
-/** The id a row of the account's items names its item by: its own, or the item its message is on. */
 function itemIdOf<Row>(row: Row): string | undefined {
   return textOf(row, "itemId") ?? textOf(row, "id");
 }
 
-/** What the fake keeps of the account's items to answer them by sync id: each item's last row set, and the items as they stood at each id answered. */
 interface ItemsBySync {
   readonly rows: Map<string, unknown>;
   readonly at: Map<string, ReadonlyMap<string, string>>;
 }
 
-/**
- * The account's items' read as the service answers it by sync id. The
- * items there are are those the stamps a test set name, each its last row
- * set, its read mark the stamp's, as a service that resends an item whole
- * with its mark. Past no id it is every one, each part with the id to read
- * past next; past an id, only those that moved since, with the ids of
- * those that stand no longer, and nothing where the id stands still.
- */
 function bySyncId(
   answer: ItemsAnswer,
   past: string | undefined,
@@ -1443,7 +1316,6 @@ function bySyncId(
 
   const messageIds = new Set(movedMessages.flatMap((row) => textOf(row, "id") ?? []));
 
-  // Note that a read answered before the test set any rows carries none, as one Realtime sealed does.
   const part = (query: SealedLiveQueryWire, rows: readonly unknown[]): SealedLiveQueryWire => ({
     ...query,
     ...(query.rows === undefined ? undefined : { rows }),
@@ -1475,7 +1347,6 @@ function bySyncId(
 
 const UNANSWERED_CALL = { failure: AGENT_CALL_FAILURE.UNANSWERED } as const;
 
-/** One page of the account's older items as a test sets it: each part's rows, and the page after it where one stands. */
 export interface OlderPage {
   readonly stamps: readonly unknown[];
   readonly items: readonly unknown[];
@@ -1484,7 +1355,6 @@ export interface OlderPage {
   readonly next?: string;
 }
 
-/** `page` as the service answers its older items' read, each part sealed with its rows inline. */
 function olderAnswer(page: OlderPage) {
   const sealed = (rows: readonly unknown[]): SealedLiveQueryWire => ({
     capability: LIVE_POLL_URL,
@@ -1509,7 +1379,6 @@ function olderAnswer(page: OlderPage) {
   };
 }
 
-/** The service's side of a pull request named by its repository, which no test here asks, so it answers none. */
 const NO_PULL_REQUESTS: PullRequestClient = {
   pullRequest: () => Effect.succeed(UNANSWERED_CALL),
   changes: () => Effect.succeed(UNANSWERED_CALL),
@@ -1523,32 +1392,13 @@ const NO_PULL_REQUESTS: PullRequestClient = {
   githubImage: () => Effect.succeed(UNANSWERED_CALL),
 };
 
-/** Every step a follow has to take, taken: it runs on a fiber of its own. */
 export const settled = Effect.repeat(Effect.yieldNow, { times: 100 });
 
-/** Every step taken, then the host's next poll asked, which waits half a second after the last answered (`live-follow.ts`). */
 export const nextPoll = Effect.andThen(
   settled,
   Effect.andThen(TestClock.adjust(Duration.millis(500)), settled),
 );
 
-/**
- * A live follow's read held as one window's stream holds it, in a scope of
- * its own, answering the effect that lets it go, as the window's stream
- * closing does.
- */
-export function holding(
-  hold: Effect.Effect<void, never, Scope.Scope>,
-): Effect.Effect<Effect.Effect<void>> {
-  return Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    yield* Scope.provide(hold, scope);
-
-    return Scope.close(scope, Exit.void);
-  });
-}
-
-/** The agent's own transcript, as a window follows it. */
 export const FOLLOWED = { kind: TRANSCRIPT_KIND.AGENT, agentId: AGENT_ID } as const;
 
 export function subject(
@@ -1562,21 +1412,21 @@ export function subject(
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: InboxKeeping;
+    /** Whether the windows draw a log's gaps (`DrawsGaps`); they do where none is said, as the panel's do. */
+    drawsGaps?: boolean;
     keptWords?: KeptWords;
     keptModels?: KeptModels;
     held?: HeldKeptStore;
     keptManagerThreads?: HeldKeptStore;
-    /** Whether the task list may be read outside of, which a page of older items draws its tasks into; true from the start. */
     readableOutside?: () => boolean;
-    /** The platform's loop stalls, provided beside the composer as it is built, as the desktop's main provides them; none where the platform hears none. */
     stalls?: LoopStallsSeam;
+    /** Whether Instant surfaces is on: the account's Settings writes drawn at once and its Settings reads kept; none waits on the service and keeps nothing. */
+    instant?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
     const service = fakeService();
-    // Each event with how many reads the service had been asked as it was told.
     const events: { kind: GatewayEventKind; payload: WireValue; asked: number }[] = [];
-    /** Every telling of a live follow's slice (`LIVE_READ_CHANGED`) named `read`, whole, in order. */
     const toldLive = (read: LiveRead) => tellingsOf(events, read);
 
     const kernel = {
@@ -1584,18 +1434,27 @@ export function subject(
       emit: (kind: GatewayEventKind, payload: WireValue) =>
         void events.push({ kind, payload, asked: service.asked.length }),
       now: () => NOW,
+      createId: (() => {
+        let made = 0;
+
+        return () => {
+          made += 1;
+
+          return `made-${made}`;
+        };
+      })(),
     };
 
     const account = { capabilitiesActive: () => options.signedIn ?? true };
     const accountId = options.accountId ?? (() => "user-dana");
     const focus = yield* windowFocus;
     const pool = options.pool ?? (yield* entityPool());
-    /** The rows each page of older items drew into the task list as cold tasks, in order. */
     const coldDrawn: TaskListLiveRows[] = [];
     const readableOutside = options.readableOutside ?? (() => true);
 
     const composing = composeAgents({
       kernel,
+      drawsGaps: options.drawsGaps ?? true,
       ...(options.inboxKeeping === undefined ? undefined : { inboxKeeping: options.inboxKeeping }),
       ...(options.keptWords === undefined ? undefined : { keptWords: options.keptWords }),
       ...(options.keptModels === undefined ? undefined : { keptModels: options.keptModels }),
@@ -1608,7 +1467,6 @@ export function subject(
       focus,
       client: service.client,
       pullRequests: NO_PULL_REQUESTS,
-      // Note that no test here asks an agent's ports, so their service is a sandbox that is not running.
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
@@ -1632,7 +1490,6 @@ export function subject(
       ? composing
       : Effect.provideService(composing, PlatformLoopStalls, options.stalls);
 
-    // Note that the account's asks are composed beside the agents as the host composes them (`compose-host.ts`).
     const accountAsks = yield* composeAccountAsks({
       kernel,
       account,
@@ -1642,12 +1499,12 @@ export function subject(
       pool,
       held: options.held,
       modelsMoved: composer.modelsMoved,
+      instant: () => options.instant === true,
       ...(options.repositoriesMoved === undefined
         ? undefined
         : { repositoriesMoved: options.repositoriesMoved }),
     }).pipe(Effect.provide(noNetwork));
 
-    /** A Gateway method either composer answers, called as a window calls it. */
     const call = (method: GatewayMethod, params: WireRecord = {}) => {
       const handler = composer.methods[method] ?? accountAsks.methods[method];
       assert.ok(handler, `no handler for ${method}`);
@@ -1655,11 +1512,6 @@ export function subject(
       return handler(params, context);
     };
 
-    /**
-     * Each read of `transcript` the host laid on the held transcripts as it
-     * moved, its rows, none where it held none, and how many reads the
-     * service had been asked as each was laid, in order.
-     */
     const transcripts = (
       transcript: { readonly agentId: string; readonly callId?: string } = FOLLOWED,
     ) => {
@@ -1687,15 +1539,13 @@ export function subject(
 
     return {
       call,
-      /** The windows coming forward, as a window brought back raises them. */
       focus,
-      /** Both composers' declared acts, each handed its input as the port reads it. */
       acts: { ...composer.acts, ...accountAsks.acts },
-      /** The composer's row writes that may wait, as a relaunch lays its queue back by. */
+      /** The fake service's client, which a test spies on to answer one call its own way. */
+      client: service.client,
       queueable: composer.queueable,
       refused: composer.refused,
       transcripts,
-      /** Each of `transcript`'s rows the host laid, in order. */
       held: (transcript?: { readonly agentId: string; readonly callId?: string }) =>
         transcripts(transcript).map((each) => each.rows),
       asked: service.asked,
@@ -1729,78 +1579,59 @@ export function subject(
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
+      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
       answerOlder: service.answerOlder,
       answerSearch: service.answerSearch,
-      /** The rows each page of older items drew into the task list as cold tasks, in order. */
       coldDrawn,
       stallItems: service.stallItems,
       commitIn: service.commitIn,
       changeFirst: service.changeFirst,
       live: service.live,
-      /** Every answer of the followed account inbox the host told, in order. */
       accountInboxes: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.ACCOUNT_INBOX_CHANGED ? [event.payload] : [],
         ),
-      /** Every telling of the account's older items, whole, in order. */
       olderItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_OLDER_CHANGED ? [event.payload] : [],
         ),
-      /** Every telling of the items each place's search found, whole, in order. */
       foundItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_FOUND_CHANGED ? [event.payload] : [],
         ),
-      /** Every telling of the account's items, whole, in order. */
       accountItems: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.INBOX_ITEMS_CHANGED ? [event.payload] : [],
         ),
-      /** Every telling of the models the host holds for the windows, whole, in order. */
       models: () => toldLive(LIVE_READ.MODELS),
-      /** Every telling of the account's preferences the host holds for the session, whole, in order. */
       preferences: () =>
         events.flatMap((event) =>
           event.kind === GATEWAY_EVENT.ACCOUNT_PREFERENCES_CHANGED ? [event.payload] : [],
         ),
-      /** Every telling of the provider keys the host holds for the windows, whole, in order. */
       providerKeys: () => toldLive(LIVE_READ.PROVIDER_KEYS),
-      /** Every telling of the hosts the host holds for the windows, whole, in order. */
       hosts: () => toldLive(LIVE_READ.HOSTS),
-      /** Every telling of the GitHub token the host holds for the windows, whole, in order. */
       githubToken: () => toldLive(LIVE_READ.GITHUB_TOKEN),
-      /** Every telling of the always-allowed commands the host holds for the windows, whole, in order. */
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
-      /** Every telling of the memories the host holds for the windows, whole, in order. */
       memories: () => toldLive(LIVE_READ.MEMORIES),
-      /** Every telling of the beats the host holds for the windows, whole, in order. */
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
-      /** Every telling of the inboxes the host holds for the windows, whole, in order. */
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
-      /** Every telling of the agents' origins the host holds for the windows, whole, in order. */
+      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
-      /** Every telling of the Managers' chats the host holds for the windows, whole, in order. */
       managerChats: () =>
         // SAFETY: the held chats are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_CHAT).map((held) => held as AppManagerChats),
-      /** Every telling of the transcripts the host holds for the windows, whole, in order. */
       transcriptReads: () =>
         // SAFETY: the held transcripts are the host's own, told as built.
         toldLive(LIVE_READ.TRANSCRIPT).map((held) => held as AppTranscripts),
-      /** Every telling of the agents the host holds by their own reads for the windows, whole, in order. */
       shownAgents: () => toldLive(LIVE_READ.SHOWN_AGENTS),
-      /** Every telling of the Manager chat threads the host holds for the windows, whole, in order. */
       managerThreads: () =>
         // SAFETY: the held threads are the host's own, told as built.
         toldLive(LIVE_READ.MANAGER_THREADS).map((held) => held as AppManagerThreads),
-      /** The account gate opening, as the host opens it. */
       open: Effect.andThen(composer.open, Effect.andThen(accountAsks.laid, accountAsks.open)),
-      /** The account gate closing, as the host closes it. */
       reset: Effect.andThen(composer.reset, accountAsks.reset),
     };
   });

@@ -24,6 +24,7 @@
  * it did before anything was kept.
  */
 
+import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
 import { Clock, Effect, Option, Schema } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
@@ -38,8 +39,8 @@ interface HeldKeptName {
 export interface HeldKeptStore {
   /** The JSON of the answer last kept under `name`; none where none was, or it was kept at another version. */
   readonly loaded: (name: HeldKeptName) => Effect.Effect<string | undefined>;
-  /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `entries`. */
-  readonly kept: (name: HeldKeptName, json: string, entries: number) => Effect.Effect<void>;
+  /** Keeps `json` under `name` as the latest of its read, letting go of that read's answers past the newest `bound.entries`, and of `name`'s own where `json` comes to more than `bound.characters`. */
+  readonly kept: (name: HeldKeptName, json: string, bound: HeldKeptBound) => Effect.Effect<void>;
   /** Lets go of what `name`'s read kept for its key, as a thing deleted or refused for good asks. */
   readonly forgotten: (name: Omit<HeldKeptName, "version">) => Effect.Effect<void>;
 }
@@ -62,11 +63,52 @@ export interface HeldKept<Key, Rows> {
   readonly shared?: boolean | undefined;
 }
 
-/** The most one kept answer may come to, in characters of JSON; a read trims its answer to fit, and one past it is not kept. */
+/**
+ * What a held read declares it keeps across a launch (`heldSlice`'s and
+ * `heldFetch`'s `kept`): its answers in a store, or nothing, and why
+ * (`@repo/sync`'s `NOT_KEPT`). Note that the declaration is required, so a
+ * new read that says neither fails to typecheck.
+ */
+export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
+
+/** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
+export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);
+
+/** Whether a workspace experiment is on: in the workspace named, or in any of the account's where none is named, as an account-wide read asks. */
+export type ExperimentOn = (workspaceId?: string) => boolean;
+
+/**
+ * `kept` drawn and written only while `on` says so for a key, as a read
+ * kept behind an experiment is: while it is off, nothing kept is laid back
+ * and nothing is written, so the read stands as it did before it was kept.
+ * Note that a copy is let go whether or not it is on, so a delete or a
+ * refusal never leaves one to draw once it is turned on.
+ */
+export function gatedKept<Key, Rows>(
+  kept: HeldKeeping<Key, Rows>,
+  on: (key: Key) => boolean,
+): HeldKeeping<Key, Rows> {
+  if ("ephemeral" in kept) return kept;
+
+  return {
+    loaded: (key) => Effect.suspend(() => (on(key) ? kept.loaded(key) : Effect.undefined)),
+    keep: (key, rows) => Effect.suspend(() => (on(key) ? kept.keep(key, rows) : Effect.void)),
+    forget: kept.forget,
+    shared: kept.shared,
+  };
+}
+
+/** How much of one read a store keeps: its newest `entries` keys, each answer at most `characters` of JSON, one past it not kept. */
+interface HeldKeptBound {
+  readonly entries: number;
+  readonly characters: number;
+}
+
+/** The most one kept answer may come to, in characters of JSON, where its read names no room of its own; a read trims its answer to fit, and one past it is not kept. */
 export const HELD_KEPT_CHARACTERS_EACH = 256 * 1024;
 
 /** The most every kept answer may come to together, in characters of JSON, the oldest kept let go first past it. */
-const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
+export const HELD_KEPT_CHARACTERS = 16 * 1024 * 1024;
 
 /** A `held_read` row as the driver answers it. */
 const keptRowSchema = Schema.Struct({ version: Schema.Number, json: Schema.String });
@@ -121,11 +163,11 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 
         return row.json;
       }, undefined),
-    kept: ({ read, version, key }, json, entries) =>
+    kept: ({ read, version, key }, json, { entries, characters }) =>
       Effect.flatMap(Clock.currentTimeMillis, (at) =>
         tried(() => {
           // Note that an answer past the bound lets go of the one kept before it, which would otherwise be drawn after a launch as though it were the latest.
-          if (json.length > HELD_KEPT_CHARACTERS_EACH) {
+          if (json.length > characters) {
             connection.prepare("DELETE FROM held_read WHERE read = ? AND key = ?").run(read, key);
 
             return;
@@ -166,6 +208,21 @@ export function localHeldKept(connection: LocalDatabaseConnection): HeldKeptStor
 }
 
 /**
+ * `store` with its kept answers drawn only while `drawn` holds, as the
+ * browser tab's are only where its experiment is on; a load while it does
+ * not answers none, so the read waits on the service as it did before
+ * anything was kept. Note that what is kept and let go goes on either way,
+ * since nothing draws it until a load does.
+ */
+export function heldKeptDrawnWhen(store: HeldKeptStore, drawn: () => boolean): HeldKeptStore {
+  return {
+    loaded: (name) => Effect.suspend(() => (drawn() ? store.loaded(name) : Effect.undefined)),
+    kept: store.kept,
+    forgotten: store.forgotten,
+  };
+}
+
+/**
  * A held read kept in `store` under `read` at `version`: each key as
  * `keyOf` names it, each answer as `keptOf` trims it to what is kept and
  * `schema` writes it as JSON, the most recently kept `entries` keys of
@@ -179,6 +236,8 @@ export function keptHeld<Key, Rows, Kept>(
     readonly read: string;
     readonly version: number;
     readonly entries: number;
+    /** The most one of its answers may come to, in characters of JSON; none takes `HELD_KEPT_CHARACTERS_EACH`. */
+    readonly characters?: number | undefined;
     readonly keyOf: (key: Key) => string;
     readonly schema: Schema.Codec<Kept, unknown>;
     readonly keptOf: (rows: Rows) => Kept;
@@ -207,7 +266,11 @@ export function keptHeld<Key, Rows, Kept>(
       Effect.suspend(() =>
         Option.match(encode(options.keptOf(rows)), {
           onNone: () => Effect.void,
-          onSome: (json) => store.kept(nameOf(key), json, options.entries),
+          onSome: (json) =>
+            store.kept(nameOf(key), json, {
+              entries: options.entries,
+              characters: options.characters ?? HELD_KEPT_CHARACTERS_EACH,
+            }),
         }),
       ),
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),

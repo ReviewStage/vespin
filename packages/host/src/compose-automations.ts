@@ -28,7 +28,9 @@ import { LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import {
   declaredWrite,
   type EntityPool,
+  ephemeral,
   type FieldChange,
+  NOT_KEPT,
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
@@ -50,37 +52,13 @@ import { followAutomationRead, historyAtEdges } from "./automation-follow.js";
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import { type AUTOMATION_ACTS, AUTOMATION_FOLLOWS } from "./contract/index.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { confirmWrite, type TxWait } from "./live-follow.js";
 import type { RunMode } from "./run-mode.js";
 
-/**
- * compose-automations.ts -- the account's automations, asked of the service on the window's behalf: made, changed, deleted, and run now, and a workspace's automations, its runs, and an automation's runs held for the windows that draw them.
- *
- * Every ask is one call of the service answered whole. What a window
- * draws, a workspace's automations, an automation's runs, or a workspace's
- * runs, it holds (`heldSlice`): the host follows each on the service's live
- * read (`automation-follow.ts`) for the account signed in as it started,
- * from the first window's hold, and keeps it among the few let go latest
- * after the last lets go, each laid on its app-state slice, which every
- * window draws, and told on it (`liveTold`). A sign-out lets every
- * follow go and lays none, and the account gate opening follows the holds
- * anew (`open`). A held workspace's automations stand in the sync engine's
- * pool (`automation-collections.ts`). A new one, a change, or a deletion of
- * one is a write declared here, which the pool draws over every read
- * holding it the moment it is asked, a new one under the id the host minted
- * for it, each answered once the list drawn shows it. Behind a closed account
- * gate, or on a run that sends nothing, every ask answers unanswered. A
- * webhook's secret is the one secret answered here, by root AGENTS.md's
- * carve-out: one the service minted as a webhook was made, or one minted
- * here at the window's ask, only its hash sent to the service, goes to the
- * window that asked and nowhere else, never into a slice.
- */
-
-/** The service's side of the automations, as this concern asks it. */
 export type AutomationsClient = Pick<
   HostedAutomationClient,
   "create" | "change" | "remove" | "runNow" | "replaceWebhookSecret" | "liveRead"
@@ -91,41 +69,29 @@ export interface AutomationsDependencies {
     runMode: Pick<RunMode, "sendsNetwork">;
   };
   account: Pick<AccountComposer, "capabilitiesActive">;
-  /** The account signed in now, which a follow names from its start; none where nobody is. */
   accountId: () => string | undefined;
   client: AutomationsClient;
-  /** The sync engine's pool, which a held workspace's automations stand in. */
   pool: EntityPool;
-  /** Where the account keeps each automation's and workspace's runs last read across a launch; none keeps nothing past the session. */
   held?: HeldKeptStore | undefined;
 }
 
 export interface AutomationsComposer extends Composer {
-  /** The automations' plain asks and live follow, answered directly as the panel's port asks them. */
   readonly acts: HostActTable<typeof AUTOMATION_ACTS> & HostActTable<typeof AUTOMATION_FOLLOWS>;
-  /** Every held read followed anew, as the account gate opening asks. */
   readonly open: Effect.Effect<void>;
-  /** Every follow let go and no read laid, as a sign-out lets them go; the windows' holds stand. */
   readonly reset: Effect.Effect<void>;
 }
 
-/** One value for each kind of what the windows hold, by its kind. */
 type ByKind<Value> = Readonly<Record<AutomationFollow["kind"], Value>>;
 
-/** Each held read's standing wait for a write's transaction, by what it holds and then its id. */
 type Waits = ByKind<Map<string, TxWait>>;
 
-/** What the composer holds for the windows: each held read, the follows' waits, and the list collections standing. */
 interface Held {
   readonly slices: ByKind<HeldSlice<string>>;
-  /** The automations whose runs the service refused this session, which the account's leaving forgets. */
   readonly refusedHere: Set<string>;
   readonly waits: Waits;
-  /** Each followed workspace's automations standing in the pool, by the workspace's id, for as long as its follow stands. */
   readonly lists: Map<string, AutomationListCollections>;
 }
 
-/** Each held read's follow of one key, its rows told through `answers`, by what it holds. */
 interface AutomationFollows {
   readonly [AUTOMATION_FOLLOW.WORKSPACE]: (
     workspaceId: string,
@@ -141,22 +107,14 @@ interface AutomationFollows {
   ) => Effect.Effect<void>;
 }
 
-/** A call of the service asked behind the gate, or unanswered where the gate stands closed. */
 type Asked = <Answer>(
   call: Effect.Effect<Answer, never, HttpClient.HttpClient>,
 ) => Effect.Effect<Answer | typeof UNANSWERED>;
 
 const UNANSWERED = { failure: AUTOMATION_CALL_FAILURE.UNANSWERED } as const;
 
-/** How many automations, and how many workspaces, keep their runs across a launch, the oldest kept let go first. */
 const KEPT_RUN_HISTORIES = 20;
 
-/**
- * Each automation's runs last read, kept in `store` by the automation,
- * whole as the service's window holds them, so its page draws its history,
- * and its filters count it, at once on a launch while the read asks for
- * what changed.
- */
 function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRunSummary[]> {
   return keptHeld(store, {
     read: "automationRuns",
@@ -169,13 +127,6 @@ function keptRuns(store: HeldKeptStore): HeldKept<string, readonly AutomationRun
   });
 }
 
-/**
- * Each workspace's runs last read, kept in `store` by the workspace, whole,
- * as an automation's are (`keptRuns`). Note that one holding a run of an
- * automation the service refused this session (`refusedHere`) is let go
- * rather than laid back, so a reader who lost that automation never sees
- * its runs again; the workspace's next live answer builds its runs anew.
- */
 function keptWorkspaceRuns(
   store: HeldKeptStore,
   refusedHere: ReadonlySet<string>,
@@ -201,15 +152,12 @@ function keptWorkspaceRuns(
   };
 }
 
-/** The bytes of randomness in a webhook secret the host mints, as many as the service's own. */
 const WEBHOOK_SECRET_BYTES = 32;
 
-/** A fresh webhook secret: its random bytes as unpadded URL-safe Base64. */
 function mintedWebhookSecret(): string {
   return Base64Url.encode(crypto.getRandomValues(new Uint8Array(WEBHOOK_SECRET_BYTES)));
 }
 
-/** The secret's SHA-256 as lowercase hex, the one form of it the service holds. */
 function webhookSecretHash(secret: string): Effect.Effect<string, WebhookSecretHashFailed> {
   return Effect.map(
     Effect.tryPromise({
@@ -220,16 +168,10 @@ function webhookSecretHash(secret: string): Effect.Effect<string, WebhookSecretH
   );
 }
 
-/** Web Crypto refused to hash a minted webhook secret. */
 class WebhookSecretHashFailed extends Data.TaggedError("WebhookSecretHashFailed")<{
   readonly cause: unknown;
 }> {}
 
-/**
- * A follow's hand-off of its wait for a write's transaction to the waits of
- * what it follows, and the wait it last handed. Note that a follow lets go
- * only of its own wait, since one started over may hand its wait first.
- */
 function handing(standing: Map<string, TxWait>, id: string) {
   let handed: TxWait | undefined;
 
@@ -243,14 +185,6 @@ function handing(standing: Map<string, TxWait>, id: string) {
   };
 }
 
-/**
- * Each held read's follow of one key, its rows told through `answers`: a
- * workspace's automations in a collection for as long as its follow
- * stands, which a write to one is drawn on, and a history built at the
- * host's own instant and again at each edge of a run's agent's grace. Each
- * names the account signed in as it starts, so one under another's session
- * is refused as signed out and ends; with nobody signed in it ends unsaid.
- */
 function automationFollows(
   dependencies: AutomationsDependencies,
   asked: Asked,
@@ -259,10 +193,8 @@ function automationFollows(
   refusedHere: Set<string>,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
-  /** Each workspace's runs as their follow stands, by the workspace, so a refusal lets go of those holding the refused automation's runs. */
   const workspaceRunsHeld = new Map<string, HeldAnswers<readonly AutomationWorkspaceRun[]>>();
 
-  /** A live read for the account the follow started for, or refused as signed out where it started for nobody. */
   const sealed = <Answer>(
     userId: string | undefined,
     read: (userId: string) => Effect.Effect<Answer, never, HttpClient.HttpClient>,
@@ -284,7 +216,6 @@ function automationFollows(
           });
 
           lists.set(workspaceId, list);
-          // Note that a follow lets go only of its own list, since one started over may stand first.
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
               if (lists.get(workspaceId) === list) lists.delete(workspaceId);
@@ -325,7 +256,6 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
-              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is, and so is every workspace's runs holding its runs, which the next live answer builds anew.
               gone: () => {
                 refusedHere.add(automationId);
 
@@ -346,7 +276,6 @@ function automationFollows(
       const userId = dependencies.accountId();
       const wait = handing(waits[AUTOMATION_FOLLOW.WORKSPACE_RUNS], workspaceId);
 
-      // Note that the follow is known while it stands, so an automation refused meanwhile lets go of it where it holds that automation's runs.
       return Effect.scoped(
         Effect.flatMap(
           Effect.andThen(
@@ -359,7 +288,6 @@ function automationFollows(
                   }
                 }),
             ),
-            // Note that a history about to be drawn holding a refused automation's runs, as a grace's redraw of an answer from before the refusal would, is let go rather than drawn, as the rule above lets go of one held.
             historyAtEdges(
               automationWorkspaceRunsOfLiveRows,
               automationWorkspaceRunsGraceEdge,
@@ -381,7 +309,6 @@ function automationFollows(
                 ),
               take,
               unanswered: answers.unanswered,
-              // Note that a history the account no longer reaches, its automation deleted or no longer its to see, is let go with the device's kept copy of it, as every refused read is.
               gone: () => answers.refused(),
               onTxWait: wait.onTxWait,
             }),
@@ -411,14 +338,13 @@ export function composeAutomations(
     };
 
     const lists: Held["lists"] = new Map();
-    /** The automations whose runs the service refused this session: a workspace's runs holding theirs, kept, held, or about to be drawn, are let go, until a relaunch. */
     const refusedHere = new Set<string>();
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere);
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
 
-    // Note that each held read is keyed by one id, its slice laid whole as it moves.
     const slices: Held["slices"] = yield* Effect.all({
       [AUTOMATION_FOLLOW.WORKSPACE]: heldSlice<typeof LIVE_READ.AUTOMATIONS, string>({
+        kept: ephemeral(NOT_KEPT.POOL),
         empty: NO_KEYS_HELD,
         path: (workspaceId) => [workspaceId],
         gate,
@@ -431,7 +357,7 @@ export function composeAutomations(
         gate,
         follow: follows[AUTOMATION_FOLLOW.RUNS],
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_RUNS),
-        kept: dependencies.held === undefined ? undefined : keptRuns(dependencies.held),
+        kept: dependencies.held === undefined ? NOT_STORED : keptRuns(dependencies.held),
       }),
       [AUTOMATION_FOLLOW.WORKSPACE_RUNS]: heldSlice<
         typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS,
@@ -444,7 +370,7 @@ export function composeAutomations(
         tell: liveTold(kernel.emit, follow, LIVE_READ.AUTOMATION_WORKSPACE_RUNS),
         kept:
           dependencies.held === undefined
-            ? undefined
+            ? NOT_STORED
             : keptWorkspaceRuns(dependencies.held, refusedHere),
       }),
     });
@@ -453,7 +379,6 @@ export function composeAutomations(
   });
 }
 
-/** The composer's one table, built from its seams; nothing here starts anything but what a window holds. */
 function composed(
   dependencies: AutomationsDependencies,
   gate: () => boolean,
@@ -462,7 +387,6 @@ function composed(
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
 
-  /** The held list that holds an automation, and the workspace it is of; none where no held list holds it. */
   const listShowing = (automationId: string) => {
     for (const [workspaceId, list] of lists) {
       if (list.holds(automationId)) return { workspaceId, list };
@@ -471,12 +395,6 @@ function composed(
     return undefined;
   };
 
-  /**
-   * A write confirmed once its transaction arrives on every held read that
-   * would show it, so no read the window draws after the answer lacks it; a
-   * write that changed nothing, or one no held read hands a wait for, waits
-   * for nothing, and one not confirmed in time is answered all the same.
-   */
   const confirmed = (txid: string | undefined, on: readonly (TxWait | undefined)[]) =>
     Effect.suspend(() => {
       const standing = on.filter((wait): wait is TxWait => wait !== undefined);
@@ -491,14 +409,6 @@ function composed(
           );
     });
 
-  /**
-   * The waits of the held reads that show a write to an automation: its
-   * workspace's list, named or as a held list holds it, and, for a run, its
-   * runs and its workspace's runs, each of which a run moves. Note that no
-   * other read is waited on, since a read whose rows the write did not move
-   * never carries its transaction and would only hold the write to its
-   * timeout.
-   */
   const waitsShowing = (automationId: string, workspaceId: string | undefined, ran: boolean) => {
     const listed = workspaceId ?? listShowing(automationId)?.workspaceId;
 
@@ -509,15 +419,6 @@ function composed(
     ];
   };
 
-  /**
-   * An automation made, drawn the moment it is asked from what its create
-   * asks, under the id the host minted for it, on its workspace's held list,
-   * and taken back where the service refused it. Note that only its row
-   * reaches the list, so a webhook's secret the service minted is answered
-   * to the window alone; where the list hands no wait, or the service
-   * answers a create sent again with no transaction, the automation as the
-   * service answered it is taken in the list's place.
-   */
   const made: WriteDeclaration<
     AutomationRow,
     FieldChange<AutomationRow>,
@@ -529,7 +430,6 @@ function composed(
   > = {
     kind: AUTOMATION,
     keys: ({ request, row }) => (row === undefined ? [] : [request.id]),
-    // Note that a create that draws no row names no key, so its change is never drawn.
     change: ({ row }) => (row === undefined ? () => ({}) : { made: row }),
     send: ({ request }) =>
       Effect.map(asked(client.create(request)), (answer) =>
@@ -539,11 +439,6 @@ function composed(
       ),
   };
 
-  /**
-   * A change to an automation's fields, drawn at once over every read that
-   * holds it. Note that only the written fields reach the list, so a secret
-   * a change to a webhook minted is answered to the window alone.
-   */
   const changed: WriteDeclaration<
     AutomationRow,
     FieldChange<AutomationRow>,
@@ -561,11 +456,6 @@ function composed(
       ),
   };
 
-  /**
-   * An automation deleted, gone at once from every read that holds it. Note
-   * that a delete is confirmed on its list alone, since its runs' follow
-   * ends not found rather than carrying it.
-   */
   const deleted: WriteDeclaration<
     AutomationRow,
     FieldChange<AutomationRow>,
@@ -581,7 +471,6 @@ function composed(
       ),
   };
 
-  /** The automations' plain asks, answered as the panel's port asks them (`AUTOMATION_ACTS`). */
   const acts: AutomationsComposer["acts"] = {
     AUTOMATIONS_CREATE: declaredWrite(dependencies.pool, made, {
       read: (asked: AutomationCreateParams) =>
@@ -589,7 +478,6 @@ function composed(
           const request = { ...asked, id: asked.id ?? kernel.createId() };
           const userId = dependencies.accountId();
 
-          // Note that a create behind a closed gate, or for nobody, draws nothing, since it never reaches the service.
           return {
             request,
             row:
@@ -605,21 +493,16 @@ function composed(
       Effect.gen(function* () {
         const answer = yield* asked(client.runNow(run));
 
-        // A run stands in its automation's held runs, in its workspace's held runs, and as the last run on a held list; with none of them held it answers at once.
         if ("run" in answer) {
           yield* confirmed(answer.txid, waitsShowing(run.automationId, undefined, true));
         }
 
         return answer;
       }),
-    // A webhook trigger's secret is minted again here, its hash sent to the service, and the secret answered once to the window that asked (root AGENTS.md's carve-out).
     AUTOMATIONS_NEW_WEBHOOK_SECRET: (named) =>
       Effect.gen(function* () {
         if (!gate()) return UNANSWERED;
-        // Note that the secret is minted here and only its hash leaves for the service, so the
-        // service never holds it, and the window that asked is the one place it is answered.
         const secret = mintedWebhookSecret();
-        // A secret that cannot be hashed is never sent, and the call is answered as unanswered.
         const hashed = yield* Effect.result(webhookSecretHash(secret));
 
         if (Result.isFailure(hashed)) return UNANSWERED;
@@ -639,7 +522,6 @@ function composed(
 
         return { automation: replaced.automation, webhookSecret: secret };
       }),
-    // What a key names is held for the windows while an Automations page draws it, its slice by its kind.
     AUTOMATIONS_FOLLOW: {
       hold: ({ kind, id }) => slices[kind].hold(id),
       retry: ({ kind, id }) => slices[kind].retry(id),
@@ -648,7 +530,6 @@ function composed(
 
   const kinds = Object.values(AUTOMATION_FOLLOW);
 
-  // Note that the windows' holds stand through a sign-out, so a session signing in follows them anew (`open`), and that the automations refused are the account's that left, so the next account's runs are never let go for them.
   const reset = Effect.andThen(
     Effect.forEach(kinds, (kind) => slices[kind].end, { discard: true }),
     Effect.sync(() => refusedHere.clear()),

@@ -1,77 +1,23 @@
-/**
- * browser-live-wire.ts -- a live view of one Browser tab in an agent's cloud browser, and its takeover: the socket a member's panel opens to the service, and the messages each side sends on it.
- *
- * One socket is one tab of one coding agent's browser
- * (`agent-browser-tab-wire.ts`'s tab, by its id), whether the agent is on a
- * task or on none. A desktop built before the agent was named names the
- * tab's task instead, which the service still admits. The desktop opens it from its main process under the account's
- * bearer and with no `Origin`, as it opens a terminal; the web app opens it
- * from the deployment's own page, where the browser carries the session
- * cookie and names the page's origin, which the service holds to its own.
- * An upgrade from anyone who cannot read the tab is refused before a socket
- * stands.
- *
- * The service sends the tab's page as JPEG frames, at most a few a second
- * and no larger than a laptop's screen, and its address, title, and loading
- * state as they change; who drives the tab as that changes; and, last, why
- * it closed. The panel sends the size it draws the frames at, and while its
- * member holds the takeover, the mouse, wheel, and keys at that size, which
- * the service maps onto the page. From the tab's bar it sends an address to
- * open, or a step back, forward, or a reload, which take a tab nobody
- * drives over for the member first, and are refused where another member
- * holds it. Taking over and handing back go over the
- * same socket: a takeover lapses `BROWSER_TAKEOVER_HOLD_MS` past the
- * member's last input, as the tabs contract's does, and a socket that
- * closes hands the tab back. A message the panel sends counts as someone
- * watching, but a viewport only where it changes the size: a panel on
- * screen says it is watching once a minute, while it is shown alone, and a
- * socket nobody watches closes as idle.
- *
- * While its member picks elements to note, the panel asks which element
- * stands under the pointer as it moves, and picks one with a press; the
- * service answers from the page's own document, read in a world apart from
- * the page's scripts, and a pick with a crop of the element as well. A pick
- * acts on nothing in the page, so it needs no takeover and leaves the agent
- * driving; it is open to whoever may message the agent, as driving is.
- *
- * Every message is a JSON text frame. A message the panel sends refuses a
- * key it did not name; one the service sends is read dropping any key a
- * newer service added. Neither a frame, an address, nor a title is ever
- * logged, traced, counted, or kept in a fixture (root `AGENTS.md`'s cloud
- * browser line).
- */
-
 import { Schema as EffectSchema } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { BROWSER_SHOWN_MAX_CHARS, isBrowserAddress } from "./browser-acts.js";
 import { countedNumber } from "./service-wire.js";
 
-/**
- * The socket's path, and the query naming the agent and the tab; `TASK` is
- * what a desktop built before `AGENT` names in its place, read by the
- * service alone.
- */
 export const BROWSER_LIVE = {
   PATH: "/api/browser/live",
   QUERY: { AGENT: "agent", TASK: "task", TAB: "tab" },
 } as const;
 
-/** Why the service closed a socket, which the panel reads as the tab's state. */
 export const BROWSER_LIVE_CLOSE_REASON = {
-  /** Nobody sent anything on the socket for the idle bound; the panel reconnects when shown or clicked. */
   IDLE: "idle",
-  /** The agent has not opened its sandbox yet. */
   NOT_OPENED: "not-opened",
-  /** The tab closed, its browser no longer holds it, or the member no longer reaches it. */
   GONE: "gone",
-  /** The agent's browser or the service's store could not be reached; the panel may try again. */
   UNAVAILABLE: "unavailable",
 } as const;
 
 export type BrowserLiveCloseReason =
   (typeof BROWSER_LIVE_CLOSE_REASON)[keyof typeof BROWSER_LIVE_CLOSE_REASON];
 
-/** The WebSocket close code each reason closes with, after its `closed` message. */
 export const BROWSER_LIVE_CLOSE_CODE = {
   [BROWSER_LIVE_CLOSE_REASON.IDLE]: 4000,
   [BROWSER_LIVE_CLOSE_REASON.NOT_OPENED]: 4002,
@@ -79,17 +25,12 @@ export const BROWSER_LIVE_CLOSE_CODE = {
   [BROWSER_LIVE_CLOSE_REASON.UNAVAILABLE]: 4005,
 } as const satisfies Record<BrowserLiveCloseReason, number>;
 
-/** Why the service refused what the panel asked. */
 export const BROWSER_LIVE_REFUSAL = {
-  /** Driving the tab is its agent's starter's alone: an agent on the starter's own GitHub token. */
   NOT_PERMITTED: "not-permitted",
-  /** Input arrived while the member does not hold the takeover. */
   NOT_DRIVING: "not-driving",
-  /** A step from the tab's bar arrived while another member holds the takeover. */
   HELD: "held",
 } as const;
 
-/** The messages the service sends, by type. */
 export const BROWSER_LIVE_SERVER = {
   FRAME: "frame",
   PAGE: "page",
@@ -100,7 +41,6 @@ export const BROWSER_LIVE_SERVER = {
   PICKED: "picked",
 } as const;
 
-/** The messages the panel sends, by type. */
 export const BROWSER_LIVE_CLIENT = {
   TAKE_OVER: "take-over",
   HAND_BACK: "hand-back",
@@ -116,7 +56,6 @@ export const BROWSER_LIVE_CLIENT = {
   PICK: "pick",
 } as const;
 
-/** A step a tab's bar takes through its page's history. */
 export const BROWSER_LIVE_HISTORY = {
   BACK: "back",
   FORWARD: "forward",
@@ -125,10 +64,8 @@ export const BROWSER_LIVE_HISTORY = {
 
 export type BrowserLiveHistory = (typeof BROWSER_LIVE_HISTORY)[keyof typeof BROWSER_LIVE_HISTORY];
 
-/** What a mouse message does. */
 export const BROWSER_LIVE_MOUSE_ACTION = { MOVE: "move", DOWN: "down", UP: "up" } as const;
 
-/** Which button a mouse message names. */
 export const BROWSER_LIVE_MOUSE_BUTTON = {
   NONE: "none",
   LEFT: "left",
@@ -136,33 +73,19 @@ export const BROWSER_LIVE_MOUSE_BUTTON = {
   RIGHT: "right",
 } as const;
 
-/** What a key message does. */
 export const BROWSER_LIVE_KEY_ACTION = { DOWN: "down", UP: "up" } as const;
 
-/** The modifier keys held, as bits of one number, as the DevTools protocol reads them. */
 export const BROWSER_LIVE_MODIFIER = { ALT: 1, CONTROL: 2, META: 4, SHIFT: 8 } as const;
 
 const BROWSER_LIVE_BOUNDS = {
-  /** The widest and tallest a panel draws the frames, in its own pixels. */
   MAX_VIEWPORT: 10_000,
-  /** The most a wheel message scrolls by, either way, in pixels. */
   MAX_WHEEL_DELTA: 10_000,
-  /** The most characters of a key's name or code, as a `KeyboardEvent` spells them. */
   MAX_KEY_CHARS: 64,
-  /** The most characters one text message inserts: a paste is sent in pieces. */
   MAX_TEXT_CHARS: 4_096,
-  /** Every modifier bit set. */
   MAX_MODIFIERS: 15,
-  /** Every mouse button bit set. */
   MAX_BUTTONS: 31,
 } as const;
 
-/**
- * The most a pick says of an element: its label over the outline, its
- * selector, its accessible role and name, its opening tag, and its words;
- * and the most bytes its crop holds, a message's one image's
- * (`AGENT_BOUNDS.MAX_IMAGE_BYTES`).
- */
 export const BROWSER_PICK_BOUNDS = {
   MAX_LABEL_CHARS: 120,
   MAX_SELECTOR_CHARS: 1_000,
@@ -179,7 +102,6 @@ const pixelsSchema = EffectSchema.Int.check(
   EffectSchema.isBetween({ minimum: 1, maximum: BROWSER_LIVE_BOUNDS.MAX_VIEWPORT }),
 );
 
-/** A point in the panel's own pixels, at the size its viewport message gave. */
 const coordinateSchema = EffectSchema.Finite.check(
   EffectSchema.isBetween({ minimum: 0, maximum: BROWSER_LIVE_BOUNDS.MAX_VIEWPORT }),
 );
@@ -199,13 +121,11 @@ const keyNameSchema = EffectSchema.String.check(
   EffectSchema.isMaxLength(BROWSER_LIVE_BOUNDS.MAX_KEY_CHARS),
 );
 
-/** The member driving the tab, and the epoch milliseconds their takeover lapses at unless they act again. */
 const browserLiveDriverSchema = EffectSchema.Struct({
   userId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
   heldUntil: countedNumber,
 });
 
-/** One frame of the page: a base64 JPEG, and the page's own size in CSS pixels, which the frame shows whole. */
 const browserLiveFrameSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.FRAME),
   data: EffectSchema.String,
@@ -213,7 +133,6 @@ const browserLiveFrameSchema = EffectSchema.Struct({
   pageHeight: countedNumber,
 });
 
-/** The tab's page as it now stands: its address, its title, and whether it is loading. */
 const browserLivePageSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.PAGE),
   address: shownSchema,
@@ -221,26 +140,22 @@ const browserLivePageSchema = EffectSchema.Struct({
   loading: EffectSchema.Boolean,
 });
 
-/** Who drives the tab now: null while its agent has it; `yours` where it is this socket's member and they may drive it, whichever of their sockets took it, so its input is taken. */
 const browserLiveDriverChangeSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.DRIVER),
   driver: EffectSchema.NullOr(browserLiveDriverSchema),
   yours: EffectSchema.Boolean,
 });
 
-/** What the panel asked was refused, and why. */
 const browserLiveRefusedSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.REFUSED),
   reason: EffectSchema.Literals(Object.values(BROWSER_LIVE_REFUSAL)),
 });
 
-/** The socket is closing, and why; the close code that follows says the same. */
 const browserLiveClosedSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.CLOSED),
   reason: EffectSchema.Literals(Object.values(BROWSER_LIVE_CLOSE_REASON)),
 });
 
-/** A box on the page: its left and top, its width and height. */
 const browserLiveBoxSchema = EffectSchema.Struct({
   x: EffectSchema.Finite,
   y: EffectSchema.Finite,
@@ -252,19 +167,12 @@ export type BrowserLiveBox = typeof browserLiveBoxSchema.Type;
 
 const pickWordsSchema = (most: number) => EffectSchema.String.check(EffectSchema.isMaxLength(most));
 
-/** The element under a point the panel asked about, its box in the panel's pixels and a short label naming it; none where no element stands there. */
 const browserLiveInspectedSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.INSPECTED),
   box: EffectSchema.NullOr(browserLiveBoxSchema),
   label: pickWordsSchema(BROWSER_PICK_BOUNDS.MAX_LABEL_CHARS),
 });
 
-/**
- * An element picked: its box in the panel's pixels and in the page's own
- * CSS pixels, the tab and the ref the agent's browser tool names it by, a selector
- * that finds it alone in the page, its accessible role and name, its
- * opening tag, its words, and a base64 JPEG of it cropped from the page.
- */
 const browserLivePickedElementSchema = EffectSchema.Struct({
   box: browserLiveBoxSchema,
   pageBox: browserLiveBoxSchema,
@@ -280,17 +188,12 @@ const browserLivePickedElementSchema = EffectSchema.Struct({
 
 export type BrowserLivePickedElement = typeof browserLivePickedElementSchema.Type;
 
-/** What a pick found: the element, or none where nothing could be picked there. */
 const browserLivePickedSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_SERVER.PICKED),
   element: EffectSchema.NullOr(browserLivePickedElementSchema),
 });
 
-/**
- * Every message the service sends.
- *
- * @public Read by the panel's cloud Browser tab, which lands above the relay.
- */
+/** @public */
 export const browserLiveServerMessageSchema = EffectSchema.Union([
   browserLiveFrameSchema,
   browserLivePageSchema,
@@ -303,24 +206,20 @@ export const browserLiveServerMessageSchema = EffectSchema.Union([
 
 export type BrowserLiveServerMessage = typeof browserLiveServerMessageSchema.Type;
 
-/** The member takes the tab over, or moves their own takeover on. */
 const browserLiveTakeOverSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.TAKE_OVER),
 });
 
-/** The member hands the tab back to its agent. */
 const browserLiveHandBackSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.HAND_BACK),
 });
 
-/** The size the panel draws the frames at, in its own pixels, which every point it sends is in. */
 const browserLiveViewportSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.VIEWPORT),
   width: pixelsSchema,
   height: pixelsSchema,
 });
 
-/** The mouse moved, or a button went down or up, at a point; `buttons` are those held, as bits (left 1, right 2, middle 4). */
 const browserLiveMouseSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.MOUSE),
   action: EffectSchema.Literals(Object.values(BROWSER_LIVE_MOUSE_ACTION)),
@@ -334,7 +233,6 @@ const browserLiveMouseSchema = EffectSchema.Struct({
   modifiers: modifiersSchema,
 });
 
-/** The wheel turned at a point, by the pixels given. */
 const browserLiveWheelSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.WHEEL),
   x: coordinateSchema,
@@ -344,7 +242,6 @@ const browserLiveWheelSchema = EffectSchema.Struct({
   modifiers: modifiersSchema,
 });
 
-/** A key went down or up, named as a `KeyboardEvent` names it, with its legacy key code where it has one. */
 const browserLiveKeySchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.KEY),
   action: EffectSchema.Literals(Object.values(BROWSER_LIVE_KEY_ACTION)),
@@ -354,7 +251,6 @@ const browserLiveKeySchema = EffectSchema.Struct({
   modifiers: modifiersSchema,
 });
 
-/** Text to insert where the page's focus is, as a paste or a finished composition does. */
 const browserLiveTextSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.TEXT),
   text: EffectSchema.String.check(
@@ -363,38 +259,32 @@ const browserLiveTextSchema = EffectSchema.Struct({
   ),
 });
 
-/** The tab's bar opens an address in it: an http or https one a Browser tab loads. */
 const browserLiveNavigateSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.NAVIGATE),
   address: EffectSchema.String.check(EffectSchema.makeFilter(isBrowserAddress)),
 });
 
-/** The tab's bar steps its page back, forward, or reloads it. */
 const browserLiveHistorySchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.HISTORY),
   step: EffectSchema.Literals(Object.values(BROWSER_LIVE_HISTORY)),
 });
 
-/** The pane is on screen, its window's page visible: someone watching, though they send nothing else. */
 const browserLiveWatchingSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.WATCHING),
 });
 
-/** Which element stands at a point, asked as the pointer moves while the member picks; the newest ask is answered, any older one still waiting passed over. */
 const browserLiveInspectSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.INSPECT),
   x: coordinateSchema,
   y: coordinateSchema,
 });
 
-/** The element at a point picked, for a note on it. */
 const browserLivePickSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.PICK),
   x: coordinateSchema,
   y: coordinateSchema,
 });
 
-/** Every message the panel sends. */
 export const browserLiveClientMessageSchema = EffectSchema.Union([
   browserLiveTakeOverSchema,
   browserLiveHandBackSchema,

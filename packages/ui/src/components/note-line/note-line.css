@@ -1,8 +1,4 @@
-/* note-line.css -- a muted line said where a list's rows would stand. */
-
 @layer components {
-  /* Its outer spacing is its container's, so its reset weighs nothing and
-     a container's own rhythm (a transcript's gap between its blocks) wins. */
   :where(.ui-note-line) {
     margin: 0;
   }
@@ -38,12 +34,6 @@
     margin: var(--ui-space-4) var(--ui-row-inset);
   }
 
-  /* A trail keeps the leading of the line that holds it, so its chips stand
-     as they do in its holder's words, and is centered on its glyph's seat.
-     A trail and a step alike are laid out across as a call's row is
-     (line-button.tsx's row): the glyph set in by the row's hairline inset and
-     the words a glyph's gap past it, so both stand in the rows' columns,
-     while a trail's words and chips keep a tight gap between them. */
   .ui-note-line:is([data-look="trail"], [data-look="step"]) {
     display: flex;
     flex-wrap: wrap;
@@ -58,10 +48,6 @@
     margin-inline-end: calc(var(--ui-icon-gap) - var(--ui-tight-gap));
   }
 
-  /* A step stands among a transcript's rows at a row's height, its words on
-     the row's center, so it keeps the rows' rhythm. Its words wrap beside
-     their glyph rather than under it, since a step is one glyph and one
-     sentence, not a row of chips. */
   .ui-note-line[data-look="step"] {
     flex-wrap: nowrap;
     min-height: var(--ui-control-height);

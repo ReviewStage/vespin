@@ -1,5 +1,3 @@
-// setup-screens.tsx -- a new account's setup, alone in the app after sign-in, one screen per step of setup's stack: who it is for, a few questions about the person, a team's workspace where there is one, an agent, GitHub, and the tools, as the panel's setup walks them.
-
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_UNREACHED_WORDS } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
@@ -61,7 +59,6 @@ import { useSignOut } from "../sign-out.js";
 import { useWorkspaceRepositories } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
 
-/** Setup's words, as the panel's setup says them. */
 const WORDS = {
   READING: "Reading your account",
   WELCOME: `Welcome to ${PRODUCT_NAME}`,
@@ -87,18 +84,15 @@ const WORDS = {
   SIGN_OUT: "Sign out",
 } as const;
 
-/** Who setup's first step offers it is for. */
 const AUDIENCES = [
   { id: SETUP_AUDIENCE.ME, label: "Just me" },
   { id: SETUP_AUDIENCE.TEAM, label: "With my team" },
 ] as const satisfies readonly { id: SetupAudience; label: string }[];
 
-/** What a flow finds the team's name field by. */
 const TEAM_NAME_FIELD_ID = "setup-team-name";
 
 type Said = { words?: string };
 
-/** The press a step's bar ends with: its way on, filled, or Skip, plain, for a step that may be left. */
 interface StepPress {
   readonly label: string;
   readonly onPress: () => void;
@@ -106,7 +100,6 @@ interface StepPress {
   readonly skip?: boolean | undefined;
 }
 
-/** The workspace setup works in: the team's it made while it is for a team, else the account's own, else the one the phone works in; and the choice of another. */
 function useSetupWorkspace(read: SetupPlaceRead) {
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen, choose } = useChosenWorkspace(workspaces);
@@ -117,12 +110,10 @@ function useSetupWorkspace(read: SetupPlaceRead) {
     workspaces,
     personal,
     choose,
-    // A team's workspace made and then left for Just me is not the one GitHub is installed on.
     workspaceId: (audience === SETUP_AUDIENCE.TEAM ? team : personal) ?? chosen?.id,
   };
 }
 
-/** Sign out, alone at the foot of setup's first step, since setup stands with no Settings to sign out from. */
 function SignOutSection() {
   const signOut = useSignOut();
 
@@ -133,13 +124,6 @@ function SignOutSection() {
   );
 }
 
-/**
- * A step's frame: its title in the bar, its way on at the bar's end, and its
- * rows in a form, Sign out at the foot of the first, Welcome
- * or an invited account's survey alike. Back is the stack's own;
- * a step setup resumed at, with no step under it, offers a Back of its own,
- * which stands the step before in its place.
- */
 function StepFrame({
   read,
   at,
@@ -198,14 +182,12 @@ function StepFrame({
   );
 }
 
-/** What each step is handed: where setup stands, the step's place among its steps, and the way on to the next. */
 interface StepProps {
   readonly read: SetupPlaceRead;
   readonly at: number;
   readonly forward: () => void;
 }
 
-/** Who setup is for, as the panel's first card asks it. Note that a team's workspace already made stands chosen only while setup is for the team, so Just me goes back to the account's own. */
 function WelcomeStep({ read, at, forward }: StepProps) {
   const { personal, choose } = useSetupWorkspace(read);
   const { audience, team } = read.place;
@@ -234,7 +216,6 @@ function WelcomeStep({ read, at, forward }: StepProps) {
   );
 }
 
-/** One question: its answers to pick any that apply from, and a line for the person's own words under Other once picked. */
 function SurveyQuestion<Value extends string>({
   title,
   options,
@@ -278,11 +259,9 @@ function SurveyQuestion<Value extends string>({
   );
 }
 
-/** The survey's three questions, Skip until one is answered and Continue after, each keeping the answers as the panel's step does. */
 function SurveyStep({ read, at, forward }: StepProps) {
   const { answers, answered, answer, keep } = useSurvey();
 
-  // Skipping after taking every pick back keeps that, so the account's earlier answers do not come back.
   const onward = () => {
     keep();
     forward();
@@ -325,16 +304,6 @@ function SurveyStep({ read, at, forward }: StepProps) {
   );
 }
 
-/**
- * The team's workspace, named and made by Create, which keeps it on the
- * place, so a reload or another device never makes it again, moves the phone
- * to it, and goes on; once made, the step coming back shows it and goes on.
- * Its teammates are invited from Workspace settings, as New workspace leaves
- * them. A refusal says why under the name and keeps the step. Note that
- * Create waits on the account's preferences being read this launch, since a
- * step drawn from the place the phone kept may not know of a workspace
- * another device made meanwhile, and a second Create would make another.
- */
 function TeamStep({ read, at, forward }: StepProps) {
   const acts = useHostActs();
   const write = useWrite();
@@ -398,7 +367,6 @@ function TeamStep({ read, at, forward }: StepProps) {
           placeholder={WORDS.TEAM_NAME}
           onWords={(words) => {
             setName(words);
-            // A refusal speaks of the name it refused, so an edit lets it go.
             create.clear();
           }}
           testId={TEAM_NAME_FIELD_ID}
@@ -408,7 +376,6 @@ function TeamStep({ read, at, forward }: StepProps) {
   );
 }
 
-/** Connect an agent, as Settings › Agents connects one, going on only once one can start an agent, since nothing runs without one. */
 function AgentStep({ read, at, forward }: StepProps) {
   const removal = useAgentKeyRemoval();
   const connected = agentConnected(useAgentKeys().answer) === true;
@@ -433,7 +400,6 @@ function AgentStep({ read, at, forward }: StepProps) {
   );
 }
 
-/** Connect GitHub for the workspace setup works in, Skip until it reaches a repository and Continue after. */
 function GitHubStep({ read, at, forward }: StepProps) {
   const { workspaceId } = useSetupWorkspace(read);
   const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
@@ -452,11 +418,6 @@ function GitHubStep({ read, at, forward }: StepProps) {
   );
 }
 
-/**
- * The tools, which the phone connects from Settings › Integrations, and
- * Finish. Where the workspace reaches a repository, New task opens over the
- * app once it is let in, on that repository, as the panel's setup ends.
- */
 function ToolsStep({ read, at, forward }: StepProps) {
   const { workspaceId } = useSetupWorkspace(read);
   const reached = useWorkspaceRepositories(workspaceId).listed.length > 0;
@@ -478,12 +439,6 @@ function ToolsStep({ read, at, forward }: StepProps) {
   );
 }
 
-/**
- * Finish: keeps on the account that setup is finished, so it stands once on
- * every device, and the app is let in as the write is drawn. Note that a
- * finish refused says why in the failure notice, with Try again, and leaves
- * setup standing; New task asked for is let go with it.
- */
 function useFinishSetup(): () => void {
   const acts = useHostActs();
   const write = useWrite();
@@ -501,7 +456,6 @@ function useFinishSetup(): () => void {
     });
 }
 
-/** While what setup stands on is read: the system's spinner and what it reads. */
 export function SetupWaitScreen() {
   return (
     <Screen ground={SCREEN_GROUND.GROUPED}>
@@ -510,14 +464,6 @@ export function SetupWaitScreen() {
   );
 }
 
-/**
- * The screen of `step`, at its place among the steps setup's audience walks,
- * every client's alike. Continue keeps the next step's place and pushes its
- * screen; a step come back to, by the stack's Back or its own, keeps its
- * place, so setup resumes there on any device. A step the audience does not
- * walk, as a team's left for Just me on another device, goes back to where
- * setup stands.
- */
 export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const router = useRouter();
   const read = useSetupPlace();
@@ -525,7 +471,6 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
   const at = read.steps.indexOf(step);
   useLivePlace(step);
 
-  // Note that the place is read as the step comes into focus, not as it was when the screen first drew, since a step under another stood while that one moved the place on.
   const keep = useEffectEvent(() => {
     if (at >= 0) read.keepAt(at);
   });

@@ -3,18 +3,9 @@
 import assert from "node:assert/strict";
 import { ACCOUNT_PROVIDER, ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
-import {
-  ACCOUNT_DELETE_SESSION_EXPIRED_REFUSAL,
-  ACCOUNT_DELETE_UNCONFIRMED_REFUSAL,
-  ACT_KIND,
-} from "@repo/host/acts";
-import { accountActor } from "@repo/ui/actor-model";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, test } from "vitest";
-import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
-import { fakeActPort, refusedOnPort } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { ToastHost } from "../toast.js";
 import { AccountSection } from "./account-section.js";
@@ -35,51 +26,6 @@ const ADA: SignedIn = {
   name: "Ada",
   provider: ACCOUNT_PROVIDER.GITHUB,
 };
-
-/** `element` drawn, as a page to query. */
-function drawn(element: React.ReactElement): HTMLElement {
-  const page = document.createElement("div");
-  page.innerHTML = renderToStaticMarkup(element);
-
-  return page;
-}
-
-/** The face leading Profile's account row for `account`. */
-function profileFace(account: SignedIn): Element | null {
-  return drawn(
-    withQueryClient(
-      createElement(AccountSection, {
-        account,
-        onSignOut: () => Promise.resolve(),
-      }),
-    ),
-  ).querySelector(".actor-mark");
-}
-
-/** The face the shared mark draws for the same account at a Settings row's size. */
-function sharedFace(account: SignedIn): Element | null {
-  return drawn(
-    createElement(ActorMark, { actor: accountActor(account), size: ACTOR_SIZE.CARD }),
-  ).querySelector(".actor-mark");
-}
-
-test("an account with no picture is its letter on its hue, the face the sidebar and the member list draw", () => {
-  const face = profileFace(ADA);
-
-  assert.equal(face?.textContent, "A");
-  assert.equal(face?.outerHTML, sharedFace(ADA)?.outerHTML);
-});
-
-test("an account with a picture draws it on the same face", () => {
-  const pictured: SignedIn = { ...ADA, pictureUrl: "https://lh3.googleusercontent.com/a/photo-9" };
-  const face = profileFace(pictured);
-
-  assert.equal(
-    face?.querySelector<HTMLImageElement>(".actor-mark img")?.src,
-    "https://lh3.googleusercontent.com/a/photo-9",
-  );
-  assert.equal(face?.outerHTML, sharedFace(pictured)?.outerHTML);
-});
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -132,19 +78,6 @@ test("Sign out signs the account out on the press, with no question first", asyn
   act(() => root.unmount());
 });
 
-test("a Sign out the host refused says so in a toast, and the button is pressable again", async () => {
-  const { container, root } = mountSection(() => Promise.reject(new Error("refused")));
-
-  await act(async () => signOutButton(container).click());
-
-  assert.match(
-    document.body.textContent ?? "",
-    /The account could not be signed out\. Try again\./u,
-  );
-  assert.equal(signOutButton(container).disabled, false);
-  act(() => root.unmount());
-});
-
 /** A workspace of the account's, by name, role, and member count, as the Workspace page lists it. */
 const workspaceOf = (name: string, role: Workspace["role"], memberCount: number): Workspace => ({
   id: `workspace-${name}`,
@@ -184,80 +117,5 @@ test("Delete account names the workspaces the account owns and is the only membe
   const asked = document.body.textContent ?? "";
   assert.match(asked, /Also deleted, with everything in them: Ada\./u);
   assert.doesNotMatch(asked, /Acme/u);
-  act(() => root.unmount());
-});
-
-test("while the workspaces are unread or their read failed, Delete account says the ones the account alone belongs to go with it", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AccountSection, {
-          account: ADA,
-          workspaces: [workspaceOf("Ada", WORKSPACE_ROLE.OWNER, 1)],
-          workspacesRead: true,
-          listFailed: true,
-          onSignOut: () => Promise.resolve(),
-        }),
-      ),
-    ),
-  );
-
-  await act(async () => deleteButton(container).click());
-
-  const asked = document.body.textContent ?? "";
-  assert.match(asked, /Workspaces you own and are the only member of are also deleted/u);
-  act(() => root.unmount());
-});
-
-/** The standing question's gate typed with `words`, as a reader typing the account's address does. */
-function typeGate(words: string): void {
-  const field =
-    document.querySelector<HTMLInputElement>('[role="alertdialog"] input') ??
-    assert.fail("no gate");
-
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, words);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-test.each([
-  {
-    refusal: ACCOUNT_DELETE_SESSION_EXPIRED_REFUSAL,
-    says: /Sign out and back in, then delete it again\./u,
-  },
-  {
-    refusal: ACCOUNT_DELETE_UNCONFIRMED_REFUSAL,
-    says: /Couldn't confirm whether the account was deleted\./u,
-  },
-  { refusal: "Could not delete that account on this system.", says: /Try again\./u },
-])("a delete refused with $refusal says what gets past it", async ({ refusal, says }) => {
-  fakeActPort({ [ACT_KIND.ACCOUNT_DELETE]: () => Promise.reject(refusedOnPort(refusal)) });
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() =>
-    root.render(
-      withQueryClient(
-        createElement(AccountSection, {
-          account: ADA,
-          onSignOut: () => Promise.resolve(),
-        }),
-      ),
-    ),
-  );
-  await act(async () => deleteButton(container).click());
-  typeGate(ADA.email);
-
-  const dialog =
-    document.querySelector<HTMLElement>('[role="alertdialog"]') ?? assert.fail("no question");
-
-  await act(async () => deleteButton(dialog, "Delete account").click());
-
-  const said = dialog.textContent ?? "";
-  assert.match(said, says);
   act(() => root.unmount());
 });

@@ -82,6 +82,9 @@ private let edgeLookPause: TimeInterval = 0.5
 /// How deep under the dock's content its scroll view is looked for, so a screen still reading, with no list yet, costs a layout pass little.
 private let scrollViewDepth = 8
 
+/// The least width and height, in points, of a window the app stands in its regular layout, as `packages/ui-native/src/window-size-class.ts`'s `REGULAR_MIN_POINTS` holds it.
+private let regularWindowPoints: CGFloat = 600
+
 final class KeyboardDockView: ExpoView {
   let onOverlap = EventDispatcher()
 
@@ -216,6 +219,7 @@ final class KeyboardDockView: ExpoView {
   override func layoutSubviews() {
     super.layoutSubviews()
     follow()
+    keepTopEdge()
   }
 
   /// Tells JavaScript the bottom safe area again where it moves, as a page presented full screen settles into its window.
@@ -245,10 +249,26 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
-    // Note that its top edge fades softly under the navigation bar too, as Messages fades a conversation, since the stack's own scroll edge option reaches only the first scroll view down its first children, which a docked screen's content need not be.
-    scroller.topEdgeEffect.style = .soft
+    // Note that its top edge is set under the navigation bar too, since the stack's own scroll edge option reaches only the first scroll view down its first children, which a docked screen's content need not be (`topEdgeStyle`).
+    scroller.topEdgeEffect.style = topEdgeStyle()
     bar.addInteraction(edge)
     looksLeft = edgeLooks
+  }
+
+  /// The content's top edge under the navigation bar: soft in a compact window, as Messages fades a conversation, and hard in a regular one, a solid band under the bar as the HIG keeps for iPadOS and the desktop's pane bar stands over its transcript, since the soft fade left an iPad page's newest words legible under its bar's title (STAG-7984's T4).
+  ///
+  /// Note that the window is classed as the app's layout classes it, at least `regularWindowPoints` both ways (`window-size-class.ts`), rather than by UIKit's horizontal size class, because a large iPhone on its side reads regular to UIKit while the app stands it compact.
+  private func topEdgeStyle() -> UIScrollEdgeEffect.Style {
+    guard let size = window?.bounds.size else { return .soft }
+    let regular = size.width >= regularWindowPoints && size.height >= regularWindowPoints
+    return regular ? .hard : .soft
+  }
+
+  /// Sets the held scroll view's top edge again where the window's class moved it, as the iPhone Duo folds, a phone turns, or an iPad's window is resized.
+  private func keepTopEdge() {
+    guard let held = edge.scrollView else { return }
+    let style = topEdgeStyle()
+    if held.topEdgeEffect.style != style { held.topEdgeEffect.style = style }
   }
 
   /// Whether the bar stands as the edge of a scroll view the content still holds.

@@ -35,6 +35,7 @@ import {
   PRESS_GUARD_RULE,
 } from "./shared/press-guard.ts";
 import { PRESS_LISTENER_GUARD_RULE } from "./shared/press-listener-guard.ts";
+import { QUERY_STATUS_GUARD_RULE, watchesQueryStatus } from "./shared/query-status-guard.ts";
 import { TYPESCRIPT_SOURCE } from "./shared/repository-path.ts";
 import { namesRetired, RETIRED_GUARD_RULE } from "./shared/retired.ts";
 import { ROW_BEHAVIOR_GUARD_RULE } from "./shared/row-behavior-guard.ts";
@@ -54,64 +55,6 @@ import {
 } from "./shared/test-guard.ts";
 import { WRITE_MUTATION_GUARD_RULE } from "./shared/write-mutation-guard.ts";
 
-/**
- * The design system's guards have no escape hatch: oxlint honors every
- * inline disable and has no flag to refuse one, so `pnpm lint` runs this
- * after it. It fails on a JSX-capable file outside `@repo/ui` holding a
- * directive that would silence `no-raw-press-outside-ui`, on one outside
- * `@repo/ui-native` holding one that would silence
- * `no-raw-press-outside-ui-native`, on any of the iOS app's TypeScript files
- * holding one that would silence `entity-choice-through-helper` or, where it
- * draws JSX, `bar-item-titled`, neither of which has a way past it, on any
- * JSX-capable file holding one that would silence `scroll-names-bar`, which
- * has no way past it, on any
- * of the iOS app's or its design system's TypeScript files naming
- * `useLiveQuery` and holding one that would silence
- * `live-query-through-window`, which has no way past it, on any JSX-capable
- * file holding one that would silence `skeleton-through-components`,
- * `settings-row-end`, `row-behavior-in-row`, whose list of row components
- * is the only way past it, on a Settings page's file holding one that would
- * silence `settings-section-declared`, which has no way past it, on any TypeScript file holding one that would
- * silence `one-message-box`, whose list of builders is the only way past it,
- * `one-message-body`, whose list of drawers is the only way past it, or
- * `sandbox-delete-in-one-place`, whose list of deleters is the only way past it, or, where it
- * imports a store model, `store-failure-logged`, which has no way past it, or `async-press-needs-busy`, whose baseline is the
- * only way past it, on a
- * JSX-capable file outside `@repo/ui` holding one that would silence
- * `no-open-page-from-button`, `no-raw-heading-outside-ui` or
- * `no-hand-written-live-region`, on any TypeScript file outside `@repo/ui`
- * that names an arrow key and holds one that would silence
- * `no-hand-written-arrow-keys`, on any TypeScript file holding one that would
- * silence `no-lucide-outside-door` or, where it adds a listener,
- * `no-document-press-listener` or, where it names the window's storage or
- * its helpers, `no-direct-view-storage`, whose baselines are the only way past
- * them, on any TypeScript file that names a placeholder and words ending in
- * an ellipsis and holds one that would silence `no-placeholder-ellipsis`,
- * which has no way past it, on any TypeScript file that calls `Object.keys`
- * and holds one that would silence `no-object-keys-cast`, which has no way
- * past it, on any of the panel's or the design system's own
- * TypeScript files
- * holding one that would silence `no-follow-outside-host-read`, which has no
- * way past it, or `write-through-mutation`, whose baseline is the only way
- * past it, on any TypeScript file that spells
- * a retired name and holds one that would silence `retired`, whose retired
- * file's baseline is the only way past it, on a vendored shadcn component
- * holding one that would silence `no-shadcn-focus-ring`, on any TypeScript
- * file calling a menu-item builder that takes the menu's subject and holding
- * one that would silence `no-shortcut-flag`, which has no way past it, on any
- * TypeScript file holding one that would silence `archive-through-agent-change`,
- * whose allowed list is the only way past it, on any TypeScript file holding
- * one that would silence `github-through-module`, whose list of files is the
- * only way past it, on any test file
- * holding one that would silence `no-focused-or-skipped-test` or
- * `no-source-read-in-test`, which hold rules
- * root AGENTS.md's "Testing" says never bend, and on an `.oxlintrc.json` that
- * leaves any of them short of an error anywhere or whose `ignorePatterns`
- * hide a file one of them watches. It holds `import/no-cycle` the same way,
- * but that the cycles `cycle-baseline.json` names each keep the one
- * directive over their import that the baseline allows
- * (`shared/cycle-guard.ts`), and the configuration must enable its plugin.
- */
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -119,7 +62,6 @@ const REPOSITORY_ROOT = path.resolve(
   "..",
 );
 
-/** Tracked files and new ones git does not ignore, so a local run sees a file not yet added. */
 function sourceFiles(): readonly string[] {
   const listed = spawnSync(
     "git",
@@ -133,14 +75,11 @@ function sourceFiles(): readonly string[] {
   return listed.stdout.split("\0").filter((file) => file.length > 0);
 }
 
-/** A press listener on the whole window, as far as the text says: the only file that has anything to silence. */
 const PRESS_LISTENER =
   /(?:document|window|globalThis|ownerDocument|defaultView)\s*\.\s*addEventListener\(\s*["'`](?:pointerdown|mousedown|touchstart|click|auxclick)/u;
 
-/** A file that touches the window's storage or imports the helpers over it, as far as the text says: the only file that has anything to silence. */
 const KEPT_STORAGE = /\b(?:localStorage|sessionStorage)\b|kept-storage/u;
 
-/** Each guard, the files it watches, and what to do instead of silencing it. */
 const GUARDS = [
   {
     rule: PRESS_GUARD_RULE,
@@ -199,7 +138,6 @@ const GUARDS = [
   {
     rule: MESSAGE_BODY_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never names a part has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -210,7 +148,6 @@ const GUARDS = [
   {
     rule: MESSAGE_BOX_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never names a part has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -221,7 +158,6 @@ const GUARDS = [
   {
     rule: SANDBOX_DELETE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that reaches no sandbox and names no helper has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -232,7 +168,6 @@ const GUARDS = [
   {
     rule: STORE_FAILURE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that imports no store model has no read for the rule to see; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -243,7 +178,6 @@ const GUARDS = [
   {
     rule: GITHUB_MODULE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that names neither GitHub's API, Octokit, nor a saved token's opener has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -289,7 +223,6 @@ const GUARDS = [
   {
     rule: ARROW_KEY_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never names an arrow key has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       isOutsideUi(absolute) &&
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
@@ -300,8 +233,6 @@ const GUARDS = [
   {
     rule: LUCIDE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // The guards' own tests spell bare directives as fixtures, and oxlint ignores that tree anyway.
-    // A file that never names the library has nothing to silence, so an ignored tree of vendored code is no gap.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -311,7 +242,6 @@ const GUARDS = [
   {
     rule: LIVE_QUERY_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never names the live query has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -322,7 +252,6 @@ const GUARDS = [
   {
     rule: PLACEHOLDER_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that names no placeholder, or holds no words ending in an ellipsis, has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -333,7 +262,6 @@ const GUARDS = [
   {
     rule: OBJECT_KEYS_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never calls `Object.keys` has nothing to silence; the lint plugins' own sources, vendored rules among them, are no app code.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/") &&
       existsSync(absolute) &&
@@ -344,7 +272,6 @@ const GUARDS = [
   {
     rule: PRESS_LISTENER_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that never adds a listener has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -355,13 +282,20 @@ const GUARDS = [
   {
     rule: KEPT_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that names no storage has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
       KEPT_STORAGE.test(readFileSync(absolute, "utf8")),
     remedy:
       "Keep the choice through `useKept` (`packages/panel/src/use-kept.ts`) instead, or name storage that is no view choice in tools/oxlint/vespin/kept-storage-allowed.json with its reason",
+  },
+  {
+    rule: QUERY_STATUS_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) =>
+      watchesQueryStatus(path.relative(REPOSITORY_ROOT, absolute).split(path.sep).join("/")),
+    remedy:
+      "Read the live read through `useHeld` (packages/panel/src/live-reads.ts), or name the file in tools/oxlint/vespin/query-status-exceptions.json with its task and reason",
   },
   {
     rule: HOST_READ_GUARD_RULE,
@@ -379,7 +313,6 @@ const GUARDS = [
   {
     rule: RETIRED_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // As for Lucide: a file that never spells a retired name has nothing to silence.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -395,7 +328,6 @@ const GUARDS = [
   {
     rule: SHORTCUT_FLAG_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that calls no builder taking a subject has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -406,7 +338,6 @@ const GUARDS = [
   {
     rule: ARCHIVE_WRITE_GUARD_RULE,
     sources: TYPESCRIPT_SOURCE,
-    // A file that names no archive writer and writes no archive column has nothing to silence; the guards' own tests spell fixtures.
     watches: (absolute: string) =>
       !path.relative(REPOSITORY_ROOT, absolute).startsWith("tools/oxlint/vespin/") &&
       existsSync(absolute) &&
@@ -460,7 +391,6 @@ for (const guard of GUARDS) {
   process.exitCode = 1;
 }
 
-/** Every source oxlint reads, which a new import cycle may run through. */
 const MODULE_SOURCE = /\.(?:[cm]?[jt]sx?)$/u;
 
 function cycleGuardProblems(): readonly string[] {
@@ -472,7 +402,6 @@ function cycleGuardProblems(): readonly string[] {
   if (!Array.isArray(plugins) || !plugins.includes(CYCLE_GUARD_PLUGIN)) {
     problems.push(`.oxlintrc.json: "plugins" must enable "${CYCLE_GUARD_PLUGIN}"`);
   }
-  // The guards' own tests spell bare directives as fixtures, and oxlint ignores that tree anyway.
   const watched = files.filter(
     (file) =>
       MODULE_SOURCE.test(file) &&

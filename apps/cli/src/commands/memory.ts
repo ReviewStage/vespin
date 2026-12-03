@@ -1,15 +1,3 @@
-/**
- * memory.ts -- `vespin memory list`, `search`, `save`, and `forget`: the workspace's shared memory of settled facts, every one as Settings › Memory lists it, the few some words find, one kept or corrected in the member's words, and one forgotten.
- *
- * Each acts in the workspace the command acts in (`../workspace.js`) through
- * the procedures Settings › Memory and the member MCP server's memory tools
- * reach: `account.memories`, `account.searchMemories`, `account.saveMemory`,
- * and `account.forgetMemory`. Who may forget which, the workspace's bound of
- * memories, a keep that looks like a credential, and Memory being off for
- * the workspace are the service's to refuse, and the refusal is printed as
- * it answers it.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { MEMORY_SAVED, type MemorySummary } from "@repo/features/memory-wire";
 import { Effect, Option } from "effect";
@@ -18,14 +6,12 @@ import { answer, CommandFailed, columns, readInput } from "../output.js";
 import { askService, session } from "../session.js";
 import { resolveWorkspace } from "../workspace.js";
 
-/** How each outcome of a keep is said. */
 const SAVED_WORDS = {
   [MEMORY_SAVED.KEPT]: "Kept",
   [MEMORY_SAVED.ALREADY_KEPT]: "Already kept",
   [MEMORY_SAVED.CORRECTED]: "Corrected",
 } as const;
 
-/** A memory as every answer prints it. */
 function memoryJson(memory: MemorySummary) {
   return {
     id: memory.id,
@@ -37,7 +23,6 @@ function memoryJson(memory: MemorySummary) {
   };
 }
 
-/** Memories as a person reads them: the id, who kept it, and its words. */
 function memoryLines(memories: readonly MemorySummary[]): string[] {
   if (memories.length === 0) return ["No memories."];
 

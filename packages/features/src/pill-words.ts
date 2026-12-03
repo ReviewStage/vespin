@@ -187,7 +187,7 @@ export function typedPillRuns(markdown: string, files: ReadonlySet<string>): rea
 }
 
 /** The runs written back as the Markdown they stand for: each pill as the Markdown it keeps, the words as they are. */
-export function runsMarkdown(runs: readonly WrittenRun[]): string {
+function runsMarkdown(runs: readonly WrittenRun[]): string {
   return runs.map((run) => (run.kind === PILL_RUN.WORDS ? run.text : run.pill.markdown)).join("");
 }
 

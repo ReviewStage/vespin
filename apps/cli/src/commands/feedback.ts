@@ -1,10 +1,3 @@
-/**
- * feedback.ts -- `vespin feedback`: a note to the people who make the app, signed as the member's and marked as an agent's, through `account.sendFeedback`, as the member MCP server's `send_feedback` sends one.
- *
- * It lands where the desktop's Send feedback lands. A note the service could
- * not deliver is its to refuse, and the refusal is printed as it answers it.
- */
-
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { Effect, Option } from "effect";

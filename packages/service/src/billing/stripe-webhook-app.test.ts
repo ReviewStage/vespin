@@ -1,7 +1,3 @@
-/**
- * stripe-webhook-app.test.ts -- Stripe's webhook as its route answers it, over the test's own database and a faked Stripe and Metronome: a completed setup makes the saved card default, links the workspace's Metronome contract to Stripe, and records it set up; an uncollectible invoice blocks the workspace and a paid one lifts the block; a forged delivery is refused; and while billing is off nothing is called. Synthetic secrets, accounts, workspaces, and ids throughout.
- */
-
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
@@ -24,7 +20,6 @@ import { STRIPE_WEBHOOK_PATH, stripeWebhookApp } from "./stripe-webhook-app.js";
 const SECRET = "whsec_test";
 const NOW = new Date("2026-11-17T12:00:00Z");
 
-/** A request one of the fakes was sent: its host, path, and body as text. */
 interface Sent {
   readonly host: string;
   readonly method: string;
@@ -32,7 +27,6 @@ interface Sent {
   readonly body: string;
 }
 
-/** Faked Stripe and Metronome together: a SetupIntent that saved `pm_saved`, and every other call taken, a create answered with a new id. */
 function upstreams() {
   const sent: Sent[] = [];
 
@@ -70,7 +64,6 @@ function environment(live: boolean): BillingEnvironmentValues {
   };
 }
 
-/** The fields of the Stripe objects these events carry, as the webhook reads them. */
 interface EventObject {
   readonly mode?: string;
   readonly customer?: string;
@@ -78,7 +71,6 @@ interface EventObject {
   readonly client_reference_id?: string;
 }
 
-/** An event delivered as Stripe signs one, at `now`, under `secret`. */
 function delivery(type: string, object: EventObject, secret = SECRET): Request {
   const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, data: { object } });
   const timestamp = Math.floor(NOW.getTime() / 1000);
@@ -102,7 +94,6 @@ const openAccount = Effect.gen(function* () {
   return id;
 });
 
-/** The status the route answers the delivery with, over the fakes and the billing environment given. */
 const answer = Effect.fn(function* (
   request: Request,
   fakes: ReturnType<typeof upstreams>,

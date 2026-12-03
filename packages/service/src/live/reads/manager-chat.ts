@@ -36,8 +36,10 @@ import { MANAGER_CHAT_PAGE, MANAGER_CHAT_READ } from "@repo/features/manager-cha
 import { and, desc, eq, lt, type SQL, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { chatAskLiveStatements } from "../../inbox/inbox-store.js";
 import { bindLiveRead, liveRowsStatement, ownOrder } from "../live-read-binding.js";
 import { managerChatMessageColumns } from "../manager-chat-rows.js";
+import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 /** A `seq` as its query spells it: a whole number, which the chat's identity never passes the safe range of. */
 const SEQ = /^\d{1,15}$/u;
@@ -82,6 +84,27 @@ function messagesStatement(userId: string, agentId: string, before: string) {
   );
 }
 
+/** The ids of the page's messages, as `messagesStatement` reads them, which the asks standing on them are read by. */
+function pageMessageIds(agentId: string, before: string) {
+  return queryBuilder
+    .select({ id: managerChatMessage.id })
+    .from(managerChatMessage)
+    .where(and(eq(managerChatMessage.agentId, agentId), beforeOf(before)))
+    .orderBy(desc(managerChatMessage.seq))
+    .limit(MANAGER_CHAT_PAGE + 1);
+}
+
+/** The Inbox items standing on the page's messages, with their threads and files (`chatAskLiveStatements`), under the read's own parts. */
+function asksStatements(userId: string, agentId: string, before: string) {
+  const { items, messages, files } = chatAskLiveStatements(
+    userId,
+    agentId,
+    pageMessageIds(agentId, before),
+  );
+
+  return { askItems: items, askMessages: messages, askFiles: files };
+}
+
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   reads: [
     managerChatMessageSync,
@@ -91,6 +114,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
     userSync,
     githubPersonalTokenSync,
     githubRepositoryReadSync,
+    ...SCOPE_INBOX_READS,
   ],
   topics: ({ userId, id }) => [
     [TOPIC.AGENT, id],
@@ -98,6 +122,7 @@ export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   ],
   statements: ({ userId, id, before }) => ({
     messages: messagesStatement(userId, id, before),
+    ...asksStatements(userId, id, before),
   }),
   admit: ({ userId, id }) =>
     Effect.flatMap(hostedStoreOrUnavailable(readVisibleAgent(userId, id)), (agent) =>

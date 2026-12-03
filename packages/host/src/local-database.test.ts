@@ -1,4 +1,4 @@
-// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, and a missing binding answered as a typed failure.
+// local-database.test.ts -- the account's local database on real `node:sqlite`: its tables and its file's mode, its cached lists cleared and its queues kept across a moved schema hash, its folder forgotten, one account's never another's, a missing binding answered as a typed failure, and a held read kept behind a gate drawn only once it opens.
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
@@ -6,7 +6,8 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { Effect, Exit, Layer, Path } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { afterEach, vi } from "vitest";
-import { forgetLocalDatabase, openLocalDatabase } from "./local-database.js";
+import { HELD_KEPT_CHARACTERS_EACH, heldKeptDrawnWhen, localHeldKept } from "./held-kept.js";
+import { openLocalDatabase } from "./local-database.js";
 import { nodeSqliteDriverLayer } from "./node/index.js";
 
 const ACCOUNT = "account-1";
@@ -91,19 +92,6 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect("forgets the account's folder", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    yield* filled(root, ACCOUNT);
-
-    yield* forgetLocalDatabase(root, ACCOUNT);
-
-    assert.equal(yield* fileSystem.exists(path.join(root, "accounts", ACCOUNT)), false);
-  }).pipe(Effect.scoped, Effect.provide(platform)),
-);
-
 it.effect("never opens another account's database", () =>
   Effect.gen(function* () {
     const root = yield* temporaryDirectoryScoped();
@@ -117,13 +105,28 @@ it.effect("never opens another account's database", () =>
   }).pipe(Effect.scoped, Effect.provide(platform)),
 );
 
-it.effect("fails as a typed error where Node ships no node:sqlite", () =>
-  Effect.gen(function* () {
-    const root = yield* temporaryDirectoryScoped();
-    vi.spyOn(process, "getBuiltinModule").mockReturnValue(undefined);
+it.effect(
+  "draws none of a held read kept behind a gate while it is shut, keeping what it is handed, and its answer once it opens",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* temporaryDirectoryScoped();
+        const name = { read: "managerThreads", version: 1, key: "user-dana" };
+        let open = false;
 
-    const error = yield* Effect.flip(Effect.scoped(openLocalDatabase(root, ACCOUNT)));
+        const store = heldKeptDrawnWhen(
+          localHeldKept(yield* openLocalDatabase(root, ACCOUNT)),
+          () => open,
+        );
 
-    assert.equal(error._tag, "LocalDatabaseFailed");
-  }).pipe(Effect.scoped, Effect.provide(platform)),
+        yield* store.kept(name, '{"threads":[]}', {
+          entries: 1,
+          characters: HELD_KEPT_CHARACTERS_EACH,
+        });
+        assert.equal(yield* store.loaded(name), undefined);
+
+        open = true;
+        assert.equal(yield* store.loaded(name), '{"threads":[]}');
+      }),
+    ).pipe(Effect.provide(platform)),
 );

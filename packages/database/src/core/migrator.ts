@@ -68,7 +68,7 @@ export class MigrationFolderUnreadable extends Data.TaggedError("MigrationFolder
  * transfer cannot say what Drizzle's table should hold, and nothing is run
  * over a history it would only guess at.
  */
-export class MigrationHistoryUnmapped extends Data.TaggedError("MigrationHistoryUnmapped")<{
+class MigrationHistoryUnmapped extends Data.TaggedError("MigrationHistoryUnmapped")<{
   readonly tags: ReadonlyArray<string>;
   readonly message: string;
 }> {}

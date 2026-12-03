@@ -1,4 +1,4 @@
-# VespinNativeInteractions.podspec -- the SwiftUI modifiers @expo/ui lacks (`NativeInteractionsModule.swift`): a list row's focus ring left off, a bar's subtitle, drag and drop, and a row's menu and swipes built from data (`RowMenu.swift`), and a chip's long press menu (`ContextMenuView.swift`). Expo's autolinking finds it under `modules/` and builds it into the app.
+# VespinNativeInteractions.podspec -- the SwiftUI modifiers @expo/ui lacks (`NativeInteractionsModule.swift`): a list row's focus ring left off, a bar's subtitle, drag and drop, and a row's menu and swipes built from data (`RowMenu.swift`), a row's time said natively (`RowTime.swift`), and a chip's long press menu (`ContextMenuView.swift`). Expo's autolinking finds it under `modules/` and builds it into the app.
 Pod::Spec.new do |s|
   s.name           = 'VespinNativeInteractions'
   s.version        = '0.1.0'

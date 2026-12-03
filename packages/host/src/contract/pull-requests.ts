@@ -13,21 +13,10 @@ import { ACT } from "@repo/sync";
 import { contractOf, declaredActs, hostAct } from "./declared-act.js";
 import { followsContractOf, HOLD, liveFollow, liveFollows } from "./live-follow.js";
 
-/**
- * pull-requests.ts -- a Pull request tab's asks of the host about a pull request it names by its repository and number rather than an agent: its parts followed, its changes, an image, and one change declared.
- *
- * Only a panel draws the Pull request tab, so every ask is the panel's
- * alone. A refusal or a defect of the host's is drawn as the repository
- * path's unanswered failure. The parts' hold and its Try again are a live
- * follow, declared once (`live-follow.ts`): a live read, not a plain act.
- */
-
-/** What the window draws for an ask the host could not answer. */
 const PULL_REQUEST_UNANSWERED = {
   failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.UNANSWERED,
 } as const;
 
-/** The plain asks, answered by the agents' composer, which holds the service's side of a Pull request tab. */
 export const PULL_REQUEST_ACTS = declaredActs({
   PULL_REQUESTS_CHANGES: hostAct({
     input: repositoryPullRequestParamsSchema,
@@ -55,7 +44,6 @@ export const PULL_REQUEST_ACTS = declaredActs({
   }),
 });
 
-/** A pull request's parts, followed for the Pull request tab that holds them. */
 export const PULL_REQUEST_FOLLOWS = liveFollows({
   PULL_REQUESTS_PART_FOLLOW: liveFollow({
     slice: LIVE_READ.REPOSITORY_PULL_REQUEST,
@@ -65,6 +53,7 @@ export const PULL_REQUEST_FOLLOWS = liveFollows({
       LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
+      LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES,
     ],
     hold: HOLD.WINDOW,
     key: repositoryPullRequestPartParamsSchema,

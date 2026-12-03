@@ -5,7 +5,7 @@ import {
   type MachineAsksLiveAnswer,
   machineAsksOfLiveRows,
 } from "@repo/features/machine-ask-live";
-import { type EntityPool, fieldKind } from "@repo/sync";
+import { type EntityPool, ephemeral, fieldKind, NOT_KEPT } from "@repo/sync";
 import { Effect, type Scope } from "effect";
 import { type AppMachineAsks, NO_KEYS_HELD } from "./app-state.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
@@ -44,6 +44,7 @@ export function heldMachineAsks(
   dependencies: MachineAsksFollowDependencies,
 ): Effect.Effect<HeldSlice<string>, never, Scope.Scope> {
   return heldSlice<typeof LIVE_READ.MACHINE_ASKS, string>({
+    kept: ephemeral(NOT_KEPT.MOMENT),
     empty: NO_KEYS_HELD,
     path: (userId) => [userId],
     gate: dependencies.gate,

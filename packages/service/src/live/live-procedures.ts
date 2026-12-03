@@ -11,8 +11,8 @@
  * only the digests Postgres computes of them, or answered unchanged at the
  * hold's end, its digests and no rows, and the desktop asks again
  * (`sealedParts`). The hold looks again every 3 s, or every
- * second for a read someone watches move, or, for a read Sync wakes
- * (`../sync/live-queries.ts`), whenever a write to its topics lands, and
+ * second for a read someone watches move, or, for a read Sync wakes,
+ * whenever a write to its topics lands, and
  * then answers with that write's txid (`liveQueryParts`). The account's
  * inbox is one such read (`accountInboxRead`).
  *
@@ -248,6 +248,8 @@ import {
 import { Duration, Effect, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
+import { afterResponse } from "../http/after-response.js";
 import { heldUntil } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
@@ -619,7 +621,7 @@ const cursorParts = /* @__PURE__ */ Effect.fnUntraced(function* <Read extends An
  * because a look resumes after a wait on no request's span, and each
  * statement Sentry saw then was a trace of its own named for the database.
  */
-export function liveQueryParts<Read extends AnyLiveRead>(
+function liveQueryParts<Read extends AnyLiveRead>(
   query: BoundLiveRead<Read>,
   params: LiveReadParams<Read>,
   asked: { readonly [LIVE_POLL.AFTER]?: string },
@@ -1202,6 +1204,11 @@ export function liveProcedures(seams: LiveProcedureSeams) {
       // Note that this read is the only one a client makes of the account's workspaces, so it makes the first.
       yield* pluginWriteOrUnavailable(
         ensurePersonalWorkspace(asked.context.userId, seams.workspaces),
+      );
+      // Note that it makes the member's Chief of Staff where none stands yet past the answer, as a client opens, since one waits for setup (`chief-of-staff.ts`).
+      yield* afterResponse(
+        "Chiefs of Staff as the workspaces are read",
+        chiefsOfStaffEnsured(asked.context.userId),
       );
 
       return yield* answerWorkspaces(asked);

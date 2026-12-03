@@ -1,13 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { basename, extname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createScanner, SyntaxKind } from "jsonc-parser";
-import { parseSync, Visitor } from "oxc-parser";
+import { type JSXChild, parseSync, Visitor } from "oxc-parser";
 import { parse as parseHtml } from "parse5";
 import postcss from "postcss";
 import tokenizer from "postcss/lib/tokenize";
-import { type Node, Parser as TreeSitter, Language as TreeSitterLanguage } from "web-tree-sitter";
 import { CST, Lexer, parseAllDocuments } from "yaml";
-import { type Scan, type Span, stripComments } from "./strip.ts";
+import { type Comment, type Scan, type Span, stripComments } from "./strip.ts";
+import type { TreeRead, TreeRequest, TreeToken } from "./tree-sitter-read.ts";
 
 const LANGUAGE = {
   SCRIPT: "script",
@@ -106,25 +108,28 @@ const GRAMMARS: ReadonlyMap<Language, Grammar> = new Map([
   ],
 ]);
 
+const TREE_SITTER_READER = fileURLToPath(new URL("./tree-sitter-read.ts", import.meta.url));
+const LIFTOFF_ONLY = "--liftoff-only";
+const READ_LIMIT = 1 << 28;
+
 const INLINE_SCRIPT_TYPES = new Set(["", "module", "text/javascript", "application/javascript"]);
+
+const JS_FILE = /\.[cm]?jsx?$/;
 
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 
-const parsers = new Map<Language, Promise<TreeSitter>>();
+const isWordText = (child: JSXChild | undefined): boolean =>
+  child?.type === "JSXText" && /\S/.test(child.value);
 
-const treeSitterFor = (language: Language, grammar: Grammar): Promise<TreeSitter> => {
-  const known = parsers.get(language);
+const emptyChildren = (children: readonly JSXChild[]): Span[] =>
+  children.flatMap((child, index) => {
+    if (child.type !== "JSXExpressionContainer" || child.expression.type !== "JSXEmptyExpression")
+      return [];
 
-  if (known !== undefined) return known;
+    if (isWordText(children[index - 1]) && isWordText(children[index + 1])) return [];
 
-  const loading = TreeSitter.init()
-    .then(() => TreeSitterLanguage.load(grammar.wasm))
-    .then((loaded) => new TreeSitter().setLanguage(loaded));
-
-  parsers.set(language, loading);
-
-  return loading;
-};
+    return [{ start: child.start, end: child.end }];
+  });
 
 const scriptScan = (path: string, source: string): Scan => {
   const parsed = parseSync(SCRIPT_FILE.test(path) ? path : `${path}.js`, source);
@@ -134,43 +139,46 @@ const scriptScan = (path: string, source: string): Scan => {
 
   if (/\.[jt]sx$/.test(path)) {
     new Visitor({
-      JSXExpressionContainer(node) {
-        if (node.expression.type === "JSXEmptyExpression")
-          enclosures.push({ start: node.start, end: node.end });
-      },
+      JSXElement: (node) => enclosures.push(...emptyChildren(node.children)),
+      JSXFragment: (node) => enclosures.push(...emptyChildren(node.children)),
     }).visit(parsed.program);
   }
 
-  return { comments: parsed.comments.map(({ start, end }) => ({ start, end })), enclosures };
+  return {
+    comments: parsed.comments.map(({ start, end }) => ({ start, end, breaksLine: true })),
+    enclosures,
+    typedByJsdoc: JS_FILE.test(path),
+  };
 };
 
 const cssScan = (source: string): Scan => {
   const tokens = tokenizer(new postcss.Input(source));
-  const comments: Span[] = [];
+  const comments: Comment[] = [];
 
   while (!tokens.endOfFile()) {
     const [type, , start, end] = tokens.nextToken();
 
     if (type === "comment" && start !== undefined && end !== undefined)
-      comments.push({ start, end: end + 1 });
+      comments.push({ start, end: end + 1, breaksLine: false });
   }
 
-  return { comments, enclosures: [] };
+  return { comments, enclosures: [], typedByJsdoc: false };
 };
 
 const jsonScan = (source: string): Scan => {
   const scanner = createScanner(source, false);
-  const comments: Span[] = [];
+  const comments: Comment[] = [];
 
   for (let kind = scanner.scan(); kind !== SyntaxKind.EOF; kind = scanner.scan()) {
     if (kind !== SyntaxKind.LineCommentTrivia && kind !== SyntaxKind.BlockCommentTrivia) continue;
     comments.push({
+      breaksLine: false,
       start: scanner.getTokenOffset(),
       end: scanner.getTokenOffset() + scanner.getTokenLength(),
     });
   }
 
-  return { comments, enclosures: [] };
+  return { comments, enclosures: [], typedByJsdoc: false };
 };
 
 const YAML_UNWRITTEN = new Set(["scalar", "doc-mode", "flow-error-end"]);
@@ -178,7 +186,7 @@ const YAML_UNWRITTEN = new Set(["scalar", "doc-mode", "flow-error-end"]);
 const yamlScan = (source: string): Scan => {
   if (parseAllDocuments(source).some((document) => document.errors.length > 0))
     throw new ParseError("YAML syntax error");
-  const comments: Span[] = [];
+  const comments: Comment[] = [];
   let offset = 0;
   let inScalar = false;
 
@@ -186,18 +194,23 @@ const yamlScan = (source: string): Scan => {
     const type: ReturnType<typeof CST.tokenType> = inScalar ? null : CST.tokenType(lexeme);
     inScalar = type === "scalar";
 
-    if (type === "comment") comments.push({ start: offset, end: offset + lexeme.length });
+    if (type === "comment")
+      comments.push({ start: offset, end: offset + lexeme.length, breaksLine: false });
 
     if (type === null || !YAML_UNWRITTEN.has(type)) offset += lexeme.length;
   }
 
-  return { comments, enclosures: [] };
+  return { comments, enclosures: [], typedByJsdoc: false };
 };
 
-const shifted = (spans: readonly Span[], offset: number): Span[] =>
-  spans.map(({ start, end }) => ({ start: start + offset, end: end + offset }));
+const shifted = (comments: readonly Comment[], offset: number): Comment[] =>
+  comments.map((comment) => ({
+    ...comment,
+    start: comment.start + offset,
+    end: comment.end + offset,
+  }));
 
-const embeddedComments = (element: HtmlNode, source: string): Span[] => {
+const embeddedComments = (element: HtmlNode, source: string): Comment[] => {
   const text = element.childNodes?.[0];
   const location = text?.nodeName === "#text" ? text.sourceCodeLocation : undefined;
 
@@ -215,11 +228,11 @@ const embeddedComments = (element: HtmlNode, source: string): Span[] => {
   );
 };
 
-const htmlComments = (node: HtmlNode, source: string, comments: Span[]): void => {
+const htmlComments = (node: HtmlNode, source: string, comments: Comment[]): void => {
   const location = node.sourceCodeLocation;
 
   if (node.nodeName === "#comment" && location !== undefined && location !== null) {
-    comments.push({ start: location.startOffset, end: location.endOffset });
+    comments.push({ start: location.startOffset, end: location.endOffset, breaksLine: false });
 
     return;
   }
@@ -235,64 +248,48 @@ const htmlComments = (node: HtmlNode, source: string, comments: Span[]): void =>
 };
 
 const htmlScan = (source: string): Scan => {
-  const comments: Span[] = [];
+  const comments: Comment[] = [];
   htmlComments(parseHtml(source, { sourceCodeLocationInfo: true }), source, comments);
 
-  return { comments, enclosures: [] };
+  return { comments, enclosures: [], typedByJsdoc: false };
 };
 
-const treeComments = (node: Node, types: ReadonlySet<string>, comments: Span[]): void => {
-  if (types.has(node.type)) {
-    comments.push({ start: node.startIndex, end: node.endIndex });
+const treeSitterRead = async (grammar: Grammar, source: string): Promise<TreeRead> => {
+  const request: TreeRequest = { wasm: grammar.wasm, comments: [...grammar.comments], source };
 
-    return;
-  }
+  const answer = execFileSync(process.execPath, [LIFTOFF_ONLY, TREE_SITTER_READER], {
+    input: JSON.stringify(request),
+    encoding: "utf8",
+    maxBuffer: READ_LIMIT,
+  });
 
-  for (const child of node.children) if (child !== null) treeComments(child, types, comments);
+  const read: TreeRead = JSON.parse(answer);
+
+  if (!read.parsed) throw new ParseError("tree-sitter answered no tree");
+
+  return read;
 };
 
-const treeTokens = (
-  node: Node,
-  types: ReadonlySet<string>,
-  tokens: (readonly [string, string])[],
-): void => {
-  if (types.has(node.type)) return;
-
-  if (node.childCount === 0) tokens.push([node.type, node.text]);
-
-  for (const child of node.children) if (child !== null) treeTokens(child, types, tokens);
-};
-
-const treeSitterRead = async (language: Language, grammar: Grammar, source: string) => {
-  const tree = (await treeSitterFor(language, grammar)).parse(source);
-
-  if (tree === null) throw new ParseError("tree-sitter answered no tree");
-  const comments: Span[] = [];
-  const tokens: (readonly [string, string])[] = [];
-  treeComments(tree.rootNode, grammar.comments, comments);
-  treeTokens(tree.rootNode, grammar.comments, tokens);
-  tree.delete();
-
-  return { comments, tokens };
-};
-
-const sameTokens = (
-  left: readonly (readonly [string, string])[],
-  right: readonly (readonly [string, string])[],
-): boolean =>
+const sameTokens = (left: readonly TreeToken[], right: readonly TreeToken[]): boolean =>
   left.length === right.length &&
-  left.every(([type, text], index) => right[index]?.[0] === type && right[index]?.[1] === text);
+  left.every(
+    (token, index) =>
+      right[index]?.type === token.type &&
+      right[index]?.depth === token.depth &&
+      right[index]?.text === token.text,
+  );
 
-const treeSitterStripped = async (
-  language: Language,
-  grammar: Grammar,
-  source: string,
-): Promise<Stripped> => {
-  const before = await treeSitterRead(language, grammar, source);
-  const stripped = stripComments(source, { comments: before.comments, enclosures: [] });
+const treeSitterStripped = async (grammar: Grammar, source: string): Promise<Stripped> => {
+  const before = await treeSitterRead(grammar, source);
+
+  const stripped = stripComments(source, {
+    comments: before.comments,
+    enclosures: [],
+    typedByJsdoc: false,
+  });
 
   if (stripped.text === source) return stripped;
-  const after = await treeSitterRead(language, grammar, stripped.text);
+  const after = await treeSitterRead(grammar, stripped.text);
 
   if (!sameTokens(before.tokens, after.tokens))
     throw new ParseError("stripping would change the code tree-sitter reads");
@@ -333,7 +330,7 @@ export const strippedSource = async (
 ): Promise<Stripped> => {
   const grammar = GRAMMARS.get(language);
 
-  if (grammar !== undefined) return treeSitterStripped(language, grammar, source);
+  if (grammar !== undefined) return treeSitterStripped(grammar, source);
 
   return stripComments(source, scanOf(path, language, source));
 };

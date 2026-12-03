@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-"],
+        "flows": ["duo-", "tasks-search-open", "sender"],
         "paths": [
           "apps/mobile/maestro/agent.yaml",
           "apps/mobile/maestro/agent-ports.yaml",
@@ -47,6 +47,7 @@
           "apps/mobile/maestro/settings.yaml",
           "apps/mobile/maestro/subflows/back.yaml",
           "apps/mobile/maestro/subflows/inbox-scope.yaml",
+          "apps/mobile/maestro/task-agent-row.yaml",
           "apps/mobile/maestro/tasks.yaml",
           "apps/mobile/maestro/tasks-headers.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
@@ -71,6 +72,7 @@
         "paths": [
           "apps/mobile/maestro/answer-unpick.yaml",
           "apps/mobile/maestro/compose.yaml",
+          "apps/mobile/maestro/description-blank.yaml",
           "apps/mobile/maestro/inbox-feed.yaml",
           "apps/mobile/maestro/keep.yaml",
           "apps/mobile/maestro/parent-row-menu.yaml",
@@ -103,6 +105,7 @@
           "packages/ui-native/src/ask-acts-fit-model.ts",
           "packages/ui-native/src/ask-card.tsx",
           "packages/ui-native/src/dock-chips.tsx",
+          "packages/ui-native/src/failure-notice.tsx",
           "packages/ui-native/src/feed-card.tsx",
           "packages/ui-native/src/layout-margin.ts",
           "packages/ui-native/src/split-view.tsx",
@@ -118,6 +121,10 @@
     {
       "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
       "flows": ["agent", "page-comment"]
+    },
+    {
+      "paths": ["apps/mobile/modules/keyboard-dock/"],
+      "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
     },
     {
       "paths": [
@@ -137,7 +144,19 @@
     },
     {
       "paths": ["apps/mobile/scripts/simulator-screenshots.sh", "apps/mobile/maestro/warm/"],
-      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification"]
+      "flows": ["skeleton", "navigation", "transcript-open", "sign-in", "notification", "tasks-search-open", "sender"]
+    },
+    {
+      "paths": ["apps/mobile/src/app/_layout.tsx", "apps/mobile/src/app/(app)/_layout.tsx"],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "sidebar",
+        "setup",
+        "share-page",
+        "sign-in"
+      ]
     },
     {
       "paths": [
@@ -306,11 +325,11 @@
         "apps/mobile/src/sidebar-tasks.ts",
         "packages/ui-native/src/task-row"
       ],
-      "flows": ["tasks", "tasks-headers"]
+      "flows": ["tasks", "tasks-headers", "task-agent-row"]
     },
     {
       "paths": ["apps/mobile/src/screens/task-screens.tsx"],
-      "flows": ["tasks", "tasks-headers", "search"]
+      "flows": ["tasks", "tasks-headers", "search", "task-agent-row"]
     },
     {
       "paths": [
@@ -429,7 +448,11 @@
         "packages/ui-native/src/dock-",
         "packages/ui-native/src/queued-lines.tsx"
       ],
-      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape"]
+      "flows": ["compose", "draft-rotate", "tabs-turn-keeps", "new-task-landscape", "suggestion"]
+    },
+    {
+      "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
+      "flows": ["suggestion"]
     },
     {
       "paths": [
@@ -626,8 +649,13 @@
         "navigation",
         "transcript-open",
         "share-page",
-        "parent-row-menu"
+        "parent-row-menu",
+        "description-blank"
       ]
+    },
+    {
+      "paths": ["packages/ui-native/src/new-above.tsx"],
+      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus"]
     },
     {
       "paths": ["patches/@expo__ui@"],

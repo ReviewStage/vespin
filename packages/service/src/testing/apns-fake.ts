@@ -6,40 +6,10 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { Effect, Layer, Predicate } from "effect";
 import {
   APNS_DELIVERY,
-  type ApnsAnswer,
   type ApnsDelivery,
   type ApnsNotification,
-  type ApnsRequest,
   ApnsSender,
-  ApnsTransport,
-  ApnsTransportFailure,
 } from "../push/apns.js";
-
-export interface RecordingApnsTransport {
-  readonly layer: Layer.Layer<ApnsTransport>;
-  /** Every request the sender sent, in order. */
-  readonly sent: ApnsRequest[];
-}
-
-/** A transport that records each request and answers it as `answer` says, Apple's answer or a failure to reach it. */
-export function recordingApnsTransport(
-  answer: (request: ApnsRequest) => ApnsAnswer | ApnsTransportFailure,
-): RecordingApnsTransport {
-  const sent: ApnsRequest[] = [];
-
-  const layer = Layer.succeed(ApnsTransport, {
-    send: (request) => {
-      sent.push(request);
-      const answered = answer(request);
-
-      return answered instanceof ApnsTransportFailure
-        ? Effect.fail(answered)
-        : Effect.succeed(answered);
-    },
-  });
-
-  return { layer, sent };
-}
 
 export interface RecordingApnsSender {
   readonly layer: Layer.Layer<ApnsSender>;

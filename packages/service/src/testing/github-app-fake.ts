@@ -161,7 +161,7 @@ export const GITHUB_FIXTURE_MEMBER = {
 export const GITHUB_FIXTURE_INSTALLATION_TOKEN = "ghs_fixture_installation_token";
 
 /** The token the fake App mints for listing one installation's repositories, naming the installation so the listing knows whose it is. */
-export function listingTokenOf(installationId: number): string {
+function listingTokenOf(installationId: number): string {
   return `ghs_fixture_listing_${installationId}`;
 }
 
@@ -390,7 +390,7 @@ function sliceOf<A>(items: readonly A[], url: string): readonly A[] {
 }
 
 /** The answer's init for a page of a listing that has a next one, as GitHub links it from the page asked at `url`. */
-export function nextPageOf(url: string): ResponseInit {
+function nextPageOf(url: string): ResponseInit {
   const next = new URL(url);
   next.searchParams.set("page", String(pageOf(url).page + 1));
 
@@ -694,7 +694,7 @@ export const openGithubUser = (standing?: GitHubAccountRow) =>
   });
 
 /** The GitHub account row a sign-in through the App leaves on a user who already stands, as `openGithubUser` leaves it. */
-export const signInWithGitHub = (userId: string, standing?: GitHubAccountRow) =>
+const signInWithGitHub = (userId: string, standing?: GitHubAccountRow) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const now = yield* Clock.currentTimeMillis;

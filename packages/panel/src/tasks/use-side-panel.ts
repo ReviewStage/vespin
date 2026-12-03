@@ -424,7 +424,7 @@ type PinnedTab = PinFields & PinHolder;
  * column, named as the agent is, at its pin's instant and place, wearing
  * its model's harness mark while its task is not the open one.
  */
-export interface AgentPin {
+interface AgentPin {
   readonly task: string;
   readonly tab: AgentStripTab;
   readonly label: string;
@@ -435,11 +435,6 @@ export interface AgentPin {
 
 /** What a tab-shaped row under Pinned opens: a tab pinned on this Mac, or an agent on a task pinned on the account. */
 export type SidebarPin = PinnedTab | AgentPin;
-
-/** Whether a row's pin is an agent's on a task, pinned on the account, rather than a tab pinned on this Mac. */
-export function isAgentPin(pin: SidebarPin): pin is AgentPin {
-  return !Predicate.isString(pin.tab) && pin.tab.kind === STRIP_TAB_KIND.AGENT;
-}
 
 /** What the open task's Pull request pins are named now, by the pull request's number and title, each by its repository and number. */
 interface PinNames {

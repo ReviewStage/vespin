@@ -52,7 +52,7 @@ import { isVoiceLine } from "./voice-call-lines.js";
  */
 
 /** What the card's summary row says before the source's chip: a continue's, or a fork's at one of the source's messages. */
-export const REPLAY_VERB = {
+const REPLAY_VERB = {
   CONTINUED: "Continued from",
   FORKED: "Forked from",
 } as const;
