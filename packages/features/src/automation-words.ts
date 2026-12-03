@@ -156,6 +156,7 @@ export const AUTOMATION_PHONE_WORDS = {
   NO_RUNS: "No runs yet.",
   RUNS_FAILED: "The runs could not be read.",
   READING_RUNS: "Reading the runs…",
+  OLDER_RUNS_FAILED: "Older runs could not be read.",
   NEVER_RAN: "Hasn't run yet",
   NO_REPOSITORY: "Works in no repository",
   MORE: "More",
