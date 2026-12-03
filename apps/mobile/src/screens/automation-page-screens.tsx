@@ -71,7 +71,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { editAutomationRoute } from "../automations/automation-editor-route.js";
 import { automationRoute, automationRunsRoute } from "../automations/automation-routes.js";
 import {
@@ -84,6 +84,7 @@ import {
   useAutomationActs,
   useAutomationMaker,
   useAutomationRuns,
+  useOlderRuns,
   useWorkspaceAutomations,
 } from "../automations/use-automations.js";
 import { useChosenWorkspace } from "../chosen-workspace.js";
@@ -474,6 +475,14 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
+  const older = useOlderRuns(automationId, chosen?.id, runs?.at(-1)?.id);
+  const loadOlder = older.load;
+  const atEnd = useCallback(
+    (reached: boolean) => {
+      if (reached) loadOlder?.();
+    },
+    [loadOlder],
+  );
 
   return (
     <>
@@ -499,9 +508,16 @@ export function AutomationRunsScreen({ automationId }: { readonly automationId: 
         ) : (
           <SettingsForm>
             <ListSection title={name} count={runs.length}>
-              <RowForEach data={runs} keyOf={runKey}>
+              <RowForEach data={runs} keyOf={runKey} onAtEnd={atEnd}>
                 {(run) => <AutomationRunRow run={run} now={now} onPress={openAgent(run)} />}
               </RowForEach>
+              {older.failed ? (
+                <FailedReadRow
+                  label={AUTOMATION_PHONE_WORDS.OLDER_RUNS_FAILED}
+                  act={TRY_AGAIN_WORDS}
+                  onPress={older.retry}
+                />
+              ) : null}
             </ListSection>
           </SettingsForm>
         )}
