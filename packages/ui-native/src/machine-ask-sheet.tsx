@@ -1,5 +1,3 @@
-// machine-ask-sheet.tsx -- an ask one of the developer's machines holds for an agent, put to them on the phone as a sheet from the screen's foot over whatever screen stands: the machine and the time left, what it would run or use, Allow once, Always allow and Deny…, which asks for the words the agent is handed.
-
 import {
   BottomSheet,
   Group,
@@ -40,7 +38,6 @@ import { useColors } from "./tokens/colors.js";
 import { MARK_SIZE, RADIUS, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
-/** What the sheet says, in the words of the card the panel and the machine ask with. */
 const MACHINE_ASK_WORDS = {
   SHELL: "Run this command?",
   app: (app: string) => `Let agents use ${app}?`,
@@ -56,37 +53,28 @@ const MACHINE_ASK_WORDS = {
   NOTE: "Tell the agent why (optional)",
 } as const;
 
-/** Which of its two faces the sheet shows: the ask, or Deny's words for the agent. */
 const ASK_FACE = { ASK: "ask", DENY: "deny" } as const;
 
 type AskFace = (typeof ASK_FACE)[keyof typeof ASK_FACE];
 
-/** An app a machine asks to let agents use: its name, its bundle id where it has one, and its icon as a file on this device where the machine drew one. */
 interface MachineAskSheetApp {
   readonly name: string;
   readonly bundleId?: string | undefined;
   readonly icon?: MenuPhotoFile | undefined;
 }
 
-/** What one machine's ask asks: a command to run, or an app to use. */
 type MachineAskSheetSubject = { readonly command: string } | { readonly app: MachineAskSheetApp };
 
 type MachineAskSheetProps = {
   readonly presented: boolean;
-  /** The name of the machine that asks. */
   readonly machine: string;
   readonly subject: MachineAskSheetSubject;
-  /** When the ask's window closes, in epoch milliseconds; past it the sheet reads Timed out, and an Allow still lets the agent try again. */
   readonly expiresAt: number;
-  /** Allow it, once or always. */
   readonly onAllow: (decision: MachineAskDecision) => void;
-  /** Deny it, with the words the agent is handed, where the developer gave any. */
   readonly onDeny: (note: string | undefined) => void;
-  /** Called as the sheet is dragged away unanswered, which sets the ask aside on this phone. */
   readonly onDismiss: () => void;
 };
 
-/** The sheet's head: the machine's glyph and name, and the time the ask has left, or Timed out. */
 function AskHead({ machine, expiresAt }: { readonly machine: string; readonly expiresAt: number }) {
   const colors = useColors();
   const now = useTickingNow(true);
@@ -127,7 +115,6 @@ function AskHead({ machine, expiresAt }: { readonly machine: string; readonly ex
   );
 }
 
-/** A title the sheet stands under, in the large bold a sheet's question reads in. */
 function AskTitle({ words }: { readonly words: string }) {
   const colors = useColors();
 
@@ -144,11 +131,6 @@ function AskTitle({ words }: { readonly words: string }) {
   );
 }
 
-/**
- * The app asked for, as the panel's ask stands it: its icon as the machine
- * drew it, or an app's glyph where it drew none, beside its name over its
- * bundle id.
- */
 function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
   const colors = useColors();
 
@@ -191,7 +173,6 @@ function AskApp({ app }: { readonly app: MachineAskSheetApp }) {
   );
 }
 
-/** What the ask is about: the command whole in a code block, or the app and what using it lets the agent do. */
 function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
   const colors = useColors();
 
@@ -226,7 +207,6 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
   );
 }
 
-/** One face of the sheet: what it says, which scrolls where it runs past the sheet, as a long command does, over its acts, which stay at the foot. */
 function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: ReactNode }) {
   return (
     <VStack spacing={SPACE.EDGE}>
@@ -244,7 +224,6 @@ function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: Re
   );
 }
 
-/** The ask's face: the head, the question, what it asks, and Allow once filled, Always allow under it, Deny… in red. */
 function AskFaceView({
   machine,
   subject,
@@ -298,7 +277,6 @@ function AskFaceView({
   );
 }
 
-/** Deny's face: the field for the words the agent is handed, Deny, and Back to the ask. */
 function DenyFaceView({
   onDeny,
   onBack,
@@ -354,19 +332,6 @@ function DenyFaceView({
   );
 }
 
-/**
- * A machine's ask as a sheet from the screen's foot, as the system's own
- * sheets and a chat app's tool approvals ask: the machine and the time it
- * has left at the head, the question in a sheet's large bold, the command
- * whole in a code block (or what using the app lets the agent do), then
- * Allow once filled, Always allow, and Deny…, which turns the sheet to the
- * words the agent is handed. It opens at half the screen and drags to the
- * whole; what it says scrolls where a long command runs past it, its acts
- * held at the foot, so a command is read whole before it is allowed. Dragged away,
- * it sets the ask aside on this phone. Note that it stands in a host of its
- * own, the size of nothing, as `RemindPickSheet` does, so it opens over
- * whatever screen stands.
- */
 export function MachineAskSheet({
   presented,
   machine,
