@@ -25,7 +25,7 @@
  */
 
 import { type Ephemeral, ephemeral, NOT_KEPT } from "@repo/sync";
-import { Clock, Effect, Option, Schema, type Scope, type Stream } from "effect";
+import { Clock, Effect, Option, Schema, type Scope, Semaphore, type Stream } from "effect";
 import type { LocalDatabaseConnection } from "./local-database.js";
 
 /** A kept answer as the store names it: its read, the version of what that read keeps, and the key it was held under. */
@@ -314,5 +314,74 @@ export function keptHeld<Key, Rows, Kept>(
     forget: (key) => Effect.suspend(() => store.forgotten(nameOf(key))),
     turnedOn: store.turnedOn,
     behindExperiment: store.behindExperiment,
+  };
+}
+
+/**
+ * A held read keyed by two ids kept in `store` by the first (`outerOf`),
+ * each entry a record of the answers under it by the second (`innerOf`), so
+ * no key is built of two ids. Note that a keep reads its entry and writes it
+ * back with the one answer changed, one at a time, so two answers under one
+ * entry kept at once never drop each other; that each entry keeps its `each`
+ * most recently kept answers; and that an entry left with none is let go.
+ */
+export function keptNested<Key, Rows>(
+  store: HeldKeptStore,
+  options: {
+    readonly read: string;
+    readonly version: number;
+    readonly entries: number;
+    readonly each: number;
+    readonly outerOf: (key: Key) => string;
+    readonly innerOf: (key: Key) => string;
+    readonly schema: Schema.Codec<Rows, unknown>;
+  },
+): HeldKept<Key, Rows> {
+  const schema = Schema.Record(Schema.String, options.schema);
+
+  const byOuter = keptHeld(store, {
+    read: options.read,
+    version: options.version,
+    entries: options.entries,
+    keyOf: (outer: string) => outer,
+    schema,
+    keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
+    rowsOf: (answers): Readonly<Record<string, Rows>> => answers,
+  });
+
+  const lock = Semaphore.makeUnsafe(1);
+
+  const changed = (
+    key: Key,
+    change: (answers: Readonly<Record<string, Rows>>, inner: string) => Record<string, Rows>,
+  ) =>
+    lock.withPermits(1)(
+      Effect.suspend(() => {
+        const outer = options.outerOf(key);
+
+        return Effect.flatMap(byOuter.loaded(outer), (answers) => {
+          const next = change(answers ?? {}, options.innerOf(key));
+
+          return Object.keys(next).length === 0 ? byOuter.forget(outer) : byOuter.keep(outer, next);
+        });
+      }),
+    );
+
+  const without = (answers: Readonly<Record<string, Rows>>, inner: string) =>
+    Object.entries(answers).filter(([each]) => each !== inner);
+
+  return {
+    loaded: (key) =>
+      Effect.suspend(() =>
+        Effect.map(byOuter.loaded(options.outerOf(key)), (answers) =>
+          answers === undefined ? undefined : answers[options.innerOf(key)],
+        ),
+      ),
+    keep: (key, rows) =>
+      changed(key, (answers, inner) => ({
+        ...Object.fromEntries(without(answers, inner).slice(-(options.each - 1))),
+        [inner]: rows,
+      })),
+    forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
   };
 }

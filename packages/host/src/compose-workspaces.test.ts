@@ -21,6 +21,7 @@ import { WORKSPACE_NOT_PERMITTED_REFUSAL } from "./acts.js";
 import type {
   AppPersonMachines,
   AppPersonPages,
+  AppSlackChannels,
   AppWorkspaceBilling,
   AppWorkspaceMembers,
   AppWorkspaceVariable,
@@ -75,6 +76,9 @@ function memberRow(member: WorkspaceMember, role: string = member.role) {
     image: null,
   };
 }
+
+/** A workspace call the service did not answer. */
+const UNANSWERED_WORKSPACE = { ok: false, failure: WORKSPACE_CALL_FAILURE.UNANSWERED } as const;
 
 /** Lets every fiber settle, the test clock moved past the poll floor, and settle again. */
 const nextPoll = (turns: Effect.Effect<void>) =>
@@ -146,6 +150,55 @@ it.effect(
       assert.deepEqual(yield* launch(DANA.userId, false), { rows: status, kept: true });
       const another = yield* launch(ALAN.userId, false);
       assert.equal(another?.rows, undefined, "another account draws none of Dana's");
+    }),
+);
+
+it.effect(
+  "under Instant surfaces a workspace's Slack channels are kept, drawn at once on its next launch, and a refusal says why and lets the copy go",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const service = fakeService([]);
+      service.memberships = [PERSONAL, ACME];
+      const general = { id: "C1", name: "general", private: false, member: true };
+
+      // One launch holding Acme's Slack channels; what Settings › Slack drew.
+      const launch = Effect.scoped(
+        Effect.gen(function* () {
+          const { workspaces, pushed, settled } = yield* subject(service, {
+            held: store,
+            instant: () => true,
+          });
+
+          yield* workspaces.acts.WORKSPACE_SLACK_CHANNELS_FOLLOW.hold({ workspaceId: ACME.id });
+          yield* settled;
+          const told = pushed.filter(([read]) => read === LIVE_READ.SLACK_CHANNELS).at(-1);
+          // SAFETY: a held read's slice is told whole as its name's slice (`liveTold`).
+          const channels = told?.[1] as AppSlackChannels | undefined;
+          // The last answer is kept as its stretch ends.
+          yield* TestClock.adjust(Duration.seconds(10));
+          yield* settled;
+
+          return channels?.[ACME.id];
+        }),
+      );
+
+      service.slackBotAnswer = {
+        ok: true,
+        answer: { configured: true, team: { id: "T1", name: "Acme" }, channels: [general] },
+      };
+      assert.deepEqual(yield* launch, { rows: [general] });
+
+      service.slackBotAnswer = UNANSWERED_WORKSPACE;
+      assert.deepEqual((yield* launch)?.rows, [general], "the kept channels draw while unanswered");
+
+      service.slackBotAnswer = { ok: false, failure: WORKSPACE_CALL_FAILURE.NOT_PERMITTED };
+      const refused = yield* launch;
+      assert.equal(refused?.rows, undefined, "a refusal draws no channels");
+      assert.equal(refused?.cause?.refusal, WORKSPACE_CALL_FAILURE.NOT_PERMITTED);
+
+      service.slackBotAnswer = UNANSWERED_WORKSPACE;
+      assert.equal((yield* launch)?.rows, undefined, "nothing kept stands past the refusal");
     }),
 );
 

@@ -85,6 +85,8 @@ export interface MemoriesFollowDependencies {
   readonly held?: HeldKeptStore | undefined;
   /** The new memories being drawn at once, whose read adopts each; none draws none. */
   readonly made?: MemoriesMade | undefined;
+  /** Whether Instant surfaces is on in the workspace named, behind which a Manager's own memories are kept; off keeps them not, as before. */
+  readonly instant?: ((workspaceId: string) => boolean) | undefined;
 }
 
 /**
@@ -113,20 +115,34 @@ function firstOfEachId(rows: readonly MemoryLiveRow[]): readonly MemoryLiveRow[]
   });
 }
 
-/** How many workspaces keep their memories across a launch, the oldest kept let go first. */
-const KEPT_MEMORIES = 10;
+/** How many workspaces keep their memories across a launch, and how many Managers their own, the oldest kept let go first. */
+const KEPT_MEMORIES = { WORKSPACES: 10, MANAGERS: 20 } as const;
 
 /**
  * Each workspace's own memories last read, kept in `store` by the workspace,
- * whole where they fit the kept bound and not kept past it. Note that a
- * Manager's own memories are not kept, since only Settings › Memory opens
- * on the first frame of a launch, and its key would name two ids.
+ * and each Manager's own by the Manager alone, since its id names the
+ * workspace it stands in, whole where they fit the kept bound and not kept
+ * past it. Note that a Manager's are kept only behind Instant surfaces in
+ * its workspace (`instant`), as its Settings › Memory reads them.
  */
-function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly MemorySummary[]> {
+function keptMemories(
+  store: HeldKeptStore,
+  instant: (workspaceId: string) => boolean,
+): HeldKept<MemoriesKey, readonly MemorySummary[]> {
+  const managers = keptHeld(store, {
+    read: "manager-memories",
+    version: 1,
+    entries: KEPT_MEMORIES.MANAGERS,
+    keyOf: (managerId: string) => managerId,
+    schema: Schema.Array(memorySummarySchema),
+    keptOf: (memories: readonly MemorySummary[]) => memories,
+    rowsOf: (memories): readonly MemorySummary[] => memories,
+  });
+
   const kept = keptHeld(store, {
     read: "memories",
     version: 1,
-    entries: KEPT_MEMORIES,
+    entries: KEPT_MEMORIES.WORKSPACES,
     keyOf: (workspaceId: string) => workspaceId,
     schema: Schema.Array(memorySummarySchema),
     keptOf: (memories: readonly MemorySummary[]) => memories,
@@ -134,12 +150,26 @@ function keptMemories(store: HeldKeptStore): HeldKept<MemoriesKey, readonly Memo
   });
 
   return {
-    loaded: (key) =>
-      key.managerId === undefined ? kept.loaded(key.workspaceId) : Effect.undefined,
-    keep: (key, memories) =>
-      key.managerId === undefined ? kept.keep(key.workspaceId, memories) : Effect.void,
-    forget: (key) => (key.managerId === undefined ? kept.forget(key.workspaceId) : Effect.void),
-    ...turningOf(kept),
+    loaded: ({ workspaceId, managerId }) => {
+      if (managerId === undefined) return kept.loaded(workspaceId);
+
+      return Effect.suspend(() =>
+        instant(workspaceId) ? managers.loaded(managerId) : Effect.undefined,
+      );
+    },
+    keep: ({ workspaceId, managerId }, memories) => {
+      if (managerId === undefined) return kept.keep(workspaceId, memories);
+
+      return Effect.suspend(() =>
+        instant(workspaceId) ? managers.keep(managerId, memories) : Effect.void,
+      );
+    },
+    // Note that a Manager's copy is let go whether or not the experiment is on, so none stands to draw once it is.
+    forget: ({ workspaceId, managerId }) =>
+      managerId === undefined ? kept.forget(workspaceId) : managers.forget(managerId),
+    turnedOn: kept.turnedOn,
+    // Note that a Manager's own memories are drawn behind the experiment in its workspace, so its hold lays them again once it turns on.
+    behindExperiment: true,
   };
 }
 
@@ -180,7 +210,13 @@ export function heldMemories(
       );
     },
     tell: dependencies.tell,
-    kept: dependencies.held === undefined ? NOT_STORED : keptMemories(dependencies.held),
+    kept:
+      dependencies.held === undefined
+        ? NOT_STORED
+        : keptMemories(
+            dependencies.held,
+            (workspaceId) => dependencies.instant?.(workspaceId) === true,
+          ),
   });
 }
 
