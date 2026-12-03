@@ -184,7 +184,7 @@ test("a task whose description was never read and could not be read draws from i
   assert.match(document?.textContent ?? "", /The description could not be read\./u);
   assert.ok(
     [...(document?.querySelectorAll("button") ?? [])].some((button) =>
-      /Retry/u.test(button.textContent ?? ""),
+      /Try again/u.test(button.textContent ?? ""),
     ),
     "Try again, in the description's place",
   );

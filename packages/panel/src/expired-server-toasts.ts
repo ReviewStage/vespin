@@ -52,7 +52,6 @@ type Says = (typeof SAYS)[keyof typeof SAYS];
 /** What a server's toast is pressed by. */
 const ACTION = {
   RECONNECT: VERB.RECONNECT,
-  RETRY: "Retry",
 } as const;
 
 /** A server's toast as it stands: the server, what the toast is about, which withdraws it, and what it says. */
@@ -137,7 +136,11 @@ export function useExpiredServerToasts(): void {
             mark: server.provider,
             subject,
             persists: true,
-            action: { label: ACTION.RETRY, onPress: () => reconnect(server), replayUnmasked: true },
+            action: {
+              label: VERB.TRY_AGAIN,
+              onPress: () => reconnect(server),
+              replayUnmasked: true,
+            },
             onDismiss: () => dismissed.current.add(server.connection),
             failure: {
               surface: FAILURE_SURFACE.INTEGRATION_RECONNECT,

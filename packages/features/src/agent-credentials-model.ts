@@ -395,5 +395,4 @@ export const CHATGPT_DEVICE_WORDS = {
   GETTING_CODE: "Getting a code",
   START_FAILED: "Couldn't reach Codex for a code. Try again.",
   WAIT_FAILED: "Couldn't reach Codex to finish connecting. Try again.",
-  RETRY: "Retry",
 } as const;
