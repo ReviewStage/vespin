@@ -413,9 +413,13 @@ export const createAgentNotices = /* @__PURE__ */ Effect.fn("desktop/createAgent
       return rebadge;
     }
 
-    function observeWaiting(read: AccountInboxAnswer): Effect.Effect<void> {
+    function observeWaiting(
+      read: AccountInboxAnswer & { readonly kept?: true },
+    ): Effect.Effect<void> {
       const answer = waitingOnAccount(read, dependencies.accountId());
-      observeAsking(answer);
+
+      // Note that a kept answer is an earlier session's, so it is drawn but says nothing of what came to ask: the service's first answer is still the one asks are told against.
+      if (read.kept !== true) observeAsking(answer);
       const was = waiting;
 
       if (was?.cursor === answer.cursor && was.items.length === answer.items.length) {

@@ -407,6 +407,8 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in any of the account's workspaces, as the list is account-wide; off where none is named. */
+  instant?: () => boolean;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -1144,6 +1146,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listedBefore: TaskListDrawn | undefined;
 
+  const instantSurfaces = (): boolean => dependencies.instant?.() === true;
+
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
 
@@ -1179,6 +1183,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
+        keptTogether: instantSurfaces,
       }),
     );
 
@@ -1525,7 +1530,9 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
             ),
       take: (rows, standing, { taskWorkspaces, liveSince } = {}) =>
         Effect.gen(function* () {
-          const { listFailure: _answered, ...held } = view;
+          // Note that a list still drawing its kept rows together finishes first, so the service's first answer never stands a task with only some of its agents drawn.
+          if (view.listKept === true) yield* taskList.collections.keptDrawn;
+          const { listFailure: _answered, listKept: _drawn, ...held } = view;
           view = {
             ...held,
             listStatus: TASKS_READ.READY,
@@ -1663,6 +1670,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   const standOnLocal = Effect.gen(function* () {
     if (view.listStatus !== TASKS_READ.READY) {
+      const { listKept: _earlier, ...held } = view;
+      view = held;
       yield* Scope.close(taskList.scope, Exit.void);
       taskList = yield* openTaskList;
       const stored = taskList.collections.stored();
@@ -1672,11 +1681,16 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const { kept } = stored;
         const { collections, scope } = taskList;
 
+        // Note that with Instant surfaces the list says at once that it stands on kept rows, so no surface draws a reading line or a skeleton while they are drawn.
+        if (instantSurfaces()) write({ listKept: true });
+
         yield* Effect.forkIn(
           Effect.andThen(
             collections.keptDrawn,
             Effect.sync(() => {
               if (view.listStatus === TASKS_READ.READY) return;
+              const { listKept: _drawn, ...held } = view;
+              view = held;
               write({
                 listStatus: TASKS_READ.READY,
                 ...(kept?.taskWorkspaces === undefined

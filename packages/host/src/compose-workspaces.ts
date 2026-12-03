@@ -214,6 +214,8 @@ export interface WorkspacesDependencies {
   pool: EntityPool;
   githubMoved: Effect.Effect<void>;
   modelsMoved: Effect.Effect<void>;
+  /** Told after the workspaces are drawn, by the follow's answer or by a write such as an experiment set in Settings, so a read gated on an experiment reads the gate again, as the kept Inbox counts do. */
+  workspacesDrawn?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
 }
@@ -535,9 +537,13 @@ function workspaceList(reach: WorkspacesReach) {
         workspaceRows({
           pool: dependencies.pool,
           draw: (workspaces) =>
-            Effect.andThen(
-              Effect.sync(() => tasks.draw({ workspaces })),
-              photos.photosListed,
+            Effect.all(
+              [
+                Effect.sync(() => tasks.draw({ workspaces })),
+                dependencies.workspacesDrawn ?? Effect.void,
+                photos.photosListed,
+              ],
+              { discard: true },
             ),
         }),
       );
