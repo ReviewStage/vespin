@@ -11,6 +11,7 @@ import {
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
 import {
@@ -25,6 +26,7 @@ import { registerDevice } from "@repo/database/models/device-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
+import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -313,6 +315,27 @@ const deliveredOpen = (
 
     return opened;
   });
+
+/**
+ * The next command the fake starts held as it starts, after its launch took
+ * the runner lease and before any runner is recorded: `reached` once it is
+ * held, and `release` to let it go on.
+ */
+const heldAtStart = (api: ReturnType<typeof runnerSandboxApi>) => {
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+
+  api.hooks.onStart = async () => {
+    api.hooks.onStart = undefined;
+    started.resolve();
+    await held.promise;
+  };
+
+  return {
+    reached: Effect.promise(() => started.promise),
+    release: Effect.sync(() => held.resolve()),
+  };
+};
 
 /** The developer's words of a message line: what follows the turn's own words, which lead every message (`turn-message.ts`). */
 const developerContent = (line: InputLine | undefined) =>
@@ -825,19 +848,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // message, on full access, held as its command starts, before any runner is recorded.
         api.idleStop();
         sequence.next = 2;
-        const started = Promise.withResolvers<void>();
-        const held = Promise.withResolvers<void>();
-
-        api.hooks.onStart = async () => {
-          started.resolve();
-          await held.promise;
-        };
+        const warmStart = heldAtStart(api);
 
         const warming = yield* Effect.forkChild(
           sessions.warm(opened.sessionId, agent.conversationId),
         );
 
-        yield* Effect.promise(() => started.promise);
+        yield* warmStart.reached;
         // The member asks for approvals, then sends while the warm launch still holds the lease.
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
 
@@ -847,8 +864,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         );
 
         assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        api.hooks.onStart = undefined;
-        held.resolve();
+        yield* warmStart.release;
         yield* Fiber.join(warming);
         const warm = api.commands[1];
         assert.ok(warm !== undefined);
@@ -858,6 +874,105 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         // The turn's delivery lets the warm runner go and hands the message to a launch that asks.
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[2];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+      }),
+  );
+
+  it.effect(
+    "an agent's first launch, numbered as a line for any launch is, takes no message on full access once the agent asks, and its delivery comes again for a launch that asks",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: ANY_LAUNCH }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        // The Start's delivery launches on full access, held as its command starts.
+        const start = heldAtStart(api);
+
+        const delivering = yield* Effect.forkChild(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        yield* start.reached;
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* start.release;
+        const handover = yield* Fiber.join(delivering);
+        const first = api.commands[0];
+        assert.ok(first !== undefined);
+        const { config } = stdinRead(first, readClaudeCodeConfig);
+        assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        // Its launch took nothing, so the delivery is not acknowledged, and comes again.
+        assert.equal(handover, TURN_HANDOVER.AWAITED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
+        assert.ok(asking !== undefined);
+
+        assert.equal(
+          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          PERMISSION_MODE.ASK,
+        );
+        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+          "Fix the invitations.",
+          "Now the emails.",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "a message written for an idle runner on full access is never handed to it once the agent asks before it reads, and goes to a launch that asks",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+        const sequence = { next: 1 };
+        const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        // Its turn ends, and its runner waits warm for the next.
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        // The member asks for approvals before the runner reads the message written for it.
+        yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
+        const warm = api.commands[0];
+        assert.ok(warm !== undefined);
+        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        sequence.next = 2;
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        const asking = api.commands[1];
         assert.ok(asking !== undefined);
 
         assert.equal(

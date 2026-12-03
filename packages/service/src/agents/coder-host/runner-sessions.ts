@@ -124,7 +124,7 @@ import {
   type RunnerTrace,
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
+import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
@@ -776,8 +776,8 @@ function pastWarmWindow(turnRunning: boolean, lastEndedAt: Date | undefined, now
 /**
  * Whether a runner was launched in another permission mode than the agent's
  * now, full access where its mark names none, as one launched before modes
- * were recorded. Such a runner is handed no line queued for whichever launch
- * runs (`runnerLinesPast`), so it never takes a message sent on the newer mode.
+ * were recorded. Such a runner is handed no message that starts a turn
+ * (`runnerLinesPast`), so it never takes one in place of the mode that stands.
  */
 function onAnotherMode(mark: RunnerMark, agent: Agent) {
   return (mark.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS) !== permissionModeOf(agent);
@@ -2759,32 +2759,39 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
      * is one the runner is not reading, whatever its command's exit says, so
      * the runner is let go and launched again, once: the delivery is then
      * acknowledged, and a relaunch that takes nothing either is the pickup
-     * deadline's to fail. A runner launched in another permission mode than
-     * the agent's is handed no line queued for whichever launch runs
-     * (`runnerLinesPast`), so it is let go at once where no turn runs, and
-     * awaited, never let go, while its turn finishes in the mode it has.
+     * deadline's to fail.
+     *
+     * The agent is read again under the lease, so a launch here runs in the
+     * permission mode that stands. A runner launched in another mode is
+     * handed no message that starts a turn (`runnerLinesPast`), so it is let
+     * go at once where no turn of the agent's runs, and awaited, never let
+     * go, while one does, however newer a turn queued behind it is; and a
+     * launch whose mode changed while it launched is answered as awaited
+     * (`launchedHandover`), so the delivery comes again rather than being
+     * acknowledged before any runner takes the turn.
      */
-    const deliveredHolding = (sessionId: string, agent: Agent) =>
+    const deliveredHolding = (sessionId: string, delivered: Agent) =>
       Effect.gen(function* () {
-        const waiting = yield* runnerLineWaitingSince(userId, agent.id);
+        const waiting = yield* runnerLineWaitingSince(userId, delivered.id);
 
         if (Option.isNone(waiting)) return TURN_HANDOVER.HANDED;
+        const read = yield* readAgentOfConversation(userId, delivered.conversationId);
+
+        if (Option.isNone(read)) return TURN_HANDOVER.UNREACHED;
+        const agent = read.value;
         const found = yield* machine.findPlace(userId, sessionId);
 
         if (Option.isNone(found)) {
           yield* openedForWaiting(sessionId, agent);
 
-          return TURN_HANDOVER.HANDED;
+          return yield* launchedHandover(agent);
         }
 
         const runner = found.value.agentId === agent.id ? found.value.runner : undefined;
 
         if (runner !== undefined) {
           if (onAnotherMode(runner.mark, agent)) {
-            const { conversationId } = agent;
-            const turn = (yield* latestTurnsOfReached([conversationId])).get(conversationId);
-
-            if (turn?.status === TURN_STATUS.RUNNING) return TURN_HANDOVER.AWAITED;
+            if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
           } else {
             const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
@@ -2803,8 +2810,22 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* handoffCounted(agent, path, false, null, yield* Clock.currentTimeMillis);
         }
 
-        return TURN_HANDOVER.HANDED;
+        return yield* launchedHandover(agent);
       });
+
+    /**
+     * A delivery's hand-over once it launched for its turn, in the mode the
+     * agent was read in: handed, or awaited where the agent's mode changed
+     * since, because a launch on the earlier mode takes no message that starts
+     * a turn (`runnerLinesPast`), and the delivery that comes again lets it go
+     * and launches in the mode that stands.
+     */
+    const launchedHandover = (agent: Agent) =>
+      Effect.map(readAgentOfConversation(userId, agent.conversationId), (now) =>
+        Option.isSome(now) && permissionModeOf(now.value) !== permissionModeOf(agent)
+          ? TURN_HANDOVER.AWAITED
+          : TURN_HANDOVER.HANDED,
+      );
 
     /**
      * An agent whose chat is shown kept warm, under its runner lease, where none of its

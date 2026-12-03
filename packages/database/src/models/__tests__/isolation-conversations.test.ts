@@ -79,6 +79,7 @@ import {
   readNativeSequence,
   withNativeProjection,
 } from "../native-projection-store.js";
+import { claimRuntimeSession } from "../recorded-session.js";
 import { acceptRunnerLine, queueRunnerLine, runnerLinesPast } from "../runner-line-store.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
 
@@ -989,8 +990,11 @@ it.layer(getTestDB())(
           assert.ok(Option.isNone(foreign));
           assert.deepEqual(yield* textsPast(other.userId, owner.agentId, LAUNCH.FIRST), []);
           yield* acceptRunnerLine(other.userId, owner.agentId, lineId);
-          // The next launch is recorded in the agent's mode, as a sandbox's is before its runner reads.
-          yield* writeAgentRunnerRecord(owner.userId, randomUUID(), {
+          // The next launch is the session's, recorded in the agent's mode, as a sandbox's is before its runner reads.
+          const sessionId = randomUUID();
+          const target = { userId: owner.userId, conversationId: owner.conversationId };
+          assert.equal(yield* claimRuntimeSession(target, sessionId, new Date(0)), true);
+          yield* writeAgentRunnerRecord(owner.userId, sessionId, {
             agentId: owner.agentId,
             sandboxName: "agent-next",
             firstSequence: LAUNCH.NEXT,

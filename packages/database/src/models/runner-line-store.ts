@@ -14,8 +14,10 @@
  * A launch reads its own lines past its cursor, and beside them the
  * agent's message lines an earlier launch was written but never said it
  * took, so a launch that ended before it took a message hands it to the
- * next, while the turn the message awaits still waits on it and the launch
- * runs in the agent's permission mode as it stands. A line acknowledged is never
+ * next, while the turn the message awaits still waits on it. A message that
+ * starts a turn, rather than steering one that runs, reaches only the launch
+ * the session records in the agent's permission mode as it stands, whichever
+ * launch it was written for. A line acknowledged is never
  * handed again; what an earlier launch was written of any other kind (a
  * stop, a model change, a retire) was that launch's alone, and the next
  * launch drops it as it starts, with the messages none took and none will
@@ -25,7 +27,13 @@
  */
 
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { TURN_OPEN, type WireValue, WireValueSchema } from "@repo/wire";
+import {
+  TURN_OPEN,
+  TURN_STATUS,
+  type TurnStatus,
+  type WireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   and,
   asc,
@@ -48,7 +56,7 @@ import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
-import { messages, turns } from "../schemas/storage.js";
+import { conversations, messages, turns } from "../schemas/storage.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -162,6 +170,11 @@ const deleteExpired = SqlSchema.void({
  * with a turn and its line untaken is only ever one put back.
  */
 function awaitsOpenTurn() {
+  return awaitsTurnIn(TURN_OPEN);
+}
+
+/** That a message line's developer row awaits a turn standing in one of the statuses given, as `awaitsOpenTurn` reads it. */
+function awaitsTurnIn(statuses: readonly TurnStatus[]) {
   return exists(
     queryBuilder
       .select({ id: messages.id })
@@ -173,21 +186,18 @@ function awaitsOpenTurn() {
           eq(agentTable.id, runnerLine.agentId),
           // Note that a line's id is the uuid its message's client id spells as text.
           sql`${messages.clientId} = ${runnerLine.lineId}::text`,
-          inArray(turns.status, [...TURN_OPEN]),
+          inArray(turns.status, [...statuses]),
         ),
       ),
   );
 }
 
 /**
- * That the launch named is recorded in the permission mode the agent's row
- * names now (`agent-runner-record.ts`), as a sandbox's launch is before its
- * runner reads anything, full access where either names none. A message
- * line not written for this launch was queued with no runner in view, as
- * while a launch prepared on an earlier mode held the lease, so only a
- * launch on the mode that stands may take it: the next turn runs in the mode
- * the member chose last. Note that it is read in the same statement as the
- * lines, so a line sent once a change committed is never handed past it.
+ * That the launch named is the one the conversation's session records now
+ * (`agent-runner-record.ts`), in the permission mode the agent's row names
+ * now, full access where either names none. A sandbox's launch is recorded
+ * so before its runner reads anything, so a launch the record does not name,
+ * whatever number its caller gives, matches nothing.
  */
 function launchOnAgentMode(launch: number) {
   const full = AGENT_PERMISSION_MODE.FULL_ACCESS;
@@ -197,6 +207,13 @@ function launchOnAgentMode(launch: number) {
       .select({ id: agentRunnerRecord.agentId })
       .from(agentRunnerRecord)
       .innerJoin(agentTable, eq(agentTable.id, agentRunnerRecord.agentId))
+      .innerJoin(
+        conversations,
+        and(
+          eq(conversations.id, agentTable.conversationId),
+          eq(conversations.runtimeSessionId, agentRunnerRecord.sessionId),
+        ),
+      )
       .where(
         and(
           eq(agentRunnerRecord.userId, runnerLine.userId),
@@ -206,6 +223,21 @@ function launchOnAgentMode(launch: number) {
         ),
       ),
   );
+}
+
+/**
+ * That a message line may reach the launch named: a steer into a turn that
+ * runs, which goes on in the mode it started in; or any other, which starts
+ * a turn, only where the launch runs in the agent's permission mode as it
+ * stands (`launchOnAgentMode`), whichever launch the line was written for,
+ * this one, an earlier one, or whichever runs next. So a launch prepared on
+ * a mode the member changed since takes no new turn, and the turn's delivery
+ * launches one in the mode that stands. Note that it is read in the same
+ * statement as the lines, so a line sent once a change committed is never
+ * handed past it.
+ */
+function reachesInStandingMode(launch: number) {
+  return or(awaitsTurnIn([TURN_STATUS.RUNNING]), launchOnAgentMode(launch));
 }
 
 /** That the agent's row still records the bearer of this digest, which a stop or a newer launch retires. */
@@ -245,14 +277,10 @@ const findLinesPast = SqlSchema.findAll({
             gt(runnerLine.seq, after),
             // Note that a message line a launch took is never handed again, whichever launch it was written for.
             or(isNull(runnerLine.lineId), isNull(runnerLine.acceptedAt)),
+            or(isNull(runnerLine.lineId), reachesInStandingMode(launch)),
             or(
               eq(runnerLine.launch, launch),
-              and(
-                lt(runnerLine.launch, launch),
-                isNotNull(runnerLine.lineId),
-                awaitsOpenTurn(),
-                launchOnAgentMode(launch),
-              ),
+              and(lt(runnerLine.launch, launch), isNotNull(runnerLine.lineId), awaitsOpenTurn()),
             ),
           ),
         )
@@ -480,8 +508,9 @@ export function queueRunnerLine(
  * The account's agent's lines the launch named is handed past its cursor,
  * in order, at most `limit`: those written for the launch, and the message
  * lines an earlier launch was written and never acknowledged whose turn
- * still waits on them (`awaitsOpenTurn`), where the launch is recorded in
- * the agent's permission mode as it stands (`launchOnAgentMode`).
+ * still waits on them (`awaitsOpenTurn`); a message that starts a turn
+ * only where the launch runs in the agent's permission mode as it stands
+ * (`reachesInStandingMode`).
  */
 export function runnerLinesPast(
   userId: string,
