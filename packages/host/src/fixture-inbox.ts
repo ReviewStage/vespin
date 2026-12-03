@@ -53,6 +53,7 @@ import {
   AUTOMATION_TRIGGER,
   type AutomationRunSummary,
   type AutomationSummary,
+  type AutomationWorkspaceRun,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
@@ -4098,25 +4099,20 @@ export function inboxAutomationsAppState(
   };
 }
 
-/** The workspace's runs older than the newest page the Runs tab holds, which the fixture lays under it as a reader scrolls to its end (Instant surfaces). */
-const OLDER_WORKSPACE_RUNS: AppStateSnapshot[typeof LIVE_READ.AUTOMATION_WORKSPACE_RUNS][string] = {
-  rows: [
-    ...(HELD_WORKSPACE_RUNS[FIXTURE_IDS.WORKSPACE]?.rows ?? []),
-    ...[1, 2, 3].map((week) => ({
-      ...automationRun(
-        20 + week,
-        LANDED - DIGEST_DUE.BEFORE + week * 7 * DAY,
-        { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: DIGEST_DUE.BEFORE - week * 7 * DAY },
-        {
-          id: AGENT.DIGEST,
-          title: `Send an earlier digest, week ${week}`,
-          status: AGENT_STATUS.COMPLETED,
-        },
-      ),
-      automation: { id: AUTOMATION.DIGEST, name: "Weekly digest" },
-    })),
-  ],
-};
+/** The workspace's runs older than the newest page the Runs tab holds, which the fixture lays under the rows staged as a reader scrolls to its end (Instant surfaces). */
+const OLDER_DIGEST_RUNS: readonly AutomationWorkspaceRun[] = [1, 2, 3].map((week) => ({
+  ...automationRun(
+    20 + week,
+    LANDED - DIGEST_DUE.BEFORE + week * 7 * DAY,
+    { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: DIGEST_DUE.BEFORE - week * 7 * DAY },
+    {
+      id: AGENT.DIGEST,
+      title: `Send an earlier digest, week ${week}`,
+      status: AGENT_STATUS.COMPLETED,
+    },
+  ),
+  automation: { id: AUTOMATION.DIGEST, name: "Weekly digest" },
+}));
 
 /**
  * The reads Instant surfaces draws from the host rather than asking the
@@ -4148,7 +4144,13 @@ export function inboxInstantAppState(
       ? {
           [LIVE_READ.AUTOMATION_WORKSPACE_RUNS]: {
             ...state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS],
-            [FIXTURE_IDS.WORKSPACE]: OLDER_WORKSPACE_RUNS,
+            // Note that the older page goes under whatever rows are staged, a run landed live among them.
+            [FIXTURE_IDS.WORKSPACE]: {
+              rows: [
+                ...(state[LIVE_READ.AUTOMATION_WORKSPACE_RUNS][FIXTURE_IDS.WORKSPACE]?.rows ?? []),
+                ...OLDER_DIGEST_RUNS,
+              ],
+            },
           },
         }
       : undefined),

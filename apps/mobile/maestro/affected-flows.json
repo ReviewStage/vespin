@@ -147,6 +147,22 @@
     },
     { "paths": ["packages/host/src/fixture-stage.ts"], "flows": ["agent", "page-comment"] },
     {
+      "paths": [
+        "apps/mobile/src/host/fixture-host.ts",
+        "apps/mobile/src/host/launch-arguments.ts",
+        "packages/host/src/fixture-inbox.ts"
+      ],
+      "flows": [
+        "skeleton",
+        "navigation",
+        "transcript-open",
+        "instant-inbox",
+        "instant-settings",
+        "instant-runs",
+        "instant-page"
+      ]
+    },
+    {
       "paths": ["apps/mobile/modules/keyboard-dock/"],
       "flows": ["agent", "manager-chat-dock", "ipad-accessibility", "thread-latest"]
     },

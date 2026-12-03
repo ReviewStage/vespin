@@ -1,4 +1,4 @@
-# instant-page.yaml -- a page an agent showed, opened from its card with Instant surfaces on in its task's workspace: the version the host keeps asked beside the newest, and the page drawn whole.
+# instant-page.yaml -- a page an agent showed, opened from its card with Instant surfaces on in its task's workspace: the version the card names read with the page keeping what it drew, and the page drawn whole. Note that the card names its version, so the kept copy a newest read draws first is not asked here; no fixture route opens a page at its newest.
 #
 # Launched on the host's Inbox fixture with `-instantSurfaces true`
 # (`fixture-host.ts`'s `withInstantSurfaces`), opened on the invitations
