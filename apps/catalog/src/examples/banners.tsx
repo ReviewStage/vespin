@@ -18,12 +18,11 @@ import {
   Button,
   ConnectionLostNotice,
   GAP,
+  NoticeCard,
   PauseIcon,
   PlayIcon,
   STATUS_TONE,
   Stack,
-  TEXT_TONE,
-  TEXT_VARIANT,
   Text,
   UsageLimitNotice,
   ViewingAsBanner,
@@ -44,21 +43,18 @@ function Looks(): React.JSX.Element {
       >
         This task's repository, acme/relay, belongs to the Acme workspace.
       </Banner>
-      <Banner
-        look={BANNER_LOOK.CARD}
+      <NoticeCard
         glyph={<ArchiveIcon />}
         actions={<Button variant={BUTTON_VARIANT.PRIMARY}>Unarchive</Button>}
-      >
-        <Text variant={TEXT_VARIANT.SECTION}>This task is archived</Text>
-      </Banner>
-      <Banner look={BANNER_LOOK.CARD} tone={STATUS_TONE.ATTENTION} glyph={<AlertIcon />}>
-        <Text variant={TEXT_VARIANT.SECTION}>Every new description starts from this template</Text>
-        <Text tone={TEXT_TONE.MUTED}>
-          Edit it to change what a description holds when it is made.
-        </Text>
-      </Banner>
-      <Banner
-        look={BANNER_LOOK.CARD}
+        title="This task is archived"
+      />
+      <NoticeCard
+        tone={STATUS_TONE.ATTENTION}
+        glyph={<AlertIcon />}
+        title="Every new description starts from this template"
+        line="Edit it to change what a description holds when it is made."
+      />
+      <NoticeCard
         tone={STATUS_TONE.DANGER}
         glyph={<AlertIcon />}
         glyphLook={BANNER_GLYPH.MARK}
@@ -68,10 +64,9 @@ function Looks(): React.JSX.Element {
             <Button variant={BUTTON_VARIANT.PRIMARY}>Retry</Button>
           </>
         }
-      >
-        <Text variant={TEXT_VARIANT.LABEL}>Studio can't reach acme/relay on GitHub.</Text>
-        <Text tone={TEXT_TONE.MUTED}>Sign in on that Mac, then retry.</Text>
-      </Banner>
+        title="Studio can't reach acme/relay on GitHub."
+        line="Sign in on that Mac, then retry."
+      />
       <div className="catalog-frame">
         <Banner
           look={BANNER_LOOK.ROW}
