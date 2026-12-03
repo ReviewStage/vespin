@@ -1914,7 +1914,7 @@ function composed(
     return tellAccountInbox(NOTHING_KEPT);
   });
 
-  // Note that the gate is read again as each answer of the workspaces lands, since one may turn the experiment off while the Inbox's own read is still out.
+  // Note that the gate is read again each time the workspaces are drawn, by their follow or by a Settings write, since either may turn the experiment off while the Inbox's own read is still out.
   const instantMoved = Effect.gen(function* () {
     if (dependencies.instantSurfaces?.() === true) return;
     yield* FiberHandle.clear(accountLaid);
