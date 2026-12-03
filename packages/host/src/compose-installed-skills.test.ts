@@ -53,7 +53,8 @@ const subject = Effect.gen(function* () {
   const events: { kind: string; payload: WireValue }[] = [];
   const live = polledLive(["skills"]);
   const answered = yield* Deferred.make<void>();
-  const service = { refuses: false };
+  const asked: string[] = [];
+  const service = { refuses: false, asked };
 
   const unanswered = () =>
     Effect.succeed({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED } as const);
@@ -77,7 +78,10 @@ const subject = Effect.gen(function* () {
     remove: unanswered,
     update: (skillId, form) =>
       Effect.andThen(
-        Deferred.await(answered),
+        Effect.andThen(
+          Effect.sync(() => void service.asked.push(form.description)),
+          Deferred.await(answered),
+        ),
         Effect.sync(() => {
           const was = skillId === IN_INSTANT.id ? IN_INSTANT : IN_OFF;
 
@@ -173,23 +177,34 @@ it.effect(
 );
 
 it.effect(
-  "a skill's save whose name or description looks like a credential is never drawn before the service answers",
+  "a skill's save whose name or description looks like a credential is never drawn before the service answers, and still goes after the save before it",
   () =>
     Effect.gen(function* () {
-      const { acts, answered, shown } = yield* subject;
+      const { acts, answered, service, shown } = yield* subject;
+      const guarded = "Signs in with password: hunter2hunter2";
 
-      const saving = yield* Effect.forkChild(
+      const first = yield* Effect.forkChild(
+        acts.INSTALLED_SKILLS_UPDATE({ skillId: IN_INSTANT.id, form: RENAMED }),
+      );
+
+      yield* settled;
+
+      const second = yield* Effect.forkChild(
         acts.INSTALLED_SKILLS_UPDATE({
           skillId: IN_INSTANT.id,
-          form: { ...RENAMED, description: "Signs in with password: hunter2hunter2" },
+          form: { ...RENAMED, description: guarded },
         }),
       );
 
       yield* settled;
       const drawn = shown(INSTANT);
+      const askedBefore = [...service.asked];
       yield* Deferred.succeed(answered, undefined);
-      yield* Fiber.join(saving);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
 
-      assert.deepEqual(drawn, [[IN_INSTANT.name, IN_INSTANT.description]]);
+      assert.deepEqual(drawn, [[RENAMED.name, RENAMED.description]]);
+      assert.deepEqual(askedBefore, [RENAMED.description], "held behind the save before it");
+      assert.deepEqual(service.asked, [RENAMED.description, guarded]);
     }),
 );

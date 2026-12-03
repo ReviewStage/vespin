@@ -233,17 +233,20 @@ export function drawsAtOnce(form: SkillForm): boolean {
   );
 }
 
-/** A skill's form saved, its list fields drawn over it at once from the form. */
+/** A skill's form saved, and whether its list fields are drawn over it at once (`drawsAtOnce`). */
 export interface SkillUpdate {
   readonly skillId: string;
   readonly form: SkillForm;
+  readonly drawn: boolean;
 }
 
 /**
  * A skill's form saved, its name, description, and invocation drawn over the
- * skill at once on every read holding it, sent as `send` asks, and the skill
- * as the service answered it taken where a read hands no wait; a refusal
- * puts the old fields back.
+ * skill at once on every read holding it where it is `drawn`, sent as `send`
+ * asks, and the skill as the service answered it taken where a read hands no
+ * wait; a refusal puts the old fields back. Note that a save not drawn is
+ * still written through the pool, changing nothing, so it goes to the service
+ * after every save before it on the skill and never overtakes one.
  */
 export function skillUpdated(
   send: (update: SkillUpdate) => Effect.Effect<SkillWrittenView>,
@@ -252,9 +255,9 @@ export function skillUpdated(
     kind: INSTALLED_SKILL,
     keys: ({ skillId }) => [skillId],
     change:
-      ({ form }) =>
+      ({ form, drawn }) =>
       () =>
-        formFields(form),
+        drawn ? formFields(form) : {},
     send: (update) =>
       Effect.map(send(update), (answer) => {
         if (!("skill" in answer)) return { refused: answer };

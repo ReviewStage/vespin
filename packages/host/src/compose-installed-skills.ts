@@ -215,8 +215,8 @@ function composed(
     INSTALLED_SKILLS_UPDATE: (update) =>
       Effect.tap(
         Effect.suspend(() =>
-          gate() && savedAtOnce(update.skillId) && drawsAtOnce(update.form)
-            ? pool.write(updated, update)
+          gate() && savedAtOnce(update.skillId)
+            ? pool.write(updated, { ...update, drawn: drawsAtOnce(update.form) })
             : drawnWritten(asked(client.update(update.skillId, update.form))),
         ),
         (view) =>
