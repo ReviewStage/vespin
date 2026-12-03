@@ -18,7 +18,10 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
-import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
+import type {
+  RepositoryOverviewConversationAnswerView,
+  RepositoryPullRequestParams,
+} from "@repo/features/pull-request-view";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool } from "@repo/sync";
@@ -28,6 +31,7 @@ import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { type AppTranscript, OWN_TRANSCRIPT } from "./app-state.js";
+import type { HeldKeptStore } from "./held-kept.js";
 import { INBOX_KEEPING, INBOX_THREAD } from "./inbox-collections.js";
 import { type LocalCopy, localCopy } from "./local-copy.js";
 import { LocalDatabaseDriver } from "./local-database.js";
@@ -975,5 +979,90 @@ it.effect(
 
       yield* conversations(false);
       assert.deepEqual(asked, [undefined, undefined, undefined]);
+    }),
+);
+
+/** A store that keeps each read's last answer in memory, as the device's would across a launch. */
+function memoryKept(): HeldKeptStore {
+  /** Each read's kept answers, by the read, then its key. */
+  const kept = new Map<string, Map<string, string>>();
+
+  const readOf = (read: string) => {
+    const keys = kept.get(read) ?? new Map<string, string>();
+    kept.set(read, keys);
+
+    return keys;
+  };
+
+  return {
+    loaded: (name) => Effect.sync(() => kept.get(name.read)?.get(name.key)),
+    kept: (name, json) => Effect.sync(() => void readOf(name.read).set(name.key, json)),
+    forgotten: (name) => Effect.sync(() => void kept.get(name.read)?.delete(name.key)),
+  };
+}
+
+it.effect(
+  "under Instant surfaces a conversation kept trimmed to fewer entries than its cursor vouches for is asked whole on the next launch, so its earlier count stands",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const asked: (string | undefined)[] = [];
+
+      const comments = (from: number, to: number) =>
+        Array.from({ length: to - from }, (_, index) => conversationEntry(`IC_${from + index}`));
+
+      // The first launch reads the newest hundred whole, then a hundred-and-first past its cursor; a launch after reads the newest hundred whole again.
+      const launch = (
+        answers: (cursor: string | undefined) => RepositoryOverviewConversationAnswerView,
+      ) =>
+        Effect.gen(function* () {
+          const harness = yield* subject({
+            instantIn: (workspaceId) => workspaceId === WORKSPACE_ID,
+            keptPullRequests: store,
+            pullRequests: {
+              overviewConversation: (_key, paging) =>
+                Effect.sync(() => {
+                  asked.push(paging?.cursor);
+
+                  return answers(paging?.cursor);
+                }),
+            },
+          });
+
+          const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
+
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
+              yield* settled;
+              yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
+              yield* settled;
+            }),
+          );
+          yield* settled;
+        });
+
+      yield* launch((cursor) => ({
+        pullRequest:
+          cursor === undefined
+            ? { reviewers: [], conversation: comments(0, 100), earlier: 0, cursor: "c-1" }
+            : {
+                reviewers: [],
+                conversation: comments(100, 101),
+                earlier: 0,
+                cursor: "c-2",
+                after: "IC_99",
+              },
+      }));
+      asked.length = 0;
+
+      yield* launch((cursor) => ({
+        pullRequest:
+          cursor === undefined
+            ? { reviewers: [], conversation: comments(1, 101), earlier: 1, cursor: "c-3" }
+            : { reviewers: [], conversation: [], earlier: 0, cursor: "c-2", after: "IC_100" },
+      }));
+
+      assert.equal(asked[0], undefined);
     }),
 );

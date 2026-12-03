@@ -516,8 +516,9 @@ function keptPart<View extends object>(
 
 /**
  * What a conversation keeps across a launch: its newest entries that fit a
- * kept answer's room, no more than one answer carries, those left out counted among the earlier ones left on
- * GitHub, as the service counts those past its own bound. Note that each
+ * kept answer's room, no more than one answer carries, those left out
+ * counted among the earlier ones left on GitHub, as the service counts those
+ * past its own bound, and no cursor where any was left out. Note that each
  * entry is measured alone, from the newest back, as a transcript's messages
  * are.
  */
@@ -542,11 +543,13 @@ function keptConversation<Answer extends typeof agentOverviewConversationAnswerS
   }
 
   if (from === 0) return answer;
+  // Note that a trimmed copy keeps no cursor, since its cursor vouches for entries it left out, and the service counts the earlier ones from where that cursor's page began, so the next launch reads the newest page whole.
+  const { cursor: _cursor, ...kept } = pullRequest;
 
   return {
     ...answer,
     pullRequest: {
-      ...pullRequest,
+      ...kept,
       conversation: conversation.slice(from),
       earlier: pullRequest.earlier + from,
     },

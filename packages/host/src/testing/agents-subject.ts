@@ -1427,6 +1427,8 @@ export function subject(
     instantIn?: (workspaceId: string) => boolean;
     /** The pull requests' reads by repository and number; none answers. */
     pullRequests?: Partial<PullRequestClient>;
+    /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
+    keptPullRequests?: HeldKeptStore;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1472,6 +1474,7 @@ export function subject(
       focus,
       client: service.client,
       pullRequests: { ...NO_PULL_REQUESTS, ...options.pullRequests },
+      keptPullRequests: options.keptPullRequests,
       ports: {
         list: () => Effect.succeed({ running: false, ports: [] }),
         shared: () => Effect.succeed({ shared: null }),
