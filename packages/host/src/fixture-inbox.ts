@@ -1587,7 +1587,6 @@ const INVITES_PULL_REQUEST = {
   deletions: 37,
 } as const;
 
-/** What GitHub answers of the invitations pull request's page, its branches and who opened it among it, as the workspace's GitHub App would, so a chip naming it says all of it. */
 const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
   pullRequest: {
     ...INVITES_PULL_REQUEST,
@@ -3412,13 +3411,6 @@ function feedItemsChanged(
   };
 }
 
-/**
- * The invite recording thread's message each of whose lines leads with a
- * pull request's chip: one the thread's agent opened, whose checks its
- * task's row holds and whose lines, opener and branches GitHub's answer
- * (`INVITES_LINK_STANDING`) holds, and one the app holds nothing of, whose
- * title its link was written with.
- */
 const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   118,
   23 * MINUTE + MINUTE / 2,
@@ -3429,15 +3421,8 @@ const PULL_REQUEST_CHIPS_MESSAGE = agentSaid(
   ].join("\n"),
 );
 
-/** The invite recording thread's message the pull requests' chips message stands before. */
 const BEFORE_PULL_REQUEST_CHIPS = fixtureId(117);
 
-/**
- * The pull requests' chips message laid into the invite recording thread
- * before its last message, and GitHub's answer for #128, where `on`, as a
- * launch with `-pullRequestChips true` asks for `pull-request-chip.yaml`,
- * so no other flow's thread, feed card, or description holds either.
- */
 export function pullRequestChipsAppState(state: AppStateSnapshot, on: boolean): AppStateSnapshot {
   if (!on) return state;
 

@@ -225,27 +225,19 @@ export interface AppInboxSlice {
   failedRuns: readonly AccountFailedRun[];
 }
 
-/** An automation's run as its runs are drawn: one a Run now still out is drawn as, under the press's key, says it is `pending`, so nothing links to an id the service holds no run under. */
 export type AppAutomationRun = AutomationRunSummary & { readonly pending?: true };
 
-/** A new Inbox thread still on its way, as a window draws it at the end of the thread it was started from (`inbox-starts.ts`). */
 export interface AppInboxStartOut {
-  /** The start's client key, which its line is known by. */
   readonly key: string;
-  /** The item it was started from. */
   readonly itemId: string;
-  /** The task whose Inbox it was started in, none for the account's own, which a refused start is kept as Not delivered under. */
   readonly taskId: string | null;
   readonly text: string;
   readonly attachments: readonly AgentAttachment[];
-  /** When it was pressed, in epoch milliseconds. */
   readonly at: number;
 }
 
-/** A start a launch before left waiting that the service refused as it was sent again, with nobody left to hear why, which a window keeps as Not delivered on the item it was started from. */
 export type AppInboxStartRefused = AppInboxStartOut & { readonly failure: AgentCallFailure };
 
-/** The Inbox thread starts still on their way, oldest pressed first, and those laid back from a launch before that the service refused since this one began. */
 export interface AppInboxStarts {
   readonly starts: readonly AppInboxStartOut[];
   readonly refused?: readonly AppInboxStartRefused[];
@@ -286,19 +278,15 @@ export interface AppTranscript {
   readonly failure?: AppTranscriptFailure;
   readonly sending?: readonly SendingMessage[];
   readonly read?: AppTranscriptRead;
-  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid after them (`transcript-follow.ts`); none while the messages held run unbroken. */
   readonly gaps?: readonly AppTranscriptGap[];
-  /** Where each page laid on the transcript begins, newest first, the newest page told first of them, which a launch after keeps the window from and may cut it at (`kept-log.ts`); none before a newest page was told. */
   readonly starts?: readonly AppTranscriptStart[];
 }
 
-/** Where a page laid on a transcript begins: its oldest message, and where older than it is read below; none where nothing older stands. */
 interface AppTranscriptStart {
   readonly from: string;
   readonly before?: string;
 }
 
-/** A run of a transcript's messages not read: newer than the message `below` names, the newest held under it, and older than those held over it, whose next page is read below `before`. */
 export interface AppTranscriptGap {
   readonly before: string;
   readonly below: string;
@@ -420,7 +408,6 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
-/** A pending invitation as the windows draw it, `sending` while an invite drawn at once waits on the service to make it. */
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
 export type AppWorkspaceInvitations = Readonly<
@@ -445,7 +432,6 @@ export type AppWorkspaceMembers = Readonly<Record<string, AppWorkspaceMembersRea
 
 export type AppWorkspaceIntegrations = AppHeldById<WorkspaceIntegrations>;
 
-/** A workspace's environment variable as a window draws it: as the service answered it, or `sending` while a save drawn at once waits on the service; a secret's value never, whatever was typed. */
 export type AppWorkspaceVariable = AppSending<WorkspaceVariable>;
 
 export type AppWorkspaceEnvironment = AppHeldById<readonly AppWorkspaceVariable[]>;
@@ -469,7 +455,6 @@ export type AppMcpClients = Readonly<Record<string, AppHostRead<McpClientsAnswer
 
 export type AppIntegrationTools = Readonly<Record<string, AppHostRead<IntegrationToolsAnswer>>>;
 
-/** A row a Settings write drew at once, `sending` until the service's answer replaces it, so nothing acts on it by an id the service never made. */
 export type AppSending<Row> = Row & { readonly sending?: true };
 
 export interface AppProviderKeyList {
@@ -533,7 +518,6 @@ export type AppRepositoryFiles = AppRepositoryHeld<
 >;
 
 export interface AppGitHubToken {
-  /** The account's token, sending while a save drawn at once is out, before GitHub names whose it is. */
   token: AppSending<GitHubTokenSummary> | null;
 }
 
@@ -549,29 +533,22 @@ export type AppTokenRepositories = Readonly<
   Record<string, AppHostRead<readonly WorkspaceTokenRepository[]>>
 >;
 
-/** Each workspace's sandbox setup as the host fetches it for the windows, by the workspace. */
 export type AppSandboxSetups = Readonly<Record<string, AppHostRead<WorkspaceSandboxSetupAnswer>>>;
 
-/** Each workspace's sandbox size as the host fetches it for the windows, by the workspace. */
 export type AppSandboxSizes = Readonly<Record<string, AppHostRead<WorkspaceSandboxSizeAnswer>>>;
 
 export const NO_KEYS_HELD: Readonly<Record<string, never>> = {};
 
 export type AppHeldById<Rows> = Readonly<Record<string, AppHostRead<Rows>>>;
 
-/** Each turn's changed files the windows hold, by the agent and then the line that opened the turn. */
 export type AppAgentTurnChanges = Readonly<Record<string, AppHeldById<AgentTurnChangesAnswerView>>>;
 
-/** Each Manager's followers the windows hold, by its workspace and then the Manager. */
 export type AppAgentFollowers = Readonly<Record<string, AppHeldById<readonly AgentFollowerWire[]>>>;
 
-/** Each Inbox thread's earlier pages the windows hold, by its workspace and then the thread. */
 export type AppInboxThreadsOlder = Readonly<Record<string, AppHeldById<InboxThreadOlder>>>;
 
-/** Each member's machines the windows hold, by the workspace and then the member. */
 export type AppPersonMachines = Readonly<Record<string, AppHeldById<readonly WorkspaceMachine[]>>>;
 
-/** A person's page as the host holds it: how many of their tasks and agents the service counted, as their page counts each section past what the task list holds. */
 export interface AppPersonPage {
   readonly counts: {
     readonly assigned: number;
@@ -580,16 +557,12 @@ export interface AppPersonPage {
   };
 }
 
-/** Each person's page the windows hold, by the workspace and then the person. */
 export type AppPersonPages = Readonly<Record<string, AppHeldById<AppPersonPage>>>;
 
-/** Each workspace's billing the windows hold, by the workspace. */
 export type AppWorkspaceBilling = AppHeldById<BillingStatusAnswer>;
 
-/** Each workspace's usage this month by day and member the windows hold, by the workspace. */
 export type AppWorkspaceBillingUsage = AppHeldById<BillingDailyUsageAnswer>;
 
-/** Each skill read whole the windows hold, by its workspace and then the skill. */
 type AppInstalledSkillContents = Readonly<Record<string, AppHeldById<InstalledSkillContentView>>>;
 
 export const WORKSPACE_OWN_MEMORIES = "workspace";
@@ -608,11 +581,9 @@ export type AppHistories = AppHeldById<DescriptionRevisionsAnswer>;
 
 export interface AppManagerChat extends ManagerChatPageView {
   readonly sending?: readonly ManagerChatSending[];
-  /** The runs of messages not read between those held, newest first: where a newest page that did not reach the messages held was laid over them (`manager-chat-follow.ts`); none while the messages held run unbroken. */
   readonly gaps?: readonly ManagerChatGap[];
 }
 
-/** A run of a chat's messages not read: newer than `below`, the newest held under it, and older than `above`, the oldest held over it, which the gap's next page is read before. */
 export interface ManagerChatGap {
   readonly above: number;
   readonly below: number;
@@ -620,32 +591,19 @@ export interface ManagerChatGap {
 
 export type AppManagerChats = AppHeldById<AppManagerChat>;
 
-/** One thread of a Manager's chat as its own read answers it (`MANAGER_CHAT_THREAD_READ`): its replies, newest first, the older pages read past its newest, any run not read between them a gap, as a chat's, the message it stands on apart (`root`), and the asks standing on them. */
 export type AppManagerChatThread = Omit<AppManagerChat, "sending"> & {
   readonly root?: ManagerChatLiveMessage;
 };
 
-/** The threads of Managers' chats the windows hold, by the agent, then by the message each stands on. */
 export type AppManagerChatThreads = Readonly<
   Record<string, Readonly<Record<string, AppHostRead<AppManagerChatThread>>>>
 >;
 
-/**
- * A run of the account's Manager threads not read between those held, laid
- * where a newest page did not meet the threads held, as over a page a launch
- * before kept (`manager-threads-follow.ts`): last active after `below`, the
- * latest active of the threads held under it, and before the threads held
- * over it. The newest gap is read through the threads' own `before`, so the
- * page a reader scrolls to reads it before the threads under it; `after` is
- * where they are read below once it closes, none where those under it reach
- * the account's first thread.
- */
 export interface ManagerThreadsGap {
   readonly below: number;
   readonly after?: number;
 }
 
-/** The account's Manager threads as the host holds them: their pages, the latest active first, and the runs not read between them, newest first; none while they run unbroken. */
 export interface AppManagerThreadsPage extends ManagerThreadsPageView {
   readonly gaps?: readonly ManagerThreadsGap[];
 }
@@ -785,7 +743,6 @@ export interface AppState {
   tasks: TasksView;
   agents: AppAgentsSlice;
   inbox: AppInboxSlice;
-  /** The Inbox thread starts still on their way; none before the host first told them. */
   inboxStarts?: AppInboxStarts;
   [LIVE_READ.AGENT_ORIGINS]: AppAgentOrigins;
   [LIVE_READ.AGENT_TURN_CHANGES]: AppAgentTurnChanges;

@@ -1,4 +1,3 @@
-// held-kept.test.ts -- a read keyed by two ids kept by the first, its answers under it by the second: each kept beside the others, the earliest let go past its bound, one past its room left unkept, and one forgotten alone.
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -49,7 +48,6 @@ it.effect(
   "a nested read leaves an answer past the room it names unkept, letting go of the one kept under its key before, and the others under its entry standing",
   () =>
     Effect.gen(function* () {
-      // Note that each answer's room counts its key with it: `"b1":"Approve",` comes to 15 characters.
       const kept = keptNested(memoryKept(), {
         read: "buttons",
         version: 1,
