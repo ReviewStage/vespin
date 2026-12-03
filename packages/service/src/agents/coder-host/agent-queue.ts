@@ -5,89 +5,31 @@ import {
   endAgentBoot,
 } from "@repo/database/models/agent-boot-store";
 import {
-  type AgentQueueRead,
   agentQueueNow,
   claimedAt,
   claimQueueHead,
   dropQueuedMessage,
   pauseAgentQueue,
-  type QueuedLine,
   type QueuedMessageRow,
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
-import { type SettledAgentTurn, senderNameOf, storeWriter } from "@repo/database/models/writer";
+import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
-import { type AgentQueue, QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
+import { QUEUE_PAUSE, type QueuePause } from "@repo/features/agent-queue-wire";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { MESSAGE_CHANNEL, TURN_STATUS } from "@repo/wire";
 import { Clock, DateTime, Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { handedForOf } from "../agent-reach.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
-import { MANAGER_INTRO_KEY } from "./manager-intro.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { statusOfStanding } from "./status.js";
 import { STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-
-function from(line: QueuedLine | undefined): { readonly name: string } | undefined {
-  if (line?.sender.kind === MESSAGE_SENDER.APP) return { name: PRODUCT_NAME };
-  const name = senderNameOf(line?.sender);
-
-  return name === null ? undefined : { name };
-}
-
-export function wireQueue(read: AgentQueueRead, now: Date): AgentQueue {
-  const queued = read.messages.filter(
-    (message) => !claimedAt(message, now) && message.sendKey !== MANAGER_INTRO_KEY,
-  );
-
-  return {
-    messages: queued.map((message) => {
-      const sentAs = from(message.line);
-
-      return {
-        id: message.id,
-        text: message.text,
-        queuedBy: message.userId,
-        ...(sentAs === undefined ? undefined : { from: sentAs }),
-        ...(message.sendKey === undefined ? undefined : { sendKey: message.sendKey }),
-        ...(message.editing ? { editing: true as const } : undefined),
-        ...(message.attachments.length === 0
-          ? undefined
-          : {
-              files: message.attachments.map((file) => ({
-                name: file.name,
-                mediaType: file.mediaType,
-                id: file.id,
-              })),
-            }),
-      };
-    }),
-    ...(read.paused === undefined || queued.length === 0
-      ? undefined
-      : {
-          paused: {
-            because: read.paused.because,
-            ...(read.paused.refusal === undefined ? undefined : { refusal: read.paused.refusal }),
-          },
-        }),
-    revision: read.revision,
-  };
-}
-
-export function queueOnPage(agentId: string) {
-  return Effect.gen(function* () {
-    const read = yield* agentQueueNow(agentId);
-
-    return wireQueue(read, yield* DateTime.nowAsDate);
-  });
-}
 
 const atWork = Effect.fn("web/queueAtWork")(function* (agent: Agent) {
   const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);

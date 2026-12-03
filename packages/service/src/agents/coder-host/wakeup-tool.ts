@@ -1,30 +1,3 @@
-/**
- * wakeup-tool.ts -- `schedule_wakeup`: a coding agent's booking of a wakeup for later, on either harness.
- *
- * An agent waiting on something slow, its pull request's checks most of
- * all, books a prompt and a delay, ends its turn, and a queue message
- * delayed until then hands the prompt back as a line of the agent's own
- * (`agent-wakeups.ts`), which opens its next turn. A booking the queue did
- * not take is deleted and refused, so the agent books again rather than
- * waiting on a wakeup that never comes. Note
- * that Claude Code's CLI is denied its own `ScheduleWakeup`
- * (`@repo/agent-runner`'s `CLAUDE_CODE_TOOLS`), because the runner would
- * hold the CLI, and so its sandbox, up for the whole wait, where this one
- * lets the sandbox stop once the turn has ended. A message that reaches
- * the agent first, GitHub's that every check finished among them, opens a
- * turn as any message does, so the wakeup pre-empts nothing and is canceled
- * then with `stop: true`. Each call names its choice in `stop`, required:
- * `false` books and needs a delay and a prompt, and `true` cancels and
- * takes no other field. One booking stands per agent: booking again
- * replaces it, and a cancel drops it (`@repo/database/models/agent-wakeups`). The
- * delay is held to a minute through 7 days less an hour, the longest a
- * queue message is kept less the hour it is kept past due, and the instant
- * booked is answered so the agent reads what it got. Note that a call
- * written in the words of Claude Code's own `ScheduleWakeup`, its delay
- * under `seconds`, `delay_seconds`, or `minutes`, or its prompt under
- * `reason`, is refused with the described key it meant, so one retry books it.
- */
-
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   bookAgentWakeup,
@@ -40,7 +13,6 @@ import { type AgentCall, agentToolRejected, callerAgent, orStoreRefusal } from "
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
 import { type AgentWakeupServices, AgentWakeups } from "./agent-wakeups.js";
 
-/** The bounds a booked delay is held to, in seconds: a minute, through the longest the queue keeps a message less the time a wakeup is kept past due, 7 days less an hour. */
 export const WAKEUP_DELAY = {
   MIN_SECONDS: 60,
   MAX_SECONDS: Duration.toSeconds(
@@ -48,17 +20,13 @@ export const WAKEUP_DELAY = {
   ),
 } as const;
 
-/** The most characters a wakeup's prompt may spell. */
 const WAKEUP_PROMPT_CHARS = 4_000;
 
-/** A second, in milliseconds. */
 const SECOND_MS = 1_000;
 
-/** What a call asks to do, in the words the refusals use. */
 const ASK_WORDS =
   "pass stop: false with delaySeconds and prompt to book a wakeup, or stop: true and nothing else to cancel the one you booked";
 
-/** Why `schedule_wakeup` booked nothing, in words the model can act on. */
 const WAKEUP_REFUSAL = {
   NO_STOP: `Not booked: stop is required, true or false; ${ASK_WORDS}.`,
   NO_DELAY:
@@ -87,13 +55,6 @@ const promptValue = describeWire(
   "What to do once it fires, as the first line of your next turn, such as `Read the checks on pull request #<number>`. Required when stop is false; refused when stop is true.",
 );
 
-/**
- * The tool's input. Note that it stays one flat object, because a tool's
- * input must be an object at its top, and because the panel, released
- * desktops' among them, reads `stop` and `delaySeconds` off a stored call;
- * `stop` is the required choice between a booking and a cancel, and
- * `readAsk` holds which fields each takes.
- */
 const SCHEDULE_WAKEUP_INPUT = Schema.Struct({
   stop: describeWire(
     Schema.Boolean,
@@ -106,13 +67,10 @@ const SCHEDULE_WAKEUP_INPUT = Schema.Struct({
 const readDelay = Schema.decodeUnknownResult(delayValue);
 const readPrompt = Schema.decodeUnknownResult(promptValue);
 
-/** The fields a booking takes, which a cancel refuses. */
 const BOOKING_KEYS = ["delaySeconds", "prompt"] as const;
 
-/** Every key the input takes. */
 const INPUT_KEYS: ReadonlySet<string> = new Set(["stop", ...BOOKING_KEYS]);
 
-/** The keys Claude Code's own `ScheduleWakeup` taught its agents, each with the described input it means. */
 const CLAUDE_CODE_KEYS = [
   { key: "delay_seconds", described: "the delay as delaySeconds, a whole number of seconds" },
   { key: "seconds", described: "the delay as delaySeconds, a whole number of seconds" },
@@ -120,7 +78,6 @@ const CLAUDE_CODE_KEYS = [
   { key: "reason", described: "what to do once the wakeup fires as prompt" },
 ] as const;
 
-/** `schedule_wakeup` as a coding agent is offered it: its name, its words, and its input. */
 export const SCHEDULE_WAKEUP_TOOL = {
   name: AGENT_TOOL.SCHEDULE_WAKEUP,
   description:
@@ -136,13 +93,11 @@ export const SCHEDULE_WAKEUP_TOOL = {
   inputSchema: SCHEDULE_WAKEUP_INPUT,
 } as const;
 
-/** What a call may ask: a booking, or a cancel. */
 const WAKEUP_ASK = {
   BOOK: "book",
   STOP: "stop",
 } as const;
 
-/** What a call asks: a booking of a delay and a prompt, or a cancel. */
 type WakeupAsk =
   | {
       readonly kind: typeof WAKEUP_ASK.BOOK;
@@ -151,7 +106,6 @@ type WakeupAsk =
     }
   | { readonly kind: typeof WAKEUP_ASK.STOP };
 
-/** A booking's delay and prompt read, each refusal naming the field that is missing or wrong. */
 function readBooking(
   delaySeconds: UnparsedWireValue,
   promptAsked: UnparsedWireValue,
@@ -179,7 +133,6 @@ function readBooking(
   );
 }
 
-/** The call's input read, strictly by its choice: a cancel takes nothing but stop: true, and a booking needs its delay and prompt; each refusal names the one field wrong. */
 function readAsk(input: UnparsedWireValue): Result.Result<WakeupAsk, string> {
   if (!isRecord(input)) return Result.fail(WAKEUP_REFUSAL.NO_STOP);
   const renamed = CLAUDE_CODE_KEYS.find(({ key }) => input[key] !== undefined);
@@ -202,12 +155,10 @@ function readAsk(input: UnparsedWireValue): Result.Result<WakeupAsk, string> {
     : Result.fail(WAKEUP_REFUSAL.STOP_TAKES_NOTHING(named));
 }
 
-/** The delay as it is held: inside the bounds, whatever was asked. */
 function heldDelay(delaySeconds: number): number {
   return Math.min(WAKEUP_DELAY.MAX_SECONDS, Math.max(WAKEUP_DELAY.MIN_SECONDS, delaySeconds));
 }
 
-/** One booking for the agent: its wakeup replaced by one due the held delay from now and published to come then, answering the instant and the delay held, or deleted and refused where the queue did not take it. */
 const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
   Effect.gen(function* () {
     const held = heldDelay(delaySeconds);
@@ -235,7 +186,6 @@ const booked = (agent: Agent, delaySeconds: number, prompt: string) =>
     return answer;
   });
 
-/** One call of `schedule_wakeup`: the calling agent's wakeup booked or canceled, or why neither was. */
 export function runScheduleWakeup(
   call: AgentCall,
   input: UnparsedWireValue,

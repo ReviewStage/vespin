@@ -1,12 +1,3 @@
-/**
- * task-sections.ts -- the sections the account made in its sidebars and the tasks in them (`task-section-wire.ts`): read them, and write one change.
- *
- * A write goes through the write receipt (`writeReceiptMiddleware`), so it
- * declares a write sent again under its key as already written beyond the
- * refusals any procedure may answer (`declaredProcedure`); one the store will
- * not keep is refused as an invalid request, which any procedure may answer.
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -19,7 +10,6 @@ import {
 } from "../task-section-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** A write is two ids, a title, and an emoji at most, so a body past this is not one. */
 const WRITE_BODY_BYTES = 2_048;
 
 export const taskSectionsContract = {

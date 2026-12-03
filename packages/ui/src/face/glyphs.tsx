@@ -1,18 +1,5 @@
-/**
- * Every glyph the panel draws itself that no icon set draws as well: drawn
- * here rather than pulled from one, so they share one weight and one box and
- * are sized by the headings, labels, and controls they sit in. What Lucide
- * already draws is Lucide's, behind `icons/lucide-glyphs.tsx`; the door to
- * both is `icons/icons.ts`. They are ours, not
- * anyone's brand mark, so they inherit `currentColor` like any other text — a
- * provider's own mark lives in `marks/provider-mark.tsx` and keeps its brand color.
- * The one exception is the app's own mark, which is ours in both senses: it is a
- * brand mark, and it inherits `currentColor` like the rest.
- */
-
 import React from "react";
 
-// `tsx` executes imported workspace-package JSX with the classic runtime.
 void React;
 
 function Glyph({
@@ -39,11 +26,6 @@ function Glyph({
   );
 }
 
-/**
- * The Model Context Protocol's mark, its three strokes redrawn in this
- * file's weight and box rather than shipped as the project's artwork: the
- * composer's button over the MCP servers an agent is handed.
- */
 export function McpIcon(): React.JSX.Element {
   return (
     <Glyph className="icon-button-glyph">
@@ -54,7 +36,6 @@ export function McpIcon(): React.JSX.Element {
   );
 }
 
-/** A board on its stand with a line drawn across it: a description's diagram. */
 export function BoardIcon(): React.JSX.Element {
   return (
     <Glyph className="icon-button-glyph">
