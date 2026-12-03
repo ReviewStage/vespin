@@ -12,20 +12,17 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { EXPERIMENT } from "@repo/settings";
 import {
   AgentTranscript,
-  ArchivedNote,
-  AskNote,
   BAR_TITLE,
   BUTTON_LOOK,
   Composer,
   ComposerInCard,
-  EditingLine,
+  composerHead,
   GLYPH,
   GlassDock,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
   ownLinesSince,
-  SkillSuggestions,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -101,7 +98,7 @@ const READ_WORDS = {
   RETRY: TRY_AGAIN_WORDS,
 } as const;
 
-function ThreadComposer({
+function ChatThreadComposer({
   composer,
   note,
   inCard = false,
@@ -117,28 +114,13 @@ function ThreadComposer({
   const dictated = useDictation(composer.words, composer.onWords);
   const said = useNewestNote([composer.note, dictated.note, note]);
 
-  const head =
-    replies === undefined &&
-    onUnarchive === undefined &&
-    composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
-    said === undefined ? undefined : (
-      <>
-        {replies}
-        {onUnarchive === undefined ? null : <ArchivedNote onUnarchive={onUnarchive} />}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
-        {composer.cancelMessageEdit === undefined ? null : (
-          <EditingLine onCancel={composer.cancelMessageEdit} />
-        )}
-        {said === undefined ? null : <AskNote words={said} />}
-      </>
-    );
+  const head = composerHead({
+    lead: replies,
+    onUnarchive,
+    skills: composer.skills,
+    onCancelEdit: composer.cancelMessageEdit,
+    note: said,
+  });
 
   const props = {
     placeholder: composer.placeholder,
@@ -194,7 +176,7 @@ export function ChatThreadBox({
   );
 
   return (
-    <ThreadComposer
+    <ChatThreadComposer
       composer={composer}
       note={undefined}
       inCard
@@ -527,7 +509,7 @@ export function ManagerThread({
     <GlassDock
       bar={
         ask === undefined ? (
-          <ThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
+          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
         ) : (
           <InboxItemBox listed={ask.listed} readerId={ask.readerId} agentName={managerName} />
         )

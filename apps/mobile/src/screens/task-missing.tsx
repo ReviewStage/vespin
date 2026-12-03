@@ -7,14 +7,16 @@ const READING_TASK = readingWords("the task");
 
 const TASK_UNREAD = readFailedWords("the task");
 
+const TASK_NOT_FOUND = "Task not found";
+
 export function TaskMissing({
   taskId,
   workspace,
-  notFound,
+  notFound = TASK_NOT_FOUND,
 }: {
   readonly taskId: string;
   readonly workspace?: string | undefined;
-  readonly notFound: string;
+  readonly notFound?: string | undefined;
 }) {
   const found = useFoundTask(taskId, workspace);
 

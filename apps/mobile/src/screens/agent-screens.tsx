@@ -62,7 +62,6 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
   ArchivedBar,
-  AskNote,
   askForName,
   BAR_TITLE,
   type BarMenu,
@@ -75,8 +74,8 @@ import {
   type ComposerDictation,
   type ComposerMenu,
   ConfirmAsk,
+  composerHead,
   drawnCallIds,
-  EditingLine,
   FORM_SPACING,
   footerToneOf,
   GLYPH,
@@ -97,7 +96,6 @@ import {
   rowsNear,
   Screen,
   SettingsForm,
-  SkillSuggestions,
   StackSubtitle,
   shownFiles,
   shownMediaIds,
@@ -482,32 +480,23 @@ function AgentComposerBar({
 
   const deniesLine = denies && !picking;
 
-  const head =
-    composer.cancelMessageEdit === undefined &&
-    composer.skills === undefined &&
-    otherCall === undefined &&
-    dock.held === undefined &&
-    !deniesLine &&
-    note === undefined ? undefined : (
+  const lead =
+    otherCall === undefined && dock.held === undefined && !deniesLine ? undefined : (
       <>
         {otherCall === undefined ? null : (
           <CallCardRow call={otherCall.card} onOpen={otherCall.open} />
         )}
         {dock.held}
         {deniesLine ? <HeadNote words={DENIES_WAITING} /> : null}
-        {composer.skills === undefined ? null : (
-          <SkillSuggestions
-            skills={composer.skills.skills}
-            empty={composer.skills.empty}
-            onPick={composer.skills.pick}
-          />
-        )}
-        {composer.cancelMessageEdit === undefined ? null : (
-          <EditingLine onCancel={composer.cancelMessageEdit} />
-        )}
-        {note === undefined ? null : <AskNote words={note} />}
       </>
     );
+
+  const head = composerHead({
+    lead,
+    skills: composer.skills,
+    onCancelEdit: composer.cancelMessageEdit,
+    note,
+  });
 
   const props = {
     placeholder: composer.placeholder,

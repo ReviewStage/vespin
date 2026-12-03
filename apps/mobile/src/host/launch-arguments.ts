@@ -1,4 +1,3 @@
-
 import { RUN_PROFILE, type RunProfile } from "@repo/host/app-state";
 import { Predicate } from "effect";
 import { Settings } from "react-native";
@@ -162,8 +161,9 @@ export function launchUpdateNeeded(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.UPDATE_NEEDED);
 }
 
+/** Whether the launch opens the pill field's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchPillField(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.PILL_FIELD);
 }
 
 export function launchStreamTurn(): number | undefined {
@@ -183,8 +183,9 @@ export function launchCannedDictationPower(): boolean {
   );
 }
 
+/** Whether the launch opens the share page's scratch page, which only a fixture's launch, a test run's, may. */
 export function launchSharePage(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
+  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SHARE_PAGE);
 }
 
 export function launchRefusesWrites(): boolean {

@@ -309,10 +309,14 @@ export default function GuardedScreens() {
             name={SHEET_ROUTE.VARIABLE_VALUE}
             options={{ ...shortSheet, title: "Add variable" }}
           />
-          {/* Note that the pill field's scratch page is reached only by a launch that asks for it (`-pillField true`), which a flow shoots the field on. */}
-          <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
-          {/* Note that the share page's scratch page is reached only by a launch that asks for it (`-sharePage true`), which a flow shoots the page on; it stands as the launch's first screen, in the tabs' place, so on an iPad it stands across the whole window with no sidebar beside it (`useHoldPlacesStanding`). */}
-          <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
+          {/* Note that the pill field's scratch page stands only for a test run's launch that asks for it (`-fixture inbox -pillField true`), which a flow shoots the field on; any other launch is guarded off it, so a link to it never opens it. */}
+          <Stack.Protected guard={launchPillField()}>
+            <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
+          </Stack.Protected>
+          {/* Note that the share page's scratch page stands only for a test run's launch that asks for it (`-fixture inbox -sharePage true`), which a flow shoots the page on; it stands as the launch's first screen, in the tabs' place, so on an iPad it stands across the whole window with no sidebar beside it (`useHoldPlacesStanding`). */}
+          <Stack.Protected guard={launchSharePage()}>
+            <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />
+          </Stack.Protected>
         </Stack.Protected>
         {/* Note that setup stands with no push, in the tabs' place, as the tabs do, since nothing slides it in. */}
         <Stack.Protected guard={app && gate !== SETUP_GATE.NONE}>
