@@ -10,7 +10,7 @@
   "description": "Vespin is an inbox for all your coding agents.",
   "packageManager": "pnpm@10.34.5",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "scripts": {
     "build": "pnpm --recursive --if-present run build",

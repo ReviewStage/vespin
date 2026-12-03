@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { basename, dirname, join, posix, relative, sep } from "node:path";
 import type { BuildOptions, Metafile, Plugin } from "esbuild";
+import { FUNCTION_NODE } from "./build-output.js";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
 import type { FunctionDefinition } from "./function-durations.js";
 import {
@@ -10,8 +11,6 @@ import {
   routeSourcePath,
   webFunctions,
 } from "./function-layout.js";
-
-const FUNCTION_BUNDLE_TARGET = "node24";
 
 const REQUIRE_BANNER =
   'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
@@ -175,7 +174,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       bundle: true,
       platform: "node",
       format: "esm",
-      target: FUNCTION_BUNDLE_TARGET,
+      target: FUNCTION_NODE.BUNDLE_TARGET,
       sourcemap: false,
       metafile: true,
       logLevel: "warning",

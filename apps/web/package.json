@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Vespin's web app and public site, the Vercel function routes behind them, and the deployment shell",
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "scripts": {
     "agent-image": "tsx scripts/agent-image.ts",

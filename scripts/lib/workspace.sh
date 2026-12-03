@@ -168,11 +168,15 @@ app_require_macos() {
     fi
 }
 
+# Note that the major comes from .nvmrc, which every engines.node is held to
+# (repository-checks.sh), so a toolchain move changes it in one place.
 app_require_node() {
     app_require_command node
     app_require_command pnpm
-    if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then
-        printf 'error: Node.js 24 or newer is required (found %s)\n' "$(node --version)" >&2
+    local required
+    required=$(sed -E 's/^v?([0-9]+).*$/\1/' "$APP_REPO_ROOT/.nvmrc" | head -1)
+    if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= Number(process.argv[1]) ? 0 : 1)' "$required"; then
+        printf 'error: Node.js %s or newer is required (found %s)\n' "$required" "$(node --version)" >&2
         return 1
     fi
 }
