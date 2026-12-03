@@ -993,6 +993,7 @@ export const PULL_REQUEST_PART = {
   PUBLISHED: "published",
   REVIEW_OPTIONS: "reviewOptions",
   VIEWED: "viewed",
+  CHANGES: "changes",
 } as const;
 
 export type PullRequestPart = (typeof PULL_REQUEST_PART)[keyof typeof PULL_REQUEST_PART];

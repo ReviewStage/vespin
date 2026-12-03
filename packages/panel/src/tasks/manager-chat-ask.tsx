@@ -41,8 +41,8 @@ import {
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
+import { heldValue } from "@repo/host/held-read";
 import { type MetaReasonValue, STATUS_TONE, useMinute } from "@repo/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Equal } from "effect";
 import {
   createContext,
@@ -57,7 +57,7 @@ import {
 import { createPortal } from "react-dom";
 import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-drafts.js";
 import type { MenuAction } from "../desktop/action-menu.js";
-import { managerThreadsQuery } from "../live-reads.js";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
@@ -185,10 +185,9 @@ export function useThreadMark(
   const now = useMinute();
   const root = messages[0];
 
-  const { data: thread } = useQuery({
-    ...managerThreadsQuery(asks?.readerId),
-    select: (page) => page.threads.find((each) => each.agentId === agentId && each.rootId === root),
-  });
+  const thread = heldValue(useHeld(managerThreadsQuery(asks?.readerId)))?.threads.find(
+    (each) => each.agentId === agentId && each.rootId === root,
+  );
 
   if (asks === undefined) return undefined;
 

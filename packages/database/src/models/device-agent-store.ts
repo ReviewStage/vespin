@@ -656,24 +656,6 @@ const writeLineSettled = SqlSchema.findAll({
     ),
 });
 
-const findLineSettled = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, id: Schema.String }),
-  Result: Schema.Struct({ exitCode: Schema.NullOr(Schema.Number) }),
-  execute: ({ userId, id }) =>
-    Database.use((db) =>
-      db
-        .select({ exitCode: deviceAgentLine.exitCode })
-        .from(deviceAgentLine)
-        .where(
-          and(
-            eq(deviceAgentLine.id, id),
-            eq(deviceAgentLine.userId, userId),
-            isNotNull(deviceAgentLine.settledAt),
-          ),
-        ),
-    ),
-});
-
 const insertRequest = SqlSchema.findAll({
   Request: Schema.Struct({
     userId: Schema.String,
@@ -1174,14 +1156,6 @@ export function settleDeviceAgentLine(
       (rows) => Option.fromNullishOr(rows[0]),
     ),
   );
-}
-
-/** A line's exit code once its Mac settled it, null for one settled with none; nothing while it waits or runs. */
-export function deviceAgentLineSettlement(
-  userId: string,
-  id: string,
-): DeviceAgentEffect<Option.Option<{ readonly exitCode: number | null }>> {
-  return findLineSettled({ userId, id });
 }
 
 /**

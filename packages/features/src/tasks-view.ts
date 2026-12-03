@@ -1209,6 +1209,8 @@ export const tasksWorkspaceDeleteParamsSchema = workspaceDeleteRequestSchema;
 /** An invitation, as the window asks for it: the workspace, the address, and the role. */
 export const tasksWorkspaceInviteParamsSchema = workspaceInviteRequestSchema;
 
+export type TasksWorkspaceInviteParams = typeof tasksWorkspaceInviteParamsSchema.Type;
+
 /** A pending invitation canceled, as the window asks it: the workspace and the invitation. */
 export const tasksWorkspaceInvitationCancelParamsSchema = workspaceInvitationCancelSchema;
 

@@ -450,7 +450,7 @@ export type ApplySessionReplay = (
  * here rather than trusted. Anything that is not the address is passed back
  * exactly as it came, and a missing value stays missing.
  */
-export function withoutOwnAddress(
+function withoutOwnAddress(
   value: UnparsedWireValue,
   shell: Pick<SessionReplayShell, "address" | "namesOwnAddress">,
 ): UnparsedWireValue {

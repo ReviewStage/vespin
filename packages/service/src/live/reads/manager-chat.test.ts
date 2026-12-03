@@ -108,6 +108,9 @@ const livePageOf = (reader: string, agentId: string, before?: number) =>
 
     const rows = yield* Schema.decodeUnknownEffect(MANAGER_CHAT_READ.rows)({
       messages: yield* runLive(statements.messages),
+      askItems: yield* runLive(statements.askItems),
+      askMessages: yield* runLive(statements.askMessages),
+      askFiles: yield* runLive(statements.askFiles),
     });
 
     return managerChatPageOf(rows);
@@ -180,7 +183,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         );
         assert.equal(older.before, undefined);
 
-        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [] });
+        assert.deepEqual(yield* livePageOf(outsider, agentId), { messages: [], asks: [] });
       }),
   );
 });

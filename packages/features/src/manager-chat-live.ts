@@ -2,6 +2,8 @@ import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Struct } from "effect";
 import { AGENT_BOUNDS } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
+import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
+import { type InboxItem, inboxItemSchema } from "./inbox-wire.js";
 import {
   LIVE_MODE,
   LIVE_PARAM,
@@ -220,7 +222,15 @@ export const MANAGER_CHAT_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.SNAPSHOT,
-  parts: { messages: MESSAGES },
+  parts: {
+    messages: MESSAGES,
+    // Note that the Inbox items standing on the page's messages ride on the chat's own read, their threads and files with them, so a message and the ask on it arrive and are drawn together; a service before them answers none.
+    askItems: { ...SCOPE_INBOX_PARTS.items, optional: true },
+    askMessages: { ...SCOPE_INBOX_PARTS.messages, optional: true },
+    askFiles: { ...SCOPE_INBOX_PARTS.files, optional: true },
+  },
+  // Note that a reader from before the asks keeps the messages alone and sends their digest as `after`, so its poll is held as one keeping every part is.
+  olderParts: ["messages"],
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
@@ -233,6 +243,8 @@ export type ManagerChatLiveMessage = Omit<ManagerChatLiveRow, ReactionLists> & {
 export interface ManagerChatPageView {
   readonly messages: readonly ManagerChatLiveMessage[];
   readonly before?: number;
+  /** The Inbox items standing on the page's messages, each keyed by the message's id, read with them; none from a service before them. */
+  readonly asks?: readonly InboxItem[];
 }
 
 export const managerChatLiveMessageSchema = EffectSchema.Struct(
@@ -252,6 +264,7 @@ export const managerChatLiveMessageSchema = EffectSchema.Struct(
 export const managerChatPageViewSchema = EffectSchema.Struct({
   messages: EffectSchema.Array(managerChatLiveMessageSchema),
   before: EffectSchema.optionalKey(countedNumber),
+  asks: EffectSchema.optionalKey(EffectSchema.Array(inboxItemSchema)),
 });
 
 type ReactionLists =
@@ -352,7 +365,20 @@ export function managerChatPageOf(rows: typeof MANAGER_CHAT_READ.rows.Type): Man
   const messages = ordered.slice(0, MANAGER_CHAT_PAGE).map(managerChatMessageOf);
   const oldest = messages.at(-1);
 
-  return ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined
-    ? { messages, before: oldest.seq }
-    : { messages };
+  const asks =
+    rows.askItems === undefined
+      ? undefined
+      : inboxOfLiveRows({
+          items: rows.askItems,
+          messages: rows.askMessages ?? [],
+          files: rows.askFiles ?? [],
+        });
+
+  return {
+    messages,
+    ...(ordered.length > MANAGER_CHAT_PAGE && oldest !== undefined
+      ? { before: oldest.seq }
+      : undefined),
+    ...(asks === undefined ? undefined : { asks }),
+  };
 }

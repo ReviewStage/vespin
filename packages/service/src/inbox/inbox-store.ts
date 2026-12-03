@@ -1946,6 +1946,16 @@ export function memberAgentInboxLiveStatements(userId: string, agentId: string) 
   return scopeLiveStatements({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId });
 }
 
+export function chatAskLiveStatements(userId: string, agentId: string, messageIds: SQLWrapper) {
+  return itemsLiveStatements(
+    userId,
+    and(
+      inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
+      inArray(inboxItem.key, messageIds),
+    ),
+  );
+}
+
 function scopeItems(
   scope: InboxScope,
   settledLimit: number,

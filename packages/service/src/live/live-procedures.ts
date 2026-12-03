@@ -248,6 +248,8 @@ import {
 import { Duration, Effect, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { pluginWriteOrUnavailable } from "../accounts/workspace-create.js";
+import { chiefsOfStaffEnsured } from "../agents/chief-of-staff.js";
+import { afterResponse } from "../http/after-response.js";
 import { heldUntil } from "../http/held-read.js";
 import {
   HOSTED_REFUSAL,
@@ -1202,6 +1204,11 @@ export function liveProcedures(seams: LiveProcedureSeams) {
       // Note that this read is the only one a client makes of the account's workspaces, so it makes the first.
       yield* pluginWriteOrUnavailable(
         ensurePersonalWorkspace(asked.context.userId, seams.workspaces),
+      );
+      // Note that it makes the member's Chief of Staff where none stands yet past the answer, as a client opens, since one waits for setup (`chief-of-staff.ts`).
+      yield* afterResponse(
+        "Chiefs of Staff as the workspaces are read",
+        chiefsOfStaffEnsured(asked.context.userId),
       );
 
       return yield* answerWorkspaces(asked);
