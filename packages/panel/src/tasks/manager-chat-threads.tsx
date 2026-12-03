@@ -26,6 +26,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import { ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
@@ -35,7 +36,7 @@ import { createContext, type ReactNode, use, useMemo } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
-import { appStateQuery, selectManagerChatThreadReplies } from "../use-app-state.js";
+import { appStateQuery, selectManagerChatThread } from "../use-app-state.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 
 /** The words of a thread's presses and its box, as every client says them. */
@@ -67,53 +68,56 @@ function replierFaces(
 }
 
 /**
- * `summary` as fresh as what the window follows of its thread says: the
- * row, the reader's threads where they hold it, and the thread's own read
- * while it stands open (`open`), whichever last saw the thread move, so a
- * reply landing on a thread whose row a page read earlier counts at once.
- * Note that a thread let go keeps its last page while its follow rests,
- * which would count a reply a rewind since took back, so it says nothing
- * then.
+ * `summary` as fresh as the reads following its thread now say. A row the
+ * chat's newest page holds (`live`) is the service's word now; an older
+ * page's row stands as that page was read, so the reader's threads stand
+ * for it where their live answer's newest page holds the thread, and else
+ * the thread's own read while it stands open and holds the thread whole.
+ * Note that a read is weighed by when it answered, never by its replies'
+ * times, which a rewind moves back, and that what a launch kept, or a page
+ * of the reader's threads read earlier, says nothing.
  */
 function useFresherSummary(
   agentId: string,
   root: string,
   summary: ManagerChatThreadSummary | undefined,
+  live: boolean,
   open: boolean,
 ): ManagerChatThreadSummary | undefined {
-  const select = useMemo(() => selectManagerChatThreadReplies(agentId, root), [agentId, root]);
+  const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
   const held = useQuery({ ...appStateQuery, select }).data;
   const readerId = useChatAsks()?.readerId;
-
-  // Note that only the reader's threads as the service answers them now stand beside the row, never what an earlier launch kept of them, which may say less than the row the chat read since.
   const threadsRead = useHeld(managerThreadsQuery(readerId));
 
-  const thread = (
-    threadsRead.standing === HELD_STANDING.LIVE ? heldValue(threadsRead) : undefined
-  )?.threads.find((each) => each.agentId === agentId && each.rootId === root);
+  const thread = useMemo(() => {
+    if (threadsRead.standing !== HELD_STANDING.LIVE) return undefined;
+
+    const newest = (heldValue(threadsRead)?.threads ?? [])
+      .toSorted((one, other) => other.latestSeq - one.latestSeq)
+      .slice(0, MANAGER_THREADS_PAGE);
+
+    return newest.find((each) => each.agentId === agentId && each.rootId === root);
+  }, [threadsRead, agentId, root]);
 
   return useMemo(() => {
-    if (summary === undefined) return undefined;
+    if (summary === undefined || live) return summary;
 
-    // Note that each source is weighed by when it last saw the thread move, so a thread the reader's threads keep from an older page they no longer follow never stands over a row the chat's newest page read since.
-    const sources = [
-      { count: summary.count, lastAt: summary.lastAt },
-      ...(thread === undefined
-        ? []
-        : [{ count: thread.replyCount, lastAt: thread.lastActivityAt }]),
-      ...(open && held !== undefined && held[0] !== undefined
-        ? [{ count: Math.max(summary.count, held.length), lastAt: held[0].createdAt }]
-        : []),
-    ];
+    const whole =
+      open && held?.rows !== undefined && held.kept !== true && held.rows.before === undefined
+        ? held.rows
+        : undefined;
 
-    const fresh = sources.reduce((freshest, source) =>
-      (source.lastAt ?? 0) > (freshest.lastAt ?? 0) ? source : freshest,
-    );
+    const fresh =
+      thread !== undefined
+        ? { count: thread.replyCount, lastAt: thread.lastActivityAt }
+        : whole !== undefined && (whole.gaps?.length ?? 0) === 0
+          ? { count: whole.messages.length, lastAt: whole.messages[0]?.createdAt ?? null }
+          : summary;
 
     return fresh.count === summary.count && fresh.lastAt === summary.lastAt
       ? summary
       : { ...summary, count: fresh.count, lastAt: fresh.lastAt };
-  }, [summary, held, thread, open]);
+  }, [summary, live, held, thread, open]);
 }
 
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
@@ -122,6 +126,7 @@ export function ThreadSummary({
   root,
   replies,
   summary,
+  live = false,
   face,
   open,
   onOpen,
@@ -133,13 +138,15 @@ export function ThreadSummary({
   replies: readonly ManagerChatLine[] | undefined;
   /** The thread as the message it stands on summarizes it where the chat is read by its own messages, which stands for the replies where none are read. */
   summary?: ManagerChatThreadSummary | undefined;
+  /** Whether the chat's newest page holds the message, so its summary is the service's word now. */
+  live?: boolean | undefined;
   /** The Manager's face, beside its replies. */
   face: ManagerFaceValue | undefined;
   open: boolean;
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? NO_REPLIES;
-  const fresh = useFresherSummary(agentId, root, summary, open);
+  const fresh = useFresherSummary(agentId, root, summary, live, open);
 
   // Note that where no reply is read, the replies an ask stands on are those the summary names, which mark the thread as its asks stand.
   const ids =

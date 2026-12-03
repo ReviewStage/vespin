@@ -68,7 +68,11 @@ import {
   chatThreadAsk,
   chatThreadLines,
 } from "@repo/features/manager-chat-ask";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  MANAGER_CHAT_AUTHOR,
+  MANAGER_CHAT_TOP_PAGE,
+  type ManagerChatLiveMessage,
+} from "@repo/features/manager-chat-live";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
@@ -251,6 +255,8 @@ interface ChatThreadDoors {
   readonly replies: ReadonlyMap<string, readonly ManagerChatLine[]>;
   readonly open: string | undefined;
   readonly onOpen: (root: string) => void;
+  /** The messages the chat's newest page holds, which its live read answers anew as they move, so their summaries are the service's word now; any other row's summary stands as its older page was read. */
+  readonly live: ReadonlySet<string>;
 }
 
 /** What a row offers of its thread: the summary of its replies under it, and the press its actions' Reply in thread opens it by; nothing in a thread's tab. A reply posted to the chat too opens the thread it stands in. */
@@ -317,6 +323,7 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
         root={root}
         replies={thread.replies.get(root)}
         summary={message.threadRoot === null ? message.thread : undefined}
+        live={thread.live.has(root)}
         face={doors.manager.face}
         open={thread.open === root}
         onOpen={onOpen}
@@ -1130,6 +1137,15 @@ function withThreadAsks(
   return moved ? { ...asks, byMessage } : asks;
 }
 
+/** The chat's own messages its newest page holds, newest first, as its live read answers them (`MANAGER_CHAT_TOP_PAGE`). */
+function newestPageOf(
+  messages: readonly ManagerChatLiveMessage[] | undefined,
+): ReadonlySet<string> {
+  const top = (messages ?? []).filter((message) => message.threadRoot === null);
+
+  return new Set(top.slice(0, MANAGER_CHAT_TOP_PAGE).map((message) => message.id));
+}
+
 /** No messages held, as a chat not read yet holds. */
 const NO_MESSAGES: readonly ManagerChatLiveMessage[] = [];
 
@@ -1480,6 +1496,7 @@ export function ManagerChatTab({
 
   // Note that a message's thread opens in its page's side panel, where one stands beside the chat; elsewhere its messages offer none.
   const opener = useThreadDoors();
+  const live = useMemo(() => newestPageOf(chat?.messages), [chat?.messages]);
   // Where the chat's page keeps it scrolled across visits, where one does.
   const place = useChatPlace();
 
@@ -1490,9 +1507,9 @@ export function ManagerChatTab({
         : {
             ...chatBox.doors,
             markUnread,
-            thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen },
+            thread: { replies: view.threads, open: opener.open, onOpen: opener.onOpen, live },
           },
-    [chatBox.doors, view.threads, opener, markUnread],
+    [chatBox.doors, view.threads, opener, markUnread, live],
   );
 
   const ended =

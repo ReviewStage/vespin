@@ -44,7 +44,7 @@ export {
   selectMachineCommandDevice,
   selectMachineCommands,
   selectManagerChatAsks,
-  selectManagerChatThreadReplies,
+  selectManagerChatThread,
   selectMirrors,
   selectNetwork,
   selectNewAgentServersOff,
