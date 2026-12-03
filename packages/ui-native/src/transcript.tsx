@@ -174,15 +174,8 @@ const FOLLOWING_END = {
   animateAutoScrollToBottom: false,
 } as const;
 
-/**
- * The same without scrolling to the end as rows land, while a row the reader
- * opened or a link revealed stands where it was put. Note that a scroll to
- * the end FlashList queued while the list followed it still runs once the
- * list lets go, reading whether to animate only then, so it never animates:
- * an animated one ends in a momentum's end, which settles the list at its end
- * as though the reader had (`onScrollSettled`).
- */
-const HOLDING_PLACE = { startRenderingFromBottom: true, animateAutoScrollToBottom: false } as const;
+/** The same without scrolling to the end as rows land, while a row the reader opened stands where they pressed it. */
+const HOLDING_PLACE = { startRenderingFromBottom: true } as const;
 
 /** How far past its newest row's top the list opens, which the scroll view clamps to its end: as far as any row could stand, so a newest row taller than the screen opens at its end rather than its top. */
 const OPEN_PAST_NEWEST = Number.MAX_SAFE_INTEGER;
@@ -3261,7 +3254,15 @@ export function AgentTranscript({
   // Whether the list keeps to its newest row; it opens there, unless it opens at a row a reveal asked for, so its content settling never takes it off that row.
   const anchored = useRef(reveal === undefined);
   // Whether FlashList's own autoscroll keeps the end in view as rows land; let go as the reader opens a row, until they move the list again themselves.
-  const [followsEnd, setFollowsEnd] = useState(true);
+  const [followsEnd, setFollowing] = useState(true);
+  // Whether the list follows its end as last set, before it is drawn again with it, which a scroll settling reads (`onScrollSettled`).
+  const followsNow = useRef(true);
+
+  const setFollowsEnd = useCallback((follows: boolean) => {
+    followsNow.current = follows;
+    setFollowing(follows);
+  }, []);
+
   const [away, setAway] = useState(false);
   // Whether the reader has scrolled the list themselves, before which no gap among its rows is read.
   const [reached, setReached] = useState(false);
@@ -3468,11 +3469,10 @@ export function AgentTranscript({
     if (event.nativeEvent.contentOffset.y < OLDER_REACH) pages.onRead();
   }, []);
 
-  // Note that a scroll settling at the end follows the end again, as one a reveal moved there does, since a reveal let FlashList's own autoscroll go.
+  // Note that a scroll settling sets the anchor only while the list follows its end, as it does once the reader moves it (`onScrollBegin`), since on Fabric every scroll the list makes itself ends in a momentum's end too (`_handleFinishedScrolling`): a reveal's, a held row's, and FlashList's own scroll to the end, queued as a page landed while it followed, which would anchor a list a reveal or an opened row let go at its end, and scroll it there as the next row is measured.
   const onScrollSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!followsNow.current) return;
     anchored.current = fromEnd(event.nativeEvent) < ANCHOR_REACH;
-
-    if (anchored.current) setFollowsEnd(true);
   }, []);
 
   // Note that a drag let go with speed carries on in its momentum, which settles it, so the anchor stays let go until then rather than taken where the finger left, and a room or a keyboard that changes meanwhile never pulls the list back under the reader.
@@ -3517,7 +3517,8 @@ export function AgentTranscript({
     opened.current = { key: itemKey(row), revealed: true };
     anchored.current = false;
     const top = rowTop(itemKey(row));
-    const height = list.current?.getLayout(index)?.height;
+    const layout = list.current?.getLayout(index);
+    const height = layout?.isHeightMeasured === true ? layout.height : undefined;
     const newest = itemsNow.current.findLastIndex((item) => item.kind === TRANSCRIPT_ITEM.SAID);
 
     // Note that a row standing whole in view at the list's end, as a waiting call's, needs no scroll, so the list stays at its end and keeps following it; a row its rows not yet measured stand over is taken as out of view.
@@ -3547,7 +3548,7 @@ export function AgentTranscript({
           });
         });
 
-    // Note that a scroll that moves the list ends in its momentum's end, which sends the focus and anchors a list it leaves at its end, while one that has nowhere to go, the row already in view, ends at once, so the focus is also sent once the scroll would have settled.
+    // Note that a scroll that moves the list ends in its momentum's end, which sends the focus and anchors a list still following its end that it leaves there, while one that has nowhere to go, the row already in view, ends at once, so the focus is also sent once the scroll would have settled.
     const settling = setTimeout(focusSentTo, reduceMotion ? 0 : REVEAL_SETTLE_MS);
 
     return () => {
