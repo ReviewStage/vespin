@@ -16,14 +16,17 @@ import {
   recordAgentSandboxStopped,
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
+import { runningTurnDeadline } from "@repo/database/models/turn-state";
 import { SANDBOX_IDLE, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
-import { Clock, Duration, Effect } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
 
 const SANDBOX_USE = {
   WRITE_EVERY: Duration.minutes(1),
 } as const;
 
-const useNow = (sandboxName: string) =>
+const RUNNING_TURN_KEEP_UP = Duration.times(SANDBOX_IDLE, 2);
+
+const usedNow = (sandboxName: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => ({
     sandboxName,
     at: new Date(now),
@@ -45,11 +48,11 @@ export const recordedSandboxOpen = (
   fresh = false,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(
-    Effect.flatMap(useNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
+    Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
   );
 
 const recordedSandboxUse = (sandboxName: string): Effect.Effect<void, never, DatabaseServices> =>
-  loggedIfFailed(Effect.flatMap(useNow(sandboxName), recordAgentSandboxUse));
+  loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
 
 export const touchedAgentSandbox = (
   sandboxName: string,
@@ -61,8 +64,51 @@ export const touchedAgentSandbox = (
 
 export const touchAgentSandbox = (
   sandboxName: string,
+  until?: number,
 ): Effect.Effect<void, never, Sandbox | DatabaseServices> =>
-  Effect.andThen(touchSandbox(sandboxName), recordedSandboxUse(sandboxName));
+  Effect.andThen(touchSandbox(sandboxName, until), recordedSandboxUse(sandboxName));
+
+export const keptUpIfEnding = (
+  sandboxName: string,
+  endingWithin: Duration.Duration,
+): Effect.Effect<boolean, SandboxError, Sandbox | DatabaseServices> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+
+    const extended = yield* sandbox.touch(sandboxName, {
+      endingWithin: Duration.toMillis(endingWithin),
+    });
+
+    if (extended) yield* recordedSandboxUse(sandboxName);
+
+    return extended;
+  });
+
+// Note that the touch reaches the turn's own deadline, bounded by RUNNING_TURN_KEEP_UP, because a
+// running session's deadline can only be pushed on, never pulled back, so a turn that settles
+// leaves its sandbox up no longer than that bound.
+export const touchRunningTurnSandbox = (
+  sandboxName: string,
+  conversationId: string,
+): Effect.Effect<void, never, Sandbox | DatabaseServices> =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const deadline = yield* runningTurnDeadline(conversationId, new Date(now)).pipe(
+      Effect.catch((failure) =>
+        Effect.as(
+          Effect.logWarning(`a running turn's deadline was not read: ${failure._tag}`),
+          Option.none<Date>(),
+        ),
+      ),
+    );
+
+    const until = Option.map(deadline, (at) =>
+      Math.min(at.getTime(), now + Duration.toMillis(RUNNING_TURN_KEEP_UP)),
+    );
+
+    yield* touchAgentSandbox(sandboxName, Option.getOrUndefined(until));
+  });
 
 export const recordedSandboxBooting = (
   agentId: string,
@@ -102,15 +148,23 @@ export const recordedSandboxStopped = (
     ),
   );
 
+// Note that a beat written touches the sandbox too, so a held sandbox stays up on its holder's
+// beats alone; a beat is written at most once a minute, which bounds the touches it costs.
 export const recordedSandboxBeat = (
   sandboxName: string,
   beat: AgentSandboxBeat,
-): Effect.Effect<void, never, DatabaseServices> =>
-  loggedIfFailed(
-    Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      recordAgentSandboxBeat(sandboxName, beat, new Date(now)),
-    ),
-  );
+): Effect.Effect<void, never, DatabaseServices | Sandbox> =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+
+    const written = yield* recordAgentSandboxBeat(sandboxName, beat, new Date(now)).pipe(
+      Effect.catch((failure) =>
+        Effect.as(Effect.logWarning(`a sandbox's use was not recorded: ${failure._tag}`), false),
+      ),
+    );
+
+    if (written) yield* touchAgentSandbox(sandboxName);
+  });
 
 export const recordedSandboxBeatReleased = (
   sandboxName: string,

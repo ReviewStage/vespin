@@ -109,7 +109,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
-import { touchAgentSandbox } from "../sandbox-use.js";
+import { touchRunningTurnSandbox } from "../sandbox-use.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import {
   limitResetAt,
@@ -259,7 +259,7 @@ export function sandboxTouched(
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchAgentSandbox(agentSandboxName(sessionId));
+  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target.conversationId);
 }
 
 export function sandboxAtRunnerEnd(
