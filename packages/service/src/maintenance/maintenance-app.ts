@@ -39,7 +39,6 @@ const SWEEP_MONITOR: CronMonitor = {
   failuresBeforeIssue: 3,
 };
 
-// Note that a device is due away once its last beat is a fresh window old.
 const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
   Effect.map(Clock.currentTimeMillis, (read) => {
     late.add(

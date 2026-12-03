@@ -87,7 +87,6 @@ type DueBasis = (typeof DUE_BASIS)[keyof typeof DUE_BASIS];
 const actedOf = (swept: number | SandboxReleaseSweep | typeof SWEEP_FAILED): number =>
   Predicate.isNumber(swept) ? swept : "published" in swept ? swept.published : 0;
 
-// Note that one line is logged per job per run, for the shadow signal that tells a job's event or timer path has taken its work: `lateCaught` counts the items acted on whose due time passed more than `LATE_CATCH.GRACE_MS` before the read. A job with a `none` basis has no due time per item (an age-based cleanup), so its `lateCaught` is all it acted on.
 const counted = <A extends number | SandboxReleaseSweep>(
   name: string,
   basis: DueBasis,

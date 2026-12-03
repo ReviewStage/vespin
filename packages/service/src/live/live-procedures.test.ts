@@ -212,30 +212,14 @@ import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
 import { taskInboxRead } from "./reads/scope-inbox.js";
 import { workspaceMembersRead } from "./reads/workspace-members.js";
 
-/**
- * The reads the desktop follows, answered by the procedure the way the
- * hosted oRPC route answers it: refused without a bearer, and otherwise
- * every part answered polled for the bearer's own account, its rows inline
- * at the poll address; a task's record, pages, Browser tabs, and history
- * for an account that reaches the task and not found for one that does not; a poll past
- * the digest the reader saw held until the rows move; and a plan's inbox,
- * or an agent's, for an account that reaches it and not found for one that
- * does not. Whose rows each statement reads is held by its builder's own
- * tests (`reads/tasks.test.ts`, `reads/task-record.test.ts`, and the rest).
- *
- * Synthetic accounts and bearers throughout, over the test's own database.
- */
-
 const ORIGIN = "https://app.test";
 const LIVE_INBOX = "/api/live/inbox";
 
-/** A sound clip whose bytes open as a WAV's, its last byte a mark that tells two apart. */
 const clipOf = (mark: number) => ({
   contentType: SOUND_CLIP_TYPE.WAV,
   bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, mark]),
 });
 
-/** A live read's address, naming the account it is for where one is named (`LIVE_USER_QUERY`). */
 function readOf(path: string, forUser: string | undefined): URL {
   const url = new URL(path, ORIGIN);
 
@@ -244,14 +228,12 @@ function readOf(path: string, forUser: string | undefined): URL {
   return url;
 }
 
-/** A deployment that offers every provider but Granola, Notion alone taking several accounts, and asks Connect nothing. */
 const INTEGRATION_CONNECT = integrationConnectOf((provider) => ({
   ...CONNECTOR_ASKED_NOTHING,
   configured: provider !== INTEGRATION_PROVIDER.GRANOLA,
   multipleAccounts: provider === INTEGRATION_PROVIDER.NOTION,
 }));
 
-/** A deployment that holds our Sentry integration, under synthetic settings, and no Slack bot. */
 const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
   Layer.succeed(
     SentryApp,
@@ -267,13 +249,10 @@ const SENTRY_HELD_SLACK_NOT = Layer.mergeAll(
   Layer.succeed(SlackBot, slackBotOver(undefined)),
 );
 
-/** The procedures answering one request as `bearer`, over the test's database, `INTEGRATION_CONNECT`, and `SENTRY_HELD_SLACK_NOT`. */
 const ask = (options: {
   readonly bearer?: string;
   readonly method?: string;
-  /** The live read asked; the account inbox where left out. */
   readonly path?: string;
-  /** The account the read names; the bearer's own where left out. */
   readonly forUser?: string;
 }) =>
   Effect.gen(function* () {
@@ -311,7 +290,6 @@ const ask = (options: {
     return { status: response.status, body };
   });
 
-/** A new account, as the store holds one. */
 const openUser = Effect.gen(function* () {
   const db = yield* Database;
   const userId = `user-${randomUUID()}`;
@@ -349,7 +327,6 @@ it.layer(getTestDB())("the account's live reads", (it) => {
         };
 
         yield* queueMachineCommand(dana, shell);
-        // A row of a kind this service no longer queues, as an older build left one waiting.
         const queuedAt = new Date(yield* Clock.currentTimeMillis).toISOString();
         yield* db.execute(
           sql`INSERT INTO machine_command (id, user_id, kind, timeout_seconds, queued_at)
@@ -437,28 +414,21 @@ it.layer(getTestDB())("the account's live reads", (it) => {
   );
 });
 
-/** The procedures answering a task's live read as `bearer`, its record's unless `path` names another, over the store. */
 const askTask = (options: {
   readonly bearer: string;
-  /** The account the read names; the bearer's own where left out. */
   readonly forUser?: string;
   readonly taskId?: string;
   readonly path?: string;
-  /** The page of the task a comments read names; the description's own threads where left out. */
   readonly page?: string;
   readonly poll?: boolean;
-  /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
-  /** The sync id a delta reader holds every row at. */
   readonly sync?: string;
-  /** The client the live statements run on; the test's database's own where left out. */
   readonly sql?: SqlClient.SqlClient;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, options.sql ?? (yield* SqlClient.SqlClient)),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -912,28 +882,21 @@ it.layer(getTestDB())("a task's live reads", (it) => {
   );
 });
 
-/** The procedures answering an agent's transcript's live read as `bearer`, the worker's where `call` names one. */
 const askTranscript = (options: {
   readonly bearer: string;
   readonly agentId: string;
   readonly call?: string;
-  /** The read asked, an agent's transcript where none is named. */
   readonly path?: string;
-  /** The account the read names, the bearer's own where none is named. */
   readonly forUser?: string;
   readonly poll?: boolean;
-  /** The digest the reader last saw, which holds the poll until the rows move past it. */
   readonly after?: string;
-  /** The sync id a delta reader holds every row at. */
   readonly sync?: string;
-  /** Where the reader holds the newest messages, past which its cursor parts are answered. */
   readonly cursor?: string;
 }) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
     );
 
@@ -1019,7 +982,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         assert.deepEqual(idsOf(answer.queries.conversation.rows), [agent.conversationId]);
         assert.deepEqual(idsOf(answer.queries.agent.rows), [agent.id]);
 
-        // Note that the call's conversation is not opened yet, so the worker's reads under it find none, beside its agent.
         const worker = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(
           (yield* askTranscript({ bearer: owner, agentId: agent.id, call: "call-7" })).body,
         );
@@ -1071,7 +1033,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         yield* beginAgentBoot(agent.id, new Date(0), undefined);
         const sql = yield* SqlClient.SqlClient;
 
-        // The boot's statement run as raw SQL for `reader`, the agent's own transcript followed.
         const bootRowsFor = (reader: string) => {
           const statement = Option.getOrThrow(
             agentTranscriptRead.statements({
@@ -1116,12 +1077,10 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
   );
 });
 
-/** The procedures answering a plan's or an agent's inbox read as `bearer`, over the store. */
 const askScope = (options: {
   readonly bearer: string;
   readonly path: string;
   readonly id: string;
-  /** The account the read names; the bearer's own unless a test names another. */
   readonly userId?: string;
 }) =>
   Effect.gen(function* () {
@@ -1251,7 +1210,6 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
           status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
           body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
         });
-        // A read started for another account, as a page left open under a changed session asks, is signed out.
         assert.deepEqual(yield* ask({ bearer: dana, forUser: "user-erin", path }), {
           status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
           body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
@@ -1286,14 +1244,12 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
           ).map(({ userId }) => userId),
           [owner],
         );
-        // A released build names no sync id, so it is answered whole as a snapshot, with nothing of where a delta stands.
         assert.equal(answer.queries.members.sync, undefined);
         assert.equal(answer.queries.former.sync, undefined);
         assert.deepEqual(yield* ask({ bearer: outsider, path }), {
           status: HOSTED_HTTP_STATUS.NOT_FOUND,
           body: { error: HOSTED_API_ERROR.NOT_FOUND },
         });
-        // A read started for another account is signed out, before the workspace is looked at.
         assert.equal(
           (yield* ask({ bearer: owner, forUser: outsider, path })).status,
           HOSTED_HTTP_STATUS.UNAUTHORIZED,
@@ -1357,7 +1313,6 @@ it.layer(getTestDB())("a workspace's people's live read", (it) => {
         );
         assert.equal(moved.members.sync?.past, past);
 
-        // A membership that joins in the window that takes the reader's own away is never answered gone to it, by membership or by account.
         const newcomerId = yield* openUser;
         yield* joinWorkspace(workspaceId, newcomerId);
         const newcomerHere = yield* membershipOf(workspaceId, newcomerId);
@@ -1735,7 +1690,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
 
         assert.equal(answer.url, LIVE_POLL_URL);
         assert.equal(answer.installScriptUrl, "https://app.test/install.sh");
-        // Note that a pairing started at the test clock's zero lapses ten minutes on.
         const lapse = 10 * 60_000;
         assert.deepEqual(
           hostsOfLiveRows(hosts, lapse - 1).map((host) => [host.name, host.platform]),
@@ -1770,7 +1724,6 @@ it.layer(getTestDB())("the account's hosts' live read", (it) => {
         const next = held.sync?.next;
         assert.ok(next !== undefined);
 
-        // Note that collecting the secret deletes the pairing and writes only columns of the host Sync ignores, so the pairing's own log row alone answers it.
         const collected = yield* pollHostPairing(pollSecretHash, `secret-${randomUUID()}`);
         assert.equal(collected.status, HOST_PAIRING_POLL_STATUS.APPROVED);
         const moved = yield* askHosts(next);
@@ -1870,14 +1823,12 @@ it.layer(getTestDB())("the installed skills' live read", (it) => {
 const RELAY = { owner: "Acme", name: "Relay" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-/** The one installation the chapters' read reaches the repository through. */
 const RELAY_INSTALLATION: InstallationFixture = {
   id: 9_300,
   login: RELAY.owner,
   repositories: [RELAY],
 };
 
-/** A deployment that seals members' API keys under the fixture ring and holds nothing else. */
 const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
   posthogProjectId: undefined,
@@ -1891,7 +1842,6 @@ const CHAPTERS_ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
-/** The procedures answering a pull request's chapters as `bearer`, over the store and GitHub: through an agent, or by the workspace, repository, and number. */
 const askChapters = (options: {
   readonly bearer: string;
   readonly path: string;
@@ -1950,14 +1900,12 @@ it.layer(getTestDB())("a workspace's environment variables' live read", (it) => 
         yield* saveWorkspaceVariables(ring, owner, {
           workspaceId,
           secret: false,
-          // Note that a config may be named as an object's own prototype key, which must still answer as its own.
           variables: [
             { name: "REGION", value: "us-east-1" },
             { name: "__proto__", value: "proto-value" },
           ],
         });
 
-        // Note that the chapters' asker answers any live read under the fixture ring, which opens a config's value.
         const read = (bearer: string) =>
           askChapters({
             bearer,
@@ -2010,7 +1958,6 @@ it.layer(getTestDB())("the account's integrations' live read", (it) => {
         const { LINEAR, NOTION, POSTHOG } = INTEGRATION_PROVIDER;
         const dana = yield* openUser;
         const eli = yield* openUser;
-        // A first sign-in begun sixteen minutes before the read, past its window, never completed; and one begun five minutes before it, within it.
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, POSTHOG), "state-lapsed");
         yield* TestClock.adjust(Duration.minutes(11));
         yield* beginIntegrationSignIn(dana, firstIntegrationAccount(dana, LINEAR), "state-linear");
@@ -2092,7 +2039,6 @@ it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
           });
 
         yield* claimed(task.workspaceId, owner, "c0ffee1", 1_000);
-        // The stranger's own workspace claims the same pull request later, which no read through the agent may answer.
         yield* claimed(yield* openWorkspace(stranger), stranger, "dec0de2", 2_000);
         const github = githubReaching([RELAY_INSTALLATION]);
 
@@ -2113,7 +2059,6 @@ it.layer(getTestDB())("a pull request's chapters' live read", (it) => {
         const answer = Schema.decodeUnknownSync(PULL_REQUEST_CHAPTERS_READ.answer)(polled.body);
         assert.equal(answer.url, LIVE_POLL_URL);
         const read = pullRequestChaptersOfLive(answer.queries.chapters.rows ?? [], 7, answer);
-        // Read by the repository and number, the pull request answers the same chapters as through the agent.
         const repositoryPolled = yield* askChapters({ bearer: teammate, ...byRepository });
         assert.equal(repositoryPolled.status, HOSTED_HTTP_STATUS.OK);
 
@@ -2178,7 +2123,6 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           new Date(1_000),
           PULL_REQUEST_MOVE.OVERVIEW,
         );
-        // A check suite after it moves the pull request but not its overview.
         yield* notePullRequestsMoved(
           repositoryId,
           [{ number: 7 }],
@@ -2205,7 +2149,6 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
           Option.some({ movedAt: 2_000, overviewMovedAt: 1_000, headSha: "c0ffee1" }),
         );
 
-        // A released client reads the row as it was declared before `overviewMovedAt`, and is answered as before it.
         const releasedRow = Schema.Struct({
           number: Schema.Number,
           headSha: Schema.NullOr(Schema.String),
@@ -2237,7 +2180,6 @@ it.layer(getTestDB())("a pull request's move's live read", (it) => {
   );
 });
 
-/** A live read at `path` asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on the test's clock and on `hub` where one is named, a read that withholds keys healed at `withheldHealedAt` (`WithheldHealedAt`), else at none, below every id the test's database names; its answer's body. */
 const askHeld = (
   bearer: string,
   path: string,
@@ -2246,7 +2188,6 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    /** The settled id a first page was healed at (`FirstPagesHealedAt`); none, below every id the test's database names. */
     readonly healedAt?: number;
   },
   withheldHealedAt = 0,
@@ -2255,7 +2196,6 @@ const askHeld = (
     const services = Layer.mergeAll(
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
-      // The test's own clock, so a held poll is moved by `TestClock` rather than waited out.
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
       Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
@@ -2292,23 +2232,19 @@ const askHeld = (
     return body;
   });
 
-/** The headers of a build that follows no pages, which a read asks as where it names none. */
 const UNPAGED_BUILD = {
   [CLIENT_HEADER.CLIENT]: "desktop/0.47.0",
   [CLIENT_HEADER.API_VERSION]: "11",
 };
 
-/** The headers of a build past every hosted API version, as one that reads pages sends. */
 const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
 
-/** The task list asked as a reader that follows pages, as `bearer`, past `sync`, from the first page or the page `page` names, its parts decoded. */
 const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
     askHeld(bearer, "/api/live/tasks", sync, undefined, { page }),
     (body) => Schema.decodeUnknownSync(TASK_LIST_READ.answer)(body).queries,
   );
 
-/** Tasks of the member's own test workspace, written in one statement, each made at the instant beside its name, so a test stands more than a page of them in a moment; their ids. */
 const writeTasks = (userId: string, made: readonly (readonly [string, Date])[]) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2331,19 +2267,16 @@ const writeTasks = (userId: string, made: readonly (readonly [string, Date])[]) 
     return { seed: first.id, workspaceId: first.workspaceId, ids: written.map(({ id }) => id) };
   });
 
-/** The task list asked as `bearer`, in delta mode past `sync` where it names one, on `hub` where one is named, its parts decoded. */
 const askTasks = (bearer: string, sync?: string, hub?: SyncService) =>
   Effect.map(
     askHeld(bearer, "/api/live/tasks", sync, hub),
     (body) => Schema.decodeUnknownSync(TASK_LIST_READ.answer)(body).queries,
   );
 
-/** Each part's row ids, as a delta answers its rows. */
 // SAFETY: a part's rows are the read's own rows, each keyed by its `id`.
 const idsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly id: string }).id).toSorted();
 
-/** The agent's conversation. */
 const conversationOf = (agentId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2356,7 +2289,6 @@ const conversationOf = (agentId: string) =>
     return agent?.conversationId ?? assert.fail("no such agent");
   });
 
-/** A turn of the agent's starting, as the writer opens one. */
 const startTurn = (userId: string, agentId: string) =>
   Effect.gen(function* () {
     const db = yield* Database;
@@ -2409,7 +2341,6 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const past = whole.tasks.sync?.next;
         assert.ok(past !== undefined);
 
-        // Note that Eli's is made, renamed, and moves past Dana's sync id, so each write to its row names it to her topics.
         const elis = yield* openChiefOfStaff(eli, workspaceId);
         yield* renameAgent(eli, elis.id, "Eli's own");
         yield* startTurn(dana, danas.id);
@@ -2436,7 +2367,6 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
         const past = whole.agents.sync?.next;
         assert.ok(past !== undefined && idsOf(whole.agents).includes(elis.id));
 
-        // Note that the Manager is made Eli's Chief of Staff as the conversion made one, past Dana's sync id and below the heal.
         yield* madeChiefOfStaffInPlace(elis.id);
 
         const asked = yield* Effect.forkChild(
@@ -2501,14 +2431,12 @@ it.layer(getTestDB())("the task list's live read in delta mode", (it) => {
   );
 });
 
-/** The account's inbox items asked as `bearer` in delta mode past `sync` ("" for none yet), its parts decoded. */
 const askItems = (bearer: string, sync: string) =>
   Effect.map(
     askHeld(bearer, "/api/live/inbox-items", sync),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
 
-/** An item of an agent of the member's on a task of theirs, the agent's message opening its thread; the item's id. */
 const openItem = (userId: string) =>
   Effect.gen(function* () {
     const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -2527,12 +2455,10 @@ const openItem = (userId: string) =>
     return Result.getOrThrow(posted).id;
   });
 
-/** The client keys of a messages part's rows, as the reader's own messages carry them. */
 // SAFETY: a messages part's rows are the read's own rows, each carrying its client key.
 const clientKeysOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly clientKey: string | null }).clientKey);
 
-/** The account's inbox items asked past `sync` by a build naming `apiVersion`, asking its threads paged (`INBOX_THREADS`), its parts decoded. */
 const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
   Effect.map(
     askHeld(
@@ -2550,7 +2476,6 @@ const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
 
-/** The words of a messages part's rows, in the order answered. */
 // SAFETY: a messages part's rows are the read's own rows, each carrying its words.
 const textsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly text: string }).text);
@@ -2690,7 +2615,6 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
 
         yield* withdrawInboxMessage(dana, itemId, clientKey);
         yield* markInboxItemRead(erin, erinsItem);
-        // Note that the hold is let run to its end, so a withdrawal no row the read takes records answers nothing moved rather than holding the test.
         const asked = yield* Effect.forkChild(askItems(dana, past));
         yield* TestClock.adjust(Duration.seconds(25));
         const moved = yield* Fiber.join(asked);
@@ -2704,7 +2628,6 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
   );
 });
 
-/** A page's comments asked as `bearer`, polled, in delta mode past `sync` where it names one ("" for none yet), on `hub` where one is named, its parts decoded. */
 const askComments = (
   bearer: string,
   taskId: string,
@@ -2717,7 +2640,6 @@ const askComments = (
     (body) => Schema.decodeUnknownSync(TASK_COMMENTS_READ.answer)(body).queries,
   );
 
-/** The thread an outcome answered, failing the test where it answered none. */
 function commentThreadOf(outcome: DescriptionCommentOutcome) {
   assert.ok(
     outcome.status === DESCRIPTION_COMMENT_OUTCOME.DONE && "thread" in outcome.answer,
@@ -2727,7 +2649,6 @@ function commentThreadOf(outcome: DescriptionCommentOutcome) {
   return outcome.answer.thread;
 }
 
-/** A task with a page an agent showed on it, in the member's own test workspace. */
 const taskWithPages = (userId: string, titles: readonly string[]) =>
   Effect.gen(function* () {
     const started = yield* startTask(userId, { name: "Teammate invitations" });
@@ -2748,7 +2669,6 @@ const taskWithPages = (userId: string, titles: readonly string[]) =>
     return { taskId: started.id, workspaceId: started.workspaceId, pages };
   });
 
-/** A thread the member starts on the page's first version; its id. */
 const startOnPage = (userId: string, taskId: string, pageId: string, words: string) =>
   Effect.map(
     startDescriptionCommentThread({ actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, userId }, taskId, {
@@ -2777,7 +2697,6 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
 
         const path = "/api/live/task-comments";
 
-        // A released build asks as it did while the read was a snapshot: its page named, polled, past the digest it last saw where it saw one, and no sync id.
         const askReleased = (after?: string) =>
           Effect.gen(function* () {
             const asked = yield* askTask({
@@ -2805,7 +2724,6 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
 
         const db = yield* Database;
 
-        // A file of the task's own, on no comment, as a picture on its plan or an agent's inbox file is.
         const [picture] = yield* db
           .insert(attachment)
           .values({
@@ -2894,7 +2812,6 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const eliPast = yield* pastOf(eli);
         const fayPast = yield* pastOf(fay);
         yield* leaveWorkspace(workspaceId, fay);
-        // The task moves onto its starter's own GitHub token, which the teammate has none of.
         const db = yield* Database;
         yield* db
           .update(task)
@@ -2938,7 +2855,6 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
         const deleted = yield* startOnPage(dana, taskId, shown, "Drop the footer.");
         const whole = yield* askComments(eli, taskId, shown, "");
         const past = whole.threads.sync?.next ?? assert.fail("no sync id");
-        // A hub that says when the held read waits after a look, and wakes it only when told.
         const waiting = yield* Queue.unbounded<void>();
         const wake = yield* Deferred.make<void>();
 
@@ -2955,7 +2871,6 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
 
         const held = yield* Effect.forkChild(askComments(eli, taskId, shown, past, hub));
         yield* Queue.take(waiting);
-        // The task moves onto its starter's own GitHub token, which the teammate has none of, and its threads move with it.
         const db = yield* Database;
         yield* db
           .update(task)
@@ -2983,14 +2898,12 @@ it.layer(getTestDB())("a task's comments' live read in delta mode", (it) => {
   );
 });
 
-/** A task's inbox asked as `bearer` in delta mode past `sync` ("" for none yet), its parts decoded. */
 const askTaskInbox = (bearer: string, taskId: string, sync: string) =>
   Effect.map(
     askHeld(bearer, `/api/live/task-inbox?id=${taskId}`, sync),
     (body) => Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(body).queries,
   );
 
-/** Threads the member's agent on the task opens, each under its own key; their item ids, in order. */
 const openThreads = (
   userId: string,
   on: { readonly taskId: string; readonly agentId: string },
@@ -3003,7 +2916,6 @@ const openThreads = (
     ),
   );
 
-/** Each item's id and who it waits on, as a part of a task's inbox carries them. */
 const waitsOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => {
     // SAFETY: an items part's rows are the read's own rows, each carrying its id and who it waits on.
@@ -3012,7 +2924,6 @@ const waitsOf = (part: { readonly rows?: readonly unknown[] }) =>
     return [id, waitsOn];
   });
 
-/** The ids `statement` selects, run as raw SQL. */
 const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
   Effect.gen(function* () {
     assert.ok(statement !== undefined && Option.isSome(statement));
@@ -3025,7 +2936,6 @@ const selectedIds = (statement: Option.Option<LiveStatement> | undefined) =>
     return rows.map((row) => row.id).toSorted();
   });
 
-/** What moved, as a window names it: these inbox items alone. */
 const itemsMoved = (ids: readonly string[]): SyncMoved => ({
   keys: (table) => (table === inboxItemSync ? ids : []),
   topics: () => [],
@@ -3081,7 +2991,6 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         const next = moved.items.sync?.next;
         assert.ok(next !== undefined);
 
-        // Note that a message withdrawn before the member's last moves no item row, and names no item once it is gone, so the hold is let run to its end rather than holding the test where nothing were taken.
         yield* withdrawInboxMessage(dana, standing, withdrawn);
         const asked = yield* Effect.forkChild(askTaskInbox(dana, task.id, next));
         yield* TestClock.adjust(Duration.seconds(25));
