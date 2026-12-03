@@ -118,47 +118,16 @@ import {
 } from "./people-filter.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 
-/**
- * environment-variables-section.tsx -- Settings › Cloud environment's Variables: the variables the workspace hands its members' cloud agents, added, edited, and deleted by its owners and admins.
- *
- * Each variable is a row: its name, a chip that copies it, and under it
- * when and by whom it was added or last changed. A secret shows nothing
- * more, since its value is never handed back to anyone. A config, a value
- * every member may read, such as `NODE_ENV`, stands masked at the row's end
- * until its eye shows it. A name we set ourselves for our agents wears
- * the attention mark, which says on hover that ours replaces it.
- *
- * Over the rows stand a search, a Filter by who last changed each, and
- * View options ordering them, as Memory's do. An owner or admin adds
- * several at once (Add variables), secrets or configs as the choice heading
- * the dialog says, a `.env` imported or pasted into a Name spread a pair to
- * a line, each line saying what is wrong with its name or that it replaces
- * one saved; edits one's value from its row's ⋯ (Edit), a variable never
- * renamed but deleted and added again;
- * makes a config secret from the same ⋯, which asks first since it is never
- * undone; and deletes one, which asks first too. The rows a write wrote are
- * lit once it lands.
- *
- * The variables are the host's followed read (`LIVE_READ.WORKSPACE_ENVIRONMENT`), kept from the last
- * launch with no value at all and drawn at once, and a teammate's change
- * draws as it lands. A save or a delete is drawn by the host the moment it
- * is asked, its rows marked saving, so the card or question goes at once;
- * one the service refuses is taken back by the host and said in a toast.
- */
-
-/** A variable's row while the variables are read. */
 export const VARIABLE_ROW_SKELETON: SettingsRowSkeletonLayout = {
   described: true,
   controls: [],
   end: [SETTINGS_SKELETON_CONTROL.MORE],
 };
 
-/** Whether a name is one the service takes, so a line says what is wrong with one it would refuse. */
 const isVariableName = Schema.is(workspaceVariableNameSchema);
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/** The words the section says. */
 const WORDS = {
   CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
@@ -173,7 +142,6 @@ const WORDS = {
   NO_MATCH: "No variables match.",
   KIND: "Type",
   MAKE_SECRET: "Make secret",
-  /** What a save or an edit says once it lands: when the agents already running take it. */
   SAVED: "Saved. Agents pick it up from their next message.",
   NAME_SPELLING: VARIABLE_WORDS.NAME_SPELLING,
   SEALS_CONFIG: "Choose Config to replace its value, or make it secret from its row.",
@@ -181,10 +149,8 @@ const WORDS = {
   SAVING: VARIABLE_WORDS.SAVING,
 } as const;
 
-/** The one toast saves stand under, so saves one after another take its place rather than stack. */
 const SAVED_TOAST = "workspace-variables-saved";
 
-/** Says a save landed, in the one toast saves stand under. */
 function showSaved(): void {
   showToast({
     words: WORDS.SAVED,
@@ -194,12 +160,10 @@ function showSaved(): void {
   });
 }
 
-/** What a variable is: a secret, whose value no one reads once it is saved, or a config, whose value every member reads. */
 const KIND = { SECRET: "secret", CONFIG: "config" } as const;
 
 type Kind = (typeof KIND)[keyof typeof KIND];
 
-/** Each kind's name in Add's choice, and the one line under it saying what the kind chosen does. */
 const KIND_SHOWN = {
   [KIND.SECRET]: {
     label: SECRET_VARIABLE_WORDS.LABEL,
@@ -211,30 +175,22 @@ const KIND_SHOWN = {
   },
 } as const satisfies Record<Kind, { label: string; detail: string }>;
 
-/** How the rows are ordered. */
 const ORDER = { NAME: "name", UPDATED: "updated", CREATED: "created" } as const;
 
 type Order = (typeof ORDER)[keyof typeof ORDER];
 
-/** Each order's name and glyph in View options. */
 const ORDER_SHOWN = {
   [ORDER.NAME]: { label: "Name", icon: <ArrowDownAZIcon /> },
   [ORDER.UPDATED]: { label: "Last updated", icon: <ClockIcon /> },
   [ORDER.CREATED]: { label: "Created", icon: <CalendarPlusIcon /> },
 } as const satisfies Record<Order, { label: string; icon: React.JSX.Element }>;
 
-/** The key the filter files a variable no member is named for under: one from before who set it was kept. */
 const NOBODY_KEY = "nobody";
 
 function rejected(cause: unknown): ActionResult {
   return { status: ACTION_RESULT_STATUS.REJECTED, reason: actFailureWords(cause) };
 }
 
-/**
- * How the section's writes are sent: drawn by the host at once, the card
- * or question that asked going at once, `landed` run once the service took
- * it and a refusal said in a toast.
- */
 function useVariablesWrites(workspaceId: string) {
   const savedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_SAVE);
   const deletedRefusal = useRefusalToast(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE);
@@ -269,7 +225,6 @@ function useVariablesWrites(workspaceId: string) {
   };
 }
 
-/** A name's problem among the other names it is saved beside, in the words its line says. */
 function nameProblem(name: string, others: readonly string[]): string | undefined {
   if (name === "") return undefined;
 
@@ -280,7 +235,6 @@ function nameProblem(name: string, others: readonly string[]): string | undefine
   return undefined;
 }
 
-/** What saving a line over a variable already saved does to it, where one is. */
 function replacesNote(
   name: string,
   saved: WorkspaceVariable | undefined,
@@ -288,13 +242,11 @@ function replacesNote(
 ): string | undefined {
   if (saved === undefined) return undefined;
 
-  // Note that a secret stays one whatever a save says, so a line saved as a config says so.
   return !secret && saved.secret !== false
     ? `Replaces the saved ${name}, which stays a secret.`
     : `Replaces the saved ${name}.`;
 }
 
-/** The variables in the order View options names. */
 function ordered(variables: readonly WorkspaceVariable[], order: Order): WorkspaceVariable[] {
   return [...variables].sort((one, other) => {
     if (order === ORDER.UPDATED) return other.updatedAt - one.updatedAt;
@@ -305,14 +257,12 @@ function ordered(variables: readonly WorkspaceVariable[], order: Order): Workspa
   });
 }
 
-/** The variables a write left, by the names it wrote, which their rows light once for. */
 function useLanded() {
   const [landed, setLanded] = useState<ReadonlySet<string>>(new Set());
 
   return { landed, land: (names: readonly string[]) => setLanded(new Set(names)) };
 }
 
-/** Under a variable's name: Added or Updated, when, and by whom where the service names them. */
 function ChangeLine({
   variable,
   actor,
@@ -344,7 +294,6 @@ function ChangeLine({
   );
 }
 
-/** A config's value at its row's end: masked until its eye shows it, then in the code face. */
 function ConfigValue({ name, value }: { name: string; value: string }): React.JSX.Element {
   const [shown, setShown] = useState(false);
 
@@ -368,12 +317,6 @@ function ConfigValue({ name, value }: { name: string; value: string }): React.JS
   );
 }
 
-/**
- * Whether the variable a question was asked of still stands as the one it
- * was asked of, by when it was made, so a question outlives no variable a
- * teammate deleted and made again under its name; `asked` marks it as the
- * question is asked.
- */
 function useSameVariable(variable: WorkspaceVariable) {
   const [askedOf, setAskedOf] = useState<number | undefined>(undefined);
 
@@ -383,7 +326,6 @@ function useSameVariable(variable: WorkspaceVariable) {
   };
 }
 
-/** One variable's row: its name as a chip that copies it, its line, a config's value, and for an owner or admin a ⋯ with Edit, the copies, and Delete. */
 function VariableRow({
   workspaceId,
   variable,
@@ -400,7 +342,6 @@ function VariableRow({
   onWritten: (names: readonly string[]) => void;
 }): React.JSX.Element {
   const { name, value } = variable;
-  // Note that a config drawn from the device's kept copy holds no value until the service answers, so nothing that writes its value is offered until then.
   const awaitingValue = variable.secret === false && value === undefined;
   const writes = useVariablesWrites(workspaceId);
   const edit = useEditDialog(workspaceId, variable, onWritten);
@@ -414,14 +355,12 @@ function VariableRow({
     failed: rejected,
   });
 
-  // Note that a question goes once its variable is made again under its name, so it never acts on the new one.
   const deletion = useConfirmDialog(
     { subject: asked.same, surfaceOpen: true },
     deleteAct,
     confirmFailure(FAILURE_SURFACE.WORKSPACE_VARIABLE_DELETE),
   );
 
-  // Note that a config is made secret by saving its value again as a secret, which the window already holds; one a teammate made secret meanwhile is already what was asked, so nothing is sent over its value.
   const sealing = useMutation({
     mutationFn: () =>
       value === undefined
@@ -437,7 +376,6 @@ function VariableRow({
     failed: rejected,
   });
 
-  // Note that the question goes once the variable is a config no more, as a teammate making it secret leaves it.
   const seal = useConfirmDialog(
     { subject: asked.same && value !== undefined, surfaceOpen: true },
     sealAct,
@@ -450,7 +388,6 @@ function VariableRow({
     onSelect: () => void copyThroughShell(name),
   };
 
-  // Note that only a config's value is ever handed to the window, so only a config's row copies one.
   const copies: readonly MenuAction[] =
     value === undefined
       ? [copyName]
@@ -461,7 +398,6 @@ function VariableRow({
 
   const editing: MenuAction = { label: "Edit", icon: <PencilIcon />, onSelect: edit.ask };
 
-  // Note that a config may become a secret and a secret never a config, so only a config's row offers it.
   const changes: readonly MenuAction[] =
     value === undefined
       ? [editing]
@@ -487,7 +423,6 @@ function VariableRow({
     },
   };
 
-  // Note that a variable a save drew at once offers no change until the service takes it, so a second write never lands over the first, and a config whose value has not come offers only its delete, which writes no value and the host draws at once over the kept rows.
   const actions: readonly (readonly MenuAction[])[] =
     variable.sending === true || !manages
       ? [copies]
@@ -556,13 +491,6 @@ function VariableRow({
   );
 }
 
-/**
- * A variable's Edit: its value, a secret's typed afresh, since the saved one
- * is never shown, a config's shown to change in place, saved as what it is.
- * A variable is never renamed, as a value sealed under its name cannot
- * move: it is deleted and added again. A config is made secret from its
- * row's ⋯.
- */
 function useEditDialog(
   workspaceId: string,
   variable: WorkspaceVariable,
@@ -571,10 +499,8 @@ function useEditDialog(
   const writes = useVariablesWrites(workspaceId);
   const wasSecret = variable.secret !== false;
   const [value, setValue] = useState(variable.value ?? "");
-  // Note that a secret's field opens empty, so only a value typed into it changes it, while a config may be cleared to an empty value.
   const valueChanged = wasSecret ? value !== "" : value !== (variable.value ?? "");
   const multiline = (variable.value ?? "").includes("\n");
-  // The value's field, one line's or several's, where focus lands as the card opens.
   const line = useRef<HTMLInputElement | null>(null);
   const lines = useRef<HTMLTextAreaElement | null>(null);
 
@@ -643,7 +569,6 @@ function useEditDialog(
           <FormField label="Value" error={replayMaskedError(form.refusal)}>
             {(control) => (
               <ReplayMask>
-                {/* Note that a value of several lines, as a `.env` may set, is edited where its line breaks stand, since one line's field would drop them. */}
                 {multiline ? (
                   <TextArea
                     ref={lines}
@@ -677,7 +602,6 @@ function useEditDialog(
     </Dialog>
   );
 
-  // Note that the draft is taken from the variable as it stands each time Edit opens, since a save from Add variables may have changed it while this row stood.
   const ask = () => {
     reset();
     confirm.ask();
@@ -686,23 +610,15 @@ function useEditDialog(
   return { ask, dialog };
 }
 
-/** One line of Add variables while it is typed. */
 interface Draft {
   readonly key: string;
   readonly name: string;
   readonly value: string;
 }
 
-/** A fresh line's key, unique among the lines a dialog holds. */
 let draftCount = 0;
 const blankDraft = (): Draft => ({ key: `draft-${draftCount++}`, name: "", value: "" });
 
-/**
- * Add variables: one or more lines of a name and a value, saved together
- * as secrets or as configs, a `.env` imported or pasted into a Name spread
- * a pair to a line. Each line says what is wrong with its name, that it
- * replaces one saved, or that we set it ourselves.
- */
 function useAddDialog(
   workspaceId: string,
   existing: readonly WorkspaceVariable[],
@@ -711,11 +627,9 @@ function useAddDialog(
   const writes = useVariablesWrites(workspaceId);
   const [drafts, setDrafts] = useState<readonly Draft[]>(() => [blankDraft()]);
   const [kind, setKind] = useState<Kind>(KIND.SECRET);
-  // The first line's name, where focus lands as the card opens.
   const firstName = useRef<HTMLInputElement | null>(null);
   const secret = kind === KIND.SECRET;
   const typedNames = drafts.map((draft) => draft.name.trim());
-  // Note that a named line is saved whatever its value, an empty one among them, as a `.env`'s `OPTIONAL=` sets it.
   const filled = drafts.filter((draft) => draft.name.trim() !== "");
 
   const rows: readonly NameValueRow[] = drafts.map((draft, at) => {
@@ -729,7 +643,6 @@ function useAddDialog(
     const saved = problem === undefined ? existing.find((each) => each.name === name) : undefined;
     const savedConfig = saved !== undefined && saved.secret === false;
 
-    // Note that a save as secrets would turn a saved config secret for good, which only Make secret does, behind its question.
     const sealsConfig =
       secret && savedConfig ? `${name} is a config. ${WORDS.SEALS_CONFIG}` : undefined;
 
@@ -781,7 +694,6 @@ function useAddDialog(
 
   const form = useFormDialog(confirm, ready);
 
-  /** A `.env`'s pairs in place of the line it came into, or after the lines typed, the empty ones dropped; nothing where it sets none. */
   const spread = (key: string | undefined, text: string): boolean => {
     const pairs = parseDotenv(text);
 
@@ -848,7 +760,6 @@ function useAddDialog(
       }
     >
       <Stack>
-        {/* Note that the kind is chosen first, since it says whether the values typed under it are masked. */}
         <Stack gap={GAP.TIGHT}>
           <div>
             <ChoiceBar<Kind>
@@ -898,7 +809,6 @@ function useAddDialog(
   return { ask: confirm.ask, dialog };
 }
 
-/** View options: Order by, the order shown checked. */
 function ViewOptions({
   order,
   onOrder,
@@ -938,14 +848,12 @@ function ViewOptions({
   );
 }
 
-/** A variable as the list draws it: who its line names, and the key the filter files it under. */
 interface ShownVariable {
   readonly variable: AppWorkspaceVariable;
   readonly actor: Actor | undefined;
   readonly key: string;
 }
 
-/** The variables searched, filtered, and ordered over their rows, drawn under the members around them. */
 function VariableList({
   workspaceId,
   variables,
@@ -972,7 +880,6 @@ function VariableList({
     if (changer === undefined) return { variable, actor: undefined, key: NOBODY_KEY };
     const actor = personActor(changer, members, readerId, former);
 
-    // Note that everyone who left is filed under one key, which the filter names as former members together.
     const key = actor.kind === ACTOR_KIND.PERSON ? changer.userId : FORMER_PEOPLE_KEY;
 
     return { variable, actor, key };
@@ -1031,13 +938,11 @@ function VariableList({
   );
 }
 
-/** The variables as the section reads them: the list where it holds one, and why its read failed where it did, which may stand beside a list held from before. */
 interface VariablesRead {
   readonly variables: readonly AppWorkspaceVariable[] | undefined;
   readonly failure: { readonly error: unknown; readonly retry: () => void } | undefined;
 }
 
-/** The workspace's variables as the host follows them, kept from the last launch and drawn at once. */
 function useFollowedVariables(workspaceId: string): VariablesRead {
   const read = useHeld(workspaceEnvironmentQuery(workspaceId));
   const { mutate: retry } = useMutation(workspaceEnvironmentRetryMutation());
@@ -1054,13 +959,11 @@ function useFollowedVariables(workspaceId: string): VariablesRead {
   return { variables: read.value, failure: undefined };
 }
 
-/** Variables over one workspace, Add variables on its heading for an owner or admin; followed and drawn at once. */
 export function EnvironmentVariablesSection({
   workspace,
   readerId,
 }: {
   workspace: Workspace;
-  /** The signed-in account, whose own changes read as You. */
   readerId: string | undefined;
 }): React.JSX.Element {
   const manages = managesWorkspace(workspace);

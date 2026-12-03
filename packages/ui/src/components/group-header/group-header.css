@@ -16,7 +16,12 @@
     transition: opacity var(--ui-duration-hover) var(--ui-motion-exit);
   }
 
-  .ui-group-header-head:is(:focus-within, [data-menu-open="true"]) .ui-group-header-actions > *,
+  .ui-group-header-head:is(
+      :is(:where(:root[data-keyboard="true"]) :focus-within),
+      [data-menu-open="true"]
+    )
+    .ui-group-header-actions
+    > *,
   .ui-group-header-actions > .ui-group-header-action[data-state="active"] {
     opacity: 1;
   }

@@ -1,14 +1,3 @@
-/**
- * github-hold-store.ts -- the `GitHubHoldStore` @repo/github is handed, kept in the deployment's `github_rate_hold` table so every instance reads one refusal's hold.
- *
- * The table keys a hold by one string column (`@repo/database/models/github-rate-holds`),
- * so each scope is written as the JSON of its kind and its one distinguishing
- * value: the App and every installation by kind alone, an installation by
- * its id, and a member by its token's digest, never the token. A store that
- * does not answer fails as `GitHubHoldStoreFailure`, which the module reads
- * as no hold, since GitHub is never kept waiting on the database.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   holdGitHubIdentity,
@@ -24,7 +13,6 @@ import {
 } from "@repo/github";
 import { Effect, Layer } from "effect";
 
-/** The row one scope's hold is kept under. */
 function rowKeyOf(scope: GitHubRateScope): string {
   switch (scope.kind) {
     case IDENTITY_KIND.APP:
@@ -39,7 +27,6 @@ function rowKeyOf(scope: GitHubRateScope): string {
 
 const failed = (cause: unknown) => new GitHubHoldStoreFailure({ cause });
 
-/** The holds every instance shares, over the database the layer is built on. */
 export const githubHoldStoreLayer: Layer.Layer<GitHubHoldStore, never, DatabaseServices> =
   Layer.effect(
     GitHubHoldStore,

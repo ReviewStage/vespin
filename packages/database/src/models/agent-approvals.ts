@@ -1,29 +1,3 @@
-/**
- * agent-approvals.ts -- the asks a coding agent's runner held for a member's answer: landed as the runner posts them, settled once, and read by the members who see the agent.
- *
- * The runner's side, an ask landing, its own word of how one was settled,
- * and a turn's end expiring what it left pending, is the service's and
- * reads no account, as the agent's transcript writes read none: it names
- * the agent by its conversation, and lands under the conversation's lock,
- * in the transaction its events are applied in. A member's side reads
- * through the rule a whole agent is read by (`agentVisibleTo`), so an ask of
- * an agent the member does not see, another workspace's among them, reads
- * as none at all; whether the member may answer it, which an agent on its
- * starter's own token or Mac keeps to the starter, is the service's to
- * decide from the agent beside it.
- *
- * An ask is settled once, a compare-and-set on its standing pending, so of
- * two answers racing one lands. A member's answer claims the ask that way
- * before its line is written to the runner, so the runner hears only the
- * answer the row records, and the claim is handed back where the line could
- * not be written (`releaseApprovalClaim`). The one exception is the runner's word of a
- * member's answer, which is what the agent heard: where two members'
- * answers crossed on their way to it, the runner took the first to reach
- * it, so its word stands over whatever answer the row recorded; and where
- * its word lands before the member's own settle, that settle still records
- * the member as who decided, the runner's answer standing.
- */
-
 import { randomUUID } from "node:crypto";
 import {
   type AgentPendingApproval,
@@ -49,7 +23,6 @@ const STATUSES = Object.values(APPROVAL_STATUS);
 
 const SETTLED_BY = Object.values(APPROVAL_SETTLED_BY);
 
-/** One ask as its row keeps it. */
 const ApprovalRowSchema = Schema.Struct({
   id: Schema.String,
   agentId: Schema.String,
@@ -67,7 +40,6 @@ const ApprovalRowSchema = Schema.Struct({
 
 export type AgentApprovalRow = typeof ApprovalRowSchema.Type;
 
-/** An ask as the runner posted it, under the turn that was running: the agent by its conversation, and what the card draws. */
 export interface ApprovalAsked {
   readonly conversationId: string;
   readonly turnId: string;
@@ -78,17 +50,10 @@ export interface ApprovalAsked {
   readonly title: string;
   readonly description: string | null;
   readonly input: AgentPendingApproval["input"];
-  /** The command's first words the harness proposed a rule for, which an Always allow keeps on the member's list; null where it proposed none. */
   readonly commandPrefix: CommandPrefix | null;
   readonly at: Date;
 }
 
-/**
- * An ask as its runner's word settled it: the agent it is of, the member
- * whose answer decided it, none where no one's did, the prefix its harness
- * proposed, and whether this word was the runner's first of it, which a
- * batch posted again is not.
- */
 export interface RunnerSettledAsk {
   readonly agentId: string;
   readonly decidedByUserId: string | null;
@@ -113,7 +78,6 @@ const approvalColumns = {
 
 const IdSchema = Schema.Struct({ id: Schema.String });
 
-/** That the ask still waits on an answer. */
 const pending = isNull(agentApproval.settledAt);
 
 const findAgentOfConversation = SqlSchema.findAll({
@@ -145,7 +109,6 @@ const insertAsked = SqlSchema.findAll({
       db
         .insert(agentApproval)
         .values({ ...asked, status: APPROVAL_STATUS.PENDING, createdAt: at })
-        // A runner posting its batch again lands nothing twice.
         .onConflictDoNothing({ target: [agentApproval.conversationId, agentApproval.requestId] })
         .returning({ id: agentApproval.id }),
     ),
@@ -172,16 +135,13 @@ const settleByRunner = SqlSchema.findAll({
         .set({
           status,
           settledBy,
-          // The first word of it keeps the instant it landed at.
           confirmedAt: sql`coalesce(${agentApproval.confirmedAt}, ${at}::timestamptz)`,
-          // A member's answer already recorded keeps the instant it landed at.
           settledAt: sql`coalesce(${agentApproval.settledAt}, ${at}::timestamptz)`,
         })
         .where(
           and(
             eq(agentApproval.conversationId, conversationId),
             eq(agentApproval.requestId, requestId),
-            // Pending, or settled by a member's answer, which the runner's word of the answer it took stands over.
             or(pending, eq(agentApproval.settledBy, APPROVAL_SETTLED_BY.MEMBER)),
           ),
         )
@@ -257,7 +217,6 @@ const settleByMember = SqlSchema.findAll({
       db
         .update(agentApproval)
         .set({
-          // A row the runner already settled as a member's answer keeps what the runner took.
           status: sql`case when ${pending} then ${status} else ${agentApproval.status} end`,
           settledBy: APPROVAL_SETTLED_BY.MEMBER,
           decidedByUserId: userId,
@@ -267,7 +226,6 @@ const settleByMember = SqlSchema.findAll({
           and(
             eq(agentApproval.id, approvalId),
             eq(agentApproval.agentId, agentId),
-            // Pending, or settled by the runner's word of a member's answer that no member's settle has recorded yet.
             or(
               pending,
               and(
@@ -282,12 +240,10 @@ const settleByMember = SqlSchema.findAll({
     ),
 });
 
-/** That the ask is the member's own claim: settled by their answer, before the runner's word of it. */
 function claimedBy(userId: string) {
   return and(
     eq(agentApproval.settledBy, APPROVAL_SETTLED_BY.MEMBER),
     eq(agentApproval.decidedByUserId, userId),
-    // Note that the runner's word confirms the answer it took, so a claim it confirmed is no longer handed back.
     isNull(agentApproval.confirmedAt),
   );
 }
@@ -349,11 +305,6 @@ const expireClaim = SqlSchema.findAll({
     ),
 });
 
-/**
- * Lands an ask the runner of the agent whose conversation is named posted,
- * pending, under the turn named; answers whether this call landed it, which
- * one posted again, or of a conversation no agent holds, does not.
- */
 export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolean> {
   return Effect.gen(function* () {
     const agents = yield* findAgentOfConversation({ conversationId: asked.conversationId });
@@ -387,14 +338,6 @@ export function recordApprovalAsked(asked: ApprovalAsked): ApprovalEffect<boolea
   });
 }
 
-/**
- * Settles the ask the CLI's id names as its runner said it was: pending, or
- * answered by a member, whose answer the runner's word stands over; one
- * settled any other way stands. Answers the ask as this call wrote it, or
- * none where it wrote nothing. Note that the first word of it stamps its
- * confirmation at this call's instant, which a word posted again keeps, so
- * an instant that is this call's is the first word.
- */
 export function settleApprovalByRunner(settled: {
   readonly conversationId: string;
   readonly requestId: string;
@@ -412,7 +355,6 @@ export function settleApprovalByRunner(settled: {
   );
 }
 
-/** Expires every ask the turn named left pending, as it ends; answers how many. */
 export function expireTurnApprovals(
   conversationId: string,
   turnId: string,
@@ -421,7 +363,6 @@ export function expireTurnApprovals(
   return Effect.map(expireOfTurn({ conversationId, turnId, at }), (expired) => expired.length);
 }
 
-/** The asks of the agent named still waiting, the oldest first, where the member sees the agent; none otherwise. */
 export function listPendingApprovals(
   userId: string,
   agentId: string,
@@ -429,7 +370,6 @@ export function listPendingApprovals(
   return findReached({ userId, agentId, pendingOnly: true });
 }
 
-/** One ask of the agent named, however it stands, where the member sees the agent; none otherwise. */
 export function readApproval(
   userId: string,
   agentId: string,
@@ -440,13 +380,6 @@ export function readApproval(
   );
 }
 
-/**
- * Settles a pending ask of the agent named as the member's answer says,
- * recording them as who decided, where they see the agent, or records them
- * on one the runner settled as a member's answer before this settle landed;
- * answers the ask as it then stands, or none where it no longer waits or
- * they do not see it.
- */
 export function answerApproval(answer: {
   readonly userId: string;
   readonly agentId: string;
@@ -457,13 +390,6 @@ export function answerApproval(answer: {
   return Effect.map(settleByMember(answer), (rows) => Option.fromNullishOr(rows[0]));
 }
 
-/**
- * Hands back a member's claim of an ask whose answer never reached the
- * runner, so long as the runner has not confirmed it: pending again where
- * the runner could not be reached just now, so another answer may take it,
- * or expired where no runner holds the ask at all. Only the member's own claim is touched; answers the ask as it then
- * stands, or none where it is no longer their claim.
- */
 export function releaseApprovalClaim(release: {
   readonly agentId: string;
   readonly approvalId: string;

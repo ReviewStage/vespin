@@ -3,18 +3,6 @@ import { createdAt } from "./_helpers.js";
 import { user } from "./auth.js";
 import { task } from "./task.js";
 
-/**
- * task-follower.ts -- one member following a task, and whether its agents may use that member's machines.
- *
- * A row says the member follows the task: they hear of it, and the task
- * lists them among its followers. `machines` says whether the task's agents
- * may run on that member's own machines; it is the member's to switch, and
- * following again keeps the switch as it stands. No reason for following is
- * kept, so a member who unfollows stops following whatever first made them a
- * follower. Each row leaves with its member or its task, whichever goes
- * first, and one left behind by a member who has since left the workspace
- * reads as nothing, since every read gates on membership.
- */
 export const taskFollower = pgTable(
   "task_follower",
   {
@@ -28,9 +16,7 @@ export const taskFollower = pgTable(
     createdAt: createdAt(),
   },
   (table) => [
-    // A task's followers, read by the task, which leads the key.
     primaryKey({ columns: [table.taskId, table.userId] }),
-    // The tasks a member follows, and their account's delete taking each of those rows.
     index("task_follower_user").on(table.userId),
   ],
 );

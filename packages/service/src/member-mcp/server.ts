@@ -1,26 +1,3 @@
-/**
- * server.ts -- the member MCP server on the MCP SDK: one instance per request, its tools registered from `tools.ts`, each handler the one promise door the tools' effects run through.
- *
- * The SDK's `McpServer` speaks the protocol, 2026-07-28 and the 2025
- * revisions alike, and awaits each tool's handler as a promise, so the
- * effect behind a tool is run here, on the services the request's own
- * fiber handed over with the admitted member provided, never on a runtime of
- * this file's own: the store and the clock a test provides are the ones the
- * tool runs under. This is the one promise door of the server; what would
- * end it is an Effect-native MCP server that serves
- * the 2026-07-28 revision without a session.
- *
- * A tool's result is answered as its JSON text, which is what an agent
- * reads of any tool, and a refusal, a result whose status is `rejected`, as
- * the tool's own error in that same text, so the agent reads why and may
- * call again; a store the tool could not read, or a defect in it, is
- * answered as the tool's own error in fixed words, so the agent reads a
- * failed call as it reads a refused one. Each tool is registered with its
- * annotations, which tell a client whether it only reads. The SDK checks a
- * call's arguments against the tool's input before the handler runs, and
- * answers a mismatch itself.
- */
-
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
@@ -40,38 +17,27 @@ import { ACTION_RESULT_STATUS } from "../core.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
 
-/** The name the server gives itself to a client, and the version it names. */
 const SERVER_INFO = { name: `${PRODUCT_NAME}`, version: "1.0.0" } as const;
 
-/**
- * How the server tells a client to name what its tools answer: by one link
- * rule (`../agents/link-rule.ts`), since a tool answers a thing of ours by
- * its id and name and never writes its mention out, and a member's client
- * works across their workspaces, each by its slug.
- */
 const SERVER_INSTRUCTIONS =
   `Name a thing of ${PRODUCT_NAME}'s as a Markdown link whose words are \`@\` and its name, ` +
   `which ${PRODUCT_NAME} draws as its chip and which opens it anywhere else: ` +
   linkRuleWords(`${LINK_ORIGIN}/<workspace>`) +
   ` The workspace is the slug ${MEMBER_MCP_TOOL.LIST_WORKSPACES} names it by.`;
 
-/** What a tool answers where it could not run: the words say nothing of why, which the log line does. */
 const TOOL_FAILED = "This tool could not run just now; try it again in a moment.";
 
-/** The services a tool's effect needs beyond the admitted member, an agent's sandbox and its browser, and the plugin's workspace writes, which the request's fiber hands over. */
 export type MemberMcpRequestServices = Exclude<
   MemberMcpServices,
   AdmittedMember | AgentSandbox | AgentBrowser | WorkspacePlugin
 >;
 
-/** An agent's sandbox as the edge composes it (`../agents/terminal/agent-sandbox.ts`'s `agentSandboxLayer`), which its ports are listed and shared on, and the browser in it (`../agents/browser/agent-browser.ts`'s `agentBrowserServices`), which a tab is opened in. */
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
   HttpClient.HttpClient | DatabaseServices | Sandbox
 >;
 
-/** A tool's refusal: a result that says it ran nothing, and why. */
 const isRefusal = Schema.is(
   Schema.Struct({ status: Schema.Literal(ACTION_RESULT_STATUS.REJECTED) }),
 );
@@ -87,7 +53,6 @@ const TOOL_FAILED_RESULT: CallToolResult = {
   isError: true,
 };
 
-/** A tool's effect as the SDK awaits it: run on the handed services and the agent's sandbox as the admitted member, its failure or defect logged and answered as the tool's error. */
 async function throughDoor(
   services: Context.Context<MemberMcpRequestServices>,
   agentSandbox: MemberMcpAgentSandbox,
@@ -116,7 +81,6 @@ async function throughDoor(
   return exit.value;
 }
 
-/** The server for one request: every tool of `MEMBER_MCP_TOOLS` but those of a workspace experiment none of the member's workspaces has on, run as the admitted member on the handed services and the agent's sandbox. */
 export function memberMcpServer(
   services: Context.Context<MemberMcpRequestServices>,
   agentSandbox: MemberMcpAgentSandbox,

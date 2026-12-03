@@ -1,10 +1,3 @@
-/**
- * index.ts -- the hosted service's oRPC contract, one key per resource.
- *
- * A subpath door of its own (`@repo/features/contract`), so a bundle that
- * reads the contract resolves no service code behind it.
- */
-
 import { accountContract } from "./account.js";
 import { adminContract } from "./admin.js";
 import { agentBrowserTabsContract } from "./agent-browser-tabs.js";
@@ -67,12 +60,6 @@ export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
 export { RETIRED_TASK_PATHS, TASK_START_STATUS } from "./tasks.js";
 
-/**
- * Every resource's procedures, one line each, in alphabetical order. Note
- * that the type is named rather than inferred, because the inferred one is
- * past the length the compiler will write into this package's declarations,
- * and is an alias, not an interface, so it stays a `RouterContract`.
- */
 export type HostedContract = {
   account: typeof accountContract;
   admin: typeof adminContract;
@@ -121,7 +108,6 @@ export type HostedContract = {
   workspaces: typeof workspacesContract;
 };
 
-/** Every resource's procedures, as `HostedContract` names them. */
 export const hostedContract: HostedContract = {
   account: accountContract,
   admin: adminContract,

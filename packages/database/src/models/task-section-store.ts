@@ -28,23 +28,6 @@ import {
   workspaceReachableBy,
 } from "./workspace-store.js";
 
-/**
- * task-section-store.ts -- the sections an account made in its sidebars and the tasks it keeps in them, read and written for `/api/task-sections`.
- *
- * Every function is an effect over the ambient `SqlClient`, keyed by the
- * account, so no account reads or moves another's sections. A section is
- * read only while the account is a member of its workspace, and an entry
- * only while the account still reaches its task in that same workspace, so
- * a task moved to another workspace leaves its section without a write.
- * An agent, a Manager as the sidebar draws it beside the tasks, is kept in
- * a section the same way, read while the account may see the agent
- * (`agentVisibleTo`) in its section's own workspace.
- * Every write runs under a lock on the account's own row, so two Macs
- * writing at once land one after the other and neither slips past the
- * bound, and answers the whole as it then stands, or nothing where it was
- * refused, with nothing written.
- */
-
 const SectionRowSchema = Schema.Struct({
   id: Schema.String,
   organizationId: Schema.String,
@@ -56,35 +39,25 @@ const SectionRowSchema = Schema.Struct({
 
 type SectionRow = typeof SectionRowSchema.Type;
 
-/** The two kinds of thing an account keeps in a section: a task, and an agent (a Manager as the sidebar draws it). */
 export const SECTION_ENTRY_KIND = { TASK: "task", AGENT: "agent" } as const;
 
 export type SectionEntryKind = (typeof SECTION_ENTRY_KIND)[keyof typeof SECTION_ENTRY_KIND];
 
 const EntryKindSchema = Schema.Literals(Object.values(SECTION_ENTRY_KIND));
 
-/**
- * Where one kind's entries and the things they name live. The two entry
- * tables share every column but the one naming the thing kept, and the two
- * kinds differ only in how an account reaches that thing, so every
- * statement below reads this, never a table of its own.
- */
 interface EntryKindSpec {
   readonly entry: PgTable;
-  /** The entry table's column naming the thing kept, and the key a row is written under for it. */
   readonly subjectId: PgColumn;
   readonly subjectKey: "taskId" | "agentId";
   readonly userId: PgColumn;
   readonly sectionId: PgColumn;
   readonly position: PgColumn;
   readonly addedAt: PgColumn;
-  /** The thing kept, its id, and the workspace it stands in. */
   readonly subject: {
     readonly table: PgTable;
     readonly id: PgColumn;
     readonly organizationId: PgColumn;
   };
-  /** The condition that the account may still see the thing kept. */
   readonly reachable: (userId: string) => SQL;
 }
 
@@ -113,7 +86,6 @@ const ENTRY_KIND_SPEC: Record<SectionEntryKind, EntryKindSpec> = {
   },
 };
 
-/** An entry's row, of either kind: the thing kept, the section it stands in, and where. */
 const EntryRowSchema = Schema.Struct({
   subjectId: Schema.String,
   sectionId: Schema.String,
@@ -149,7 +121,6 @@ const SectionKeySchema = Schema.Struct({ userId: Schema.String, id: Schema.Strin
 
 type Written = typeof TxidRowSchema.Type;
 
-/** The condition that a section is the account's own, in a workspace it is still a member of. */
 export function sectionReadableBy(userId: string): SQL | undefined {
   return and(
     eq(taskSection.userId, userId),
@@ -157,11 +128,6 @@ export function sectionReadableBy(userId: string): SQL | undefined {
   );
 }
 
-/**
- * The condition that an entry of a kind is the account's own, whose thing it
- * still reaches in its section's own workspace. A statement joins the
- * section and the thing kept to the entry table beside it.
- */
 export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | undefined {
   const spec = ENTRY_KIND_SPEC[kind];
 
@@ -172,7 +138,6 @@ export function entryReadableBy(kind: SectionEntryKind, userId: string): SQL | u
   );
 }
 
-/** The account's sections in the workspaces it is a member of. */
 const findSections = SqlSchema.findAll({
   Request: Schema.String,
   Result: SectionRowSchema,
@@ -186,7 +151,6 @@ const findSections = SqlSchema.findAll({
     ),
 });
 
-/** The account's entries of a kind whose thing it still reaches in its section's own workspace. */
 const findEntries = SqlSchema.findAll({
   Request: Schema.Struct({ kind: EntryKindSchema, userId: Schema.String }),
   Result: EntryRowSchema,
@@ -205,7 +169,6 @@ const findEntries = SqlSchema.findAll({
   },
 });
 
-/** One of the account's own sections in a workspace it is a member of; nothing for any other id. */
 const findSection = SqlSchema.findOneOption({
   Request: SectionKeySchema,
   Result: SectionRowSchema,
@@ -225,7 +188,6 @@ const findSection = SqlSchema.findOneOption({
     ),
 });
 
-/** How many of the account's entries stand in one of its sections. */
 const countEntriesIn = SqlSchema.findAll({
   Request: SectionKeySchema,
   Result: Schema.Struct({ held: Schema.Number }),
@@ -238,7 +200,6 @@ const countEntriesIn = SqlSchema.findAll({
     ),
 });
 
-/** How many sections the account keeps, in every workspace. */
 const countSections = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ held: Schema.Number }),
@@ -248,7 +209,6 @@ const countSections = SqlSchema.findAll({
     ),
 });
 
-/** The account's row, held for the transaction, which is what serializes one account's writes; nothing for an account gone. */
 const lockAccount = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ id: Schema.String }),
@@ -258,7 +218,6 @@ const lockAccount = SqlSchema.findOneOption({
     ),
 });
 
-/** The thing of a kind under this id, where the account may see it in the workspace given; nothing otherwise. */
 const findSubjectIn = SqlSchema.findOneOption({
   Request: Schema.Struct({ ...EntryKeySchema.fields, organizationId: Schema.String }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -281,7 +240,6 @@ const findSubjectIn = SqlSchema.findOneOption({
   },
 });
 
-/** The account's entry for a thing of a kind, whichever section it names. */
 const findEntry = SqlSchema.findOneOption({
   Request: EntryKeySchema,
   Result: EntryRowSchema,
@@ -325,7 +283,6 @@ const insertSection = SqlSchema.findAll({
     ),
 });
 
-/** A section given a new title and icon; no row where it already had them. */
 const editSection = SqlSchema.findAll({
   Request: Schema.Struct({
     ...SectionKeySchema.fields,
@@ -352,7 +309,6 @@ const editSection = SqlSchema.findAll({
     ),
 });
 
-/** A section stood at a new place among the others; no row where it already stood there. */
 const moveSection = SqlSchema.findAll({
   Request: Schema.Struct({ ...SectionKeySchema.fields, position: Schema.String }),
   Result: TxidRowSchema,
@@ -384,7 +340,6 @@ const deleteSection = SqlSchema.findAll({
     ),
 });
 
-/** The thing of a kind in a section from now, at the place given or by its instant; an entry standing elsewhere moves here. */
 const putEntry = SqlSchema.findAll({
   Request: Schema.Struct({
     ...EntryKeySchema.fields,
@@ -409,7 +364,6 @@ const putEntry = SqlSchema.findAll({
   },
 });
 
-/** The entry given a new place in the section it already stands in, its instant kept; no row where it already stood there. */
 const placeEntry = SqlSchema.findAll({
   Request: Schema.Struct({ ...EntryKeySchema.fields, position: Schema.String }),
   Result: TxidRowSchema,
@@ -447,20 +401,16 @@ const deleteEntry = SqlSchema.findAll({
   },
 });
 
-/** What one write did: refused, with nothing written, or done, in the transaction it changed rows in, none where it changed none. */
 type Applied = Option.Option<string | undefined>;
 
-/** A write done, in the transaction its statement's rows name. */
 function done(rows: readonly Written[]): Applied {
   return Option.some(rows[0]?.txid);
 }
 
 const REFUSED: Applied = Option.none();
 
-/** A write done that changed no row. */
 const UNCHANGED: Applied = Option.some(undefined);
 
-/** A section's row as the wire reads it: an icon and a place only where they stand. */
 function sectionOf(row: SectionRow): TaskSection {
   return {
     id: row.id,
@@ -472,7 +422,6 @@ function sectionOf(row: SectionRow): TaskSection {
   };
 }
 
-/** An entry's row as the wire reads it, without the key naming the thing kept. */
 function entryFieldsOf(row: EntryRow) {
   return {
     sectionId: row.sectionId,
@@ -481,17 +430,14 @@ function entryFieldsOf(row: EntryRow) {
   };
 }
 
-/** A task entry's row as the wire reads it. */
 function entryOf(row: EntryRow): TaskSectionEntry {
   return { taskId: row.subjectId, ...entryFieldsOf(row) };
 }
 
-/** An agent entry's row as the wire reads it. */
 function agentEntryOf(row: EntryRow): AgentSectionEntry {
   return { agentId: row.subjectId, ...entryFieldsOf(row) };
 }
 
-/** The account's sections, oldest made first, and the tasks and agents it keeps in them. */
 export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> {
   return Effect.gen(function* () {
     const sections = yield* findSections(userId);
@@ -506,7 +452,6 @@ export function listTaskSections(userId: string): TaskStoreEffect<TaskSections> 
   });
 }
 
-/** Makes a section, in a workspace the account is a member of and under the bound; one made under this id already is made again as nothing. */
 function createSection(
   userId: string,
   write: Extract<TaskSectionWrite, { kind: typeof TASK_SECTION_WRITE.CREATE }>,
@@ -529,17 +474,10 @@ function createSection(
       now,
     });
 
-    // Note that an id another account's section holds is written as nothing, so it is read back rather than trusted.
     return Option.isSome(yield* findSection({ userId, id: write.id })) ? done(written) : REFUSED;
   });
 }
 
-/**
- * Puts a task or an agent in one of the account's sections, at the place
- * given, or in none; nothing where the section is not the account's or the
- * thing is not one it may see in the section's workspace. One already in the
- * section keeps the instant it was put there and only moves.
- */
 function placeEntryOf(
   kind: SectionEntryKind,
   userId: string,
@@ -571,19 +509,12 @@ function placeEntryOf(
   });
 }
 
-/** A section a delete took away, how many of the account's tasks went back under Tasks with it, and the transaction it went in. */
 export interface DeletedTaskSection {
   readonly section: TaskSection;
   readonly returnedTasks: number;
   readonly txid: string | undefined;
 }
 
-/**
- * Every delete of a section, the sidebar's and an agent's alike: the
- * account's section read, held to the workspace where one is given, its
- * entries counted, and the section deleted, under the caller's lock.
- * Nothing where the account keeps no such section there, with nothing written.
- */
 function sectionTaken(
   userId: string,
   id: string,
@@ -609,7 +540,6 @@ function sectionTaken(
   });
 }
 
-/** Runs one write; none where it was refused. */
 function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Applied> {
   switch (write.kind) {
     case TASK_SECTION_WRITE.CREATE:
@@ -629,7 +559,6 @@ function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Ap
         return done(yield* moveSection({ userId, id: write.id, position: write.position }));
       });
     case TASK_SECTION_WRITE.DELETE:
-      // Deleting a section already gone moves nothing, so it is no refusal.
       return Effect.map(sectionTaken(userId, write.id), (taken) =>
         Option.isNone(taken) ? UNCHANGED : Option.some(taken.value.txid),
       );
@@ -652,13 +581,6 @@ function applyWrite(userId: string, write: TaskSectionWrite): TaskStoreEffect<Ap
   }
 }
 
-/**
- * Runs one write of the account's sections and answers them all as they
- * then stand, with the transaction the write changed rows in; nothing where
- * the write was refused, or the account is gone, with nothing written. A
- * write that changed no row, such as a section given the title it had,
- * answers no transaction, so a follower has nothing to wait for.
- */
 export function writeTaskSections(
   userId: string,
   write: TaskSectionWrite,
@@ -679,13 +601,6 @@ export function writeTaskSections(
   );
 }
 
-/**
- * Deletes one of the account's sections of the workspace given, under the
- * same lock every write takes, as the sidebar's delete does
- * (`sectionTaken`), and answers what it took away as it read it there.
- * Nothing where the account keeps no such section in that workspace, the
- * account is gone, or another write deleted it first, with nothing written.
- */
 export function deleteTaskSectionIn(
   userId: string,
   workspaceId: string,

@@ -1,16 +1,10 @@
-/**
- * share-page-fixture.ts -- the share page's scratch data, which a launch opens the page on (`-sharePage true`) so a flow shoots it: a workspace's places, and a shared link and screenshot, all synthetic.
- */
-
 import { SHARE_DESTINATION_KIND, type ShareDestinations } from "@repo/features/ios-share-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 
-/** When the fixture's places last moved, counted back from a fixed instant so the shots never move. */
 const AT = 1_764_300_000_000;
 
-/** A workspace's places, newest moved first within each kind. */
 export const FIXTURE_DESTINATIONS: ShareDestinations = {
   workspaceId: "workspace-stage",
   rows: [
@@ -86,11 +80,9 @@ export const FIXTURE_DESTINATIONS: ShareDestinations = {
   ],
 };
 
-/** What was shared, as the field lays it in: a line typed, a page's link, and a screenshot's marker. */
 export const FIXTURE_SHARED_WORDS =
   "Can we adopt this? [@Swift concurrency migration guide](https://www.swift.org/migration/documentation/migrationguide/) [Picture 1] ";
 
-/** The shared screenshot, a synthetic picture. */
 export const FIXTURE_SHARED_PICTURES = [
   {
     id: "shared-1",

@@ -46,40 +46,8 @@ import { rowWrite } from "./row-write.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { SwitchRow } from "./switch-row.js";
 
-/**
- * experimental-page.tsx -- Settings › Experimental: the features not yet finished, in two groups that each say whom a switch reaches and who may flip it, or the empty state between them.
- *
- * Each group lists its experiments alphabetically by name, sorted here so
- * the page never depends on the order the registry keeps.
- *
- * The first group is the workspace Settings shows: the experiments its
- * owners and admins choose for every member and agent in it (Dean,
- * 2026-11-06). Each row says, under what the experiment
- * brings, who last turned it on or off and when, the person as their chip;
- * the switch says whether it is on, so no word or dot says it again. A
- * member who is no owner or admin sees the same switches locked, the reason
- * their tooltip and nothing more. Every flip asks first, in a dialog saying
- * what changes for everyone in the workspace and that nothing is deleted
- * (`CONFIRM_LOSS.AFFECTS_OTHERS`), since it reaches every member; the
- * choice is drawn as the act is sent (`ACT_KIND.WORKSPACE_EXPERIMENT_SET`)
- * and stands once the workspace's live row agrees.
- *
- * The second group is the account's own experiments, which change the app
- * only for the reader, in every workspace: a row's
- * switch writes the account's choice at once, as every Settings switch
- * writes, and a write the service refused puts it back and is said in a
- * toast.
- *
- * Each row's Send feedback opens the window's feedback dialog about that
- * experiment. With none standing, the page draws the empty state the empty
- * Inbox draws, so a link or a search result that lands here never lands on
- * nothing.
- */
-
-/** Why a signed-out page holds no switches: experiments are a workspace's or an account's. */
 const SIGN_IN_NOTE = SIGNED_OUT_WORDS;
 
-/** The question a flip of `entry` to `on` asks for everyone in `workspace`, as the dialog asks it. */
 function flipQuestion(
   entry: WorkspaceExperimentEntry,
   on: boolean,
@@ -94,10 +62,8 @@ function flipQuestion(
   };
 }
 
-/** An act the host answered without refusing it. */
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
-/** One experiment's detail: what turning it on brings, and the way to say how it went. */
 function ExperimentDetail({ entry }: { entry: ExperimentEntry }): React.JSX.Element {
   const openFeedback = useOpenFeedback();
 
@@ -111,7 +77,6 @@ function ExperimentDetail({ entry }: { entry: ExperimentEntry }): React.JSX.Elem
   );
 }
 
-/** Who last turned a workspace experiment on or off, as their chip, and the day; their words alone where that account is gone. */
 function ChangedLine({ choice }: { choice: WorkspaceExperimentChoice }): React.JSX.Element {
   const now = useMinute();
   const { changedBy } = choice;
@@ -135,10 +100,6 @@ function ChangedLine({ choice }: { choice: WorkspaceExperimentChoice }): React.J
   );
 }
 
-/**
- * One workspace experiment's row: its switch, locked for a member who is no
- * owner or admin, what it brings, and who last changed it; a flip asks first.
- */
 function WorkspaceExperimentRow({
   entry,
   workspace,
@@ -149,7 +110,6 @@ function WorkspaceExperimentRow({
   const choice = workspace.experiments?.find((each) => each.experiment === entry.key);
   const on = choice?.on === true;
   const admin = workspace.role !== WORKSPACE_ROLE.MEMBER;
-  // The state a flip asked for, which its question names until another flip asks again.
   const [asked, setAsked] = useState<boolean | undefined>(undefined);
   const mutation = useMutation(actMutation(ACT_KIND.WORKSPACE_EXPERIMENT_SET));
 
@@ -198,7 +158,6 @@ function WorkspaceExperimentRow({
   );
 }
 
-/** One of the account's own experiments: its switch, written at once, and what it brings. */
 function AccountExperimentRow({
   entry,
   on,
@@ -224,7 +183,6 @@ function AccountExperimentRow({
   );
 }
 
-/** The page: the workspace's experiments and the account's own, each in its group, or the empty state while none stands; a note while signed out. */
 export function ExperimentalPage({
   entries,
   experiments,
@@ -232,14 +190,10 @@ export function ExperimentalPage({
   workspace,
   readerId,
 }: {
-  /** The experiments standing, in any order: `EXPERIMENTS`, which each group lists alphabetically by name. */
   entries: readonly ExperimentEntry[];
-  /** The account's own choices, as the settings carry them. */
   experiments: ExperimentChoices;
   signedIn: boolean;
-  /** The workspace Settings shows, whose experiments the first group holds; none while none is read. */
   workspace: Workspace | undefined;
-  /** The reader's account, whose own change is named as theirs. */
   readerId: string | undefined;
 }): React.JSX.Element {
   if (!signedIn) {

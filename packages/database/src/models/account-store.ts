@@ -44,55 +44,20 @@ import { user } from "../schemas/auth.js";
 import { accountPreference } from "../schemas/preferences.js";
 import { InstantColumnSchema } from "./columns.js";
 
-/**
- * What the account group reads and writes of an account: the cross-device
- * snapshot behind `/api/account/preferences`, which is the
- * settings preferences, the coding agents' default model, effort, and
- * context window, the model the account's Generate chapters runs on, and
- * the experiments the account turned on. Every function here is an effect over the ambient `SqlClient`
- * and names no database of its own; `account-seams.ts` beside it runs them
- * at the web edge and is the only file of the two that reaches the auth
- * session.
- */
-
-/** One account's stored snapshot: the preferences every device shares, the coding agents' default, and when the preferences were last written. */
 export interface AccountPreferencesRow {
-  /** The settings every device shares, the link choice among them where the account made one. */
   preferences: AccountPreferences;
-  /** What a click on Start runs on; none until the account chooses, which the service answers with the fallback its credentials pay for. */
   agent: ModelChoice | undefined;
-  /** What a Generate chapters the account presses runs on; Haiku until the account chooses, and for a stored value no build lists any more. */
   chaptersModel: ChaptersPick;
-  /** Each experiment the account turned on or back off; one it never chose is absent, and off. */
   experiments: ExperimentChoices;
-  /**
-   * When the preferences part was last written; none on a row only a
-   * coding-agent choice opened. The desktop reads its presence as a snapshot
-   * to apply over its own settings, so it stands for the preferences alone.
-   */
   updatedAt: Date | undefined;
 }
 
-/** One account's snapshot as a write left it, with the transaction the write committed in, which a reader holding the row waits for. */
 export interface AccountPreferencesWritten extends AccountPreferencesRow {
   readonly txid: string;
 }
 
-/** Each of the diff display's choices a write carries, as its setting stores it. */
 type DiffDisplayWrite = { [Field in DiffDisplayField]?: NonNullable<AccountPreferences[Field]> };
 
-/**
- * What a write carries: each part present replaces what stood, and a part
- * left out stands as it was, so the desktop's settings sync and Settings'
- * default model each write their own part without reading the other first.
- * The experiments part is the one patch: its keys are merged over what
- * stood, so a Mac that knows fewer experiments never erases another's.
- * `preferences` is the shared part; the link choice, the pull request choice, Enter's choice, the
- * commit author, a new agent's permission mode, setup finished, the setup place, when and which sound plays,
- * whether a notification is posted, the survey's answers, and the intros
- * seen are parts of their own, which a build that predates them never sends, as is each of the
- * diff display's choices.
- */
 export interface AccountPreferencesWrite extends DiffDisplayWrite {
   preferences?: AccountPreferences;
   linkOpen?: LinkOpen;
@@ -108,7 +73,6 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   voice?: LiveVoice;
   turnNotifications?: boolean;
   onboardingSurvey?: string;
-  /** The intros the write dismisses, as the JSON list of their ids, stored as their union with what stood. */
   introsSeen?: string;
   githubWakesOff?: string;
   newAgentServersOff?: string;
@@ -118,10 +82,8 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   experiments?: ExperimentChoices;
 }
 
-/** What an account seam answers: an effect over the ambient client, composed into the request that made it. */
 export type AccountSeamEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
-/** The diff display's columns, by the setting each stores. */
 const DIFF_DISPLAY_COLUMNS = {
   lineNumbers: accountPreference.lineNumbers,
   wordWrap: accountPreference.wordWrap,
@@ -136,7 +98,6 @@ const DIFF_DISPLAY_COLUMNS = {
   diffMinimizeComments: accountPreference.diffMinimizeComments,
 } as const satisfies { readonly [Field in DiffDisplayField]: AnyPgColumn };
 
-/** The columns every read and the write's `returning` project, so a row decodes one way whatever wrote it. */
 const PREFERENCE_COLUMNS = {
   linkOpen: accountPreference.linkOpen,
   pullRequestOpen: accountPreference.pullRequestOpen,
@@ -203,20 +164,13 @@ const PreferenceRowSchema = Schema.Struct({
 
 type PreferenceRow = typeof PreferenceRowSchema.Type;
 
-/** The diff display's choices a row holds, leaving out each it holds none for; each setting's guard reads it the rest of the way. */
 function diffDisplayOf(row: PreferenceRow): Partial<Record<DiffDisplayField, string | boolean>> {
   return Object.fromEntries(
     DIFF_DISPLAY_FIELDS.flatMap((field) => (row[field] === null ? [] : [[field, row[field]]])),
   );
 }
 
-/**
- * The row as the group answers it, its coding-agent default read as the
- * account's live read reads it (`storedAgentChoice`), so the two never
- * disagree.
- */
 function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
-  // Note that the list is read back as `@repo/settings` writes it, since the database spells its JSON with spaces.
   const introsSeen = introsSeenUnion(row.introsSeen ?? undefined, undefined);
 
   return {
@@ -244,9 +198,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...diffDisplayOf(row),
       }) ?? {},
     agent: storedAgentChoice(row),
-    // Note that a stored model no build lists any more reads as Haiku, as a row never written does.
     chaptersModel: chaptersModelFrom(row.chaptersModel),
-    // Note that a stored key no build lists any more reads as nothing, because the experiment it named graduated or went.
     experiments: experimentChoicesFrom(row.experiments ?? undefined) ?? NO_EXPERIMENTS,
     updatedAt: row.updatedAt ?? undefined,
   };
@@ -265,7 +217,6 @@ const findPreference = SqlSchema.findOneOption({
     ),
 });
 
-/** One account's stored snapshot, or nothing for an account that has stored none. */
 export function readAccountPreferences(
   userId: string,
 ): Effect.Effect<AccountPreferencesRow | undefined, StoreFailure, DatabaseServices> {
@@ -275,14 +226,6 @@ export function readAccountPreferences(
   );
 }
 
-/**
- * Whether the account has turned the experiment on: what a server-side gate
- * of an account's own experiment asks before it offers the feature to the
- * account. An account that stored no snapshot, or never chose the
- * experiment, reads as off. A workspace experiment is never read here, but
- * for the workspace the work is in (`workspaceExperimentOn`), which is why
- * this takes an `AccountExperiment` alone.
- */
 export function accountExperimentOn(
   userId: string,
   experiment: AccountExperiment,
@@ -293,7 +236,6 @@ export function accountExperimentOn(
   );
 }
 
-/** Whose API key the account's chapters run on first where it saved both: the provider of the model it last picked, Anthropic's where it picked none. */
 export function accountChaptersProvider(
   userId: string,
 ): Effect.Effect<ModelApiProvider, StoreFailure, DatabaseServices> {
@@ -318,20 +260,11 @@ const findAccess = SqlSchema.findOneOption({
     ),
 });
 
-/** What the account's own `user` row says it may open, and who may open it as them. */
 export interface AccountAccessRow {
-  /** The role as Better Auth keeps it; what a role means is the service's (`admin-access.ts`). */
   readonly role: string | undefined;
-  /** When the member's grant of support access runs out, as it was last written, whether or not that is past. */
   readonly supportAccessUntil: Date | undefined;
 }
 
-/**
- * The role and the grant of support access stored on the account's own
- * `user` row, as Better Auth keeps them, each nothing where the row holds
- * none, and both nothing where there is no such account. Read for the one
- * account named and no other.
- */
 export function readAccountAccess(
   userId: string,
 ): Effect.Effect<AccountAccessRow, StoreFailure, DatabaseServices> {
@@ -355,7 +288,6 @@ const findCreatedAt = SqlSchema.findOneOption({
     ),
 });
 
-/** When the account was made, read off its own `user` row; nothing where there is no such account. */
 export function readAccountCreatedAt(
   userId: string,
 ): Effect.Effect<Date | undefined, StoreFailure, DatabaseServices> {
@@ -377,7 +309,6 @@ const findCredit = SqlSchema.findOneOption({
     ),
 });
 
-/** The name and address on the account's own `user` row, which a note it sends the founders is signed with; nothing where there is no such account. */
 export function readAccountCredit(
   userId: string,
 ): Effect.Effect<{ name: string; email: string } | undefined, StoreFailure, DatabaseServices> {
@@ -423,13 +354,11 @@ const PreferenceWriteSchema = Schema.Struct({
   ),
   chaptersModel: Schema.optionalKey(Schema.Literals(CHAPTERS_PICK_LIST)),
   experiments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
-  /** The instant the shared preferences part was written, where the write carries it. */
   updatedAt: Schema.optionalKey(Schema.Date),
 });
 
 type PreferenceWrite = typeof PreferenceWriteSchema.Type;
 
-/** The columns a write replaces: each part the write carries, the instant with the shared preferences part alone. */
 function writtenColumns(write: PreferenceWrite) {
   const { userId: _userId, agent, ...parts } = write;
 
@@ -445,29 +374,16 @@ function writtenColumns(write: PreferenceWrite) {
   };
 }
 
-/**
- * The intros a row holds once `written` is added to them: each id of either
- * list once, in order, as the JSON list `@repo/settings` stores. Note that it
- * is worked out in the update itself, so two devices dismissing two cards at
- * once lose neither.
- */
 function introsSeenUnionSql(written: string) {
   return sql`(select jsonb_agg(id order by id)::text from (select jsonb_array_elements_text(coalesce(${accountPreference.introsSeen}, '[]')::jsonb) as id union select jsonb_array_elements_text(${written}::jsonb)) as ids)`;
 }
 
-/**
- * Note that the conflicting update sets the values the insert carried rather
- * than reading them back out of `excluded`, because a single-row insert's
- * `excluded` row is exactly those values; a part the write leaves out is
- * not among them, so the column it stands in keeps what it held.
- */
 const upsertPreference = SqlSchema.findOne({
   Request: PreferenceWriteSchema,
   Result: Schema.Struct({ ...PreferenceRowSchema.fields, txid: Schema.String }),
   execute: (write) => {
     const columns = writtenColumns(write);
 
-    // The experiments are merged rather than replaced, the patch's keys over what stood, and the intros seen are the union of both lists.
     const merged = {
       ...columns,
       ...(write.experiments === undefined
@@ -490,13 +406,6 @@ const upsertPreference = SqlSchema.findOne({
   },
 });
 
-/**
- * Writes each part the write carries over what stood — the preferences
- * whole, the coding-agent default whole, the chapters model, the experiments key by key — and answers the snapshot as it
- * now stands, with the transaction it committed in. The instant moves with the shared preferences part alone,
- * so a coding-agent choice, a chapters model, or a link choice never reads to a Mac as a
- * settings snapshot it has to take.
- */
 export function writeAccountPreferences(
   userId: string,
   write: AccountPreferencesWrite,
@@ -504,7 +413,6 @@ export function writeAccountPreferences(
   return Effect.gen(function* () {
     const updatedAt = yield* DateTime.nowAsDate;
 
-    // Note that the shared part holds no preference since the voice went, so its write moves the instant alone.
     const { preferences, ...parts } = write;
 
     const stored: PreferenceWrite = {
@@ -514,7 +422,6 @@ export function writeAccountPreferences(
     };
 
     const row = yield* upsertPreference(stored).pipe(
-      // An upsert that returned no row is the database breaking its own contract, not an outcome.
       Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
     );
 

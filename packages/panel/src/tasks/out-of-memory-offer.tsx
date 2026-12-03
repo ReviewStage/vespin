@@ -1,19 +1,3 @@
-/**
- * out-of-memory-offer.tsx -- a command the kernel killed for want of memory, as its call offers the members who manage its workspace a larger sandbox, on the card a failed call's remedy stands on.
- *
- * The call's own answer already ends in the line saying it was killed and
- * how much memory the sandbox had, which every reader sees. Under it, an
- * owner or admin of the agent's workspace is offered the next size up, one
- * press away (`useChooseSandboxSize`), and nothing past the largest; once
- * the workspace opens its sandboxes larger than the command ran with, the
- * card says the size it moved to. Anyone else sees the
- * answer's line alone. What the offer is comes from `outOfMemoryOffer`, over
- * the workspace's size as the service answers it (`sandboxSizeQuery`). It
- * is drawn as a refused machine call's card is (`machine-refusal-card.tsx`):
- * `Banner`'s card in the danger tone, what failed on its first line, what
- * stands on the next, and the remedy as its action.
- */
-
 import type { OutOfMemory } from "@repo/features/out-of-memory-wire";
 import {
   OUT_OF_MEMORY_OFFER,
@@ -30,20 +14,17 @@ import { sandboxSizeQuery, useChooseSandboxSize } from "../workspace-sandbox-siz
 import { useMentionDoors } from "./task-mentions.js";
 import { useWordsWorkspace } from "./use-link-standing.js";
 
-/** What the card says, as it says it. */
 const OUT_OF_MEMORY_WORDS = {
   KILLED: "The sandbox ran out of memory.",
   USING: "Using…",
 } as const;
 
-/** What the card says under its first line: the size the workspace now opens with, or the size it stands at. */
 function captionOf(offer: ReturnType<typeof outOfMemoryOffer>, standingGb: number): string {
   return offer.kind === OUT_OF_MEMORY_OFFER.RAISED
     ? `This workspace now uses ${offer.memoryGb} GB.`
     : `This workspace's sandboxes have ${standingGb} GB.`;
 }
 
-/** The card under a call killed out of memory: the offer of the next size up to the members who manage the agent's workspace, and nothing to anyone else. */
 export function OutOfMemoryOffer({ outOfMemory }: { outOfMemory: OutOfMemory }): ReactNode {
   const doors = useMentionDoors();
 

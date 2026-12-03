@@ -1,17 +1,3 @@
-/**
- * workspace-sandbox-size.ts -- a workspace's cloud sandbox size (`workspace-sandbox-size-wire.ts`), as procedures: read it, choose it.
- *
- * Every output is the size as it then stands, its wire schema flipped. A
- * body refuses a key it does not name (`exactInput`), and a size that is
- * none of those a workspace may choose is an invalid request; the read's
- * query refuses nothing it does not name.
- *
- * Each declares the refusals its handler answers
- * (`packages/service/src/workspace-sandbox-size/`): a workspace the account
- * is not a member of is not found, and a choice by a member who is no owner
- * or admin is not permitted.
- */
-
 import { openapi } from "@orpc/openapi";
 import { HTTP_METHOD } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
@@ -25,7 +11,6 @@ import {
 } from "../workspace-sandbox-size-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
-/** A choice carries a workspace id and a size. */
 const PUT_BODY_BYTES = 2_048;
 
 const workspaceSandboxSizeQuerySchema = EffectSchema.Struct({

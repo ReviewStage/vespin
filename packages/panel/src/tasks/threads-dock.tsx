@@ -7,30 +7,12 @@ import type { ReactNode } from "react";
 import { WaitingCount } from "../desktop/task-row-parts.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 
-/**
- * threads-dock.tsx -- the line docked over an agent's box while it has posted threads: what waits on the developer, or, quiet, how many there are.
- *
- * The agent's transcript points to its threads rather than drawing them:
- * one row, as the pull request's dock is one, says Inbox and at its end how
- * many wait, in the figure the sidebar's Inbox row, a task's row, and an
- * agent's tab draw (`WaitingCount`); the titles are the threads' own to say.
- * Pressing it opens the agent's threads on the next waiting, the oldest
- * posted, in its card on that thread (`agent-threads.tsx`), or, on a phone, the
- * Inbox narrowed to the task on it. Once none waits it stays, quiet, as the
- * one way into them from the card: muted, counting every thread the agent
- * posted, and opening on the latest changed.
- */
-
-/** The threads an agent posted, those that wait on the developer apart, and the door to one of them. */
 export interface AgentThreads {
-  /** Those that wait on the developer, the oldest posted first. */
   readonly waiting: readonly InboxItem[];
-  /** Every thread the agent posted, waiting or not, the latest changed first. */
   readonly posted: readonly InboxItem[];
   readonly onOpen: (item: InboxItem) => void;
 }
 
-/** The agent's threads as one row over its box: what waits, else quiet, how many; nothing while it posted none. */
 export function ThreadsDock({ threads }: { threads: AgentThreads | undefined }): ReactNode {
   const next = threads?.waiting[0];
   const latest = threads?.posted[0];

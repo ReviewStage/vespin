@@ -1,18 +1,3 @@
-/**
- * pull-requests-app.ts -- what a pull request read by its repository and number serves as bytes rather than JSON: an image its overview names.
- *
- * `GET /api/pull-requests/github-image?workspaceId=&repository=&src=` reads
- * one image GitHub's rendering of a pull request of the repository names,
- * by the address it spelled (`src`), for a member of the workspace whose
- * installation reaches the repository, on a token minted for it as every
- * read by the repository and number is (`repository-pull-request.ts`), and
- * as an agent's tab reads one through the agent (`agents/agents-app.ts`).
- * Everything else about such a pull request answers through the hosted oRPC
- * router (`repository-pull-request-procedures.ts`). The bearer is resolved
- * before any row is touched, and a workspace the account is not a member of
- * answers exactly as an image GitHub holds none of.
- */
-
 import type { DatabaseServices } from "@repo/database/core/query";
 import { githubImageOf } from "@repo/features/github-image";
 import {
@@ -41,17 +26,14 @@ import { type GitHubApp, markRefusedToken } from "./github-app.js";
 import { githubImage } from "./github-images.js";
 import { reachedRepository } from "./repository-pull-request.js";
 
-/** GET reads one image a pull request's overview names, by its repository and the address in the `src` query. */
 const GITHUB_IMAGE_PATH = "/api/pull-requests/github-image";
 
-/** The query the image's address is named under, beside the repository's place. */
 const SRC_QUERY = "src";
 
 export interface PullRequestsAppSeams {
   resolveUserId: UserIdResolver;
 }
 
-/** What the route may require of the function that stands it. */
 export type PullRequestsAppServices = DatabaseServices | GitHubApp | HttpClient.HttpClient;
 
 type PullRequestsServices =
@@ -59,7 +41,6 @@ type PullRequestsServices =
   | HttpServerRequest.HttpServerRequest
   | Scope.Scope;
 
-/** The one value the query named under `name` as `read` reads it; invalid where it names none, several, or one off its shape. */
 const queried = <A>(
   query: URLSearchParams,
   name: string,
@@ -73,16 +54,6 @@ const queried = <A>(
     : Effect.succeed(asked.success);
 };
 
-/**
- * GET reads one image a pull request of the repository names, as an
- * agent's tab reads one: an upload re-signed on a token minted for the
- * repository, a file of that repository read through its contents on the
- * same token, or a public image on GitHub's image proxy
- * (`github-images.ts`); refused as invalid for a query of no shape or an
- * address that is none of them, not found for a workspace the account is
- * not a member of or where GitHub answers no image the window draws, and
- * out of reach where the workspace no longer reaches the repository.
- */
 const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/pullRequestGitHubImageEndpoint")(
   function* (
     seams: PullRequestsAppSeams,
@@ -131,7 +102,6 @@ const githubImageEndpoint = /* @__PURE__ */ Effect.fn("web/pullRequestGitHubImag
   },
 );
 
-/** The group: the image's bytes, and the hosted vocabulary's own refusal for any other path. */
 export function pullRequestsApp(seams: PullRequestsAppSeams): WebRoutes<PullRequestsAppServices> {
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, GITHUB_IMAGE_PATH, hostedRefusing(githubImageEndpoint(seams))),

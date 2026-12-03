@@ -9,16 +9,6 @@ app_require_macos
 app_require_node
 app_ensure_dependencies
 
-# Running this script means "launch the build I just made", so an already-running
-# instance is replaced rather than left in place. `--keep-running` opts out: the
-# new launch then quits on startup and only re-asserts the running panel.
-# `--preview` points the build at this branch's Vercel Preview instead of
-# production, so a web change is tried against the Mac before it merges; an
-# address after it (`--preview https://…`) skips the lookup. `--instance
-# <name>` launches a named development instance beside the plain one, with
-# its own profile, replacing only its own earlier run; a `--preview` run is
-# one without asking, named for its Preview (`app_preview_instance`). Every
-# other argument is forwarded to Electron.
 replace_running_app=true
 use_preview=false
 preview_address=
@@ -56,11 +46,6 @@ while ((remaining_arguments-- > 0)); do
     set -- "$@" "$argument"
 done
 
-# The preview stands in for production through the one development override
-# the build honors (`APP_ACCOUNT_BASE_URL`, apps/desktop/src/main/bootstrap.ts),
-# which a packaged build ignores. The preview's
-# Neon branch is its own database, so the account there starts empty, and no
-# cron tick runs on a preview.
 if [[ $use_preview == true ]]; then
     if [[ -z $preview_address ]]; then
         app_require_command gh
@@ -79,9 +64,6 @@ if [[ $use_preview == true ]]; then
     printf 'preview: launching against %s\n' "$preview_address" >&2
 fi
 
-# The instance travels to the app in the environment, which only an unpackaged
-# run reads (apps/desktop/src/main/bootstrap.ts); a plain launch clears one
-# inherited from the shell, so it is always the plain instance.
 if [[ -n $instance ]]; then
     export APP_INSTANCE=$instance
     printf 'instance: launching as "%s", beside the plain Vespin Dev\n' "$(app_instance_app_name "$instance")" >&2
@@ -93,7 +75,5 @@ if [[ $replace_running_app == true ]]; then
     app_stop_running_app "$instance"
 fi
 
-# Live sessions are the default. Pass `--fixture smoke` for deterministic data;
-# the app honors it on its own, so nothing needs injecting here.
 cd "$APP_REPO_ROOT"
 exec pnpm start -- "$@"
