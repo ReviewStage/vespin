@@ -799,8 +799,10 @@ export function repositoryPullRequestParts(
     ) =>
       Effect.suspend(() => {
         const due = Option.getOrUndefined(MutableHashMap.get(conversationOwed, key));
+
         const cursor =
           held === undefined || "failure" in held ? undefined : held.pullRequest?.cursor;
+
         const newest = { page: CONVERSATION_PAGE.NEWEST };
 
         const asked = !instantIn(key.workspaceId)

@@ -104,6 +104,7 @@ export function conversationPage<Entry extends PagedEntry>(
   }
 
   const count = entries.length;
+
   const named = (from: number, to: number) =>
     entries.slice(from, to).map((entry, index) => ({ id: ids[from + index] ?? "", ...entry }));
 

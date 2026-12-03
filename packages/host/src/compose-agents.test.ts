@@ -18,6 +18,7 @@ import {
 } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
 import type { TranscriptNowAnswer } from "@repo/features/live-wire";
+import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool } from "@repo/sync";
@@ -865,6 +866,12 @@ function conversationEntry(id: string, body = id): ConversationEntry {
   };
 }
 
+/** Where a conversation's page is read past, and the entry it follows where it carries only those after it. */
+interface ConversationPageMarks {
+  readonly cursor: string;
+  readonly after?: string;
+}
+
 /** The pull request a Pull request tab names by its repository and number. */
 const RELAY_PULL_REQUEST = { workspaceId: WORKSPACE_ID, repository: "acme/relay", number: 42 };
 
@@ -874,11 +881,15 @@ it.effect(
     Effect.gen(function* () {
       const asked: (ConversationPaging | undefined)[] = [];
       const drawn = ["IC_1", "IC_2", "IC_3"].map((id) => conversationEntry(id));
-      const answer = (conversation: readonly ConversationEntry[], more: object) => ({
+
+      const answer = (conversation: readonly ConversationEntry[], more: ConversationPageMarks) => ({
         pullRequest: { reviewers: [], conversation, earlier: 4, ...more },
       });
 
-      const overviewConversation = (_key: unknown, paging?: ConversationPaging) =>
+      const overviewConversation = (
+        _key: RepositoryPullRequestParams,
+        paging?: ConversationPaging,
+      ) =>
         Effect.sync(() => {
           asked.push(paging);
 
@@ -890,15 +901,18 @@ it.effect(
       const conversations = (instant: boolean) =>
         Effect.gen(function* () {
           asked.length = 0;
+
           const harness = yield* subject({
             instantIn: (workspaceId) => instant && workspaceId === WORKSPACE_ID,
             pullRequests: { overviewConversation },
           });
+
           const part = { part: PULL_REQUEST_PART.CONVERSATION, ...RELAY_PULL_REQUEST };
           yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.hold(part);
           yield* settled;
           yield* harness.acts.PULL_REQUESTS_PART_FOLLOW.retry(part);
           yield* settled;
+
           const held = harness.pullRequestConversations().at(-1)?.[WORKSPACE_ID]?.["acme/relay"]?.[
             "42"
           ]?.rows;
@@ -907,6 +921,7 @@ it.effect(
         });
 
       const on = yield* conversations(true);
+
       assert.deepEqual(asked, [
         { page: CONVERSATION_PAGE.NEWEST, cursor: undefined },
         { page: CONVERSATION_PAGE.NEWEST, cursor: "c-1" },

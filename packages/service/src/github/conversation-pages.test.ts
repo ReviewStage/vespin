@@ -47,9 +47,11 @@ describe("a pull request's conversation in pages", () => {
   it("asked past its cursor where an entry it holds was edited, a client is answered the newest page whole", () => {
     const entries = comments(130);
     const first = conversationPage(entries, 0, NEWEST);
+
     const edited = entries.map((entry) =>
       entry.subject === "IC_100" ? { ...entry, body: "edited" } : entry,
     );
+
     const next = conversationPage(edited, 0, { ...NEWEST, cursor: first.cursor });
 
     assert.equal(next.after, undefined);

@@ -68,15 +68,13 @@ const read = (path: `/${string}`) =>
  * a client that names no page, as every build before paging, is answered
  * the newest entries up to the bound as before.
  */
-export const conversationQuerySchema = EffectSchema.Struct({
+const conversationQuerySchema = EffectSchema.Struct({
   ...numberedQuerySchema.fields,
   page: EffectSchema.optionalKey(EffectSchema.Literals(Object.values(CONVERSATION_PAGE))),
   cursor: EffectSchema.optionalKey(
     EffectSchema.String.check(EffectSchema.isMaxLength(CONVERSATION_CURSOR_MAX_CHARS)),
   ),
 });
-
-export type ConversationQuery = typeof conversationQuerySchema.Type;
 
 /** The change's input, detailed: the pull request in the query, beside whatever else a caller wrote there, and the change itself as the body, read exactly. */
 const actionInput = exactInput(
