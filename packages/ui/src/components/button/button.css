@@ -216,12 +216,15 @@
       --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 24%, transparent);
     }
 
+    /* Note that a tinted button's hover deepens its tone only to 18%, because
+       its words are the tone itself: past that, danger's words over the dark
+       sidebar's gray-100 fall under 4.5:1. */
     .ui-button[data-variant="working-tint"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-working) 22%, transparent);
+      --ui-button-fill: color-mix(in srgb, var(--ui-color-working) 18%, transparent);
     }
 
     .ui-button[data-variant="danger-tint"]:hover:not(:disabled, [aria-disabled="true"]) {
-      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 22%, transparent);
+      --ui-button-fill: color-mix(in srgb, var(--ui-color-danger) 18%, transparent);
     }
 
     .ui-button[data-variant="danger-outline"]:hover:not(:disabled, [aria-disabled="true"]) {
