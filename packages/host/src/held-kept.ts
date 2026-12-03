@@ -72,15 +72,15 @@ export interface HeldKept<Key, Rows> {
    * keeps at most every few seconds (`heldSlice`).
    */
   readonly shared?: boolean | undefined;
-  /** Each time Instant surfaces turns on, as its store hears it; none where it hears none. */
-  readonly turnedOn?: TurnedOn | undefined;
+  /** Each time Instant surfaces turns on, as its store hears it; none where it hears none. Note that it and `behindExperiment` are required, so a wrapper that builds a read's keeping by hand carries them on (`turningOf`) or says it hears none (`NO_TURNING`), rather than dropping them unseen. */
+  readonly turnedOn: TurnedOn | undefined;
   /**
    * Whether its kept answers are drawn only while Instant surfaces is on,
    * in its store or for its keys (`gatedKept`), so a window's hold taken
    * while it read as off, before the account's workspaces stood, lays the
    * kept answer once it turns on (`heldSlice`).
    */
-  readonly behindExperiment?: boolean | undefined;
+  readonly behindExperiment: boolean | undefined;
 }
 
 /**
@@ -91,12 +91,19 @@ export interface HeldKept<Key, Rows> {
  */
 export type HeldKeeping<Key, Rows> = HeldKept<Key, Rows> | Ephemeral;
 
+/** How a read's kept answers hear Instant surfaces turn on, and whether they are drawn behind it. */
+type Turning = Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment">;
+
 /** How `kept` hears Instant surfaces turn on, and whether its answers are drawn behind it, for a read wrapping it to carry on as its own. */
-export function turningOf(
-  kept: Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment">,
-): Pick<HeldKept<never, never>, "turnedOn" | "behindExperiment"> {
+export function turningOf(kept: Partial<Turning>): Turning {
   return { turnedOn: kept.turnedOn, behindExperiment: kept.behindExperiment };
 }
+
+/** What a read keeping its answers apart from any store spreads, as one held in memory or in the settings file does: it hears Instant surfaces turn on nowhere, and nothing it keeps is drawn behind it. */
+export const NO_TURNING: Turning = {
+  turnedOn: undefined,
+  behindExperiment: undefined,
+};
 
 /** The declaration of a read the platform keeps no store for, as a browser tab keeps none of the held reads. */
 export const NOT_STORED: Ephemeral = ephemeral(NOT_KEPT.NO_STORE);

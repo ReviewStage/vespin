@@ -85,7 +85,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
-import { type ExperimentOn, heldKeptDrawnWhen } from "./held-kept.js";
+import { type ExperimentOn, heldKeptDrawnWhen, NO_TURNING } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -166,6 +166,7 @@ function keptModelsOf(settings: SettingsComposer): KeptModels {
       settings.store.keptModels(userId).pipe(Effect.orElseSucceed(() => undefined)),
     keep: (userId, answer) => Effect.ignore(settings.store.keepModels(userId, answer)),
     forget: () => Effect.void,
+    ...NO_TURNING,
   };
 }
 
