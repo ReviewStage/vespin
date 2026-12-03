@@ -782,7 +782,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
 
   /// Takes the keyboard where the field opens, once for each opening told: at the words' start, or where a press on the words as read landed. Note that it is laid after the props told with it, the words among them, have been taken, and once the field stands in a window.
   func open(_ opening: OpeningRecord?) {
-    probe("open nonce \(opening?.nonce ?? -1) held \(openedNonce) line \(opening?.line ?? -1)")
     guard let opening, opening.nonce != openedNonce else { return }
     openedNonce = opening.nonce
 
@@ -1170,9 +1169,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   }
 
   func focus() {
-    probe("focus")
     guard window != nil else {
-      probe("focus deferred")
       focusWhenShown = { [weak self] in self?.focus() }
       return
     }
@@ -1184,7 +1181,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   @discardableResult
   func takeKeyboard(again: @escaping () -> Void, then place: (() -> Void)? = nil) -> Bool {
     let took = textView.becomeFirstResponder()
-    probe("took \(took)")
     guard took else {
       // Note that a refusal is laid again once, on the field's next layout or move to a window, and then let go, so a field UIKit keeps refusing never asks on every layout.
       let first = !retrying
@@ -1199,11 +1195,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     place?()
     revealCaret()
     return true
-  }
-
-  /// PROBE (STAG-9133), dropped before merge: each step of the focus path in the device's log, with where the field stands.
-  private func probe(_ what: String) {
-    NSLog("VespinFocus %@ | %@ | bounds %@ pending %@", what, focusState(), "\(bounds)", focusWhenShown == nil ? "no" : "yes")
   }
 
   /// Where the field stands as it asks for the keyboard, for the log of a refusal: its place in the window, whether that window is key, the window's first responder, the page's scroll, and any ancestor hidden or taking no touches.
@@ -1229,7 +1220,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     pageScrolled = holdingScrollView().map { page in
       page.observe(\.contentOffset) { [weak self] _, _ in self?.media.reckonNear() }
     }
-    probe("moved to window")
     // Note that a refused focus goes with the field as it leaves the window, as when its page is left, so it never takes the keyboard on a page come back to.
     if window == nil, retrying {
       focusWhenShown = nil
@@ -1245,7 +1235,6 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// Lays a focus asked for before the field could take it, once the field stands in a window at its width.
   private func takeWaitingFocus() {
     guard window != nil, bounds.width > 0, let focus = focusWhenShown else { return }
-    probe("waiting focus taken")
     focusWhenShown = nil
     // Note that a refused focus gives way to any other responder that took the keyboard meanwhile, so it never takes it from another field.
     if retrying, let other = FirstResponderFinder.current(), other !== textView {
@@ -1269,9 +1258,7 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
   /// Takes the keyboard with the caret where a press on the words as read landed: on the line at `index`, `x` and `y` points in from its first line's start, as near as the words drawn here allow, else at the line's start.
   func focus(atLine index: Int, x: CGFloat, y: CGFloat) {
     // Note that the press is measured only once the field has its width, because a field that has none yet lays each paragraph on one line, so a press below a paragraph's first line fell into the block after it.
-    probe("focus at line \(index)")
     guard window != nil, bounds.width > 0 else {
-      probe("focus at line deferred")
       focusWhenShown = { [weak self] in self?.focus(atLine: index, x: x, y: y) }
       return
     }
@@ -1361,13 +1348,11 @@ final class DocumentFieldView: ExpoView, UITextViewDelegate {
     // Note that a focus still waiting is let go once the field holds the keyboard, however it came to, so it never moves the caret later.
     focusWhenShown = nil
     retrying = false
-    probe("began editing")
     onFocusChange(["focused": true])
     followCaret()
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
-    probe("ended editing")
     onFocusChange(["focused": false])
     followCaret()
   }
