@@ -67,17 +67,19 @@ function replierFaces(
 }
 
 /**
- * `summary` as fresh as what else the window holds of its thread says: the
- * thread's own read where a window holds it, and the reader's threads, both
- * followed live, so a reply landing on a thread whose row a page read
- * earlier stands counts at once, the most replies any says and the latest
- * time. Note that a row's summary is the service's word as its page was
- * read, which only the chat's newest page reads again.
+ * `summary` as fresh as what the window follows live of its thread says:
+ * the reader's threads where they hold it, which follow every thread the
+ * reader is in, else the thread's own read while it stands open (`open`),
+ * the most replies it and the row say and the latest time, so a reply
+ * landing on a thread whose row a page read earlier counts at once. Note
+ * that a thread let go keeps its last page while its follow rests, which
+ * would count a reply a rewind since took back, so it says nothing then.
  */
 function useFresherSummary(
   agentId: string,
   root: string,
   summary: ManagerChatThreadSummary | undefined,
+  open: boolean,
 ): ManagerChatThreadSummary | undefined {
   const select = useMemo(() => selectManagerChatThreadReplies(agentId, root), [agentId, root]);
   const held = useQuery({ ...appStateQuery, select }).data;
@@ -89,18 +91,21 @@ function useFresherSummary(
 
   return useMemo(() => {
     if (summary === undefined) return undefined;
-    const count = Math.max(summary.count, held?.length ?? 0, thread?.replyCount ?? 0);
 
-    const times = [summary.lastAt, held?.[0]?.createdAt, thread?.lastActivityAt].filter(
-      (at): at is number => at !== null && at !== undefined,
-    );
+    const fresh =
+      thread !== undefined
+        ? { count: thread.replyCount, lastAt: thread.lastActivityAt }
+        : open && held !== undefined
+          ? {
+              count: Math.max(summary.count, held.length),
+              lastAt: Math.max(summary.lastAt ?? 0, held[0]?.createdAt ?? 0) || summary.lastAt,
+            }
+          : summary;
 
-    const lastAt = times.length === 0 ? null : Math.max(...times);
-
-    return count === summary.count && lastAt === summary.lastAt
+    return fresh.count === summary.count && fresh.lastAt === summary.lastAt
       ? summary
-      : { ...summary, count, lastAt };
-  }, [summary, held, thread]);
+      : { ...summary, count: fresh.count, lastAt: fresh.lastAt };
+  }, [summary, held, thread, open]);
 }
 
 /** The summary of a thread under the message it stands on, which opens it, marked with where its asks stand; none where no one answered it and it asks nothing. */
@@ -126,7 +131,7 @@ export function ThreadSummary({
   onOpen: () => void;
 }): ReactNode {
   const answered = replies ?? NO_REPLIES;
-  const fresh = useFresherSummary(agentId, root, summary);
+  const fresh = useFresherSummary(agentId, root, summary, open);
 
   // Note that where no reply is read, the replies an ask stands on are those the summary names, which mark the thread as its asks stand.
   const ids =

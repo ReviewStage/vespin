@@ -1107,7 +1107,7 @@ function threadMessagesOf(
   return [...thread.messages, thread.root];
 }
 
-/** The Manager's asks the chat stands with those a thread's read carries beside them, keyed by their messages, the chat's own copy standing where both carry one; the chat's alone where the thread carries none. */
+/** The Manager's asks the chat stands with those a thread's read carries beside them, keyed by their messages, the newer revision standing where both carry one; the chat's alone where the thread carries none. */
 function withThreadAsks(
   asks: ManagerAsks | undefined,
   thread: readonly InboxItem[] | undefined,
@@ -1116,11 +1116,18 @@ function withThreadAsks(
   if (asks === undefined || thread === undefined || thread.length === 0) return asks;
   const byMessage = new Map(asks.byMessage);
 
+  let moved = false;
+
+  // Note that the newer revision of an item stands whichever read carried it, as the Manager's page weighs the Inbox's copies.
   for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    if (!byMessage.has(message)) byMessage.set(message, item);
+    const held = byMessage.get(message);
+
+    if (held !== undefined && held.revision >= item.revision) continue;
+    byMessage.set(message, item);
+    moved = true;
   }
 
-  return byMessage.size === asks.byMessage.size ? asks : { ...asks, byMessage };
+  return moved ? { ...asks, byMessage } : asks;
 }
 
 /** No messages held, as a chat not read yet holds. */
