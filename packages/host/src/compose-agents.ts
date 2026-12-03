@@ -618,6 +618,25 @@ function transcriptInstant(dependencies: AgentsDependencies, agentId: string): b
   return taskInstant(dependencies, taskId);
 }
 
+/**
+ * Whether Instant surfaces is on where the transcript `key` names is kept
+ * behind it (`keptTranscripts`): an agent's own, its task's workspace, as
+ * `transcriptInstant` reads it; a worker's, its agent's task's workspace too,
+ * or, for an agent with no task, such as a Manager, the agent's own
+ * workspace as the task list holds it, which its chat and threads keep
+ * behind (`managerInstant`).
+ */
+function heldTranscriptInstant(
+  dependencies: AgentsDependencies,
+  { agentId, callId }: { readonly agentId: string; readonly callId?: string | undefined },
+): boolean {
+  if (callId !== undefined && dependencies.agentListed?.(agentId)?.taskId === null) {
+    return managerInstant(dependencies, agentId);
+  }
+
+  return transcriptInstant(dependencies, agentId);
+}
+
 export function composeAgents(
   dependencies: AgentsDependencies,
 ): Effect.Effect<AgentsComposer, never, Scope.Scope | HttpClient.HttpClient> {
@@ -692,9 +711,7 @@ export function composeAgents(
       kept:
         dependencies.held === undefined
           ? NOT_STORED
-          : keptTranscripts(dependencies.held, (agentId) =>
-              transcriptInstant(dependencies, agentId),
-            ),
+          : keptTranscripts(dependencies.held, (key) => heldTranscriptInstant(dependencies, key)),
       denied: transcriptDenied,
     });
 
@@ -1203,13 +1220,15 @@ class TurnChangesKey extends Data.Class<{
 }> {}
 
 /**
- * How many turns' changed files the device keeps, and the most one may come
- * to in characters of JSON; a turn past it is read as before. Note that a
- * turn's files carry their patches, so the bound is a file's
- * (`repository-file-reads.ts`), and 40 at their fullest come to under a third
- * of the store's whole room (`held-kept.ts`).
+ * How many agents keep their turns' changed files on the device, how many
+ * turns each keeps, and the most one turn may come to in characters of JSON;
+ * a turn past it is read as before. Note that a turn's files carry their
+ * patches, so the bound is a file's (`repository-file-reads.ts`), and the
+ * 40 turns of four agents at their fullest come to under a third of the
+ * store's whole room (`held-kept.ts`), while a reader working in one agent
+ * keeps its ten latest.
  */
-const KEPT_TURN_CHANGES = { entries: 40, characters: 128 * 1024 } as const;
+const KEPT_TURN_CHANGES = { AGENTS: 4, EACH: 10, CHARACTERS: 128 * 1024 } as const;
 
 /** Whether a turn's changes were refused for good: the agent or the checkout the turn started from is gone. */
 function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
@@ -1220,18 +1239,25 @@ function turnChangesGone(answer: AgentTurnChangesAnswerView): boolean {
   );
 }
 
-/** A turn's changed files kept on the device; a refusal is never kept (`denied`), and one that reached here would not encode, so it is left unkept. */
+/**
+ * A turn's changed files kept on the device, by the agent and within it by
+ * the line that opened the turn (`keptNested`); a refusal is never kept
+ * (`denied`), and one that reached here would not encode, so it is left
+ * unkept. Note that version 2 lets go of the turns version 1 kept under
+ * both ids joined as one key.
+ */
 function keptTurnChanges(
   store: HeldKeptStore,
 ): HeldKept<TurnChangesKey, AgentTurnChangesAnswerView> {
-  return keptHeld(store, {
+  return keptNested(store, {
     read: "agentTurnChanges",
-    version: 1,
-    ...KEPT_TURN_CHANGES,
-    keyOf: ({ agentId, messageId }: TurnChangesKey) => JSON.stringify([agentId, messageId]),
+    version: 2,
+    entries: KEPT_TURN_CHANGES.AGENTS,
+    each: KEPT_TURN_CHANGES.EACH,
+    characters: KEPT_TURN_CHANGES.CHARACTERS,
+    outerOf: ({ agentId }: TurnChangesKey) => agentId,
+    innerOf: ({ messageId }: TurnChangesKey) => messageId,
     schema: agentTurnChangesAnswerViewSchema,
-    keptOf: (answer: AgentTurnChangesAnswerView) => answer,
-    rowsOf: (answer): AgentTurnChangesAnswerView => answer,
   });
 }
 
@@ -2293,7 +2319,7 @@ function composed(
         const laid = (held: AppTranscript | undefined) => olderPageLaid(held, before, answer);
 
         // Note that behind Instant surfaces the page is laid as the service's word, so what the transcript keeps across a launch keeps the pages a reader scrolled to (`keptTranscripts`).
-        if (transcriptInstant(dependencies, agentId)) {
+        if (heldTranscriptInstant(dependencies, key)) {
           return { landed: transcriptSlice.paged(key, laid) };
         }
 

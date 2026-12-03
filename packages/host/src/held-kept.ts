@@ -327,6 +327,11 @@ export function keptHeld<Key, Rows, Kept>(
  * back with the one answer changed, one at a time, so two answers under one
  * entry kept at once never drop each other; that each entry keeps its `each`
  * most recently kept answers; and that an entry left with none is let go.
+ * Where a read names the most one answer may come to (`characters`), one
+ * past it, counted with its key, is not kept and lets go of the one kept
+ * under its key before it, as `keptHeld` lets go of one, so an entry never
+ * comes to more than `each` of them and one large answer never costs the
+ * others under its entry their place.
  */
 export function keptNested<Key, Rows>(
   store: HeldKeptStore,
@@ -335,16 +340,31 @@ export function keptNested<Key, Rows>(
     readonly version: number;
     readonly entries: number;
     readonly each: number;
+    /** The most one answer may come to, in characters of JSON with its key; none bounds only the entry, by `HELD_KEPT_CHARACTERS_EACH`. */
+    readonly characters?: number | undefined;
     readonly outerOf: (key: Key) => string;
     readonly innerOf: (key: Key) => string;
     readonly schema: Schema.Codec<Rows, unknown>;
   },
 ): HeldKept<Key, Rows> {
+  const { characters } = options;
+  const encode = Schema.encodeOption(Schema.fromJsonString(options.schema));
+
+  /** Whether `rows` fit under `inner` as one answer of its entry: its key, its JSON, and the colon and comma between them. */
+  const fits = (inner: string, rows: Rows) =>
+    characters === undefined ||
+    Option.match(encode(rows), {
+      onNone: () => false,
+      onSome: (json) => JSON.stringify(inner).length + json.length + 2 <= characters,
+    });
+
   const byOuterOf = (over: HeldKeptStore) =>
     keptHeld(over, {
       read: options.read,
       version: options.version,
       entries: options.entries,
+      // Note that the entry's own braces are the 2 past its answers.
+      characters: characters === undefined ? undefined : options.each * characters + 2,
       keyOf: (outer: string) => outer,
       schema: Schema.Record(Schema.String, options.schema),
       keptOf: (answers: Readonly<Record<string, Rows>>) => answers,
@@ -384,10 +404,14 @@ export function keptNested<Key, Rows>(
         ),
       ),
     keep: (key, rows) =>
-      changed(key, (answers, inner) => ({
-        ...Object.fromEntries(without(answers, inner).slice(-(options.each - 1))),
-        [inner]: rows,
-      })),
+      changed(key, (answers, inner) =>
+        fits(inner, rows)
+          ? {
+              ...Object.fromEntries(without(answers, inner).slice(-(options.each - 1))),
+              [inner]: rows,
+            }
+          : Object.fromEntries(without(answers, inner)),
+      ),
     forget: (key) => changed(key, (answers, inner) => Object.fromEntries(without(answers, inner))),
     ...turningOf(byOuter),
   };

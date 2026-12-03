@@ -666,6 +666,65 @@ it.effect(
 );
 
 it.effect(
+  "with Instant surfaces on in a workspace, a launch keeps its newest page of runs and only the older pages a bound allows, cut where a page began, and reads on below the oldest it kept",
+  () =>
+    Effect.gen(function* () {
+      const store = memoryKept();
+      const paging = yield* subject({ instant: true, held: store });
+      const workspaceRuns = { kind: AUTOMATION_FOLLOW.WORKSPACE_RUNS, id: WORKSPACE_ID } as const;
+      const older = { workspaceId: WORKSPACE_ID };
+
+      const drawn = (each: typeof paging) =>
+        each
+          .toldOf(LIVE_READ.AUTOMATION_WORKSPACE_RUNS)
+          .at(-1)
+          ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt) ?? [];
+
+      // The live page and six older pages of 100 runs each: 700 runs, every one read before the relaunch.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          paging.live.workspaceRuns.set({
+            runs: acrossWorkspace(firedDown(699, 600)).map((run) => run.row),
+          });
+          yield* paging.hold(workspaceRuns);
+          yield* settled;
+
+          for (const newest of [599, 499, 399, 299, 199, 99]) {
+            paging.replies.workspaceRuns = {
+              runs: acrossWorkspace(firedDown(newest, newest - 99)).map((run) => run.summary),
+            };
+            yield* paging.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older);
+          }
+
+          yield* settled;
+          assert.equal(drawn(paging).length, 700);
+        }),
+      );
+
+      const relaunched = yield* subject({ instant: true, held: store });
+      relaunched.live.workspaceRunsUnanswered = true;
+      yield* relaunched.hold(workspaceRuns);
+      yield* settled;
+      const kept = drawn(relaunched);
+
+      assert.equal(kept.length < 700, true, "the older pages past the bound are not kept");
+      assert.equal(kept.length >= 200 && kept.length % 100 === 0, true, "cut where a page began");
+      const oldest = 700 - kept.length;
+      assert.deepEqual(
+        kept,
+        firedDown(699, oldest).map((run) => run.summary.firedAt),
+      );
+
+      relaunched.replies.workspaceRuns = { runs: [] };
+      yield* relaunched.acts.AUTOMATIONS_WORKSPACE_RUNS_OLDER(older);
+      assert.deepEqual(relaunched.asked.at(-1), [
+        "workspaceRuns",
+        { workspaceId: WORKSPACE_ID, before: runAt(oldest).id },
+      ]);
+    }),
+);
+
+it.effect(
   "with Instant surfaces on, the runs held past the workspace's live page are let go once its list changes which older automations the account reads, made personal or shared again, and paged again below the live page as the account reads them now, a page out as either happened laying nothing",
   () =>
     Effect.gen(function* () {
