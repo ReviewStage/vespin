@@ -73,11 +73,14 @@ import {
   type Preview,
   previewHttp,
   previewOrigin,
+  signInFresh,
 } from "./preview.js";
 
 const REPLY_TIMEOUT = Duration.minutes(3);
 
 const CHAT_POLL = Duration.seconds(3);
+
+const CLI_DEADLINE_MS = 30_000;
 
 /** How long the overlapped step waits after starting the change before it sends, so the change is the service's first. */
 const OVERLAP_LEAD = Duration.millis(300);
@@ -134,11 +137,21 @@ function failureWords(failed: Failed): string {
   return detail.length === 0 ? failed.failure : `${failed.failure} (${detail.join(", ")})`;
 }
 
-function accessOf(settings: Settings): Access {
-  return Option.match(settings.token, {
-    onNone: (): Access => ({ kind: ACCESS.CLI, binary: settings.cli }),
-    onSome: (secret): Access => ({ kind: ACCESS.TOKEN, secret }),
-  });
+function accessOf(settings: Settings): Effect.Effect<Access, CheckFailed> {
+  if (Option.isSome(settings.token)) {
+    return Effect.succeed({ kind: ACCESS.TOKEN, secret: settings.token.value });
+  }
+
+  // Note that the CLI sends no header of the check's, so a bypass secret would be dropped and its 401 read as signed out.
+  if (Option.isSome(settings.bypass)) {
+    return Effect.fail(
+      new CheckFailed({
+        message: `${ENVIRONMENT.BYPASS} reaches the Preview only with ${ENVIRONMENT.TOKEN}; the vespin CLI sends no bypass header.`,
+      }),
+    );
+  }
+
+  return Effect.succeed({ kind: ACCESS.CLI, binary: settings.cli });
 }
 
 function keyOf(keys: Keys, provider: ModelProvider): Option.Option<Redacted.Redacted> {
@@ -393,6 +406,7 @@ const namedManager = Effect.fnUntraced(function* (
   client: HostedAgentClient,
   hosted: HostedClient,
   id: string,
+  leftOver: Ref.Ref<boolean>,
 ) {
   const answer = yield* hostedCall(hosted.agents.read, { id });
 
@@ -404,11 +418,12 @@ const namedManager = Effect.fnUntraced(function* (
 
   yield* Effect.addFinalizer(() =>
     Effect.flatMap(client.choose(id, { model, effort }), (restored) =>
-      Console.log(
-        "failure" in restored
-          ? `Manager ${id} was not set back to ${model}: ${failureWords(restored)}`
-          : `Set Manager ${id} back to ${model}.`,
-      ),
+      "failure" in restored
+        ? Effect.andThen(
+            Ref.set(leftOver, true),
+            Console.error(`Manager ${id} was not set back to ${model}: ${failureWords(restored)}`),
+          )
+        : Console.log(`Set Manager ${id} back to ${model}.`),
     ),
   );
 
@@ -421,8 +436,16 @@ const check = Effect.fnUntraced(function* (
   leftOver: Ref.Ref<boolean>,
 ) {
   const credential = callCredential(preview.access);
-  const client = new HostedAgentClient({ serviceBaseUrl: preview.origin, credential });
-  const hosted = hostedClient({ baseUrl: preview.origin, credential });
+  // Note that a call through the CLI also pays its start, so it is given longer than the panel's usual deadline.
+  const requestTimeoutMs = preview.access.kind === ACCESS.CLI ? CLI_DEADLINE_MS : undefined;
+
+  const client = new HostedAgentClient({
+    serviceBaseUrl: preview.origin,
+    credential,
+    ...(requestTimeoutMs === undefined ? undefined : { requestTimeoutMs }),
+  });
+
+  const hosted = hostedClient({ baseUrl: preview.origin, credential, requestTimeoutMs });
   const userId = yield* accountId(preview);
   const picks = yield* usableModels(client, settings.keys);
   const start = STEPS[0] === undefined ? undefined : picks[STEPS[0].provider];
@@ -430,7 +453,7 @@ const check = Effect.fnUntraced(function* (
   if (start === undefined) return yield* new CheckFailed({ message: "No first step." });
 
   const agentId = yield* Option.match(settings.manager, {
-    onSome: (id) => namedManager(client, hosted, id),
+    onSome: (id) => namedManager(client, hosted, id, leftOver),
     onNone: () =>
       Effect.flatMap(workspaceId(hosted, settings.workspace), (workspace) =>
         throwawayManager(client, workspace, start, leftOver),
@@ -442,12 +465,19 @@ const check = Effect.fnUntraced(function* (
   const outcomes = yield* Effect.forEach(STEPS, (step) => {
     const choice = picks[step.provider];
 
-    return choice === undefined
-      ? Effect.die("a step's model was checked")
+    if (choice === undefined) return Effect.die("a step's model was checked");
+
+    return step.mode === STEP_MODE.OVERLAPPED
+      ? Effect.andThen(signInFresh(preview), runStep(run, step, choice))
       : runStep(run, step, choice);
   });
 
   yield* Console.log(`\n${outcomeTable(outcomes)}\n`);
+
+  if (preview.access.kind === ACCESS.CLI) {
+    yield* Console.log("Each change ms includes starting the vespin CLI.\n");
+  }
+
   const failed = outcomes.filter((outcome) => outcome.failure !== undefined).length;
 
   if (failed > 0) {
@@ -460,7 +490,7 @@ const check = Effect.fnUntraced(function* (
 const main = Effect.gen(function* () {
   const settings = yield* settingsConfig;
   const origin = yield* previewOrigin(settings.url);
-  const access = accessOf(settings);
+  const access = yield* accessOf(settings);
   const preview: Preview = { origin, access, refused: yield* Ref.make(false) };
   const leftOver = yield* Ref.make(false);
 
@@ -469,7 +499,9 @@ const main = Effect.gen(function* () {
   );
 
   if (yield* Ref.get(leftOver)) {
-    return yield* new CheckFailed({ message: "The check's Manager was left unarchived." });
+    return yield* new CheckFailed({
+      message: "The check left a Manager unarchived or off its own model; see above.",
+    });
   }
 });
 

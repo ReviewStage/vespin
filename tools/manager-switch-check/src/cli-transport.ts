@@ -42,9 +42,15 @@ const identitySchema = Schema.fromJsonString(
   Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
 );
 
-function ran(binary: string, args: readonly string[], input: string): Promise<CliRun> {
+function ran(
+  binary: string,
+  args: readonly string[],
+  input: string,
+  signal: AbortSignal,
+): Promise<CliRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { stdio: ["pipe", "pipe", "pipe"] });
+    // Note that the run is killed where its request is given up on, so a change the check counted unanswered never lands after it.
+    const child = spawn(binary, args, { stdio: ["pipe", "pipe", "pipe"], signal });
     let stdout = "";
     let stderr = "";
 
@@ -63,7 +69,7 @@ function ran(binary: string, args: readonly string[], input: string): Promise<Cl
 function runCli(binary: string, args: readonly string[], input = "") {
   return Effect.orDie(
     Effect.tryPromise({
-      try: () => ran(binary, args, input),
+      try: (signal) => ran(binary, args, input, signal),
       catch: (cause) => new Error(`${binary} did not run: ${String(cause)}`),
     }),
   );
@@ -120,15 +126,21 @@ export function cliHttp(binary: string, origin: string): Layer.Layer<HttpClient.
   );
 }
 
-/** The user id of the account the CLI is signed in to on `origin`, as `vespin whoami` reads it; none where it is not signed in. */
-export const cliUserId = Effect.fnUntraced(function* (binary: string, origin: string) {
+/**
+ * The account the CLI is signed in to on `origin`, as `vespin whoami` reads
+ * it: its user id, whether the CLI said it is not signed in, or the CLI's own
+ * words for any other failure. Note that it renews a sign-in near its end, so
+ * two runs begun together after it hold one fresh token rather than each
+ * rotating the stored one.
+ */
+export const cliSignIn = Effect.fnUntraced(function* (binary: string, origin: string) {
   const run = yield* runCli(binary, ["--json", "--url", origin, "whoami"]);
 
-  if (run.exit !== CLI_EXIT.OK) {
-    yield* Console.error(`vespin whoami: ${run.stderr.trim()}`);
+  if (run.exit === CLI_EXIT.AUTH) return { signedOut: true } as const;
 
-    return undefined;
-  }
+  if (run.exit !== CLI_EXIT.OK) return { failure: run.stderr.trim() } as const;
 
-  return Option.getOrUndefined(Schema.decodeUnknownOption(identitySchema)(run.stdout))?.id;
+  const id = Option.getOrUndefined(Schema.decodeUnknownOption(identitySchema)(run.stdout))?.id;
+
+  return id === undefined ? ({ signedOut: true } as const) : { id };
 });

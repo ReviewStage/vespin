@@ -17,7 +17,7 @@ import { Data, Effect, Layer, Option, Redacted, Ref } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { cliHttp, cliUserId } from "./cli-transport.js";
+import { cliHttp, cliSignIn } from "./cli-transport.js";
 
 export const ENVIRONMENT = {
   URL: "VESPIN_URL",
@@ -170,6 +170,23 @@ const tokenUserId = Effect.fnUntraced(function* (preview: Preview, secret: Redac
   return identity.id;
 });
 
+const cliUserId = Effect.fnUntraced(function* (preview: Preview, binary: string) {
+  const identity = yield* cliSignIn(binary, preview.origin);
+
+  if ("failure" in identity) {
+    return yield* new CheckFailed({ message: `vespin whoami failed: ${identity.failure}` });
+  }
+
+  return "id" in identity ? identity.id : undefined;
+});
+
+/** Renews the CLI's sign-in where it is near its end, before calls that run side by side; nothing for a token. */
+export const signInFresh = Effect.fnUntraced(function* (preview: Preview) {
+  const { access } = preview;
+
+  if (access.kind === ACCESS.CLI) yield* cliUserId(preview, access.binary);
+});
+
 /** The account the credential answers for, by its user id. */
 export const accountId = Effect.fnUntraced(function* (preview: Preview) {
   const { access } = preview;
@@ -177,7 +194,7 @@ export const accountId = Effect.fnUntraced(function* (preview: Preview) {
   const id =
     access.kind === ACCESS.TOKEN
       ? yield* tokenUserId(preview, access.secret)
-      : yield* cliUserId(access.binary, preview.origin);
+      : yield* cliUserId(preview, access.binary);
 
   yield* credentialHeld(preview);
 
