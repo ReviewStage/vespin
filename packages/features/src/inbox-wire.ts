@@ -804,6 +804,18 @@ export const inboxMessageSchema = EffectSchema.Struct({
 
 export type InboxMessage = typeof inboxMessageSchema.Type;
 
+/** The member a message is addressed to, as every read of a thread names them, held or live: none where it names no one, or their account no longer stands. */
+export function addressedToOf(row: {
+  readonly addresseeId?: string | null | undefined;
+  readonly addresseeName?: string | null | undefined;
+}): Pick<InboxMessage, "addressedTo"> | undefined {
+  const { addresseeId, addresseeName } = row;
+
+  return addresseeId == null || addresseeName == null
+    ? undefined
+    : { addressedTo: { userId: addresseeId, name: addresseeName } };
+}
+
 /**
  * An Inbox thread's earlier pages as the host holds them (behind Instant
  * surfaces): the messages read older than those the account's items carry,

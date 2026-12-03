@@ -467,11 +467,10 @@ function summaryFields(
   const starter = names.get(agent.userId);
   const mac = macOf(agent, macs);
 
-  // Every agent stands on a task, which owns it, so the run's automation is never asked.
   const owner = agentOwnerOf({
     taskId: agent.taskId,
     runId: agent.automationRunId,
-    runAutomationId: null,
+    runAutomationId: agent.runAutomationId,
   });
 
   const turn = agentTurnOf(standing.turn);

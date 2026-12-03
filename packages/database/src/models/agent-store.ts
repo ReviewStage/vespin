@@ -203,6 +203,8 @@ export interface Agent {
   readonly automationOrigin: StoredAutomationOrigin | null;
   /** The automation run the agent belongs to: the run that started it, or the run whose agent started it; null for one no run owns, and once that run is deleted. */
   readonly automationRunId: string | null;
+  /** The automation that run belongs to (`AGENT_RUN_AUTOMATION`); null where no run owns the agent. */
+  readonly runAutomationId: string | null;
   /** The agent of the same plan this one was started from, with its replay's counts; null for one started afresh. */
   readonly startedFrom: StoredStartedFrom | null;
   /** What outside the app the agent was started from, a Slack message; null for one started in the app, and absent where a caller built the agent without it. */
@@ -397,6 +399,11 @@ export interface AgentRouting {
   readonly pendingSwitch: WireValue | null;
 }
 
+/** The automation the run the agent a statement reads belongs to (`automationRunId`) belongs to; null where no run owns it. Every read of an agent, held or live, names its owning run's automation by this. */
+export const AGENT_RUN_AUTOMATION = sql<
+  string | null
+>`(select ${automationRun.automationId} from ${automationRun} where ${automationRun.id} = ${agentTable.automationRunId})`;
+
 /** The columns every read and every `returning` projects, so a row decodes one way whatever wrote it. */
 const AGENT_COLUMNS = {
   id: agentTable.id,
@@ -406,6 +413,7 @@ const AGENT_COLUMNS = {
   automationId: agentTable.automationId,
   automationOrigin: agentTable.automationOrigin,
   automationRunId: agentTable.automationRunId,
+  runAutomationId: AGENT_RUN_AUTOMATION,
   startedFrom: agentTable.startedFrom,
   source: agentTable.source,
   startedByAgentId: agentTable.startedByAgentId,
@@ -457,6 +465,7 @@ const AGENT_LINE_COLUMNS = {
   automationId: agentTable.automationId,
   automationName: agentAutomationNameSql(agentTable),
   automationRunId: agentTable.automationRunId,
+  runAutomationId: AGENT_RUN_AUTOMATION,
   startedFrom: agentTable.startedFrom,
   source: agentTable.source,
   startedByAgentId: agentTable.startedByAgentId,
@@ -566,6 +575,7 @@ const AgentRowSchema = Schema.Struct({
   automationId: Schema.NullOr(Schema.String),
   automationOrigin: AutomationOriginColumnSchema,
   automationRunId: Schema.NullOr(Schema.String),
+  runAutomationId: Schema.NullOr(Schema.String),
   startedFrom: StartedFromColumnSchema,
   source: Schema.NullOr(agentSourceSchema),
   startedByAgentId: Schema.NullOr(Schema.String),
