@@ -47,6 +47,7 @@ import {
   workspaceIntegrationsQuery,
   workspaceIntegrationsRetryMutation,
 } from "../live-reads.js";
+import { activeGitHubAccounts } from "./github-held-elsewhere.js";
 import { useRefusalToast } from "./instant-writes.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
@@ -192,20 +193,6 @@ function useConnect(send: () => Promise<void>): Connect {
   };
 }
 
-/**
- * The GitHub accounts connected to the workspace and active, the first
- * linked first: every one a service with several lists, else the one a
- * service from before them names. Note that one suspended or removed on
- * GitHub counts as none, because the store never forgets a removed one and
- * agents reach nothing through it.
- */
-function connectionsOf(workspace: Workspace): readonly ShownConnection[] {
-  const listed =
-    workspace.githubInstallations ?? (workspace.github === null ? [] : [workspace.github]);
-
-  return listed.filter((connection) => connection.active);
-}
-
 /** GitHub's connect, which opens the App's install, or for one installed its page on GitHub, where accounts are added and repositories chosen. */
 function useGitHubConnect(workspaceId: string) {
   const { mutateAsync } = useMutation(actMutation(ACT_KIND.WORKSPACE_GITHUB_CONNECT));
@@ -270,7 +257,7 @@ function GitHubLinkRow({
   workspace: Workspace;
   onOpen: () => void;
 }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
@@ -305,7 +292,7 @@ function GitHubLinkRow({
  * whose own token is saved.
  */
 function GitHubPage({ workspace }: { workspace: Workspace }): React.JSX.Element {
-  const connections = connectionsOf(workspace);
+  const connections = activeGitHubAccounts(workspace);
   const repositories = useTokenRepositories(workspace.id);
   const line = useGitHubLine(workspace, connections, repositories);
   const opening = useGitHubConnect(workspace.id);
