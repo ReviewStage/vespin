@@ -1095,8 +1095,6 @@ export function webLocalStore({
 }: WebLocalStoreSeam): LocalStoreBackendSeam {
   return {
     keepsCollections: false,
-    heldDrawnBehindExperiment: true,
-    queuesKeptBehindExperiment: true,
     open: (accountId) =>
       Effect.gen(function* () {
         const name = storeName(accountId);

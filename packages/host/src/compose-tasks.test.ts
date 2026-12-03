@@ -449,9 +449,7 @@ it.effect(
         },
       };
 
-      const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
-        Scope.provide(quit),
-      );
+      const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(quit));
 
       yield* local.open("user-dana", opened).pipe(Scope.provide(quit));
       yield* harness.call("TASKS_REFRESH", undefined);
@@ -508,9 +506,7 @@ it.effect(
         Effect.gen(function* () {
           const local = yield* localCopy(yield* sqliteBackend(root)).pipe(Scope.provide(scope));
 
-          const harness = yield* subject(service, { held: local.held, instant: () => true }).pipe(
-            Scope.provide(scope),
-          );
+          const harness = yield* subject(service, { held: local.held }).pipe(Scope.provide(scope));
 
           yield* local.open("user-dana", opened).pipe(Scope.provide(scope));
           yield* harness.call("TASKS_REFRESH", undefined);
@@ -744,7 +740,6 @@ it.effect(
                   )
                 : Effect.never;
             }),
-          bySync: () => true,
           accountId: () => "u-ada",
           gate: () => true,
           tell: (held) => void told.push(held),
@@ -784,7 +779,7 @@ const AUDIT_DONE = {
 const SETTLED_PAGE = { workspaceId: OPEN_TASK.workspaceId };
 
 /** A launch on `directory`'s account folder of the tasks `service` holds, its list read with the open tasks alone, as one that holds no settled task, and the names of the tasks it lists, in name order. */
-function settledLaunch(directory: string, service: FakeService, instant: boolean) {
+function settledLaunch(directory: string, service: FakeService) {
   return Effect.gen(function* () {
     const store = yield* localStore(directory);
 
@@ -794,7 +789,7 @@ function settledLaunch(directory: string, service: FakeService, instant: boolean
       restored: () => Effect.void,
     });
 
-    const launch = yield* subject(service, { held: store.local.held, instant: () => instant });
+    const launch = yield* subject(service, { held: store.local.held });
     const every = service.tasks;
     service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
     yield* launch.call("TASKS_REFRESH", undefined);
@@ -812,13 +807,13 @@ function settledLaunch(directory: string, service: FakeService, instant: boolean
 }
 
 it.effect(
-  "behind Instant surfaces, a workspace's settled tasks read before a relaunch draw at once from what the device kept, and the page read again lets go of one deleted since and draws one settled since",
+  "a workspace's settled tasks read before a relaunch draw at once from what the device kept, and the page read again lets go of one deleted since and draws one settled since",
   () =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-settled-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
 
-      const before = yield* settledLaunch(directory, service, true);
+      const before = yield* settledLaunch(directory, service);
       assert.deepEqual(yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), {});
       yield* before.settled;
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
@@ -828,7 +823,7 @@ it.effect(
       service.tasks = [OPEN_TASK, AUDIT_DONE];
       service.settledPageFails = true;
 
-      const after = yield* settledLaunch(directory, service, true);
+      const after = yield* settledLaunch(directory, service);
       const unanswered = { failure: TASK_CALL_FAILURE.UNANSWERED };
       assert.deepEqual(yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE), unanswered);
       yield* after.settled;
@@ -842,32 +837,12 @@ it.effect(
     }).pipe(Effect.provide(localPlatform)),
 );
 
-it.effect(
-  "with Instant surfaces off, a workspace's settled tasks read before a relaunch are not drawn until the service answers a page",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-settled-");
-      const service = fakeService([OPEN_TASK, BILLING_DONE]);
-
-      const before = yield* settledLaunch(directory, service, true);
-      yield* before.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
-      yield* before.quit;
-
-      service.settledPageFails = true;
-      const after = yield* settledLaunch(directory, service, false);
-      yield* after.call("TASKS_SETTLED_PAGE", SETTLED_PAGE);
-      yield* after.settled;
-      assert.deepEqual(after.names(), ["Teammate invitations"]);
-      yield* after.quit;
-    }).pipe(Effect.provide(localPlatform)),
-);
-
 /** A launch on `directory`'s account folder, its pool keeping rows on that disk, of the tasks `service` holds, its list read with the open tasks alone, and the names of the tasks it lists, in name order. */
-function coldLaunch(directory: string, service: FakeService, instant: boolean) {
+function coldLaunch(directory: string, service: FakeService) {
   return Effect.gen(function* () {
     const quit = yield* Scope.make();
     const { pool } = yield* Scope.provide(quit)(launchedOver(directory, "cold-key"));
-    const launch = yield* Scope.provide(quit)(subject(service, { pool, instant: () => instant }));
+    const launch = yield* Scope.provide(quit)(subject(service, { pool }));
     const every = service.tasks;
     service.tasks = every.filter((each) => each.status !== TASK_STATUS.DONE);
     yield* launch.call("TASKS_REFRESH", undefined);
@@ -891,14 +866,14 @@ it.effect.each([
   ["a pinned tab holds it", BILLING],
   ["a link to an agent of it holds it", BILLING_AGENT.id],
 ] as const)(
-  "behind Instant surfaces, a settled task opened outside the list draws its name at once as %s after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it",
+  "a settled task opened outside the list draws its name at once as %s after a relaunch, before its read answers, and is let go once that read finds the reader can no longer reach it",
   ([, held]) =>
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
       service.taskRowAgents = [BILLING_AGENT];
 
-      const before = yield* coldLaunch(directory, service, true);
+      const before = yield* coldLaunch(directory, service);
       yield* before.call("TASKS_LOAD", { taskId: BILLING });
       yield* before.settled;
       assert.deepEqual(before.names(), ["Billing export", "Teammate invitations"]);
@@ -911,7 +886,7 @@ it.effect.each([
       service.taskRowsAnswered.set(BILLING, Deferred.await(answers));
       const reads = () => service.reads.filter((read) => read === `task-rows:${BILLING}`).length;
       const readBefore = reads();
-      const after = yield* coldLaunch(directory, service, true);
+      const after = yield* coldLaunch(directory, service);
       assert.deepEqual(after.names(), ["Teammate invitations"], "no window holds it yet");
       assert.equal(reads(), readBefore, "a kept task no window holds is not read");
 
@@ -924,31 +899,10 @@ it.effect.each([
       assert.deepEqual(after.names(), ["Teammate invitations"]);
       yield* after.quit;
 
-      const again = yield* coldLaunch(directory, service, true);
+      const again = yield* coldLaunch(directory, service);
       yield* again.settled;
       assert.deepEqual(again.names(), ["Teammate invitations"], "nothing of it is kept");
       yield* again.quit;
-    }).pipe(Effect.provide(LOCAL_PLATFORM)),
-);
-
-it.effect(
-  "a settled task kept behind Instant surfaces is not drawn from what was kept, even as a pinned tab holds it, at a relaunch once Instant surfaces is off in its workspace",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* temporaryDirectoryScoped("tasks-cold-");
-      const service = fakeService([OPEN_TASK, BILLING_DONE]);
-
-      const before = yield* coldLaunch(directory, service, true);
-      yield* before.call("TASKS_LOAD", { taskId: BILLING });
-      yield* before.settled;
-      yield* before.quit;
-
-      service.taskRowsFail = true;
-      const after = yield* coldLaunch(directory, service, false);
-      yield* after.call("TASKS_LOAD", { taskId: BILLING });
-      yield* after.settled;
-      assert.deepEqual(after.names(), ["Teammate invitations"]);
-      yield* after.quit;
     }).pipe(Effect.provide(LOCAL_PLATFORM)),
 );
 
@@ -958,7 +912,7 @@ it.effect(
     Effect.gen(function* () {
       const directory = yield* temporaryDirectoryScoped("tasks-cold-");
       const service = fakeService([OPEN_TASK, BILLING_DONE]);
-      const launch = yield* coldLaunch(directory, service, false);
+      const launch = yield* coldLaunch(directory, service);
       // A write woke the list once, so from then on it hands a wait for a write's transaction, which its follow alone settles.
       service.live.list.set({}, ["41"]);
       yield* TestClock.adjust(Duration.seconds(1));
@@ -979,10 +933,10 @@ function versionOf(seq: number, body: string) {
   return { seq, description: { body, assumptions: [] }, previous: null };
 }
 
-/** A launch behind Instant surfaces over `held`, its list read and the history of the invitations task followed, answered as `history` stands. */
+/** A launch over `held`, its list read and the history of the invitations task followed, answered as `history` stands. */
 function historyLaunch(service: FakeService, held: HeldKeptStore) {
   return Effect.gen(function* () {
-    const harness = yield* subject(service, { held, instant: () => true });
+    const harness = yield* subject(service, { held });
     yield* harness.call("TASKS_REFRESH", undefined);
     yield* harness.listed();
     yield* harness.follow("TASKS_HISTORY_FOLLOW", { taskId: INVITES });
@@ -998,7 +952,7 @@ function historyLaunch(service: FakeService, held: HeldKeptStore) {
 }
 
 it.effect(
-  "behind Instant surfaces, a version read is drawn again from what the device kept only at the very edit it was read at, so a save that rewrote it under the same seq is read from the service",
+  "a version read is drawn again from what the device kept only at the very edit it was read at, so a save that rewrote it under the same seq is read from the service",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -1037,7 +991,7 @@ it.effect(
 );
 
 it.effect(
-  "behind Instant surfaces, a version kept is drawn only once the service answered the task's history this launch, and a refusal of the history lets it go",
+  "a version kept is drawn only once the service answered the task's history this launch, and a refusal of the history lets it go",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);
@@ -1072,7 +1026,7 @@ it.effect(
 );
 
 it.effect(
-  "behind Instant surfaces, the history's newest page is joined by seq over the older pages the device kept, so the older versions drawn at launch stand",
+  "the history's newest page is joined by seq over the older pages the device kept, so the older versions drawn at launch stand",
   () =>
     Effect.gen(function* () {
       const service = fakeService([task(INVITES, "Teammate invitations", "# Invites", 10)]);

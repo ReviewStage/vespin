@@ -18,14 +18,7 @@ import {
 } from "@repo/sync";
 import { Effect, Schema, type Scope } from "effect";
 import { type AppMachines, NO_KEYS_HELD } from "./app-state.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -44,8 +37,7 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * standing until the read carries its transaction, and taken back where
  * the service refused it. A read the service did not answer is asked for
  * again; one under another account's session ends unsaid, and the next
- * sign-in follows it again. With Instant surfaces on, the machines last
- * read are kept on the account's disk (`held-kept.ts`), so Settings ›
+ * sign-in follows it again. The machines last read are kept on the account's disk (`held-kept.ts`), so Settings ›
  * Machines draws them at once on a launch while the read asks again.
  */
 
@@ -68,8 +60,6 @@ export interface MachinesFollowDependencies {
   readonly tell: (held: AppMachines) => void;
   /** Where the account keeps the machines last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on, behind which the kept machines are drawn and written; none keeps none. */
-  readonly instant?: ExperimentOn | undefined;
 }
 
 /** A machine as a device keeps it, as `machinesOfLiveRows` draws it. */
@@ -135,11 +125,7 @@ export function heldMachines(
         answers,
       ),
     tell: dependencies.tell,
-    kept: gatedKept(
-      dependencies.held === undefined ? NOT_STORED : keptMachines(dependencies.held),
-      // Note that the account's machines belong to the account, not to any one workspace, so they are kept behind Instant surfaces on in any of the account's workspaces.
-      () => dependencies.instant?.() === true,
-    ),
+    kept: dependencies.held === undefined ? NOT_STORED : keptMachines(dependencies.held),
   });
 }
 

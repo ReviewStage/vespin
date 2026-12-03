@@ -4,7 +4,7 @@ import { type AgentOrigin, agentOriginSchema } from "@repo/features/agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import { Effect, Option, Schema, type Scope } from "effect";
 import { type AppAgentOrigins, NO_AGENT_ORIGINS } from "./app-state.js";
-import { gatedKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldSlice, heldSlice } from "./live-collection.js";
 import { pushedFailure, pushLive } from "./live-push.js";
 
@@ -16,9 +16,8 @@ import { pushedFailure, pushLive } from "./live-push.js";
  * carries no prompt. The tab holds the run by the agent's id, and the host
  * follows it while any window holds it and a while after (`heldSlice`), so
  * opening the tab again reads nothing. Nothing moves the run once the
- * agent is made, so its follow answers once and is held quiet after. Where
- * Instant surfaces is on in the agent's workspace, each agent's origin last
- * read is kept on the account's disk (`held-kept.ts`), so its tab draws the
+ * agent is made, so its follow answers once and is held quiet after. Each
+ * agent's origin last read is kept on the account's disk (`held-kept.ts`), so its tab draws the
  * run at once on a launch while the read asks again.
  */
 
@@ -45,8 +44,6 @@ export interface OriginFollowDependencies {
   readonly tell: (held: AppAgentOrigins) => void;
   /** Where the account keeps each agent's origin last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in `agentId`'s workspace, behind which its origin is kept; off keeps nothing, as before. */
-  readonly instant: (agentId: string) => boolean;
 }
 
 /** Follows `agentId`'s origin live until let go, each change told through `answers`: null for an agent no run started, and unanswered where a row is off its own shape. */
@@ -59,7 +56,7 @@ function followOrigin(
   const userId = dependencies.accountId();
   /** Whether that account still stands signed in behind an open gate. */
   const stands = () => dependencies.gate() && dependencies.accountId() === userId;
-  // Whether the last seal was refused as the agent gone or out of the account's reach, which under Instant surfaces lets its kept origin go.
+  // Whether the last seal was refused as the agent gone or out of the account's reach, which lets its kept origin go.
   let denied = false;
 
   return pushLive({
@@ -74,7 +71,7 @@ function followOrigin(
     decode: (parts) => Option.some(parts.origin),
     publish: (rows, cause) =>
       Effect.sync(() => {
-        if (rows === undefined && denied && dependencies.instant(agentId)) {
+        if (rows === undefined && denied) {
           return answers.refused(cause);
         }
 
@@ -101,18 +98,15 @@ export function heldAgentOrigins(
     kept:
       dependencies.held === undefined
         ? NOT_STORED
-        : gatedKept(
-            keptHeld(dependencies.held, {
-              read: "agent-origin",
-              version: 1,
-              entries: KEPT_ORIGINS,
-              keyOf: (agentId: string) => agentId,
-              schema: Schema.NullOr(agentOriginSchema),
-              keptOf: (origin: AgentOrigin | null) => origin,
-              rowsOf: (origin): AgentOrigin | null => origin,
-            }),
-            dependencies.instant,
-          ),
+        : keptHeld(dependencies.held, {
+            read: "agent-origin",
+            version: 1,
+            entries: KEPT_ORIGINS,
+            keyOf: (agentId: string) => agentId,
+            schema: Schema.NullOr(agentOriginSchema),
+            keptOf: (origin: AgentOrigin | null) => origin,
+            rowsOf: (origin): AgentOrigin | null => origin,
+          }),
     empty: NO_AGENT_ORIGINS,
     path: (agentId) => [agentId],
     gate: dependencies.gate,

@@ -68,7 +68,6 @@ import {
   type DescriptionRevisionsAnswer,
   descriptionRevisionLineSchema,
   descriptionRevisionSeqSchema,
-  descriptionRevisionsAnswerSchema,
   isTaskSettled,
   startRelationsOf,
   TASK_BLOCK_CHANGE,
@@ -125,7 +124,6 @@ import {
   tasksSetStandingParamsSchema,
 } from "@repo/features/tasks-view";
 import { carried, GATEWAY_EVENT, GATEWAY_METHOD, readParams } from "@repo/gateway";
-import { EXPERIMENT, experimentOn, workspaceExperimentChoicesFrom } from "@repo/settings";
 import {
   type AnyWrite,
   anyWrite,
@@ -191,15 +189,12 @@ import { fixtureNewestPage, fixturePage } from "./fixture-stage.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
 import {
-  type ExperimentOn,
-  gatedKept,
   type HeldKeeping,
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
   keptNested,
   NOT_STORED,
-  turningOf,
 } from "./held-kept.js";
 import { heldTaskReads } from "./held-task-reads.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
@@ -287,32 +282,28 @@ const KEPT_LINK_STANDINGS = { WORKSPACES: 16, EACH: 200 } as const;
 
 /**
  * Each link's standing last read, kept by its workspace and within it by
- * the link's address (`keptNested`), behind Instant surfaces in that
- * workspace (`gatedKept`), so a description draws its pull requests' and
+ * the link's address (`keptNested`), so a description draws its pull requests' and
  * issues' states at once on a launch while the read asks again.
  */
 function keptLinkStandings(
-  dependencies: Pick<TasksDependencies, "held" | "instant">,
+  dependencies: Pick<TasksDependencies, "held">,
 ): HeldKeeping<LinkStandingKey, AppLinkStanding> {
   const store = dependencies.held;
 
   if (store === undefined) return NOT_STORED;
 
-  return gatedKept(
-    keptNested(store, {
-      read: "link-standings",
-      version: 1,
-      entries: KEPT_LINK_STANDINGS.WORKSPACES,
-      each: KEPT_LINK_STANDINGS.EACH,
-      outerOf: (link: LinkStandingKey) => link.workspaceId,
-      innerOf: (link: LinkStandingKey) => link.address,
-      schema: Schema.Union([
-        githubRepositoryPullRequestAnswerSchema,
-        githubRepositoryIssueAnswerSchema,
-      ]),
-    }),
-    (link) => dependencies.instant?.(link.workspaceId) === true,
-  );
+  return keptNested(store, {
+    read: "link-standings",
+    version: 1,
+    entries: KEPT_LINK_STANDINGS.WORKSPACES,
+    each: KEPT_LINK_STANDINGS.EACH,
+    outerOf: (link: LinkStandingKey) => link.workspaceId,
+    innerOf: (link: LinkStandingKey) => link.address,
+    schema: Schema.Union([
+      githubRepositoryPullRequestAnswerSchema,
+      githubRepositoryIssueAnswerSchema,
+    ]),
+  });
 }
 
 function linkReadKept(exit: Exit.Exit<unknown>): Duration.Duration {
@@ -464,10 +455,6 @@ export interface TasksDependencies {
   held?: HeldKeptStore | undefined;
   /** Where the pages read are kept across a launch (`page-versions-kept.ts`); none keeps them only in memory. */
   keptPageVersions?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in the workspace named, or in any of the account's where none is, as the list is account-wide; off where none is named. */
-  instant?: ExperimentOn;
-  /** Runs once the tasks and agents the local database kept are drawn, so a read that finds its workspace through the list lays what it kept; none runs nothing. */
-  keptListDrawn?: Effect.Effect<void>;
 }
 
 const TASK_LIST_ROW_KIND = {
@@ -498,8 +485,6 @@ export interface TasksComposer extends Composer {
   inboxNamed: (taskIds: readonly string[], carried?: TaskListLiveRows) => Effect.Effect<void>;
   coldMarked: () => ((rows: TaskListLiveRows) => Effect.Effect<void>) | undefined;
   repositoriesMoved: Effect.Effect<void>;
-  /** Lets go of what Instant surfaces drew from a launch before in a workspace it is no longer on in, or the account no longer reads, as the workspaces are drawn anew. */
-  instantMoved: Effect.Effect<void>;
 }
 
 function pageSourceLines(html: string): CodeLines {
@@ -625,7 +610,7 @@ function withNewestPage(
 const NOT_RESTORED = { restored: false } as const;
 const RESTORED = { restored: true } as const;
 
-/** How many tasks keep their history and their pages across a launch, and how many pages of its history one keeps behind Instant surfaces. */
+/** How many tasks keep their history and their pages across a launch, and how many pages of its history one keeps. */
 const KEPT_TASK_READS = { HISTORIES: 20, PAGES: 40, HISTORY_PAGES: 3 } as const;
 
 /** A history as it is kept with the older pages a reader read beside its newest. */
@@ -637,7 +622,7 @@ const keptHistoryPagesSchema = Schema.Struct({
 });
 
 /** The newest `pages` pages of a history, cut where a page ends, so its cursor names where the page older than them is read. */
-function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages = 1) {
+function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pages: number) {
   const page = revisions.slice(0, DESCRIPTION_HISTORY_BOUNDS.PAGE * pages);
   const oldest = page.at(-1);
 
@@ -649,27 +634,11 @@ function keptHistoryPage({ revisions, earlier }: DescriptionRevisionsAnswer, pag
 }
 
 /**
- * Each task's history kept in `store`: its newest page, or, for a task
- * `paged` names, as behind Instant surfaces, the older pages a reader read
- * beside it too, under a read of their own, so a page kept under one shape
- * is never read as the other's. Note that both are let go together, so a
- * refusal never leaves either to draw.
+ * Each task's history kept in `store`: its newest page and the older pages a
+ * reader read beside it, as far as `KEPT_TASK_READS.HISTORY_PAGES` allows.
  */
-function keptHistories(
-  store: HeldKeptStore,
-  paged: (taskId: string) => boolean,
-): HeldKept<string, DescriptionRevisionsAnswer> {
-  const newest = keptHeld(store, {
-    read: "taskHistory",
-    version: 1,
-    entries: KEPT_TASK_READS.HISTORIES,
-    keyOf: (taskId: string) => taskId,
-    schema: descriptionRevisionsAnswerSchema,
-    keptOf: (answer: DescriptionRevisionsAnswer) => keptHistoryPage(answer),
-    rowsOf: (page): DescriptionRevisionsAnswer => page,
-  });
-
-  const pages = keptHeld(store, {
+function keptHistories(store: HeldKeptStore): HeldKept<string, DescriptionRevisionsAnswer> {
+  return keptHeld(store, {
     read: "taskHistoryPages",
     version: 1,
     entries: KEPT_TASK_READS.HISTORIES,
@@ -679,17 +648,6 @@ function keptHistories(
       keptHistoryPage(answer, KEPT_TASK_READS.HISTORY_PAGES),
     rowsOf: (kept): DescriptionRevisionsAnswer => kept,
   });
-
-  const keptFor = (taskId: string) => (paged(taskId) ? pages : newest);
-
-  return {
-    // Note that the older pages kept behind Instant surfaces are drawn only while it is on, so a hold taken while it read as off lays them as it turns on.
-    ...turningOf(newest),
-    behindExperiment: true,
-    loaded: (taskId) => Effect.suspend(() => keptFor(taskId).loaded(taskId)),
-    keep: (taskId, answer) => Effect.suspend(() => keptFor(taskId).keep(taskId, answer)),
-    forget: (taskId) => Effect.andThen(newest.forget(taskId), pages.forget(taskId)),
-  };
 }
 
 function keptPages(store: HeldKeptStore): HeldKept<PageOwnerKey, readonly PageLine[]> {
@@ -947,15 +905,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     accountId: dependencies.accountId,
     kept,
     held: dependencies.held,
-    // Note that a task's files are kept only behind Instant surfaces in the workspace the list names it in, and none for a task the list does not hold.
-    keeps: (place) => {
-      const workspaceId =
-        "taskId" in place
-          ? view.tasks.find((task) => task.id === place.taskId)?.workspaceId
-          : place.workspaceId;
-
-      return workspaceId !== undefined && dependencies.instant?.(workspaceId) === true;
-    },
     tellFiles: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FILE_FOLLOW),
     tellFolders: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_FOLDER_FOLLOW),
     tellPaths: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_PATHS_FOLLOW),
@@ -983,24 +932,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let view: ListedTasksView = idleView();
 
-  /** Whether Instant surfaces is on in the workspace of the task, as the list holds it; off for a task it holds not. */
-  const instantForTask = (taskId: string): boolean =>
-    experimentOn(
-      workspaceExperimentChoicesFrom(
-        view.workspaces.find(
-          (workspace) =>
-            workspace.id === view.tasks.find((task) => task.id === taskId)?.workspaceId,
-        )?.experiments,
-      ),
-      EXPERIMENT.INSTANT_SURFACES,
-    );
-
-  /** Whether Instant surfaces is on in the workspace of the task, as the experiment reads it there; off for a task the list holds not. */
-  const instantInTask = (taskId: string): boolean => {
-    const workspaceId = view.tasks.find((task) => task.id === taskId)?.workspaceId;
-
-    return workspaceId !== undefined && dependencies.instant?.(workspaceId) === true;
-  };
+  /** Whether the list holds the task, through which a page version kept is answered without asking the service. */
+  const taskListed = (taskId: string): boolean => view.tasks.some((task) => task.id === taskId);
 
   let published: ListedTasksView = view;
   let screenAsks = 0;
@@ -1050,7 +983,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const historiesAnswered = new Set<string>();
 
   const keptVersions =
-    dependencies.held === undefined ? undefined : keptRevisions(dependencies.held, instantInTask);
+    dependencies.held === undefined ? undefined : keptRevisions(dependencies.held);
 
   function followHistory(taskId: string, answers: HeldAnswers<DescriptionRevisionsAnswer>) {
     const userId = dependencies.accountId();
@@ -1091,16 +1024,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         },
         first,
         TASK_HISTORY_READ.rows,
-        // Note that behind Instant surfaces the newest page is joined by seq over a copy kept from a launch before too, as over one read this session, so the older versions it drew stand; a page that no longer reaches them takes their place.
+        // Note that the newest page is joined by seq over a copy kept from a launch before too, as over one read this session, so the older versions it drew stand; a page that no longer reaches them takes their place.
         (rows) =>
           Effect.sync(() => {
             historiesAnswered.add(taskId);
-            answers.answered(
-              withNewestPage(
-                answers.kept() && !instantInTask(taskId) ? undefined : answers.rows(),
-                revisionsOfLiveRows(rows),
-              ),
-            );
+            answers.answered(withNewestPage(answers.rows(), revisionsOfLiveRows(rows)));
           }),
       ).pipe(Effect.ignore);
       // Note that a stream that ended, a poll refused among them, says nothing more of the account's reach until it is read again, so no version kept is drawn meanwhile.
@@ -1122,10 +1050,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     gate,
     follow: followHistory,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_HISTORY_FOLLOW),
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : keptHistories(dependencies.held, instantInTask),
+    kept: dependencies.held === undefined ? NOT_STORED : keptHistories(dependencies.held),
   });
 
   const decodeBrowserTabs = Schema.decodeUnknownOption(TASK_BROWSER_TABS_READ.rows);
@@ -1246,7 +1171,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         poll,
         after,
       ),
-    bySync: instantForTask,
     accountId: dependencies.accountId,
     gate,
     tell: liveTold(kernel.emit, TASKS_FOLLOWS.TASKS_COMMENTS_FOLLOW),
@@ -1331,9 +1255,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
   let listedBefore: TaskListDrawn | undefined;
 
-  // Note that the task list is one list of every workspace's tasks, kept and drawn whole, so whether it is kept together and said to stand on kept rows reads Instant surfaces on in any of the account's workspaces.
-  const instantSurfaces = (): boolean => dependencies.instant?.() === true;
-
   const openTaskList = Effect.gen(function* () {
     const scope = yield* Scope.make();
 
@@ -1371,8 +1292,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         txWait: () => listWait,
         readAgain: (id) => readTaskRows(id),
         kinds: listKinds,
-        keptTogether: instantSurfaces,
-        instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
       }),
     );
 
@@ -1417,7 +1336,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
       return { rows: rows.value, next: settledPageCursorOf(rows.value.tasks) };
     });
 
-  /** The settled pages the list read behind Instant surfaces, and the list they were drawn into. */
+  /** The settled pages the list read, and the list they were drawn into. */
   const settledKeep = settledPagesKeep(
     dependencies.held === undefined ? undefined : keptSettledPages(dependencies.held),
   );
@@ -1471,8 +1390,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     });
 
   /**
-   * Each person's page a window holds under Instant surfaces, by the
-   * workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
+   * Each person's page a window holds, by the workspace and the person: read as `TASKS_PERSON_PAGE` reads it, as a
    * window holds it, on each focus, as the task list first stands, and as
    * the page asks again when what the list holds of theirs moves; and its
    * counts kept across a launch. Note that the tasks it reads are laid into
@@ -1482,7 +1400,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
   const personPages = yield* heldFetch<typeof LIVE_READ.PERSON_PAGE, PersonPageKey>({
     kept: keptPersonPages({
       store: dependencies.held,
-      instantIn: (workspaceId) => dependencies.instant?.(workspaceId) === true,
       readerId: dependencies.accountId,
     }),
     empty: NO_KEYS_HELD,
@@ -2001,8 +1918,8 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const { kept } = stored;
         const { collections, scope } = taskList;
 
-        // Note that with Instant surfaces the list says at once that it stands on kept rows, so no surface draws a reading line or a skeleton while they are drawn.
-        if (instantSurfaces()) write({ listKept: true });
+        // Note that the list says at once that it stands on kept rows, so no surface draws a reading line or a skeleton while they are drawn.
+        write({ listKept: true });
 
         yield* Effect.forkIn(
           Effect.andThen(
@@ -2020,7 +1937,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
 
               // Note that a person's page held before the list stood read nothing, so it is read now.
               return personPages.wake(() => true);
-            }).pipe(Effect.andThen(dependencies.keptListDrawn ?? Effect.void)),
+            }),
           ),
           scope,
         );
@@ -2832,11 +2749,11 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     };
   }
 
-  // Note that pages are kept across a launch only for a task whose workspace has Instant surfaces on, so with it off a page is read as it always was.
+  // Note that pages are kept across a launch only for a task the list holds, so one read outside it is read as it always was.
   const pagesKept =
     dependencies.keptPageVersions === undefined
       ? undefined
-      : pageVersionsKept(dependencies.keptPageVersions, instantForTask);
+      : pageVersionsKept(dependencies.keptPageVersions, taskListed);
 
   /** A revision as the history followed now names it: none where the service has not answered the history this session, or where its task's name is not held. */
   const revisionStanding = ({ taskId, seq }: { readonly taskId: string; readonly seq: number }) => {
@@ -3011,15 +2928,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         const read = (at: SettledPageCursor | undefined) =>
           settledPageRead(collections, userId, workspaceId, at);
 
-        if (dependencies.instant?.(workspaceId) !== true) {
-          const landed = yield* read(before);
-
-          if (landed === undefined) return { failure: TASK_CALL_FAILURE.UNANSWERED };
-
-          return landed.next === undefined ? {} : { next: landed.next };
-        }
-
-        // Note that behind Instant surfaces the pages read are kept and drawn at once on the next launch, read again before the list pages on past them (`settled-pages-kept.ts`), for as long as the list they were drawn into stands.
+        // Note that the pages read are kept and drawn at once on the next launch, read again before the list pages on past them (`settled-pages-kept.ts`), for as long as the list they were drawn into stands.
         if (settledFor !== collections) {
           settledKeep.clear();
           settledFor = collections;
@@ -3054,19 +2963,10 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
           return page ?? { failure: TASK_CALL_FAILURE.UNANSWERED };
         }
 
-        // Note that behind Instant surfaces an older page is laid as a page of the read, over the service's rows as well as those drawn, so the history keeps it across a launch.
-        if (instantInTask(taskId)) {
-          heldHistories.paged(taskId, (held) =>
-            held === undefined ? undefined : withOlderPage(held, before, page),
-          );
-
-          return page;
-        }
-
-        const held = heldHistories.rowsOf(taskId);
-        const laid = held === undefined ? undefined : withOlderPage(held, before, page);
-
-        if (laid !== undefined) heldHistories.lay(taskId, laid);
+        // Note that an older page is laid as a page of the read, over the service's rows as well as those drawn, so the history keeps it across a launch.
+        heldHistories.paged(taskId, (held) =>
+          held === undefined ? undefined : withOlderPage(held, before, page),
+        );
 
         return page;
       }),
@@ -3311,24 +3211,6 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
     methods,
     snapshot: () => view,
     link: (links) => Effect.asVoid(late.set(links)),
-    // Note that a workspace drawn anew may turn Instant surfaces off, or be one the account no longer reads, so the settled tasks a launch before kept of it that drew and no page has said of since are let go.
-    instantMoved: Effect.suspend(() => {
-      const { collections } = taskList;
-
-      // Note that the cold tasks a launch before kept of a workspace Instant surfaces is now off in, which no read has answered since, are let go as well.
-      const coldKept = collections.instantMoved;
-
-      if (settledFor !== collections) return coldKept;
-
-      return Effect.andThen(
-        coldKept,
-        settledKeep.instantMoved(
-          (workspaceId) => dependencies.instant?.(workspaceId) === true,
-          (taskIds) =>
-            taskList.collections === collections ? collections.coldGone(taskIds) : Effect.void,
-        ),
-      );
-    }),
     workspaces: {
       view: () => view,
       draw: write,

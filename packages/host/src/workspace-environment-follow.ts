@@ -26,14 +26,7 @@ import {
   type AppWorkspaceVariable,
   NO_KEYS_HELD,
 } from "./app-state.js";
-import {
-  type ExperimentOn,
-  gatedKept,
-  type HeldKept,
-  type HeldKeptStore,
-  keptHeld,
-  NOT_STORED,
-} from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import {
   type CarriedWaits,
   carriedWaits,
@@ -44,7 +37,7 @@ import {
 import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./live-follow.js";
 
 /**
- * workspace-environment-follow.ts -- each workspace's environment variables the windows hold, followed over the service's held poll into the sync engine's pool, told whole on their app-state slice, kept behind Instant surfaces with no value at all, and each save and delete drawn the moment it is asked.
+ * workspace-environment-follow.ts -- each workspace's environment variables the windows hold, followed over the service's held poll into the sync engine's pool, told whole on their app-state slice, kept with no value at all, and each save and delete drawn the moment it is asked.
  *
  * Settings › Cloud environment holds a workspace's variables, and the host
  * follows them while any window holds them and a while after
@@ -57,8 +50,7 @@ import { followTakingRows, LIVE_GONE, type LiveFailure, restarting } from "./liv
  * (`WORKSPACE_ENVIRONMENT_READ`) and is folded into its variable; a
  * secret's value is never answered, so it is never held.
  *
- * Behind Instant surfaces in the workspace, the variables last read are
- * kept on the account's disk (`keptHeld`), so the page draws them at once
+ * The variables last read are kept on the account's disk (`keptHeld`), so the page draws them at once
  * on the next launch, until the service answers. Note that only their
  * shape is kept: each name, whether it is a secret, and when and by whom
  * it was added and last changed. No value is ever kept, a config's
@@ -119,8 +111,6 @@ export interface WorkspaceEnvironmentDependencies {
   readonly tell: (held: AppWorkspaceEnvironment) => void;
   /** Where the account keeps each workspace's variables last read across a launch; none keeps nothing past the session. */
   readonly held?: HeldKeptStore | undefined;
-  /** Whether Instant surfaces is on in a workspace, behind which its kept variables are drawn and written; none keeps none. */
-  readonly instant?: ExperimentOn | undefined;
 }
 
 /** The workspaces whose variables a device keeps, the most recently read first. */
@@ -233,8 +223,7 @@ function standRow(
  * `answers`: the variables as the read last answered them, every write
  * standing drawn over them. Nothing is told before the read first answers,
  * since a write drawn on no rows shows nothing of the workspace, except
- * where the follow starts on the kept copy, which only Instant surfaces in
- * the workspace lays (`gatedKept`): then the row stands for the whole
+ * where the follow starts on the kept copy: then the row stands for the whole
  * follow, seeded with the kept rows, so a save or a delete asked before the
  * service answers draws over them at once, and through every read sealed
  * again. `stand` hears the follow's waits on what its read carries while it
@@ -404,8 +393,8 @@ function carriesSaved(
 
 /**
  * The held lifetime over every workspace's variables the windows hold
- * (`heldSlice`), keyed by the workspace, told whole on their slice, kept
- * behind Instant surfaces, and the writes drawn over them.
+ * (`heldSlice`), keyed by the workspace, told whole on their slice, kept,
+ * and the writes drawn over them.
  */
 export function workspaceEnvironmentReads(
   dependencies: WorkspaceEnvironmentDependencies,
@@ -444,10 +433,7 @@ export function workspaceEnvironmentReads(
       tell: dependencies.tell,
       follow: (workspaceId, answers) =>
         followEnvironment(dependencies, workspaceId, answers, stand(workspaceId)),
-      kept: gatedKept(
-        dependencies.held === undefined ? NOT_STORED : keptEnvironment(dependencies.held),
-        (workspaceId) => dependencies.instant?.(workspaceId) === true,
-      ),
+      kept: dependencies.held === undefined ? NOT_STORED : keptEnvironment(dependencies.held),
     });
 
     /** Waits until the workspace's read carries what `until` asks of its rows, at once where no read stands for it. */

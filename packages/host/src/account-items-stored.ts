@@ -268,8 +268,6 @@ export interface StoredItemsFollow {
   readonly seal: (
     sync: string | undefined,
   ) => Effect.Effect<AccountInboxItemsLiveAnswer | LiveFailure>;
-  /** Whether the answer last sealed was asked with its threads paged (`INBOX_THREADS`). */
-  readonly paged: () => boolean;
   /** One thread read by itself, for one a paged answer left short (`threadsLaid`). */
   readonly thread: InboxThreadRead;
   /** Takes whether an answer's threads were laid whole (`threadsLaid`), answering whether its sync id is kept: none until an answer read whole lands after one left a thread short. */
@@ -334,11 +332,11 @@ export function followStoredItems(
 
     const landed = (rows: AccountInboxItemsLiveRows, standing: SyncStanding | undefined) =>
       Effect.gen(function* () {
-        const paged = follow.paged() && standing?.past !== undefined;
+        const paged = standing?.past !== undefined;
         const ids = rows.items.map((item) => item.id);
         const held = paged ? yield* keptThreads(pool, ids) : new Map<string, never>();
         const heldThread = (id: string) => held.get(id);
-        const laid = yield* threadsLaid(rows, standing, follow.paged(), heldThread, follow.thread);
+        const laid = yield* threadsLaid(rows, standing, heldThread, follow.thread);
         const placed = placedOf(rows, laid.items);
         const threads = rowsOf(placed);
         holders = holdersAfter(holders, threads, follow.tasksListed);

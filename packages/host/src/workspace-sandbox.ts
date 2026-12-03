@@ -10,8 +10,8 @@
  * that moved again, so a teammate's save draws on every open page within
  * the service's coalesce window: both halves on its first answer, which may
  * carry a save the read's own first ask missed, and a half whose ask did
- * not answer again until one does (`fetchedOf`). With Instant surfaces on, each answer is
- * kept by the workspace (`keptWorkspaceRead`), as the service answered it to
+ * not answer again until one does (`fetchedOf`). Each answer is kept by the
+ * workspace (`keptWorkspaceRead`), as the service answered it to
  * a member, so a cold launch draws it before the read answers.
  *
  * A write's send lays the service's answer on its read before it answers

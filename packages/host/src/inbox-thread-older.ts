@@ -1,5 +1,5 @@
 /**
- * inbox-thread-older.ts -- each Inbox thread's earlier pages the windows hold, read a page at a time below what the account's items carry of it, held by the host and kept across a launch behind Instant surfaces in the thread's workspace.
+ * inbox-thread-older.ts -- each Inbox thread's earlier pages the windows hold, read a page at a time below what the account's items carry of it, held by the host and kept across a launch.
  *
  * The account's items carry a thread's newest `MAX_MESSAGES_READ` messages,
  * its first, and its open ask. A window drawing a thread that carries more
@@ -19,10 +19,9 @@
  * thread through, they are drawn not at all and read again from the run's
  * new start, the first page of which takes their place.
  *
- * Behind Instant surfaces in the thread's workspace the pages are kept on
- * the account's disk (`keptThreadsOlder`), the newest of them a bound
- * allows, so a window opening the thread after a relaunch draws them at once.
- * Nothing is kept or laid back with it off.
+ * The pages are kept on the account's disk (`keptThreadsOlder`), the newest
+ * of them a bound allows, so a window opening the thread after a relaunch
+ * draws them at once.
  */
 
 import {
@@ -34,7 +33,7 @@ import {
 import type { LIVE_READ } from "@repo/features/live-wire";
 import { Data, Effect, type Scope } from "effect";
 import { type AppInboxThreadsOlder, NO_KEYS_HELD } from "./app-state.js";
-import { gatedKept, type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 
 /** How many threads' earlier pages are kept, the most recently kept first. */
@@ -49,7 +48,7 @@ const KEPT_CHARACTERS = 256 * 1024;
 /** A thread's earlier pages before any is read. */
 const NOTHING_READ: InboxThreadOlder = { messages: [] };
 
-/** A thread's earlier pages as a window holds them: its workspace, whose Instant surfaces gates them, and the thread. */
+/** A thread's earlier pages as a window holds them: its workspace and the thread. */
 export class InboxThreadOlderKey extends Data.Class<{
   readonly workspaceId: string;
   readonly itemId: string;
@@ -129,8 +128,6 @@ function keptThreadsOlder(store: HeldKeptStore): HeldKept<InboxThreadOlderKey, I
 export interface ThreadsOlderDependencies {
   /** Whether the account gate stands open, so a hold may answer. */
   readonly gate: () => boolean;
-  /** Whether Instant surfaces is on in the workspace named, which keeping a thread's pages stands behind. */
-  readonly instantIn: (workspaceId: string) => boolean;
   /** Where the pages are kept across a launch; none keeps nothing. */
   readonly held: HeldKeptStore | undefined;
   readonly tell: (held: AppInboxThreadsOlder) => void;
@@ -161,11 +158,6 @@ export function heldThreadsOlder(
       ),
     tell: dependencies.tell,
     pause: true,
-    kept:
-      dependencies.held === undefined
-        ? NOT_STORED
-        : gatedKept(keptThreadsOlder(dependencies.held), (key) =>
-            dependencies.instantIn(key.workspaceId),
-          ),
+    kept: dependencies.held === undefined ? NOT_STORED : keptThreadsOlder(dependencies.held),
   });
 }
