@@ -390,6 +390,9 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   /// What watches for the list's first frame once it is presented.
   private var frameWatch: CADisplayLink?
 
+  /// Whether a refresh has seen the presented list in the window with its rows laid out, so the next refresh ends the interval.
+  private var rowsLaid = false
+
   /// Whether the list was presented once over this field, so a later open is timed as warm.
   private var stoodOnce = false
 
@@ -409,15 +412,24 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     _ = host.view
   }
 
-  /// Stands the list over `field`, from the view controller holding it, timing it from now to its first frame where `timed`, as on the keystroke that types an `@`.
-  func show(over field: UIView, timed: Bool = false) {
+  /// Starts timing the list from the keystroke that types a bare `@`, whether or not a tree is held yet, to its first frame with its rows on screen; an interval a list that never stood left open is ended first.
+  func beginOpening() {
+    // Note that a list already standing, as a Backspace back to a bare `@` leaves it, opens nothing to time.
     guard !wanted else { return }
-    if timed {
-      // Note that an interval a list that never stood left open is ended first, so no open is timed from an older keystroke.
-      if opening != nil { endOpening(drawn: false) }
-      let warmth = stoodOnce ? "warm" : "cold"
-      opening = offerSignposter.beginInterval("AtToList", id: offerSignposter.makeSignpostID(), "\(warmth, privacy: .public)")
-    }
+    if opening != nil { endOpening(drawn: false) }
+    let warmth = stoodOnce ? "warm" : "cold"
+    opening = offerSignposter.beginInterval("AtToList", id: offerSignposter.makeSignpostID(), "\(warmth, privacy: .public)")
+  }
+
+  /// Ends an interval whose `@` went before any list stood for it, as a Backspace takes it.
+  func cancelOpening() {
+    guard opening != nil, !wanted else { return }
+    endOpening(drawn: false)
+  }
+
+  /// Stands the list over `field`, from the view controller holding it.
+  func show(over field: UIView) {
+    guard !wanted else { return }
     wanted = true
     anchor = field
     // Note that a list asked for while its dismissal still animates stands once that finishes (`hide`), since UIKit presents nothing over a popover on its way out.
@@ -451,16 +463,21 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     watchFirstFrame()
   }
 
-  /// Ends the `AtToList` interval on the first display refresh after the presented list joined the window, which is the first frame it is drawn in.
+  /// Ends the `AtToList` interval on the display refresh after the first frame that holds the list's rows: the list joined the window and its rows were laid out, as their measured height says, by one refresh, and the next refresh is when that frame stands on the screen.
+  /// Note that it never ends as UIKit merely attaches the popover, before any frame with rows is drawn, so a slow first layout counts against the list.
   private func watchFirstFrame() {
     guard opening != nil, frameWatch == nil else { return }
+    rowsLaid = false
     let link = CADisplayLink(target: self, selector: #selector(frameTicked))
     link.add(to: .main, forMode: .common)
     frameWatch = link
   }
 
   @objc private func frameTicked() {
-    guard host.view.window != nil else { return }
+    guard rowsLaid else {
+      rowsLaid = host.view.window != nil && host.view.bounds.height > 0 && model.contentHeight > 0
+      return
+    }
     endOpening(drawn: true)
   }
 

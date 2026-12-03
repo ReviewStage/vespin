@@ -1154,8 +1154,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   /// Follows the `@` word on each change of the words or the caret: stands the list the moment one is typed, from the newest tree or a bare `@`'s, with no round trip, and lets it go the moment none stands; `typed` where a key typed the change.
   private func followOffer(before: String, selected: Bool, typed: Bool = false) {
-    guard offerBare != nil else { return }
     let word = selected ? nil : atWordQuery(before)
+    // Note that a bare `@` a key just typed is timed from this keystroke whatever tree is held yet, so a cold open waiting on its first tree counts that wait, and an `@` taken away before any list stood ends its interval (`offerSignposter`).
+    if typed, word == "" { offerList.beginOpening() } else if word == nil { offerList.cancelOpening() }
+    guard offerBare != nil else { return }
     offerWord = word
     // Note that a press held under other words is let go, so it never lands on a row the words have moved past.
     if let held = offerHeld, held.word != word { offerHeld = nil }
@@ -1169,8 +1171,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     guard textView.isFirstResponder, !offerLetGo, !offerFoundNothing, !offerList.shown, let tree = offerNewest ?? offerBare else { return }
     offerList.model.tree = tree
     offerList.model.chosen = nil
-    // Note that only a bare `@` a key just typed is timed to the list's first frame, as Instruments reads it (`offerSignposter`), never a list a caret moved onto an `@` opens.
-    offerList.show(over: self, timed: typed && word == "")
+    offerList.show(over: self)
   }
 
   /// Takes the tree JavaScript hands for the `@` word: shown at once in the list's place, never an empty frame; none closes the list, as nothing found past a space closes it.
