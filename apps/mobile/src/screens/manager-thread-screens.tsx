@@ -287,7 +287,17 @@ export function ManagerThread({
   const retry = useManagerChatRetry(id);
   const reacting = useChatReact(id);
   const older = useOlderChatPages(id, apart ? undefined : chatPage?.before);
-  const composer = useAgentComposer(id, agent, transcript, status, undefined, undefined, root);
+
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    undefined,
+    undefined,
+    root,
+    apart ? named : root,
+  );
 
   const [workAt] = useState(() => new Map<string, string>());
 
