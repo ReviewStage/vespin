@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  type InboxMessage,
+  inboxThreadOlderSlidOn,
+} from "@repo/features/inbox-wire";
 import { Effect } from "effect";
 import type { AppInboxThreadsOlder } from "./app-state.js";
 import { heldThreadsOlder, InboxThreadOlderKey, withThreadPage } from "./inbox-thread-older.js";
@@ -80,7 +84,7 @@ it.effect(
 );
 
 it.effect(
-  "a late copy of a page another window already laid leaves the thread's pages as they stand, and a thread no page was read of keeps nothing",
+  "a page read as a reply slides the run lands below the pages, a late copy of it lays nothing, and a thread no page was read of keeps nothing",
   () =>
     Effect.gen(function* () {
       const held = heldInMemory();
@@ -107,12 +111,16 @@ it.effect(
           threads.paged(key, (rows) =>
             withThreadPage(rows, { before: START }, { messages: [said(5), said(6)], older: true }),
           );
+          // Note that a reply slides the run past 51 while the second page is read.
+          threads.paged(key, (rows) =>
+            inboxThreadOlderSlidOn(rows, { from: START, top: said(52).id, messages: [said(51)] }),
+          );
           threads.paged(key, (rows) => withThreadPage(rows, read, second));
           threads.paged(key, (rows) => withThreadPage(rows, read, second));
 
           assert.deepEqual(told[ON]?.[ITEM]?.rows, {
-            top: START,
-            messages: [said(3), said(4), said(5), said(6)],
+            top: said(52).id,
+            messages: [said(3), said(4), said(5), said(6), said(51)],
             next: said(3).id,
           });
         }),

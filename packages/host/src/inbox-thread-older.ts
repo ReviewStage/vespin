@@ -63,11 +63,13 @@ export interface ThreadOlderPage {
 
 /**
  * `held` with `page`, read below `before`, laid: below the messages held
- * where it continues them (`continues`, their top) from their oldest
- * (`next`), and in their place where it starts them afresh below `before`,
- * the carried run's start. Note that a continuation they no longer stand
- * under, as a late copy of a page another window already laid, lays
- * nothing, so it never takes their place.
+ * where it continues them (`continues`) from their oldest (`next`), and in
+ * their place where it starts them afresh below `before`, the carried
+ * run's start. Note that a continuation is judged by `next` alone, which a
+ * slide of the run above them leaves standing while it moves their top, so
+ * a page read across a reply still lands; one whose cursor they no longer
+ * stand open at, as a late copy of a page another window already laid,
+ * lays nothing, so it never takes their place.
  */
 export function withThreadPage(
   held: InboxThreadOlder | undefined,
@@ -80,9 +82,11 @@ export function withThreadPage(
 
   if (continues === undefined) return { top: before, messages: page.messages, ...next };
 
-  if (held === undefined || held.top !== continues || held.next !== before) return undefined;
+  const top = held?.top;
 
-  return { top: continues, messages: inboxThreadJoined(held.messages, page.messages), ...next };
+  if (held === undefined || top === undefined || held.next !== before) return undefined;
+
+  return { top, messages: inboxThreadJoined(held.messages, page.messages), ...next };
 }
 
 /** What `rows` keeps across a launch: its newest messages as far back as `KEPT_ROOM` allows, the page below them read again from the oldest kept. */
