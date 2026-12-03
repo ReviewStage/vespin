@@ -151,6 +151,80 @@ it.effect(
 );
 
 it.effect(
+  "names a tool afresh in each new listing, so one a gone tool's name held is listed and called",
+  () =>
+    Effect.gen(function* () {
+      const called: unknown[] = [];
+      const catalogs = [[{ name: "profile.get" }], [{ name: "profile_get" }]];
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      const written: string[] = [];
+
+      const server = async (_url: string | URL, init?: RequestInit): Promise<Response> => {
+        if (init?.method !== "POST") return new Response(null, { status: 405 });
+
+        const asked = JSON.parse(String(init.body));
+
+        if (asked.method === "tools/call") called.push(asked.params.name);
+
+        const tools = (catalogs.shift() ?? []).map((tool) => ({
+          ...tool,
+          inputSchema: { type: "object" },
+        }));
+
+        const result = asked.method === "tools/list" ? { tools } : { content: [] };
+
+        return Response.json({ jsonrpc: "2.0", id: asked.id, result });
+      };
+
+      const lines = (count: number) =>
+        new Promise<void>((done) => {
+          const check = () => {
+            if (written.length < count) return;
+
+            stdout.off("data", take);
+            done();
+          };
+
+          const take = (chunk: Buffer) => {
+            written.push(...String(chunk).split("\n").filter(Boolean));
+            check();
+          };
+
+          stdout.on("data", take);
+          check();
+        });
+
+      const relay = yield* runAgyMcpRelay(
+        SERVER,
+        "ycombinator",
+        Redacted.make(BEARER),
+        { stdin, stdout },
+        server,
+      ).pipe(Effect.forkChild);
+
+      for (const id of [1, 2]) {
+        stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" })}\n`);
+        yield* Effect.promise(() => lines(id));
+      }
+
+      stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "profile_get", arguments: {} } })}\n`,
+      );
+      yield* Effect.promise(() => lines(3));
+      stdin.end();
+      yield* Fiber.join(relay);
+
+      const second = written.map((line) => JSON.parse(line)).find((answer) => answer.id === 2);
+
+      assert.deepEqual(
+        [second.result.tools.map((tool: { name: string }) => tool.name), called],
+        [["profile_get"], ["profile_get"]],
+      );
+    }),
+);
+
+it.effect(
   "gives up on a server's listing that stalls at ten seconds, so agy's launch is held no longer",
   () =>
     Effect.gen(function* () {

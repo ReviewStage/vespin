@@ -35,6 +35,7 @@ import {
   Client,
   type FetchLike,
   isJSONRPCRequest,
+  isJSONRPCResponse,
   isJSONRPCResultResponse,
   isSpecType,
   type JSONRPCMessage,
@@ -422,14 +423,16 @@ export function runAgyMcpRelay(
     const local = new StdioServerTransport(io.stdin, io.stdout);
     const remote = remoteOf(url, bearer, fetch ?? globalThis.fetch);
     const inFlight = new Set<Promise<void>>();
-    // Note that agy's name of each tool is kept against the server's, and each listing agy asks for by its id.
+    // Note that agy's name of each tool is kept against the server's, and each listing agy asks for by its id, as whether it opens the catalog.
     const names = new Map<string, string>();
-    const listings = new Set<RequestId>();
+    const listings = new Map<RequestId, boolean>();
     const report = (words: string) => void io.stderr?.write(`${words}\n`);
     const answer = (message: JSONRPCMessage) => local.send(message).catch(() => undefined);
 
     local.onmessage = (message) => {
-      if (isJSONRPCRequest(message) && message.method === TOOLS_LIST) listings.add(message.id);
+      if (isJSONRPCRequest(message) && message.method === TOOLS_LIST) {
+        listings.set(message.id, message.params?.["cursor"] === undefined);
+      }
 
       const sent = remote.send(toServer(message, names)).catch((cause: unknown) => {
         if (!isJSONRPCRequest(message)) return;
@@ -452,9 +455,17 @@ export function runAgyMcpRelay(
     };
 
     remote.onmessage = (message) => {
-      const listing = isJSONRPCResultResponse(message) && listings.delete(message.id);
+      if (!isJSONRPCResponse(message) || message.id === undefined) return void answer(message);
 
-      if (!listing || !isSpecType.ListToolsResult(message.result)) return void answer(message);
+      const opens = listings.get(message.id);
+      listings.delete(message.id);
+
+      if (opens === undefined || !isJSONRPCResultResponse(message)) return void answer(message);
+
+      if (!isSpecType.ListToolsResult(message.result)) return void answer(message);
+
+      // Note that a listing from its first page names the catalog as it stands now, so no name a tool since gone held stands.
+      if (opens) names.clear();
 
       void answer({ ...message, result: listedForAgy(server, message.result, names, report) });
     };
