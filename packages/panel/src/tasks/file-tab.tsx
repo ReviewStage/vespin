@@ -5,14 +5,7 @@ import type { RepositoryFileAnswer } from "@repo/features/tasks-view";
 import { readingWords } from "@repo/features/words";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import {
-  EmptyState,
-  ERROR_STATE_PLACEMENT,
-  ErrorState,
-  FILL_ELEMENT,
-  Fill,
-  SpinnerRegion,
-} from "@repo/ui";
+import { EmptyState, ERROR_STATE_PLACEMENT, ErrorState, FILL_ELEMENT, Fill } from "@repo/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useAppCommand } from "../app-commands.js";
@@ -33,7 +26,12 @@ import {
 } from "./file-tab-model.js";
 import { useMentionDrop, useTaskMentions } from "./task-mentions.js";
 import type { FileReadPlace, OpenFile } from "./use-side-panel.js";
-import { WholeFile, type WholeFileHandle, type WholeFileNote } from "./whole-file.js";
+import {
+  WholeFile,
+  type WholeFileHandle,
+  type WholeFileNote,
+  WholeFileSkeleton,
+} from "./whole-file.js";
 
 function fileReadOf(held: HeldRead<RepositoryFileAnswer>): FileRead {
   if (held.standing === HELD_STANDING.NEVER) return { kind: FILE_READ.READING };
@@ -177,7 +175,7 @@ export function FileTab({
       {read.kind === FILE_READ.READY ? (
         <FileTextView file={file} held={read} handleRef={handle} />
       ) : read.kind === FILE_READ.READING ? (
-        <SpinnerRegion delay label={readingWords("the file")} />
+        <WholeFileSkeleton label={readingWords("the file")} />
       ) : (
         <ReadNotice read={read} commit={file.commit} onRetry={readAgain} />
       )}

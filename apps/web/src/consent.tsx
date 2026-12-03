@@ -111,7 +111,7 @@ async function sendAnswer(given: ConsentAnswer): Promise<void> {
 
 /** What the page says while it reads the request, and once it cannot go on. */
 const CONSENT_WORDS = {
-  READING: `${readingWords("the request")}…`,
+  READING: readingWords("the request"),
   FAILED: "The agent was not connected",
   START_AGAIN: `Start again from the agent. ${LANDING_CLOSE_TAB}`,
 } as const;

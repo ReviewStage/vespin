@@ -8,12 +8,14 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { noMatchWords, readFailedWords, readingWords, TERM } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import {
-  ANNOUNCE,
   CONFIRM_LOSS,
   ConfirmDialog,
   type MenuRow,
   repositoryMenuRow,
-  SettingsLine,
+  SETTINGS_ROW_MARK_WIDTH,
+  SETTINGS_SKELETON_CONTROL,
+  type SettingsRowSkeletonLayout,
+  SettingsRowsSkeleton,
   useConfirmDialog,
 } from "@repo/ui";
 import { neverBusyAct } from "@repo/ui/confirm-state";
@@ -30,7 +32,6 @@ import {
   tokenRepositoriesRetryMutation,
 } from "../live-reads.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
-import { useAnnounceShown } from "../use-announce-shown.js";
 import { selectAccount, useAppStateSlice } from "../use-app-state.js";
 import { AddMenuButton } from "./add-menu-button.js";
 import { ReadFailed } from "./marks.js";
@@ -76,6 +77,14 @@ export const TOKEN_REPOSITORIES_READ = {
   FAILED: "failed",
   READY: "ready",
 } as const;
+
+/** An owner's row while the list is read, in `GitHubOwnerRow`'s shape: its account's mark, its login over its count, and its ⋯. */
+const OWNER_ROW_SKELETON: SettingsRowSkeletonLayout = {
+  described: true,
+  mark: SETTINGS_ROW_MARK_WIDTH,
+  controls: [],
+  end: [SETTINGS_SKELETON_CONTROL.MORE],
+};
 
 type TokenRepositoriesRead = (typeof TOKEN_REPOSITORIES_READ)[keyof typeof TOKEN_REPOSITORIES_READ];
 
@@ -347,14 +356,9 @@ export function TokenOwnerRows({
   repositories: TokenRepositories;
 }): React.JSX.Element {
   const reading = repositories.read === TOKEN_REPOSITORIES_READ.READING;
-  useAnnounceShown(ANNOUNCE.POLITE, reading ? WORDS.ROWS_READING : "");
 
   if (reading) {
-    return (
-      <SettingsLine>
-        <span>{WORDS.ROWS_READING}</span>
-      </SettingsLine>
-    );
+    return <SettingsRowsSkeleton label={WORDS.ROWS_READING} rows={[OWNER_ROW_SKELETON]} />;
   }
 
   if (repositories.read === TOKEN_REPOSITORIES_READ.FAILED) {

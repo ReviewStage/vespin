@@ -637,6 +637,62 @@
   --ui-color-code-ground: var(--ui-color-ground);
 }
 
+/* A page while its frame loads (`PageSkeleton`, page-pane.tsx): a heading
+   over its lines, centered at the reading width a page's body stands at. */
+.page-skeleton {
+  position: absolute;
+  inset: 0;
+  padding: var(--ui-space-24) var(--ui-space-16);
+  pointer-events: none;
+}
+
+.page-skeleton > .ui-skeleton-region {
+  max-width: var(--ui-page-measure);
+  margin-inline: auto;
+}
+
+/* A file's lines on their way (`CodeLinesSkeleton`, whole-file.tsx): one
+   block a line in the code's mono type, a line's leading apart, past the
+   room its numbers take, as Pierre draws a file's lines. */
+.code-lines-skeleton {
+  display: flex;
+  flex-direction: column;
+  padding: var(--ui-space-8) var(--ui-list-inset) var(--ui-space-8) var(--ui-space-48);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-type-caption-size);
+  line-height: var(--ui-space-20);
+}
+
+/* Files changed while its files are read (`ChangesSkeleton`,
+   agent-changes-tab.tsx): each file a card as Pierre draws a list's, a
+   file's gap apart on the panel's ground, its header over its lines. Note
+   that the card's edge, corners and shadow restate `LIST_CSS`'s `:host`
+   (diff-view/index.ts) token for token, because Pierre draws its card in a
+   shadow root no class of the panel reaches; a change to one is a change
+   to both. */
+.changes-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-12);
+  padding: var(--ui-space-12) var(--ui-list-inset);
+  overflow: clip;
+  background: var(--side-panel-ground);
+}
+
+.changes-skeleton-file {
+  flex: none;
+  border: 1px solid var(--ui-color-card-edge);
+  border-radius: var(--ui-control-radius);
+  box-shadow: var(--ui-shadow-card);
+  background: var(--ui-color-code-ground);
+}
+
+/* A file's header, as `FileHead` stands on the card's top: a row of its
+   fold and its path over a rule. */
+.changes-skeleton-head {
+  border-bottom: 1px solid var(--ui-color-border);
+}
+
 /* Pierre's tree draws in a shadow root of its own, which inherits these:
    the panel's words, its fills, and its focus ring, so the tree reads as
    the panel's own list, beside a File tab and under a crumb alike. The ring
@@ -856,6 +912,33 @@
     var(--ui-control-icon) +
     var(--chapter-words-gap)
   );
+}
+
+/* Chapters while they are read (`ChaptersSkeleton`): the brief's lines at
+   the brief's inset under the chapter's bar, and the rail's rows beside it
+   only where the chapter's rail would stand there; where it would float
+   instead, the rail stands only as wide as the strip that stands for it
+   then (`.chapter-strip`), its rows hidden, so the chapter lands in place. */
+.chapter-brief-skeleton {
+  padding-block: var(--ui-list-inset) 0;
+}
+
+.chapters-skeleton-wait,
+.chapters-skeleton-wait > .ui-skeleton-region {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+@container side-panel (width < 640px) {
+  .chapters-skeleton .chapter-rail {
+    width: var(--chapter-strip-width);
+  }
+
+  .chapters-skeleton .chapter-rail > * {
+    visibility: hidden;
+  }
 }
 
 /* A panel too narrow for the rail beside the chapter floats it over the

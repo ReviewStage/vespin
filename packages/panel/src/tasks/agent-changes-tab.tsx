@@ -27,6 +27,8 @@ import {
   BUTTON_SIZE,
   Button,
   Checkbox,
+  DISCLOSURE_FILL,
+  DisclosureFrame,
   DownloadIcon,
   EmptyState,
   ERROR_STATE_PLACEMENT,
@@ -38,9 +40,11 @@ import {
   IconButton,
   INSET,
   LAYOUT_ELEMENT,
+  PaneBar,
   type PaneBarMenu,
   type ScrollOverscroll,
-  SpinnerRegion,
+  Skeleton,
+  SkeletonRegion,
   Stack,
   TabNotice,
   TextButton,
@@ -169,6 +173,7 @@ import { PullRequestWriteNote, type ReadAgain } from "./pull-request-writes.js";
 import { landable, type ThreadLanding, ThreadLandingProvider } from "./thread-reveal.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
 import { useViewedFiles, type ViewedFiles } from "./viewed-files.js";
+import { CODE_LINE_WIDTHS, CodeLinesSkeleton } from "./whole-file.js";
 
 const UNANSWERED: RepositoryChangesAnswerView = {
   failure: REPOSITORY_PULL_REQUEST_CALL_FAILURE.UNANSWERED,
@@ -1602,6 +1607,72 @@ export interface ChangesBarHost {
   readonly view: HTMLElement | null;
 }
 
+/** How wide a file's fold stands in its header: its chevron's. */
+const CHANGES_SKELETON_FOLD = "var(--ui-space-16)";
+
+/**
+ * The files a list of changes stands while it is read: each a card, its
+ * header's fold and path over a few of its lines, as Pierre draws a list's
+ * files, the widths those of a file's lines (`CODE_LINE_WIDTHS`).
+ */
+const CHANGES_SKELETON_FILES = [
+  { path: "44%", lines: CODE_LINE_WIDTHS.slice(0, 6) },
+  { path: "32%", lines: CODE_LINE_WIDTHS.slice(5) },
+] as const;
+
+/**
+ * Files changed while its files are read (`label`, none where a region
+ * around it says it): the bar the files' view stands under where `bar`, as
+ * `FileViewBar` draws it, over the files' cards, so the list lands where
+ * the blocks stood. Note that the cards wait the settle delay, because a
+ * kept copy of the files loads from the device a moment after the tab opens,
+ * while the read still stands never answered, and must not flash them.
+ */
+export function ChangesSkeleton({
+  label,
+  bar,
+}: {
+  label?: string | undefined;
+  bar: boolean;
+}): React.JSX.Element {
+  const files = <ChangedFilesSkeleton />;
+
+  return (
+    <Fill className="file-view">
+      {bar ? <PaneBar /> : null}
+      {label === undefined ? (
+        files
+      ) : (
+        <SkeletonRegion label={label} delay>
+          {files}
+        </SkeletonRegion>
+      )}
+    </Fill>
+  );
+}
+
+/** The changed files' cards on their way, each its header over its lines. */
+function ChangedFilesSkeleton(): React.JSX.Element {
+  return (
+    <div className="changes-skeleton">
+      {CHANGES_SKELETON_FILES.map(({ path, lines }) => (
+        <div key={path} className="changes-skeleton-file">
+          <div className="changes-skeleton-head">
+            <DisclosureFrame
+              fill={DISCLOSURE_FILL.ACTIONS}
+              lead={<Skeleton width={CHANGES_SKELETON_FOLD} />}
+              actions={<Skeleton width={path} />}
+            >
+              {null}
+            </DisclosureFrame>
+          </div>
+          <CodeLinesSkeleton widths={lines} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function AgentChangesTab({
   source,
   shown,
@@ -1743,7 +1814,7 @@ export function AgentChangesTab({
   }, [revealGone, revealAsk]);
 
   if (answer === undefined || (out && "failure" in answer)) {
-    return <SpinnerRegion delay label={CHANGES_WORDS.READING} />;
+    return <ChangesSkeleton label={CHANGES_WORDS.READING} bar={!phone && host === undefined} />;
   }
 
   const unkept = refreshFailed && !out && (pullRequest === null || shownFile === undefined);
@@ -2008,7 +2079,8 @@ export function TurnChangesTab({
       : undefined,
   );
 
-  if (answer === undefined) return <SpinnerRegion delay label={TURN_CHANGES_WORDS.READING} />;
+  if (answer === undefined)
+    return <ChangesSkeleton label={TURN_CHANGES_WORDS.READING} bar={!phone} />;
 
   if ("failure" in answer) {
     if (answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING) {
