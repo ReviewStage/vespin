@@ -304,10 +304,8 @@ function stands(held: HeldState, drawn: DrawnTabs, tab: MainTab): boolean {
 /**
  * The tab shown on the task: the latest it viewed that still stands, else
  * its details, since a task opens on its details; none with no task open.
- * Note that a fallback is counted viewed once
- * it was on screen (`onViewedAt`), so a task opens again on the tab it was
- * left on, its details among them, and an agent viewed waits on the agents'
- * read, so a task opened on an agent it viewed never shows another first.
+ * Note that an agent viewed waits on the agents' read, so a task shown on
+ * an agent it viewed never shows another first.
  */
 function shownIn(held: HeldState, drawn: DrawnTabs): MainTab | undefined {
   if (drawn.taskId === undefined) return undefined;
@@ -385,23 +383,6 @@ function withViewed(
 
     return recent === undefined ? was : { ...was, recent };
   });
-}
-
-/**
- * The state with a tab stamped viewed on a task that remembers none counted
- * viewed, the one it fell to and showed with nothing chosen, so it opens
- * on it again. Note that a task remembering a tab is left as it is, because
- * a stamp names a tab as it stops being shown, the one a choice replaced
- * among them, which is no longer the task's.
- */
-function withFallenToViewed(
-  held: HeldState,
-  taskId: string,
-  viewed: readonly MainTab[],
-): HeldState {
-  return (choicesOn(held, taskId).recent?.length ?? 0) > 0
-    ? held
-    : withViewed(held, taskId, viewed);
 }
 
 /**
@@ -741,9 +722,7 @@ export function useMainTabs(
 
   const onViewedAt = useCallback(
     (on: string, viewed: readonly MainTab[], standing: readonly MainTab[], at: number) =>
-      update((held) =>
-        withFallenToViewed(withViewedAt(held, on, viewed, standing, at), on, viewed),
-      ),
+      update((held) => withViewedAt(held, on, viewed, standing, at)),
     [update],
   );
 

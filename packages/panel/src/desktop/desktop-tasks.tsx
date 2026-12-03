@@ -12,19 +12,15 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features/task-wire";
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
-import { backToWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  BACK_BUTTON_LOOK,
-  BackButton,
   EmptyState,
   ErrorState,
   FailureNote,
   FILL_ELEMENT,
   Fill,
-  NO_BACK_KEY,
   NOT_FOUND_THING,
   NotFound,
   Skeleton,
@@ -132,14 +128,7 @@ import {
   useTaskRun,
 } from "./automation-agent-run.js";
 import { ChiefOfStaffHome } from "./desktop-agent-page.js";
-import {
-  AgentPane,
-  DETAILS_WORDS,
-  MainTabBars,
-  mainTabLabel,
-  newAgentStarts,
-  TaskTopbar,
-} from "./main-tabs.js";
+import { AgentPane, MainTabBars, mainTabLabel, newAgentStarts, TaskTopbar } from "./main-tabs.js";
 import { OverviewAgents } from "./overview-agents.js";
 import { OverviewHead } from "./overview-head.js";
 import { OverviewPages } from "./overview-pages.js";
@@ -1380,18 +1369,6 @@ function DescriptionDocument({
                       }
                       details={
                         phone ? undefined : { shown: overviewShown, onToggle: toggleDetails }
-                      }
-                      back={
-                        phone || overviewShown ? undefined : (
-                          <BackButton
-                            look={BACK_BUTTON_LOOK.GLYPH}
-                            label={DETAILS_WORDS.HINT}
-                            place={DETAILS_WORDS.PLACE}
-                            name={backToWords(DETAILS_WORDS.PLACE)}
-                            command={NO_BACK_KEY}
-                            onBack={backToDetails}
-                          />
-                        )
                       }
                       descriptionMenu={phone ? undefined : descriptionMenu}
                       rename={phone ? undefined : barRename}
