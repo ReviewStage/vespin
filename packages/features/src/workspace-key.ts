@@ -42,8 +42,13 @@ export const MAX_TASK_NUMBER = 2_147_483_647;
 /** A key's prefix as it is written, in capitals: up to four capitals or digits. */
 const STRICT_PREFIX = String.raw`[\p{Lu}\p{N}]{1,4}`;
 
-/** A key's prefix as a person may type it, in any case. */
-const LENIENT_PREFIX = String.raw`[\p{L}\p{N}]{1,4}`;
+/**
+ * A key's prefix as a person may type it, in any case and any length. Note
+ * that its length is not held to four, because `taskKeyPrefix` upper-cases
+ * after it cuts, so a name such as "ßabc" keys its tasks `SSABC`; the
+ * caller compares the prefix with its workspace's own.
+ */
+const LENIENT_PREFIX = String.raw`[\p{L}\p{N}]+`;
 
 /** A key's number: no leading zero, since a key is written as `taskKey` writes it and `ACME-007` names no task. */
 const NUMBER = String.raw`[1-9]\d*`;
