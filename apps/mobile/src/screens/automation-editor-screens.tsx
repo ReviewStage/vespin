@@ -908,6 +908,8 @@ function EditorForm({
   );
 
   const { data: instant = false } = useQuery({ ...appStateQuery, select: experimentSelect });
+  // Note that the sheet takes a beat to go once left, so a second tap meanwhile is held here rather than saving twice.
+  const sentAtOnce = useRef(false);
 
   const [defaults] = useState<DraftDefaults>(() => ({
     timezone: readerZone(),
@@ -1004,6 +1006,8 @@ function EditorForm({
 
     // Note that under Instant surfaces the host draws the save at once, so the sheet goes; a refusal takes the row back and says why in the failure notice.
     if (instant && !mints) {
+      if (sentAtOnce.current) return;
+      sentAtOnce.current = true;
       leave();
       void write(sent, {
         refused: (answer) =>

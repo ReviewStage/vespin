@@ -35,7 +35,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -92,6 +92,8 @@ export function AgentKeyPaste({
   const failedWords = token ? CREDENTIAL_WORDS.SAVE_TOKEN_FAILED : CREDENTIAL_WORDS.SAVE_KEY_FAILED;
   const save = useAsyncAction<string>(() => failedWords);
   const { data: instant = false } = useQuery({ ...appStateQuery, select: SELECT_INSTANT_ANYWHERE });
+  // Note that the sheet takes a beat to go once closed, so a second tap meanwhile is held here rather than sending the key again.
+  const sentAtOnce = useRef(false);
 
   const refused = token
     ? tokenRejectionWords
@@ -124,6 +126,8 @@ export function AgentKeyPaste({
           : refused(answer.rejected);
 
     if (instant) {
+      if (sentAtOnce.current) return;
+      sentAtOnce.current = true;
       close();
       void write(sent, { refused: refusedIn, unanswered: failedWords });
 
