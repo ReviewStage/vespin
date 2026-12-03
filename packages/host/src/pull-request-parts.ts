@@ -23,7 +23,12 @@
  * the pull request moved (`REPOSITORY_PULL_REQUEST_MOVED_READ`), which every
  * delivery about it, its reviews, its comments, its review threads, or its
  * checks moves, whoever opened it. Its first four parts are asked again
- * together as that moves; its viewed marks and changed files as the head
+ * together as that moves, but under Instant surfaces, where the follow says
+ * its checks alone moved since it was last heard (`overviewMovedAt` stood
+ * still at the same head), all but its conversation, since the pull request
+ * and the published line carry the checks' summary and the merge state they
+ * move, and its checks are merged by their app and name over those held;
+ * its viewed marks and changed files as the head
  * GitHub names moves too, the changed files on focus only while they hold
  * no answer, since a diff may be large; and its pickers' options on focus
  * and Try again alone. A follow the
@@ -200,6 +205,8 @@ export interface RepositoryPullRequestPartsDependencies {
   };
   /** The pull requests refused this session, and where their parts are kept (`pullRequestRefusals`); none stands its own, keeping nothing. */
   readonly refusals?: PullRequestRefusals | undefined;
+  /** Whether Instant surfaces is on in the workspace named, which asks again only what a move of its checks moved; off where none is handed. */
+  readonly instantIn?: ((workspaceId: string) => boolean) | undefined;
   /** How each part's slice is told, whole, each time any of its keys moves. */
   readonly tell: {
     readonly [Slice in keyof AppRepositoryPullRequestParts]: (
@@ -223,21 +230,37 @@ export function repositoryKeyOf(params: RepositoryPullRequestParams): Repository
   return new RepositoryPullRequestKey({ workspaceId, repository, number });
 }
 
-/** Which of a pull request's parts a move asks again: the four that move with it, and its viewed marks. */
+/** Which of a pull request's parts a move asks again: the four that move with it, or those its checks move where they alone did, and its viewed marks. */
 interface MoveAsks {
   readonly moved: boolean;
+  readonly checksAlone: boolean;
   readonly pushed: boolean;
 }
 
-/** What a move GitHub said asks again of a pull request's parts: all four that move with it where it moved, and its viewed marks where its head did too; nothing at the first answer, which stands where the parts were just asked. */
+/**
+ * What a move GitHub said asks again of a pull request's parts: all four
+ * that move with it where it moved, and its viewed marks where its head did
+ * too; nothing at the first answer, which stands where the parts were just
+ * asked. Its checks alone moved where both answers say when more than its
+ * checks last moved, and that stood still at the same head; a service that
+ * says none, or a row no such delivery moved yet, asks all four.
+ */
 function movedSince(
   was: PullRequestMoved | null | undefined,
   now: PullRequestMoved | null,
 ): MoveAsks {
-  if (was === undefined || now === null) return { moved: false, pushed: false };
+  if (was === undefined || now === null) return { moved: false, checksAlone: false, pushed: false };
   const moved = was === null || now.movedAt !== was.movedAt;
+  const pushed = moved && now.headSha !== null && now.headSha !== was?.headSha;
 
-  return { moved, pushed: moved && now.headSha !== null && now.headSha !== was?.headSha };
+  const checksAlone =
+    moved &&
+    was !== null &&
+    now.overviewMovedAt !== null &&
+    now.overviewMovedAt === was.overviewMovedAt &&
+    now.headSha === was.headSha;
+
+  return { moved, checksAlone, pushed };
 }
 
 /** What a part holds after an ask: the answer, but where it failed over an answer the part already held, nothing, so that answer stands. */
@@ -276,6 +299,67 @@ function deniedOrKeptOver<Answer extends object>(
   held: Answer | undefined,
 ): Option.Option<Answer> {
   return isDenied(answer) ? Option.some(answer) : keptOver(answer, held);
+}
+
+type Check = NonNullable<
+  Answered<RepositoryOverviewChecksAnswerView>["pullRequest"]
+>["checks"][number];
+
+/** Each check by its app, then its name; none where two share both, which no merge can tell apart. */
+function checksByKey(checks: readonly Check[]): Map<string | null, Map<string, Check>> | undefined {
+  const byApp = new Map<string | null, Map<string, Check>>();
+
+  for (const check of checks) {
+    const byName = byApp.get(check.app) ?? new Map<string, Check>();
+
+    if (byName.has(check.name)) return undefined;
+    byApp.set(check.app, byName.set(check.name, check));
+  }
+
+  return byApp;
+}
+
+/**
+ * What the checks hold after an ask under Instant surfaces: as
+ * `deniedOrKeptOver` lays it, but merged by each check's app and name over
+ * those held, so a check that did not move stands as the one held and only
+ * those that moved are new; the answer whole where either side names two
+ * checks alike, which no merge can tell apart.
+ */
+function checksMergedOver(
+  answer: RepositoryOverviewChecksAnswerView,
+  held: RepositoryOverviewChecksAnswerView | undefined,
+): Option.Option<RepositoryOverviewChecksAnswerView> {
+  const laid = deniedOrKeptOver(answer, held);
+
+  if (
+    Option.isNone(laid) ||
+    "failure" in laid.value ||
+    held === undefined ||
+    "failure" in held ||
+    held.pullRequest === null
+  ) {
+    return laid;
+  }
+
+  const { pullRequest } = laid.value;
+  const before = checksByKey(held.pullRequest.checks);
+
+  if (
+    pullRequest === null ||
+    before === undefined ||
+    checksByKey(pullRequest.checks) === undefined
+  ) {
+    return laid;
+  }
+
+  const checks = pullRequest.checks.map((check) => {
+    const was = before.get(check.app)?.get(check.name);
+
+    return was !== undefined && JSON.stringify(was) === JSON.stringify(check) ? was : check;
+  });
+
+  return Option.some({ ...laid.value, pullRequest: { ...pullRequest, checks } });
 }
 
 /** How many pull requests' parts are kept across a launch, those opened most recently, each part apart. */
@@ -628,6 +712,7 @@ export function repositoryPullRequestParts(
   return Effect.gen(function* () {
     const { gate, focus, ask, tell } = dependencies;
     const refusals = dependencies.refusals ?? pullRequestRefusals();
+    const instantIn = (workspaceId: string) => dependencies.instantIn?.(workspaceId) === true;
     const kept = refusals.store === undefined ? undefined : keptParts(refusals.store);
 
     // Note that a pull request first refused, whichever part, follow, or the chapters heard it, asks every part a window holds again, so what each draws stands as the refusal; `fetches` is read as one lands, once every part stands.
@@ -751,7 +836,11 @@ export function repositoryPullRequestParts(
       path: repositoryPathOf,
       gate,
       focus,
-      fetch: askedOver(ask.checks),
+      fetch: (key, held) =>
+        askedOver(ask.checks, instantIn(key.workspaceId) ? checksMergedOver : deniedOrKeptOver)(
+          key,
+          held,
+        ),
       denied: isDenied,
       kept: kept?.checks,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
@@ -828,6 +917,13 @@ export function repositoryPullRequestParts(
       published,
     ];
 
+    /** The parts a move of its checks alone asks again under Instant surfaces: all but the conversation, since the pull request and the published line carry the checks' summary and the merge state they move. */
+    const checksMoving: readonly PartFetchOf<RepositoryPullRequestKey>[] = [
+      pullRequest,
+      checks,
+      published,
+    ];
+
     const follows = yield* FiberMap.make<RepositoryPullRequestKey>();
 
     /** How many of the windows' holds of a part stand on each pull request, which its follow stands for. */
@@ -862,8 +958,9 @@ export function repositoryPullRequestParts(
         publish: (now) =>
           Effect.suspend(() => {
             if (now === undefined) return Effect.void;
-            const { moved, pushed } = movedSince(last, now);
+            const { moved, checksAlone, pushed } = movedSince(last, now);
             last = now;
+            const asking = checksAlone && instantIn(key.workspaceId) ? checksMoving : moving;
 
             const heard =
               now === null || now.headSha === null ? Effect.void : headHeard(key, now.headSha);
@@ -871,7 +968,7 @@ export function repositoryPullRequestParts(
             if (!moved) return heard;
 
             return Effect.andThen(
-              Effect.forEach(moving, (fetch) => fetch.wake(named), { discard: true }),
+              Effect.forEach(asking, (fetch) => fetch.wake(named), { discard: true }),
               Effect.andThen(pushed ? viewed.wake(named) : Effect.void, heard),
             );
           }),

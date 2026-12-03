@@ -352,6 +352,8 @@ export interface AgentsDependencies extends AccountGateDependencies {
   held?: HeldKeptStore | undefined;
   keptManagerThreads?: HeldKeptStore | undefined;
   keptPullRequests?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in the workspace named; off where none is handed. */
+  instantIn?: (workspaceId: string) => boolean;
   reader?: () => InboxReader | undefined;
   drawsGaps?: boolean;
   inboxKeeping?: InboxKeeping;
@@ -771,6 +773,7 @@ export function composeAgents(
         accountId: dependencies.accountId,
       },
       refusals,
+      instantIn: dependencies.instantIn,
       tell: repositoryPartsTold(dependencies.kernel.emit),
     });
 
