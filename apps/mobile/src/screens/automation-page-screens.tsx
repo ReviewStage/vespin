@@ -476,15 +476,15 @@ export function AutomationRunsScreen({
   /** The workspace the automation stands in, as the route that pushed this page named it; none pages nothing. */
   readonly workspaceId: string | undefined;
 }) {
-  const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
-  const { chosen } = useChosenWorkspace(workspaces);
-  const listed = useWorkspaceAutomations(chosen?.id);
+  const listed = useWorkspaceAutomations(workspaceId);
   const read = useAutomationRuns(automationId);
   const openAgent = useOpenRunAgent();
   const now = useMinute();
   const runs = read.rows;
   const name = listed.rows?.find((each) => each.id === automationId)?.name;
-  const older = useOlderRuns(automationId, workspaceId, runs?.at(-1)?.id);
+  // Note that a route naming a workspace that does not list the automation pages nothing, since the host gates by the workspace it is handed.
+  const owned = listed.rows?.some((each) => each.id === automationId) === true;
+  const older = useOlderRuns(automationId, owned ? workspaceId : undefined, runs?.at(-1)?.id);
   const loadOlder = older.load;
 
   const atEnd = useCallback(
