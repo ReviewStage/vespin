@@ -204,13 +204,13 @@ function refusedByKey(entries: readonly unknown[]): Map<string, unknown> {
  * message let go, leave the store whether or not it is on, so one kept
  * while it was on is never laid back once it is gone, and that what an open
  * lays back is read before any workspace is drawn, so it is what was kept
- * while it was on. While it is off, a refused message still standing keeps
- * what the store holds of it, told by its client key, since its refusal may
- * move under the same key.
+ * while it was on. While it is off, a refused message the store holds
+ * already, told by its client key, is kept as it now stands, since its
+ * refusal moves under the same key as it is sent again or rewound.
  */
 function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): LocalQueues {
-  /** The refused messages the store holds, by their client keys, as they were last read or kept. */
-  let refusedStored = new Map<string, unknown>();
+  /** The client keys of the refused messages the store holds, as they were last read or kept. */
+  let refusedStored = new Set<string>();
 
   return {
     outbox: {
@@ -221,19 +221,21 @@ function queuesKeptWhen({ outbox, refused }: LocalQueues, on: () => boolean): Lo
     refused: {
       keep: (entries) =>
         Effect.suspend(() => {
-          const now = refusedByKey(entries);
+          const stored = refusedStored;
 
           const kept = on()
             ? entries
-            : [...refusedStored].flatMap(([key, entry]) => (now.has(key) ? [entry] : []));
+            : [...refusedByKey(entries)].flatMap(([key, entry]) =>
+                stored.has(key) ? [entry] : [],
+              );
 
-          refusedStored = refusedByKey(kept);
+          refusedStored = new Set(refusedByKey(kept).keys());
 
           return refused.keep(kept);
         }),
       kept: Effect.tap(refused.kept, (entries) =>
         Effect.sync(() => {
-          refusedStored = refusedByKey(entries);
+          refusedStored = new Set(refusedByKey(entries).keys());
         }),
       ),
     },

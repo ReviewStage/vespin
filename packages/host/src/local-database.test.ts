@@ -200,8 +200,8 @@ it.effect(
           }),
         );
 
-        // Shut: the Manager chat message is kept as it was, and the message refused while shut never was.
-        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [chatSent]);
+        // Shut: the Manager chat message is kept as its refusal now stands, and the message refused while shut never was.
+        assert.deepEqual((yield* Effect.scoped(launched([]))).laidBack, [chatRefused]);
 
         const last = yield* Effect.scoped(launched([]));
         assert.deepEqual(last.waiting, []);
