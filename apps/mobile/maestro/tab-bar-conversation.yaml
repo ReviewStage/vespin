@@ -42,7 +42,7 @@ env:
     commands:
       # At rest on the conversation, no tab stands under its composer.
       - assertNotVisible:
-          id: "tasks-tab"
+          id: "home-tab"
       # A back swipe let go short of halfway cancels, and the bar stays aside.
       - swipe:
           start: "1%, 55%"
@@ -53,14 +53,14 @@ env:
       - assertVisible:
           id: "composer-field"
       - assertNotVisible:
-          id: "tasks-tab"
+          id: "home-tab"
       - takeScreenshot: tab-bar-swipe-canceled
       # Back returns to the list, where the bar stands again.
       - tapOn:
           id: "BackButton"
       - extendedWaitUntil:
           visible:
-            id: "tasks-tab"
+            id: "home-tab"
           timeout: 10000
       - takeScreenshot: tab-bar-list
       # Select mode on the Activity list hides the bar; a conversation pushed
@@ -68,8 +68,8 @@ env:
       # one, takes the list out of front, and the bar stays aside under the
       # conversation rather than standing again as the list's Select mode
       # stops counting. Note that the link names the Activity tab's group,
-      # since an agent's own route opens on Tasks' stack
-      # (`+native-intent.tsx`), where Back would land on the Tasks list.
+      # since an agent's own route opens on Home's stack
+      # (`+native-intent.tsx`), where Back would land on Home's list.
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -95,7 +95,7 @@ env:
       - waitForAnimationToEnd:
           timeout: 5000
       - assertNotVisible:
-          id: "tasks-tab"
+          id: "home-tab"
       - takeScreenshot: tab-bar-select-link
       # Back returns to the Activity list still in Select mode, known by its
       # Done, whose own bar stands in the tab bar's place, so the tab bar stays
@@ -106,5 +106,5 @@ env:
           timeout: 5000
       - assertVisible: "Done"
       - assertNotVisible:
-          id: "tasks-tab"
+          id: "home-tab"
       - takeScreenshot: tab-bar-select-back

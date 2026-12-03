@@ -60,9 +60,14 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
-- extendedWaitUntil:
-    visible: "Weekly digest email"
+      TAB: Home
+# Note that the digest is scrolled to, since at this size an iPhone's Home
+# stands Automations and Unread over Pinned, which leave it below the
+# window's foot; an iPad's Tasks stands it in sight, where the scroll does
+# nothing.
+- scrollUntilVisible:
+    element: "Weekly digest email"
+    direction: DOWN
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000

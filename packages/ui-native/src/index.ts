@@ -628,11 +628,13 @@ export {
 } from "./system-asks.js";
 
 export {
+  AddRow,
   AGENT_ROW_STATE,
   AgentRow,
   type AgentRowState,
   FailedReadRow,
   FieldRow,
+  LINK_ROW_LOOK,
   LINK_ROW_TONE,
   LinkRow,
   type LinkRowTone,
@@ -680,6 +682,9 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  GAP_STANDING,
+  type GapReads,
+  type GapStanding,
   type MessageItem,
   type OlderPages,
   type TranscriptReveal,
@@ -694,10 +699,12 @@ export {
   delegatedWorker,
   drawnCallIds,
   type EndPress,
+  type GapCursor,
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
   openCuts,
+  ownLinesSince,
   rowsNear,
   type SaidFile,
   type ShownFile,

@@ -18,7 +18,7 @@ env:
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 # Note that the repositories' groups stand under Pinned and the
 # sections, so the list is scrolled to the ledger group below the fold,
 # through `subflows/to-row.yaml`, since an iPad's list is a column that a

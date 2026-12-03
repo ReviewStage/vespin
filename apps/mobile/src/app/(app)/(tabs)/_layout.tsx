@@ -1,4 +1,4 @@
-// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Activity, the Inbox's tab, with its count, Tasks, DMs, with its count of unread conversations, Automations, and search, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window while the Inbox stands in Select mode, as a conversation's own screen hides it (`TabStack`). An iPad stands the place its sidebar picked, with no tabs.
+// _layout.tsx -- the system tab bar on an iPhone: labeled glass tabs for Home, on the Tasks tab's route, DMs, with its count of unread conversations, Activity, the Inbox's tab, with its count, and search, Automations a row of Home's rather than a tab, and over them the way back to a voice call standing; no Inbox while the member turned it off; a sidebar the system draws in a regular window, and hidden in a compact window while the Inbox stands in Select mode, as a conversation's own screen hides it (`TabStack`). An iPad stands the place its sidebar picked, with no tabs.
 
 import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-links";
 import {
@@ -100,13 +100,15 @@ function useInboxListStands(segments: readonly string[]): boolean {
 // the device's idiom, so nothing mounts again as the window
 // turns or resizes.
 // Each tab's root stands its own
-// list beside its detail in a regular window (`SplitView`), and Tasks keeps
-// Pinned, Following, and the member's sections as groups atop its list.
+// list beside its detail in a regular window (`SplitView`), and Home, the
+// Tasks tab turned over in round 4 (Nov 28, 2026), its route still
+// `(tasks)`, keeps Automations, Unread, Pinned, Following, and the member's
+// sections as groups atop its list (`homeGroups`).
 // Tabs stay mounted across a fold, a rotation, or a resize, so each keeps
 // the open thread or task.
 // DMs, the reader's Managers and agents, carries how many of them read unread
 // (`useDmsBadge`), hidden at none, in the same fill as Activity's.
-// Each tab carries an id of its own (`activity-tab`, `tasks-tab`, `dms-tab`, `automations-tab`, `search-tab`),
+// Each tab carries an id of its own (`home-tab`, `dms-tab`, `activity-tab`, `search-tab`),
 // since a list's title, a back button, and a split view's search field
 // share their names, and a flow taps a tab by it.
 //
@@ -205,6 +207,22 @@ function AppTabs() {
           <CallWayBack shown={shownAgent} />
         </NativeTabs.BottomAccessory>
       ) : null}
+      {/* Note that the tab is Home in a compact window and Tasks in a regular one, the unfolded Duo's, whose list follows the desktop's sidebar (Dean, Dec 1, 2026); its id stays one, so a flow taps it either way. */}
+      <NativeTabs.Trigger
+        name="(tasks)"
+        accessibilityLabel={iconOnly ? "Home" : "Tasks"}
+        testID="home-tab"
+      >
+        <NativeTabs.Trigger.Icon xcasset={iconOnly ? GLYPH.HOME : GLYPH.TASK} />
+        <NativeTabs.Trigger.Label>{iconOnly ? "Home" : "Tasks"}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(dms)" accessibilityLabel="DMs" testID="dms-tab">
+        <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
+        <NativeTabs.Trigger.Label>DMs</NativeTabs.Trigger.Label>
+        {unreadDms === 0 ? null : (
+          <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
+        )}
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(inbox)"
         hidden={!inboxShown}
@@ -218,19 +236,10 @@ function AppTabs() {
           <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(tasks)" accessibilityLabel="Tasks" testID="tasks-tab">
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
-        <NativeTabs.Trigger.Label>Tasks</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(dms)" accessibilityLabel="DMs" testID="dms-tab">
-        <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-        <NativeTabs.Trigger.Label>DMs</NativeTabs.Trigger.Label>
-        {unreadDms === 0 ? null : (
-          <NativeTabs.Trigger.Badge>{String(unreadDms)}</NativeTabs.Trigger.Badge>
-        )}
-      </NativeTabs.Trigger>
+      {/* Note that Automations stands no tab, Home's first row pushing its list instead (round 4, Nov 28, 2026), so the bar holds four; its stack stays, an iPad's Automations place and every link to it standing on it. */}
       <NativeTabs.Trigger
         name="(automations)"
+        hidden
         accessibilityLabel="Automations"
         testID="automations-tab"
       >

@@ -49,7 +49,7 @@ appId: dev.vespin.ios
 - runFlow:
     file: subflows/tab.yaml
     env:
-      TAB: Tasks
+      TAB: Home
 - assertNotVisible: "Weekly digest email"
 # The choice outlives a relaunch, as the phone keeps it.
 - stopApp
