@@ -253,6 +253,7 @@ import {
   LIVE_FIRST_PAGE,
   LIVE_POLL,
   LIVE_POLL_URL,
+  LIVE_READ_HOLD,
   LIVE_USER_QUERY,
   liveDigestOf,
   liveDigestOn,
@@ -350,8 +351,8 @@ export interface LiveProcedureSeams {
  * How a poll past the reader's digest is held: looked at again each time a
  * write to its topics wakes it (`LIVE_QUERIES`), and on a clock where
  * nothing wakes it, and answered
- * unchanged after 25, well inside a function's limit and the client's held
- * deadline.
+ * unchanged after `LIVE_READ_HOLD`, well inside a function's limit and the
+ * client's held deadline.
  *
  * Note that the clock looks every 3 s, because each look runs every part's
  * statement whether or not a row moved, and a window holds a read for each
@@ -365,7 +366,7 @@ export interface LiveProcedureSeams {
 const LIVE_POLL_HOLD = {
   LOOK: Duration.seconds(3),
   WATCHED_LOOK,
-  HOLD: Duration.seconds(25),
+  HOLD: LIVE_READ_HOLD,
 } as const;
 
 /** How many of a read's parts are read at once: under the web pool's five connections, so one poll leaves room for the rest of its instance. */

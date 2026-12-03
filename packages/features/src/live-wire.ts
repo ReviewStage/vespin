@@ -1,4 +1,4 @@
-import { Schema as EffectSchema } from "effect";
+import { Duration, Schema as EffectSchema } from "effect";
 import { agentMessagesAnswerSchema } from "./agent-wire.js";
 import { countedNumber } from "./service-wire.js";
 
@@ -18,6 +18,13 @@ export const LIVE_FIRST_PAGE = "";
 export const LIVE_USER_QUERY = "userId";
 
 export const LIVE_SIGNED_OUT = { failure: "signed-out" } as const;
+
+/**
+ * How long the service holds a poll past the reader's digest before it
+ * answers unchanged, well inside a function's limit: the host's and the
+ * client's waits on a held read are each set past it.
+ */
+export const LIVE_READ_HOLD = Duration.seconds(25);
 
 const LIVE_SOCKET_PATH = "/api/live/socket";
 

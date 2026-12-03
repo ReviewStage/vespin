@@ -68,6 +68,7 @@ const CONFIG: GeminiConfig = {
   firstSequence: FIRST_SEQUENCE,
   eventsUrl: EVENTS_URL,
   mcpUrl: MCP_URL,
+  mcpToolTimeoutSeconds: 800,
 };
 
 const LINE = {
@@ -211,7 +212,7 @@ it.effect(
 
       assert.deepEqual(JSON.parse(mcpConfig).mcpServers.team, {
         command: globalThis.process.execPath,
-        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team"],
+        args: [globalThis.process.argv[1], AGY_MCP_RELAY_ARG, MCP_URL, "team", "800"],
         timeoutSeconds: 800,
         tools: { chat_send: { eager: true } },
       });

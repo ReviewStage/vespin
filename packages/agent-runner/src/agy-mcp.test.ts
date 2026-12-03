@@ -62,6 +62,7 @@ it.effect(
       const relay = yield* runAgyMcpRelay(
         SERVER,
         "team",
+        800,
         Redacted.make(BEARER),
         { stdin, stdout },
         fakeServer(authorizations),
@@ -134,6 +135,7 @@ it.effect(
       const relay = yield* runAgyMcpRelay(
         SERVER,
         "ycombinator",
+        800,
         Redacted.make(BEARER),
         { stdin, stdout },
         server,

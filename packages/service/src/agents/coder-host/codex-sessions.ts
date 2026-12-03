@@ -306,6 +306,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         firstSequence,
         eventsUrl: options.eventsUrl,
         mcpUrl: options.mcpUrl,
+        mcpToolTimeoutSeconds: options.mcpToolTimeoutSeconds,
         integrations: yield* options.integrations(agent),
         tokenUrl,
         ...(layout.installedSkills === undefined
