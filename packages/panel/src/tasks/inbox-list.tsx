@@ -1,8 +1,10 @@
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxFields, InboxRow } from "@repo/features/inbox-digest";
 import { inboxShownTicks } from "@repo/features/inbox-draft";
 import {
   EVERYONES,
   holderName,
+  INBOX_FEED_EMPTY,
   INBOX_NOT_READ,
   INBOX_RUN,
   INBOX_RUN_LABEL,
@@ -30,7 +32,6 @@ import {
   listedItems,
   MARK_ALL_READ,
   MINE,
-  NEEDS_YOU,
   narrowedByWhose,
   OLDER_INBOX_NOT_READ,
   READING_INBOX,
@@ -43,7 +44,13 @@ import type { CatalogModel } from "@repo/features/models-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { CHOOSE_AN_ITEM_WORDS, countWords, selectedWords, TERM } from "@repo/features/words";
+import {
+  CHOOSE_AN_ITEM_WORDS,
+  countWords,
+  noMatchWords,
+  selectedWords,
+  TERM,
+} from "@repo/features/words";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -158,6 +165,7 @@ import {
 } from "../desktop/phone-head.js";
 import { groupCount } from "../desktop/sidebar-fold.js";
 import { type TabActionGroups, useTabActions } from "../desktop/strip-tabs.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { HolderGlyph } from "../entities/holder-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
@@ -677,6 +685,38 @@ function emptyWayOn(
   return undefined;
 }
 
+/**
+ * The one empty state the Inbox's list, its pane, and its feed draw: the
+ * Inbox's own glyph, as its sidebar row wears it, over the words given.
+ * With no words it is the caught-up state, the one both lists reach.
+ */
+export function InboxEmpty({
+  action,
+  children,
+}: {
+  action?: EmptyStateAction | undefined;
+  children?: string | undefined;
+}): React.JSX.Element {
+  return (
+    <ReplayUnmask>
+      {children === undefined ? (
+        <EmptyState
+          replayUnmasked
+          icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}
+          title={INBOX_FEED_EMPTY.CAUGHT_UP}
+          action={action}
+        >
+          {INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+        </EmptyState>
+      ) : (
+        <EmptyState replayUnmasked icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />} action={action}>
+          {children}
+        </EmptyState>
+      )}
+    </ReplayUnmask>
+  );
+}
+
 function ShowEmpty({
   view,
   counts,
@@ -687,11 +727,9 @@ function ShowEmpty({
   onList: () => void;
 }): React.JSX.Element {
   return (
-    <ReplayUnmask>
-      <EmptyState replayUnmasked icon={<InboxIcon />} action={emptyWayOn(view, counts, onList)}>
-        {INBOX_SHOW_EMPTY[view.whose.kind][view.show]}
-      </EmptyState>
-    </ReplayUnmask>
+    <InboxEmpty action={emptyWayOn(view, counts, onList)}>
+      {INBOX_SHOW_EMPTY[view.whose.kind][view.show]}
+    </InboxEmpty>
   );
 }
 
@@ -939,7 +977,7 @@ function SearchEmpty({ searched }: { searched: string }): React.JSX.Element {
   return (
     <NoteLine look={NOTE_LINE_LOOK.ROWS}>
       <ReplayUnmask>
-        No items match “<ReplayMask>{searched.trim()}</ReplayMask>”.
+        {noMatchWords(TERM.INBOX_ITEM)} “<ReplayMask>{searched.trim()}</ReplayMask>”
       </ReplayUnmask>
     </NoteLine>
   );
@@ -947,26 +985,19 @@ function SearchEmpty({ searched }: { searched: string }): React.JSX.Element {
 
 export function InboxPaneEmpty({
   listed,
-  none = NEEDS_YOU.NONE,
+  none,
 }: {
   listed: number;
+  /** What it says beside an empty list; the caught-up state where none is given. */
   none?: string | undefined;
 }): React.JSX.Element {
   const coarse = useCoarsePointer();
 
-  if (listed === 0) {
-    return (
-      <ReplayUnmask>
-        <EmptyState replayUnmasked icon={<InboxIcon />}>
-          {none}
-        </EmptyState>
-      </ReplayUnmask>
-    );
-  }
+  if (listed === 0) return <InboxEmpty>{none}</InboxEmpty>;
 
   return (
     <ReplayUnmask>
-      <EmptyState replayUnmasked icon={<InboxIcon />}>
+      <EmptyState replayUnmasked icon={<EntityGlyph kind={ENTITY_KIND.INBOX} />}>
         {coarse ? (
           CHOOSE_AN_ITEM_WORDS
         ) : (
@@ -994,7 +1025,7 @@ export function InboxListNote({
   onRetry,
   searched,
   searching = false,
-  none = NEEDS_YOU.NONE,
+  none,
 }: {
   failed: boolean;
   reading: boolean;
@@ -1058,13 +1089,7 @@ export function InboxListNote({
 
   if (!alone) return null;
 
-  return (
-    <ReplayUnmask>
-      <EmptyState replayUnmasked icon={<InboxIcon />}>
-        {none}
-      </EmptyState>
-    </ReplayUnmask>
-  );
+  return <InboxEmpty>{none}</InboxEmpty>;
 }
 
 export interface InboxListHead {

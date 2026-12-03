@@ -851,21 +851,6 @@ body,
   top: 0;
 }
 
-/* The way back to the agents stays at the details' card's top left, on the
-   card's ground, as the details scroll beneath it. */
-.desktop-task[data-barless="true"] .desktop-document {
-  position: relative;
-}
-
-.task-details-back {
-  position: absolute;
-  z-index: 1;
-  top: var(--ui-space-8);
-  left: var(--ui-space-8);
-  border-radius: var(--ui-control-radius);
-  background: var(--ui-color-ground);
-}
-
 /* The plan's toolbar answers its own width (`Toolbar`'s `measure`), so its
    controls give way before its tabs do: where the column is narrowest the
    agents' Retry draws its glyph alone (`FoldingButton`). */
@@ -1064,9 +1049,8 @@ body,
 }
 
 /* Where a bar of theirs starts on the card's edge, the list's and a
-   thread's standing alone in its place, its way back stands where the
-   task's details stand theirs (`.task-details-back`), rather than on the
-   edge the column's own bars start on. */
+   thread's standing alone in its place, its way back stands in from the
+   card's edge, rather than on the edge the column's own bars start on. */
 .agent-threads {
   --ui-toolbar-start-at: var(--ui-space-8);
 }

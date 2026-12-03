@@ -15,7 +15,13 @@ import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
-import { billingMemberUsage, billingPortal, billingSetup, billingStatus } from "./billing.js";
+import {
+  billingDailyUsage,
+  billingMemberUsage,
+  billingPortal,
+  billingSetup,
+  billingStatus,
+} from "./billing.js";
 import { BillingEnvironment, type BillingEnvironmentValues } from "./billing-environment.js";
 
 const ORIGIN = "https://vespin.test";
@@ -228,6 +234,56 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           yield* billingMemberUsage(outsider, acme).pipe(Effect.provide(services), Effect.flip),
           HOSTED_REFUSAL.NOT_FOUND,
         );
+      }),
+  );
+
+  it.effect(
+    "answers a month's usage by day, every member's to an owner and a member their own alone, offering this month though it holds none",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-03T00:00:00Z"));
+
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        yield* recordUsageCharges([
+          sessionCharge(acme, owner, 1_000_000),
+          { ...sessionCharge(acme, member, 250_000), occurredAt: new Date("2026-10-02T00:00:00Z") },
+          sessionCharge(acme, member, 50_000),
+        ]);
+
+        const services = environment(true);
+
+        const owners = yield* billingDailyUsage(owner, acme, "2026-11").pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(
+          new Map(owners.days.map((row) => [row.userId, [row.day, row.amountMicroUsd]])),
+          new Map([
+            [owner, ["2026-11-15", 1_000_000]],
+            [member, ["2026-11-15", 50_000]],
+          ]),
+        );
+        assert.deepEqual(owners.months, ["2026-12", "2026-11", "2026-10"]);
+
+        const members = yield* billingDailyUsage(member, acme, undefined).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(
+          { month: members.month, months: members.months, days: members.days },
+          { month: "2026-12", months: ["2026-12", "2026-11", "2026-10"], days: [] },
+        );
+
+        const november = yield* billingDailyUsage(member, acme, "2026-11").pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(november.days, [
+          { day: "2026-11-15", userId: member, amountMicroUsd: 50_000 },
+        ]);
       }),
   );
 });

@@ -583,6 +583,8 @@ export const HOSTED_SERVICE_PATH = {
   BILLING_STATUS: "/api/workspaces/billing",
   /** This month's usage by member, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
   BILLING_MEMBERS: "/api/workspaces/billing/members",
+  /** A UTC month's usage by day and member, every member's to an owner or admin and the reader's own to a member (GET, `BILLING_QUERY`) (`billing-wire.ts`). */
+  BILLING_DAILY: "/api/workspaces/billing/daily",
   /** Where an owner or admin sets a workspace's billing up (POST): a Stripe Checkout page in setup mode. */
   BILLING_SETUP: "/api/workspaces/billing/setup",
   /** Where an owner or admin manages a workspace's billing, its card and invoices (POST): a Stripe Customer Portal page. */

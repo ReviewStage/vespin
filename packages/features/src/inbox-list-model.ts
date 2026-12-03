@@ -60,11 +60,12 @@ export const INBOX_EARLIER_WORDS = {
   EARLIER_NOT_READ: "Couldn't read the thread's earlier messages.",
 } as const;
 
-/** What the Inbox feed says where its list holds nothing, on every client. */
+/** What the Inbox's list, its pane, and its feed say where they hold nothing, on every client: one set of words, the caught-up state the one both lists reach. */
 export const INBOX_FEED_EMPTY = {
-  NOTHING: "Nothing here.",
-  NOTHING_UNREAD: "Nothing unread.",
+  NOTHING: "Nothing here",
+  NOTHING_UNREAD: "Nothing unread",
   CAUGHT_UP: "You're all caught up",
+  CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: "Show all",
 } as const;
 
@@ -85,7 +86,7 @@ export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-export const NOTHING_HERE = "Nothing here";
+export const NOTHING_HERE = INBOX_FEED_EMPTY.NOTHING;
 
 export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
 

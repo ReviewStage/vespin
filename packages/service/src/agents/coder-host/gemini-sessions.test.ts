@@ -16,7 +16,11 @@ import {
   parseKeyRing,
   sealProviderKey,
 } from "@repo/database/models/provider-key-seal";
-import { saveProviderKey, setProviderKeyStatus } from "@repo/database/models/provider-key-store";
+import {
+  listProviderKeyRows,
+  saveProviderKey,
+  setProviderKeyStatus,
+} from "@repo/database/models/provider-key-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -61,8 +65,9 @@ import { CODER_TOOL_SET } from "./tool-set.js";
  * on `agy`'s own model and mode; `agy`'s session resumed from the sandbox's
  * own disk once it stopped; the launch on the account's Google AI plan, its
  * sign-in written under the agent's home and the key passed over, and a
- * plan refused passed over for the key or refused as signed out; and
- * nothing launched in a workspace with Gemini off. Synthetic accounts, keys,
+ * plan refused passed over for the key or refused as signed out; a
+ * message to an agent on a plan since found ineligible refused as a launch
+ * would be; and nothing launched in a workspace with Gemini off. Synthetic accounts, keys,
  * and sign-ins throughout.
  */
 
@@ -432,6 +437,42 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           PLAN_REFUSAL.SIGNED_OUT,
           0,
         ]);
+      }),
+  );
+
+  it.effect(
+    "a message to an agent running on its plan is refused as ineligible once a turn found the plan ineligible, as a launch on it would be",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const { userId, agent } = yield* openAgent(true, { plan: "standing" });
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* runnerTook(agent.id);
+
+        const [plan] = yield* listProviderKeyRows(userId, PROVIDER_KEY_KIND.GEMINI_PLAN);
+        assert.ok(plan !== undefined);
+        yield* setProviderKeyStatus(
+          userId,
+          PROVIDER_KEY_PROVIDER.GOOGLE,
+          plan.sealedKey,
+          PROVIDER_KEY_STATUS.INELIGIBLE,
+          new Date(0),
+        );
+
+        const sent = yield* sessions.send(opened.sessionId, yield* writtenLine(agent, "Go on."));
+
+        assert.deepEqual(
+          [sent.outcome, sent.outcome === SESSION_SEND_OUTCOME.FAILED && sent.planRefusal],
+          [SESSION_SEND_OUTCOME.FAILED, PLAN_REFUSAL.INELIGIBLE],
+        );
       }),
   );
 });

@@ -16,6 +16,7 @@ import {
   blocksAnswer,
   FAILURE_CHARS,
   PICTURE_STAND_IN,
+  PLAN_REFUSAL_CODE,
   runnerMoments,
   toolAnswerSettlement,
   usageLimitSettlement,
@@ -59,8 +60,6 @@ const PLAN_REFUSAL_ORDER: readonly PlanStatus[] = [
   PLAN_STATUS.INVALID,
   PLAN_STATUS.LIMIT_REACHED,
 ];
-
-const PLAN_REFUSAL_CODE = /\b(subscription_sharing|chatpass_v2)_([a-z_]+)\b/g;
 
 const PLAN_REASON_STATUS: ReadonlyMap<string, PlanStatus> = new Map([
   ["user_not_eligible", PLAN_STATUS.INELIGIBLE],
@@ -625,7 +624,7 @@ function turnCompletedMoments(params: WireValue): readonly NativeMoment[] {
   const found = new Set([
     planStatusOfInfo(error?.codexErrorInfo),
     said.includes(PLAN_NOT_INCLUDED) ? PLAN_STATUS.INELIGIBLE : undefined,
-    ...quoted.map(([, , reason]) => PLAN_REASON_STATUS.get(reason ?? "")),
+    ...quoted.map(([, reason]) => PLAN_REASON_STATUS.get(reason ?? "")),
   ]);
 
   const plan = PLAN_REFUSAL_ORDER.find((status) => found.has(status));

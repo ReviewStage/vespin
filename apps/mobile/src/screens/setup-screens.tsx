@@ -69,7 +69,6 @@ const WORDS = {
   OTHER: "Tell us more",
   TEAM_MADE: "Your team workspace",
   AGENT: "Connect an agent",
-  AGENT_PURPOSE: "Connect your Claude or Codex plan, or an API key.",
   GITHUB: "Connect GitHub",
   TOOLS: "Connect your tools",
   TOOLS_PURPOSE:
@@ -121,14 +120,12 @@ function StepFrame({
   read,
   at,
   title,
-  subtitle,
   press,
   children,
 }: {
   readonly read: SetupPlaceRead;
   readonly at: number;
   readonly title: string;
-  readonly subtitle?: string | undefined;
   readonly press: StepPress;
   readonly children: ReactNode;
 }) {
@@ -165,7 +162,7 @@ function StepFrame({
           </Stack.Toolbar.Button>
         )}
       </Stack.Toolbar>
-      <Screen ground={SCREEN_GROUND.GROUPED} subtitle={subtitle}>
+      <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           {children}
           {at === 0 ? <SignOutSection /> : null}
@@ -351,7 +348,6 @@ function AgentStep({ read, at, forward }: StepProps) {
         read={read}
         at={at}
         title={WORDS.AGENT}
-        subtitle={WORDS.AGENT_PURPOSE}
         press={{
           label: at === read.steps.length - 1 ? WORDS.FINISH : WORDS.CONTINUE,
           onPress: forward,
@@ -444,9 +440,10 @@ export function SetupStepScreen({ step }: { readonly step: SetupStep }) {
 
   if (at < 0) return <Redirect href="/setup" />;
 
-  const next = read.steps[at + 1];
-
+  // Note that the next step is read at the press, because Welcome's next step differs by audience and the one just picked is written but not yet read back.
   const forward = () => {
+    const next = read.latestSteps()[at + 1];
+
     if (next === undefined) return finish();
     read.move({ at: at + 1 });
     router.push({ pathname: SETUP_STEP_ROUTE, params: { step: next } });

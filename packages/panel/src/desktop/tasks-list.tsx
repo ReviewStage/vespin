@@ -35,6 +35,7 @@ import {
   mayHoldSettled,
   settledRowsDrawn,
   TASK_PROPERTY,
+  TASKS_EMPTY_WORDS,
   TASKS_GROUP,
   TASKS_GROUPING,
   type TasksGroup,
@@ -212,11 +213,7 @@ const READING_LINE = readingWords(TERM.TASK.many);
 /** What the page says where the tasks could not be read. */
 const UNREAD_LINE = readFailedWords(`your ${TERM.TASK.many}`);
 
-/** What the List says where the filter and the view leave no task standing. */
-const NONE_STANDING = "No tasks match this view";
-
-/** What a group with no task says, and a section with none where rows are dragged into it, as the sidebar's says. */
-const NO_TASKS = "No tasks";
+/** What a section with no task says where rows are dragged into it, as the sidebar's says. */
 const DRAG_HERE = "Drag tasks here";
 
 /** What a group of pinned tasks is called. */
@@ -859,7 +856,7 @@ function TasksListGroup({
           tone={TEXT_TONE.MUTED}
           className="tasks-list-group-empty px-row-inset py-tight-gap"
         >
-          {draggable && ordered(group.head) ? DRAG_HERE : NO_TASKS}
+          {draggable && ordered(group.head) ? DRAG_HERE : TASKS_EMPTY_WORDS.NO_TASKS}
         </Text>
       ) : null
     ) : (
@@ -1176,7 +1173,7 @@ export function TasksList({
               tone={TEXT_TONE.MUTED}
               className="tasks-list-none col-span-full"
             >
-              {NONE_STANDING}
+              {TASKS_EMPTY_WORDS.NONE_STANDING}
             </Text>
           ) : null}
           {/* Note that the groups are keyed by the grouping, so changing it swaps every group at once. */}

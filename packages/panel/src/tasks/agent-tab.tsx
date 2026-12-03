@@ -1,5 +1,4 @@
 import { waitingOnYouWords } from "@repo/features/agent-approval-model";
-import { bootHolds } from "@repo/features/agent-boot";
 import { endLineReason } from "@repo/features/agent-continue-model";
 import { type EndLineParts, endLineParts, RETRY_LINE } from "@repo/features/agent-end-line";
 import {
@@ -35,6 +34,12 @@ import {
 import { editsInPlace, REWIND_ACTION, rewindPoints } from "@repo/features/agent-rewind-model";
 import { usageLimitAgentOf } from "@repo/features/agent-runtime-models";
 import { teammateStarter } from "@repo/features/agent-starter";
+import {
+  agentBooting,
+  firstBootUnread,
+  queuedMayGoNow,
+  turnUnderWay,
+} from "@repo/features/agent-status";
 import { dockedTodos, newestTodos, taskTodos, todosOfPart } from "@repo/features/agent-todos";
 import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
@@ -3005,8 +3010,9 @@ function AgentTabView({
   const standing = tabTurnOf(agent, composer);
 
   const unread = transcript.pageStatus === undefined && !transcript.failed;
-  const firstBoot = unread && agent.status === AGENT_STATUS.STARTING && agent.turnId === null;
-  const booting = firstBoot || bootHolds(transcript.boot?.phase);
+  const bootStanding = { ...agent, boot: transcript.boot?.phase, read: !unread };
+  const firstBoot = firstBootUnread(bootStanding);
+  const booting = agentBooting(bootStanding);
 
   const head = transcript.queue?.messages[0];
 
@@ -3130,9 +3136,11 @@ function AgentTabView({
     [usage, payer, payerSubscriptionId, context],
   );
 
+  const mayGoNow = queuedMayGoNow(bootStanding);
+
   const dockQueue = useMemo(
-    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing }),
-    [reachesQueue, standing.working, queueEditing],
+    () => ({ controls: reachesQueue, working: standing.working, editing: queueEditing, mayGoNow }),
+    [reachesQueue, standing.working, queueEditing, mayGoNow],
   );
 
   const dockPlace = useMemo(
@@ -3294,9 +3302,9 @@ function AgentTabView({
             editing={queueEditing.editing}
             onMove={queue.move}
             onSteer={
-              booting
-                ? undefined
-                : (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+              mayGoNow
+                ? (message) => queue.change({ change: QUEUE_CHANGE.STEER, messageId: message.id })
+                : undefined
             }
             onEdit={composer.suggestion === undefined ? queueEditing.edit : undefined}
             onCancelEdit={queueEditing.cancelRow}
@@ -3398,7 +3406,7 @@ function AgentTabBody({
     taskId: agent.taskId,
     messages: transcript.messages,
     sending: transcript.sending,
-    running: agent.status === AGENT_STATUS.RUNNING,
+    running: turnUnderWay(agent),
     send,
     unsend: control.onUnsend,
     rewind: control.onRewind,

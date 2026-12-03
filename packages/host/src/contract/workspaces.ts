@@ -1,5 +1,7 @@
 import {
+  billingDailyUsageAnswerSchema,
   billingMemberUsageAnswerSchema,
+  billingMonthRequestSchema,
   billingStatusAnswerSchema,
 } from "@repo/features/billing-wire";
 import {
@@ -322,6 +324,13 @@ export const WORKSPACE_ACTS = declaredActs({
     input: tasksWorkspaceParamsSchema,
     output: billingMemberUsageAnswerSchema,
     refusal: "Could not read that workspace's usage by member on this system.",
+    panelOnly: true,
+    door: ACT.READ,
+  }),
+  WORKSPACE_BILLING_DAILY: hostAct({
+    input: billingMonthRequestSchema,
+    output: billingDailyUsageAnswerSchema,
+    refusal: "Could not read that workspace's usage by day on this system.",
     panelOnly: true,
     door: ACT.READ,
   }),

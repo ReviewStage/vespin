@@ -1,3 +1,4 @@
+import { MOTION_DELAY_MS } from "@repo/brand";
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import {
   CREDENTIAL_WORDS,
@@ -440,6 +441,8 @@ function CredentialMenu({
 interface PastedSecret {
   readonly pasted: string;
   readonly saving: boolean;
+  /** Whether the service kept it, the check standing a moment before the steps close. */
+  readonly accepted: boolean;
   readonly rejection: string | undefined;
   readonly change: (value: string) => void;
   readonly save: () => void;
@@ -449,8 +452,9 @@ interface PastedSecret {
 
 /**
  * A pasted secret's save, a Claude token's and an API key's alike: it sends
- * the paste once, trimmed, clears it as soon as the service keeps it, and
- * tells its owner (`onKept`); a refusal stands under the field saying why,
+ * the paste once, trimmed, and once the service keeps it holds the field's
+ * check for a confirmation's stand (`MOTION_DELAY_MS.CONFIRM`) before it
+ * clears the paste and tells its owner (`onKept`); a refusal stands under the field saying why,
  * the paste kept. A paste no key could be is refused as the provider's
  * invalid one, unsent.
  */
@@ -471,14 +475,30 @@ function usePastedSecret({
   );
 
   const [pasted, setPasted] = useState("");
+  const [accepted, setAccepted] = useState(false);
   const saving = useAsyncAction(() => failed);
+  const kept = useRef(onKept);
+  kept.current = onKept;
+
+  // Note that the check stands its moment and then the steps close, the paste leaving with them; the owner is read through a ref, because a parent's new callback must not restart the stand.
+  useEffect(() => {
+    if (!accepted) return undefined;
+
+    const stand = setTimeout(() => {
+      setAccepted(false);
+      setPasted("");
+      kept.current();
+    }, MOTION_DELAY_MS.CONFIRM);
+
+    return () => clearTimeout(stand);
+  }, [accepted]);
   const instant = useInstantAccountWrites();
   const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
 
   const save = (value = pasted) => {
     const key = value.trim();
 
-    if (key === "" || saving.running) return;
+    if (key === "" || saving.running || accepted) return;
 
     if (!pastedKeyFits(key)) {
       saving.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
@@ -507,9 +527,8 @@ function usePastedSecret({
         if ("failure" in answer) return failed;
 
         if (answer.rejected !== undefined) return refused(answer.rejected);
-        // Kept: the secret leaves the field, and the row draws the service's word for it.
-        setPasted("");
-        onKept();
+        // Kept: the check stands in the field, then the secret leaves it and the row draws the service's word for it.
+        setAccepted(true);
 
         return undefined;
       }),
@@ -519,6 +538,7 @@ function usePastedSecret({
   return {
     pasted,
     saving: saving.running,
+    accepted,
     rejection: saving.refusal,
     change: (value) => {
       setPasted(value);
@@ -593,7 +613,7 @@ function keyPaste(provider: SettingsProvider, replacing?: string): PasteKind {
     first: keyFirst(provider),
     label: WORDS.PASTE_KEY,
     placeholder: HARNESS[provider].keyExample,
-    running: WORDS.CHECKING_KEY,
+    running: WORDS.CHECKING,
     payload: (key) => ({
       provider,
       key,
@@ -643,6 +663,8 @@ function CredentialPasteSteps({
       saved={held}
       busy={secret.saving}
       busyWords={kind.running}
+      accepted={secret.accepted}
+      acceptedWords={WORDS.ACCEPTED}
       error={refusedShown(secret.rejection, FAILURE_SURFACE.AGENT_KEY_SAVE)}
       value={secret.pasted}
       onChange={secret.change}

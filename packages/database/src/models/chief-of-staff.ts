@@ -7,16 +7,23 @@
  * Manager makes one, so making it opens no session and costs nothing until
  * its member writes to it, its instructions the starter ones
  * (`chiefOfStaffStarterInstructions`), its member's name written into them,
- * which its member may change. Making one is idempotent: where the member
- * already has one, archived or not, nothing is made, and of two makes at
- * once the one index lets a single row stand, the other answered as made
- * by its twin. A member's membership is read in the make's own transaction
- * (`createAgent`), so an account that is not a member is made none.
+ * which its member may change, and its face a man office worker on blue
+ * (`CHIEF_OF_STAFF_FACE`), which they may change too. Making one is
+ * idempotent: where the member already has one, archived or not,
+ * nothing is made, and of two makes at once the one index lets a single
+ * row stand, the other answered as made by its twin. A member's
+ * membership is read in the make's own transaction (`createAgent`), so an
+ * account that is not a member is made none.
  */
 
 import { randomUUID } from "node:crypto";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import { AGENT_KIND, AGENT_MACHINE, MANAGER_ROLE } from "@repo/features/agent-wire";
+import {
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+} from "@repo/features/manager-face";
 import { and, eq, notExists, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -29,6 +36,13 @@ import { createAgent } from "./agent-store.js";
 
 /** The name every Chief of Staff goes by, which no one may change. */
 const CHIEF_OF_STAFF_NAME = "Chief of Staff";
+
+/** The face a new Chief of Staff wears, picked rather than walked, so every member's looks alike. */
+const CHIEF_OF_STAFF_FACE: ManagerFace = {
+  character: MANAGER_FACE_CHARACTER.GHOST,
+  color: MANAGER_FACE_COLOR.BLUE,
+  emoji: "👨‍💼",
+};
 
 /** Who a Chief of Staff's starter instructions name where its member's name is blank. */
 const UNNAMED_MEMBER = "this member";
@@ -184,6 +198,7 @@ export function ensureChiefOfStaff(
       idempotencyKey: randomUUID(),
       title: CHIEF_OF_STAFF_NAME,
       kind: AGENT_KIND.MANAGER,
+      face: CHIEF_OF_STAFF_FACE,
       managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
       instructions: chiefOfStaffStarterInstructions(
         Option.match(member, {

@@ -1,11 +1,14 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
+  earliestWorkspaceUsage,
+  workspaceMonthDayTotals,
   workspaceMonthMemberTotals,
   workspaceMonthTotals,
 } from "@repo/database/models/usage-charges";
 import { workspaceBilling } from "@repo/database/models/workspace-billing";
 import { billableMicroUsd, INCLUDED_USAGE_MICRO_USD } from "@repo/database/usage-vocabulary";
 import type {
+  BillingDailyUsageAnswer,
   BillingMemberUsageAnswer,
   BillingSessionAnswer,
   BillingStatusAnswer,
@@ -95,6 +98,61 @@ export const billingMemberUsage = Effect.fn("web/billingMemberUsage")(function* 
     live,
     members: managesWorkspace(workspace) ? totals : totals.filter((row) => row.userId === userId),
   };
+});
+
+/** The UTC month (`YYYY-MM`) the instant falls in. */
+function utcMonthName(instant: Date): string {
+  return instant.toISOString().slice(0, 7);
+}
+
+/** The first instant of the UTC month named `YYYY-MM`. */
+function utcMonthStart(month: string): Date {
+  return new Date(`${month}-01T00:00:00Z`);
+}
+
+/** Each UTC month (`YYYY-MM`) from the one `from` falls in through the one `through` falls in, the newest first. */
+function monthsBetween(from: Date, through: Date): readonly string[] {
+  const months: string[] = [];
+
+  for (
+    let at = utcMonthStart(utcMonthName(from));
+    at <= through;
+    at = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1))
+  ) {
+    months.push(utcMonthName(at));
+  }
+
+  return months.toReversed();
+}
+
+/**
+ * A UTC month's usage by day and member, this month where none is named,
+ * from the same ledger the status totals: an owner or admin reads every
+ * member's, the usage that was no member's among them, and any other member
+ * reads their own alone, both the days and the first month there are any in.
+ */
+export const billingDailyUsage = Effect.fn("web/billingDailyUsage")(function* (
+  userId: string,
+  workspaceId: string,
+  month: string | undefined,
+): Effect.fn.Return<BillingDailyUsageAnswer, HostedRefusal, DatabaseServices | BillingEnvironment> {
+  const workspace = yield* answeredWorkspace(userId, workspaceId);
+  const { live } = yield* BillingEnvironment;
+  const now = yield* Clock.currentTimeMillis;
+  const member = managesWorkspace(workspace) ? null : userId;
+  const current = utcMonthName(new Date(now));
+  const read = month ?? current;
+
+  const days = yield* hostedStoreOrUnavailable(
+    workspaceMonthDayTotals(workspace.id, utcMonthStart(read), member),
+  );
+
+  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceUsage(workspace.id, member));
+  // Note that every month from the first charged through this one is offered, and the month read, though nothing is charged in some.
+  const charged = monthsBetween(earliest ?? new Date(now), new Date(now));
+  const months = [...new Set([...charged, read])].toSorted().toReversed();
+
+  return { live, month: read, months, generatedAt: now, days };
 });
 
 export const billingSetup = Effect.fn("web/billingSetup")(function* (

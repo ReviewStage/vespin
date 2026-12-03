@@ -49,13 +49,14 @@ import { endLineParts } from "@repo/features/agent-end-line";
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { computerAppsOf } from "@repo/features/agent-parts";
 import { teammateStarter } from "@repo/features/agent-starter";
+import { turnUnderWay } from "@repo/features/agent-status";
 import type {
   AgentChatSendParams,
   ManagerChatSending,
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_MACHINE, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { type MessageReminder, threadMessageReminder } from "@repo/features/inbox-feed-model";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
@@ -738,6 +739,9 @@ const SETUP_KEY = "setup";
 /** The key a thread's rule stands under, which no message's id is. */
 const RULE_KEY = "rule";
 
+/** The run of a chat with no row yet, whose one row is what stands after the messages, under a key no message's id is; the log counts only the messages as lines landed below (`lines`). */
+const TRAILING_ONLY_KEYS: readonly string[] = ["trailing"];
+
 /** The height a row of the chat is taken to have before it is drawn and measured, in pixels: a short message's, with the step before it. */
 const CHAT_ROW_ESTIMATE_PX = 88;
 
@@ -1273,7 +1277,7 @@ function useManagerChatBox({
         ),
       [chat?.sending, queryClient, agent.id, thread],
     ),
-    running: agent.status === AGENT_STATUS.RUNNING,
+    running: turnUnderWay(agent),
     send,
     unsend,
     starter,
@@ -1779,7 +1783,8 @@ export function ManagerChatTab({
         {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
         <ConversationContent align={CONVERSATION_ALIGN.END}>
           <ConversationRows
-            keys={keys}
+            keys={rows.length === 0 && trailing !== null ? TRAILING_ONLY_KEYS : keys}
+            lines={keys}
             estimate={CHAT_ROW_ESTIMATE_PX}
             gap={0}
             rowClassName={rowClassOf}
@@ -1789,7 +1794,8 @@ export function ManagerChatTab({
             {(at) => {
               const row = rows[at];
 
-              if (row === undefined) return null;
+              // Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages as its one row, so it keeps the run's gutter and its room at the end as it does under a message.
+              if (row === undefined) return rows.length === 0 ? trailing : null;
 
               return (
                 <>
@@ -1799,8 +1805,6 @@ export function ManagerChatTab({
               );
             }}
           </ConversationRows>
-          {/* Note that a chat with no row yet, as a new Manager's while its first turn runs, draws what stands after the messages alone. */}
-          {rows.length === 0 ? trailing : null}
         </ConversationContent>
         <ConversationScrollButton />
       </Conversation>
