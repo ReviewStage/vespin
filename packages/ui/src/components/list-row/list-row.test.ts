@@ -234,6 +234,7 @@ test("a row that opens from a key says the key on its press, its drawn chord hid
       }),
     }),
   );
+
   const row = button(container, "Chief of Staff");
   expect(row.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+H");
   expect(container.querySelector("kbd")?.closest('[aria-hidden="true"]')).not.toBeNull();
