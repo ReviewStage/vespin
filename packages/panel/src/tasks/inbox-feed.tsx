@@ -97,6 +97,7 @@ import {
   SKELETON_KIND,
   Skeleton,
   SkeletonRegion,
+  STATUS_TONE,
   TEXT_BUTTON_TONE,
   TextButton,
   Tooltip,
@@ -134,6 +135,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { ActResult } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -149,6 +151,7 @@ import {
   useTaskListRow,
   useTaskNames,
 } from "../task-list-collections.js";
+import { showToast } from "../toast.js";
 import { keptKey, useKept } from "../use-kept.js";
 import { agentName } from "./agent-model.js";
 import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js";
@@ -226,6 +229,9 @@ export const FEED_WORDS = {
   CAUGHT_UP_LINE: "Nothing is waiting on you.",
   SHOW_ALL: "Show all",
   READING: "Reading your inbox…",
+  MARK_REFUSED: "Couldn't mark the thread. Try again.",
+  REMIND_REFUSED: "Couldn't set the thread's reminder. Try again.",
+  OLDER_NOT_READ: "Couldn't read your earlier Manager threads.",
 } as const;
 
 function showUnreadWords(count: number): string {
@@ -271,9 +277,36 @@ interface FeedActs {
   }) => void;
 }
 
-function useFeedActs(marks: InboxReadMarks): FeedActs {
-  const { mutate: markAgent } = useMutation(actMutation(ACT_KIND.AGENTS_MARK_READ));
-  const { mutate: remindThread } = useMutation(actMutation(ACT_KIND.AGENTS_REMIND_THREAD));
+/** What a thread's mark or reminder answers. */
+type ThreadWriteAnswer =
+  | ActResult<typeof ACT_KIND.AGENTS_MARK_READ>
+  | ActResult<typeof ACT_KIND.AGENTS_REMIND_THREAD>;
+
+/** Says a thread's mark or reminder the service refused, once the host took back its write drawn over the thread (`marksDrawn`); elsewhere the page read again puts it back, as before. */
+function threadWriteRefused(marksDrawn: boolean, words: string) {
+  return (answer: ThreadWriteAnswer, asked: { readonly thread?: string | undefined }) => {
+    if (!marksDrawn || asked.thread === undefined || !("failure" in answer)) return;
+
+    showToast({
+      replayUnmasked: true,
+      words,
+      tone: STATUS_TONE.DANGER,
+      failure: { surface: FAILURE_SURFACE.ACT, cause: answer },
+    });
+  };
+}
+
+function useFeedActs(marks: InboxReadMarks, marksDrawn: boolean): FeedActs {
+  const { mutate: markAgent } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_MARK_READ),
+    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.MARK_REFUSED),
+  });
+
+  const { mutate: remindThread } = useMutation({
+    ...actMutation(ACT_KIND.AGENTS_REMIND_THREAD),
+    onSuccess: threadWriteRefused(marksDrawn, FEED_WORDS.REMIND_REFUSED),
+  });
+
   const { mutate: remind } = useMutation(actMutation(ACT_KIND.AGENTS_INBOX_REMIND));
 
   return useMemo(
@@ -1751,6 +1784,22 @@ const FeedSlot = memo(function FeedSlot({
   );
 });
 
+/**
+ * Where a feed with no card reaches the Manager threads older than those
+ * held, as its last card does in a feed with cards, so a feed whose threads
+ * all stand below the newest page of the account's, every workspace's,
+ * still reads down to them.
+ */
+function OlderThreadsReach({ onNear }: { onNear: () => void }): React.JSX.Element {
+  const [place, { near }] = useNearView();
+
+  useEffect(() => {
+    if (near) onNear();
+  }, [near, onNear]);
+
+  return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
+}
+
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }
@@ -2134,14 +2183,16 @@ function OpenedFeed({
   const now = useMinute();
   const readerId = tasks.me;
 
-  const { threads, pending: threadsPending } = useFeedThreads(
-    readerId,
-    workspaceId,
-    managerWorkspaceId,
-  );
+  const {
+    threads,
+    pending: threadsPending,
+    marksDrawn,
+    older: olderThreads,
+    olderFailed,
+  } = useFeedThreads(readerId, workspaceId, managerWorkspaceId);
 
   const allFailed = useFailedAgents();
-  const acts = useFeedActs(marks);
+  const acts = useFeedActs(marks, marksDrawn);
 
   const failed = useMemo(
     () =>
@@ -2393,19 +2444,26 @@ function OpenedFeed({
             {waiting && !readFailed ? (
               <InboxFeedSkeleton />
             ) : cards.length === 0 ? (
-              readFailed ? null : list === FEED_LIST.NEEDS_YOU ? (
-                <CaughtUp unread={unread} onShow={showList} />
-              ) : (
-                <EmptyState
-                  icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
-                  action={
-                    list === FEED_LIST.UNREAD
-                      ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
-                      : undefined
-                  }
-                >
-                  {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
-                </EmptyState>
+              readFailed ? null : (
+                <>
+                  {list === FEED_LIST.NEEDS_YOU ? (
+                    <CaughtUp unread={unread} onShow={showList} />
+                  ) : (
+                    <EmptyState
+                      icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                      action={
+                        list === FEED_LIST.UNREAD
+                          ? { label: FEED_WORDS.SHOW_ALL, onClick: () => showList(FEED_LIST.ALL) }
+                          : undefined
+                      }
+                    >
+                      {list === FEED_LIST.UNREAD ? FEED_WORDS.NOTHING_UNREAD : FEED_WORDS.NOTHING}
+                    </EmptyState>
+                  )}
+                  {landed && olderThreads !== undefined && !olderFailed ? (
+                    <OlderThreadsReach onNear={olderThreads} />
+                  ) : null}
+                </>
               )
             ) : (
               <FeedViewReadsProvider value={viewReads}>
@@ -2422,9 +2480,11 @@ function OpenedFeed({
                                 whole={whole}
                                 doors={doors}
                                 onNear={
-                                  at === drawn.length - 1 && drawn.length < cards.length
-                                    ? nextPage
-                                    : undefined
+                                  at !== drawn.length - 1
+                                    ? undefined
+                                    : drawn.length < cards.length
+                                      ? nextPage
+                                      : olderThreads
                                 }
                               />
                             ))}
@@ -2436,6 +2496,17 @@ function OpenedFeed({
                 </NewLinesContext.Provider>
               </FeedViewReadsProvider>
             )}
+            {olderFailed && olderThreads !== undefined ? (
+              <ReplayUnmask>
+                <ErrorState
+                  failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                  onRetry={olderThreads}
+                  placement={ERROR_STATE_PLACEMENT.ROWS}
+                >
+                  {FEED_WORDS.OLDER_NOT_READ}
+                </ErrorState>
+              </ReplayUnmask>
+            ) : null}
           </div>
         </div>
       </div>

@@ -276,6 +276,7 @@ function fakeService() {
       "threads",
       "messages",
     ]),
+    managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
@@ -485,6 +486,12 @@ function fakeService() {
 
             return answered(live.managerChat);
           case MANAGER_THREADS_READ.name:
+            if (params.before !== undefined) {
+              asked.push(`manager-threads-older:${params.before}`);
+
+              return answered(live.managerThreadsOlder);
+            }
+
             if (poll === undefined) asked.push(`manager-threads-live:${params.userId}`);
 
             return answered(live.managerThreads);
@@ -1429,6 +1436,8 @@ export function subject(
     pullRequests?: Partial<PullRequestClient>;
     /** Where the pull requests' parts are kept across a launch; none keeps nothing. */
     keptPullRequests?: HeldKeptStore;
+    /** Whether Instant surfaces is on in any of the account's workspaces, which the account's Manager threads are held behind; off where none is said. */
+    instantSurfaces?: boolean;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -1485,6 +1494,9 @@ export function subject(
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
       instantIn: options.instantIn ?? (() => options.instant === true),
+      ...(options.instantSurfaces === undefined
+        ? undefined
+        : { instantSurfaces: () => options.instantSurfaces === true }),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>

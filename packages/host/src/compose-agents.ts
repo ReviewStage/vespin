@@ -104,14 +104,17 @@ import { carried, GATEWAY_EVENT, GATEWAY_METHOD } from "@repo/gateway";
 import {
   type AnyWrite,
   anyWrite,
+  declaredEither,
   declaredWrite,
   type EntityPool,
   ephemeral,
   type FieldChange,
   NOT_KEPT,
+  type Refused,
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
+  type Written,
 } from "@repo/sync";
 import {
   Clock,
@@ -175,6 +178,7 @@ import {
 } from "./contract/index.js";
 import { droppedRowsCount } from "./dropped-rows.js";
 import { PlatformLoopStalls } from "./effect/seams.js";
+import { besidePool } from "./fetch-beside.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import {
   type AccountHeld,
@@ -222,7 +226,14 @@ import {
   heldSlice,
 } from "./live-collection.js";
 import { type HeldManagerChats, heldManagerChats } from "./manager-chat-follow.js";
-import { type HeldManagerThreads, heldManagerThreads } from "./manager-threads-follow.js";
+import {
+  type HeldManagerThreads,
+  heldManagerThreads,
+  MANAGER_THREADS_KIND,
+  type ThreadsChange,
+  threadMarkChange,
+  threadReminderChange,
+} from "./manager-threads-follow.js";
 import { heldAgentOrigins } from "./origin-follow.js";
 import {
   agentPullRequests,
@@ -241,6 +252,7 @@ import {
   type ScopeInboxes,
   scopeInboxes,
 } from "./scope-inbox-follow.js";
+import { heldToAccount } from "./settings-writes.js";
 import { TASK_LIST_KEEPING, type TaskListKinds, taskListKinds } from "./task-list-collections.js";
 import type { AgentRow } from "./task-list-rows.js";
 import {
@@ -711,13 +723,25 @@ export function composeAgents(
     });
 
     const managerThreads = yield* heldManagerThreads({
-      seal: (userId, poll, after) =>
-        asked(client.liveRead(MANAGER_THREADS_READ, { userId }, poll ? { after } : undefined)),
+      seal: (userId, poll, after, before) =>
+        asked(
+          client.liveRead(
+            MANAGER_THREADS_READ,
+            { userId, ...(before === undefined ? undefined : { before: String(before) }) },
+            poll ? { after } : undefined,
+          ),
+        ),
       accountId: dependencies.accountId,
       gate,
       now: dependencies.kernel.now,
-      tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      // Note that the threads stand beside the pool, so a mark the account writes is drawn over every page told while it stands; one written while Instant surfaces is off stands on no write of this kind, so what is told is the very page.
+      tell: yield* besidePool(
+        dependencies.pool,
+        MANAGER_THREADS_KIND,
+        liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_MANAGER_THREADS_FOLLOW),
+      ),
       held: dependencies.keptManagerThreads,
+      instant: () => dependencies.instantSurfaces?.() === true,
     });
 
     const managerThreadsHold = yield* accountHeld(managerThreads, dependencies.accountId);
@@ -1438,6 +1462,84 @@ function composed(
     },
   );
 
+  /**
+   * A write of a thread's mark or reminder where Instant surfaces is on: a
+   * pool write drawn over the threads' read beside it
+   * (`MANAGER_THREADS_KIND`) the moment it is asked, held to the account
+   * that asked it, keyed by its thread so two on one go in the order asked,
+   * and standing past the service's answer until the read next answers
+   * (`carried`), so a page read before the service took it never draws it
+   * away, laid on the threads held as the service takes it (`taken`); one
+   * the service refused is taken back.
+   */
+  const threadWrite = <Input extends { readonly thread?: string | undefined }, Answer>(
+    change: (input: Input) => ThreadsChange,
+    send: (input: Input, key: string | undefined) => Effect.Effect<Answer>,
+    took: (answer: Answer) => boolean,
+    elsewhere: Answer,
+  ) =>
+    declaredWrite(
+      dependencies.pool,
+      heldToAccount(
+        {
+          kind: MANAGER_THREADS_KIND,
+          keys: ({ thread }: Input) => (thread === undefined ? [] : [thread]),
+          change,
+          // Note that a write the service took is laid on the threads held before it stands down, since a thread below the newest page is never carried again by the read.
+          send: (input: Input, { key }) =>
+            Effect.suspend(() => {
+              // Note that the account is read as the write is sent, which `heldToAccount` holds to the one that asked it.
+              const askedAs = dependencies.accountId();
+
+              return Effect.flatMap(
+                send(input, key),
+                (answer): Effect.Effect<Written<ThreadsChange, Answer> | Refused<Answer>> =>
+                  took(answer)
+                    ? Effect.as(managerThreads.taken(askedAs, change(input)), {
+                        answer,
+                        txid: undefined,
+                        carried: managerThreads.carried,
+                      })
+                    : Effect.succeed({ refused: answer }),
+              );
+            }),
+        },
+        dependencies.accountId,
+        elsewhere,
+      ),
+      {
+        read: (input: Input) => Effect.sync(() => ({ input, accountId: dependencies.accountId() })),
+      },
+    );
+
+  const threadWritten = {
+    marked: threadWrite<AgentMarkReadParams, AgentAgentAnswer>(
+      ({ agentId, thread, readMark, unreadFrom }) =>
+        thread === undefined
+          ? (page) => page
+          : threadMarkChange(
+              unreadFrom === undefined
+                ? { agentId, thread, readMark }
+                : { agentId, thread, readMark, unreadFrom },
+              kernel.now(),
+            ),
+      ({ agentId, readMark, unreadFrom, thread }, key) =>
+        asked(
+          client.markRead(agentId, readMark, key, { unreadFrom: unreadFrom?.messageId, thread }),
+        ),
+      (answer) => "agent" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+    reminded: threadWrite<AgentRemindThreadParams, AgentRemindThreadView>(
+      ({ agentId, thread, until, messageId }) =>
+        threadReminderChange({ agentId, thread, until, messageId }),
+      ({ agentId, thread, until, messageId }, key) =>
+        asked(client.remindThread(agentId, thread, reminderBody(until, messageId, undefined), key)),
+      (answer) => "thread" in answer,
+      { failure: AGENT_CALL_FAILURE.UNANSWERED },
+    ),
+  };
+
   const remindedThread: WriteDeclaration<
     AgentRow,
     FieldChange<AgentRow>,
@@ -1785,8 +1887,17 @@ function composed(
     }),
     AGENTS_ARCHIVE: declaredWrite(dependencies.pool, archived),
     AGENTS_PIN: declaredWrite(dependencies.pool, pinned),
-    AGENTS_MARK_READ: declaredWrite(dependencies.pool, markedRead),
-    AGENTS_REMIND_THREAD: declaredWrite(dependencies.pool, remindedThread),
+    AGENTS_MARK_READ: declaredEither(
+      ({ thread }) => thread !== undefined && dependencies.instantSurfaces?.() === true,
+      threadWritten.marked,
+      declaredWrite(dependencies.pool, markedRead),
+    ),
+    AGENTS_REMIND_THREAD: declaredEither(
+      () => dependencies.instantSurfaces?.() === true,
+      threadWritten.reminded,
+      declaredWrite(dependencies.pool, remindedThread),
+    ),
+    AGENTS_MANAGER_THREADS_OLDER: ({ before }) => managerThreads.older(before),
     AGENTS_STOP: ({ agentId }) => asked(client.stop(agentId)),
     AGENTS_REWIND: declaredWrite(dependencies.pool, rewound),
     AGENTS_CLEAR: ({ agentId }) => asked(client.clear(agentId)),
