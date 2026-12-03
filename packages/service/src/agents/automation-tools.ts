@@ -69,6 +69,7 @@ import { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 import {
   AGENT_TOOL_REFUSAL,
   type AgentCall,
+  type AgentCaller,
   type AgentReadCall,
   AUTOMATION_RUNS_ON,
   agentToolRejected,
