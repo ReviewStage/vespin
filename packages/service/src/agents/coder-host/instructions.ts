@@ -478,8 +478,9 @@ function managerRepositoryOf(repositories: readonly string[]): string {
  * Where a Manager in a cloud sandbox finds its repositories: the workspace's
  * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
  * (`workspaceFolderOf`). Note that a repository missing there is one whose
- * copy failed to build, so it is told to say that, because a Manager that
- * looked for its repositories elsewhere told its member it had none.
+ * copy could not be made, its fill failed or its token was not read, so it
+ * is told to say that, because a Manager that looked for its repositories
+ * elsewhere told its member it had none.
  */
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   if (place.inSandbox !== true || place.repositories.length === 0) return [];
@@ -490,7 +491,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there is one whose copy on your machine failed to build: say that, never that the workspace has no repositories.`,
+    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there is one whose copy could not be made on your machine: say that, never that the workspace has no repositories.`,
   ];
 }
 
