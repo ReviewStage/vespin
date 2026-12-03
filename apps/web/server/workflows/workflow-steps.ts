@@ -11,6 +11,7 @@
  * name both copies read.
  */
 
+import type { AgentCopy } from "@repo/service/agents/agent-repository-copy";
 import type { DriveBuilder, DriveRound } from "@repo/service/agents/workspace-drive-build";
 
 /** What each step function runs: one step of a workflow, its arguments and answer as the workflow keeps them. */
@@ -19,6 +20,14 @@ export interface WorkflowSteps {
   readonly driveRoundStarted: (builder: DriveBuilder, round: number) => Promise<DriveRound | null>;
   readonly driveRoundPolled: (builder: DriveBuilder, round: DriveRound) => Promise<DriveRound>;
   readonly driveBuildClosed: (workspaceId: string) => Promise<void>;
+  readonly agentCopyStarted: (
+    agentId: string,
+    userId: string,
+    sessionId: string,
+    run: string,
+  ) => Promise<AgentCopy | null>;
+  readonly agentCopyPolled: (copy: AgentCopy) => Promise<AgentCopy>;
+  readonly agentCopyEnded: (copy: AgentCopy) => Promise<void>;
 }
 
 declare global {

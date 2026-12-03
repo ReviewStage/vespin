@@ -56,6 +56,7 @@ import {
 } from "effect";
 import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   AGENT_OWN_DRIVE,
   type AgentSnapshotSource,
@@ -1111,6 +1112,9 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           { concurrency: "unbounded" },
         );
 
+        // A sandbox just made copies whatever its workspace connects that its disk lacks, past the answer.
+        if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
+
         const repositorySandbox = yield* checkoutIn({ name, running }, ask.agent.userId);
 
         const finishCheckout = Effect.flatMap(plan, (read) =>
@@ -1160,6 +1164,11 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             .exitCode !== 0;
 
         if ((created && driveKept) || remade) yield* setUpAgain(agent, { name, running }, setup);
+
+        // A sandbox made again copies whatever its disk lacks, as a copy it cut short left it, past the answer.
+        if (created || remade) {
+          yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session);
+        }
 
         return {
           place: sandboxPlace(found.session, name, running),

@@ -477,14 +477,16 @@ function managerRepositoryOf(repositories: readonly string[]): string {
 }
 
 /**
- * Where a Manager in a cloud sandbox finds its repositories: the workspace's
- * drive, forked onto its machine, holds each at `/workspace/<owner>/<name>`
- * (`workspaceFolderOf`). Note that a repository missing there is one the
- * drive's build has not copied yet, since a Manager never waits for it, so it
- * is told to clone that one there itself, its workspace's token standing at
- * its firewall, and to say it could not be copied only where that clone
- * fails, because a Manager that looked for its repositories elsewhere told
- * its member it had none.
+ * Where a Manager in a cloud sandbox finds its repositories: each at
+ * `/workspace/<owner>/<name>` (`workspaceFolderOf`), forked onto its machine
+ * with the workspace's drive where the drive held it, and otherwise copied
+ * there in the background as its machine opens (`../agent-repository-copy.ts`),
+ * each landing whole, one still copying marked by a `.copying` folder beside
+ * its own. Note that it is told to clone one itself only where it needs it
+ * before it lands, or the copy left it out, its credential standing at its
+ * firewall, and to say it could not be copied only where that clone fails,
+ * because a Manager that looked for its repositories elsewhere told its
+ * member it had none.
  */
 function managerRepositoryLines(place: ManagerPlace): readonly string[] {
   if (place.inSandbox !== true || place.repositories.length === 0) return [];
@@ -495,7 +497,7 @@ function managerRepositoryLines(place: ManagerPlace): readonly string[] {
     .join(", ");
 
   return [
-    `Your workspace's repositories are cloned on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. One missing there has not been copied onto your machine yet: clone it there yourself when you need it, with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
+    `Your workspace's repositories are on your machine at \`${root}/<owner>/<name>\`, the name in lowercase: ${folders}. Any not there yet are being copied onto your machine in the background, each landing whole: one still copying has a \`<name>.copying\` folder beside where it lands. Where you need one before it lands, or it never does, clone it there yourself with \`git clone https://github.com/<owner>/<name>.git ${root}/<owner>/<name>\`, since its credential stands at your machine's network and no token goes in the command. Where that clone fails, say the repository could not be copied, never that the workspace has no repositories.`,
   ];
 }
 

@@ -26,6 +26,8 @@ export * from "./agent-read.js";
 
 export * from "./agent-repository.js";
 
+export * from "./agent-repository-copy.js";
+
 export * from "./agent-runner-lease.js";
 
 export * from "./agent-runner-record.js";
@@ -125,6 +127,8 @@ export * from "./repository-pin.js";
 export * from "./runner-line.js";
 
 export * from "./sandbox-firewall.js";
+
+export * from "./sandbox-firewall-clone.js";
 
 export * from "./sandbox-owner.js";
 

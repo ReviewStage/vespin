@@ -25,6 +25,7 @@ import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { sandboxFirewall } from "../schemas/sandbox-firewall.js";
+import { sandboxFirewallClone } from "../schemas/sandbox-firewall-clone.js";
 import type { FirewallOwner } from "./provider-key-seal.js";
 
 type FirewallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -116,4 +117,69 @@ export function keepFirewallLaunch(
     deleteOtherSessions({ ...owner, agentId: launch.agentId }),
     upsertLaunch({ ...owner, ...launch, updatedAt }),
   );
+}
+
+const findClones = SqlSchema.findAll({
+  Request: Schema.Struct(OwnerFields),
+  Result: Schema.Struct({ sealedEntries: Schema.String }),
+  execute: ({ userId, sandboxSessionId }) =>
+    Database.use((db) =>
+      db
+        .select({ sealedEntries: sandboxFirewallClone.sealedEntries })
+        .from(sandboxFirewallClone)
+        .where(
+          and(
+            eq(sandboxFirewallClone.sandboxSessionId, sandboxSessionId),
+            eq(sandboxFirewallClone.userId, userId),
+          ),
+        ),
+    ),
+});
+
+const upsertClones = SqlSchema.void({
+  Request: Schema.Struct({
+    ...OwnerFields,
+    agentId: Schema.String,
+    sealedEntries: Schema.String,
+    updatedAt: Schema.Date,
+  }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .insert(sandboxFirewallClone)
+        .values(row)
+        .onConflictDoUpdate({
+          target: [sandboxFirewallClone.userId, sandboxFirewallClone.sandboxSessionId],
+          set: { agentId: row.agentId, sealedEntries: row.sealedEntries, updatedAt: row.updatedAt },
+        }),
+    ),
+});
+
+const deleteClones = SqlSchema.void({
+  Request: Schema.Struct(OwnerFields),
+  execute: ({ userId, sandboxSessionId }) =>
+    Database.use((db) =>
+      db
+        .delete(sandboxFirewallClone)
+        .where(
+          and(
+            eq(sandboxFirewallClone.sandboxSessionId, sandboxSessionId),
+            eq(sandboxFirewallClone.userId, userId),
+          ),
+        ),
+    ),
+});
+
+/** The clone credentials an agent's copy keeps for the account's session, as the service sealed them; none where none are kept, or they are another account's. */
+export function readFirewallClones(owner: FirewallOwner): FirewallEffect<string | undefined> {
+  return Effect.map(findClones(owner), ([row]) => row?.sealedEntries);
+}
+
+/** The clone credentials given kept for the account's session by its agent's copy, in place of any kept there before; none given forgets them. */
+export function keepFirewallClones(
+  owner: FirewallOwner,
+  kept: { readonly agentId: string; readonly sealedEntries: string } | undefined,
+  updatedAt: Date,
+): FirewallEffect<void> {
+  return kept === undefined ? deleteClones(owner) : upsertClones({ ...owner, ...kept, updatedAt });
 }

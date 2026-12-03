@@ -3,6 +3,11 @@
  */
 
 import { causeKind } from "@repo/runtime/effect";
+import {
+  agentCopyEnded,
+  agentCopyPolled,
+  agentCopyStarted,
+} from "@repo/service/agents/agent-repository-copy";
 import type { AgentImage } from "@repo/service/agents/coder-host/agent-image";
 import { DRIVE_BROKEN, reportedBroken } from "@repo/service/agents/workspace-drive";
 import {
@@ -34,6 +39,21 @@ function driveStep<A, E>(
   );
 }
 
+/** One step of an agent's copy run on the web runtime, its failure said in the log before the workflow retries it. */
+function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>): Promise<A> {
+  return runWeb(
+    step.pipe(
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning(`an agent's repository copy step failed: ${causeKind(cause)}`).pipe(
+              Effect.annotateLogs({ agentId }),
+            ),
+      ),
+    ),
+  );
+}
+
 installWorkflowSteps({
   driveBuildOpened: (workspaceId) => driveStep(workspaceId, driveBuildOpened(workspaceId)),
   driveRoundStarted: (builder, round) =>
@@ -41,4 +61,8 @@ installWorkflowSteps({
   driveRoundPolled: (builder, round) =>
     driveStep(builder.workspaceId, driveRoundPolled(builder, round)),
   driveBuildClosed: (workspaceId) => driveStep(workspaceId, driveBuildClosed(workspaceId)),
+  agentCopyStarted: (agentId, userId, sessionId, run) =>
+    copyStep(agentId, agentCopyStarted(agentId, userId, sessionId, run)),
+  agentCopyPolled: (copy) => copyStep(copy.agentId, agentCopyPolled(copy)),
+  agentCopyEnded: (copy) => copyStep(copy.agentId, agentCopyEnded(copy)),
 });

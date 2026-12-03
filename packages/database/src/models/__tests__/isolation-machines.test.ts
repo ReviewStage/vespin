@@ -109,7 +109,12 @@ import {
   queueMachineCommand,
   settleMachineCommand,
 } from "../machine-command-store.js";
-import { keepFirewallLaunch, readFirewallLaunch } from "../sandbox-firewall-store.js";
+import {
+  keepFirewallClones,
+  keepFirewallLaunch,
+  readFirewallClones,
+  readFirewallLaunch,
+} from "../sandbox-firewall-store.js";
 import { createTask } from "../task-store.js";
 
 it.layer(getTestDB())("one account's machines, which no other account reads or drives", (it) => {
@@ -1105,6 +1110,15 @@ it.layer(getTestDB())("one account's machines, which no other account reads or d
 
           assert.equal((yield* readFirewallLaunch(owner))?.sealedEntries, "sealed-owner");
           assert.equal((yield* readFirewallLaunch(theirs))?.sealedEntries, "sealed-other-own");
+
+          yield* keepFirewallClones(
+            owner,
+            { agentId: owner.agentId, sealedEntries: "clones-owner" },
+            AT,
+          );
+          assert.equal(yield* readFirewallClones(theirs), undefined);
+          yield* keepFirewallClones(theirs, undefined, LATER);
+          assert.equal(yield* readFirewallClones(owner), "clones-owner");
         }),
     );
   });
