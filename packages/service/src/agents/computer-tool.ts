@@ -308,8 +308,8 @@ export const COMPUTER_TOOL = {
     "drove in an app, the iOS Simulator above all, record it: record starts a video of the " +
     "app's window, your cursor drawn over it while it records, " +
     `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
-    "stop_recording, with a caption and the machine's id its record answered in machine, stops " +
-    "it on the machine it runs on and keeps it in your transcript, where it plays; " +
+    "stop_recording, with a caption, and in machine the machine's id where record's answer " +
+    "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
     "answer names the path the video stays at on your machine until your next recording, by " +
     "which you can post it to a thread, or says why it has none. It acts on this agent's machine " +

@@ -134,7 +134,7 @@ export type MachineCommandAsk =
 const readMachineCommand = readEither(machineCommandSchema);
 
 export const MACHINE_INPUT = describeWire(
-  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
   "The machine to run on, by its id or its name, where the conversation asks for one other " +
     "than where your calls go by default: this agent's machine a member picked in its composer, " +
     "else the Mac you run on, else the default Mac of your task's assignee. list_machines " +

@@ -181,6 +181,14 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
           laptop,
         );
 
+        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.NEVER });
+        assert.equal(
+          routedTo(yield* route(target, {})),
+          studio,
+          "its own machine that would refuse is passed over",
+        );
+
+        yield* changeMachine(owner, laptop, { commandMode: MACHINE_COMMAND_MODE.ASK });
         yield* setAgent(agentId, { targetDeviceId: studio });
         assert.equal(routedTo(yield* route(target, {})), studio, "a member's pick wins");
       }),
@@ -199,6 +207,7 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         const shell = yield* route(target, {});
         yield* setFollowerMachines(teammate, taskId, false);
         const switchedOff = yield* route(target, computer);
+        const namedOff = yield* route(target, { machine: "Studio" });
 
         assert.deepEqual(on, {
           kind: MACHINE_ROUTE.MACHINE,
@@ -208,6 +217,12 @@ it.layer(getTestDB())("which machine an agent's call goes to", (it) => {
         assert.match(
           switchedOff.kind === MACHINE_ROUTE.REFUSED ? switchedOff.reason : "",
           /^Not run: Ben doesn't let this task's or Manager's agents use their machines\./u,
+        );
+        assert.ok(
+          namedOff.kind === MACHINE_ROUTE.REFUSED &&
+            namedOff.why === MACHINE_UNREACHED.UNKNOWN_MACHINE &&
+            namedOff.machine === undefined,
+          "a machine it may not use is never named back",
         );
       }),
   );

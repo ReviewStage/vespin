@@ -9,7 +9,7 @@ import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
 import type { ConversationTarget } from "@repo/database/models/writer";
-import type { DevicePlatform } from "@repo/features/device-agent-wire";
+import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agent-wire";
 import {
   MACHINE_COMMAND_KIND,
   MACHINE_COMMAND_MODE,
@@ -203,14 +203,13 @@ function whyNot(
 }
 
 function namedCandidates(candidates: readonly Candidate[], machine: string): readonly Candidate[] {
-  const byId = candidates.filter((candidate) => candidate.id === machine);
+  const usable = candidates.filter((candidate) => candidate.lets);
+  const byId = usable.filter((candidate) => candidate.id === machine);
 
   if (byId.length > 0) return byId;
   const wanted = cleanMachineName(machine).toLowerCase();
 
-  return candidates.filter(
-    (candidate) => cleanMachineName(candidate.name).toLowerCase() === wanted,
-  );
+  return usable.filter((candidate) => cleanMachineName(candidate.name).toLowerCase() === wanted);
 }
 
 function unknownMachineWords(machine: string, matched: number): string {
@@ -280,7 +279,13 @@ export function routeOf(
 
     const own = candidates.find((candidate) => candidate.id === routing.deviceId);
 
-    if (own?.online === true) return to(own);
+    const ownTakes =
+      own !== undefined &&
+      own.online &&
+      whyNotHere(own) === undefined &&
+      (kind !== MACHINE_COMMAND_KIND.COMPUTER || own.platform === DEVICE_PLATFORM.DARWIN);
+
+    if (own !== undefined && ownTakes) return to(own);
 
     if (routing.managerId !== null) {
       const asker = yield* turnAsker(target);
