@@ -835,7 +835,12 @@ export function heldSlice<Slice extends SliceKeyed, Key>(options: {
           if (readOf(key)?.rows === undefined) {
             const rows = yield* keptAnswers.loaded(key);
 
-            if (rows !== undefined && readOf(key)?.rows === undefined)
+            // Note that a key forgotten while its kept copy was read, a delete landing as the store answers, draws nothing of it.
+            if (
+              rows !== undefined &&
+              readOf(key)?.rows === undefined &&
+              !MutableHashMap.has(forgotten, key)
+            )
               lay(key, { rows, kept: true });
           }
 

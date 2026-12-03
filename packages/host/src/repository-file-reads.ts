@@ -382,7 +382,7 @@ export function repositoryFileReads(
 
     const keeping = keptReads(dependencies.held, dependencies.keeps);
 
-    // Note that every key asked this session is noted before its ask goes out, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
+    // Note that every key held this session is noted as it is held, before its kept copy is read or its ask goes out, so a task gone lets go of each of its keys, kept copies among them, though the keys are its paths, which nothing else lists.
     const asked = {
       files: MutableHashSet.empty<RepositoryFileKey>(),
       folders: MutableHashSet.empty<RepositoryFolderKey>(),
@@ -393,47 +393,53 @@ export function repositoryFileReads(
       MutableHashSet.add(set, key);
     };
 
-    const files = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
+    const filesRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FILE, RepositoryFileKey>({
       kept: keeping.files,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.ref, key.path],
       gate,
       focus,
-      fetch: (key) =>
-        Effect.andThen(
-          Effect.sync(() => noted(asked.files, key)),
-          Effect.flatMap(fileOf(key), laid(key)),
-        ),
+      fetch: (key) => Effect.flatMap(fileOf(key), laid(key)),
       tell: dependencies.tellFiles,
     });
 
-    const folders = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
+    const foldersRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_FOLDER, RepositoryFolderKey>({
       kept: keeping.folders,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository, key.path],
       gate,
       focus,
-      fetch: (key) =>
-        Effect.andThen(
-          Effect.sync(() => noted(asked.folders, key)),
-          Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)),
-        ),
+      fetch: (key) => Effect.flatMap(readFolder(placeOf(key), { path: key.path }), laid(key)),
       tell: dependencies.tellFolders,
     });
 
-    const paths = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
+    const pathsRead = yield* heldFetch<typeof LIVE_READ.REPOSITORY_PATHS, RepositoryPathsKey>({
       kept: keeping.paths,
       empty: NO_KEYS_HELD,
       path: (key) => [key.owner, key.repository],
       gate,
       focus,
       fetch: (key) =>
-        Effect.andThen(
-          Effect.sync(() => noted(asked.paths, key)),
-          Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)),
-        ),
+        Effect.flatMap(readFolder(placeOf(key), { path: "", recursive: true }), laid(key)),
       tell: dependencies.tellPaths,
     });
+
+    /** `read` with each key it holds noted in `set`. */
+    const noting = <Key, Rows>(
+      read: HeldFetch<Key, Rows>,
+      set: MutableHashSet.MutableHashSet<Key>,
+    ): HeldFetch<Key, Rows> => ({
+      ...read,
+      hold: (key) =>
+        Effect.andThen(
+          Effect.sync(() => noted(set, key)),
+          read.hold(key),
+        ),
+    });
+
+    const files = noting(filesRead, asked.files);
+    const folders = noting(foldersRead, asked.folders);
+    const paths = noting(pathsRead, asked.paths);
 
     /** Lets go of each key in `set` read through `taskId`, in `read`. */
     const forgetIn = <Key extends KeyPlace>(
