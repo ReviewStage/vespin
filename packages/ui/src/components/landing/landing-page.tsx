@@ -7,13 +7,45 @@ import { type LandingCast, LandingCastProvider } from "./landing-desktop.js";
 import { LANDING_FIELD, LandingField, type LandingFieldPattern } from "./landing-field.js";
 import { LandingHeroApp } from "./landing-hero.js";
 import { LANDING_SCENE, type LandingScene, LandingSceneView } from "./landing-scenes.js";
+import {
+  LANDING_SHOT,
+  LANDING_SHOT_GROUND,
+  LandingShot,
+  LandingShotPhones,
+  type LandingShotSource,
+} from "./landing-shot.js";
 import { SiteFrame, SiteRule } from "./site-frame.js";
 
 export type { LandingCast, LandingPerson } from "./landing-desktop.js";
 
 export { SiteBarPages } from "./site-frame.js";
 
-export { LANDING_SCENE, type LandingScene };
+export {
+  LANDING_SCENE,
+  LANDING_SHOT,
+  LANDING_SHOT_GROUND,
+  type LandingScene,
+  type LandingShotSource,
+};
+
+/** How a section stands: its words beside its stage, or over a stage the page's whole width. */
+export const LANDING_SECTION_LAYOUT = {
+  SIDE: "side",
+  WIDE: "wide",
+} as const;
+
+export type LandingSectionLayout =
+  (typeof LANDING_SECTION_LAYOUT)[keyof typeof LANDING_SECTION_LAYOUT];
+
+/** What a section shows: one of the drawn scenes, a shot of the real app, or shots of it on phones. */
+export type LandingStage =
+  | { readonly scene: LandingScene }
+  | { readonly shot: LandingShotSource }
+  | {
+      readonly phones: readonly (LandingShotSource & {
+        readonly kind: typeof LANDING_SHOT.PICTURE;
+      })[];
+    };
 
 const SCENE_FIELD: Readonly<Record<LandingScene, LandingFieldPattern | null>> = {
   [LANDING_SCENE.INBOX]: LANDING_FIELD.FLOW,
@@ -24,46 +56,71 @@ const SCENE_FIELD: Readonly<Record<LandingScene, LandingFieldPattern | null>> = 
   [LANDING_SCENE.STARTS]: LANDING_FIELD.RINGS,
 };
 
+function LandingStageView({ stage }: { stage: LandingStage }): React.JSX.Element {
+  if ("scene" in stage) {
+    const field = SCENE_FIELD[stage.scene];
+
+    return (
+      <div className="ui-landing-stage" data-scene={stage.scene}>
+        {field === null ? null : <LandingField pattern={field} />}
+        <LandingSceneView scene={stage.scene} />
+      </div>
+    );
+  }
+
+  if ("shot" in stage) {
+    return (
+      <div className="ui-landing-stage" data-shot={stage.shot.kind}>
+        <LandingField pattern={LANDING_FIELD.FLOW} />
+        <LandingShot shot={stage.shot} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="ui-landing-stage" data-shot="phones">
+      <LandingField pattern={LANDING_FIELD.WAVES} />
+      <LandingShotPhones shots={stage.phones} />
+    </div>
+  );
+}
+
 export function LandingSection({
   title,
   lead,
   more,
-  scene,
+  stage,
+  layout = LANDING_SECTION_LAYOUT.SIDE,
   aside,
 }: {
   title: ReactNode;
   lead: ReactNode;
   more?: { readonly label: string; readonly href: string } | undefined;
-  scene: LandingScene;
+  stage: LandingStage;
+  layout?: LandingSectionLayout | undefined;
   aside?: ReactNode;
 }): React.JSX.Element {
   const titleId = `${useId()}title`;
-  const field = SCENE_FIELD[scene];
-
-  const stage = (
-    <div className="ui-landing-stage" data-scene={scene}>
-      {field === null ? null : <LandingField pattern={field} />}
-      <LandingSceneView scene={scene} />
-    </div>
-  );
 
   return (
-    <section className="ui-landing-section" aria-labelledby={titleId}>
+    <section className="ui-landing-section" aria-labelledby={titleId} data-layout={layout}>
       <SiteRule />
       <div className="ui-landing-section-body">
         <div className="ui-landing-section-words">
           <h2 className="ui-landing-section-title" id={titleId}>
             {title}
           </h2>
-          <p className="ui-landing-lead">{lead}</p>
-          {more === undefined ? null : (
-            <TextLink href={more.href} height={TEXT_LINK_HEIGHT.CONTROL}>
-              {more.label} →
-            </TextLink>
-          )}
-          {aside}
+          <div className="ui-landing-section-say">
+            <p className="ui-landing-lead">{lead}</p>
+            {more === undefined ? null : (
+              <TextLink href={more.href} height={TEXT_LINK_HEIGHT.CONTROL}>
+                {more.label} →
+              </TextLink>
+            )}
+            {aside}
+          </div>
         </div>
-        {stage}
+        <LandingStageView stage={stage} />
       </div>
     </section>
   );
@@ -177,6 +234,7 @@ export function LandingPage({
   close,
   footer,
   cast,
+  heroShot,
 }: {
   bar: ReactNode;
   barCall?: ReactNode;
@@ -188,6 +246,8 @@ export function LandingPage({
   close: { readonly title: ReactNode; readonly lead?: ReactNode; readonly actions: ReactNode };
   footer: ReactNode;
   cast?: LandingCast | undefined;
+  /** A shot of the real app to stand under the line, in place of the drawn replica. */
+  heroShot?: LandingShotSource | undefined;
 }): React.JSX.Element {
   const closeId = `${useId()}close`;
 
@@ -206,7 +266,7 @@ export function LandingPage({
             </div>
             <div className="ui-landing-hero-stage">
               <div className="ui-landing-hero-app">
-                <LandingHeroApp />
+                {heroShot === undefined ? <LandingHeroApp /> : <LandingShot shot={heroShot} />}
               </div>
             </div>
           </div>

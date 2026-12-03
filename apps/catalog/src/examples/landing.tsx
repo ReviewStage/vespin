@@ -77,12 +77,12 @@ function Landing(): React.JSX.Element {
       <LandingSection
         title="Monitor all your agents with one inbox."
         lead="Agents only post to your inbox when something needs your attention."
-        scene={LANDING_SCENE.INBOX}
+        stage={{ scene: LANDING_SCENE.INBOX }}
       />
       <LandingSection
         title="Bring your own subscriptions and keys."
         lead="Run agents on your Codex or Claude plan, or bring your own API keys."
-        scene={LANDING_SCENE.KEYS}
+        stage={{ scene: LANDING_SCENE.KEYS }}
         aside={
           <LandingFacts
             facts={[
@@ -101,7 +101,7 @@ function Landing(): React.JSX.Element {
       <LandingSection
         title="Start agents from Slack or your terminal."
         lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
+        stage={{ scene: LANDING_SCENE.STARTS }}
       />
       <LandingMore
         title="And much more."
