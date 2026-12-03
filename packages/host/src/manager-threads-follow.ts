@@ -32,7 +32,7 @@ import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-m
 import { Effect, Option, Schema, type Scope } from "effect";
 import type { AppManagerThreads } from "./app-state.js";
 import { NO_KEYS_HELD } from "./app-state.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HeldAnswers, type HeldRows, type HeldSlice, heldSlice } from "./live-collection.js";
 import type { LiveFailure, SealedRead } from "./live-follow.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -211,7 +211,7 @@ export function heldManagerThreads(
       gate: dependencies.gate,
       follow: (userId, answers) => followThreads(dependencies, userId, answers),
       tell: dependencies.tell,
-      kept: dependencies.held === undefined ? undefined : keptThreads(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptThreads(dependencies.held),
     });
 
     const drawing = (change: (page: ManagerThreadsPageView) => ManagerThreadsPageView) =>

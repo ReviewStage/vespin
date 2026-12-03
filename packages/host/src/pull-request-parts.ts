@@ -74,6 +74,7 @@ import {
   type RepositoryReviewOptionsAnswerView,
 } from "@repo/features/pull-request-view";
 import type { ListedPullRequest } from "@repo/features/task-wire";
+import { ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Data,
   Effect,
@@ -93,6 +94,7 @@ import {
   type HeldKept,
   type HeldKeptStore,
   keptHeld,
+  NOT_STORED,
 } from "./held-kept.js";
 import { type ListMove, movesBetween } from "./list-moves.js";
 import { pushedFailure, pushLive } from "./live-push.js";
@@ -652,6 +654,7 @@ export function agentPullRequests(
     const urls = new Map<string, string>();
 
     const published = yield* heldFetch<typeof LIVE_READ.PULL_REQUEST_PUBLISHED, string>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -802,7 +805,7 @@ export function repositoryPullRequestParts(
       focus: UNHEARD_FOCUS,
       fetch: askChanges,
       denied: isDenied,
-      kept: kept?.changes,
+      kept: kept?.changes ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHANGES],
     });
 
@@ -844,7 +847,7 @@ export function repositoryPullRequestParts(
           return head === undefined ? Effect.void : headHeard(key, head);
         }),
       denied: isDenied,
-      kept: kept?.pullRequest,
+      kept: kept?.pullRequest ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST],
     });
 
@@ -862,7 +865,7 @@ export function repositoryPullRequestParts(
           held,
         ),
       denied: isDenied,
-      kept: kept?.checks,
+      kept: kept?.checks ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CHECKS],
     });
 
@@ -876,7 +879,7 @@ export function repositoryPullRequestParts(
       focus,
       fetch: askedOver(askConversation),
       denied: isDenied,
-      kept: kept?.conversation,
+      kept: kept?.conversation ?? NOT_STORED,
       tell: tell[LIVE_READ.REPOSITORY_PULL_REQUEST_CONVERSATION],
     });
 
@@ -884,6 +887,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_PUBLISHED,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -896,6 +900,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_REVIEW_OPTIONS,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,
@@ -908,6 +913,7 @@ export function repositoryPullRequestParts(
       typeof LIVE_READ.REPOSITORY_PULL_REQUEST_VIEWED,
       RepositoryPullRequestKey
     >({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: repositoryPathOf,
       gate,

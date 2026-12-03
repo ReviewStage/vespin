@@ -37,6 +37,7 @@ import {
   EXPERIMENT,
   experimentOn,
   NO_EXPERIMENTS,
+  type WorkspaceExperiment,
 } from "@repo/settings";
 import type { SettingsUpdateResult } from "@repo/settings/wire";
 import { entityPool } from "@repo/sync";
@@ -84,6 +85,7 @@ import {
   type ThisMacHostSeam,
 } from "./effect/seams.js";
 import { GATE_STEP, type GateStep, GateWatch } from "./gate-watch.js";
+import type { ExperimentOn } from "./held-kept.js";
 import { ActRefused, type HostActTable } from "./host-acts.js";
 import {
   HOST_CONCERN,
@@ -143,6 +145,20 @@ type HostAssemblyRequirements =
   | FileSystem.FileSystem
   | Path.Path
   | HttpClient.HttpClient;
+
+/** Whether `experiment` is on in the workspace named among those `workspaces` draws, or in any of them where none is named; off while none is drawn. */
+function workspaceExperimentOn(
+  workspaces: () => TasksView["workspaces"],
+  experiment: WorkspaceExperiment,
+): ExperimentOn {
+  return (workspaceId) =>
+    experimentInAnyWorkspace(
+      workspaceId === undefined
+        ? workspaces()
+        : workspaces().filter((workspace) => workspace.id === workspaceId),
+      experiment,
+    );
+}
 
 function keptModelsOf(settings: SettingsComposer): KeptModels {
   return {
@@ -384,9 +400,9 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         : undefined,
     );
 
-    // Note that the workspaces are read as a write is asked, from the tasks' view once it stands, so the integrations, built before it, read them too.
+    // Note that the workspaces are read as a write is asked or a kept read is held, from the tasks' view once it stands, so the integrations, built before it, read them too, and a hold before it stands reads Instant surfaces as off.
     let workspacesNow: () => TasksView["workspaces"] = () => [];
-    const instant = () => experimentInAnyWorkspace(workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
+    const instant = workspaceExperimentOn(() => workspacesNow(), EXPERIMENT.INSTANT_SURFACES);
 
     /** Whether Instant surfaces is on in the workspace named, as its parts read what one under it holds. */
     const instantIn = (workspaceId: string) =>
@@ -531,6 +547,8 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
     const workspaces = yield* served(
       composeWorkspaces({
         kernel,
+        instant,
+        held: local?.held,
         account,
         accountId,
         member,

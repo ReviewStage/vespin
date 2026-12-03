@@ -106,7 +106,9 @@ import {
   anyWrite,
   declaredWrite,
   type EntityPool,
+  ephemeral,
   type FieldChange,
+  NOT_KEPT,
   ROW_GONE,
   type RowKind,
   type WriteDeclaration,
@@ -181,7 +183,7 @@ import {
   heldFetch,
   unfetched,
 } from "./held-fetch.js";
-import { type HeldKept, type HeldKeptStore, keptHeld } from "./held-kept.js";
+import { type HeldKept, type HeldKeptStore, keptHeld, NOT_STORED } from "./held-kept.js";
 import { type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import {
@@ -581,7 +583,7 @@ export function composeAgents(
       tell: liveTold(dependencies.kernel.emit, AGENT_FOLLOWS.AGENTS_TRANSCRIPT),
       pause: true,
       budget: { reads: HELD_TRANSCRIPTS, bytes: HELD_BYTES, bytesEach: HELD_BYTES_EACH },
-      kept: dependencies.held === undefined ? undefined : keptTranscripts(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptTranscripts(dependencies.held),
       denied: transcriptDenied,
     });
 
@@ -948,6 +950,7 @@ function fetchedReads(
     const gate = gateOf(dependencies);
 
     const tools = yield* heldFetch<typeof LIVE_READ.WORKSPACE_TOOLS, string>({
+      kept: ephemeral(NOT_KEPT.PENDING),
       empty: NO_KEYS_HELD,
       path: (agentId) => [agentId],
       gate,
@@ -973,7 +976,7 @@ function fetchedReads(
       fetch: (userId) => (userId === accountId() ? modelsAsked : Effect.succeed(Option.none())),
       kept:
         dependencies.keptModels === undefined
-          ? undefined
+          ? NOT_STORED
           : { ...dependencies.keptModels, shared: true },
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_MODELS_FOLLOW),
     });
@@ -991,7 +994,7 @@ function fetchedReads(
               : unfetched(answer.cause)
             : Effect.succeed(Option.some(answer.agent)),
         ),
-      kept: dependencies.held === undefined ? undefined : keptShownAgents(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptShownAgents(dependencies.held),
       refuses: isAgentGone,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
     });
@@ -1009,7 +1012,7 @@ function fetchedReads(
             ? Effect.fail(buttonRefused(answer.cause))
             : unfetched(answer.cause);
         }),
-      kept: dependencies.held === undefined ? undefined : keptReplyButtons(dependencies.held),
+      kept: dependencies.held === undefined ? NOT_STORED : keptReplyButtons(dependencies.held),
       refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
     });

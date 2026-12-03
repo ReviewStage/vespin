@@ -1,7 +1,10 @@
 import type { HostDoneAnswerView, MachineChangeParams } from "@repo/features/agent-view";
+import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
+import { machineCommandModeSchema } from "@repo/features/machine-command-wire";
 import {
   MACHINES_READ,
+  type MachineLine,
   type MachineLiveRow,
   type MachinesLiveAnswer,
   machinesOfLiveRows,
@@ -13,8 +16,16 @@ import {
   ROW_GONE,
   type WriteDeclaration,
 } from "@repo/sync";
-import { Effect, type Scope } from "effect";
+import { Effect, Schema, type Scope } from "effect";
 import { type AppMachines, NO_KEYS_HELD } from "./app-state.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKept,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { type HeldSlice, heldSlice } from "./live-collection.js";
 import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
 
@@ -33,7 +44,9 @@ import { followLiveRead, type LiveReadUnanswered } from "./live-read-follow.js";
  * standing until the read carries its transaction, and taken back where
  * the service refused it. A read the service did not answer is asked for
  * again; one under another account's session ends unsaid, and the next
- * sign-in follows it again.
+ * sign-in follows it again. With Instant surfaces on, the machines last
+ * read are kept on the account's disk (`held-kept.ts`), so Settings ›
+ * Machines draws them at once on a launch while the read asks again.
  */
 
 /** A machine as the pool holds it, by its id, the key its part declares, every write to it a change of its fields or its removal. */
@@ -53,6 +66,42 @@ export interface MachinesFollowDependencies {
   /** The sync engine's pool, which the account's machines stand in while they are followed. */
   readonly pool: EntityPool;
   readonly tell: (held: AppMachines) => void;
+  /** Where the account keeps the machines last read across a launch; none keeps nothing past the session. */
+  readonly held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on, behind which the kept machines are drawn and written; none keeps none. */
+  readonly instant?: ExperimentOn | undefined;
+}
+
+/** A machine as a device keeps it, as `machinesOfLiveRows` draws it. */
+const keptMachineSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  platform: Schema.optionalKey(Schema.Literals(Object.values(DEVICE_PLATFORM))),
+  machineId: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  host: Schema.Boolean,
+  listening: Schema.Boolean,
+  isDefault: Schema.Boolean,
+  settings: Schema.optionalKey(
+    Schema.Struct({
+      commandMode: machineCommandModeSchema,
+      computerUse: Schema.optionalKey(Schema.Boolean),
+      alwaysAllowedApps: Schema.Array(Schema.String),
+    }),
+  ),
+});
+
+/** The machines last read kept in `store`, under the account, whole: one account's machines are a few short lines. */
+function keptMachines(store: HeldKeptStore): HeldKept<string, readonly MachineLine[]> {
+  return keptHeld(store, {
+    read: "machines",
+    version: 1,
+    entries: 1,
+    keyOf: (userId: string) => userId,
+    schema: Schema.Array(keptMachineSchema),
+    keptOf: (machines: readonly MachineLine[]) => machines,
+    rowsOf: (kept): readonly MachineLine[] => kept,
+  });
 }
 
 /**
@@ -86,6 +135,10 @@ export function heldMachines(
         answers,
       ),
     tell: dependencies.tell,
+    kept: gatedKept(
+      dependencies.held === undefined ? NOT_STORED : keptMachines(dependencies.held),
+      () => dependencies.instant?.() === true,
+    ),
   });
 }
 

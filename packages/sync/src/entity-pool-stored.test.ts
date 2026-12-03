@@ -19,6 +19,7 @@ import {
   type RowKind,
   type WriteDeclaration,
 } from "./entity-pool.js";
+import { ephemeral, NOT_KEPT } from "./read-keeping.js";
 import { nodeKeptCollections } from "./testing/index.js";
 
 interface Row {
@@ -66,7 +67,12 @@ function standing(pool: EntityPool, read: Partial<PoolRead<Row, FieldChange<Row>
     const scope = yield* Scope.make();
 
     const rows: HeldRows<Row, FieldChange<Row>> = yield* Scope.provide(scope)(
-      pool.stand(STORED, { redraw: () => Effect.void, confirmation: () => undefined, ...read }),
+      pool.stand(STORED, {
+        redraw: () => Effect.void,
+        confirmation: () => undefined,
+        kept: ephemeral(NOT_KEPT.HOLDER),
+        ...read,
+      }),
     );
 
     return { rows, letGo: Scope.close(scope, Exit.void) };

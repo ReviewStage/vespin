@@ -13,6 +13,10 @@ import {
   type RecordProductEvent,
 } from "@repo/features/analytics";
 import type { FailureFacts } from "@repo/features/failure-facts";
+import {
+  type WorkspaceTokenRepository,
+  workspaceTokenRepositorySchema,
+} from "@repo/features/github-repositories-wire";
 import { type LIVE_READ, LIVE_SIGNED_OUT } from "@repo/features/live-wire";
 import type {
   SlackBotChannel,
@@ -59,7 +63,7 @@ import {
   experimentScope,
   isExperiment,
 } from "@repo/settings";
-import { declaredWrite, type EntityPool } from "@repo/sync";
+import { declaredWrite, type EntityPool, ephemeral, NOT_KEPT } from "@repo/sync";
 import {
   Clock,
   Duration,
@@ -69,6 +73,7 @@ import {
   FiberMap,
   Option,
   Predicate,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -87,6 +92,14 @@ import type { Composer } from "./composer.js";
 import { type TASKS_ACTS, type WORKSPACE_ACTS, WORKSPACE_FOLLOWS } from "./contract/index.js";
 import type { HostMethodTable } from "./gateway-door.js";
 import { heldFetch, unfetched } from "./held-fetch.js";
+import {
+  type ExperimentOn,
+  gatedKept,
+  type HeldKeeping,
+  type HeldKeptStore,
+  keptHeld,
+  NOT_STORED,
+} from "./held-kept.js";
 import { ActRefused, type HostActTable, liveTold } from "./host-acts.js";
 import type { HostKernel } from "./host-kernel.js";
 import type { KeptContent } from "./kept-content.js";
@@ -218,6 +231,10 @@ export interface WorkspacesDependencies {
   workspacesDrawn?: Effect.Effect<void>;
   recordProductEvent: RecordProductEvent;
   tasks: TasksForWorkspaces;
+  /** Where the account keeps the workspaces' Settings reads across a launch; none keeps nothing past the session. */
+  held?: HeldKeptStore | undefined;
+  /** Whether Instant surfaces is on in a workspace, behind which its Settings reads are kept; none keeps none of them. */
+  instant?: ExperimentOn | undefined;
 }
 
 export interface WorkspacesComposer extends Composer {
@@ -286,6 +303,38 @@ function listedChannel({
   ...channel
 }: SlackBotChannel): SlackListedChannel {
   return channel;
+}
+
+/** The workspaces whose Settings reads a device keeps, the most recently read first. */
+const KEPT_WORKSPACES = 16;
+
+/**
+ * One of a workspace's Settings reads kept in `store` under `read`, by the
+ * workspace, behind Instant surfaces in that workspace (`gatedKept`).
+ */
+function keptWorkspaceRead<Rows, Kept>(
+  dependencies: Pick<WorkspacesDependencies, "held" | "instant">,
+  read: string,
+  schema: Schema.Codec<Kept, unknown>,
+  keptOf: (rows: Rows) => Kept,
+  rowsOf: (kept: Kept) => Rows,
+): HeldKeeping<string, Rows> {
+  const store = dependencies.held;
+
+  return gatedKept(
+    store === undefined
+      ? NOT_STORED
+      : keptHeld(store, {
+          read,
+          version: 1,
+          entries: KEPT_WORKSPACES,
+          keyOf: (workspaceId: string) => workspaceId,
+          schema,
+          keptOf,
+          rowsOf,
+        }),
+    (workspaceId) => dependencies.instant?.(workspaceId) === true,
+  );
 }
 
 function slackBotOf(answer: WorkspaceCallResult<WorkspaceSlackBot>): TasksWorkspaceSlackBotAnswer {
@@ -632,6 +681,13 @@ function workspaceTokenRepositories({ dependencies, served, gate }: WorkspacesRe
       toldTokenRepositories(tokenRepositoryWritten.drawn(tokenRepositoriesFetched));
 
     const tokenRepositories = yield* heldFetch<typeof LIVE_READ.TOKEN_REPOSITORIES, string>({
+      kept: keptWorkspaceRead(
+        dependencies,
+        "tokenRepositories",
+        Schema.Array(workspaceTokenRepositorySchema),
+        (repositories: readonly WorkspaceTokenRepository[]) => repositories,
+        (kept): readonly WorkspaceTokenRepository[] => kept,
+      ),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -695,6 +751,8 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
     const { kernel, client } = dependencies;
 
     const slackChannels = yield* heldFetch<typeof LIVE_READ.SLACK_CHANNELS, string>({
+      // Note that the team's channels, private ones among them, are answered only to an owner or admin, a role a launch cannot confirm before the service answers, so none is kept.
+      kept: ephemeral(NOT_KEPT.PRIVATE),
       empty: NO_KEYS_HELD,
       path: (workspaceId) => [workspaceId],
       gate,
@@ -743,6 +801,8 @@ function workspaceIntegrations({ dependencies, served, gate }: WorkspacesReach) 
       pool: dependencies.pool,
       slackMoved: (workspaceId) => slackChannels.wake((held) => held === workspaceId),
       tell: liveTold(kernel.emit, WORKSPACE_FOLLOWS.WORKSPACE_INTEGRATIONS_FOLLOW),
+      held: dependencies.held,
+      instant: dependencies.instant,
     });
 
     return { slackChannels, integrations };

@@ -379,6 +379,43 @@ function heldInMemory(): HeldKeptStore & {
   };
 }
 
+it.effect(
+  "the provider keys and the GitHub token are kept across a launch only behind Instant surfaces, and only as their summaries, never the key or the token",
+  () =>
+    Effect.gen(function* () {
+      const held = heldInMemory();
+
+      const launch = (instant: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const at = yield* subject({ held, instant });
+            yield* at.acts.PROVIDER_KEYS_FOLLOW.hold(undefined);
+            yield* at.acts.GITHUB_TOKEN_FOLLOW.hold(undefined);
+            yield* settled;
+            yield* at.acts.PROVIDER_KEYS_SAVE({
+              provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              key: PROVIDER_KEY,
+            });
+            yield* at.acts.GITHUB_TOKEN_SAVE({ token: GITHUB_TOKEN });
+            yield* settled;
+
+            return at;
+          }),
+        );
+
+      yield* launch(false);
+      assert.equal(held.json("providerKeys", "user-dana"), undefined, "nothing kept while off");
+      assert.equal(held.json("githubToken", "user-dana"), undefined);
+
+      yield* launch(true);
+      const kept = [held.json("providerKeys", "user-dana"), held.json("githubToken", "user-dana")];
+      assert.deepEqual(JSON.parse(kept[0] ?? "null"), { keys: [KEPT] });
+      assert.deepEqual(JSON.parse(kept[1] ?? "null"), { token: SAVED_TOKEN });
+      assert.ok(!JSON.stringify(kept).includes(PROVIDER_KEY), "no key on the disk");
+      assert.ok(!JSON.stringify(kept).includes(GITHUB_TOKEN), "no token on the disk");
+    }),
+);
+
 /** The workspace's own memories as the host last told them, whether kept from an earlier launch and whether failed. */
 function memoriesReadOf(told: WireValue | undefined) {
   const workspace = isRecord(told) ? told[WORKSPACE_ID] : undefined;
